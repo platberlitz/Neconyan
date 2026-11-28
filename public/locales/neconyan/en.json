@@ -16948,6 +16948,8 @@
   "Director picked: ${0}": "Director picked: ${0}",
   "Waiting for you": "Waiting for you",
   "${0} is listed in this group but no longer exists as a character, so they will be removed from the group.": "${0} is listed in this group but no longer exists as a character, so they will be removed from the group.",
+  "The group '${0}' no longer exists, so it could not open.": "The group '${0}' no longer exists, so it could not open.",
+  "That chat is no longer in the group '${0}', so it could not open.": "That chat is no longer in the group '${0}', so it could not open.",
   "The last save has not finished yet. Your current edits are kept, so try again in a moment.": "The last save has not finished yet. Your current edits are kept, so try again in a moment.",
   "Example Messages": "Example Messages",
   "Could not reach the server, so your changes may not be saved. Check your connection, then reload the page to avoid losing them.": "Could not reach the server, so your changes may not be saved. Check your connection, then reload the page to avoid losing them.",

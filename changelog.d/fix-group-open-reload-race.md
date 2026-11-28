@@ -1,0 +1,1 @@
+Opening a group chat no longer silently stops when the app refreshes its group list at the same moment, and if the group was deleted meanwhile you now get a message saying so instead of nothing happening.
