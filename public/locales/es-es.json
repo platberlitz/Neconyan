@@ -1232,7 +1232,7 @@
     "Script Name": "Nombre del guión",
     "Find Regex": "encontrar expresiones regulares",
     "Replace With": "Reemplazar con",
-    "ext_regex_replace_string_placeholder": "Utilice {{match}} para incluir el texto coincidente de Find Regex o $1, $2, etc. para grupos de captura.",
+    "ext_regex_replace_string_placeholder": "Utilice {{match}} para incluir el texto coincidente de Find Regex, $1, $2, etc. para grupos de captura numerados, o $<name> para grupos de captura con nombre.",
     "Trim Out": "Recortar",
     "ext_regex_trim_placeholder": "Recorta globalmente cualquier pieza no deseada de una coincidencia de expresiones regulares antes de reemplazarla. Separe cada elemento con una entrada.",
     "ext_regex_affects": "Afecta",

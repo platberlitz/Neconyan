@@ -1247,7 +1247,7 @@
     "Script Name": "스크립트 이름",
     "Find Regex": "정규식 찾기",
     "Replace With": "다음으로 바꾸기",
-    "ext_regex_replace_string_placeholder": "정규 표현식 찾기 또는 캡처 그룹의 경우 $1, $2 등에서 일치하는 텍스트를 포함하려면 {{match}}를 사용하세요.",
+    "ext_regex_replace_string_placeholder": "정규 표현식 찾기에서 일치하는 텍스트를 포함하려면 {{match}}를, 번호가 매겨진 캡처 그룹에는 $1, $2 등을, 이름이 지정된 캡처 그룹에는 $<name>을 사용하세요.",
     "Trim Out": "트림아웃",
     "ext_regex_trim_placeholder": "교체하기 전에 정규식 일치에서 원하지 않는 부분을 전체적으로 잘라냅니다. 각 요소를 Enter로 구분하세요.",
     "ext_regex_affects": "영향을 미침",

@@ -1,0 +1,1 @@
+The **Replace With** hint in the **Regex** editor now mentions named capture groups in every language and keeps `{{match}}` untranslated, and the Russian warning about an invalid reasoning return type now names the type you gave it.

@@ -1231,7 +1231,7 @@
     "Script Name": "Tên tập lệnh",
     "Find Regex": "Tìm biểu thức chính quy",
     "Replace With": "Thay bằng",
-    "ext_regex_replace_string_placeholder": "Sử dụng {{match}} để bao gồm văn bản khớp từ Find Regex hoặc $1, $2, v.v. cho các nhóm nắm bắt.",
+    "ext_regex_replace_string_placeholder": "Sử dụng {{match}} để bao gồm văn bản khớp từ Find Regex, $1, $2, v.v. cho các nhóm nắm bắt được đánh số, hoặc $<name> cho các nhóm nắm bắt có tên.",
     "Trim Out": "Cắt bỏ",
     "ext_regex_trim_placeholder": "Cắt bỏ toàn bộ các phần không mong muốn khỏi kết quả khớp regex trước khi thay thế. Tách từng phần tử bằng dấu enter.",
     "ext_regex_affects": "ảnh hưởng",

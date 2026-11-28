@@ -1243,7 +1243,7 @@
   "Script Name": "ชื่อสคริปต์",
   "Find Regex": "ค้นหา Regex",
   "Replace With": "แทนที่ด้วย",
-  "ext_regex_replace_string_placeholder": "ใช้ {{match}} เพื่อรวมข้อความที่ตรงกันจากการค้นหา regex และใช้ $1, $2 เป็นต้น สำหรับกลุ่มที่จับได้",
+  "ext_regex_replace_string_placeholder": "ใช้ {{match}} เพื่อรวมข้อความที่ตรงกันจากการค้นหา regex ใช้ $1, $2 เป็นต้น สำหรับกลุ่มที่จับได้แบบมีหมายเลข หรือใช้ $<name> สำหรับกลุ่มที่จับได้แบบมีชื่อ",
   "Trim Out": "ตัดออก",
   "ext_regex_trim_placeholder": "ตัดส่วนที่ไม่ต้องการออกจากการจับคู่ regex โดยรวมก่อนการแทนที่ แยกแต่ละรายการด้วย Enter",
   "ext_regex_affects": "ส่งผลต่อ",

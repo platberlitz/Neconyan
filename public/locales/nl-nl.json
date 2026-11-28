@@ -1229,7 +1229,7 @@
     "Script Name": "Scriptnaam",
     "Find Regex": "Zoek Regex",
     "Replace With": "Vervangen door",
-    "ext_regex_replace_string_placeholder": "Gebruik {{match}} om de overeenkomende tekst uit de Find Regex of $1, $2, enz. op te nemen voor capture-groepen.",
+    "ext_regex_replace_string_placeholder": "Gebruik {{match}} om de overeenkomende tekst uit de Find Regex op te nemen, $1, $2, enz. voor genummerde capture-groepen, of $<name> voor benoemde capture-groepen.",
     "Trim Out": "Uitsnijden",
     "ext_regex_trim_placeholder": "Verwijdert globaal alle ongewenste onderdelen uit een regex-match voordat deze worden vervangen. Scheid elk element door een enter.",
     "ext_regex_affects": "Beïnvloedt",
