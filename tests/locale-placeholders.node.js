@@ -12,6 +12,8 @@ const SOURCE_FILES = new Set(['en.json', 'en-aliases.json', 'lang.json']);
 const PLACEHOLDER_SYNTAXES = [
     ['i18n slot', /\$\{[^{}]*\}/g],
     ['macro', /\{\{[^{}]*\}\}/g],
+    // A macro built around a slot, such as `{{${1}}}`, has to keep its braces too.
+    ['macro around a slot', /\{\{(?:[^{}]|\$\{[^{}]*\})*\$\{[^{}]*\}(?:[^{}]|\$\{[^{}]*\})*\}\}/g],
     ['tracker markup', /\[\[[^[\]]*\]\]/g],
     ['workflow token', /%[A-Za-z_]\w*%/g],
     ['brace token', /(?<![${])\{[A-Za-z_][\w.]*\}(?!\})/g],
@@ -188,8 +190,10 @@ export function englishSources(key, catalogue, { keysAreEnglish = false } = {}) 
             sources.push(dictionary[key]);
         }
     }
-    const symbolic = SYMBOLIC_KEY_RE.test(key) && SYMBOLIC_KEY_MARK_RE.test(key);
-    if (keysAreEnglish || !symbolic || sources.length) sources.push(key);
+    // A symbolic key name is never the English itself: only fall back to it when
+    // it is all the supplement has, or a translation could drop every slot.
+    const symbolic = key.startsWith('scoped.') || (SYMBOLIC_KEY_RE.test(key) && SYMBOLIC_KEY_MARK_RE.test(key));
+    if (!symbolic || (keysAreEnglish && !sources.length)) sources.push(key);
     return [...new Set(sources)];
 }
 
@@ -304,4 +308,23 @@ test('placeholder checker catches dropped, renamed, repeated, stray and shadowed
     assert.deepEqual(englishSources('sd_auto_url', [{}, {}]), [], 'symbolic keys without English are skipped');
     assert.deepEqual(englishSources('sd_auto_url', [{}, {}], { keysAreEnglish: true }), ['sd_auto_url']);
     assert.deepEqual(englishSources('Allow {{char}}', [{ 'Allow {{char}}': 'Keep the name' }, {}]), ['Keep the name', 'Allow {{char}}']);
+    assert.deepEqual(englishSources('scoped.x', [{ 'scoped.x': 'Hi ${0}' }, {}], { keysAreEnglish: true }), ['Hi ${0}'], 'a symbolic key with English is not its own source');
+    assert.deepEqual(englishSources('ext_hint', [{}, { ext_hint: 'Use {{match}} or $1' }]), ['Use {{match}} or $1']);
+
+    const symbolicCatalogue = [{ 'scoped.media.saved': 'Saved ${0} of ${1}' }, { ext_hint: 'Use {{match}} or $1' }];
+    const checkSymbolic = (raw, options) => checkLocaleEntries(readRawEntries(raw, 'fixture.json'), symbolicCatalogue, 'fixture.json', options).problems;
+    assert.deepEqual(checkSymbolic('{"scoped.media.saved": "${0} von ${1} gespeichert"}', { keysAreEnglish: true }), []);
+    assert.deepEqual(
+        checkSymbolic('{"scoped.media.saved": "Gespeichert"}', { keysAreEnglish: true }),
+        ['fixture.json:1 "scoped.media.saved": missing ${0} ${1} in "Gespeichert"'],
+        'a symbolic key cannot pass by dropping every placeholder',
+    );
+    assert.deepEqual(
+        checkSymbolic('{"ext_hint": "Nutze Treffer und Gruppen."}'),
+        ['fixture.json:1 "ext_hint": missing $1 {{match}} in "Nutze Treffer und Gruppen."'],
+    );
+
+    assert.deepEqual(placeholderDifference('set by {{${1}}}.', 'gesetzt von {{${1}}}.'), { missing: [], extra: [] });
+    assert.deepEqual(placeholderDifference('set by {{${1}}}.', 'gesetzt von ${1}.'), { missing: ['{{${1}}}'], extra: [] }, 'a macro around a slot keeps its braces');
+    assert.deepEqual(placeholderDifference('use {{list${1}}}.', 'nutze {{Liste${1}}}.'), { missing: ['{{list${1}}}'], extra: ['{{Liste${1}}}'] });
 });
