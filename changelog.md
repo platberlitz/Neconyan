@@ -39,6 +39,7 @@
 - If a drag in **Edit sidebar** gets interrupted, such as by a system gesture, an alert or switching apps, the button now goes back to where it was instead of staying stuck under your finger, and the next drag works first time.
 - In **Edit sidebar** on phones, holding a button's drag handle no longer selects text or opens the phone's long-press menu, so the drag starts instead of being cancelled.
 - In other languages, the **Purrks** bulk-delete checkboxes now read fully translated, and a group chat in **Recent** whose member has no name no longer shows 'Character · Conversation Mode' in English.
+- Opening a group chat no longer silently stops when the app refreshes its group list at the same moment, and if the group was deleted meanwhile you now get a message saying so instead of nothing happening.
 
 ### Merged Staging PRs
 - PR #1009 (2026-11-27) `feat(config): switch host checking on once for older configs`
@@ -81,6 +82,7 @@
 - PR #1046 (2026-11-28) `fix(rail): stop long-press menus cancelling edit sidebar grip drags`
 - PR #1047 (2026-11-28) `test(ios): retry page taps the simulator cancels`
 - PR #1048 (2026-11-28) `fix(l10n): finish translations nightly browser checks caught`
+- PR #1049 (2026-11-28) `fix(groups): finish group opens interrupted by a group list reload`
 
 ## v1.6.0
 
