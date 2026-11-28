@@ -1162,7 +1162,7 @@
     "Script Name": "Nom du script",
     "Find Regex": "Trouver une expression régulière",
     "Replace With": "Remplacer par",
-    "ext_regex_replace_string_placeholder": "Utilisez {{match}} pour inclure le texte correspondant de Find Regex ou $1, $2, etc. pour les groupes de capture.",
+    "ext_regex_replace_string_placeholder": "Utilisez {{match}} pour inclure le texte correspondant de Find Regex, $1, $2, etc. pour les groupes de capture numérotés, ou $<name> pour les groupes de capture nommés.",
     "Trim Out": "Couper",
     "ext_regex_trim_placeholder": "Supprime globalement toutes les pièces indésirables d’une correspondance d’expression régulière avant le remplacement. Séparez chaque élément par une entrée.",
     "ext_regex_affects": "Affecte",

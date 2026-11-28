@@ -2079,7 +2079,7 @@
     "Script Name": "脚本名称",
     "Find Regex": "查找正则表达式",
     "Replace With": "替换为",
-    "ext_regex_replace_string_placeholder": "使用 {{match}} 包含来自“查找正则表达式”或“$1”、“$2”等的匹配文本作为捕获组。",
+    "ext_regex_replace_string_placeholder": "使用 {{match}} 包含“查找正则表达式”匹配到的文本，使用 $1、$2 等包含编号捕获组，或使用 $<name> 包含命名捕获组。",
     "Trim Out": "修剪掉",
     "ext_regex_trim_placeholder": "在替换之前全局修剪正则表达式匹配中任何不需要的部分。用回车键分隔每个元素。",
     "ext_regex_affects": "作用范围",

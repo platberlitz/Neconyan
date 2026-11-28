@@ -1233,7 +1233,7 @@
     "Script Name": "スクリプト名",
     "Find Regex": "正規表現を検索",
     "Replace With": "と置換する",
-    "ext_regex_replace_string_placeholder": "正規表現検索から一致したテキストを含めるには {{match}} を使用し、キャプチャ グループには $1、$2 などを使用します。",
+    "ext_regex_replace_string_placeholder": "正規表現検索から一致したテキストを含めるには {{match}} を使用し、番号付きキャプチャ グループには $1、$2 など、名前付きキャプチャ グループには $<name> を使用します。",
     "Trim Out": "トリムアウト",
     "ext_regex_trim_placeholder": "置換前に、正規表現の一致から不要な部分を全体的にトリミングします。各要素を Enter で区切ります。",
     "ext_regex_affects": "影響",
