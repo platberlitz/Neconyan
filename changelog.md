@@ -40,6 +40,7 @@
 - In **Edit sidebar** on phones, holding a button's drag handle no longer selects text or opens the phone's long-press menu, so the drag starts instead of being cancelled.
 - In other languages, the **Purrks** bulk-delete checkboxes now read fully translated, and a group chat in **Recent** whose member has no name no longer shows 'Character · Conversation Mode' in English.
 - Opening a group chat no longer silently stops when the app refreshes its group list at the same moment, and if the group was deleted meanwhile you now get a message saying so instead of nothing happening.
+- The **Replace With** hint in the **Regex** editor now mentions named capture groups in every language and keeps `{{match}}` untranslated, and the Russian warning about an invalid reasoning return type now names the type you gave it.
 
 ### Merged Staging PRs
 - PR #1009 (2026-11-27) `feat(config): switch host checking on once for older configs`
@@ -83,6 +84,7 @@
 - PR #1047 (2026-11-28) `test(ios): retry page taps the simulator cancels`
 - PR #1048 (2026-11-28) `fix(l10n): finish translations nightly browser checks caught`
 - PR #1049 (2026-11-28) `fix(groups): finish group opens interrupted by a group list reload`
+- PR #1050 (2026-11-28) `test(locales): fail translations that drop or add placeholders`
 
 ## v1.6.0
 
