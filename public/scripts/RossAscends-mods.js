@@ -377,8 +377,11 @@ async function RA_autoloadchat() {
             setActiveGroup(null);
             saveSettingsDebounced();
         } else {
-            const result = await openGroupById(String(active_group));
-            if (!result) {
+            const groupId = String(active_group);
+            const result = await openGroupById(groupId);
+            // A newer open during startup wins, and a reload of this same group may still finish it;
+            // only forget the group when it did not open and nothing else took its place.
+            if (!result && selected_group !== groupId && String(active_group ?? '') === groupId) {
                 setActiveGroup(null);
                 saveSettingsDebounced();
                 console.warn(`Currently active group with ID ${active_group} not found. Resetting to no active group.`);

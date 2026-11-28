@@ -3090,7 +3090,8 @@ async function openRecentGroupChat(groupId, fileName) {
     try {
         const selected = await openGroupById(groupId);
         if (!selected) {
-            toastr.warning(t`Could not open that recent group chat. Try again.`);
+            // null: the open started but a newer one won, or its failure is already on screen.
+            if (selected === false) toastr.warning(t`Could not open that recent group chat. Try again.`);
             return false;
         }
         setActiveGroup(groupId);

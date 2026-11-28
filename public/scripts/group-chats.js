@@ -713,8 +713,9 @@ function captureGroupGreetingValidity(group, messageId) {
     const message = chat[messageId];
     return () => {
         try {
+            // Matched by id: a group list reload swaps in a fresh object for the same group.
             return generation === getChatGeneration() && selected_group === group.id
-                && groups.find(x => x.id === group.id) === group && group.chat_id === chatId
+                && groups.find(x => x.id === group.id)?.chat_id === chatId
                 && account === roleplayAccountStamp() && account.owner === getCurrentUserHandle()
                 && chat[messageId] === message;
         } catch { return false; }
@@ -1327,9 +1328,17 @@ async function groupChatExists(chatId) {
  * @param {Group} group Group to validate
  * @param {object} [options] Validation options
  * @param {boolean} [options.trustActiveChat=false] Whether to keep the active chat id even before its JSONL exists
- * @returns {Promise<void>}
+ * @returns {Promise<Group|undefined>} The group as it is now in the group list, or undefined when it is gone
  */
 async function validateGroup(group, { trustActiveChat = false } = {}) {
+    if (!group) return;
+
+    // Check the chat files before changing anything: a group list reload during the check swaps in
+    // a fresh object for this group, and the fixes below belong on that one.
+    const checkedChats = Array.isArray(group.chats) ? group.chats.map(chatId => String(chatId)).filter(onlyUnique) : [];
+    const results = await Promise.allSettled(checkedChats.map(chatId => groupChatExists(chatId)));
+    const availabilityByChat = new Map(checkedChats.map((chatId, i) => [chatId, results[i].status === 'fulfilled' ? results[i].value : 'unknown']));
+    group = groups.find(x => x.id === group.id);
     if (!group) return;
 
     // Validate that all members exist as characters
@@ -1364,11 +1373,9 @@ async function validateGroup(group, { trustActiveChat = false } = {}) {
     if (Array.isArray(group.chats) && group.chats.length) {
         const presentChats = [];
         const retainedChats = [];
-        const results = await Promise.allSettled(group.chats.map(chatId => groupChatExists(chatId)));
 
-        for (let i = 0; i < results.length; i++) {
-            const chatId = group.chats[i];
-            const availability = results[i].status === 'fulfilled' ? results[i].value : 'unknown';
+        for (const chatId of group.chats) {
+            const availability = availabilityByChat.get(chatId) ?? 'unknown';
             const isActiveChat = chatId === String(group.chat_id ?? '');
 
             if (availability === 'present') {
@@ -1402,6 +1409,31 @@ async function validateGroup(group, { trustActiveChat = false } = {}) {
     if (dirty) {
         await editGroup(group.id, true, false);
     }
+    return group;
+}
+
+/**
+ * Tells the user that a group, or the chat being opened in it, was removed while it was opening,
+ * and closes the half-open group so Home shows again.
+ * @param {string} groupId Group ID
+ * @param {string} groupName Group name for the notice
+ * @param {string} [missingChatId] The chat that is no longer listed, when the group itself still exists
+ * @param {object} [options]
+ * @param {boolean} [options.quiet=false] Only log it; the caller tells the user
+ */
+async function reportVanishedGroupOpen(groupId, groupName, missingChatId = '', { quiet = false } = {}) {
+    console.warn(missingChatId ? `Group ${groupId} no longer lists chat ${missingChatId}, so it could not open.`
+        : `Group ${groupId} no longer exists, so it could not open.`);
+    if (quiet) return;
+    toastr.error(missingChatId ? t`That chat is no longer in the group '${groupName}', so it could not open.`
+        : t`The group '${groupName}' no longer exists, so it could not open.`);
+    if (selected_group !== groupId) return;
+    resetSelectedGroup();
+    incrementChatGeneration();
+    chat.splice(0, chat.length);
+    chatElement.find('.mes').remove();
+    updateChatMetadata({}, true);
+    await eventSource.emit(event_types.CHAT_CHANGED, getCurrentChatId());
 }
 
 /**
@@ -1411,30 +1443,58 @@ async function validateGroup(group, { trustActiveChat = false } = {}) {
  * @param {object} options - Load options.
  * @param {boolean} [options.switchMenu=true] Whether to switch the right menu to the group editor.
  * @param {boolean} [options.newlyCreated=false] Whether the active group chat was created before loading.
- * @returns {Promise<void>} A promise that resolves when the chat messages have been loaded.
+ * @returns {Promise<boolean>} Whether this open finished and is still the current chat.
  */
 export async function getGroupChat(groupId, reload = false, { switchMenu = true, newlyCreated = false, readOnlyRoute = false, navigationGuard = () => true, expectedSourceId = '', verifyTarget = () => true } = {}) {
     incrementChatGeneration();
     const generation = getChatGeneration();
     const account = roleplayAccountStamp();
 
-    const group = groups.find((x) => x.id === groupId);
-    if (!group) {
-        console.warn('Group not found', groupId);
-        return;
-    }
-    const stillCurrent = (chatId = group.chat_id) => {
+    const opening = () => {
         try {
-            return navigationGuard() && generation === getChatGeneration() && selected_group === groupId && groups.find(x => x.id === groupId) === group
-                && group.chat_id === chatId && getCurrentUserHandle() === account.owner && roleplayAccountStamp() === account;
+            return navigationGuard() && generation === getChatGeneration() && selected_group === groupId
+                && getCurrentUserHandle() === account.owner && roleplayAccountStamp() === account;
         } catch { return false; }
     };
+    let group = groups.find((x) => x.id === groupId);
+    let vanished = group ? '' : 'group';
+    const groupName = String(group?.name || groupId);
+    // A group list reload (getGroups) swaps in fresh group objects mid-open, so follow the group by id
+    // and keep opening the same chat on the fresh copy.
+    const stillCurrent = (chatId = group.chat_id) => {
+        if (!opening() || group.chat_id !== chatId) return false;
+        const live = groups.find(x => x.id === groupId);
+        if (live === group) return true;
+        if (!live) {
+            vanished = 'group';
+            return false;
+        }
+        if (chatId) {
+            const listed = (item) => Array.isArray(item.chats) && item.chats.map(String).includes(String(chatId));
+            if (listed(group) && !listed(live)) {
+                vanished = 'chat';
+                return false;
+            }
+            live.chat_id = chatId;
+        }
+        group = live;
+        return true;
+    };
+    // Every early return lands here. Only an open that is still the current one, and whose group or
+    // chat disappeared, is reported; a newer open simply wins. Read-only routes report it themselves.
+    const giveUp = async () => {
+        if (vanished && opening()) {
+            await reportVanishedGroupOpen(groupId, groupName, vanished === 'chat' ? group.chat_id : '', { quiet: readOnlyRoute });
+        }
+        return false;
+    };
+    if (!group) return giveUp();
 
     // Run validation before any loading
-    if (!readOnlyRoute) await validateGroup(group, { trustActiveChat: newlyCreated });
-    if (!stillCurrent()) return;
+    if (!readOnlyRoute) group = await validateGroup(group, { trustActiveChat: newlyCreated }) ?? group;
+    if (!stillCurrent()) return giveUp();
     await unshallowGroupMembers(groupId);
-    if (!stillCurrent()) return;
+    if (!stillCurrent()) return giveUp();
 
     if (!group.chat_id) {
         if (readOnlyRoute) return false;
@@ -1443,7 +1503,7 @@ export async function getGroupChat(groupId, reload = false, { switchMenu = true,
         group.chats = Array.isArray(group.chats) ? group.chats : [];
         group.chats.push(freshChatId);
         await editGroup(group.id, true, false);
-        if (!stillCurrent(freshChatId)) return;
+        if (!stillCurrent(freshChatId)) return giveUp();
     }
 
     const chat_id = group.chat_id;
@@ -1453,14 +1513,14 @@ export async function getGroupChat(groupId, reload = false, { switchMenu = true,
         // A listed chat with no file yet (API-created group, or never saved) opens as an empty vacancy;
         // the server only offers one when no live record owns that name.
         loaded = await loadGroupChat(chat_id, !readOnlyRoute);
-        if (!stillCurrent(chat_id)) return;
+        if (!stillCurrent(chat_id)) return giveUp();
         if (expectedSourceId && loaded.evidence?.source?.instanceId !== expectedSourceId) throw Object.assign(new Error('The saved chat changed while opening.'), { status: 409 });
         data = loaded.records;
     } catch (error) {
         if (readOnlyRoute) throw error;
         console.error(error);
         toastr.error(roleplayLoadErrorMessage(error));
-        return;
+        return false;
     }
     const metadata = data?.[0]?.chat_metadata ?? {};
     // What the server holds for this file version, taken before the page changes any message.
@@ -1477,12 +1537,12 @@ export async function getGroupChat(groupId, reload = false, { switchMenu = true,
     // Neconyan: no integrity slug means the server treats the file as intact and mints one on the
     // first real save. Stamping one in on load only dirtied legacy chats into a needless rewrite.
     await loadItemizedPrompts(chat_id);
-    if (!stillCurrent(chat_id)) return;
+    if (!stillCurrent(chat_id)) return giveUp();
     if (readOnlyRoute && !await verifyTarget()) return false;
-    if (!stillCurrent(chat_id)) return false;
+    if (!stillCurrent(chat_id)) return giveUp();
     if (!rememberRoleplayRead({ group: true, chat: String(chat_id) }, loaded.evidence)) {
         toastr.error(t`The last save has not finished yet. Your current edits are kept, so try again in a moment.`);
-        return;
+        return false;
     }
     if (savedFingerprints) rememberChatPatchBase(loaded.evidence.source, savedFingerprints);
 
@@ -1497,12 +1557,12 @@ export async function getGroupChat(groupId, reload = false, { switchMenu = true,
         metadata.tainted = true;
         updateChatMetadata(metadata, true);
         const savedFreshGroupChat = await saveGroupChat(groupId, false);
-        if (!stillCurrent(chat_id)) return;
+        if (!stillCurrent(chat_id)) return giveUp();
         if (savedFreshGroupChat && chat_metadata.integrity) {
             metadata.integrity = chat_metadata.integrity;
         }
         await printMessages({ reveal: true });
-        if (!stillCurrent(chat_id)) return;
+        if (!stillCurrent(chat_id)) return giveUp();
     } else if (Array.isArray(data) && data.length) {
         // Chats from the SillyTavern Presence extension keep who heard each line.
         importPresenceRecords(data, metadata);
@@ -1510,7 +1570,7 @@ export async function getGroupChat(groupId, reload = false, { switchMenu = true,
         chat.forEach(ensureMessageMediaIsArray);
         chatElement.find('.mes').remove();
         await printMessages({ reveal: true });
-        if (!stillCurrent(chat_id)) return;
+        if (!stillCurrent(chat_id)) return giveUp();
     }
 
     updateChatMetadata(metadata, true);
@@ -1520,23 +1580,26 @@ export async function getGroupChat(groupId, reload = false, { switchMenu = true,
     }
 
     await eventSource.emit(event_types.CHAT_CHANGED, getCurrentChatId());
-    if (!stillCurrent(chat_id)) return;
+    if (!stillCurrent(chat_id)) return giveUp();
     if (freshChat) await eventSource.emit(event_types.GROUP_CHAT_CREATED);
-    if (!stillCurrent(chat_id)) return;
+    if (!stillCurrent(chat_id)) return giveUp();
     if (freshGroupGreetingMessageId !== -1) await emitGroupGreetingMessageEvents(freshGroupGreetingMessageId, greetingStillCurrent);
-    return stillCurrent(chat_id);
+    return stillCurrent(chat_id) || giveUp();
 }
 
 /** The saved-only adapter skips group repair, vacancy creation and greetings. */
 export async function openSavedGroupChat(groupId, chatName, navigationGuard = () => true, { expectedSourceId = '', verifyTarget = () => true } = {}) {
-    const group = groups.find(item => String(item.id) === groupId);
-    if (!group || !group.chats?.map(String).includes(chatName) || is_send_press || is_group_generating || !navigationGuard()) return false;
+    const findGroup = () => groups.find(item => String(item.id) === groupId && item.chats?.map(String).includes(chatName));
+    if (!findGroup() || is_send_press || is_group_generating || !navigationGuard()) return false;
     if (!await flushPendingChatSavesForNavigation() || !navigationGuard()) return false;
     setCharacterId(undefined);
     setCharacterName('');
     resetSelectedGroup();
     await clearChat({ clearData: true, navigationGuard });
     if (!navigationGuard()) return false;
+    // The group list may have reloaded while the old chat closed; open the chat on the fresh copy.
+    const group = findGroup();
+    if (!group) return false;
     cancelTtsPlay();
     selected_group = group.id;
     group.chat_id = chatName;
@@ -4001,7 +4064,9 @@ function updateFavButtonState(state) {
  * @param {string} groupId ID of the group to open
  * @param {object} options Open options
  * @param {boolean} [options.switchMenu=true] Whether to switch the right menu to the group editor
- * @returns {Promise<boolean>} Whether the group was opened
+ * @returns {Promise<boolean|null>} true when the group opened; false when it was refused before
+ * anything changed; null when the open started but did not finish (a newer open won, or the reason
+ * was already shown to the user)
  */
 export async function openGroupById(groupId, { switchMenu = true } = {}) {
     if (!groups.find(x => x.id === groupId)) {
@@ -4036,9 +4101,9 @@ export async function openGroupById(groupId, { switchMenu = true } = {}) {
     selected_group = groupId;
     setEditedMessageId(undefined);
     updateChatMetadata({}, true);
-    await getGroupChat(groupId, false, { switchMenu });
+    const opened = await getGroupChat(groupId, false, { switchMenu });
     syncCharacterMenuActiveEntity();
-    return true;
+    return opened ? true : null;
 }
 
 /**
@@ -4227,7 +4292,7 @@ async function createGroup() {
  * @returns {Promise<void>} Promise that resolves when the new group chat is created
  */
 export async function createNewGroupChat(groupId, { chatAlreadyPrepared = false } = {}) {
-    const group = groups.find(x => x.id === groupId);
+    let group = groups.find(x => x.id === groupId);
 
     if (!group) {
         return;
@@ -4239,6 +4304,13 @@ export async function createNewGroupChat(groupId, { chatAlreadyPrepared = false 
         }
 
         await clearChat({ clearData: true });
+        // A group list reload while the old chat closed swaps in a fresh copy of this group.
+        const groupName = String(group.name || groupId);
+        group = groups.find(x => x.id === groupId);
+        if (!group) {
+            await reportVanishedGroupOpen(groupId, groupName);
+            return;
+        }
     }
 
     const newChatName = humanizedDateTime();
@@ -4290,22 +4362,34 @@ export async function getGroupPastChats(groupId) {
  * @returns {Promise<void>}
  */
 export async function openGroupChat(groupId, chatId) {
-    const group = groups.find(x => x.id === groupId);
+    let group = groups.find(x => x.id === groupId);
 
     if (!group || !group.chats.includes(chatId)) {
         return;
     }
 
-    if (!await flushPendingChatSavesForNavigation()) {
+    // Opening another chat while this one waits wins; do not reopen this one over it.
+    const wasSelected = selected_group === groupId;
+    const superseded = () => wasSelected && selected_group !== groupId;
+    if (!await flushPendingChatSavesForNavigation() || superseded()) {
         return;
     }
 
     await clearChat({ clearData: true });
+    if (superseded()) return;
+    // A group list reload while the old chat closed swaps in a fresh copy of this group.
+    const groupName = String(group.name || groupId);
+    group = groups.find(x => x.id === groupId);
+    if (!group || !group.chats?.includes(chatId)) {
+        await reportVanishedGroupOpen(groupId, groupName, group ? chatId : '');
+        return;
+    }
     group.chat_id = chatId;
     group.date_last_chat = Date.now();
     updateChatMetadata({}, true);
 
     await editGroup(groupId, true, false);
+    if (superseded()) return;
     await getGroupChat(groupId);
 }
 
