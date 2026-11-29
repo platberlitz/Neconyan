@@ -11,6 +11,7 @@
 - PR #1054 (2026-11-29) `fix(locale): use pt-br for Brazilian Portuguese`
 - PR #1055 (2026-11-29) `docs(readme): refresh agents and scratchpad screenshots`
 - PR #1056 (2026-11-29) `test: fix 1.6.1 follow-up flakes, lint and boundary count`
+- PR #1057 (2026-11-29) `fix(regex): preserve card identifiers when translating labels`
 
 ## v1.6.1
 
