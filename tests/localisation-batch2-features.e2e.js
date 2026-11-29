@@ -53,7 +53,7 @@ async function openMewmory(page) {
 for (const device of ['desktop', 'phone']) {
     test.describe(`on ${device}`, () => {
         test('M114: Turkish Agents and Dice Roller keep reviewed captions', async ({ app }) => {
-            const page = await openApp(app, 'tr-tr', { phone: device === 'phone', translations: { 'scoped.dice.more_dice': 'Test: add another die' } });
+            const page = await openApp(app, 'tr-tr', { phone: device === 'phone' });
             await openAgents(page);
             const original = await page.evaluate(async () => {
                 const store = await import('/scripts/extensions/in-chat-agents/agent-store.js');
@@ -85,7 +85,7 @@ for (const device of ['desktop', 'phone']) {
                 await expect(widget.locator('[data-name="difficulty"] [data-value="hard"]')).toHaveText('Zor');
                 await expect(widget.locator('[data-name="difficulty"] [data-value="extreme"]')).toHaveText('Ekstrem');
                 await expect(widget.locator('[data-name="difficulty"] [data-value="custom"]')).toHaveText('Özel');
-                await expect(widget.getByRole('button', { name: 'Test: add another die' })).toBeVisible();
+                await expect(widget.getByRole('button', { name: 'Zar sayısını artır' })).toBeVisible();
                 await widget.locator('.neco-dice-action').fill('Main ${0} <b>');
                 await widget.locator('.neco-dice-roll').click();
                 await expect(widget.locator('.neco-dice-outcome')).toHaveText('Başarı');
@@ -115,13 +115,11 @@ async function pushRecall(page, retrieval) {
 for (const [lang, skipped, proposed] of [
     ['en', 'Original chat passages already in the model’s input: 3 skipped.',
         'Original chat passages this selection would skip because they’re already in the model’s input: 4. If the chat text changes before sending, Recall may use a backup memory block.'],
-    ['tr-tr', 'Test: 3 passages already present.', 'Test: proposed skips = 4.'],
+    ['tr-tr', 'Modelin girdisinde zaten bulunan özgün sohbet pasajları: 3 tanesi atlandı.',
+        'Modelin girdisinde zaten bulunduğu için bu seçimin atlayacağı özgün sohbet pasajları: 4. Göndermeden önce sohbet metni değişirse Anımsama yedek bir anı bloğu kullanabilir.'],
 ]) {
     test(`Mewmory Recall uses both complete diagnostics captions (${lang})`, async ({ app }) => {
-        const page = await openApp(app, lang, { translations: lang === 'tr-tr' ? {
-            'scoped.mewmory.recall_already_present': 'Test: ${0} passages already present.',
-            'scoped.mewmory.recall_proposes_skipping': 'Test: proposed skips = ${0}.',
-        } : {} });
+        const page = await openApp(app, lang);
         await openMewmory(page);
         const recallTab = page.locator('#mewmory-tab-recall');
         await recallTab.click();
@@ -349,7 +347,7 @@ test('M114: a generated fallback names the card through reload and a same-spelli
 
 for (const [lang, label, missingName] of [
     ['en', 'Use the shared profile', 'Saved profile'],
-    ['tr-tr', 'Tüm roller için profili kullanın', 'Kayıtlı profil'],
+    ['tr-tr', 'Ortak profili kullan', 'Kayıtlı profil'],
 ]) {
     test(`both Mewmory profile pickers preserve raw names and localized fallbacks (${lang})`, async ({ app }) => {
         const fixtureId = 'l10n-main-fixture';
@@ -403,25 +401,20 @@ for (const [lang, label, missingName] of [
         await expectSettings(label);
 
         if (lang === 'tr-tr') {
-            await page.evaluate(async () => {
-                const { addLocaleData, translate } = await import('/scripts/i18n.js');
-                const key = 'scoped.mewmory.shared_profile';
-                if (translate(null, key) !== null) throw new Error('Locale fixture cannot replace a shipped key: ' + key);
-                addLocaleData('tr-tr', { [key]: 'Test: {${0}} is shared' });
-            });
+            expect(await page.evaluate(async () => {
+                const { translate } = await import('/scripts/i18n.js');
+                return translate(null, 'scoped.mewmory.shared_profile');
+            })).toBe('Ortak profili kullan (${0})');
             sharedProfileId = fixtureId;
             await refreshConfig();
-            await expectNow(`Test: {${name}} is shared`);
-            await expectSettings(`Test: {${name}} is shared`);
+            await expectNow(`Ortak profili kullan (${name})`);
+            await expectSettings(`Ortak profili kullan (${name})`);
         }
     });
 }
 
 test('M114: Memory Shard localises only new starter text and keeps protocol tags', async ({ app }) => {
-    const page = await openApp(app, 'tr-tr', { translations: {
-        'scoped.ica.memory_shard_starter_events': '### 1. ${0} New event\n- Test field: ',
-        'scoped.ica.memory_shard_section_notes': 'Test notes for ${0}',
-    } });
+    const page = await openApp(app, 'tr-tr');
     await page.evaluate(async () => {
         const { createMemoryShardEditor } = await import('/scripts/extensions/in-chat-agents/companion/memory-shard-editor.js');
         const { Popup, POPUP_TYPE } = await import('/scripts/popup.js');
@@ -437,16 +430,16 @@ test('M114: Memory Shard localises only new starter text and keeps protocol tags
     const original = editor.locator('.ica--ms-editor-card').first();
     await expect(original.locator('.ica--ms-editor-card-heading')).toHaveText('Home');
     await expect(original.locator('.ica--ms-editor-card-preview')).toHaveText('Notes');
-    await expect(editor.getByRole('textbox', { name: 'Test notes for Home', exact: true })).toHaveValue('Notes');
+    await expect(editor.getByRole('textbox', { name: 'Home notları', exact: true })).toHaveValue('Notes');
     await editor.locator('.ica--ms-editor-add-select').selectOption('preset:story-events');
     await editor.locator('.ica--ms-editor-add-btn').click();
-    await expect(editor.getByRole('textbox', { name: 'Test notes for Story Events', exact: true }))
-        .toHaveValue('### 1. [Major] New event\n- Test field: ');
-    await expect(editor.getByRole('textbox', { name: 'Test notes for Home', exact: true })).toHaveValue('Notes');
+    await expect(editor.getByRole('textbox', { name: 'Story Events notları', exact: true }))
+        .toHaveValue('### 1. [Major] Olay Başlığı (Konum)\n- Ne oldu: \n- Sonrası: ');
+    await expect(editor.getByRole('textbox', { name: 'Home notları', exact: true })).toHaveValue('Notes');
     const renamed = editor.locator('.ica--ms-editor-section-heading').last();
     await renamed.fill('Main ${0} & <b>');
-    await expect(editor.getByRole('textbox', { name: 'Test notes for Main ${0} & <b>', exact: true }))
-        .toHaveValue('### 1. [Major] New event\n- Test field: ');
+    await expect(editor.getByRole('textbox', { name: 'Main ${0} & <b> notları', exact: true }))
+        .toHaveValue('### 1. [Major] Olay Başlığı (Konum)\n- Ne oldu: \n- Sonrası: ');
     await original.locator('.ica--ms-editor-section-heading').fill('Notes');
     await original.locator('textarea').fill('Home');
     await expect(original.locator('.ica--ms-editor-card-heading')).toHaveText('Notes');
@@ -463,7 +456,6 @@ test('M114: Memory Shard localises only new starter text and keeps protocol tags
 
 test('M114: the role tokenizer caption updates through the actual Mewmory autosave callback', async ({ app }) => {
     const page = await openApp(app, 'tr-tr', {
-        translations: { 'scoped.mewmory.auto_tokenizer': 'Test tokenizer = ${0}.' },
         async prepare(context) {
             await context.route(/\/api\/mewmory\/config\/get$/, async route => {
                 const response = await route.fetch();
@@ -487,9 +479,9 @@ test('M114: the role tokenizer caption updates through the actual Mewmory autosa
     await page.locator('#mewmory-settings-models > summary').click();
     await page.locator('#mewmory-role-embedding').click();
     const hint = page.locator('#mewmory-field-tokenizer-embedding + .mewmory-caption');
-    await expect(hint).toContainText('Test tokenizer = fixture-before.');
+    await expect(hint).toContainText('Otomatik seçeneği fixture-before kullanır.');
     await page.locator('#mewmory-field-revision-embedding').fill('fixture-revision');
-    await expect(hint).toContainText('Test tokenizer = fixture-after.');
+    await expect(hint).toContainText('Otomatik seçeneği fixture-after kullanır.');
 });
 
 test('M114: retained crash activity joins raw running Agent labels in the active locale', async ({ app }) => {
