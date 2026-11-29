@@ -1,5 +1,113 @@
 # Full server migration: continuation
 
+### 29 November 2026: 1.6.1 published, staging starts 1.6.2
+
+I published [Neconyan 1.6.1](https://github.com/platberlitz/Neconyan/releases/tag/v1.6.1)
+with annotated tag `v1.6.1` (tag object `4d3d264a625328a7cc30295b727eea87d5cb51a4`,
+message 'Neconyan 1.6.1') on `874001fc227c2fa71d00fe2e14dd245da67b51c3`.
+[PR #1051](https://github.com/platberlitz/Neconyan/pull/1051) prepared the
+release: the Custom CSS AI audit step in AGENTS.md, a Custom CSS AI prompt that
+matches the current Conversation timeline fill and Compact Mode, the assistant
+help refresh (`KNOWLEDGE_REVISION` 185 to 186), tidied Highlights, the README
+and mirror link to 1.6.1, and `433e08bb`, which updates the group drop wording
+the browser test expects in `tests/roleplay-group-native.e2e.js:230` to match
+#1044. It merged into staging at `072989d0`, and the [Changelog Merged PRs run](https://github.com/platberlitz/Neconyan/actions/runs/46210830770)
+settled staging at `874001fc` with `changelog.d/` empty.
+[PR #1052](https://github.com/platberlitz/Neconyan/pull/1052) fast-forwarded
+main from `f03401f3` to `874001fc` without a new merge commit. The changelog
+lists all 42 staging PRs, #1009 through #1050, plus #1051. `.github/miso/labels.json`
+didn't change, so no label sync was needed. I didn't deploy my running instance.
+
+Verification and retained results:
+
+- The [full browser run](https://github.com/platberlitz/Neconyan/actions/runs/46204908427)
+  at staging `4e8423f9` ran 20 groups and 19 passed: 3,456 passed, 50 existing
+  skips, 1 flaky and 2 failed.
+  - Group 15 failed in `tests/roleplay-group-native.e2e.js:218` on desktop and
+    phone. The test still asserted the old toast wording that #1044
+    (`ad566752`) replaced. That's a stale test, not an app bug; `433e08bb` in
+    #1051 updates the expectation. The [focused run](https://github.com/platberlitz/Neconyan/actions/runs/46209792269)
+    at `433e08bb` passed 30 of 30 first time (`roleplay-group-native.e2e.js`
+    19 of 19 and `neconyan-assistant-knowledge.e2e.js` 11 of 11), with no
+    flakes, skips or failures.
+  - Group 6 had one test that passed only on retry:
+    `neconyan-roleplay-workflow-browser.e2e.js:763` ([job](https://github.com/platberlitz/Neconyan/actions/runs/46204908427/job/141165598498),
+    diagnostics `release-e2e-diagnostics-group-6-1`). The trace shows
+    Chromium's 'Promise was collected' turning into a false 'Execution context
+    was destroyed' in `startNativeReply` (`tests/native-roleplay-helpers.js:3`),
+    12 ms after `generation_started`, with no navigation, crash or app failure.
+    It's the long `page.evaluate` trap from AGENTS.md, not a reload bug. I
+    didn't fix the helper for this release; it moves to 1.6.2 along with the
+    `active_settings_ack_stale` noise in the startup trace.
+  - The focused [What's new run](https://github.com/platberlitz/Neconyan/actions/runs/46211127288)
+    on staging at `874001fc` passed `tests/whats-new-ios-scroll.e2e.js` 1 of 1
+    first time.
+  After `4e8423f9`, app code changed only in the Custom CSS AI prompt and
+  assistant help. The focused runs and the local checks below cover both.
+- Exact-commit PR checks on `874001fc` (#1052) passed: [Pull Request Checks](https://github.com/platberlitz/Neconyan/actions/runs/46211180320),
+  [Miso](https://github.com/platberlitz/Neconyan/actions/runs/46211180238),
+  [PR Metadata](https://github.com/platberlitz/Neconyan/actions/runs/46211180218),
+  [README Mirror](https://github.com/platberlitz/Neconyan/actions/runs/46211180314),
+  [Windows imports and updates](https://github.com/platberlitz/Neconyan/actions/runs/46211180224),
+  [PR Manager](https://github.com/platberlitz/Neconyan/actions/runs/46211179390)
+  and Semantic PR. After the push, the main [README Mirror](https://github.com/platberlitz/Neconyan/actions/runs/46212147916),
+  [merge conflict](https://github.com/platberlitz/Neconyan/actions/runs/46212147906)
+  and [issue update](https://github.com/platberlitz/Neconyan/actions/runs/46212147905)
+  runs passed without adding a commit.
+- Local checks with Node 24 on #1051 (`2d3fbf92`, plus `433e08bb` for the
+  group test): 763 of 763 Jest suites (12,556 passed, 3 existing skips) and
+  5,217 of 5,217 Node tests (1 existing skip). Mewmory passed 204 of 204 and the
+  assistant help browser tests 11 of 11 on phone and desktop. Root lint, the
+  frontend budgets (17 blocking sheets, 1023.9 KiB), the frontend build (2,812
+  assets) and the README mirror passed. `npm run lint --prefix tests` still has
+  11 errors in files this release didn't touch (from #1012, #1013, #1038 and
+  #1019). That lint isn't in CI; I left them for 1.6.2.
+- The [Android workflow](https://github.com/platberlitz/Neconyan/actions/runs/46212168121)
+  passed first time on main at `874001fc`: signed ARM64 and x86_64 builds
+  ([job](https://github.com/platberlitz/Neconyan/actions/runs/46212168121/job/141188095567)),
+  the WebView fixture ([job](https://github.com/platberlitz/Neconyan/actions/runs/46212168121/job/141188095767))
+  and startup, lifecycle and native checks on Android 11 ([job](https://github.com/platberlitz/Neconyan/actions/runs/46212168121/job/141189014848)),
+  13 ([job](https://github.com/platberlitz/Neconyan/actions/runs/46212168121/job/141189014861)),
+  15 ([job](https://github.com/platberlitz/Neconyan/actions/runs/46212168121/job/141189014843))
+  and a 16 KiB Android 16 ([job](https://github.com/platberlitz/Neconyan/actions/runs/46212168121/job/141189014851))
+  emulator. The optional `native-baseline` comparison was skipped as intended.
+- The [iPhone workflow](https://github.com/platberlitz/Neconyan/actions/runs/46212170414)
+  on main at `874001fc` failed its first attempt ([job](https://github.com/platberlitz/Neconyan/actions/runs/46212170414/job/141188101654))
+  only in `StandaloneTests.testStartupRecoveryWaitsForExplicitRetry`
+  (`ios/Tests/StandaloneTests.swift:42`): XCUITest checked whether the share
+  sheet's close button was hittable while the sheet was still opening. The
+  other three iPhone tests passed. No app code changed, so I reran only that
+  job, and the second attempt ([job](https://github.com/platberlitz/Neconyan/actions/runs/46212170414/job/141195475446))
+  passed all 22 steps: storage and path checks, a real 13 GiB ZIP import, the
+  packaged device IPA check, startup and relaunch in the iPhone simulator, and
+  startup and page features in the iPad simulator. That's an unchanged test
+  passing on retry, not a fix; hardening the share sheet helper moves to 1.6.2.
+  Neither workflow used a physical phone.
+- I checked all 12 assets and ten checksum entries with
+  `scripts/verify-release-assets.py build` before uploading. Both APKs had the
+  official signing certificate and passed 16 KiB native alignment. Both APKs and
+  the IPA matched their recorded provenance. All 6,482 source ZIP entries
+  matched the release tree at `874001fc`. After publication, the `published` check
+  downloaded all 12 files again and verified they were byte-identical and
+  matched GitHub's SHA-256 digests, with `v1.6.1` public and latest.
+- The handbook candidate update went out in [#26](https://github.com/platberlitz/neconyan-docs/pull/26),
+  which also folded in [#24](https://github.com/platberlitz/neconyan-docs/pull/24),
+  merged at `a96bbe328915cb4ae4590f86745f1adb7909a2a7` and published by
+  [Pages](https://github.com/platberlitz/neconyan-docs/actions/runs/46207305202).
+  [The published release update](https://github.com/platberlitz/neconyan-docs/pull/27)
+  passed the strict build, the site check (56 HTML pages, 201 macros) and the
+  browser check on desktop and phone across all nine guide variants, and merged
+  at `254de02473d713561ed399a3c74c840adaad124d`. After [Pages deployed](https://github.com/platberlitz/neconyan-docs/actions/runs/46218234424)
+  it, I checked that About, Agents, Scratchpad, Troubleshooting, Appearance and
+  the live search index return 200 with no candidate wording or `4e8423f9`
+  left, and that About, Agents and Scratchpad link to the public 1.6.1 release
+  at `874001fc`. Retaking the Agents and Scratchpad
+  screenshots, in the handbook and the README together, moves to 1.6.2.
+- The 1.6.2 staging bump passed all four current version-boundary tests and
+  lint for the changed test. The README on main and staging still links to
+  1.6.1, the published release, and the mirror check passed. AGENTS.md line
+  210 still says six boundary tests; fixing that to four moves to 1.6.2.
+
 ### 27 November 2026: 1.6.0 published, staging starts 1.6.1
 
 I published [Neconyan 1.6.0](https://github.com/platberlitz/Neconyan/releases/tag/v1.6.0)
