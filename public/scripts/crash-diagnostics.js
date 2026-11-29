@@ -190,6 +190,7 @@
     const startedAt = Date.now();
     const SESSION_PREFIX = 'neconyan.crash-session.v1:';
     const RECOVERY_KEY = 'neconyan.crash-recoveries.v1';
+    const recoveryCause = 'Your browser did not provide a definite cause. A missing normal-close event does not prove a crash.';
     // Reloads Neconyan starts itself are routine and frequent, so they keep their own slots
     // instead of pushing crash and discard observations out of the eight-entry recovery list.
     const RELOAD_KEY = 'neconyan.page-reloads.v1';
@@ -529,6 +530,12 @@
     };
     const SEEN_KEY = 'neconyan.crash-notice-seen.v1';
     let seen = [], pendingRecovery = null, currentStartupNotice = null;
+    let noticeLocale, visibleRecovery;
+    api.setNoticeLocale = guarded(localization => { noticeLocale = localization; });
+    api.refreshPendingNotice = guarded(() => {
+        if (visibleRecovery?.text?.isConnected) visibleRecovery.text.textContent = redact(pendingMessage(visibleRecovery.report), 1000);
+        else visibleRecovery = null;
+    });
     try {
         const text = localStorage.getItem(SEEN_KEY);
         if (text && text.length <= 4096) seen = JSON.parse(text).filter(item => safeId(item?.id) && Number.isSafeInteger(item?.at)).slice(-32);
@@ -562,7 +569,7 @@
         document.body.append(dialog); dialog.showModal();
     }
     api.openReports = guarded(id => {
-        return import('./crash-report-reader.js?v=20261105-ios-safe-start').then(module => module.openCrashReportReader({ selectedReportId: id })).catch(() => fallbackReader(id));
+        return import('./crash-report-reader.js?v=20261105-ios-safe-start').then(module => module.openCrashReportReader({ ...noticeLocale, selectedReportId: id })).catch(() => fallbackReader(id));
     });
     api.showNotice = guarded(({ id, title, message, onRead, onDismiss }) => {
         const stylesheet = document.querySelector('link[href^="css/neconyan-crash-reports.css"]');
@@ -602,7 +609,7 @@
         if (seen.some(item => item.id === id) || recoveries.some(report => report.id === id)) return;
         const previous = validateActivity(previousSession?.snapshot);
         const report = { schema: 1, id, runtime: 'browser', kind: discarded ? 'discarded-previous-page' : 'unclean-previous-page', at: new Date().toISOString(),
-            error: { message: 'Your browser did not provide a definite cause. A missing normal-close event does not prove a crash.' } };
+            error: { message: recoveryCause } };
         report.summary = discarded ? 'Your browser discarded the previous page' : 'The previous page did not close cleanly';
         // Device details measured when the page reopened, not at the failure; labelled as such.
         report.environment = recoveryEnvironment();
@@ -793,21 +800,46 @@
         startupGatePromise = new Promise(resolve => { startupGateResolve = resolve; });
         return startupGatePromise;
     });
+    function pendingMessage(report) {
+        const sample = report.lastKnownActivity?.snapshot;
+        const translate = noticeLocale?.translate ?? (text => text);
+        const names = sample?.agents?.running?.map(item => item.label) ?? [];
+        const cause = report.error?.message;
+        const isRecoveryCause = (report.kind === 'unclean-previous-page' || report.kind === 'discarded-previous-page')
+            && cause === recoveryCause;
+        const parts = [isRecoveryCause ? translate(cause) : cause || translate('Your browser did not provide a definite cause.')];
+        if (sample?.chat?.messageCount != null) {
+            parts.push(translate('Last known activity: ${0} messages.').replace(/\$\{0\}/g, () => sample.chat.messageCount));
+        }
+        if (names.length) {
+            const labels = noticeLocale?.formatList?.(names) ?? names.join(' and ');
+            const phase = sample.generation?.phase;
+            const frame = phase === 'pre-agents' ? translate('Running ${0} before a reply.', 'scoped.crash_notice.running_before')
+                : phase === 'post-agents' ? translate('Running ${0} after a reply.', 'scoped.crash_notice.running_after')
+                    : phase === 'companions' ? translate('Running ${0} during Companions.', 'scoped.crash_notice.running_companions')
+                        : translate('Running ${0} during the last observed activity.', 'scoped.crash_notice.running_last_activity');
+            parts.push(frame.replace(/\$\{0\}/g, () => labels));
+        }
+        if (sample?.at) {
+            const time = new Date(sample.at).toLocaleTimeString(document.documentElement?.lang || undefined);
+            parts.push(translate('Last activity recorded at ${0}.').replace(/\$\{0\}/g, () => time));
+        }
+        const storage = storageError();
+        if (storage) parts.push(translate(storage));
+        return parts.join(' ');
+    }
     function showPendingNotice() {
         if (document.visibilityState !== 'visible' || startupSafeStartShown || startupHoldActive) return;
         const native = typeof globalThis.NeconyanDiagnostics?.recordActivity === 'function';
         let report = api.fatalReportId ? reports.find(item => item.id === api.fatalReportId) : !native ? pendingRecovery : null;
         if (!report && previousSession?.fatalReportId && !previousSession.ready) report = reports.find(item => item.id === previousSession.fatalReportId);
         if (!report || seen.some(item => item.id === (report.noticeId || report.id))) return;
-        const sample = report.lastKnownActivity?.snapshot;
-        const labels = sample?.agents?.running?.map(item => item.label).join(' and ');
-        const timing = sample?.generation?.phase === 'pre-agents' ? 'before a reply' : sample?.generation?.phase === 'post-agents' ? 'after a reply' : sample?.generation?.phase === 'companions' ? 'during Companions' : 'during the last observed activity';
-        const message = (report.error?.message || 'Your browser did not provide a definite cause.')
-            + (sample?.chat?.messageCount != null ? ` Last known activity: ${sample.chat.messageCount} messages.` : '')
-            + (labels ? ` Running ${labels} ${timing}.` : '')
-            + (sample?.at ? ` Last activity recorded at ${new Date(sample.at).toLocaleTimeString()}.` : '')
-            + (storageError() ? ` ${storageError()}` : '');
-        const notice = api.showNotice({ id: report.noticeId || report.id, title: report.summary || 'Neconyan could not finish loading', message, onRead: () => api.openReports(report.id) });
+        const notice = api.showNotice({ id: report.noticeId || report.id, title: report.summary || 'Neconyan could not finish loading', message: pendingMessage(report), onRead: () => api.openReports(report.id) });
+        const text = notice?.querySelector?.('.neconyan-crash-notice p');
+        if (text) {
+            text.setAttribute('data-i18n-ignore', '');
+            visibleRecovery = { text, report };
+        }
         if (api.fatalReportId === report.id) currentStartupNotice = notice;
     }
     document.addEventListener('DOMContentLoaded', showPendingNotice, { once: true });

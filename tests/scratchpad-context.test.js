@@ -902,8 +902,10 @@ describe('Scratchpad problem checks', () => {
     test('still reports structural macro problems when the macro registry cannot load', async () => {
         conversationState.conversationWorkspaceOpen = false;
         characters[0].data.first_mes = 'Hello {{char}';
+        characters[0].data.mes_example = 'Ada: Hello.';
         const context = await buildContext({ source: currentSource(), settings: { ...settings, include: { ...settings.include, problems: true } } });
         expect(context.text).toContain('A macro is missing its closing braces');
+        expect(context.text.split('\n')).toContain('- warning | Character: Roleplay | mes_example | Example messages should begin with a <START> block.');
         expect(context.text).toContain('Unknown macro names were not checked because the macro list could not be loaded.');
     });
 

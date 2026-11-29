@@ -1,5 +1,7 @@
 /* global document, window */
 import { expect } from '@playwright/test';
+import { CHESS_INTERNALS, RULES as chess } from '../public/scripts/neconyan-conversation/games/rules/chess.js';
+import { RULES as connectFour } from '../public/scripts/neconyan-conversation/games/rules/connect-four.js';
 import { MODEL, test } from './neconyan-conversation-durable-fixture.js';
 
 test.describe.configure({ mode: 'default' });
@@ -315,4 +317,105 @@ test('a refreshed game deletion cancels a pending pal turn and a reset branch ca
     await panel.locator('.neco-games-card[data-game="minesweeper"]').click();
     await panel.locator('.neco-games-start').click();
     await expect.poll(async () => (await account.branch('main'))?.games?.id).toBe('minesweeper');
+});
+
+test('M136-B games show a checked king, scoped hint and persisted result with literal game and Pal names', async ({ app }) => {
+    const account = await app.account();
+    let state = chess.createState({ options: { first: 'pal' } });
+    for (const [from, to] of [['e2', 'e4'], ['f7', 'f6'], ['d1', 'h5']]) {
+        state = chess.applyMove(state, { from: CHESS_INTERNALS.squareIndex(from), to: CHESS_INTERNALS.squareIndex(to) });
+    }
+    await account.changeStore(store => {
+        store.characters[account.threadKey].branches.main.games = { version: 1, id: 'chess', difficulty: 'normal', options: { first: 'pal' }, state, startedAt: 1 };
+    });
+    const page = await account.open();
+    await page.evaluate(async () => {
+        const { addLocaleData, getCurrentLocale } = await import('/scripts/i18n.js');
+        addLocaleData(getCurrentLocale(), {
+            Chess: 'wrong game', 'Durable Nova': 'wrong Pal', 'With ${0}': 'wrong frame',
+            'scoped.games.with_pal': '[${0}] partner', 'scoped.games.chess_your_check': '#${0} checked',
+            'scoped.games.hint': '[${0}] hint', 'scoped.games.picross_paint': 'c${1} r${0}',
+            'scoped.games.result_solved': '[${0}] solved fixture', 'scoped.games.picross_solved': '${0} taps fixture',
+            'Drop in column ${0}': '[${0}] drop', 'Column ${0}, full': '[${0}] full', 'Column ${0}': 'wrong column',
+        });
+    });
+    const panel = await openPanel(page);
+    await expect(panel.locator('.neco-games-game-name')).toHaveText('Chess');
+    await expect(panel.locator('.neco-games-game-meta')).toContainText('[Durable Nova] partner');
+    await expect(panel.locator('.neco-games-status')).toHaveText('#2 checked');
+    await expect(panel.locator('.neco-games-chess-square.is-check')).toHaveAttribute('data-square', 'e8');
+    await panel.locator('.neco-games-back').click();
+    await expect(panel.locator('[data-game="chess"] .neco-games-card-name')).toHaveText('Chess');
+    await panel.locator('.neco-games-card[data-game="picross"]').click();
+    await panel.locator('.neco-games-choice', { hasText: 'Small (5 by 5)' }).click();
+    await panel.locator('.neco-games-start').click();
+    await expect.poll(async () => (await savedRecord(account))?.id).toBe('picross');
+    const puzzle = (await savedRecord(account)).state;
+    const first = puzzle.answer.indexOf(1);
+    await panel.locator('.neco-games-hint').click();
+    await expect(panel.locator('.neco-games-note')).toHaveText(`[c${first % puzzle.cols + 1} r${Math.floor(first / puzzle.cols) + 1}] hint`);
+    const paintedCells = [...puzzle.answer.entries()].filter(([, value]) => value);
+    for (const [index] of paintedCells) {
+        await panel.locator(`.neco-games-picross-cell[data-cell="${index}"]`).click();
+    }
+    await expect(panel.locator('.neco-games-status')).toHaveText(`${puzzle.answer.filter(Boolean).length} taps fixture`);
+    await expect.poll(() => oocNotes(account)).toEqual([PUZZLE, '[Picross] solved fixture']);
+    // Render a legally filled column beside a playable one through the actual board view.
+    const labels = await page.evaluate(async () => {
+        const { RULES } = await import('/scripts/neconyan-conversation/games/rules/connect-four.js');
+        const { createConnectFourView } = await import('/scripts/neconyan-conversation/games/views/connect-four.js');
+        const { applyLocale } = await import('/scripts/i18n.js');
+        let state = RULES.createState();
+        for (let i = 0; i < 6; ++i) state = RULES.applyMove(state, { column: 0 });
+        const board = createConnectFourView();
+        board.setState(state, { interactive: true });
+        document.body.append(board.element);
+        applyLocale(board.element);
+        const labels = [...board.element.querySelectorAll('button')].slice(0, 2).map(button => button.getAttribute('aria-label'));
+        board.element.remove();
+        return labels;
+    });
+    expect(labels).toEqual(['[1] full', '[2] drop']);
+    await page.close();
+    const again = await account.open();
+    await openPanel(again);
+    expect(await oocNotes(account)).toEqual([PUZZLE, '[Picross] solved fixture']);
+});
+
+test('M136-B a group game names both Pals in the selected language on the board and saved result', async ({ app }) => {
+    const account = await app.account();
+    const { avatar, personaId } = account;
+    const created = await account.context.request.post('/api/characters/create', { headers: account.headers,
+        data: { ch_name: 'Recap $&', description: 'Second group member.', first_mes: 'Hello.' } });
+    expect(created.ok()).toBe(true);
+    const partner = await created.text();
+    const api = '/api/neconyan-conversation';
+    const { version } = await account.post(api + '/store/get');
+    const { group } = await account.post(api + '/group/create', { version, personaId, members: [avatar, partner],
+        name: 'Board group', settings: { enabled: true, availability: 'online', auto_character_chat: false } });
+    const current = await account.post(api + '/store/get');
+    await account.post(api + '/message/append', { version: current.version, personaId, avatar, groupId: group.id, text: 'Group game fixture' });
+    const groupKey = Object.keys((await account.store()).characters).find(key => key.includes('group:' + group.id + ':') && key.endsWith(':' + avatar));
+    expect(groupKey).toBeTruthy();
+    let state = connectFour.createState();
+    for (const column of [0, 6, 1, 6, 2, 5]) state = connectFour.applyMove(state, { column });
+    await account.changeStore(store => {
+        store.characters[groupKey].branches.main.games = { version: 1, id: connectFour.id, difficulty: 'normal', options: {}, state, startedAt: 1 };
+    });
+    await account.context.addInitScript(() => window.localStorage.setItem('language', 'pt-br'));
+    const page = await account.open({ workspace: false });
+    await page.evaluate(async ({ avatar, groupId }) => {
+        await window.SillyTavern.getContext().getCharacters();
+        const { addLocaleData, getCurrentLocale } = await import('/scripts/i18n.js');
+        addLocaleData(getCurrentLocale(), { 'Durable Nova': 'wrong first Pal', 'Recap $&': 'wrong second Pal',
+            'scoped.games.with_pal': '[${0}] parceiros', 'scoped.games.result_you_won': '[${1}] ganhou ${0}' });
+        const { openConversationWorkspaceForAvatar } = await import('/scripts/neconyan-conversation/chrome.js');
+        await openConversationWorkspaceForAvatar(avatar, { groupId });
+    }, { avatar, groupId: group.id });
+    await expect(page.locator('html')).toHaveAttribute('lang', 'pt-br');
+    const board = await openPanel(page);
+    await expect(board.locator('.neco-games-game-meta')).toContainText('[Durable Nova e Recap $&] parceiros');
+    await board.locator('.neco-games-cf-column[data-column="3"]').click();
+    const notes = async () => (await account.store()).characters[groupKey].branches.main.messages.filter(message => message.extra?.conversation_mode_ooc).map(message => message.mes);
+    await expect.poll(notes).toContain('[Durable Nova e Recap $&] ganhou Connect Four');
 });

@@ -173,20 +173,65 @@ describe('bundled tracker contracts', () => {
                 const render = () => withStockProof(() => apply('bar|Health|unrated|0|[Critical] Critical', scripts,
                     AGENT_REGEX_PLACEMENT.AI_OUTPUT, {
                         isMarkdown: true,
-                        localizeDisplay: (source, key) => key === 'scoped.regex_display.critical' ? 'Urgent' : source,
+                        localizeDisplay: (source, key) => ({
+                            'scoped.regex_display.critical': 'Urgent',
+                            'scoped.regex_display.memory_critical': 'Pivotal',
+                        })[key] ?? source,
                     }), {});
                 const badge = '<span class="ms-tag ms-tag-critical">Critical</span> Critical';
                 expect(render()).toContain(badge);
                 await withStockProof(() => prepareRegexDisplayProofs(scripts), {});
                 expect(fetchShard).toHaveBeenCalledWith(expect.stringMatching(/\/vitals-bar-other\.json\?v=/));
                 const warm = render();
-                expect(warm).toContain(badge.replace('>Critical<', '>Urgent<'));
+                expect(warm).toContain(badge.replace('>Critical<', '>Pivotal<'));
                 expect(warm).toContain('>unrated<');
             } finally {
                 if (originalFetch) global.fetch = originalFetch;
                 else delete global.fetch;
             }
         });
+    });
+
+    test('verified stock and generated captions keep their tracker sense in chat and preview', () => {
+        const captions = {
+            critical: 'Urgent', memory_critical: 'Pivotal', 'tenancy-report': 'TenancyFixture',
+            evidence: 'EvidenceFixture', tell: 'TellFixture', unsaid: 'UnsaidFixture', sighting: 'SightingFixture',
+        };
+        const translate = (source, key) => captions[key.slice('scoped.regex_display.'.length)] ?? source;
+        for (const selected of [null, theme]) {
+            const check = (id, input, inspect) => {
+                const stock = scriptsFor(id);
+                const scripts = selected ? buildAgentScripts(id, stock, selected).scripts : stock;
+                const chat = withStockProof(() => applyRegexScriptList(input, scripts, AGENT_REGEX_PLACEMENT.AI_OUTPUT, {
+                    isMarkdown: true, localizeDisplay: translate,
+                }), selected && settings());
+                const preview = withStockProof(() => applyList(input, scripts, undefined, { theme: selected, options: {}, translate }));
+                for (const html of [chat, preview]) inspect(html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' '));
+            };
+            check('tpl-vitals-companion', 'bar|Health|8|0|Critical', text => expect(text).toMatch(/Health\s+Urgent\s+8\s+Critical/i));
+            check('tpl-memory-shard-companion', '[Critical] Critical', text => expect(text).toMatch(/Pivotal\s+Critical/));
+            check('tpl-four-winds', '[WINDS]\nA. North\nB. South\nC. East\nD. West\n[/WINDS]', text => {
+                for (const capture of ['A. North', 'B. South', 'C. East', 'D. West']) expect(text).toContain(capture);
+                expect(text).not.toContain('[WINDS]');
+            });
+            check('tpl-thought-cabinet', '[THOUGHT|Name|Status|Phase]\nnote: Report', text => expect(text).toMatch(/TenancyFixture.*Report/));
+            check('tpl-the-becoming', '[BECOMING|Name|Status|Phase]\nnote: Report', text => expect(text).toMatch(/EvidenceFixture.*Report/));
+            check('tpl-the-census', '[CENSUS:SIGHTING|Mira|Night|Sighting]', text => {
+                expect(text).toContain('SightingFixture');
+                expect(text).toMatch(/\bSighting\b/);
+            });
+            check('tpl-relationship-tracker', SAMPLES['relationship-bond'].full, text => {
+                expect(text.includes('TellFixture')).toBe(Boolean(selected));
+                expect(text).toContain('Stops counting the exits');
+                expect(text).toContain('UnsaidFixture');
+            });
+        }
+        const stock = scriptsFor('tpl-memory-shard-companion').find(script => script.id === 'memory-shard-tag-critical');
+        const edited = { ...stock, replaceString: stock.replaceString.replace('<span ', '<span title="Custom" ') };
+        const output = withStockProof(() => applyRegexScriptList('[Critical] Critical', [edited], AGENT_REGEX_PLACEMENT.AI_OUTPUT,
+            { isMarkdown: true, localizeDisplay: translate }));
+        expect(output).toContain('>Critical</span> Critical');
+        expect(output).not.toContain('Pivotal');
     });
 
     test('Choice menu localises only trusted static slots after its canonical empty-row cleanup', () => {

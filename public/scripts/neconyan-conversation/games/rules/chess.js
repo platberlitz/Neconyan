@@ -836,6 +836,7 @@ function status(state) {
         return {
             over: false,
             winner: null,
+            inCheck: checking,
             label: checking ? 'Check' : '',
             detail: `${seat} move, ${state.fullmove}${checking ? ', and the king is in check' : ''}.`,
         };
@@ -856,7 +857,7 @@ function describeReason(reason) {
     }
 }
 
-function describeMove(state, move) {
+function describeMove(state, move, caption) {
     if (!state || !move) {
         return '';
     }
@@ -865,9 +866,16 @@ function describeMove(state, move) {
     const namesLong = { P: 'Pawn', N: 'Knight', B: 'Bishop', R: 'Rook', Q: 'Queen', K: 'King' };
     const type = typeOf(piece);
     if (type === 'K' && Math.abs(fileOf(move.from) - fileOf(move.to)) === 2) {
-        return fileOf(move.to) === 6 ? 'Castled kingside' : 'Castled queenside';
+        const kingside = fileOf(move.to) === 6;
+        if (caption) return caption({ castle: kingside ? 'king' : 'queen' });
+        return kingside ? 'Castled kingside' : 'Castled queenside';
     }
     const captured = state.board[move.to] !== EMPTY;
+    if (caption) return caption({
+        piece: type, from: squareName(move.from), to: squareName(move.to),
+        capture: captured ? typeOf(state.board[move.to]) || '?' : type === 'P' && move.to === state.enPassant ? 'P' : '',
+        promotion: String(move.promotion || '').toUpperCase(),
+    });
     return `${namesLong[type] || 'Piece'} ${squareName(move.from)} to ${squareName(move.to)}`
         + (captured ? `, taking the ${names[typeOf(state.board[move.to])] || 'piece'}` : '')
         + (move.promotion ? `, promoted to a ${names[String(move.promotion).toUpperCase()] || 'queen'}` : '');

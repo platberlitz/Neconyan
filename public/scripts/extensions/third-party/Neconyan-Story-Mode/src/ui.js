@@ -269,8 +269,13 @@ export function refreshBar() {
     // ponytail: the whole manuscript is rebuilt on every refresh; cache per block if long chats ever make this noticeable.
     const { words } = api.manuscript();
     if (wordCount) {
-        const countText = words.toLocaleString();
         const locale = getCurrentLocale();
+        let countText = String(words);
+        try {
+            countText = words.toLocaleString(locale);
+        } catch {
+            // Keep the count readable if the browser rejects the selected locale.
+        }
         const arabic = locale === 'ar-sa';
         const formatted = formatLocalizedCount(words, locale, {
             one: () => translate('${0} word', 'scoped.story_mode.word_count_one'),

@@ -12,7 +12,7 @@ import {
     this_chid,
 } from '../script.js';
 import { selected_group } from './group-chats.js';
-import { t } from './i18n.js';
+import { t, translate } from './i18n.js';
 import { clearLorebookNotice } from './lorebook-links.js';
 import {
     linkPointsAt,
@@ -204,7 +204,7 @@ async function rewriteConversation(from, to) {
 }
 
 function reportFailures(from, to, failed) {
-    const list = failed.map(item => `<li>${escapeHtml(item.label)}: ${escapeHtml(item.reason)}</li>`).join('');
+    const list = failed.map(item => `<li data-i18n-ignore>${escapeHtml(item.label)}: ${escapeHtml(item.reason)}</li>`).join('');
     const intro = to === null
         ? t`'${from}' was deleted, but these links to it could not be removed. Everything else was updated.`
         : t`'${from}' was renamed to '${to}', but these links could not be moved. Everything else was updated.`;
@@ -271,7 +271,7 @@ export async function rewriteLorebookLinks(from, to = null, { notebooks = null }
     const steps = [
         { label: t`this chat`, run: () => rewriteOpenChat(from, to) },
         { label: t`extra lorebooks of characters`, run: () => rewriteExtraBooks(from, to) },
-        { label: t`personas`, run: () => rewritePersonaLinks(from, to) },
+        { label: translate('personas', 'scoped.lorebook_cleanup.personas'), run: () => rewritePersonaLinks(from, to) },
         ...planCardLinkRewrites(characters, from, to).map(plan => ({ label: plan.owner || plan.avatar, run: () => rewriteCard(plan) })),
     ];
     const cardsAndSettings = await runLorebookLinkSteps(steps);

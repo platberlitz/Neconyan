@@ -201,8 +201,30 @@ export function buildManuscript(chat) {
     return out;
 }
 
-/** Whitespace-separated tokens that carry at least one letter or digit, so `* * *` and `--` count for nothing. */
-export function countWords(text) {
+const segmentedLocales = new Set(['zh-cn', 'zh-tw', 'ja-jp', 'th-th']);
+const wordSegmenters = new Map();
+
+export function countWords(text, locale) {
+    if (segmentedLocales.has(locale)) {
+        try {
+            let segmenter = wordSegmenters.get(locale);
+            if (!segmenter && Intl.Segmenter.supportedLocalesOf([locale]).length) {
+                segmenter = new Intl.Segmenter(locale, { granularity: 'word' });
+                if (segmenter.resolvedOptions().locale.split('-')[0] !== locale.split('-')[0]) segmenter = null;
+                if (segmenter) wordSegmenters.set(locale, segmenter);
+            }
+            if (segmenter) {
+                let count = 0;
+                for (const segment of segmenter.segment(String(text ?? ''))) {
+                    if (segment.isWordLike) count++;
+                }
+                return count;
+            }
+        } catch {
+            // Limited ICU builds can lack dictionary data for the selected language.
+        }
+    }
+    // Without word boundaries, an unspaced passage counts as a single token.
     return (String(text ?? '').match(/\S*[\p{L}\p{N}]\S*/gu) ?? []).length;
 }
 

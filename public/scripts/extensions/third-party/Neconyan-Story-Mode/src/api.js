@@ -72,7 +72,7 @@ export function manuscript() {
         : context.name2;
     const safeName = String(who || 'Story').replace(/[\\/:*?"<>|]+/gu, '').trim() || 'Story';
     const date = new Date().toISOString().slice(0, 10);
-    return { text, words: countWords(text), fileName: `${safeName} - ${date}.txt` };
+    return { text, words: countWords(text, context.getCurrentLocale?.()), fileName: `${safeName} - ${date}.txt` };
 }
 
 export function getChatFlag() {

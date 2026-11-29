@@ -202,15 +202,15 @@ export function renderWebSearchSources(message) {
     if (error) body.append(h('p', { class: 'scratchpad-web-error', role: 'status', text: t`Web search failed: ${error}` }));
     if (sources.length) {
         const list = h('ol', { class: 'scratchpad-web-source-list scratchpad-source-list' });
-        for (const [index, source] of sources.entries()) {
+        for (const source of sources) {
             list.append(h('li', {},
                 h('a', {
                     href: source.url,
                     target: '_blank',
                     rel: 'noopener noreferrer',
                     referrerpolicy: 'no-referrer',
-                    ...(source.title ? { 'data-i18n-ignore': '' } : {}),
-                    text: source.title || t`Source ${index + 1}`,
+                    'data-i18n-ignore': '',
+                    text: source.title,
                 }),
                 h('small', {
                     class: 'scratchpad-web-url',

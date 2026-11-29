@@ -690,7 +690,7 @@ function renderAiSection(container, run) {
 
     const chosen = resolveAiSortPrompt(settings.ai.promptId, settings) ?? resolveAiSortPrompt(AI_SORT_PRESETS[0].id, settings);
     const promptOptions = [
-        { group: t`Ready-made`, options: AI_SORT_PRESETS.map(preset => ({ value: preset.id, label: preset.label })) },
+        { group: t`Ready-made`, options: AI_SORT_PRESETS.map(preset => ({ value: preset.id, label: preset.id === 'setting' ? translate('Setting', 'scoped.character_folders.story_setting') : translate(preset.label) })) },
     ];
     if (settings.ai.customPrompts.length) {
         promptOptions.push({ group: t`My prompts`, options: settings.ai.customPrompts.map(item => ({ value: item.id, label: item.name })) });
@@ -700,8 +700,11 @@ function renderAiSection(container, run) {
         saveSettings();
         renderAiSection(container, run);
     });
+    for (const option of promptSelect.options) option.setAttribute('data-i18n-ignore', '');
     container.append(labelled(t`How to sort`, promptSelect));
-    container.append(el('p', 'neconyan-folder-organiser-prompt', chosen.prompt));
+    const prompt = el('p', 'neconyan-folder-organiser-prompt', chosen.prompt);
+    prompt.setAttribute('data-i18n-ignore', '');
+    container.append(prompt);
 
     const editor = el('div', 'neconyan-folder-organiser-editor');
     editor.hidden = true;

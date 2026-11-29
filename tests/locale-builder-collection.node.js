@@ -121,6 +121,46 @@ function listFixture(scratch) {
     return new Set(JSON.parse(run.stdout));
 }
 
+test('scoped punctuation frames retain their numbered slots without creating ordinary matches', () => {
+    const expected = {
+        'scoped.creator.characters_and_tokens': '${0} · ${1}',
+        'scoped.ledger.section_tokens': '${0}: ${1}',
+        'scoped.games.chess_result_reason': '${0}. ${1}',
+        'scoped.games.chess_result': '${0}.',
+    };
+    const files = {
+        'public/scripts/controls.js': [
+            'translate(\'${0} · ${1}\', \'ordinary.frame\');',
+            'translate(\' · \', \'scoped.fixture.punctuation\');',
+            'translate(\'${}\', \'scoped.fixture.empty_slot\');',
+            'translate(\'${name}\', \'scoped.fixture.named_slot\');',
+            'translate(\'Result\', \'scoped.fixture.result\');',
+        ].join('\n'),
+    };
+    for (const file of ['creator/fields.js', 'extensions/third-party/Neconyan-Prompting-Lab/src/ui/ledger-tab.js', 'neconyan-conversation/games/captions.js']) {
+        const path = 'public/scripts/' + file;
+        files[path] = readFileSync(join(root, path), 'utf8');
+    }
+    const scratch = makeFixtureTree(files);
+    try {
+        const run = spawnSync(process.execPath, [builderScript, '--write-catalogue'], {
+            cwd: scratch, encoding: 'utf8', env: { ...process.env, NECONYAN_TRANSLATION_COMMAND: '' },
+        });
+        assert.equal(run.status, 0, run.stderr);
+        const result = JSON.parse(readFileSync(join(scratch, 'public/locales/neconyan/en.json'), 'utf8'));
+        for (const [key, value] of Object.entries(expected)) {
+            assert.equal(result[key], value, key);
+            assert.ok(!Object.hasOwn(result, value), value);
+        }
+        for (const key of ['ordinary.frame', 'scoped.fixture.punctuation', 'scoped.fixture.empty_slot', 'scoped.fixture.named_slot']) {
+            assert.ok(!Object.hasOwn(result, key), key);
+        }
+        assert.equal(result['scoped.fixture.result'], 'Result');
+    } finally {
+        rmSync(scratch, { recursive: true, force: true });
+    }
+});
+
 test('model-only assistant knowledge files are excluded while quiet-context UI strings and AutoComplete counts remain', () => {
     const keys = new Set(collectedKeys());
     const en = JSON.parse(readFileSync(new URL('../public/locales/neconyan/en.json', import.meta.url), 'utf8'));
@@ -137,11 +177,19 @@ test('model-only assistant knowledge files are excluded while quiet-context UI s
         'The account reset is complete.',
         'Connection profile reloaded',
         'Restore page-tour invitations you hid or already tried.',
-        '1 match',
-        '${0} matches',
     ]) {
         assert.ok(keys.has(retained), `expected UI key missing from --list: ${retained}`);
         assert.ok(Object.hasOwn(en, retained), `expected UI key missing from en.json: ${retained}`);
+    }
+    for (const [key, english] of Object.entries({
+        'scoped.count.matches_one': '${0} match',
+        'scoped.count.matches_other': '${0} matches',
+    })) {
+        assert.ok(keys.has(key), `missing autocomplete count in --list: ${key}`);
+        assert.equal(en[key], english);
+    }
+    for (const legacy of ['1 match', '${0} matches']) {
+        assert.ok(!keys.has(legacy), `autocomplete count collected as an ordinary caption: ${legacy}`);
     }
 
     const scratch = makeFixtureTree({

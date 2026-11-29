@@ -126,6 +126,19 @@ export function normalizePurrkKeywords(value) {
     return out;
 }
 
+// Only marked, reproducible defaults may be rendered as an interface caption.
+function normalizedLabelOrigin(origin, label) {
+    if (!origin || typeof origin !== 'object') return null;
+    const { kind, value } = origin;
+    if (kind === 'when') {
+        return typeof value === 'string' && value.length > 0 && value.length <= 51 && `When ${value}` === label
+            ? { kind, value } : null;
+    }
+    if (typeof kind !== 'string' || !Number.isInteger(value) || value < 1 || value > 0xFFFFFFFF) return null;
+    const prefix = { purrk: 'Purrk', mood: 'Mood', directive: 'Directive' };
+    return Object.hasOwn(prefix, kind) && `${prefix[kind]} ${value}` === label ? { kind, value } : null;
+}
+
 /**
  * Normalizes a single Purrk item.
  * @param {unknown} raw
@@ -141,6 +154,7 @@ export function normalizePurrkItem(raw, usedIds = new Set(), index = 0) {
     if (!labelRaw && !promptRaw) return null;
 
     const label = (labelRaw || `Purrk ${index + 1}`).slice(0, MAX_PURRK_LABEL_LENGTH);
+    const labelOrigin = labelRaw ? normalizedLabelOrigin(item.labelOrigin, label) : { kind: 'purrk', value: index + 1 };
     const idSeed = item.id || label || `purrk-${index + 1}`;
     const id = ensureUniquePurrkId(idSeed, usedIds);
 
@@ -178,6 +192,7 @@ export function normalizePurrkItem(raw, usedIds = new Set(), index = 0) {
     return {
         id,
         label,
+        ...(labelOrigin ? { labelOrigin } : {}),
         enabled: item.enabled !== false,
         mode,
         placement,
@@ -270,6 +285,7 @@ export function convertOrbFragmentsToPurrks(orbFragments, usedIds = new Set()) {
         const normalized = normalizePurrkItem({
             id: mood.id || label,
             label,
+            ...(mood.label == null && mood.id == null ? { labelOrigin: { kind: 'mood', value: i + 1 } } : {}),
             enabled: mood.enabled !== false && Boolean(condition),
             mode: condition ? 'scene' : 'manual',
             placement: 'depth',
@@ -337,6 +353,7 @@ export function convertOrbFragmentsToPurrks(orbFragments, usedIds = new Set()) {
         const normalized = normalizePurrkItem({
             id: item.id || label,
             label,
+            ...(item.label == null && item.injection_label == null && item.id == null ? { labelOrigin: { kind: 'directive', value: i + 1 } } : {}),
             enabled: item.enabled !== false,
             mode,
             placement,
@@ -562,6 +579,7 @@ export function extractHeuristicPurrksFromCard(characterOrCard, options = {}) {
         addCandidate({
             id: cond.label,
             label: cond.label,
+            labelOrigin: { kind: 'when', value: cond.label.slice('When '.length).trimEnd() },
             enabled: false,
             mode: cond.mode,
             placement: 'depth',
@@ -1191,6 +1209,7 @@ export function parseAiGeneratedPurrksResponse(rawResponse, existingIds = new Se
     for (let i = 0; i < rawList.length && out.length < MAX_PURRKS_PER_CARD; i += 1) {
         const normalized = normalizePurrkItem({
             ...rawList[i],
+            labelOrigin: undefined,
             source: 'ai',
         }, usedIds, i);
         if (normalized && normalized.prompt) {

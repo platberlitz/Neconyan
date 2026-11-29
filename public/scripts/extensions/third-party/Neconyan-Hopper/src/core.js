@@ -6,6 +6,8 @@ export const EXT_PROMPT_KEY = 'Neconyan-TwitterLike';
 export const BODY_CLASS = 'sbtw';
 
 export const KIND_PERSONA = 'persona';
+// These live records use the stock “You” fallback. No display metadata enters prompts or saved accounts.
+export const unnamedPersonas = new WeakSet();
 export const KIND_CHARACTER = 'character';
 export const KIND_AMBIENT = 'ambient';
 
@@ -391,11 +393,12 @@ export function deriveAccounts({ characters = [], invited = [], persona = null, 
         // later stored "echo" cannot collide, and an invalid handle cannot bypass checks.
         const handle = handleFromName((stored.handle || '').trim() || draft.name, taken);
         taken.add(handle);
-        accounts.push({
+        const profileName = (stored.name || '').trim();
+        const account = {
             key: draft.key,
             kind: draft.kind,
             entityId: draft.entityId,
-            name: (stored.name || '').trim() || draft.name,
+            name: profileName || draft.name,
             handle,
             bio: stored.bio ?? draft.bio ?? '',
             location: stored.location ?? '',
@@ -403,7 +406,9 @@ export function deriveAccounts({ characters = [], invited = [], persona = null, 
             description: draft.description ?? '',
             personality: draft.personality ?? '',
             scenario: draft.scenario ?? '',
-        });
+        };
+        if (draft.kind === KIND_PERSONA && !profileName && (!persona.name || unnamedPersonas.has(persona))) unnamedPersonas.add(account);
+        accounts.push(account);
     };
 
     if (persona?.entityId) {

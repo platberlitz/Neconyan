@@ -70,7 +70,9 @@ const labels = {
     "character": translate => translate("Character", 'scoped.regex_display.character'),
     "far away": translate => translate("Far away", 'scoped.regex_display.far-away'),
     "vitals": translate => translate("Vitals", 'scoped.regex_display.vitals'),
-    "critical": translate => translate("Critical", 'scoped.regex_display.critical'),
+    "critical": (translate, scriptId) => scriptId === 'memory-shard-tag-critical'
+        ? translate('Critical', 'scoped.regex_display.memory_critical')
+        : translate('Critical', 'scoped.regex_display.critical'),
     "low": translate => translate("Low", 'scoped.regex_display.low'),
     "fair": translate => translate("Fair", 'scoped.regex_display.fair'),
     "good": translate => translate("Good", 'scoped.regex_display.good'),
@@ -187,13 +189,13 @@ const alternatives = spellings.sort((a, b) => b.length - a.length).map(escapePat
 // Prefer full frames and keep any surrounding glyphs, punctuation and captures intact.
 const displayLabelPattern = new RegExp(alternatives, 'giu');
 
-export function localizeDisplayLabel(source, translate) {
+export function localizeDisplayLabel(source, translate, scriptId) {
     const key = source.toLowerCase().replace(/&apos;|'/g, '’');
     if (!Object.hasOwn(labels, key)) return source;
     const result = labels[key]((english, id) => {
         const localized = translate(english, id);
         return localized === english || typeof localized !== 'string' ? source : localized;
-    });
+    }, scriptId);
     return result;
 }
 

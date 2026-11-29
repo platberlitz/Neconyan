@@ -13,12 +13,19 @@ const root = path.resolve('public');
 const serverRoot = path.resolve('src');
 const output = path.join(root, 'locales/neconyan');
 const source = {};
+// Keep in step with SCOPED_PREFIX in public/scripts/locale-assembly.js. A scoped key is read only by an explicit lookup.
+const scopedPrefix = 'scoped.';
 // The HTML parser turns a template hole (NUL, below) inside an attribute into U+FFFD, so a key or value
 // carrying the replacement character is a caption with a hole in it, not a caption.
 const damaged = text => text.includes('\ufffd');
 const add = (key, value = key) => {
-    if (typeof key !== 'string' || typeof value !== 'string' || !/[a-zA-Z]/.test(value) || value.length > 3000) return;
+    if (typeof key !== 'string' || typeof value !== 'string' || value.length > 3000) return;
     if (damaged(key) || damaged(value)) return;
+    // A scoped frame may consist entirely of numbered slots and punctuation.
+    // A placeholder name by itself supplies neither literal text nor a numbered slot.
+    if (key.startsWith(scopedPrefix)) {
+        if (!/\$\{\d+\}/.test(value) && !/[a-zA-Z]/.test(value.replace(/\$\{[^}]*\}/g, ''))) return;
+    } else if (!/[a-zA-Z]/.test(value)) return;
     source[key] = value;
 };
 const metadata = JSON.parse(fs.readFileSync(path.join(root, 'locales/lang.json'), 'utf8'));
@@ -50,8 +57,6 @@ const selected = requested ? locales.filter(locale => requested.includes(locale.
 const hole = '\u0000';
 const captionProperties = ['label', 'title', 'placeholder', 'description', 'textContent', 'innerText', 'okButton', 'cancelButton', 'text', 'ariaLabel', 'tooltip', 'subtitle', 'heading', 'hint', 'emptyText', 'speaker'];
 const captionAttributes = ['title', 'placeholder', 'aria-label'];
-// Keep in step with SCOPED_PREFIX in public/scripts/locale-assembly.js. A scoped key is read only by an explicit lookup.
-const scopedPrefix = 'scoped.';
 const literalTextCache = new WeakMap();
 function literalText(node) {
     if (!node || typeof node !== 'object') return null;

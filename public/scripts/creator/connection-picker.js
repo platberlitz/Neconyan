@@ -1,3 +1,5 @@
+import { translate, rendered } from './captions.js';
+import { formatLocaleSlots } from '../localization-format.js';
 import { ConnectionManagerRequestService } from '../extensions/shared.js';
 import { element, button, textField } from './fields.js';
 import { getGeneratingModel } from '../../script.js';
@@ -19,16 +21,17 @@ export function renderCreatorConnection(workspace, main) {
     }, redraw);
     const picker = (label, selected, change, fallback = false) => {
         const wrapper = element('label', 'creator-field');
-        wrapper.append(element('span', '', label));
+        const caption = element('span', '', label);
+        wrapper.append(fallback ? rendered(caption) : caption);
         const select = element('select', 'text_pole');
-        select.setAttribute('aria-label', label);
-        for (const item of [{ id: '', name: fallback ? 'Choose a profile' : 'Current connection' }, ...profiles]) {
+        rendered(select).setAttribute('aria-label', label);
+        for (const item of [{ id: '', name: fallback ? translate('Choose a profile') : translate('Current connection') }, ...profiles]) {
             const option = element('option', '', item.name);
             option.value = item.id;
             select.append(option);
         }
         if (selected && !profiles.some(profile => profile.id === selected)) {
-            const missing = element('option', '', 'Unavailable saved profile');
+            const missing = element('option', '', translate('Unavailable saved profile'));
             missing.value = selected;
             select.append(missing);
         }
@@ -37,9 +40,9 @@ export function renderCreatorConnection(workspace, main) {
         wrapper.append(select);
         return wrapper;
     };
-    group.append(picker('Connection profile', value.profile, profile => edit(next => { next.profile = profile; })));
+    group.append(picker(translate('Connection profile'), value.profile, profile => edit(next => { next.profile = profile; })));
     (value.fallbacks ?? []).forEach((id, index) => {
-        const row = picker(`Fallback ${index + 1}`, id, profile => edit(next => { next.fallbacks[index] = profile; }), true);
+        const row = picker(formatLocaleSlots(translate('Fallback ${0}', 'scoped.creator.connection_fallback', { fallbackKey: 'Fallback ${0}' }), index + 1), id, profile => edit(next => { next.fallbacks[index] = profile; }), true);
         row.append(button('Remove fallback', () => edit(next => { next.fallbacks.splice(index, 1); })));
         group.append(row);
     });

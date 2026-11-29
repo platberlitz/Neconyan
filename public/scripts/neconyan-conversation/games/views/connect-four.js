@@ -2,6 +2,8 @@
  * The Connect Four board. Each column is one button so a tap anywhere in the
  * column drops a disc, which keeps the target big on a phone.
  */
+import { translate } from '../../../i18n.js';
+import { formatLocaleSlots } from '../../../localization-format.js';
 import { h, clear } from '../../../notebooks/dom.js';
 
 /** The human always holds the red seat; the first-move option only changes who drops first. */
@@ -44,7 +46,8 @@ export function createConnectFourView({ onMove } = {}) {
                 type: 'button',
                 class: 'neco-games-cf-column',
                 dataset: { column: String(col) },
-                'aria-label': playable ? `Drop in column ${col + 1}` : `Column ${col + 1}, full`,
+                'data-i18n-ignore': '',
+                'aria-label': formatLocaleSlots(playable ? translate('Drop in column ${0}') : translate('Column ${0}, full'), col + 1),
                 disabled: !enabled,
                 onclick: () => {
                     if (enabled) {

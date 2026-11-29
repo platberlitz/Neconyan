@@ -1,3 +1,5 @@
+import { appendInterviewExchange, isInterviewQuestion } from './interview-turns.js';
+import { rendered } from './captions.js';
 import { creatorAssistantContext, creatorProposal } from './model.js';
 import { creatorGuidance } from './guidance.js';
 import { requestCreatorReply } from './assistant.js';
@@ -41,9 +43,12 @@ export async function renderInterview(workspace, main) {
     const draft = workspace.session.draft;
     main.append(element('h3', '', 'Meet the character you are writing'), element('p', 'creator-muted', 'Talk to your unsaved character, Miso, Taro or Nori. Add a character card or your own assistant from the shared Scratchpad library. This conversation stays in the draft and does not enter your chats or Mewmory. Public card fields and visible lore are sent to your current model.'));
     const transcript = element('div', 'creator-interview');
-    for (const turn of draft.interview?.turns ?? []) {
+    for (const [index, turn] of (draft.interview?.turns ?? []).entries()) {
         const row = element('section', 'creator-review-item');
-        row.append(element('h4', '', turn.speaker === 'character' ? draft.card.data.name || 'Character' : turn.speaker), element('p', 'creator-interview-text', turn.text));
+        const speaker = isInterviewQuestion(draft.interview, index)
+            ? translate('Interviewer', 'scoped.creator.interview_questioner', { fallbackKey: 'Interviewer' })
+            : turn.speaker === 'character' ? draft.card.data.name || translate('Character') : turn.speaker;
+        row.append(rendered(element('h4', '', speaker)), rendered(element('p', 'creator-interview-text', turn.text)));
         if (turn.speaker === 'character') {
             const turnActions = element('div', 'creator-actions');
             turnActions.append(button('Review as example', () => {
@@ -76,7 +81,7 @@ export async function renderInterview(workspace, main) {
             workspace.edit(next => {
                 next.interview ??= { turns: [], assistants: [] };
                 if (next.interview.turns.length >= 100) throw new Error('This interview has reached 100 turns. Clear it before continuing.');
-                next.interview.turns.push({ id: crypto.randomUUID(), speaker: 'Interviewer', text: questionText }, { id: crypto.randomUUID(), speaker, text: output });
+                appendInterviewExchange(next.interview, questionText, speaker, output);
             }, true);
         } finally { cancel.hidden = true; }
     });
@@ -151,6 +156,6 @@ export async function renderInterview(workspace, main) {
     }), false, 'creator-chip-btn'));
     main.append(assistants);
     const clear = element('details', 'creator-review-item');
-    clear.append(element('summary', '', 'Clear this interview'), element('p', 'creator-muted', 'Remove the draft conversation. Accepted examples and greetings stay in the card.'), button('Clear interview turns', () => workspace.edit(next => { if (next.interview) next.interview.turns = []; }, true), false, 'creator-chip-btn creator-danger-outline'));
+    clear.append(element('summary', '', 'Clear this interview'), element('p', 'creator-muted', 'Remove the draft conversation. Accepted examples and greetings stay in the card.'), button('Clear interview turns', () => workspace.edit(next => { if (next.interview) { next.interview.turns = []; delete next.interview.questionIds; } }, true), false, 'creator-chip-btn creator-danger-outline'));
     main.append(clear);
 }

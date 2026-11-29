@@ -9,7 +9,8 @@ import { stripForeignPortraitUrls, strictReplySanitizerOverrides } from '../neco
 import { loadStylesheetAsync } from '../dynamic-styles.js';
 import { event_types, eventSource } from '../events.js';
 import { extension_settings } from '../extensions.js';
-import { t, translate } from '../i18n.js';
+import * as i18n from '../i18n.js';
+import { formatInterfaceCount, formatLocaleSlots } from '../localization-format.js';
 import { updateMessageTokenCounts } from '../message-token-counts.js';
 import { getAssistantGender, getAssistantIconSrc } from '../neconyan-assistant-art.js';
 import { append, clear, h, formatBytes } from '../notebooks/dom.js';
@@ -81,6 +82,8 @@ import {
     clearFollowUps, clearHold, createFollowUp, createFollowUpQueues, dequeueFollowUp, enqueueFollowUp, followUpKey, followUpState,
     holdFollowUps, MAX_QUEUED_FOLLOW_UPS, reconcilePendingTransition, removeFollowUp, restoreFollowUp, takeFollowUpForEdit,
 } from './follow-up-queue.js';
+
+const { t, translate } = i18n;
 
 const STYLESHEET = 'css/neconyan-scratchpad.css?v=20261215-rail-grip-longpress';
 const PHONE_QUERY = '(max-width: 768px)';
@@ -436,7 +439,9 @@ function renderFeedbackTone(session) {
     el.feedbackTone.setDisabled(!app.source || app.sending || Boolean(pendingReply()));
     const overrides = feedbackToneOverrides(session);
     el.toneOverrides.hidden = !overrides.length;
-    el.toneOverrides.textContent = overrides.map(item => t`${assistantInfo(item.id).name} uses ${feedbackToneLabel(item.tone)}`).join(', ');
+    el.toneOverrides.textContent = overrides.map(item => formatLocaleSlots(
+        translate('${0} uses ${1}', 'scoped.scratchpad.feedback_tone', { fallbackKey: '${0} uses ${1}' }),
+        assistantInfo(item.id).name, feedbackToneLabel(item.tone))).join(', ');
 }
 
 async function changeFeedbackTone(tone) {
@@ -627,11 +632,11 @@ function removeQueuedFollowUp(id) {
 
 function renderFollowUpItem(item) {
     const count = item.attachments.length;
-    const files = count === 1 ? t`1 file` : t`${count} files`;
+    const files = formatInterfaceCount('queue_files', count, i18n);
     const preview = item.text.replace(/\s+/g, ' ').trim();
     return h('li', { class: 'scratchpad-queue-item' },
         h('span', { class: 'scratchpad-queue-text', 'data-i18n-ignore': '', title: item.text || null, text: preview || files }),
-        count && preview ? h('span', { class: 'scratchpad-queue-files', title: files },
+        count && preview ? h('span', { class: 'scratchpad-queue-files', 'data-i18n-ignore': '', title: files },
             h('i', { class: 'fa-solid fa-paperclip', 'aria-hidden': 'true' }),
             h('span', { class: 'sr-only', text: files }),
             h('span', { 'aria-hidden': 'true', text: String(count) })) : null,
@@ -844,7 +849,7 @@ function buildChatPanel() {
     el.pinnedNote = iconButton(t`Pinned note`, () => void editPinnedNote(), { icon: 'fa-thumbtack', className: 'scratchpad-pinned-note', title: t`Edit the session's pinned note or story tracker` });
     el.feedbackTone = feedbackToneSlider({ id: 'scratchpad-feedback-tone', tone: DEFAULT_FEEDBACK_TONE, compact: true,
         onChange: tone => void changeFeedbackTone(tone) });
-    el.toneOverrides = h('span', { class: 'scratchpad-tone-overrides' });
+    el.toneOverrides = h('span', { class: 'scratchpad-tone-overrides', 'data-i18n-ignore': '' });
     el.summary = h('div', { class: 'scratchpad-summary' });
     el.messages = h('div', { class: 'scratchpad-messages' });
     el.replyStatus = h('div', { class: 'sr-only', role: 'status' });
@@ -3872,12 +3877,12 @@ function contextPillLabels(settings, source = app.source) {
         pills.push(t`Note discussion`);
     } else if (kind === 'general') {
         const books = generalLorebooks(source, settings).length;
-        if (books) pills.push(countLabel(books, t`1 lorebook`, t`${books} lorebooks`));
+        if (books) pills.push(formatInterfaceCount('context_lorebooks', books, i18n));
     } else if (settings.picked?.length) {
-        pills.push(picksMatchSource(settings, source) ? t`${settings.picked.length} picked` : t`No messages`);
+        pills.push(picksMatchSource(settings, source) ? formatInterfaceCount('context_picked', settings.picked.length, i18n) : t`No messages`);
     } else {
         const depth = Number(settings.depth) || 0;
-        pills.push(depth ? countLabel(depth, t`1 msg`, t`${depth} msgs`) : t`No messages`);
+        pills.push(depth ? formatInterfaceCount('context_messages', depth, i18n) : t`No messages`);
     }
     if (kind !== 'notebook') {
         if (include.card && (kind !== 'general' || source.avatar)) pills.push(t`Card`);
@@ -3891,7 +3896,7 @@ function contextPillLabels(settings, source = app.source) {
         if (include.appEvidence === true) pills.push(t`Diagnostics`);
         if (include.appSource === true) pills.push(t`Source code`);
         const tools = contextToolNames(kind).filter(name => include[name] === true).length;
-        if (tools) pills.push(countLabel(tools, t`1 tool`, t`${tools} tools`));
+        if (tools) pills.push(formatInterfaceCount('context_tools', tools, i18n));
     }
     const notes = settings.notes?.length ?? 0;
     if (notes) pills.push(countLabel(notes, t`1 note`, t`${notes} notes`));
@@ -3902,7 +3907,7 @@ function contextPillLabels(settings, source = app.source) {
 function renderContextPills() {
     const list = h('ul', { class: 'scratchpad-context-pills', 'aria-label': t`Shared with the assistants` });
     const update = settings => {
-        list.replaceChildren(...contextPillLabels(settings).map(text => h('li', { class: 'scratchpad-context-pill', text })));
+        list.replaceChildren(...contextPillLabels(settings).map(text => h('li', { class: 'scratchpad-context-pill', 'data-i18n-ignore': '', text })));
     };
     update(liveContextSettings());
     app.contextLive.push(update);
@@ -3911,7 +3916,7 @@ function renderContextPills() {
 
 /* Remembers a drawer the user opened or closed, so a redraw after a save keeps it as they left it. */
 function contextDrawer(id, title, { badge, open = false, className = '' } = {}, ...children) {
-    const badgeText = badge ? h('span', { class: 'scratchpad-badge scratchpad-drawer-badge' }) : null;
+    const badgeText = badge ? h('span', { class: 'scratchpad-badge scratchpad-drawer-badge', 'data-i18n-ignore': '' }) : null;
     const details = h('details', {
         class: ['scratchpad-drawer', className].filter(Boolean).join(' '),
         'data-context-drawer': id,
@@ -4142,7 +4147,7 @@ function renderContext({ force = true } = {}) {
         !picksMatch && settings.picked.length
             ? h('p', { class: 'scratchpad-muted scratchpad-picks-warning', role: 'status', text: t`These picks belong to another chat. Clear them or pick messages here.` }) : null,
         contextDrawer('picks', t`Pick specific messages and swipes`, {
-            badge: live => !live.picked?.length ? t`Using recent` : picksMatchSource(live, app.source) ? t`${live.picked.length} picked` : t`Another chat`,
+            badge: live => !live.picked?.length ? t`Using recent` : picksMatchSource(live, app.source) ? formatInterfaceCount('context_picked', live.picked.length, i18n) : t`Another chat`,
             open: settings.picked.length > 0,
         }, untitled(renderPicks(settings))));
 
@@ -4165,7 +4170,7 @@ function renderContext({ force = true } = {}) {
         showLore ? contextDrawer('lore', t`Lorebook entries`, {
             badge: live => {
                 const count = Object.keys(live.loreOverrides ?? {}).length;
-                return count ? countLabel(count, t`1 override`, t`${count} overrides`) : t`Auto`;
+                return count ? formatInterfaceCount('context_overrides', count, i18n) : t`Auto`;
             },
             open: Object.keys(settings.loreOverrides ?? {}).length > 0,
         }, untitled(renderLore(settings, () => restore(true)))) : null);
@@ -4193,7 +4198,7 @@ function renderContext({ force = true } = {}) {
     const tools = notebook ? null : contextDrawer('tools', t`Tools and styling`, {
         badge: live => {
             const count = toolNames.filter(name => live.include?.[name] === true).length;
-            return t`${count} shared`;
+            return formatInterfaceCount('context_shared', count, i18n);
         },
         open: toolNames.some(name => include[name] === true),
     }, rows(
@@ -4218,7 +4223,7 @@ function renderContext({ force = true } = {}) {
         others.length ? contextDrawer('other-assistants', t`Other assistants (${others.length})`, {
             badge: live => {
                 const count = customisedIn(live);
-                return count ? t`${count} custom` : t`Default`;
+                return count ? formatInterfaceCount('context_custom', count, i18n) : t`Default`;
             },
             open: customised > 0,
         }, others.map(connectionField)) : null);

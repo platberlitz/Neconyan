@@ -5,6 +5,7 @@ import {
     KIND_AMBIENT,
     KIND_CHARACTER,
     KIND_PERSONA,
+    unnamedPersonas,
     SETTINGS_KEY,
     buildCarryoverBlock,
     deriveAccounts,
@@ -358,11 +359,14 @@ export function getPersona(personaId = ctx().userAvatar, scenarioNoteIds = []) {
             description.push(`(${note.name})\n${note.description.trim()}`);
         }
     }
-    return {
+    const name = context.powerUserSettings?.personas?.[entityId] || (entityId === context.userAvatar ? context.name1 : '');
+    const persona = {
         entityId,
-        name: context.powerUserSettings?.personas?.[entityId] || (entityId === context.userAvatar ? context.name1 : '') || 'You',
+        name: name || 'You',
         description: description.filter(Boolean).join('\n\n'),
     };
+    if (!name) unnamedPersonas.add(persona);
+    return persona;
 }
 
 export async function currentAccounts(sessionId = ensureActiveSession().id) {
