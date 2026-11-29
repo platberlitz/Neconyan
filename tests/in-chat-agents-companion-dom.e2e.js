@@ -163,6 +163,63 @@ for (const viewport of [{ width: 393, height: 852 }, { width: 1280, height: 900 
             await expect(lock).toHaveAttribute('title', translations['Keep panel open until unlocked']);
         });
 
+        test('switching panel tabs keeps both tabs and draws the pressed controls in their new state', async ({ page }) => {
+            await page.evaluate(() => {
+                document.getElementById('root').id = 'ica--tracker-panel';
+                window.t = (strings, ...values) => strings.reduce((text, part, index) => text + part + (values[index] ?? ''), '');
+                window.translate = text => text;
+                window.collectPanelAgentStates = () => [];
+                window.areAgentsGloballyEnabled = () => false;
+                window.getPanelActiveAgentBadge = () => 'Reply agent';
+                window.enabledAgents = new Set(['prose']);
+                window.collectPanelActiveAgents = () => [{ id: 'prose', name: 'Prose polish' }, { id: 'recap', name: 'Recap' }]
+                    .map(agent => ({ agent, enabled: window.enabledAgents.has(agent.id) }));
+                window.getAgentById = id => ({ id });
+            });
+            await page.addScriptTag({ content: [
+                'let panelLocked = false, livePreview = null, panelSearchQuery = "", panelActiveTab = "companions"; const panelOpen = true, panelLauncher = "handle";',
+                'const panelHooks = { toggleAgentEnabled: async agent => { window.enabledAgents.has(agent.id) ? window.enabledAgents.delete(agent.id) : window.enabledAgents.add(agent.id); renderPanel(); } };',
+                declarations(`${companionPath}companion-panel.js`, [
+                    'buildPanelRunButtonHtml', 'buildPanelRunButtonsHtml', 'buildPanelActiveAgentsHtml', 'buildPanelHtml',
+                    'setCompanionPanelTab', 'handlePanelAction',
+                ]),
+                `function renderPanel() {
+                    window.patchCompanionView(window.$('#ica--tracker-panel'), buildPanelHtml(), () => true, { listSelector: '#ica--tpanel-results', itemKey: 'agentId' });
+                }
+                renderPanel();
+                window.$('#ica--tracker-panel').on('click', '[data-action]', event => {
+                    window.panelAction = window.runCompanionViewAction(event.currentTarget, () => handlePanelAction(event));
+                });`,
+            ].join('\n') });
+
+            const tabs = page.getByRole('tab');
+            const companionsTab = page.getByRole('tab', { name: 'Companions' });
+            const agentsTab = page.getByRole('tab', { name: /Active agents/ });
+            for (const [pressed, other, shownPanel] of [[agentsTab, companionsTab, '#ica--tpanel-active-agents'], [companionsTab, agentsTab, '#ica--tpanel-results'], [agentsTab, companionsTab, '#ica--tpanel-active-agents']]) {
+                await pressed.click();
+                await page.evaluate(() => window.panelAction);
+                await expect(tabs).toHaveCount(2);
+                await expect(pressed).toHaveAttribute('aria-selected', 'true');
+                await expect(pressed).toHaveClass(/is-active/);
+                await expect(other).toHaveAttribute('aria-selected', 'false');
+                await expect(other).not.toHaveClass(/is-active/);
+                await expect(pressed).not.toHaveAttribute('data-ica-busy', 'true');
+                await expect(page.locator(shownPanel)).toBeVisible();
+            }
+            expect(await tabs.evaluateAll(nodes => nodes.map(node => node.dataset.panelTab))).toEqual(['companions', 'agents']);
+
+            const recap = page.locator('[data-action="panel-toggle-agent"][data-agent-id="recap"]');
+            await expect(recap).toHaveAttribute('aria-pressed', 'false');
+            await recap.click();
+            await page.evaluate(() => window.panelAction);
+            await expect(recap).toHaveAttribute('aria-pressed', 'true');
+            await expect(recap).toHaveClass(/is-enabled/);
+            await expect(recap).toHaveText('On');
+            await expect(recap).toBeEnabled();
+            await expect(agentsTab).toContainText('2/2');
+            await expect(page.locator('[data-action="panel-toggle-agent"]')).toHaveCount(2);
+        });
+
         test('real sanitisation and CSS decoding cannot create actions or executable markup', async ({ page }) => {
             await page.evaluate(() => {
                 window.executed = false;
