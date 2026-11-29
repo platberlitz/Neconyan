@@ -6,6 +6,7 @@
 - **Agents**, **Mewmory** and **Story Mode** can now translate whole captions and counts while keeping your character names, notes and preset names as you wrote them.
 - If you use **Português (Brasil)**, dates in **Change history** now use Brazilian Portuguese formatting and your saved language choice still works.
 - The **Agents** page has a cleaner layout with a dedicated **Library** tab, calmer cards, a unified **Companion** setup, a lighter starter set on new accounts, and a tidier **Edit Agent** sheet.
+- Switching between **Companions** and **Active agents** in the Companions panel no longer makes the other tab vanish.
 
 ### Merged Staging PRs
 - PR #1053 (2026-11-29) `fix(i18n): localise dynamic interface captions`
@@ -15,6 +16,7 @@
 - PR #1057 (2026-11-29) `fix(regex): preserve card identifiers when translating labels`
 - PR #1058 (2026-11-29) `fix(localisation): clarify memory sharing and other chat captions`
 - PR #1059 (2026-11-29) `feat(agents): redesign workspace, cards, Library, Companions and editor`
+- PR #1060 (2026-11-29) `fix(companions): keep both panel tabs when switching`
 
 ## v1.6.1
 
