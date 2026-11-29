@@ -1,3 +1,4 @@
+/* global window */
 import { expect } from '@playwright/test';
 import { send, test } from './neconyan-conversation-durable-fixture.js';
 

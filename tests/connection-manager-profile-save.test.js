@@ -54,15 +54,15 @@ describe('connection manager profile save wiring', () => {
 
     test('holds an included blank proxy through profile application and releases its signal', () => {
         const source = getFunctionSource('applyConnectionProfile');
-        expect(source).toContain("profile.proxy === '' && !profile.exclude?.includes('proxy')");
+        expect(source).toContain('profile.proxy === \'\' && !profile.exclude?.includes(\'proxy\')');
         const begin = source.indexOf('beginBlankProfileProxy(signal);');
         const select = source.indexOf('selectBlankProfileProxy({ silent: true });');
         const loop = source.indexOf('for (const command of commands)');
         expect(begin).toBeGreaterThanOrEqual(0);
         expect(select).toBeGreaterThan(begin);
         expect(loop).toBeGreaterThan(select);
-        expect(source).toContain("blankProxy && command === 'proxy'");
-        expect(source).toContain("Promise.resolve(selectBlankProfileProxy()).then(() => 'None')");
+        expect(source).toContain('blankProxy && command === \'proxy\'');
+        expect(source).toContain('Promise.resolve(selectBlankProfileProxy()).then(() => \'None\')');
         expect(source).toContain('if (blankProxy) endBlankProfileProxy(signal);');
     });
 
