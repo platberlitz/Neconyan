@@ -17,7 +17,21 @@ function syncResizerAttributes(target, source) {
 function controlKey(element) {
     const agent = element.closest('[data-agent-id]')?.dataset.agentId ?? '';
     const entry = element.closest('.ica--tpanel-history-entry')?.dataset.messageIndex ?? '';
-    return JSON.stringify([agent, entry, element.tagName, element.dataset.role || element.dataset.action || element.classList[0] || '', element.dataset.plotScope || '']);
+    return JSON.stringify([agent, entry, element.tagName, element.dataset.role || element.dataset.action || element.classList[0] || '', element.dataset.plotScope || '', element.dataset.panelTab || '']);
+}
+
+// A pending handler keeps its button, but the button shows what the fresh markup says.
+function syncBusyControl(previous, fresh) {
+    if (!previous.dataset?.icaBusy || previous.matches('input, textarea, select')) return;
+    const disabled = previous.disabled;
+    for (const { name } of [...previous.attributes]) {
+        if (name !== 'data-ica-busy' && !fresh.hasAttribute(name)) previous.removeAttribute(name);
+    }
+    for (const { name, value } of [...fresh.attributes]) {
+        if (previous.getAttribute(name) !== value) previous.setAttribute(name, value);
+    }
+    if (previous.innerHTML !== fresh.innerHTML) previous.replaceChildren(...fresh.childNodes);
+    if ('disabled' in previous) previous.disabled = disabled;
 }
 
 // Keep edits through a redraw, but refresh an untouched objective when the agent editor saves it.
@@ -58,13 +72,17 @@ function captureViewState(nodes, sameScope) {
 
 function restoreViewState(nodes, state) {
     if (!state.sameScope) return;
+    // One live node can only take one place; moving it twice would delete a control.
+    const placed = new Set();
     for (const control of findWithin(nodes, freshControlSelector)) {
         const previous = state.controls.get(controlKey(control));
-        if (previous && !control.closest(contentSelector)) {
+        if (previous && !placed.has(previous) && !control.closest(contentSelector)) {
+            placed.add(previous);
             reconcilePlotObjective(previous, control);
             if (previous.matches?.('[data-role="panel-resizer"]')) {
                 syncResizerAttributes(previous, control);
             }
+            syncBusyControl(previous, control);
             control.replaceWith(previous);
         }
     }
