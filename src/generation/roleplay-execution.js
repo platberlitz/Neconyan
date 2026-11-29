@@ -67,6 +67,7 @@ import { lastPromptRecorder, roleplayPromptKeys } from '../scratchpad/last-promp
 const MAX_REPLY_BYTES = 256 * 1024;
 const REQUEST_OVERRIDES = new Set(['temperature', 'top_p', 'top_k', 'min_p', 'seed', 'frequency_penalty',
     'presence_penalty', 'repetition_penalty', 'stop', 'stopping_strings']);
+const clearedAgentHistoryPreview = Object.freeze({ inChatAgentTransformHistory: undefined, inChatAgentPreGenerationInterceptHistory: undefined });
 
 /** Server Agents write for the speaker, so memories recalled for one speaker's view reach them only for that speaker, as in the page. */
 function agentMewmory(memory, speaker) {
@@ -438,14 +439,26 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
                     return { waiting: true, approval: intercepted.approval };
                 }
                 const pre = readArtifact(directories, job.id, 'roleplay-agents-pre');
+                const preIntercept = readArtifact(directories, job.id, 'roleplay-agent-intercepts:pre-generation');
+                const interceptHistory = [...(preIntercept?.runs ?? []), ...intercepted.runs];
                 const onProgress = results => publishRoleplayPreview(context, { inChatAgentCompanionResults: results });
-                const onPostProgress = post => publishTextPreview(post.text, { ...post.extra, stage: 'agents' });
+                // The draft shows the Agent changes icon as soon as the post-reply
+                // Agents finish, so it does not wait for Companions, translation,
+                // speech and the save. Frames from a pass still running clear any
+                // history an earlier failed pass published.
+                const onPostProgress = post => publishTextPreview(post.text, { ...post.extra, ...clearedAgentHistoryPreview, stage: 'agents' });
+                const publishPostFinished = post => publishTextPreview(post.text, {
+                    inChatAgents: post.extra.inChatAgents,
+                    inChatAgentTransformHistory: post.extra.inChatAgentTransformHistory,
+                    inChatAgentPreGenerationInterceptHistory: interceptHistory.length ? interceptHistory : undefined,
+                    stage: 'companions',
+                });
                 let post, companions;
                 if (request.worldInfo.agents.concurrentCompanions) {
                     const shared = { ...context, providerScope: createProviderScope(context) };
                     const settled = await Promise.allSettled([
                         runRoleplayAgentPostprocessing(shared, { ...options, value: intercepted.value, onTextProgress: onPostProgress }).then(post => {
-                            publishTextPreview(post.text, { inChatAgents: post.extra.inChatAgents, stage: 'companions' });
+                            publishPostFinished(post);
                             return post;
                         }),
                         runRoleplayCompanions(shared, { ...options, effect, value: roleplayAgentOutputBaseline(intercepted.value, pre), onProgress }),
@@ -455,7 +468,7 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
                     [post, companions] = settled.map(item => item.value);
                 } else {
                     post = await runRoleplayAgentPostprocessing(context, { ...options, value: intercepted.value, onTextProgress: onPostProgress });
-                    publishTextPreview(post.text, { inChatAgents: post.extra.inChatAgents, stage: 'companions' });
+                    publishPostFinished(post);
                     companions = await runRoleplayCompanions(context, { ...options, effect, value: post.text, continuityRuns: post.runs, onProgress });
                 }
                 if (post.runs?.some(run => run?.mode === 'append' && run.status === 'error')) markRoleplayAgentsPartlyFailed(context);
@@ -464,8 +477,7 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
                 else output.text = post.text;
                 message.extra = { ...message.extra, ...post.extra };
                 if (Object.keys(companions.results).length) message.extra.inChatAgentCompanionResults = companions.results;
-                const preIntercept = readArtifact(directories, job.id, 'roleplay-agent-intercepts:pre-generation');
-                if (preIntercept?.runs?.length || intercepted.runs.length) message.extra.inChatAgentPreGenerationInterceptHistory = [...(preIntercept?.runs ?? []), ...intercepted.runs];
+                if (interceptHistory.length) message.extra.inChatAgentPreGenerationInterceptHistory = interceptHistory;
                 output.agentProof = { pre: pre.hash, base: baseProof.hash, intercepts: intercepted.hash, post: post.hash, companions: companions.hash };
             };
             let agentResult;
@@ -505,7 +517,7 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
                         console.warn('[Agents] The reply will be saved without the remaining Agent changes.', finalError?.message ?? finalError);
                         output = structuredClone(mainOutput);
                         reply = output.message ?? output.messages?.[0] ?? output;
-                        publishRoleplayPreview(context, { inChatAgentCompanionResults: {} });
+                        publishRoleplayPreview(context, { inChatAgentCompanionResults: {}, ...clearedAgentHistoryPreview });
                     }
                 }
             }
