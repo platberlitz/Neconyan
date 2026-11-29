@@ -367,6 +367,7 @@ function main() {
 
     if (versionTargets.size === 0) {
         console.log('No bundled agent template content changes need version bumps.');
+        writeCatalogueRevision(options.dryRun);
         return;
     }
 
