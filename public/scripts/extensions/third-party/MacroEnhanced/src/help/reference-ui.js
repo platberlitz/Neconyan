@@ -10,6 +10,13 @@ import { renderMacroText } from '../ui/macro-text.js';
 import { uiState } from '../ui/ui-state.js';
 import { TOPICS } from './topics.js';
 import { foldSearchText } from '../../../../../util/fuzzy-search.js';
+import { formatLocaleSlots } from '../../../../../localization-format.js';
+
+function returnCaption(type) {
+    if (!type) return '';
+    const translate = globalThis.SillyTavern?.getContext?.()?.translate ?? (text => text);
+    return formatLocaleSlots(translate('Returns ${0}', 'scoped.macro_enhanced.returns_type', { fallbackKey: 'Returns ${0}' }), type);
+}
 
 const GUIDES_KEY = 'guides';
 const COMMANDS_KEY = 'commands';
@@ -204,7 +211,9 @@ export function renderReferenceTab(container, { onInsert } = {}) {
         const badges = el('div', 'me-ref-badges');
         for (const [className, text] of entries) {
             if (text) {
-                badges.appendChild(el('span', className, text));
+                const badge = el('span', className, text);
+                if (className === 'me-ref-returns') badge.setAttribute('data-i18n-ignore', '');
+                badges.appendChild(badge);
             }
         }
         if (badges.childElementCount) {
@@ -232,7 +241,7 @@ export function renderReferenceTab(container, { onInsert } = {}) {
         body.appendChild(el('p', 'me-ref-description', entry.description));
         renderArgs(body, entry.unnamedArgs, false);
         renderBadges(body, [
-            ['me-ref-returns', entry.returns ? `Returns ${entry.returns}` : ''],
+            ['me-ref-returns', returnCaption(entry.returns)],
             ['me-ref-badge', entry.list ? 'takes any number of values' : ''],
             ['me-ref-badge', entry.delayArgResolution ? 'only the used branch is evaluated' : ''],
             ['me-ref-badge', entry.aliases?.length ? `also {{${entry.aliases.join('}}, {{')}}}` : ''],
@@ -251,7 +260,7 @@ export function renderReferenceTab(container, { onInsert } = {}) {
         helpStringNodes(help, command.helpString);
         body.appendChild(help);
         renderArgs(body, command.args, true);
-        renderBadges(body, [['me-ref-returns', command.returns ? `Returns ${command.returns}` : '']]);
+        renderBadges(body, [['me-ref-returns', returnCaption(command.returns)]]);
     }
 
     function renderItem(item, openGroup, startExpanded) {

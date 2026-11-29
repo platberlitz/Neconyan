@@ -41,7 +41,7 @@ function wordForms(term) {
 }
 
 function normalize(text) {
-    return String(text ?? '').toLowerCase().replace(/[‘’]/g, '\'').replace(/[“”]/g, '"').replace(/\s+/g, ' ');
+    return String(text ?? '').normalize('NFKC').toLowerCase().replace(/[\u200b\ufeff]/g, '').replace(/[‘’]/g, '\'').replace(/[“”]/g, '"').replace(/\s+/g, ' ');
 }
 
 /** The lower-case words of a settings search, without empty entries. */
@@ -50,9 +50,14 @@ export function searchTerms(query) {
 }
 
 /** True when every search word, or one of its synonyms, appears in the text. */
-export function matchesTerms(text, terms) {
+export function matchesTerms(text, terms, aliases = {}) {
     const haystack = normalize(text);
-    return terms.every(term => wordForms(term).some(form => haystack.includes(form)));
+    return terms.every(term => {
+        const alternatives = Object.entries(aliases)
+            .filter(([, label]) => label && normalize(label).includes(term))
+            .flatMap(([source]) => wordForms(source));
+        return [...wordForms(term), ...alternatives].some(form => haystack.includes(form));
+    });
 }
 
 /**
@@ -62,15 +67,19 @@ export function matchesTerms(text, terms) {
  * @param {Record<string, string>} roleLabels
  * @returns {{ role: string, label: string, settings: string[] }[]}
  */
-export function otherRoleMatches(terms, currentRole, roleLabels) {
+export function otherRoleMatches(terms, currentRole, roleLabels, { caption = text => text, aliases = {} } = {}) {
     if (!terms.length) return [];
     const found = new Map();
     for (const setting of ROLE_ONLY_SETTINGS) {
         if (setting.roles.includes(currentRole)) continue;
+        const label = caption(setting.label);
         for (const role of setting.roles) {
-            if (!roleLabels[role] || !matchesTerms([roleLabels[role], setting.label, setting.words].join(' '), terms)) continue;
-            if (!found.has(role)) found.set(role, { role, label: roleLabels[role], settings: [] });
-            found.get(role).settings.push(setting.label);
+            if (!roleLabels[role]) continue;
+            const roleLabel = caption(roleLabels[role]);
+            const text = [roleLabel, roleLabels[role], label, setting.label, setting.words].join(' ');
+            if (!matchesTerms(text, terms, aliases)) continue;
+            if (!found.has(role)) found.set(role, { role, label: roleLabel, settings: [] });
+            found.get(role).settings.push(label);
         }
     }
     return Object.keys(roleLabels).filter(role => found.has(role)).map(role => found.get(role));

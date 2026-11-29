@@ -72,7 +72,7 @@ const popupShow = jest.fn(() => popupAnswer);
 jest.unstable_mockModule('../public/scripts/popup.js', () => ({
     POPUP_TYPE: { CONFIRM: 'confirm' }, POPUP_RESULT: { AFFIRMATIVE: 1 }, Popup: class { show() { return popupShow(); } },
 }));
-jest.unstable_mockModule('../public/scripts/utils.js', () => ({ uuidv4: () => 'memory-test-submission' }));
+jest.unstable_mockModule('../public/scripts/utils.js', () => ({ escapeHtml: text => text, uuidv4: () => 'memory-test-submission' }));
 jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
     t: (strings, ...values) => strings.reduce((text, part, index) => text + part + (values[index] ?? ''), ''),
     translate: text => text === 'Needs attention' ? 'Bitte überprüfen' : text,

@@ -84,6 +84,7 @@ let profiles;
 let store;
 let tree;
 
+await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ translate: text => text }));
 await jest.unstable_mockModule('../public/script.js', () => ({
     eventSource: events,
     event_types: eventTypes,

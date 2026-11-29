@@ -106,7 +106,7 @@ function collectHtmlString(value) {
 const codeOnlyCalls = new Set(['querySelector', 'querySelectorAll', 'closest', 'matches', 'getElementById', 'getElementsByClassName', 'addEventListener',
     'removeEventListener', 'dispatchEvent', 'getItem', 'setItem', 'removeItem', 'getAttribute', 'hasAttribute', 'removeAttribute', 'toggleAttribute',
     'fetch', 'includes', 'startsWith', 'endsWith', 'indexOf', 'split', 'replace', 'replaceAll', 'match', 'test', 'require', 'import', 'postMessage', 'Error', 'TypeError', 'RangeError', 'SyntaxError', 'CustomEvent', 'Event', 'RegExp', 'Symbol', 'getContext']);
-const codeOnlyKeys = new Set(['id', 'key', 'type', 'name', 'value', 'class', 'className', 'icon', 'selector', 'event', 'role', 'mode', 'source', 'tag', 'url', 'path', 'method', 'kind', 'action', 'shellKey', 'tabId', 'prompt', 'content', 'template', 'system', 'instruction']);
+const codeOnlyKeys = new Set(['id', 'key', 'fallbackKey', 'type', 'name', 'value', 'class', 'className', 'icon', 'selector', 'event', 'role', 'mode', 'source', 'tag', 'url', 'path', 'method', 'kind', 'action', 'shellKey', 'tabId', 'prompt', 'content', 'template', 'system', 'instruction']);
 // Reference text written for the model, not for the page.
 const modelOnlyFiles = /neconyan-assistant-knowledge(?:[\\/]|\.js$)/;
 // DOM KeyboardEvent.key names used in key-filter lists (Set or array) are code tokens, not UI captions.

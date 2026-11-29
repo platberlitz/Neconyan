@@ -170,6 +170,30 @@ describe('Pawthfinder diagnostics', () => {
             .toBe('Enabled (default pipeline). Last run injected 1 entry.');
     });
 
+    test.each([
+        ['is-is', [0, 1, 11, 21, 31, 101, 111], ['0 færslur', '1 færsla', '11 færslur', '21 færsla', '31 færsla', '101 færsla', '111 færslur']],
+        ['ar-sa', [0, 1, 2, 3, 10, 11, 100, 250], ['مدخلات: 0', '1 مدخل', 'مدخلات: 2', 'مدخلات: 3', 'مدخلات: 10', 'مدخلات: 11', 'مدخلات: 100', 'مدخلات: 250']],
+        ['ru-ru', [1, 2, 5, 21], ['1 запись', 'записей: 2', 'записей: 5', 'записей: 21']],
+        ['uk-ua', [1, 2, 5, 21], ['1 запис', 'записів: 2', 'записів: 5', 'записів: 21']],
+    ])('uses the shipped stage count forms for %s', async (locale, counts, expected) => {
+        const supplement = JSON.parse(readFileSync(new URL(`../public/locales/neconyan/${locale}.json`, import.meta.url), 'utf8'));
+        const { scoped } = assembleLocaleData({ supplement });
+        const context = globalThis.window.SillyTavern.getContext();
+        globalThis.window.SillyTavern.getContext = () => ({ ...context, translate: (text, key) => scoped[key] ?? text });
+        globalThis.document = { documentElement: { lang: locale } };
+        try {
+            replaceSettings({ enabledLorebooks: ['Manual Book'], pipelineEnabled: true, pipelineId: 'default' });
+            logPathfinderRetrievalDetail({
+                mode: 'pipeline', stageResults: counts.map(count => ({ promptId: 'Default', entriesFound: count })),
+                metadata: { selectedEntryCount: 0, candidateCount: 5 },
+            });
+            const results = await runDiagnostics();
+            expect(results['Pipeline Mode'].message).toContain(expected.map(caption => `Default: ${caption}`).join('; '));
+        } finally {
+            delete globalThis.document;
+        }
+    });
+
     test('translates multi-stage zero-selection diagnostics completely in tr-tr via SillyTavern translate', async () => {
         const readJson = rel => JSON.parse(readFileSync(new URL(`../public/locales/${rel}`, import.meta.url), 'utf8'));
         const { dictionary, scoped } = assembleLocaleData({

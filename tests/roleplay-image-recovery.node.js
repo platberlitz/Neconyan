@@ -8,7 +8,7 @@ const { scanRoleplayImages, applyRoleplayImageRepair, discardRoleplayImageRepair
 const { roleplayNativeHost } = await import('../src/endpoints/chats.js');
 const { readRoleplayAccount, roleplayHash, readRoleplayFile, withRoleplayAccountLock, roleplayStoreDirectory } = await import('../src/roleplay-store.js');
 const { commitSingleChatWrite } = await import('../src/roleplay-lifecycle.js');
-const { repairDirectory, pinnedImageRepairReceipts, readRepairJson, writeRepairJson, assertRepairUnstarted, ensureRepairStore } = await import('../src/roleplay-image-repair-store.js');
+const { repairDirectory, pinnedImageRepairReceipts, readRepairJson, writeRepairJson, assertRepairUnstarted, ensureRepairStore, repairCatalogue, reserveRepair } = await import('../src/roleplay-image-repair-store.js');
 function setup(t, group = false) {
     const f = fixture(t, group);
     f.records[1].extra.media = [{ type: 'image', url: 'data:image/png;base64,old-broken-image', title: 'Keep this stored label' }];
@@ -104,6 +104,26 @@ test('changed source and changed retry intent refuse without overwriting current
     assert.equal(readRoleplayFile(f.filename).rawHash, after);
     assert.equal(result.revision, 2);
     assert.equal(roleplayHash(f.input.account).length, 64);
+});
+
+test('a controlled second reservation refuses changed saved inputs without tagging an integrity error', t => {
+    const f = setup(t);
+    const id = roleplayHash([f.scope.accountId, f.scope.dataEpoch, 'image-repair', f.input.key]);
+    assert.throws(() => applyRoleplayImageRepair(f.scope, f.input, roleplayNativeHost, {
+        checkpoint(phase) { if (phase === 'plan-staged') throw new Error('stop after staging'); },
+    }), /stop after staging/);
+    const plan = readRepairJson(path.join(repairDirectory(f.scope), id + '.plan.json')).value;
+    const previous = repairCatalogue(f.scope).value;
+    withRoleplayAccountLock(f.scope, lease => {
+        assert.throws(() => reserveRepair(lease, id, previous.entries[id].bytes + 1, plan), error => {
+            assert.equal(error.message, 'This repair already has different saved inputs.');
+            assert.equal(error.code, 'ROLEPLAY_IMAGE_RECOVERY');
+            assert.equal(error.status, 409);
+            assert.notEqual(error.integrity, true);
+            return true;
+        });
+    });
+    assert.deepEqual(repairCatalogue(f.scope).value, previous);
 });
 
 // A second Undo of one change (a stale list, another window): the saved records, not the key's text, decide whether to say it was already undone.

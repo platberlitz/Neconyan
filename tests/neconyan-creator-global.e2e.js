@@ -46,6 +46,71 @@ async function savedPreferences(account) {
     return JSON.parse((await account.post('/api/settings/get')).settings).extension_settings.neconyan_creator;
 }
 
+test('Catelier builds complete localisation captions while keeping named draft and collaborator data raw', async ({ app }) => {
+    const account = await app.account();
+    const named = privateDraft('caption-fixture-named', 'Cat Maid');
+    named.interview = { turns: [], assistants: [
+        { id: 'named-helper', name: 'Cat Maid', instructions: 'Read the draft.', examples: '' },
+        { id: 'unnamed-helper', name: '', instructions: 'Read the draft.', examples: '' },
+    ] };
+    const unnamed = privateDraft('caption-fixture-unnamed', '');
+    const explicitFallbackSpelling = privateDraft('caption-fixture-explicit-name', 'Untitled character');
+    for (const draft of [named, unnamed, explicitFallbackSpelling]) {
+        const saved = await account.context.request.post('/api/creator/save', {
+            headers: { ...account.headers, 'X-Neconyan-Account': 'default-user' }, data: { draft, expectedRevision: null },
+        });
+        expect(saved.ok(), await saved.text()).toBe(true);
+    }
+    const page = await account.open({ workspace: false });
+    await page.evaluate(async () => {
+        const { addLocaleData, getCurrentLocale } = await import('/scripts/i18n.js');
+        addLocaleData(getCurrentLocale(), {
+            'Cat Maid': 'An incorrect second translation',
+            'Untitled character': 'Fixture display fallback',
+            'scoped.creator.discard_named': 'Fixture discard [${0}]',
+            'scoped.creator.discard_untitled': 'Fixture discard untitled',
+            'scoped.creator.recover_named': 'Fixture recover [${0}]',
+            'scoped.creator.recover_untitled': 'Fixture recover untitled',
+            'scoped.creator.reset_director': 'Fixture reset director',
+            'scoped.creator.reset_grounded': 'Fixture reset grounded',
+            'scoped.creator.reset_macros': 'Fixture reset macros',
+            'scoped.creator.add_alt_greetings': 'Fixture add alternate greetings',
+            'scoped.creator.add_group_greetings': 'Fixture add group greetings',
+            'scoped.creator.add_tags': 'Fixture add tags',
+            'scoped.creator.ask_collaborator_named': 'Fixture ask [${0}]',
+            'scoped.creator.ask_collaborator_unnamed': 'Fixture ask unnamed',
+            'scoped.creator.edit_collaborator_named': 'Fixture edit [${0}]',
+            'scoped.creator.edit_collaborator_unnamed': 'Fixture edit unnamed',
+        });
+    });
+    const creator = await openCatelier(page);
+    await expect(creator.getByRole('button', { name: 'Fixture discard [Cat Maid]', exact: true })).toBeVisible();
+    await expect(creator.getByRole('button', { name: 'Fixture discard untitled', exact: true })).toBeVisible();
+    await expect(creator.getByRole('button', { name: 'Fixture discard [Untitled character]', exact: true })).toBeVisible();
+    await creator.locator('.creator-draft-list').getByRole('button', { name: 'Fixture display fallback', exact: true }).click();
+    await creator.getByRole('button', { name: 'Drafts', exact: true }).click();
+    await expect(creator.getByRole('button', { name: 'Fixture recover untitled', exact: true })).toBeVisible();
+    await creator.locator('.creator-draft-list').getByRole('button', { name: 'Cat Maid', exact: true }).click();
+    await creator.getByRole('button', { name: 'Drafts', exact: true }).click();
+    await expect(creator.getByRole('button', { name: 'Fixture recover [Cat Maid]', exact: true })).toBeVisible();
+    await creator.getByRole('button', { name: 'Fixture recover [Cat Maid]', exact: true }).click();
+    await creator.getByRole('button', { name: 'Writing instructions', exact: true }).click();
+    for (const title of ['Fixture reset director', 'Fixture reset grounded', 'Fixture reset macros']) {
+        await expect(creator.getByRole('button', { name: title, exact: true })).toHaveAttribute('title', title);
+    }
+    await creator.getByRole('button', { name: 'Greetings & examples', exact: true }).click();
+    await expect(creator.getByRole('button', { name: 'Fixture add alternate greetings', exact: true })).toBeVisible();
+    await expect(creator.getByRole('button', { name: 'Fixture add group greetings', exact: true })).toBeVisible();
+    await creator.getByRole('button', { name: 'Details', exact: true }).click();
+    await expect(creator.getByRole('button', { name: 'Fixture add tags', exact: true })).toBeVisible();
+    await creator.getByRole('button', { name: 'Interview', exact: true }).click();
+    const collaborators = creator.locator('.creator-collaborator-list');
+    await expect(collaborators.getByRole('button', { name: 'Fixture ask [Cat Maid]', exact: true })).toBeVisible();
+    await expect(collaborators.getByRole('button', { name: 'Fixture ask unnamed', exact: true })).toBeVisible();
+    await expect(collaborators.getByText('Fixture edit [Cat Maid]', { exact: true })).toBeVisible();
+    await expect(collaborators.getByText('Fixture edit unnamed', { exact: true })).toBeVisible();
+});
+
 function sharedValues(draft) {
     return { style: draft.style, writing: Object.fromEntries(Object.keys(preferences.writing).map(key => [key, draft.writing[key]])),
         portraitGuidelines: draft.portraitGuidelines, portraitSupportsNegative: draft.portraitSupportsNegative, creator: draft.card.data.creator };

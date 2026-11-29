@@ -5,7 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { Response } from 'node-fetch';
 import { fixture } from './roleplay-transactions-fixture.js';
-import { compileStructuredPrefill, continuedPrefillMetadata, structuredPrefillDisplay, structuredPrefillRequest, structuredPrefillStatus, STRUCTURED_PREFILL_PRESETS } from '../public/scripts/structured-prefill.js';
+import { compileStructuredPrefill, continuedPrefillMetadata, structuredPrefillDisplay, structuredPrefillRequest, structuredPrefillStarterWarning, structuredPrefillStatus, STRUCTURED_PREFILL_PRESETS } from '../public/scripts/structured-prefill.js';
 import { assertStructuredPrefillRuntime, compareVersions, assertSupportedBun, unsupportedBunMessage, bunVersionSupportsStructuredPrefill } from '../src/runtime-support.js';
 import { extractProviderReasoning } from '../public/scripts/generation-format.js';
 import { resolveCustomStoppingStrings } from '../public/scripts/chat-request-controls.js';
@@ -55,6 +55,29 @@ test('recorded checks validate the whole reply, not merely a JSON envelope or op
     assert.equal(decoder.finish().metadata.verification, 'matched');
     assert.match(structuredPrefillStatus({ verification: 'mismatch', method: 'instructions' }), /does not match.*best effort/);
     assert.match(structuredPrefillStatus({ verification: 'failed' }), /not confirmed/);
+});
+
+test('starter warnings localise their exact wrapper and app-owned detail while preserving other warning text', () => {
+    const knownDetail = 'Save a model in this connection profile.';
+    assert.equal(structuredPrefillStarterWarning(knownDetail),
+        'The starter model failed. Save a model in this connection profile. The main reply continued with an empty [[pg]] slot.');
+    assert.equal(structuredPrefillStarterWarning(), 'The starter model failed. The main reply continued with an empty [[pg]] slot.');
+    const translations = {
+        'Provider accepted the request. Reply matches the full pattern.': 'Matched fixture.',
+        'The starter model failed.': 'Starter failed fixture.',
+        'The main reply continued with an empty [[pg]] slot.': 'Empty [[pg]] fixture.',
+        [knownDetail]: 'Setup detail fixture.',
+        Notes: 'Must not translate provider or historic content',
+    };
+    const historical = 'The starter model failed. Different historic wording.';
+    const status = structuredPrefillStatus({ verification: 'matched', starter: 'failed',
+        warnings: [structuredPrefillStarterWarning(), structuredPrefillStarterWarning(knownDetail),
+            structuredPrefillStarterWarning('Notes'), historical, 'Notes'],
+    }, message => translations[message] ?? message);
+    assert.equal(status, [
+        'Matched fixture.', 'Starter failed fixture. Empty [[pg]] fixture.', 'Starter failed fixture. Setup detail fixture. Empty [[pg]] fixture.',
+        'Starter failed fixture. Notes Empty [[pg]] fixture.', historical, 'Notes',
+    ].join(' '));
 });
 
 test('word-start bans span the prefix boundary and line slots default to one', () => {

@@ -1,5 +1,6 @@
 import { describe, expect, jest, test } from '@jest/globals';
 
+await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ translate: text => text }));
 await jest.unstable_mockModule('../public/scripts/utils.js', () => ({ escapeHtml: value => String(value) }));
 await jest.unstable_mockModule('../public/scripts/extensions/in-chat-agents/companion/plot-compass-context.js', () => ({
     getPlotCompassIdentity: () => ({ avatar: 'mira.png', chatId: 'one' }),

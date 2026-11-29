@@ -1,5 +1,6 @@
 import { getRequestHeaders } from '../script.js';
 import { translate } from './i18n.js';
+import { formatLocaleSlots } from './localization-format.js';
 import { POPUP_RESULT, POPUP_TYPE, callGenericPopup } from './popup.js';
 import { renderTemplateAsync } from './templates.js';
 import { ensureImageFormatSupported, escapeHtml, getBase64Async, humanFileSize } from './utils.js';
@@ -123,17 +124,21 @@ async function renderPasskeys() {
         for (const passkey of data.passkeys) {
             const row = $('<div></div>').addClass('passkey-row');
             const info = $('<div></div>').addClass('passkey-info');
-            info.append($('<strong></strong>').text(passkey.label || 'Passkey'));
+            info.append($('<strong></strong>').attr('data-i18n-ignore', '').text(passkey.label || translate('Passkey')));
+            const created = new Date(passkey.createdAt).toLocaleDateString();
             const usedText = passkey.lastUsedAt
-                ? `Added ${new Date(passkey.createdAt).toLocaleDateString()}, last used ${new Date(passkey.lastUsedAt).toLocaleDateString()}`
-                : `Added ${new Date(passkey.createdAt).toLocaleDateString()}, never used`;
-            info.append($('<small></small>').text(usedText));
+                ? formatLocaleSlots(translate('Added ${0}, last used ${1}', 'scoped.passkeys.added_and_used', { fallbackKey: 'Added ${0}, last used ${1}' }), created, new Date(passkey.lastUsedAt).toLocaleDateString())
+                : formatLocaleSlots(translate('Added ${0}, never used', 'scoped.passkeys.added_unused', { fallbackKey: 'Added ${0}, never used' }), created);
+            info.append($('<small></small>').attr('data-i18n-ignore', '').text(usedText));
             row.append(info);
             row.append($('<button type="button"></button>')
                 .addClass('menu_button passkey-remove')
                 .attr('data-passkey-id', passkey.id)
-                .attr('aria-label', `Remove ${passkey.label || 'passkey'}`)
-                .text('Remove'));
+                .attr('aria-label', passkey.label
+                    ? formatLocaleSlots(translate('Remove ${0}', 'scoped.passkeys.remove_named', { fallbackKey: 'Remove ${0}' }), passkey.label)
+                    : translate('Remove passkey', 'scoped.passkeys.remove_unnamed'))
+                .attr('data-i18n-ignore', '')
+                .text(translate('Remove')));
             listBlock.append(row);
         }
     } catch (error) {

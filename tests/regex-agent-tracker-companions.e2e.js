@@ -692,12 +692,17 @@ for (const phone of [true, false]) {
                 const { loadAgents } = await import('/scripts/extensions/in-chat-agents/agent-store.js');
                 const { formatCompanionContent } = await import('/scripts/extensions/in-chat-agents/companion/companion-ui.js');
                 const { createMemoryShardEditor } = await import('/scripts/extensions/in-chat-agents/companion/memory-shard-editor.js');
+                const { addLocaleData, getCurrentLocale } = await import('/scripts/i18n.js');
+                addLocaleData(getCurrentLocale(), { 'scoped.regex_display.story-chronicle': 'Fixture story chronicle' });
 
                 const fixture = window.__msE2eFixture;
                 const { template, shardAgent, stockScriptsSnapshot, originalAgents } = fixture;
                 const getLiveShard = () => fixture.liveAgents.find(a => a.id === shardAgent.id);
 
-                const sample = SAMPLES['memory-shard'].full;
+                const unicodeFields = ['Çevre', 'I\u0307z', '世界', 'Ab', 'Ş'.repeat(27)];
+                const sample = SAMPLES['memory-shard'].full + '\n\n'
+                    + unicodeFields.map((field, index) => `- ${index === 1 ? `**${field}:**` : index === 2 ? `**${field}**:` : field + ':'} Raw value ${index}`).join('\n')
+                    + `\n- X: Too short\n- ${'Ş'.repeat(28)}: Too long\n\nNot a field: still regular prose.`;
                 const result = { content: sample, format: 'markdown', status: 'done' };
                 const ctx = window.SillyTavern.getContext();
                 const syntheticMessage = {
@@ -768,6 +773,16 @@ for (const phone of [true, false]) {
                     const inlineHasNextP = block.querySelector(`${subSel} + p:has(+ p)`);
                     const notesHero = notesBody.querySelector(heroSel);
                     const panelHero = panelBody.querySelector(heroSel);
+                    const fieldsIn = root => [...root.querySelectorAll('[class$="-kv-k"]')].map(node => node.textContent);
+                    for (const root of [notesBody, panelBody]) {
+                        const fields = fieldsIn(root);
+                        if (unicodeFields.some(field => !fields.includes(field)) || ['X', 'Ş'.repeat(28)].some(field => fields.includes(field))) {
+                            throw new Error(`Unexpected labelled fields under ${slug ?? 'stock'}: ${fields.join(', ')}`);
+                        }
+                        if (!root.textContent.includes('Not a field: still regular prose.') || !root.textContent.includes('Fixture story chronicle')) {
+                            throw new Error('The companion must keep prose raw and localise the trusted story chronicle heading.');
+                        }
+                    }
                     const inheritedIcons = [...stage.querySelectorAll('i')].filter(el => el.style.color === 'inherit');
                     return {
                         slug: slug || 'stock',

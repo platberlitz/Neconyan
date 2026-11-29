@@ -1,4 +1,6 @@
 import { Popup, POPUP_RESULT, POPUP_TYPE } from '../../../../popup.js';
+import { translate } from '../../../../i18n.js';
+import { formatLocaleSlots } from '../../../../localization-format.js';
 import {
     DEFAULT_CUSTOM_SET_NAME,
     QUICK_REPLY_MODES,
@@ -95,8 +97,13 @@ export function createQuickReplyBuilderDom({ setNames = [], defaultSetName = DEF
     for (const chip of QUICK_REPLY_INSERT_CHIPS) {
         const button = el('button', {
             className: 'menu_button qr--builder-chip',
-            text: chip.label,
-            attrs: { type: 'button', title: `Insert ${chip.macro}`, 'data-macro': chip.macro },
+            text: translate(chip.label),
+            attrs: {
+                type: 'button',
+                title: formatLocaleSlots(translate('Insert ${0}', 'scoped.quick_reply.insert_macro', { fallbackKey: 'Insert ${0}' }), chip.macro),
+                'data-macro': chip.macro,
+                'data-i18n-ignore': '',
+            },
         });
         button.addEventListener('click', () => insertAtCursor(textInput, chip.macro));
         chips.append(button);

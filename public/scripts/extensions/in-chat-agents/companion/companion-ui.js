@@ -1,3 +1,4 @@
+import { translate } from '../../../i18n.js';
 import { DOMPurify, showdown } from '../../../../lib.js';
 import { chat, chat_metadata, characters, this_chid, changeMessageBelowReader, changeMessagesBelowReader, runWhenChatScrollSettles, saveChatDebounced, substituteParams, substituteParamsExtended } from '../../../../script.js';
 import { encodeStyleTags, decodeStyleTags, isExternalMediaAllowed } from '../../../chats.js';
@@ -217,6 +218,7 @@ function applyAgentRegexToCompanionContent(agentId, content, message) {
     return withReadOnlyVariables(() => applyRegexScriptList(normalizedContent, scripts, AGENT_REGEX_PLACEMENT.AI_OUTPUT, {
         characterOverride: String(message?.name ?? '').trim(),
         isMarkdown: true,
+        localizeDisplay: translate,
         substituteParamsFn: substituteParams,
         substituteParamsExtendedFn: substituteParamsExtended,
     }));
@@ -634,10 +636,11 @@ export function decoratePlotCompassChoices(html, agentId, result = {}, message =
         button.dataset.plotCompassMessage = String(messageIndex);
         button.setAttribute('aria-pressed', picked ? 'true' : 'false');
         button.title = picked ? 'Your pick. Select it again to let Plot Compass choose.' : 'Steer the next reply this way';
-        const tagLabel = picked ? 'Your pick' : (saved.pick === number ? 'Suggested' : '');
+        const tagLabel = picked ? translate('Your pick') : (saved.pick === number ? translate('Suggested', 'scoped.ica.plot_suggested', { fallbackKey: 'Suggested' }) : '');
         if (tagLabel) {
             const tag = document.createElement('span');
             tag.className = `ica--plot-choice-tag${picked ? ' ica--plot-choice-tag-picked' : ''}`;
+            tag.setAttribute('data-i18n-ignore', '');
             tag.textContent = tagLabel;
             button.append(' ', tag);
         }

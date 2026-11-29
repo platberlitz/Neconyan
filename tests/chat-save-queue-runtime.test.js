@@ -270,6 +270,7 @@ for (const change of ['different chat in one group', 'superseding load of the sa
                 return { records: [{ chat_metadata: { tainted: true, integrity: text } }, { mes: text }],
                     evidence: { account, source: { instanceId: randomUUID(), revision: 1, rawHash: 'a'.repeat(64) } } };
             },
+            prepareSavedRoleplayRegexDisplay: () => null,
             loadItemizedPrompts: async () => { if (loads === 1) { signal(); await gate; } },
             chatElement: { find: () => ({ remove() {} }) }, ensureMessageMediaIsArray: () => {}, importPresenceRecords: () => false,
             printMessages: async () => {}, updateChatMetadata: metadata => { runtime.chat_metadata = metadata; },

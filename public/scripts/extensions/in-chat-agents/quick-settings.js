@@ -117,7 +117,7 @@ export async function openAgentQuickSettings(ids, { view = 'settings', lockAgent
     const canOpenEditor = !companionOutputs && !bulk && typeof onOpenEditor === 'function';
     const root = $(`<div class="ica--quick-settings"><h3>${title}</h3><p data-selection></p><p class="ica--quick-summary" hidden></p><p role="alert" hidden></p></div>`);
     root.find('[data-selection]').text(bulk ? `${agents.length} agents selected · ${companions.length} companions` : first.name);
-    if (!companionOutputs && !bulk && summary) root.find('.ica--quick-summary').text(summary).prop('hidden', false);
+    if (!companionOutputs && !bulk && summary) root.find('.ica--quick-summary').text(summary).attr('data-i18n-ignore', '').prop('hidden', false);
     const fields = [];
     const addSelect = (section, key, label, options, value, companion = false) => {
         const row = $('<label></label>').text(label);

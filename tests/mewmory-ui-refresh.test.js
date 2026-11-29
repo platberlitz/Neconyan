@@ -37,10 +37,11 @@ jest.unstable_mockModule('../public/scripts/tokenizers.js', () => ({
 jest.unstable_mockModule('../public/scripts/popup.js', () => ({
     POPUP_TYPE: { CONFIRM: 'confirm' }, POPUP_RESULT: { AFFIRMATIVE: 1 }, Popup: class { show() { return 1; } },
 }));
-jest.unstable_mockModule('../public/scripts/utils.js', () => ({ uuidv4: () => 'test-uuid' }));
+jest.unstable_mockModule('../public/scripts/utils.js', () => ({ escapeHtml: text => text, uuidv4: () => 'test-uuid' }));
 jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
     t: (strings, ...values) => strings.reduce((text, part, index) => text + part + (values[index] ?? ''), ''),
     translate: text => text,
+    localizeMessage: text => text,
 }));
 jest.unstable_mockModule('../public/scripts/neconyan-conversation/state.js', () => ({
     conversationState: { conversationWorkspaceOpen: false },

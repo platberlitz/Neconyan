@@ -455,7 +455,8 @@ async function copyLayoutSnapshot() {
 }
 
 export async function showCrashReports() {
-    return openCrashReportReader({ popup: textPopup, loadServerReports: async () => {
+    const { localizeMessage } = await import('../../../i18n.js');
+    return openCrashReportReader({ popup: textPopup, localizeMessage, loadServerReports: async () => {
         const response = await fetchWithTimeout('/api/server-admin/crash-reports', { method: 'POST', headers: ctx().getRequestHeaders() });
         return response.ok ? response.json() : { unavailable: response.status === 403 ? 'Server reports require an administrator account.' : `Server reports could not be loaded (HTTP ${response.status}).` };
     } });

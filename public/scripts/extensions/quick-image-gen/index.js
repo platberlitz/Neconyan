@@ -264,6 +264,7 @@ import {
 import { registerExtensionCapability } from "../../neconyan-conversation/extension-capabilities.js";
 // Neconyan divergence: translated captions keep names exact.
 import { t, translate } from "../../i18n.js";
+import { formatLocaleSlots } from "../../localization-format.js";
 import { bindImageInputRefreshEvents, bindImageInputRefreshPage } from "./lib/image-input-refresh.js";
 
 function getRandomArtist() {
@@ -11357,7 +11358,12 @@ function showContextMediaManager() {
                         button.disabled = true;
                         try {
                             const accepted = await uploadContextMediaFiles(input.files, owner);
-                            if (accepted.length) qigToast.success(`Added ${plural(accepted.length, "Context Media item")}`);
+                            if (accepted.length) {
+                                const frame = accepted.length === 1
+                                    ? translate('Added ${0} Context Media item', 'scoped.context_media.add_item_one')
+                                    : translate('Added ${0} Context Media items', 'scoped.context_media.add_items');
+                                qigToast.success(formatLocaleSlots(frame, accepted.length), "", { finalText: true });
+                            }
                             render();
                         } catch (error) {
                             log(`Context Media upload failed: ${error.message}`);
@@ -11373,7 +11379,12 @@ function showContextMediaManager() {
                     button.disabled = true;
                     try {
                         const accepted = await addContextMediaRemoteUrls(rawLinks, owner);
-                        if (accepted.length) qigToast.success(`Added ${plural(accepted.length, "remote Context Media link")}`);
+                        if (accepted.length) {
+                            const frame = accepted.length === 1
+                                ? translate('Added ${0} remote Context Media link', 'scoped.context_media.add_link_one')
+                                : translate('Added ${0} remote Context Media links', 'scoped.context_media.add_links');
+                            qigToast.success(formatLocaleSlots(frame, accepted.length), "", { finalText: true });
+                        }
                         render();
                         renderContextMediaSummary();
                     } catch (error) {

@@ -82,6 +82,7 @@ import { DEFAULT_REASONING_TEMPLATE, loadReasoningTemplates } from './reasoning.
 import { bindModelTemplates } from './chat-templates.js';
 import { IMAGE_OVERSWIPE, MEDIA_DISPLAY } from './constants.js';
 import { t, translate } from './i18n.js';
+import { formatLocaleSlots } from './localization-format.js';
 import { getBackgroundPath, isCustomBackgroundUrl } from './backgrounds.js';
 import { setSlashCommandParserSettingsGetter } from './slash-commands/SlashCommandParserConfig.js';
 import { structuredPrefillSettings, structuredPrefillStatus } from './structured-prefill.js';
@@ -1572,6 +1573,7 @@ function initBackgroundKeepAliveSetting() {
         return;
     }
     const keepAlive = createBackgroundKeepAlive({
+        translate,
         onStatus: (status) => {
             toggle.checked = status.enabled;
             if (statusElement) statusElement.textContent = formatBackgroundKeepAliveStatus(status);
@@ -2206,8 +2208,9 @@ function renderAccentProfiles() {
         const applyButton = $('<button></button>', {
             type: 'button',
             class: 'menu_button sb-accent-profile-apply',
-            title: `Apply ${profile.name}`,
-            'aria-label': `Apply ${profile.name} accent profile`,
+            title: formatLocaleSlots(translate('Apply ${0}', 'scoped.accent_profiles.apply_title', { fallbackKey: 'Apply ${0}' }), profile.name),
+            'aria-label': formatLocaleSlots(translate('Apply ${0} accent profile', 'scoped.accent_profiles.apply', { fallbackKey: 'Apply ${0} accent profile' }), profile.name),
+            'data-i18n-ignore': '',
             'aria-pressed': String(isSelected),
         })
             .attr('data-accent-profile-index', String(index))
@@ -2221,8 +2224,9 @@ function renderAccentProfiles() {
         const deleteButton = $('<button></button>', {
             type: 'button',
             class: 'menu_button menu_button_icon sb-accent-profile-delete',
-            title: `Delete ${profile.name}`,
-            'aria-label': `Delete ${profile.name} accent profile`,
+            title: formatLocaleSlots(translate('Delete ${0}', 'scoped.accent_profiles.delete_title', { fallbackKey: 'Delete ${0}' }), profile.name),
+            'aria-label': formatLocaleSlots(translate('Delete ${0} accent profile', 'scoped.accent_profiles.delete', { fallbackKey: 'Delete ${0} accent profile' }), profile.name),
+            'data-i18n-ignore': '',
         })
             .attr('data-accent-profile-index', String(index))
             .append($('<i></i>', { class: 'fa-solid fa-trash-can' }));
@@ -2988,7 +2992,7 @@ function renderStructuredPrefillStatus() {
     if (!indicator) {
         return;
     }
-    indicator.textContent = structuredPrefillStatus(structuredPrefillStatusValue);
+    indicator.textContent = structuredPrefillStatus(structuredPrefillStatusValue, translate);
     indicator.dataset.verification = structuredPrefillStatusValue?.verification ?? 'none';
 }
 

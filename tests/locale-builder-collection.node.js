@@ -68,6 +68,12 @@ test('the catalogue does not collect HTTP header names', () => {
     }
 });
 
+test('a scoped caption does not also collect its legacy fallback lookup key', () => {
+    const keys = new Set(collectedKeys());
+    assert.ok(keys.has('scoped.ica.panel_empty_auto'));
+    assert.ok(!keys.has('No state yet. It will appear after the next reply.'));
+});
+
 test('no catalogue key has adjacent placeholders beyond the frozen allow-list', t => {
     assert.equal(allowList.length, 39, 'adjacent-placeholder allow-list reflects M102a retirement of Lorebook and Pawthfinder adjacent keys');
     assert.ok(allowList.length > 0 && allowList.every(key => adjacentPlaceholders.test(key)), 'the allow-list holds only adjacent-placeholder keys');

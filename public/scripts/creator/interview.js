@@ -2,6 +2,7 @@ import { creatorAssistantContext, creatorProposal } from './model.js';
 import { creatorGuidance } from './guidance.js';
 import { requestCreatorReply } from './assistant.js';
 import { element, button, textField } from './fields.js';
+import { formatLocaleSlots } from '../localization-format.js';
 
 export function buildCreatorInterview(draft, question, { speaker = 'character', assistant = null } = {}) {
     if (typeof question !== 'string' || !question.trim() || question.length > 20000) throw new Error('Write a question of up to 20,000 characters.');
@@ -29,6 +30,7 @@ export async function renderInterview(workspace, main) {
     const id = workspace.session.draft.id;
     const { assistants: defaults } = await workspace.session.request('collaborators');
     if (!main.isConnected || workspace.session.draft.id !== id) return;
+    const translate = globalThis.SillyTavern?.getContext?.()?.translate ?? (text => text);
     const copyAssistant = profile => ({ id: profile.id, name: profile.name, instructions: [profile.personality, profile.summary].filter(Boolean).join('\n\n'), examples: profile.examples || '', avatar: profile.avatar || '' });
     if (!workspace.session.draft.interview?.defaultsAdded && !workspace.session.pending && !workspace.session.publishing) workspace.edit(next => {
         next.interview ??= { turns: [], assistants: [] };
@@ -90,17 +92,28 @@ export async function renderInterview(workspace, main) {
         const card = element('section', 'creator-collaborator-card');
         const topRow = element('div', 'creator-collaborator-top');
         const info = element('div', 'creator-collaborator-info');
-        info.append(element('strong', 'creator-collaborator-name', assistant.name || 'Collaborator'));
+        const name = element('strong', 'creator-collaborator-name', assistant.name || translate('Collaborator', 'scoped.creator.collaborator_unnamed', { fallbackKey: 'Collaborator' }));
+        name.setAttribute('data-i18n-ignore', '');
+        info.append(name);
         const excerptText = String(assistant.instructions ?? '').split('\n')[0].trim();
         if (excerptText) info.append(element('p', 'creator-muted creator-collaborator-excerpt', excerptText));
         const collabActions = element('div', 'creator-actions');
+        const askLabel = assistant.name
+            ? formatLocaleSlots(translate('Ask ${0}', 'scoped.creator.ask_collaborator_named', { fallbackKey: 'Ask ${0}' }), assistant.name)
+            : translate('Ask collaborator', 'scoped.creator.ask_collaborator_unnamed');
+        const askButton = button(askLabel, () => ask(workspace.session.draft.interview.assistants.find(item => item.id === assistant.id)), false, 'creator-chip-btn');
+        askButton.setAttribute('data-i18n-ignore', '');
         collabActions.append(
-            button(`Ask ${assistant.name || 'collaborator'}`, () => ask(workspace.session.draft.interview.assistants.find(item => item.id === assistant.id)), false, 'creator-chip-btn'),
+            askButton,
             button('Remove collaborator', () => workspace.edit(next => { next.interview.assistants = next.interview.assistants.filter(item => item.id !== assistant.id); }, true), false, 'creator-chip-btn creator-danger-outline'),
         );
         topRow.append(info, collabActions);
         const editor = element('details', 'creator-subdetails');
-        editor.append(element('summary', '', `Edit ${assistant.name || 'collaborator'} details`));
+        const editorSummary = element('summary', '', assistant.name
+            ? formatLocaleSlots(translate('Edit ${0} details', 'scoped.creator.edit_collaborator_named', { fallbackKey: 'Edit ${0} details' }), assistant.name)
+            : translate('Edit collaborator details', 'scoped.creator.edit_collaborator_unnamed'));
+        editorSummary.setAttribute('data-i18n-ignore', '');
+        editor.append(editorSummary);
         const editorBody = element('div', 'creator-subdetails-body');
         editorBody.append(
             textField('Collaborator name', assistant.name, value => workspace.edit(next => { next.interview.assistants.find(item => item.id === assistant.id).name = value; }), { rows: 1 }),

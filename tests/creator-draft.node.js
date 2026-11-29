@@ -350,6 +350,24 @@ test('account draft storage checks revisions, survives retries and guards deleti
     assert.throws(() => locked(lease => getCreatorDraft(lease, '../outside')), { status: 400 });
 });
 
+test('draft listings distinguish a missing name from an identical user-supplied fallback spelling', t => {
+    const f = fixture(t);
+    const locked = operation => withRoleplayAccount(f.scope, f.scope, operation);
+    const unnamed = createCreatorDraft({ id: 'unnamed' });
+    const supplied = setCreatorField(createCreatorDraft({ id: 'supplied' }), 'name', 'Untitled character');
+    locked(lease => {
+        saveCreatorDraft(lease, unnamed, null);
+        saveCreatorDraft(lease, supplied, null);
+    });
+    const listed = locked(listCreatorDrafts).sort((left, right) => left.id.localeCompare(right.id));
+    assert.deepEqual(listed.map(({ id, name, unnamed }) => ({ id, name, unnamed })), [
+        { id: supplied.id, name: 'Untitled character', unnamed: undefined },
+        { id: unnamed.id, name: 'Untitled character', unnamed: true },
+    ]);
+    assert.equal(locked(lease => getCreatorDraft(lease, unnamed.id)).draft.card.data.name, '');
+    assert.equal(locked(lease => getCreatorDraft(lease, supplied.id)).draft.card.data.name, 'Untitled character');
+});
+
 test('publication retries preserve the server identity after a lost response', t => {
     const f = fixture(t);
     const locked = operation => withRoleplayAccount(f.scope, f.scope, operation);

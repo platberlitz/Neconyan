@@ -8,6 +8,7 @@ beforeAll(async () => {
     jest.resetModules();
     warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
     await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+        getCurrentLocale: () => 'en',
         t: (strings, ...values) => strings.reduce((text, part, index) => text + part + (values[index] ?? ''), ''),
         translate: text => text,
     }));

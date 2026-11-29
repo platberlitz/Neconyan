@@ -2,7 +2,8 @@ import { chat } from '../../../../script.js';
 import { eventSource } from '../../../events.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE, fixToastrForDialogs } from '../../../popup.js';
 import { escapeHtml } from '../../../utils.js';
-import { t } from '../../../i18n.js';
+import { t, translate } from '../../../i18n.js';
+import { formatLocaleSlots } from '../../../localization-format.js';
 import { captureMessageTargetState, isMessageTargetCurrent } from '../agent-runner.js';
 import { changeSelectedCompanionLinks } from '../quick-settings.js';
 import { replaceCompanionView, runCompanionViewAction } from './view-state.js';
@@ -154,8 +155,8 @@ function buildCompanionTokenUsagePillsHtml(result = {}) {
     const outputTokens = normalizeTokenCount(result?.tokenUsage?.outputTokens);
 
     return [
-        inputTokens ? `<span class="ica--card-pill ica--card-pill--tokens" title="Estimated input tokens" aria-label="Input tokens ${escapeHtml(formatTokenCount(inputTokens))}"><span>Input</span><strong>${escapeHtml(formatTokenCount(inputTokens))}</strong></span>` : '',
-        outputTokens ? `<span class="ica--card-pill ica--card-pill--tokens" title="Estimated output tokens" aria-label="Output tokens ${escapeHtml(formatTokenCount(outputTokens))}"><span>Output</span><strong>${escapeHtml(formatTokenCount(outputTokens))}</strong></span>` : '',
+        inputTokens ? `<span class="ica--card-pill ica--card-pill--tokens" title="${escapeHtml(translate('Estimated input tokens', 'scoped.ica.estimated_input_tokens', { fallbackKey: 'Estimated input tokens' }))}" data-i18n-ignore aria-label="${escapeHtml(formatLocaleSlots(translate('Input tokens ${0}', 'scoped.ica.input_tokens'), formatTokenCount(inputTokens)))}"><span>${escapeHtml(translate('Input', 'scoped.ica.token_meter_input', { fallbackKey: 'Input' }))}</span><strong>${escapeHtml(formatTokenCount(inputTokens))}</strong></span>` : '',
+        outputTokens ? `<span class="ica--card-pill ica--card-pill--tokens" title="${escapeHtml(translate('Estimated output tokens', 'scoped.ica.estimated_output_tokens', { fallbackKey: 'Estimated output tokens' }))}" data-i18n-ignore aria-label="${escapeHtml(formatLocaleSlots(translate('Output tokens ${0}', 'scoped.ica.output_tokens'), formatTokenCount(outputTokens)))}"><span>${escapeHtml(translate('Output', 'scoped.ica.token_meter_output', { fallbackKey: 'Output' }))}</span><strong>${escapeHtml(formatTokenCount(outputTokens))}</strong></span>` : '',
     ].filter(Boolean).join('');
 }
 
@@ -229,14 +230,14 @@ function buildFailureNoticeHtml(result) {
     return `<div class="ica--cdash-row-failure"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span>${escapeHtml(lead)} ${escapeHtml(failure.message)}</span></div>`;
 }
 
-function buildRowActionHtml(action, icon, label, { title = '', ariaLabel = '', disabled = false, pressed = null } = {}) {
+function buildRowActionHtml(action, icon, label, { title = '', ariaLabel = '', localized = false, disabled = false, pressed = null } = {}) {
     const attributes = [
         title ? ` title="${escapeHtml(title)}"` : '',
         ariaLabel ? ` aria-label="${escapeHtml(ariaLabel)}"` : '',
         pressed === null ? '' : ` aria-pressed="${pressed}"`,
         disabled || (dashboardSaving && SAVING_ACTIONS.has(action)) ? ' disabled' : '',
     ].join('');
-    return `<button type="button" class="ica--cdash-action" data-action="${action}"${attributes}><i class="fa-solid ${icon}" aria-hidden="true"></i><span>${escapeHtml(label)}</span></button>`;
+    return `<button type="button" class="ica--cdash-action" data-action="${action}"${attributes}><i class="fa-solid ${icon}" aria-hidden="true"></i><span${localized ? ' data-i18n-ignore' : ''}>${escapeHtml(label)}</span></button>`;
 }
 
 /**
@@ -247,7 +248,7 @@ export function buildCompanionAgentRowHtml(agent, { mode = 'normal', batchSummar
     const companion = getCompanionConfig(agent);
     const enabled = isAgentEnabledForCurrentScope(agent);
     const latestResult = getLatestDashboardResult(agent.id);
-    const name = agent.name || 'Untitled Companion';
+    const name = agent.name || translate('Untitled Companion');
     const keptInHistory = Boolean(companion.includeInChatHistory);
     const configPills = [
         companion.trigger === 'manual' ? 'manual' : 'auto',
@@ -271,7 +272,7 @@ export function buildCompanionAgentRowHtml(agent, { mode = 'normal', batchSummar
         const selected = selectedDashboardIds.has(agent.id);
         return `
         <label class="${rowClass} ica--cdash-row--select${selected ? ' is-selected' : ''}" data-agent-id="${agentIdAttribute}">
-            <span class="ica--cdash-select"><input type="checkbox" class="ica--cdash-select-input" data-select-agent="${agentIdAttribute}" aria-label="Select ${escapeHtml(name)}"${selected ? ' checked' : ''}></span>
+            <span class="ica--cdash-select"><input type="checkbox" class="ica--cdash-select-input" data-select-agent="${agentIdAttribute}" data-i18n-ignore aria-label="${escapeHtml(formatLocaleSlots(translate('Select ${0}', 'scoped.ica.dashboard_select', { fallbackKey: 'Select ${0}' }), name))}"${selected ? ' checked' : ''}></span>
             ${mainHtml}
         </label>
     `;
@@ -301,7 +302,7 @@ export function buildCompanionAgentRowHtml(agent, { mode = 'normal', batchSummar
             <div class="ica--cdash-row-actions">
                 ${buildRowActionHtml('toggle-history', 'fa-clock-rotate-left', 'Keep in history', { title: keptInHistory ? 'Its notes are sent with later prompts. Press to stop.' : 'Send its notes with later prompts', pressed: keptInHistory })}
                 ${buildRowActionHtml('run', 'fa-play', 'Run', { title: 'Run this companion on the last assistant reply', ariaLabel: 'Run companion', disabled: runDisabled })}
-                ${buildRowActionHtml('window', 'fa-window-restore', 'Window', { title: 'Open a floating window that stays beside the chat', ariaLabel: 'Open floating window' })}
+                ${buildRowActionHtml('window', 'fa-window-restore', translate('Window', 'scoped.ica.dashboard_window', { fallbackKey: 'Window' }), { localized: true, title: 'Open a floating window that stays beside the chat', ariaLabel: 'Open floating window' })}
                 ${buildRowActionHtml('edit', 'fa-pen-to-square', 'Edit', { title: 'Edit companion', ariaLabel: 'Edit companion' })}
                 ${buildRowActionHtml('to-inline', 'fa-right-left', 'To prompt or reply', { title: 'Make this a prompt or reply agent again', ariaLabel: 'Make prompt or reply agent' })}
             </div>
@@ -526,7 +527,9 @@ function reportRetryOutcome(results = []) {
             ? t`1 companion failed again. Check your connection, then try again.`
             : t`${failedAgain} companions failed again. Check your connection, then try again.`);
     } else {
-        toastr.success(`Retried ${countLabel(results.length, 'companion')}.`);
+        toastr.success(formatLocaleSlots(results.length === 1
+            ? translate('Retried ${0} companion.', 'scoped.ica.retry_companion_one', { fallbackKey: 'Retried ${0} companion.' })
+            : translate('Retried ${0} companions.', 'scoped.ica.retry_companion_many', { fallbackKey: 'Retried ${0} companions.' }), results.length));
     }
 }
 

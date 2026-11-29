@@ -50,6 +50,22 @@ describe('Mewmory settings search', () => {
         }
     });
 
+    test('matches normalized Thai labels, aliases and off-role pointers without splitting Thai words', () => {
+        const labels = {
+            'Document prefix, optional': 'คำนำหน้าเอกสาร',
+            Embeddings: 'การฝัง',
+        };
+        const caption = text => labels[text] || text;
+        const options = { caption, aliases: { prefill: 'ข้อความตั้งต้น' } };
+        const query = searchTerms('คำ\u200bนำหน้าเอกสาร');
+        expect(otherRoleMatches(query, 'extractor', ROLES, options))
+            .toEqual([{ role: 'embedding', label: 'การฝัง', settings: ['คำนำหน้าเอกสาร'] }]);
+        expect(otherRoleMatches(query, 'embedding', ROLES, options)).toEqual([]);
+        expect(otherRoleMatches(searchTerms('ข้อความตั้งต้น'), 'embedding', ROLES, options).map(item => item.role))
+            .toEqual(['extractor', 'pawspective', 'selector', 'fallback']);
+        expect(matchesTerms('Champ Café', searchTerms('CAFE\u0301'))).toBe(true);
+    });
+
     test('opens only the first section until a choice is saved, and drops unknown sections', () => {
         expect([...readOpenFolds(null)]).toEqual([...DEFAULT_OPEN_FOLDS]);
         expect([...readOpenFolds(undefined)]).toEqual(['automatic']);

@@ -23,6 +23,7 @@ import {
 } from './utils.js';
 import { ensureMewmoryMessageIds } from './mewmory/message-identity.js';
 import { fingerprintMessages, rememberChatPatchBase, snapshotChatMessages } from './chat-patch-save.js';
+import { prepareSavedRoleplayRegexDisplay } from './extensions/in-chat-agents/regex-display-ingress.js';
 import { evaluateCharacterPurrks } from './purrks/model.js';
 import { RA_CountCharTokens, humanizedDateTime, dragElement, favsToHotswap, getMessageTimeStamp } from './RossAscends-mods.js';
 import { power_user, loadMovingUIState, sortEntitiesList } from './power-user.js';
@@ -1516,6 +1517,9 @@ export async function getGroupChat(groupId, reload = false, { switchMenu = true,
         if (!stillCurrent(chat_id)) return giveUp();
         if (expectedSourceId && loaded.evidence?.source?.instanceId !== expectedSourceId) throw Object.assign(new Error('The saved chat changed while opening.'), { status: 409 });
         data = loaded.records;
+        const displayProofs = prepareSavedRoleplayRegexDisplay(data);
+        if (displayProofs) await displayProofs;
+        if (!stillCurrent(chat_id)) return giveUp();
     } catch (error) {
         if (readOnlyRoute) throw error;
         console.error(error);

@@ -86,6 +86,7 @@ const RETRY_EVENTS = ['error', 'stalled', 'ended'];
  * @param {typeof setTimeout} [options.setTimer]
  * @param {typeof clearTimeout} [options.clearTimer]
  * @param {() => number} [options.now]
+ * @param {(caption: string) => string} [options.translate]
  */
 export function createBackgroundKeepAlive({
     documentRef = globalThis.document,
@@ -98,6 +99,7 @@ export function createBackgroundKeepAlive({
     setTimer = globalThis.setTimeout.bind(globalThis),
     clearTimer = globalThis.clearTimeout.bind(globalThis),
     now = () => Date.now(),
+    translate = caption => caption,
 } = {}) {
     let enabled = readBackgroundKeepAliveEnabled(storage);
     let audio = null;
@@ -155,7 +157,9 @@ export function createBackgroundKeepAlive({
         if (!session) return;
         try {
             if (active && typeof globalThis.MediaMetadata === 'function') {
-                session.metadata = new globalThis.MediaMetadata({ title: 'Neconyan is staying open', artist: 'Stay open in the background' });
+                session.metadata = new globalThis.MediaMetadata({
+                    title: translate('Neconyan is staying open'), artist: translate('Stay open in the background'),
+                });
             } else if (!active) {
                 session.metadata = null;
             }
@@ -355,6 +359,7 @@ const REPLY_HOLD_LIMIT_MS = 65 * 60_000;
  * @param {typeof setTimeout} [options.setTimer]
  * @param {typeof clearTimeout} [options.clearTimer]
  * @param {typeof MutationObserver} [options.MutationObserverRef]
+ * @param {(caption: string) => string} [options.translate]
  */
 export function createReplyKeepAlive({
     subscribe,
@@ -368,6 +373,7 @@ export function createReplyKeepAlive({
     setTimer = globalThis.setTimeout.bind(globalThis),
     clearTimer = globalThis.clearTimeout.bind(globalThis),
     MutationObserverRef = globalThis.MutationObserver,
+    translate = caption => caption,
 } = {}) {
     let holding = false;
     let playing = false;
@@ -388,7 +394,7 @@ export function createReplyKeepAlive({
         if (!session) return;
         try {
             if (active && typeof globalThis.MediaMetadata === 'function') {
-                session.metadata = new globalThis.MediaMetadata({ title: 'Neconyan is finishing a reply', artist: 'Neconyan' });
+                session.metadata = new globalThis.MediaMetadata({ title: translate('Neconyan is finishing a reply'), artist: 'Neconyan' });
             } else if (!active) {
                 session.metadata = null;
             }

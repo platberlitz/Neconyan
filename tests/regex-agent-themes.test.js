@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
 import css from '@adobe/css-tools';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { ARCHETYPES, PREVIEWABLE_ARCHETYPES, SPECS, THEMABLE_TEMPLATE_IDS, getSpec } from '../public/scripts/extensions/third-party/Neconyan-Regex-Agent-Themes/src/specs.js';
 import { STOCK, getStock } from '../public/scripts/extensions/third-party/Neconyan-Regex-Agent-Themes/src/stock.js';
 import { TRACKER_FAMILIES, TEMPLATE_LABELS } from '../public/scripts/extensions/third-party/Neconyan-Regex-Agent-Themes/src/template-catalog.js';
@@ -16,6 +19,7 @@ import { applyAll, applyToAgent, inspectAgent, reconcile, revertAgent } from '..
 import { __setHostForTests } from '../public/scripts/extensions/third-party/Neconyan-Regex-Agent-Themes/src/host.js';
 import { DEFAULTS, getSettings, resolveThemeSlug, updateSettings } from '../public/scripts/extensions/third-party/Neconyan-Regex-Agent-Themes/src/settings.js';
 import { SETTINGS_KEY, STOCK_THEME } from '../public/scripts/extensions/third-party/Neconyan-Regex-Agent-Themes/src/constants.js';
+import { AGENT_REGEX_PLACEMENT, applyRegexScriptList } from '../public/scripts/extensions/in-chat-agents/regex-scripts.js';
 
 const templates = new URL('../public/scripts/extensions/in-chat-agents/templates/', import.meta.url);
 const read = name => JSON.parse(readFileSync(new URL(name, templates), 'utf8'));
@@ -26,7 +30,92 @@ const settings = () => ({ ...structuredClone(DEFAULTS), theme: theme.slug });
 const agentFor = id => ({ id: `agent-${id}`, name: id, sourceTemplateId: id, version: 5,
     phaseLocked: false, prompt: 'Keep my instructions', regexScripts: scriptsFor(id) });
 
+function withStockProof(render) {
+    const previous = global.SillyTavern;
+    global.SillyTavern = {
+        ...previous,
+        libs: { sha256: value => createHash('sha256').update(value).digest('hex') },
+    };
+    try {
+        return render();
+    } finally {
+        if (previous) global.SillyTavern = previous;
+        else delete global.SillyTavern;
+    }
+}
+
 describe('bundled tracker contracts', () => {
+    test('default display proof shards match the current shipped renderer and stock definitions', () => {
+        const run = spawnSync(process.execPath, ['scripts/build-regex-agent-themes-stock.js', '--check'], {
+            cwd: fileURLToPath(new URL('../', import.meta.url)), encoding: 'utf8', timeout: 20000,
+        });
+        expect({ status: run.status, stderr: run.stderr, error: run.error?.message }).toEqual({
+            status: 0, stderr: '', error: undefined,
+        });
+    });
+
+    test('Choice menu localises only trusted static slots after its canonical empty-row cleanup', () => {
+        const id = 'tpl-cyoa-choices';
+        const text = '[CHOICES]\n1. Choose your next action\n2. What will you do?\n[/CHOICES]';
+        const authored = '<span>What will you do?</span>';
+        const label = 'Fixture $1 {{user}} <b>literal</b>';
+        const translate = (source, key) => [
+            'scoped.regex_display.choose-your-next-action',
+            'scoped.regex_display.what-will-you-do',
+        ].includes(key) ? label : source;
+        const expand = value => value.replaceAll('{{user}}', 'REPLACED');
+        const options = { localizeDisplay: translate, isMarkdown: true, substituteParamsFn: expand };
+        const stock = scriptsFor(id);
+        const themed = buildAgentScripts(id, stock, theme).scripts;
+        const edited = themed.map(script => script.replaceString.includes('Choose your next action')
+            ? { ...script, replaceString: script.replaceString.replace('color:', 'outline:none;color:') } : script);
+        const render = scripts => withStockProof(() =>
+            applyRegexScriptList(authored + '\n' + text, scripts, AGENT_REGEX_PLACEMENT.AI_OUTPUT, options));
+
+        for (const scripts of [stock, themed]) {
+            const html = render(scripts);
+            expect(html).toContain('Fixture &#36;1 &#123;&#123;user&#125;&#125; &#60;b&#62;literal&#60;&#47;b&#62;');
+            expect(html).toContain(authored);
+            expect(html).toContain('Choose your next action');
+            expect(html).toContain('What will you do?');
+            expect(html).not.toMatch(/REPLACED|\[CHOICES\]/);
+        }
+        expect(render(themed).match(/data-rat-part="slot"/g)).toHaveLength(2);
+        expect(render(edited)).toContain('Choose your next action');
+        expect(render(edited)).not.toContain('Fixture');
+        const prompt = { isPrompt: true, isMarkdown: false, substituteParamsFn: expand };
+        const canonicalPrompt = applyRegexScriptList(text, themed, AGENT_REGEX_PLACEMENT.AI_OUTPUT, prompt);
+        expect(canonicalPrompt).not.toContain('Fixture');
+        expect(applyRegexScriptList(text, themed, AGENT_REGEX_PLACEMENT.AI_OUTPUT, { ...prompt, localizeDisplay: translate })).toBe(canonicalPrompt);
+    });
+
+    test('LAN HTTP without randomUUID projects a bundled Choice label and leaves its captured lookalike raw', () => {
+        const id = 'tpl-cyoa-choices';
+        const scripts = scriptsFor(id);
+        const crypto = global.crypto;
+        const descriptor = Object.getOwnPropertyDescriptor(global, 'crypto');
+        Object.defineProperty(global, 'crypto', {
+            configurable: true,
+            value: { getRandomValues: crypto.getRandomValues.bind(crypto) },
+        });
+        try {
+            const result = withStockProof(() => applyRegexScriptList(
+                '[CHOICES]\n1. What will you do?\n[/CHOICES]',
+                scripts,
+                AGENT_REGEX_PLACEMENT.AI_OUTPUT,
+                {
+                    isMarkdown: true,
+                    localizeDisplay: (source, key) => key === 'scoped.regex_display.what-will-you-do' ? 'Fixture translated heading' : source,
+                },
+            ));
+            expect(result.match(/Fixture translated heading/g)).toHaveLength(1);
+            expect(result.match(/What will you do\?/g)).toHaveLength(1);
+        } finally {
+            if (descriptor) Object.defineProperty(global, 'crypto', descriptor);
+            else delete global.crypto;
+        }
+    });
+
     test('covers both current tracker groups and each bundled script exactly', () => {
         const groups = read('groups.json');
         for (const [group, family] of [['grp-pura-trackers', 'pura'], ['grp-pura-ethereality-trackers', 'ethereal']]) {
@@ -550,6 +639,37 @@ function resolveLayeredGrounds(background, baseGrounds) {
 describe('Memory Shard companion theming', () => {
     const id = 'tpl-memory-shard-companion';
     const sample = SAMPLES['memory-shard'].full;
+    const fieldRowId = 'memory-shard-kv-row';
+    // Independently pinned from 65bfe718, before changing display matching.
+    const pinnedField = {
+        findRegex: String.raw`/^([ \t]*-[ \t]+)(?:\*\*)?([A-Za-z][A-Za-z0-9 &/'-]{1,26})(?::\*\*|\*\*:|:)[ \t]+([^\r\n]+)$/gm`,
+        replaceString: '$1<span class="ms-kv-k">$2</span> <span class="ms-kv-v">$3</span>',
+    };
+
+    test('trusted stock and themed field rows accept Unicode without changing their canonical definitions', () => {
+        const originals = scriptsFor(id);
+        const stock = originals.find(script => script.id === fieldRowId);
+        const indexed = read('index.json').find(template => template.id === id).regexScripts.find(script => script.id === fieldRowId);
+        for (const script of [stock, indexed, getStock(id, fieldRowId)]) expect(script).toMatchObject(pinnedField);
+        const themed = buildAgentScripts(id, originals, theme).scripts.find(script => script.id === fieldRowId);
+        const valid = ['Çevre', 'I\u0307z', '世界', 'A0', 'Ab', 'Ş'.repeat(27)];
+        const invalid = ['X', 'Ş'.repeat(28), '1ab', '@Name'];
+        const input = [...valid, ...invalid].map((name, index) => [
+            `- ${name}: Raw $1 ${index}`,
+            `  - **${name}:** Raw $1 ${index}`,
+            `- **${name}**: Raw $1 ${index}`,
+        ].join('\n')).join('\n') + '\nJust prose: leave this alone.';
+        const translate = source => source;
+        for (const script of [stock, themed]) {
+            const html = withStockProof(() => applyRegexScriptList(input, [script], 2, { isMarkdown: true, localizeDisplay: translate }));
+            for (const name of valid) expect(html).toContain(`-kv-k">${name}</span>`);
+            for (const name of invalid) expect(html).toContain(`- ${name}: Raw`);
+            expect(html.match(/-kv-k"/g)).toHaveLength(valid.length * 3);
+            expect(html).toContain('Just prose: leave this alone.');
+            expect(html).toContain('Raw $1 0');
+            expect(script.findRegex).toBe(pinnedField.findRegex);
+        }
+    });
 
     test('all 118 themes transform the Memory Shard sample cleanly with isolated CSS and preserved tag chaining', () => {
         const originals = scriptsFor(id);
@@ -756,8 +876,11 @@ describe('Memory Shard companion theming', () => {
             const initialChat = structuredClone(context.chat);
 
             expect(inspectAgent(agents[0]).status).toBe('stock');
+            expect(agents[0].regexScripts.find(script => script.id === fieldRowId)).toMatchObject(pinnedField);
             expect(await reconcile()).toMatchObject({ repaired: 1, reverted: 0, needsAttention: [] });
             expect(inspectAgent(agents[0]).status).toBe('pristine');
+            expect(await reconcile()).toMatchObject({ repaired: 0, reverted: 0, needsAttention: [] });
+            expect(agents[0].regexScripts.find(script => script.id === fieldRowId).findRegex).toBe(pinnedField.findRegex);
             expect(agents[0].regexScripts.find(s => s.id === 'memory-shard-styles').replaceString).toContain('ratms-obsidian-ink-hero');
             expect(context.chat).toEqual(initialChat);
 
@@ -773,6 +896,19 @@ describe('Memory Shard companion theming', () => {
             expect(agents[0].regexScripts).toEqual(stockScripts);
             expect(getSettings().ledger[agents[0].id]).toBeUndefined();
             expect(context.chat).toEqual(initialChat);
+        });
+
+        test('a hand-edited field matcher remains upstream-changed and cannot be projected or overwritten', async () => {
+            const field = agents[0].regexScripts.find(script => script.id === fieldRowId);
+            field.findRegex = field.findRegex.replace('{1,26}', '{1,25}');
+            const edited = structuredClone(agents[0]);
+            const text = '- Çevre: same authored value';
+            expect(inspectAgent(agents[0]).perScript.find(row => row.scriptId === fieldRowId).status).toBe('upstream-changed');
+            expect(await applyToAgent(agents[0])).toMatchObject({ ok: false });
+            expect(await reconcile()).toMatchObject({ repaired: 0, needsAttention: [expect.objectContaining({ agentId: edited.id })] });
+            expect(applyRegexScriptList(text, [field], 2, { isMarkdown: true, localizeDisplay: source => source })).toBe(text);
+            expect(saveAgent).not.toHaveBeenCalled();
+            expect(agents[0]).toEqual(edited);
         });
 
         test('protects manual edits to memory-shard-styles across reconcile, switch, and revert, and preserves them as backup on force apply', async () => {

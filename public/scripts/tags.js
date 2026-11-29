@@ -3504,7 +3504,8 @@ function appendTagManagerEntityRow(container, record) {
     row.append(chips);
 
     const noteToggle = $('<button type="button" class="menu_button neconyan-tag-entity-note-toggle"></button>')
-        .text(t`Notes`)
+        .text('Notes')
+        .attr('data-i18n', 'Notes')
         .attr('aria-expanded', String(tagManagerState.openEntityNoteKeys.has(record.key)))
         .attr('title', record.note ? 'Edit organiser note' : 'Add organiser note')
         .toggleClass('has-note', Boolean(record.note));

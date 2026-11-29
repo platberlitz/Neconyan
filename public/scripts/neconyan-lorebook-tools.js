@@ -1,5 +1,6 @@
 import { eventSource, event_types, getMaxPromptTokens, getRequestHeaders } from '../script.js';
-import { t } from './i18n.js';
+import { t, translate } from './i18n.js';
+import { formatLocaleSlots } from './localization-format.js';
 import { renderTemplateAsync } from './templates.js';
 import { debounce, download } from './utils.js';
 import { getTokenCountAsync } from './tokenizers.js';
@@ -351,11 +352,22 @@ export async function mountLorebookTools(root) {
             const hidden = unmuted.length - shown.length;
             fullHealth = { key: healthKey(name, data), count: shown.filter(item => item.severity !== 'info').length };
             renderHealthBadge(fullHealth.count);
-            const tally = HEALTH_SEVERITIES.map(([severity, heading]) => [heading, shown.filter(item => item.severity === severity).length])
-                .filter(([, count]) => count).map(([heading, count]) => `${count} ${heading.toLowerCase()}`);
-            const summary = shown.length ? `Found ${tally.join(', ')}.` : 'No issues found - lorebook looks healthy.';
-            panel.querySelector('.neco-lore-health-summary p').textContent = hidden
-                ? `${summary} ${hidden} finding${hidden === 1 ? '' : 's'} marked not an issue.` : summary;
+            const frames = {
+                error: translate('${0} errors', 'scoped.lorebook_health.error_tally'),
+                warning: translate('${0} warnings', 'scoped.lorebook_health.warning_tally'),
+                info: translate('${0} notes', 'scoped.lorebook_health.note_tally', { fallbackKey: '${0} notes' }),
+            };
+            const tally = HEALTH_SEVERITIES.map(([severity]) => [severity, shown.filter(item => item.severity === severity).length])
+                .filter(([, count]) => count).map(([severity, count]) => formatLocaleSlots(frames[severity], count));
+            const summary = shown.length
+                ? formatLocaleSlots(translate('Found ${0}.', 'scoped.lorebook_health.found_tally', { fallbackKey: 'Found ${0}.' }), tally.join(', '))
+                : translate('No issues found - lorebook looks healthy.');
+            const summaryNode = panel.querySelector('.neco-lore-health-summary p');
+            const hiddenFrame = hidden === 1
+                ? translate('${0} finding marked not an issue.', 'scoped.lorebook_health.hidden_one')
+                : translate('${0} findings marked not an issue.', 'scoped.lorebook_health.hidden');
+            summaryNode.setAttribute('data-i18n-ignore', '');
+            summaryNode.textContent = hidden ? [summary, formatLocaleSlots(hiddenFrame, hidden)].join(' ') : summary;
             panel.querySelector('[data-health-restore]').hidden = !hidden;
             panel.querySelector('[data-health-unmute]').hidden = !muted.size;
             const results = panel.querySelector('.neco-lore-health-results');

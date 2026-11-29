@@ -15,6 +15,86 @@ const userText = [
 const nonTextareaUserText = userText.split(',').filter(selector => selector !== 'textarea').join(',');
 const attributes = ['title', 'placeholder', 'aria-label'];
 const nonEmptyDictionaries = new WeakSet();
+const localizedText = new WeakMap();
+const localizedAttributes = new WeakMap();
+const serialMarker = 'data-i18n-rendered';
+const textMarker = 'i18n-rendered:';
+const dictionaryIds = new WeakMap();
+let nextDictionaryId = 0;
+
+function dictionaryId(dictionary) {
+    if (!dictionaryIds.has(dictionary)) dictionaryIds.set(dictionary, ++nextDictionaryId);
+    return dictionaryIds.get(dictionary);
+}
+
+/** Shares explicit attribute provenance with the implicit DOM pass. */
+export function rememberLocalizedAttribute(element, dictionary, attribute, value) {
+    if (!dictionary || !attributes.includes(attribute)) return;
+    let fields = localizedAttributes.get(element);
+    if (!fields) localizedAttributes.set(element, fields = new Map());
+    fields.set(attribute, { dictionary, value });
+}
+
+function wasLocalized(record, dictionary, value) {
+    return record?.dictionary === dictionary && record.value === value;
+}
+
+// HTML strings from applyLocale carry only the fields that were actually translated.
+// Recover those fields on insertion without making their siblings or future text exempt.
+function restoreLocalizedFields(element, dictionary) {
+    const marker = element.getAttribute(serialMarker);
+    if (marker === null) return;
+    element.removeAttribute(serialMarker);
+    try {
+        const [id, fields, texts] = JSON.parse(marker);
+        if (id !== dictionaryId(dictionary)) return;
+        for (const [attribute, value] of fields) {
+            if (element.getAttribute(attribute) === value) rememberLocalizedAttribute(element, dictionary, attribute, value);
+        }
+        for (const [index, value] of texts) {
+            const node = element.childNodes[index];
+            if (node?.nodeType === Node.TEXT_NODE && node.data === value) localizedText.set(node, { dictionary, value });
+        }
+    } catch {
+        // Ignore malformed markers in supplied markup.
+    }
+}
+
+export function serializeLocalizedControls(body, dictionary) {
+    for (const element of body.querySelectorAll('*')) {
+        const currentFields = localizedAttributes.get(element);
+        const fields = currentFields ? Array.from(currentFields).flatMap(([attribute, record]) => {
+            const value = element.getAttribute(attribute);
+            return wasLocalized(record, dictionary, value) ? [[attribute, value]] : [];
+        }) : [];
+        const texts = Array.from(element.childNodes).flatMap((node, index) =>
+            wasLocalized(localizedText.get(node), dictionary, node.data) ? [[index, node.data]] : []);
+        if (!fields.length && !texts.length) continue;
+        const protectedSelector = element.tagName === 'TEXTAREA' ? nonTextareaUserText : userText;
+        if (!element.closest(protectedSelector)) element.setAttribute(serialMarker, JSON.stringify([dictionaryId(dictionary), fields, texts]));
+    }
+    // The body wrapper is omitted from the returned fragment. Preserve any bare
+    // top-level text as well, with an insertion marker just for that text node.
+    for (const node of Array.from(body.childNodes)) {
+        if (wasLocalized(localizedText.get(node), dictionary, node.data)) {
+            const payload = encodeURIComponent(JSON.stringify([dictionaryId(dictionary), node.data])).replaceAll('-', '%2D');
+            node.before(body.ownerDocument.createComment(textMarker + payload));
+        }
+    }
+}
+
+/** Drops prior insertion markers in markup that will be stored inside protected chat content. */
+export function discardLocaleProvenance(body) {
+    for (const element of body.querySelectorAll(`[${serialMarker}]`)) element.removeAttribute(serialMarker);
+    for (const template of body.querySelectorAll('template')) discardLocaleProvenance(template.content);
+    const walker = body.ownerDocument.createTreeWalker(body, NodeFilter.SHOW_COMMENT);
+    const comments = [];
+    let node;
+    while ((node = walker.nextNode())) {
+        if (node.data.startsWith(textMarker)) comments.push(node);
+    }
+    for (const comment of comments) comment.remove();
+}
 
 function translatesOwnText(element) {
     const keys = element.getAttribute('data-i18n');
@@ -84,9 +164,23 @@ function lookup(key, dictionary, { translateHoles = true } = {}) {
 }
 
 function localizeText(text, dictionary) {
+    const marker = text.previousSibling;
+    if (marker?.nodeType === Node.COMMENT_NODE && marker.data.startsWith(textMarker)) {
+        marker.remove();
+        try {
+            const [id, value] = JSON.parse(decodeURIComponent(marker.data.slice(textMarker.length)));
+            if (id === dictionaryId(dictionary) && value === text.data) localizedText.set(text, { dictionary, value });
+        } catch {
+            // Ignore malformed markers in supplied markup.
+        }
+    }
+    if (wasLocalized(localizedText.get(text), dictionary, text.data)) return;
+    localizedText.delete(text);
     const key = text.data.trim();
     const value = key && lookup(key, dictionary);
-    if (value) text.data = text.data.replace(key, value);
+    if (!value) return;
+    text.data = text.data.replace(key, () => value);
+    localizedText.set(text, { dictionary, value: text.data });
 }
 
 /**
@@ -106,10 +200,21 @@ export function localizeString(text, dictionary) {
 }
 
 function localizeAttributes(element, dictionary) {
+    restoreLocalizedFields(element, dictionary);
+    const scopedBindings = element.getAttribute('data-i18n')?.split(';')
+        .map(binding => binding.match(/^\[([^\]]+)\]scoped\./)?.[1]?.trim().toLowerCase());
     for (const attribute of attributes) {
-        const key = element.getAttribute(attribute)?.trim();
+        const source = element.getAttribute(attribute);
+        if (wasLocalized(localizedAttributes.get(element)?.get(attribute), dictionary, source)) continue;
+        localizedAttributes.get(element)?.delete(attribute);
+        // A scoped binding owns its English fallback. Ordinary missing bindings may
+        // still find a matching display title, placeholder, or accessible label.
+        if (scopedBindings?.includes(attribute)) continue;
+        const key = source?.trim();
         const value = key && lookup(key, dictionary);
-        if (value) element.setAttribute(attribute, value);
+        if (!value) continue;
+        element.setAttribute(attribute, value);
+        rememberLocalizedAttribute(element, dictionary, attribute, value);
     }
 }
 

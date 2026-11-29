@@ -2,6 +2,8 @@
  * Pawthfinder Settings UI - Idiot-proof settings panel for Pawthfinder
  */
 
+import { translate } from '../../i18n.js';
+import { formatLocaleSlots } from '../../localization-format.js';
 import { renderExtensionTemplateAsync, getContext } from '../../extensions.js';
 import { eventSource, event_types, online_status, getRequestHeaders } from '../../../script.js';
 import { JEV_DECISION_PRESETS, findDecisionPreset, defaultDecisionThreshold } from '../../mewmory/jev-presets.js';
@@ -706,11 +708,17 @@ function renderSummaryMemoryEditor() {
         indicator.addClass('pf--summary-indicator-not-injected').text('Not injected');
     }
 
-    const title = summary.title || 'Untitled summary';
-    const location = summary.bookName && summary.uid !== null ? `${summary.bookName} / UID ${summary.uid}` : 'not linked to a lorebook entry';
-    const updated = summary.updatedAt ? `Updated ${formatSummaryTimestamp(summary.updatedAt)}` : 'Not saved yet';
-    const injected = summary.injectedAt ? `Last injected ${formatSummaryTimestamp(summary.injectedAt)}${summary.injectedMode ? ` via ${summary.injectedMode}` : ''}` : 'Not injected by retrieval yet';
-    meta.text(`${title} - ${location}. ${updated}. ${injected}.`);
+    const title = summary.title || translate('Untitled summary');
+    const location = summary.bookName && summary.uid !== null ? `${summary.bookName} / UID ${summary.uid}` : translate('not linked to a lorebook entry');
+    const updated = summary.updatedAt
+        ? formatLocaleSlots(translate('Updated ${0}', 'scoped.ica.pathfinder_updated', { fallbackKey: 'Updated ${0}' }), formatSummaryTimestamp(summary.updatedAt))
+        : translate('Not saved yet');
+    const injected = summary.injectedAt
+        ? summary.injectedMode
+            ? formatLocaleSlots(translate('Last injected ${0} via ${1}', 'scoped.ica.pathfinder_injected_via'), formatSummaryTimestamp(summary.injectedAt), summary.injectedMode)
+            : formatLocaleSlots(translate('Last injected ${0}', 'scoped.ica.pathfinder_injected'), formatSummaryTimestamp(summary.injectedAt))
+        : translate('Not injected by retrieval yet');
+    meta.text(`${title} - ${location}. ${updated}. ${injected}.`).attr('data-i18n-ignore', '');
 }
 
 function getSummaryEditorDraft() {

@@ -32,6 +32,7 @@ import {
     themableAgents,
 } from './apply.js';
 import { getContext, loadHost } from './host.js';
+import { formatLocaleSlots } from '../../../../localization-format.js';
 import {
     CUSTOM_THEME_LIMITS,
     createCustomThemeExport,
@@ -155,6 +156,7 @@ function button(label, onClick, {
     focusKey,
     description,
     ariaLabel,
+    localized = false,
 } = {}) {
     const node = el('button', {
         id,
@@ -164,6 +166,7 @@ function button(label, onClick, {
         'data-focus-key': focusKey,
         'aria-describedby': description,
         'aria-label': ariaLabel,
+        'data-i18n-ignore': localized ? '' : null,
         text: label,
     });
     node.dataset.ratOperation = 'true';
@@ -173,6 +176,12 @@ function button(label, onClick, {
         });
     });
     return node;
+}
+
+function themeApplyLabel(translate, name, current = false) {
+    return formatLocaleSlots(current
+        ? translate('${0} is the current default theme', 'scoped.regex_themes.current_default')
+        : translate('Apply ${0}', 'scoped.regex_themes.apply', { fallbackKey: 'Apply ${0}' }), name);
 }
 
 function select(id, options, value, onChange, { focusKey } = {}) {
@@ -860,6 +869,7 @@ function renderBrowseFilters(settings, entries, families, filters) {
 }
 
 function renderPreviewStage(settings, selected, ordered) {
+    const translate = getContext()?.translate ?? (text => text);
     const index = ordered.findIndex(entry => entry.slug === selected.slug);
     const current = selected.slug === settings.theme;
     const position = index === -1
@@ -893,14 +903,13 @@ function renderPreviewStage(settings, selected, ordered) {
     next.append(el('i', { class: 'fa-solid fa-chevron-right', 'aria-hidden': 'true' }));
 
     const apply = staticDisable(button(
-        current ? 'Current default' : 'Apply this theme',
+        current ? translate('Current default') : translate('Apply this theme'),
         () => applyTheme(selected.slug),
         {
             className: 'menu_button menu_button_primary rat-stage-apply',
             focusKey: 'stage-apply',
-            ariaLabel: current
-                ? `${selected.name} is the current default theme`
-                : `Apply ${selected.name}`,
+            ariaLabel: themeApplyLabel(translate, selected.name, current),
+            localized: true,
         },
     ), current);
     const actions = [apply];
@@ -930,7 +939,7 @@ function renderPreviewStage(settings, selected, ordered) {
     }, [
         el('div', { class: 'rat-preview-stage-head' }, [
             el('div', { class: 'rat-stage-title' }, [
-                el('h4', { id: 'rat_selected_theme_name', text: selected.name }),
+                el('h4', { id: 'rat_selected_theme_name', text: selected.name, 'data-i18n-ignore': '' }),
                 el('p', { id: 'rat_selected_theme_meta', class: 'rat-stage-meta', text: meta.join(' · ') }),
             ]),
             shape,
@@ -979,7 +988,7 @@ function renderThemeCard(settings, entry) {
         tags.append(el('span', { class: 'rat-card-mode', 'data-tag': 'animated', text: 'Animated' }));
     }
     card.append(el('div', { class: 'rat-card-head' }, [
-        el('h5', { id: headingId, class: 'rat-card-name', text: entry.name }),
+        el('h5', { id: headingId, class: 'rat-card-name', text: entry.name, 'data-i18n-ignore': '' }),
         tags,
     ]));
 
@@ -994,7 +1003,9 @@ function renderThemeCard(settings, entry) {
         // The attribute above remains the fallback for browsers without the property.
     }
     // Pointer shortcut only; the Preview button is the keyboard and screen-reader path.
-    const thumbnailHit = el('div', { class: 'rat-thumbnail-hit', title: `Preview ${entry.name}` }, thumbnail);
+    const translate = getContext()?.translate ?? (text => text);
+    const previewLabel = formatLocaleSlots(translate('Preview ${0}', 'scoped.regex_themes.preview', { fallbackKey: 'Preview ${0}' }), entry.name);
+    const thumbnailHit = el('div', { class: 'rat-thumbnail-hit', title: previewLabel, 'data-i18n-ignore': '' }, thumbnail);
     thumbnailHit.addEventListener('click', () => {
         if (!uiState.busy) {
             setPreviewTheme(entry.slug);
@@ -1003,17 +1014,19 @@ function renderThemeCard(settings, entry) {
     card.append(thumbnailHit);
     scheduleThumbnail(thumbnail, uiState.previewArchetype, entry.theme, settings.options);
 
-    const previewButton = staticDisable(button(selectedCard ? 'Previewing' : 'Preview', () => {
+    const previewButton = staticDisable(button(selectedCard ? translate('Previewing') : translate('Preview'), () => {
         setPreviewTheme(entry.slug);
     }, {
         focusKey: `preview-${entry.slug}`,
-        ariaLabel: selectedCard ? `${entry.name} is in the preview` : `Preview ${entry.name}`,
+        ariaLabel: selectedCard
+            ? formatLocaleSlots(translate('${0} is in the preview', 'scoped.regex_themes.previewing'), entry.name)
+            : previewLabel,
+        localized: true,
     }), selectedCard);
-    const applyButton = staticDisable(button(current ? 'Current' : 'Apply', () => applyTheme(entry.slug), {
+    const applyButton = staticDisable(button(current ? translate('Current') : translate('Apply'), () => applyTheme(entry.slug), {
         focusKey: `apply-${entry.slug}`,
-        ariaLabel: current
-            ? `${entry.name} is the current default theme`
-            : `Apply ${entry.name}`,
+        ariaLabel: themeApplyLabel(translate, entry.name, current),
+        localized: true,
     }), current);
     card.append(el('div', { class: 'rat-card-actions' }, [previewButton, applyButton]));
     return card;

@@ -18,6 +18,8 @@ import { renderCreatorPurrks } from './purrks.js';
 import { creatorUsesServer, continueCreatorServerWriting, renderCreatorServerRequests } from './server-generation.js';
 import { foldSearchText } from '../util/fuzzy-search.js';
 import { isSafeCreatorImageDataUrl } from './media-url.js';
+import { translate } from '../i18n.js';
+import { formatLocaleSlots } from '../localization-format.js';
 
 const sections = [['dossier', 'Dossier'], ['notebooks', 'Notebook sources'], ['identity', 'Identity'], ['facts', 'Guided facts'], ['greetings', 'Greetings & examples'], ['interview', 'Interview'], ['prompts', 'Prompts'], ['lore', 'Lorebooks'], ['macros', 'Macros & pronouns'], ['regex', 'Pretty HTML'], ['game', 'Gamify'], ['portrait', 'Portrait'], ['helper', 'Writing partner'], ['agents', 'Post-process with agents'], ['instructions', 'Writing instructions'], ['metadata', 'Details'], ['preview', 'Preview & export']];
 const labels = { name: 'Display name', description: 'Description', personality: 'Personality', scenario: 'Scenario', first_mes: 'First greeting', mes_example: 'Interviewer examples', creator_notes: 'Public creator notes', system_prompt: 'Main prompt', post_history_instructions: 'Post-history instructions', creator: 'Creator', character_version: 'Card version' };
@@ -131,11 +133,17 @@ class CreatorWorkspace {
         welcomeActions.append(restore);
         const recovery = this.session.draft ? { draft: this.session.draft, revision: this.session.revision, pending: this.session.pending } : this.session.recovery();
         if (recovery) {
-            welcomeActions.append(button(`Recover ${recovery.draft.card.data.name || 'untitled draft'}`, () => this.run(async () => {
+            const name = recovery.draft.card.data.name;
+            const caption = name
+                ? formatLocaleSlots(translate('Recover ${0}', 'scoped.creator.recover_named', { fallbackKey: 'Recover ${0}' }), name)
+                : translate('Recover untitled draft', 'scoped.creator.recover_untitled');
+            const recover = button(caption, () => this.run(async () => {
                 this.session.restore(recovery); this.render();
                 await this.session.saveGlobalSettings();
                 this.status(recovery.pending ? 'A previous save needs recovery. Resume it from Review & save.' : 'Local draft recovered.');
-            })));
+            }));
+            recover.setAttribute('data-i18n-ignore', '');
+            welcomeActions.append(recover);
         }
         const previousRecovery = this.session.recovery(true);
         if (previousRecovery) welcomeActions.append(button('Recover previous local version', () => this.run(async () => {
@@ -171,14 +179,22 @@ class CreatorWorkspace {
             for (const draft of ordered) {
                 const row = element('div', 'creator-draft-row');
                 const mainRow = element('div', 'creator-draft-row-main');
-                const open = button(draft.name || 'Untitled character', () => this.run(async () => { await this.session.open(draft.id); this.render(); }), false, 'creator-draft-open');
-                open.title = `${draft.name || 'Untitled character'} (${draft.avatar ? 'Linked to library card' : 'New character draft'})`;
+                const unnamed = draft.unnamed === true || !draft.name;
+                const draftName = unnamed ? translate('Untitled character') : draft.name;
+                const open = button(draftName, () => this.run(async () => { await this.session.open(draft.id); this.render(); }), false, 'creator-draft-open');
+                open.title = formatLocaleSlots(draft.avatar
+                    ? translate('${0} (Linked to library card)', 'scoped.creator.linked_draft')
+                    : translate('${0} (New character draft)', 'scoped.creator.new_draft'), draftName);
+                open.setAttribute('data-i18n-ignore', '');
                 const meta = element('span', 'creator-draft-meta', draft.avatar ? 'Linked card' : 'New draft');
-                const askDiscard = button('Discard', () => {
+                const askDiscard = button(translate('Discard'), () => {
                     confirmBar.hidden = false;
                     askDiscard.hidden = true;
                 }, false, 'creator-chip-btn creator-danger-outline');
-                askDiscard.setAttribute('aria-label', `Discard ${draft.name || 'Untitled character'}`);
+                askDiscard.setAttribute('aria-label', unnamed
+                    ? translate('Discard Untitled character', 'scoped.creator.discard_untitled')
+                    : formatLocaleSlots(translate('Discard ${0}', 'scoped.creator.discard_named', { fallbackKey: 'Discard ${0}' }), draft.name));
+                askDiscard.setAttribute('data-i18n-ignore', '');
                 mainRow.append(open, meta, askDiscard);
                 const confirmBar = element('div', 'creator-confirm-bar');
                 confirmBar.hidden = true;
@@ -508,11 +524,15 @@ class CreatorWorkspace {
 
     stringList(main, title, field) {
         const list = this.session.draft.card.data[field] ?? [];
+        const addLabels = {
+            alternate_greetings: translate('Add alt greetings', 'scoped.creator.add_alt_greetings'),
+            group_only_greetings: translate('Add group greetings', 'scoped.creator.add_group_greetings'),
+            tags: translate('Add tags', 'scoped.creator.add_tags', { fallbackKey: 'Add tags' }),
+        };
+        const add = button(addLabels[field], () => this.edit(next => { next.card.data[field] ??= []; next.card.data[field].push(''); }, true), false, 'creator-chip-btn');
+        add.setAttribute('data-i18n-ignore', '');
         const sectionHeader = element('div', 'creator-section-header');
-        sectionHeader.append(
-            element('h3', '', title),
-            button(`Add ${title.toLowerCase()}`, () => this.edit(next => { next.card.data[field] ??= []; next.card.data[field].push(''); }, true), false, 'creator-chip-btn'),
-        );
+        sectionHeader.append(element('h3', '', title), add);
         main.append(sectionHeader);
         list.forEach((text, index) => {
             const row = textField(`${title} ${index + 1}`, text, value => this.edit(next => { next.card.data[field][index] = value; }), { rows: field === 'tags' ? 1 : 3, className: field === 'alternate_greetings' ? 'creator-greeting-field' : '', macros: field !== 'tags' });

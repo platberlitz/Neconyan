@@ -146,6 +146,41 @@ const expectEveryOptionEnabled = async select => {
 
 const optionState = async (select, values) => Object.fromEntries(await Promise.all(values.map(async value => [value, await select.locator(`option[value="${value}"]`).isDisabled()])));
 
+test('L10N-40 and L10N-IS-LISTFORMAT-OR: full Icelandic title and reasoning hints handle old ICU', async ({ page, baseURL }) => {
+    await page.addInitScript(() => window.localStorage.setItem('language', 'is-is'));
+    await prepare(page, baseURL, { model: 'qwen3.8-max', effort: 'high', levels: true });
+    const select = await openEffortSelect(page);
+    const rowTitle = page.locator('#chat_reasoning_effort_row > div[title]');
+    const hint = page.locator('#native_reasoning_effort_hint');
+    await expect(rowTitle).toHaveAttribute('title', 'Takmarkar áreynslu við röksemdafærslu fyrir röksemdafærslulíkön.\nAð draga úr röksemdafærsluáreynslu getur leitt til hraðari svara og færri tákna notuð í röksemdafærslu í svari.');
+    await expect(hint).toHaveText('Hátt virkar eins og Mjög hátt á þessu líkani. Veldu Ekkert, Lágt, Miðlungs eða Mjög hátt.');
+    await page.evaluate(() => {
+        const Native = Intl.ListFormat;
+        Intl.ListFormat = class LegacyIcelandicListFormat extends Native {
+            constructor(locale, options) { super(locale === 'is-is' ? 'en' : locale, options); }
+            resolvedOptions() { return { ...super.resolvedOptions(), locale: 'is-IS' }; }
+        };
+        window.$('#custom_model_id').trigger('input');
+    });
+    await expect(hint).toHaveText('Hátt virkar eins og Mjög hátt á þessu líkani. Veldu Ekkert, Lágt, Miðlungs eða Mjög hátt.');
+    // Select Medium where it is supported, then switch models through the
+    // same Custom connection so the saved selection becomes unavailable.
+    await expect(select.locator('option[value="medium"]')).toBeEnabled();
+    await select.selectOption('medium');
+    await expect(select).toHaveAttribute('data-reasoning-unavailable', 'false');
+    await openConnections(page);
+    await expect(page.locator('#chat_completion_source')).toHaveValue('custom');
+    await expect(page.locator('#custom_reasoning_documented_levels')).toBeChecked();
+    await setModel(page, 'smol-kimi/kimi-k3');
+    await expect(page.locator('#custom_model_id')).toHaveValue('smol-kimi/kimi-k3');
+    await openEffortSelect(page);
+    await expect(select).toHaveValue('medium');
+    await expect(select.locator('option[value="medium"]')).toBeDisabled();
+    await expect(select).toHaveAttribute('data-reasoning-unavailable', 'true');
+    await expect(select).toHaveAttribute('data-reasoning-title', 'Rökhugsunaráreynsla: Miðlungs, ekki í boði fyrir þetta líkan. Veldu Lágt, Hátt eða Hámark.');
+    await expect(hint).toHaveText('Þetta líkan styður Lágt, Hátt og Hámark. Veldu eitt áður en þú sendir.');
+});
+
 for (const mobile of [false, true]) {
     const size = mobile ? 'phone' : 'desktop';
     test.describe(`Custom reasoning levels ${size}`, () => {

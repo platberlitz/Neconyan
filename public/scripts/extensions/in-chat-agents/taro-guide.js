@@ -1,4 +1,4 @@
-import { t } from '../../i18n.js';
+import { t, translate } from '../../i18n.js';
 import { getAssistantIconSrc } from '../../neconyan-assistant-art.js';
 import {
     TARO_GUIDE_ANSWERS_VERSION,
@@ -325,7 +325,10 @@ export function createTaroGuide({ root, deps = {} }) {
             input.checked = checked;
             input.addEventListener('change', () => toggleAnswer(question, input));
             const text = element('span', 'ica--taro-guide-option-copy');
-            text.append(element('strong', '', option.label), element('small', '', option.hint));
+            const optionTitle = element('strong', '', option.value === 'adventure'
+                ? translate('Adventure', 'scoped.ica.taro_adventure', { fallbackKey: 'Adventure' }) : translate(option.label));
+            optionTitle.setAttribute('data-i18n-ignore', '');
+            text.append(optionTitle, element('small', '', option.hint));
             label.append(input, text);
             fieldset.append(label);
         }

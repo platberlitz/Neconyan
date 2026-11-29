@@ -199,20 +199,43 @@ function advanceStringIndex(input, index, unicode) {
  * @param {string} input
  * @param {RegExp} regex
  * @param {Function|string} replacer
+ * @param {boolean} [withIndices] Prepend capture bounds to the replacement callback.
  * @returns {string}
  */
-export function replaceWithRegex(input, regex, replacer) {
+export function replaceWithRegex(input, regex, replacer, withIndices = false) {
     if (typeof input !== 'string' || !(regex instanceof RegExp) || typeof replacer !== 'function') {
         return typeof input === 'string' ? input.replace(regex, replacer) : input;
     }
 
+    if (withIndices && !('hasIndices' in RegExp.prototype)) {
+        return replaceWithRegex(input, regex, (...args) => replacer(null, ...args));
+    }
+    if (withIndices) {
+        const indexed = new RegExp(regex, regex.hasIndices ? regex.flags : regex.flags + 'd');
+        indexed.lastIndex = regex.lastIndex;
+        regex = indexed;
+    }
     let plan = leadingLookbehindPlans.get(regex);
     if (plan === undefined) {
         plan = parseLeadingLookbehind(regex);
         leadingLookbehindPlans.set(regex, plan);
     }
     if (!plan) {
-        return input.replace(regex, replacer);
+        if (!withIndices) return input.replace(regex, replacer);
+        // The native replacement callback omits group offsets. Read them from the
+        // same matches, preserving native global, sticky and empty-match semantics.
+        const matches = [];
+        regex.exec = (text) => {
+            const found = RegExp.prototype.exec.call(regex, text);
+            if (found) matches.push(found.indices);
+            return found;
+        };
+        let index = 0;
+        try {
+            return input.replace(regex, (...args) => replacer(matches[index++], ...args));
+        } finally {
+            delete regex.exec;
+        }
     }
 
     if (plan.isGlobal) {
@@ -256,9 +279,13 @@ export function replaceWithRegex(input, regex, replacer) {
             ? matchIndex + matchText.length
             : advanceStringIndex(input, matchIndex, unicode);
 
-        const replacement = match.groups !== undefined
-            ? String(replacer(...match, matchIndex, input, match.groups))
-            : String(replacer(...match, matchIndex, input));
+        const replacement = withIndices
+            ? String(match.groups === undefined
+                ? replacer(match.indices, ...match, matchIndex, input)
+                : replacer(match.indices, ...match, matchIndex, input, match.groups))
+            : String(match.groups === undefined
+                ? replacer(...match, matchIndex, input)
+                : replacer(...match, matchIndex, input, match.groups));
 
         result += input.slice(lastCopied, matchIndex) + replacement;
         lastCopied = matchIndex + matchText.length;

@@ -1,4 +1,6 @@
 /** Chat-side Mewmory controls: what each reply used, off-the-record messages and the message menu entry. */
+import { formatLocaleSlots } from '../localization-format.js';
+
 export const MEWMORY_OFF_RECORD_KEY = 'mewmory_off_record';
 export const MEWMORY_RECALL_LIMIT = 40;
 
@@ -59,13 +61,20 @@ export function messageChips(message) {
     return { used, passages, promises, offRecord };
 }
 
-export function usedLabel({ used, passages, promises = 0 }) {
+export function usedLabel({ used, passages, promises = 0 }, translate = text => text) {
     if (used) {
-        const label = used === 1 ? 'Used 1 memory' : 'Used ' + used + ' memories';
+        const label = formatLocaleSlots(used === 1
+            ? translate('Used ${0} memory', 'scoped.mewmory.used_memory_one')
+            : translate('Used ${0} memories', 'scoped.mewmory.used_memory_many'), used);
         if (!promises) return label;
-        return label + ' · ' + (promises === 1 ? '1 promise' : promises + ' promises');
+        const promiseCount = formatLocaleSlots(promises === 1
+            ? translate('${0} promise', 'scoped.mewmory.used_promise_one')
+            : translate('${0} promises', 'scoped.mewmory.used_promise_many'), promises);
+        return [label, promiseCount].join(' · ');
     }
-    return passages === 1 ? 'Used 1 earlier passage' : 'Used ' + passages + ' earlier passages';
+    return formatLocaleSlots(passages === 1
+        ? translate('Used ${0} earlier passage', 'scoped.mewmory.used_passage_one')
+        : translate('Used ${0} earlier passages', 'scoped.mewmory.used_passage_many'), passages);
 }
 
 function chipButton(label, icon, kind) {
@@ -81,7 +90,7 @@ function chipButton(label, icon, kind) {
 }
 
 /** Adds, updates or removes the chip row of one rendered message. */
-export function decorateMessage(element, message) {
+export function decorateMessage(element, message, translate = text => text) {
     const block = element?.querySelector('.mes_block');
     if (!block) return;
     const chips = messageChips(message);
@@ -102,8 +111,9 @@ export function decorateMessage(element, message) {
     row.dataset.signature = signature;
     row.replaceChildren();
     if (chips.used || chips.passages) {
-        const chip = chipButton(usedLabel(chips), 'fa-brain', 'used');
-        chip.title = 'See which memories Mewmory gave this reply';
+        const chip = chipButton(usedLabel(chips, translate), 'fa-brain', 'used');
+        chip.setAttribute('data-i18n-ignore', '');
+        chip.title = translate('See which memories Mewmory gave this reply');
         row.append(chip);
     }
     if (chips.offRecord) {
@@ -114,9 +124,9 @@ export function decorateMessage(element, message) {
 }
 
 /** Reconciles every rendered message with its chat entry. */
-export function decorateMessages(chatElement, messages) {
+export function decorateMessages(chatElement, messages, translate) {
     if (!chatElement || !Array.isArray(messages)) return;
     for (const element of chatElement.querySelectorAll('.mes[mesid]')) {
-        decorateMessage(element, messages[Number(element.getAttribute('mesid'))]);
+        decorateMessage(element, messages[Number(element.getAttribute('mesid'))], translate);
     }
 }

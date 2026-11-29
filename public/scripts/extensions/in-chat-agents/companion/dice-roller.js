@@ -7,6 +7,8 @@ import {
     sendTextareaMessage,
     setExtensionPrompt,
 } from '../../../../script.js';
+import { translate } from '../../../i18n.js';
+import { formatLocaleSlots } from '../../../localization-format.js';
 import { extension_settings } from '../../../extensions.js';
 import {
     areAgentsGloballyEnabled,
@@ -71,13 +73,13 @@ const DEFAULT_SETTINGS = Object.freeze({
     autoSend: false,
 });
 
-const OUTCOME_LABELS = Object.freeze({
-    [OUTCOMES.CRITICAL_SUCCESS]: 'Critical success',
-    [OUTCOMES.SUCCESS]: 'Success',
-    [OUTCOMES.PARTIAL_SUCCESS]: 'Partial success',
-    [OUTCOMES.FAILURE]: 'Failure',
-    [OUTCOMES.CRITICAL_FAILURE]: 'Critical failure',
-});
+const OUTCOME_LABELS = {
+    [OUTCOMES.CRITICAL_SUCCESS]: () => translate('Critical success', 'scoped.dice.critical_success', { fallbackKey: 'Critical success' }),
+    [OUTCOMES.SUCCESS]: () => translate('Success', 'scoped.dice.success', { fallbackKey: 'Success' }),
+    [OUTCOMES.PARTIAL_SUCCESS]: () => translate('Partial success', 'scoped.dice.partial_success', { fallbackKey: 'Partial success' }),
+    [OUTCOMES.FAILURE]: () => translate('Failure', 'scoped.dice.failure', { fallbackKey: 'Failure' }),
+    [OUTCOMES.CRITICAL_FAILURE]: () => translate('Critical failure', 'scoped.dice.critical_failure', { fallbackKey: 'Critical failure' }),
+};
 
 const OUTCOME_ICONS = Object.freeze({
     [OUTCOMES.CRITICAL_SUCCESS]: 'fa-star',
@@ -87,11 +89,23 @@ const OUTCOME_ICONS = Object.freeze({
     [OUTCOMES.CRITICAL_FAILURE]: 'fa-skull',
 });
 
-const MODE_LABELS = Object.freeze({
-    [ROLL_MODES.NORMAL]: 'Normal',
-    [ROLL_MODES.ADVANTAGE]: 'Advantage',
-    [ROLL_MODES.DISADVANTAGE]: 'Disadvantage',
-});
+const MODE_LABELS = {
+    [ROLL_MODES.NORMAL]: () => translate('Normal', 'scoped.dice.normal', { fallbackKey: 'Normal' }),
+    [ROLL_MODES.ADVANTAGE]: () => translate('Advantage', 'scoped.dice.advantage', { fallbackKey: 'Advantage' }),
+    [ROLL_MODES.DISADVANTAGE]: () => translate('Disadvantage', 'scoped.dice.disadvantage', { fallbackKey: 'Disadvantage' }),
+};
+
+const DIFFICULTY_LABELS = {
+    easy: () => translate('Easy', 'scoped.dice.easy', { fallbackKey: 'Easy' }),
+    normal: () => translate('Normal', 'scoped.dice.normal_difficulty', { fallbackKey: 'Normal' }),
+    hard: () => translate('Hard', 'scoped.dice.hard', { fallbackKey: 'Hard' }),
+    extreme: () => translate('Extreme', 'scoped.dice.extreme', { fallbackKey: 'Extreme' }),
+};
+
+const STEPPER_LABELS = {
+    dice: () => [translate('Less dice', 'scoped.dice.less_dice'), translate('More dice', 'scoped.dice.more_dice')],
+    bonus: () => [translate('Less bonus', 'scoped.dice.less_bonus'), translate('More bonus', 'scoped.dice.more_bonus')],
+};
 
 const DIE_SHAPES = Object.freeze({
     4: '<polygon points="50,7 95,88 5,88" /><path d="M50,7 L50,62 M50,62 L95,88 M50,62 L5,88" />',
@@ -187,14 +201,14 @@ function el(tag, attributes = {}, children = []) {
 }
 
 function createSegmented(label, name, options, current, onChoose) {
-    const group = el('div', { className: 'neco-dice-segmented', role: 'group', 'aria-label': label, dataset: { name } });
+    const group = el('div', { className: 'neco-dice-segmented', role: 'group', 'aria-label': label, dataset: { name }, 'data-i18n-ignore': true });
     for (const option of options) {
         const button = el('button', {
             type: 'button',
             className: 'neco-dice-segment',
             'aria-pressed': String(String(option.value) === String(current)),
             dataset: { value: String(option.value) },
-            title: option.title ?? option.label,
+            title: option.title ? translate(option.title) : option.label,
             text: option.label,
         });
         button.addEventListener('click', () => {
@@ -208,11 +222,12 @@ function createSegmented(label, name, options, current, onChoose) {
     return group;
 }
 
-function createStepper(label, value, min, max, onChange, formatValue = String) {
+function createStepper(field, label, value, min, max, onChange, formatValue = String) {
+    const [less, more] = STEPPER_LABELS[field]();
     let current = value;
     const output = el('output', { className: 'neco-dice-stepper-value', 'aria-live': 'polite', text: formatValue(current) });
-    const minus = el('button', { type: 'button', className: 'neco-dice-step', 'aria-label': `Less ${label.toLowerCase()}`, title: `Less ${label.toLowerCase()}` }, el('i', { className: 'fa-solid fa-minus', 'aria-hidden': 'true' }));
-    const plus = el('button', { type: 'button', className: 'neco-dice-step', 'aria-label': `More ${label.toLowerCase()}`, title: `More ${label.toLowerCase()}` }, el('i', { className: 'fa-solid fa-plus', 'aria-hidden': 'true' }));
+    const minus = el('button', { type: 'button', className: 'neco-dice-step', 'data-i18n-ignore': true, 'aria-label': less, title: less }, el('i', { className: 'fa-solid fa-minus', 'aria-hidden': 'true' }));
+    const plus = el('button', { type: 'button', className: 'neco-dice-step', 'data-i18n-ignore': true, 'aria-label': more, title: more }, el('i', { className: 'fa-solid fa-plus', 'aria-hidden': 'true' }));
     const sync = () => {
         output.textContent = formatValue(current);
         minus.disabled = current <= min;
@@ -229,7 +244,7 @@ function createStepper(label, value, min, max, onChange, formatValue = String) {
         onChange(current);
     });
     sync();
-    return el('div', { className: 'neco-dice-stepper', role: 'group', 'aria-label': label }, [minus, output, plus]);
+    return el('div', { className: 'neco-dice-stepper', role: 'group', 'aria-label': label, 'data-i18n-ignore': true }, [minus, output, plus]);
 }
 
 function formatModifier(value) {
@@ -278,7 +293,7 @@ function buildWidget() {
         title: 'Roll the dice',
     }, [burst, tray]);
     const outcome = el('div', { className: 'neco-dice-outcome', text: 'Tap the dice to roll' });
-    const breakdown = el('div', { className: 'neco-dice-breakdown', text: '' });
+    const breakdown = el('div', { className: 'neco-dice-breakdown', 'data-i18n-ignore': true });
     const result = el('div', { className: 'neco-dice-result', 'aria-live': 'polite' }, [outcome, breakdown]);
     const stage = el('div', { className: 'neco-dice-stage' }, [rollButton, result]);
 
@@ -294,7 +309,7 @@ function buildWidget() {
         actionInput,
     ]);
 
-    const targetText = el('span', { className: 'neco-dice-target-text' });
+    const targetText = el('span', { className: 'neco-dice-target-text', 'data-i18n-ignore': true });
     const targetInput = el('input', {
         type: 'number',
         className: 'text_pole neco-dice-target-input',
@@ -340,7 +355,7 @@ function buildWidget() {
         } else {
             targetInput.hidden = true;
         }
-        targetText.textContent = `Need ${target}+ (${formatDiceNotation(settings)}, ${min}-${max})`;
+        targetText.textContent = formatLocaleSlots(translate('Need ${0}+ (${1}, ${2}-${3})', 'scoped.dice.target', { fallbackKey: 'Need ${0}+ (${1}, ${2}-${3})' }), target, formatDiceNotation(settings), min, max);
     };
 
     const resetResult = () => {
@@ -373,34 +388,34 @@ function buildWidget() {
     });
 
     const dieField = el('div', { className: 'neco-dice-field' }, [
-        el('span', { className: 'neco-dice-label', text: 'Die' }),
-        createSegmented('Die', 'sides', DICE_SIDES.map(sides => ({ value: sides, label: `d${sides}` })), settings.sides, value => {
+        el('span', { className: 'neco-dice-label', 'data-i18n-ignore': true, text: translate('Die', 'scoped.dice.die', { fallbackKey: 'Die' }) }),
+        createSegmented(translate('Die', 'scoped.dice.die', { fallbackKey: 'Die' }), 'sides', DICE_SIDES.map(sides => ({ value: sides, label: `d${sides}` })), settings.sides, value => {
             settings.sides = normaliseSides(value);
             onSettingsChange({ redrawDice: true });
         }),
     ]);
 
     const countField = el('div', { className: 'neco-dice-field neco-dice-field-compact' }, [
-        el('span', { className: 'neco-dice-label', text: 'Dice' }),
-        createStepper('Dice', settings.count, 1, MAX_DICE, value => {
+        el('span', { className: 'neco-dice-label', 'data-i18n-ignore': true, text: translate('Dice', 'scoped.dice.count', { fallbackKey: 'Dice' }) }),
+        createStepper('dice', translate('Dice', 'scoped.dice.count', { fallbackKey: 'Dice' }), settings.count, 1, MAX_DICE, value => {
             settings.count = normaliseCount(value);
             onSettingsChange({ redrawDice: true });
         }),
     ]);
 
     const modifierField = el('div', { className: 'neco-dice-field neco-dice-field-compact' }, [
-        el('span', { className: 'neco-dice-label', text: 'Bonus' }),
-        createStepper('Bonus', settings.modifier, -MAX_MODIFIER, MAX_MODIFIER, value => {
+        el('span', { className: 'neco-dice-label', 'data-i18n-ignore': true, text: translate('Bonus', 'scoped.dice.bonus', { fallbackKey: 'Bonus' }) }),
+        createStepper('bonus', translate('Bonus', 'scoped.dice.bonus', { fallbackKey: 'Bonus' }), settings.modifier, -MAX_MODIFIER, MAX_MODIFIER, value => {
             settings.modifier = normaliseModifier(value);
             onSettingsChange();
         }, formatModifier),
     ]);
 
     const difficultyField = el('div', { className: 'neco-dice-field' }, [
-        el('span', { className: 'neco-dice-label', text: 'Difficulty' }),
-        createSegmented('Difficulty', 'difficulty', [
-            ...DIFFICULTIES.map(item => ({ value: item.id, label: item.label })),
-            { value: 'custom', label: 'Custom', title: 'Set your own target number' },
+        el('span', { className: 'neco-dice-label', 'data-i18n-ignore': true, text: translate('Difficulty', 'scoped.dice.difficulty', { fallbackKey: 'Difficulty' }) }),
+        createSegmented(translate('Difficulty', 'scoped.dice.difficulty', { fallbackKey: 'Difficulty' }), 'difficulty', [
+            ...DIFFICULTIES.map(item => ({ value: item.id, label: DIFFICULTY_LABELS[item.id]() })),
+            { value: 'custom', label: translate('Custom', 'scoped.dice.custom', { fallbackKey: 'Custom' }), title: 'Set your own target number' },
         ], settings.difficulty, value => {
             if (value === 'custom' && settings.difficulty !== 'custom') {
                 settings.customTarget = resolveTarget(settings);
@@ -412,10 +427,10 @@ function buildWidget() {
     ]);
 
     const modeField = el('div', { className: 'neco-dice-field' }, [
-        el('span', { className: 'neco-dice-label', text: 'Luck' }),
-        createSegmented('Luck', 'mode', Object.values(ROLL_MODES).map(mode => ({
+        el('span', { className: 'neco-dice-label', 'data-i18n-ignore': true, text: translate('Luck', 'scoped.dice.luck', { fallbackKey: 'Luck' }) }),
+        createSegmented(translate('Luck', 'scoped.dice.luck', { fallbackKey: 'Luck' }), 'mode', Object.values(ROLL_MODES).map(mode => ({
             value: mode,
-            label: MODE_LABELS[mode],
+            label: MODE_LABELS[mode](),
             title: mode === ROLL_MODES.ADVANTAGE ? 'Roll twice and keep the higher total' : mode === ROLL_MODES.DISADVANTAGE ? 'Roll twice and keep the lower total' : 'Roll once',
         })), settings.mode, value => {
             settings.mode = normaliseMode(value);
@@ -472,14 +487,17 @@ function buildWidget() {
         root.dataset.outcome = getOutcomeKey(rolled.outcome);
         outcome.replaceChildren(
             el('i', { className: `fa-solid ${OUTCOME_ICONS[rolled.outcome]}`, 'aria-hidden': 'true' }),
-            el('span', { text: OUTCOME_LABELS[rolled.outcome] ?? rolled.outcome }),
+            el('span', { 'data-i18n-ignore': true, text: OUTCOME_LABELS[rolled.outcome]?.() ?? rolled.outcome }),
         );
         if (isSkillCheck) {
-            breakdown.textContent = `${rolled.skill}: ${rolled.total}, needs ${rolled.target} or under`;
+            breakdown.textContent = formatLocaleSlots(translate('${0}: ${1}, needs ${2} or under', 'scoped.dice.skill_result'),
+                rolled.skill || translate('Skill', 'scoped.dice.skill', { fallbackKey: 'Skill' }), rolled.total, rolled.target);
         } else {
             const modifierText = rolled.modifier ? ` ${rolled.modifier > 0 ? '+' : '-'} ${Math.abs(rolled.modifier)}` : '';
-            const dropped = rolled.droppedDice.length ? ` (other roll ${rolled.droppedDice.join(' + ')})` : '';
-            breakdown.textContent = `${rolled.dice.join(' + ')}${modifierText} = ${rolled.total} vs ${rolled.target}${dropped}`;
+            const sum = rolled.dice.join(' + ') + modifierText;
+            breakdown.textContent = rolled.droppedDice.length
+                ? formatLocaleSlots(translate('${0} = ${1} vs ${2} (other roll ${3})', 'scoped.dice.result_with_other_roll'), sum, rolled.total, rolled.target, rolled.droppedDice.join(' + '))
+                : formatLocaleSlots(translate('${0} = ${1} vs ${2}', 'scoped.dice.result'), sum, rolled.total, rolled.target);
         }
         sendButton.disabled = false;
         addButton.disabled = false;
@@ -779,7 +797,7 @@ function handleLocalRun(agentId, messageIndex = -1) {
     widget.syncAvailability(agent);
     const rolled = widget.roll();
     if (rolled && !widget.root.isConnected) {
-        globalThis.toastr?.info?.(`Rolled ${rolled.total} vs ${rolled.target}. ${getDiceRunHint(getCompanionConfig(agent).displayMode)}`);
+        globalThis.toastr?.info?.(formatLocaleSlots(translate('Rolled ${0} vs ${1}. ${2}', 'scoped.dice.run_result', { fallbackKey: 'Rolled ${0} vs ${1}. ${2}' }), rolled.total, rolled.target, translate(getDiceRunHint(getCompanionConfig(agent).displayMode))));
     }
     return { agentId, messageIndex, changed: false, local: true, result: null };
 }
@@ -877,6 +895,31 @@ function getChosenSkillChecks(text) {
     return numbers.map(number => choices.get(number)).filter(Boolean);
 }
 
+function describeRollChip(roll) {
+    const label = OUTCOME_LABELS[roll.outcome]?.() ?? roll.outcome;
+    const outcome = label.toUpperCase() === roll.outcome ? roll.outcome : label;
+    const skillSuffix = ' check, d100 roll under';
+    const details = roll.details.endsWith(skillSuffix)
+        ? formatLocaleSlots(translate('${0} check, d100 roll under', 'scoped.dice.chip_skill'),
+            roll.details.slice(0, -skillSuffix.length) || translate('Skill', 'scoped.dice.skill', { fallbackKey: 'Skill' }))
+        : roll.details;
+    let text;
+    if (roll.action && details) {
+        text = formatLocaleSlots(translate('${0} - rolled ${1} vs ${2} (${3}) - ${4}', 'scoped.dice.chip_action_details'),
+            roll.action, roll.total, roll.target, details, outcome);
+    } else if (roll.action) {
+        text = formatLocaleSlots(translate('${0} - rolled ${1} vs ${2} - ${3}', 'scoped.dice.chip_action'),
+            roll.action, roll.total, roll.target, outcome);
+    } else if (details) {
+        text = formatLocaleSlots(translate('Rolled ${0} vs ${1} (${2}) - ${3}', 'scoped.dice.chip_details'),
+            roll.total, roll.target, details, outcome);
+    } else {
+        text = formatLocaleSlots(translate('Rolled ${0} vs ${1} - ${2}', 'scoped.dice.chip'),
+            roll.total, roll.target, outcome);
+    }
+    return { details, text: '\u{1F3B2} ' + text };
+}
+
 function decorateTextNode(node) {
     const text = node.nodeValue ?? '';
     const rolls = parseRollLines(text);
@@ -889,13 +932,15 @@ function decorateTextNode(node) {
         if (roll.index > cursor) {
             fragment.append(text.slice(cursor, roll.index));
         }
+        const { details, text: caption } = describeRollChip(roll);
         const chip = el('span', {
             className: CHIP_CLASS,
             dataset: { outcome: getOutcomeKey(roll.outcome) },
-            title: roll.details ? `${roll.details}` : undefined,
+            'data-i18n-ignore': true,
+            title: details || undefined,
         }, [
             el('i', { className: `fa-solid ${OUTCOME_ICONS[roll.outcome] ?? 'fa-dice-d20'}`, 'aria-hidden': 'true' }),
-            el('span', { text: roll.text }),
+            el('span', { text: caption }),
         ]);
         fragment.append(chip);
         cursor = roll.index + roll.text.length;

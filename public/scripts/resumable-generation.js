@@ -736,6 +736,7 @@ if (typeof document !== 'undefined') {
             notifyNative: busy => nativeBackground.postMessage({ busy }),
             watchSendLock: true,
             lifecycle: getNativeAppLifecycle(),
+            translate: caption => globalThis.SillyTavern?.getContext?.()?.translate?.(caption) ?? caption,
         });
     }
 }

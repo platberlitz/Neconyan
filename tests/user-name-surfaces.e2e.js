@@ -1011,7 +1011,42 @@ async function openPlain(account, lang) {
     return page;
 }
 
-test('L10N-06: a lorebook stays selected in the editor when its shown text differs from its name', async ({ app }, info) => {
+test('L10N-33: real Help and Hotkeys localise before saving without insertion markers', async ({ app }) => {
+    const account = await app.account({ activeConnection: true });
+    await account.context.route('**/locales/neconyan/de-de.json', async route => {
+        const response = await route.fetch();
+        await route.fulfill({ response, json: { ...await response.json(),
+            help_hotkeys_9: 'Fixture old key',
+            'scoped.key.enter': 'Fixture Enter key',
+            help_hotkeys_10_1: 'Fixture send action',
+        } });
+    });
+    const page = await openPlain(account, 'de-de');
+    const chatId = await page.evaluate(async avatar => {
+        const core = await import('/script.js');
+        await core.getCharacters();
+        await core.selectCharacterById(core.characters.findIndex(character => character.avatar === avatar), { switchMenu: false });
+        const { executeSlashCommandsWithOptions } = await import('/scripts/slash-commands.js');
+        await executeSlashCommandsWithOptions('/help');
+        await executeSlashCommandsWithOptions('/help hotkeys');
+        if (!await core.saveChatConditional({ throwOnError: true })) throw new Error('The help chat was not saved.');
+        return core.getCurrentChatId();
+    }, account.avatar);
+    await expect(page.locator('#chat .custom-necoHelpTitle')).toHaveText('Neconyan-Hilfe');
+    const hotkeys = page.locator('#chat .mes').last();
+    await expect(hotkeys.locator('kbd', { hasText: 'Fixture Enter key' })).toHaveText('Fixture Enter key');
+    await expect(hotkeys).toContainText('Fixture send action');
+    await expect(hotkeys).not.toContainText('Fixture old key');
+    const saved = await account.post('/api/chats/get', { avatar_url: account.avatar, file_name: chatId });
+    const helpStored = saved.find(entry => entry.extra?.type === 'help')?.mes;
+    const hotkeysStored = saved.find(entry => entry.extra?.type === 'hotkeys')?.mes;
+    expect(helpStored).toContain('Neconyan-Hilfe');
+    expect(hotkeysStored).toContain('Fixture Enter key');
+    expect(hotkeysStored).toContain('Fixture send action');
+    expect([helpStored, hotkeysStored].join('\n')).not.toMatch(/data-i18n-rendered|i18n-rendered:|Fixture old key/);
+});
+
+test('L10N-06: lorebook and preset selection, lookup, export and delete preserve Default', async ({ app }, info) => {
     info.setTimeout(10 * 60 * 1000);
     const account = await app.account({});
     await account.post('/api/worldinfo/edit', { name: 'Default', data: { entries: { 0: lorebookEntry(0, 'An entry') } } });
@@ -1039,11 +1074,31 @@ test('L10N-06: a lorebook stays selected in the editor when its shown text diffe
     // Soft, so the preset picker below is also checked on code that has the first defect.
     expect.soft(selected.text, 'the editor still has Default selected after the list is rebuilt').toBe('Default');
 
-    const stored = await page.evaluate(async () => {
+    const preset = await page.evaluate(async () => {
         const response = await fetch('/api/settings/get', { method: 'POST', headers: window.SillyTavern.getContext().getRequestHeaders(), body: JSON.stringify({}) });
-        return (await response.json()).koboldai_setting_names;
+        const data = await response.json();
+        const { loadKoboldSettings, kai_settings } = await import('/scripts/kai-settings.js');
+        const { getPresetManager } = await import('/scripts/preset-manager.js');
+        loadKoboldSettings(data, { ...kai_settings, preset_settings: 'Default' }, kai_settings);
+        const manager = getPresetManager('kobold');
+        return {
+            stored: data.koboldai_setting_names,
+            name: manager.getSelectedPresetName(),
+            value: manager.getSelectedPreset(),
+            lookup: manager.findPreset('Default'),
+            translatedLookup: manager.findPreset((await import('/scripts/i18n.js')).translate('Default')),
+        };
     });
+    const { stored } = preset;
     expect(stored).toContain('Default');
+    expect(preset.name).toBe('Default');
+    expect(preset.value).toBe(String(stored.indexOf('Default')));
+    expect(preset.lookup).toBe(preset.value);
+    expect(preset.translatedLookup).toBeUndefined();
+    await expect(page.locator('#settings_preset option[value="gui"]')).toHaveText(pt.guikoboldaisettings);
+    const exported = page.waitForEvent('download');
+    await page.locator('[data-preset-manager-export="kobold"]').evaluate(button => button.click());
+    expect((await exported).suggestedFilename()).toBe('Default.json');
     await page.evaluate(async () => {
         const { getPresetManager } = await import('/scripts/preset-manager.js');
         window.__deletionPicker = getPresetManager('kobold').selectPresetsForDeletion();
@@ -1059,6 +1114,83 @@ test('L10N-06: a lorebook stays selected in the editor when its shown text diffe
     expect(picker.map(row => row.value)).not.toContain(guiText);
     expect(picker.map(row => row.label)).not.toContain(guiText);
 });
+
+for (const phone of [false, true]) {
+    test(`L10N-32: lorebook keywords preserve a key-shaped name on ${phone ? 'phone' : 'desktop'}`, async ({ app }) => {
+        const phoneUserAgent = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36';
+        const account = await app.account({
+            phone,
+            // The editor checks the device user agent. Touch and viewport
+            // emulation alone still leave the desktop keyword control active.
+            contextOptions: phone ? { userAgent: phoneUserAgent } : {},
+            configureSettings: settings => { settings.power_user.wi_key_input_plaintext = false; },
+        });
+        await account.post('/api/worldinfo/edit', { name: 'Empty keyword test', data: { entries: { 0: lorebookEntry(0, 'No keywords', { key: [] }) } } });
+        await account.post('/api/worldinfo/edit', { name: 'Saved keyword test', data: { entries: {
+            0: lorebookEntry(0, 'Keyword entry', { key: ['Default', 'Twice key'] }),
+            1: lorebookEntry(1, 'Other keyword entry', { key: ['Twice key'] }),
+        } } });
+        await account.context.route('**/locales/neconyan/pt-pt.json', async route => {
+            const response = await route.fetch();
+            await route.fulfill({ response, json: { ...await response.json(),
+                'No results found': 'Fixture: no keywords',
+                'Remove item': 'Fixture: remove keyword',
+                'Searching…': 'Fixture: finding keywords',
+                'Used as a key ${0} time in this lorebook': 'Fixture use once: ${0}',
+                'Used as a key ${0} times in this lorebook': 'Fixture uses: ${0}',
+            } });
+        });
+        const page = await openPlain(account, 'pt-pt');
+        expect(await page.evaluate(async () => {
+            const { isMobile } = await import('/scripts/RossAscends-mods.js');
+            const { power_user } = await import('/scripts/power-user.js');
+            return { mobile: isMobile(), plainSetting: power_user.wi_key_input_plaintext };
+        })).toEqual({ mobile: phone, plainSetting: false });
+        const openEditor = async name => {
+            await openLorebook(page, name);
+            await page.locator('.world_entry[uid="0"] .inline-drawer-toggle').first().click();
+        };
+        if (phone) {
+            await openEditor('Saved keyword test');
+            const primary = page.locator('.world_entry[uid="0"] textarea.keyprimarytextpole');
+            await expect(primary).toBeVisible();
+            await expect(primary).toHaveValue('Default, Twice key');
+            await expect(page.locator('.world_entry[uid="0"] select.keyprimaryselect + .select2-container')).toHaveCount(0);
+            const saved = await account.post('/api/worldinfo/get', { name: 'Saved keyword test' });
+            expect(saved.entries['0'].key).toEqual(['Default', 'Twice key']);
+            return;
+        }
+        await openEditor('Empty keyword test');
+        const widget = page.locator('.world_entry[uid="0"] select.keyprimaryselect + .select2-container');
+        await widget.locator('.select2-search__field').click();
+        await expect(page.locator('.select2-results__message')).toHaveText('Fixture: no keywords');
+        await page.keyboard.press('Escape');
+        // The local transport immediately supplies results and there is no clear-all
+        // action on this widget. Inspect the configured callbacks for those branches.
+        const callbacks = await page.locator('.world_entry[uid="0"] select.keyprimaryselect').evaluate(element => {
+            const strings = window.$(element).data('select2').options.get('translations');
+            return [
+                strings.get('searching')(),
+                strings.get('removeAllItems')(),
+                strings.get('inputTooShort')({ input: 'a', minimum: 3 }),
+            ];
+        });
+        expect(callbacks).toEqual(['Fixture: finding keywords', 'Remove all items', 'Please enter 2 more characters']);
+
+        await openEditor('Saved keyword test');
+        const choice = widget.locator('.select2-selection__choice[title="Default"]');
+        await expect(choice.locator('.select2-selection__choice__display')).toHaveText('Default');
+        await widget.locator('.select2-search__field').click();
+        await expect(page.locator('.select2-results .item_count[title="Fixture use once: 1"]')).toHaveText('1');
+        await expect(page.locator('.select2-results .item_count[title="Fixture uses: 2"]')).toHaveText('2');
+        await page.keyboard.press('Escape');
+        const remove = choice.locator('.select2-selection__choice__remove');
+        await expect(remove).toHaveAttribute('title', 'Fixture: remove keyword');
+        await remove.click();
+        await expect(choice).toHaveCount(0);
+        await expect(widget.locator('.select2-selection__choice__display')).toHaveText('Twice key');
+    });
+}
 
 test('L10N-31: the favourite connection profiles heading is translated', async ({ app }, info) => {
     info.setTimeout(10 * 60 * 1000);

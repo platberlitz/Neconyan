@@ -48,6 +48,7 @@ describe('companion card ui', () => {
 
     async function importCompanionUi() {
         jest.resetModules();
+        await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ translate: text => text }));
         isCompanionRunStoppableMock = jest.fn(() => true);
         stopCompanionRunMock = jest.fn(async () => true);
         stopServerReplyCompanionMock = jest.fn(async () => true);

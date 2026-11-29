@@ -13,6 +13,8 @@ import { assembleLocaleData } from '../public/scripts/locale-assembly.js';
 // refresh and a machine fill would put that text into the matching dictionary, where it changes the same words everywhere on the page.
 const root = fileURLToPath(new URL('../', import.meta.url));
 const script = join(root, 'scripts', 'build-interface-locales.js');
+const batch2 = JSON.parse(readFileSync(new URL('./fixtures/localisation-batch2-scoped.json', import.meta.url), 'utf8'));
+const expectedScopedCount = 67 + batch2.keys.length;
 // The catalogue-only commands never reach a translator; keep the variable out of every child unless a test sets it for one.
 const quietEnv = { ...process.env, NECONYAN_TRANSLATION_COMMAND: '' };
 delete quietEnv.NECONYAN_TRANSLATION_LANGS;
@@ -102,7 +104,7 @@ test('an attribute that data-i18n reaches through a scoped key is not an exact c
     } finally { rmSync(scratch, { recursive: true, force: true }); }
 });
 
-const collisionIsolatedEnglish = new Set(['Follow', 'Enter', 'Change']);
+const collisionIsolatedEnglish = new Set(['Follow', 'Enter', 'Change', ...batch2.existingExact]);
 
 test('the real tree no longer collects the four scoped English texts, and still collects every scoped key', () => {
     const run = spawnSync(process.execPath, [script, '--list'], { cwd: root, encoding: 'utf8', env: quietEnv, maxBuffer: 64 * 1024 * 1024 });
@@ -110,7 +112,8 @@ test('the real tree no longer collects the four scoped English texts, and still 
     const keys = new Set(JSON.parse(run.stdout));
     const catalogue = JSON.parse(readFileSync(join(root, 'public/locales/neconyan/en.json'), 'utf8'));
     const scoped = Object.entries(catalogue).filter(([key]) => key.startsWith('scoped.'));
-    assert.equal(scoped.length, 67);
+    assert.equal(scoped.length, expectedScopedCount);
+    for (const text of batch2.existingExact) assert.ok(keys.has(text), `independent exact key missing: ${text}`);
     for (const [key, english] of scoped) {
         assert.ok(keys.has(key), `scoped key not collected: ${key}`);
         // Collision-isolated labels deliberately share English text with another exact key; all other scoped labels must not appear as exact keys.
@@ -154,8 +157,12 @@ test('after a catalogue write and a simulated machine fill, no scoped string rea
         assert.equal(written.status, 0, written.stderr);
         const catalogue = JSON.parse(readFileSync(join(scratch, 'public', 'locales', 'neconyan', 'en.json'), 'utf8'));
         const scopedKeys = Object.keys(catalogue).filter(key => key.startsWith('scoped.'));
-        // E1's seven plus 44 review-dialog keys (E2-D 43 and CNV-28), Nano reasoning, Scratchpad Change history, 5 collision-isolated labels, Story Mode word counts, Hopper default timelines, 3 Pawthfinder stage-summary keys, and 2 In-Chat Agents starter-kit count keys.
-        assert.equal(scopedKeys.length, 67, 'the freshly written catalogue holds 51 image keys, Nano reasoning, Scratchpad Change history, 5 collision-isolated labels, Story Mode word counts, Hopper default timelines, 3 Pawthfinder stage-summary keys, and 2 In-Chat Agents starter-kit count keys');
+        assert.equal(scopedKeys.length, expectedScopedCount);
+        const committedCatalogue = JSON.parse(readFileSync(join(worktreeLocales, 'neconyan', 'en.json'), 'utf8'));
+        for (const key of batch2.keys) {
+            assert.ok(Object.hasOwn(catalogue, key), `regenerated scoped key missing: ${key}`);
+            assert.equal(committedCatalogue[key], catalogue[key], `registered English differs from the builder for ${key}`);
+        }
 
         // 2b. The scratch copies of the pt-pt files may already hold translated scoped entries (the real ones, once they are translated).
         //     Remove them from the scratch copies only, so the fill below makes them and the exact XX: checks stay; keep what else the
@@ -166,6 +173,11 @@ test('after a catalogue write and a simulated machine fill, no scoped string rea
             writeFileSync(scratchLocale(file), `${JSON.stringify(Object.fromEntries(Object.entries(table).filter(([key]) => !key.startsWith('scoped.'))), null, 2)}\n`);
         }
         const supplementBeforeFill = JSON.parse(readFileSync(scratchLocale('neconyan/pt-pt.json'), 'utf8'));
+        const { dictionary: dictionaryBeforeFill } = assembleLocaleData({
+            base: JSON.parse(readFileSync(scratchLocale('pt-pt.json'), 'utf8')),
+            supplement: supplementBeforeFill,
+            catalogue: JSON.parse(readFileSync(join(worktreeLocales, 'neconyan', 'en-aliases.json'), 'utf8')),
+        });
 
         // 3. Fill pt-pt with a stand-in translator. The command is set for that child process only.
         const translator = join(scratch, 'fake-translator.cjs');
@@ -189,20 +201,18 @@ test('after a catalogue write and a simulated machine fill, no scoped string rea
         const base = read('pt-pt.json');
         const { dictionary, scoped } = assembleLocaleData({ base, supplement, catalogue: filledCatalogue });
         const scopedEntries = Object.entries(filledCatalogue).filter(([key]) => key.startsWith('scoped.'));
-        assert.equal(scopedEntries.length, 67);
+        assert.equal(scopedEntries.length, expectedScopedCount);
         // An entry that held a translation keeps it. An empty entry counts as not translated yet, and the fill is meant to complete it.
         const translatedBeforeFill = Object.entries(supplementBeforeFill).filter(([, value]) => value !== '');
         assert.ok(translatedBeforeFill.length > 0, 'the supplement held no translation before the fill, so the check below would prove nothing');
         for (const [key, value] of translatedBeforeFill) assert.equal(supplement[key], value, `the fill changed the existing supplement entry ${key}`);
 
         // 5. The scoped strings are filled, in the scoped table only, and leave nothing behind in the matching dictionary.
-        // 'Timeline' pre-exists as an ordinary non-scoped key in pt-pt; lines 207-214 confirm the scoped keys add nothing to dictionary.
-        const preexistingEnglishKeys = new Set(['Timeline']);
         for (const [key, english] of scopedEntries) {
             assert.equal(supplement[key], `XX:${english}`, `the machine fill did not reach ${key}`);
             assert.equal(scoped[key], `XX:${english}`, `the scoped table lacks ${key}`);
             assert.ok(!Object.hasOwn(dictionary, key), `${key} is in the matching dictionary`);
-            if (!collisionIsolatedEnglish.has(english) && !preexistingEnglishKeys.has(english)) {
+            if (!collisionIsolatedEnglish.has(english) && !Object.hasOwn(dictionaryBeforeFill, english)) {
                 assert.ok(!Object.hasOwn(dictionary, english), `the English of ${key} is a key of the matching dictionary: ${english}`);
             }
         }

@@ -1,6 +1,7 @@
 import { regexFromString, replaceWithRegex } from '../../regex-utils.js';
 import { preserveRelationshipQuotePair } from '../../relationship-tracker-quotes.js';
 import { uuidv4 } from '../../slash-commands/SlashCommandRuntimeUtils.js';
+import { RegexDisplayProjection } from '../third-party/Neconyan-Regex-Agent-Themes/src/display-projection.js';
 
 /**
  * @readonly
@@ -205,12 +206,14 @@ function filterTrimStrings(rawString, trimStrings, {
  * @param {string} [options.characterOverride]
  * @param {(value: string, params?: object, sanitizer?: (value: string) => string) => string} [options.substituteParamsExtendedFn]
  * @param {(value: string, params?: object) => string} [options.substituteParamsFn]
+ * @param {RegexDisplayProjection} [options.displayProjection]
  * @returns {string}
  */
 export function applyRegexScript(script, rawString, {
     characterOverride,
     substituteParamsExtendedFn = value => value,
     substituteParamsFn = value => value,
+    displayProjection,
 } = {}) {
     if (!script || typeof rawString !== 'string' || !rawString || !script.findRegex) {
         return rawString;
@@ -240,12 +243,13 @@ export function applyRegexScript(script, rawString, {
         return rawString;
     }
 
-    return replaceWithRegex(rawString, compiled, function (match) {
-        const args = [...arguments];
+    const render = (args, getCapture = (_, value) => value) => {
+        const [match] = args;
         /* Trailing callback arguments are offset, source string and (optionally) named groups; only the leading entries are captures. */
         const namedGroups = args[args.length - 1] && typeof args[args.length - 1] === 'object' ? args[args.length - 1] : null;
         const captureCount = args.length - 3 - (namedGroups ? 1 : 0);
-        const replaceString = preserveRelationshipQuotePair(script.replaceString, match, args[17]).replace(/{{match}}/gi, '$0');
+        const replacementTemplate = preserveRelationshipQuotePair(script.replaceString, match, args[17]).replace(/{{match}}/gi, '$0');
+        const replaceString = displayProjection?.markReplacement(replacementTemplate) ?? replacementTemplate;
         const interpolated = replaceString.replaceAll(/\$(\d+)|\$<([^>]+)>/g, (_, groupIndex, groupName) => {
             let replacement;
             if (groupIndex) {
@@ -259,14 +263,18 @@ export function applyRegexScript(script, rawString, {
                 return '';
             }
 
-            return filterTrimStrings(replacement, script.trimStrings, {
+            const trimmed = filterTrimStrings(replacement, script.trimStrings, {
                 characterOverride,
                 substituteParamsFn,
             });
+            return trimmed === replacement ? getCapture(groupIndex ? Number(groupIndex) : groupName, trimmed) : trimmed;
         });
 
         return substituteParamsFn(interpolated, macroOptions);
-    });
+    };
+    return displayProjection
+        ? displayProjection.replace(rawString, compiled, render)
+        : replaceWithRegex(rawString, compiled, (...args) => render(args));
 }
 
 /**
@@ -282,6 +290,7 @@ export function applyRegexScript(script, rawString, {
  * @param {number} [options.depth]
  * @param {(value: string, params?: object, sanitizer?: (value: string) => string) => string} [options.substituteParamsExtendedFn]
  * @param {(value: string, params?: object) => string} [options.substituteParamsFn]
+ * @param {(value: string, id: string) => string} [options.localizeDisplay] Interface labels for Markdown display only.
  * @returns {string}
  */
 export function applyRegexScriptList(rawString, scripts, placement, options = {}) {
@@ -290,6 +299,10 @@ export function applyRegexScriptList(rawString, scripts, placement, options = {}
     }
 
     let output = rawString;
+    const displayProjection = options.isMarkdown && !options.isPrompt && options.localizeDisplay
+        ? new RegexDisplayProjection(options.localizeDisplay)
+        : null;
+    const renderOptions = displayProjection ? { ...options, displayProjection } : options;
 
     for (const rawScript of scripts) {
         const script = normalizeRegexScript(rawScript);
@@ -297,8 +310,8 @@ export function applyRegexScriptList(rawString, scripts, placement, options = {}
             continue;
         }
 
-        output = applyRegexScript(script, output, options);
+        output = applyRegexScript(displayProjection?.prepare(script) ?? script, output, renderOptions);
     }
 
-    return output;
+    return displayProjection ? displayProjection.finish(output) : output;
 }

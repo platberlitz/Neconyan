@@ -1021,7 +1021,7 @@ const TOOL_PAGES = Object.freeze({
                 id: 'context', tab: '.ica--workspace-tab[data-workspace-view="connections"]',
                 targets: ['#ica--panel-connections .ica--settings-group:nth-of-type(3)'],
                 title: 'Context and notices',
-                body: '**Agent prefill messages** add text to the start of every agent request, written as [system], [user] or [assistant] blocks. **Keep individual and group chat switches separate** lets group chats use different agents.\nThe notification switches control the small notices about reply changes. **Companion panel button** chooses where the button for the companion panel sits.',
+                body: '**Agent prefills** add text to the start of every agent request, written as [system], [user] or [assistant] blocks. **Keep individual and group chat switches separate** lets group chats use different agents.\nThe notification switches control the small notices about reply changes. **Companion panel button** chooses where the button for the companion panel sits.',
                 hint: 'Fewer notices, calmer chat. Your call.',
             },
             {
@@ -1791,7 +1791,15 @@ export function parseToolTourCopy(text) {
 }
 
 function translateCopy(text) {
-    return String(text ?? '').split('\n').map(line => line.trim() && t([line.trim()])).join('\n');
+    return String(text ?? '').split('\n').map(line => {
+        const source = line.trim();
+        if (!source) return '';
+        const localized = t([source]);
+        if (localized !== source || !source.startsWith('**Agent prefills**')) return localized;
+        const legacySource = source.replace('**Agent prefills**', '**Agent prefill messages**');
+        const legacy = t([legacySource]);
+        return legacy === legacySource ? source : legacy;
+    }).join('\n');
 }
 
 const tour = {
@@ -2032,6 +2040,7 @@ function openStep(step) {
 }
 
 function renderCopy(host, text) {
+    host.setAttribute('data-i18n-ignore', '');
     host.replaceChildren(...parseToolTourCopy(text).map(runs => {
         const paragraph = element('p');
         for (const run of runs) paragraph.append(run.bold ? element('strong', '', run.text) : document.createTextNode(run.text));
