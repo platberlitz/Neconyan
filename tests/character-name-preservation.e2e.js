@@ -1,3 +1,4 @@
+/* global window, document */
 import { expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { test } from './neconyan-conversation-durable-fixture.js';
