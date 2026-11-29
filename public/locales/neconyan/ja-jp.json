@@ -21001,7 +21001,7 @@
   "Also offer original chat passages to recall": "元のチャットのパッセージも想起の候補にする",
   "Off by default: recall picks saved memory entries only, which keeps each request small. Switch this on to let recall paste raw message, card and lorebook text into replies as well. It costs more tokens and Embeddings calls.": "初期設定ではオフです。想起は保存済みの記憶エントリーだけを選び、各リクエストを小さく保ちます。これをオンにすると、想起が生のメッセージ、カード、ロアブックのテキストも返信に貼り付けるようになります。トークンと埋め込みの呼び出しが、より多く必要になります。",
   "Each role has a different job. These connections are separate from the model that writes replies and are shared across chats.": "ロールごとに役割が異なります。これらの接続は、返信を書くモデルとは別で、すべてのチャットで共有されます。",
-  "Every role set to ‘Use the profile for all roles’ follows this one, so changing it here switches them together. Embeddings choose their own connection.": "「すべてのロール用のプロファイルを使用」に設定されているすべてのロールはこの設定に従うため、ここで変更するとまとめて切り替わります。埋め込みは独自の接続を選びます。",
+  "Changing this profile updates every role set to ‘${0}’. Choose the connection for embeddings separately.": "「${0}」に設定されているすべてのロールはこの設定に従うため、ここで変更するとまとめて切り替わります。埋め込みは独自の接続を選びます。",
   "Model override for all roles, optional": "すべてのロール用のモデルオーバーライド（任意）",
   "Choose a connection profile for all roles above, or pick a connection for this role.": "上ですべてのロール用の接続プロファイルを選ぶか、このロール用の接続を選んでください。",
   "Quick-fill Jev, another System One model, or a custom decision endpoint for fast memory selection.": "Jev、ほかのSystem Oneモデル、またはカスタムの判定エンドポイントを素早く入力し、記憶を高速に選択します。",

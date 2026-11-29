@@ -357,7 +357,7 @@ const TOOL_PAGES = Object.freeze({
                 id: 'draft',
                 targets: ['.regex_ai_page'],
                 title: 'Let a model write the pattern',
-                body: 'Describe the change in plain words, such as **hide anything between asterisks**. Pick where to save it and which **Connection** writes it: your current connection, or any profile you saved on the **Connections** page.\n**Draft rule** opens the editor, asks the model, fills in the rule and runs it on your last reply. Nothing is saved until you press **Save**.',
+                body: 'Describe the change in plain words, such as **hide anything between asterisks**. Pick where to save it and which **Connection** writes it: your current connection, or any profile you saved on the **Connections** page.\n**Draft rule** opens the editor and shows what the model’s rule does. Press **Save** to keep it.',
                 hint: 'A cheap, fast profile is plenty for this. Save the clever model for the roleplay.',
             },
             {
@@ -420,7 +420,7 @@ const TOOL_PAGES = Object.freeze({
                 id: 'done',
                 targets: ['.neconyan-tool-tour-button'],
                 title: 'That is the whole page',
-                body: 'Press **Tour** at any time to see this again. Describe a rule at the top, or start from a recipe in the editor, and test it on your last reply before you save.',
+                body: 'Describe a rule at the top of the page or start with a recipe in the editor. Try it on the latest chat message or an example before saving. Press **Tour** to see these steps again.',
                 hint: 'Now, if you will excuse me, I have a cigarette with my name on it.',
             },
         ],
