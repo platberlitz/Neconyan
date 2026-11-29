@@ -3,6 +3,7 @@ import { describe, test, expect, jest, beforeEach, beforeAll } from '@jest/globa
 import fs from 'node:fs';
 import vm from 'node:vm';
 import css from '@adobe/css-tools';
+import { rememberLocalizedAttribute } from '../public/scripts/ui-localization.js';
 
 const readSource = file => fs.readFileSync(new URL(file, import.meta.url), 'utf8');
 
@@ -444,6 +445,7 @@ describe('i18n attribute translation', () => {
         const context = {
             localeData: { evil: 'javascript:alert(1)', tip: 'Consejo' },
             scopedData: {},
+            rememberLocalizedAttribute,
         };
         context.tableForKey = () => context.localeData;
         vm.createContext(context);

@@ -142,12 +142,19 @@ describe('in-chat agents workspace redesign', () => {
     });
 
     test('keeps card actions in one desktop row and Quick settings above Edit on phones', () => {
-        const primary = indexSource.slice(indexSource.indexOf('<div class="ica--card-primary-actions">'), indexSource.indexOf('<details class="ica--card-secondary">'));
-        const secondary = indexSource.slice(indexSource.indexOf('<details class="ica--card-secondary">'), indexSource.indexOf('</details>', indexSource.indexOf('<details class="ica--card-secondary">')));
-        expect(primary).toContain('ica--btn-edit');
-        expect(primary).toContain('<span>Edit</span>');
+        const cards = getFunction('renderAgentList');
+        const primary = cards.slice(cards.indexOf('<div class="ica--card-primary-actions">'), cards.indexOf('<details class="ica--card-secondary">'));
+        const secondary = cards.slice(cards.indexOf('<details class="ica--card-secondary">'), cards.indexOf('</details>', cards.indexOf('<details class="ica--card-secondary">')));
+        const run = primary.match(/<button\b[^>]*\bica--btn-run\b[^>]*>[\s\S]*?<\/button>/)?.[0];
+        const settings = primary.match(/<button\b[^>]*\bica--btn-settings\b[^>]*>[\s\S]*?<\/button>/)?.[0];
+        const edit = primary.match(/<button\b[^>]*\bica--btn-edit\b[^>]*>[\s\S]*?<\/button>/)?.[0];
+        expect(run).toContain('<span>${applyLabel}</span>');
+        expect(run).toContain('aria-label="${escapeHtml(applyAria)}"');
+        expect(settings).toContain('<span>Quick settings</span>');
+        expect(edit).toContain('<span>${escapeHtml(translate(\'Edit\'))}</span>');
+        expect(edit).toContain('aria-label="${escapeHtml(t`Edit ${agent.name}`)}"');
         expect(primary).toContain('ica--card-settings-actions');
-        expect(primary).toContain('<span>Quick settings</span>');
+        expect(primary.indexOf('ica--btn-run')).toBeLessThan(primary.indexOf('ica--btn-settings'));
         expect(primary.indexOf('ica--btn-settings')).toBeLessThan(primary.indexOf('ica--btn-edit'));
         expect(primary).not.toContain('ica--btn-history');
         const summary = indexSource.slice(indexSource.indexOf('function buildAgentQuickSummary('), indexSource.indexOf('function getAgentCardPhaseLabel('));
@@ -195,7 +202,19 @@ describe('in-chat agents workspace redesign', () => {
         expect(dashboardSource).toContain('label: \'Run automatic\'');
         expect(dashboardSource).toContain('label: \'Run failed again\'');
         expect(readRepoFile('public/scripts/extensions/in-chat-agents/companion/companion-panel.js')).toContain('label: \'Run all\'');
-        expect(dashboardSource).toContain('<span>${escapeHtml(label)}</span></button>');
+        const rowRenderer = /^function buildRowActionHtml\([\s\S]*?^}/m.exec(dashboardSource)?.[0] ?? '';
+        const runtime = vm.createContext({
+            dashboardSaving: false,
+            escapeHtml: value => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
+        });
+        const renderRowAction = vm.runInContext(`${rowRenderer}\nbuildRowActionHtml`, runtime);
+        for (const localized of [false, true]) {
+            const markup = renderRowAction('run', 'fa-play', 'Run <note> & review', { ariaLabel: 'Run <note>', localized });
+            expect(markup).toContain('data-action="run"');
+            expect(markup).toContain('aria-label="Run &lt;note&gt;"');
+            const protection = localized ? ' data-i18n-ignore' : '';
+            expect(markup).toContain(`<span${protection}>Run &lt;note&gt; &amp; review</span></button>`);
+        }
         expect(dashboardSource).toContain('buildRowActionHtml(\'run\', \'fa-play\', \'Run\'');
         expect(dashboardSource).toContain('buildRowActionHtml(\'edit\', \'fa-pen-to-square\', \'Edit\'');
         expect(dashboardSource).toContain('Latest results');
