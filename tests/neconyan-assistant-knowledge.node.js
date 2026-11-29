@@ -178,8 +178,8 @@ test('tracker activation starts from the preinstalled agent, including the logge
         const result = await buildAssistantKnowledge({ character: marked('nori-neutral'), messages: [user(question)] });
         assert.equal(result.topicIds[0], 'agents.install-trackers', question);
         assert.match(result.text, /already installed/);
-        assert.match(result.text, /Agents → Manage agents and find Relationship Tracker/);
-        assert.match(result.text, /Agents → Manage agents → Browse library/);
+        assert.match(result.text, /Agents → Library/);
+        assert.match(result.text, /Agents → My agents/);
         assert.match(result.text, /Add agent/);
         assert.match(result.text, /disabled/);
         assert.match(result.text, /Agents On/);

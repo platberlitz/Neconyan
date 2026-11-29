@@ -167,8 +167,10 @@ const AGENT_COLLAPSED_CATEGORIES_STORAGE_KEY = 'ica--collapsed-categories';
 const agentUiPreferences = createAgentUiPreferences({ accountStorage, getAccount: getCurrentUserHandle });
 let lastManualRunFeedback = null;
 let templateBrowserSearchValue = '';
+let templateBrowserSelectedCategory = '';
 let templateBrowserOpening = false;
-const AGENT_WORKSPACE_VIEWS = ['manage', 'connections'];
+let templateLibraryRefresh = null;
+const AGENT_WORKSPACE_VIEWS = ['manage', 'library', 'connections'];
 const AGENT_WORKSPACE_VIEW_STORAGE_KEY = 'ica--workspace-view';
 const TARO_GUIDE_STORAGE_KEY = 'ica--taro-guide';
 let taroGuide = null;
@@ -325,7 +327,13 @@ async function switchOnTaroRecommendations(templateIds, { scope = getActiveAgent
 }
 
 async function openTaroGuide() {
+    const settingsRoot = document.getElementById('ica--settings');
+    const onLibraryView = settingsRoot?.dataset?.workspaceView === 'library';
+    if (!onLibraryView) {
+        setAgentWorkspaceView('library');
+    }
     if (taroGuide?.isOpen) {
+        if (!onLibraryView) return;
         if (taroGuide.isBusy) return;
         taroGuide.close();
         return;
@@ -444,6 +452,10 @@ function setAgentWorkspaceView(view = 'manage', { focus = false } = {}) {
     const overviewBar = settingsRoot.querySelector('.ica--overview');
     if (overviewBar instanceof HTMLElement) {
         overviewBar.hidden = nextView !== 'manage';
+    }
+
+    if (nextView === 'library') {
+        void renderTemplateLibraryPanel();
     }
 
     try {
@@ -799,59 +811,16 @@ let templateLoad = null;
 const BUNDLED_CATALOGUE_REVISION_KEY = 'ica--catalogue-revision';
 let autoSeededTemplateIds = new Set();
 
-// Seeded once per account, disabled. The trackers and randomisers mirror the
-// "Pura's Trackers Only" and "Pura's Randomisers Only" kits in templates/groups.json;
-// the Ethereality kit stays library-only.
-// The scene cards, Vitals and the local Dice Roller are the companions seeded by default.
+// Light starter set seeded once for brand-new accounts, all switched off by default.
+// Existing accounts keep their already-installed agents; all bundled templates remain in the Library tab.
 const DEFAULT_BUNDLED_TEMPLATE_IDS = new Set([
-    'tpl-proofreader',
-    'tpl-dialogue-humaniser',
-    'tpl-continuity-corrector',
-    'tpl-thinking-reply-recovery',
-    'tpl-character-authenticity',
-    'tpl-prompt-adherence-checker',
-    'tpl-format-fixer',
-    'tpl-user-agency-guard',
-    'tpl-knowledge-guard',
-    'tpl-friction-keeper',
-    'tpl-nsfw-enhancer',
-    'tpl-repetition-breaker',
-    'tpl-length-trimmer',
-    'tpl-translator',
-    'tpl-intent-reader',
-    'tpl-continuity-pins',
-    'tpl-beat-planner',
-    'tpl-pace-setter',
-    'tpl-repeat-spotter',
-    'tpl-achievements-tracker',
-    'tpl-cyoa-choices',
-    'tpl-cyoa-choices-skill-checks',
-    'tpl-direction-menu',
-    'tpl-event-tracker',
-    'tpl-item-tracker',
-    'tpl-npc-profiles',
-    'tpl-parallel-tracker',
-    'tpl-parallel-tracker-extended',
-    'tpl-relationship-tracker',
-    'tpl-reputation-tracker',
-    'tpl-scene-tracker',
-    'tpl-secrets-tracker',
-    'tpl-status-tracker',
-    'tpl-time-tracker',
-    'tpl-world-detail',
-    'tpl-chaos-mode',
-    'tpl-grounded-complication',
-    'tpl-genre-randomiser',
-    'tpl-scene-driving-force',
-    'tpl-scene-pressure',
-    'tpl-combined-directors-cut',
-    'tpl-dead-dove-escalation',
-    'tpl-intimacy-kink-randomiser',
+    'tpl-plot-compass-companion',
     'tpl-position-tracker-companion',
-    'tpl-clothing-tracker-companion',
-    'tpl-visual-map-companion',
-    'tpl-vitals-companion',
-    'tpl-dice-roller-companion',
+    'tpl-proofreader',
+    'tpl-beat-planner',
+    'tpl-scene-tracker',
+    'tpl-status-tracker',
+    'tpl-grounded-complication',
 ]);
 
 // Internal bundled templates stay available for migrations/settings even when
@@ -2991,6 +2960,7 @@ async function loadCustomGroupsFromServer() {
 
 async function ensureDefaultBundledAgents() {
     let touchedSeedState = false;
+    const isFreshProfile = autoSeededTemplateIds.size === 0;
 
     for (const template of getDefaultBundledTemplates()) {
         const templateId = String(template?.id ?? '').trim();
@@ -2998,7 +2968,8 @@ async function ensureDefaultBundledAgents() {
             continue;
         }
 
-        const shouldEnsureTemplate = INTERNAL_BUNDLED_TEMPLATE_IDS.has(templateId) || !autoSeededTemplateIds.has(templateId);
+        const isInternal = INTERNAL_BUNDLED_TEMPLATE_IDS.has(templateId);
+        const shouldEnsureTemplate = isInternal || (isFreshProfile && !autoSeededTemplateIds.has(templateId));
         if (shouldEnsureTemplate) {
             const seededAgent = buildAgentFromTemplate(template);
             // A new account gets Pawthfinder's tools straight away, rather than an 'Agents updated' notice.
@@ -3008,7 +2979,7 @@ async function ensureDefaultBundledAgents() {
             }
         }
 
-        if (!autoSeededTemplateIds.has(templateId)) {
+        if ((isInternal || isFreshProfile) && !autoSeededTemplateIds.has(templateId)) {
             autoSeededTemplateIds.add(templateId);
             touchedSeedState = true;
         }
@@ -3562,13 +3533,18 @@ const AGENT_LIST_TAB_STORAGE_KEY = 'ica--agent-list-tab';
 const AGENT_LIST_VIEW_TABS = ['all', 'on', 'quick'];
 const AGENT_LIST_TABS = [...AGENT_LIST_VIEW_TABS, ...Object.keys(AGENT_CATEGORIES)];
 
-function getActiveAgentListTab() {
+function getActiveAgentListTab(allAgents = null) {
     try {
         const stored = agentUiPreferences.getItem(AGENT_LIST_TAB_STORAGE_KEY);
-        return AGENT_LIST_TABS.includes(stored) ? stored : 'all';
+        if (AGENT_LIST_TABS.includes(stored)) {
+            return stored;
+        }
     } catch {
-        return 'all';
+        // Fall through to default tab selection.
     }
+
+    const candidates = Array.isArray(allAgents) ? allAgents : getVisibleInChatAgents();
+    return candidates.some(agent => isAgentEnabledForCurrentScope(agent)) ? 'on' : 'all';
 }
 
 /**
@@ -3758,7 +3734,7 @@ function updateAgentOverview(agentList = getVisibleInChatAgents()) {
 }
 
 function getFilteredAgentList(allAgents = sortAgentsByOrder(getVisibleInChatAgents())) {
-    const activeTab = getActiveAgentListTab();
+    const activeTab = getActiveAgentListTab(allAgents);
     const searchTerm = foldSearchText($('#ica--search').val() || '');
     const timingFilter = ($('#ica--timingFilter').val() || '').toString();
     let agents = [...allAgents];
@@ -3807,7 +3783,7 @@ function renderAgentList() {
     const profileNames = buildConnectionProfileNameMap();
     const allAgents = sortAgentsByOrder(getVisibleInChatAgents());
     updateAgentOverview(allAgents);
-    const activeTab = getActiveAgentListTab();
+    const activeTab = getActiveAgentListTab(allAgents);
     syncAgentListKindTabs(allAgents, activeTab);
     syncAgentTabStrip(activeTab);
 
@@ -4145,12 +4121,27 @@ function renderAgentList() {
         container.append(group);
     }
 
+    if (activeTab === 'on' && !searchTerm && !timingFilter && allAgents.length > agents.length) {
+        const jumpStrip = $(`
+            <div class="ica--switched-on-jump">
+                <span>Only switched-on agents are shown here.</span>
+                <button type="button" class="menu_button ica--show-all-agents">See all agents</button>
+            </div>
+        `);
+        jumpStrip.find('.ica--show-all-agents').on('click', () => {
+            setActiveAgentListTab('all');
+            renderAgentList();
+        });
+        container.append(jumpStrip);
+    }
+
     updateAgentOverview(allAgents);
     restoreAgentListScrollState(scrollState);
     updateFixTrackersButtonVisibility();
     updateRerunAgentsButtonVisibility();
     updateCompanionButtonVisibility();
     updateCompanionPanelHandleVisibility();
+    templateLibraryRefresh?.();
 }
 
 // ===================== Editor Modal =====================
@@ -5508,38 +5499,44 @@ async function fetchTemplates() {
 }
 
 /**
- * Opens the template browser modal.
+ * Renders the template library inline inside the Library workspace tab.
  */
-async function openTemplateBrowser() {
+async function renderTemplateLibraryPanel({ force = false } = {}) {
+    const mount = document.getElementById('ica--libraryMount');
+    if (!(mount instanceof HTMLElement)) return;
+    if (!force && mount.querySelector('.ica--template-browser')) {
+        templateLibraryRefresh?.();
+        return;
+    }
     if (templateBrowserOpening) return;
     templateBrowserOpening = true;
-    const browseControls = [...document.querySelectorAll('#ica--templates, .ica--empty-library')].map(button => {
-        const label = button.querySelector('span') || button;
-        return { button, label, text: label.textContent };
-    });
-    browseControls.forEach(({ button, label }) => {
-        button.disabled = true;
-        button.setAttribute('aria-busy', 'true');
-        label.textContent = 'Loading library';
-    });
+    mount.setAttribute('aria-busy', 'true');
+    if (!mount.querySelector('.ica--template-browser')) {
+        mount.innerHTML = '<div class="ica--empty-state ica--library-loading" role="status"><p>Loading library...</p></div>';
+    }
     try {
         await loadTemplates();
     } finally {
         templateBrowserOpening = false;
-        browseControls.forEach(({ button, label, text }) => {
-            button.disabled = false;
-            button.removeAttribute('aria-busy');
-            label.textContent = text;
-        });
+        mount.removeAttribute('aria-busy');
     }
+
     const visibleTemplates = getVisibleTemplateBrowserTemplates();
     if (visibleTemplates.length === 0) {
-        toastr[templateLoadError ? 'error' : 'info'](templateLoadError ? 'Could not load the library. Try again.' : 'No templates available.');
+        const message = templateLoadError ? 'Could not load the library. Try again.' : 'No templates available.';
+        if (templateLoadError) {
+            toastr.error(message);
+        }
+        const empty = $(`<div class="ica--template-empty" role="status"><p>${escapeHtml(message)}</p>${templateLoadError ? '<button type="button" class="menu_button ica--library-retry">Retry</button>' : ''}</div>`);
+        empty.find('.ica--library-retry').on('click', () => {
+            void renderTemplateLibraryPanel({ force: true });
+        });
+        $(mount).empty().append(empty);
+        templateLibraryRefresh = null;
         return;
     }
 
     const wrapper = $('<div class="ica--template-browser"></div>');
-    wrapper.append('<header class="ica--library-header"><h2>Agent library</h2><p>Add a single agent, or choose a starter kit.</p></header>');
 
     // Groups section
     const allGroups = getGroups();
@@ -5572,6 +5569,7 @@ async function openTemplateBrowser() {
             card.find('.ica--grp-apply').on('click', async event => {
                 stopEvent(event);
                 await applyGroup(group);
+                renderTemplateResults();
             });
 
             card.find('.ica--grp-delete').on('click', async event => {
@@ -5596,6 +5594,7 @@ async function openTemplateBrowser() {
         `);
         createCard.on('click', async () => {
             await createCustomGroup();
+            void renderTemplateLibraryPanel({ force: true });
         });
         groupGrid.append(createCard);
 
@@ -5606,19 +5605,15 @@ async function openTemplateBrowser() {
     // Individual templates section
     const tplSection = $('<div class="ica--template-section"></div>');
 
-    let selectedCategory = '';
     const categoryOrder = getTemplateBrowserCategoryOrder(visibleTemplates);
+    let selectedCategory = categoryOrder.includes(templateBrowserSelectedCategory) ? templateBrowserSelectedCategory : '';
     const filterBar = $(`
         <aside class="ica--template-filter-bar" aria-label="Template filters">
             <input type="text" class="text_pole ica--template-search" aria-label="Search templates" placeholder="Search templates…" value="${escapeHtml(templateBrowserSearchValue)}" />
-            <select class="text_pole ica--template-category-select" aria-label="Template category"></select>
             <div class="ica--template-pill-row" aria-label="Template categories"></div>
         </aside>
     `);
     const pillRow = filterBar.find('.ica--template-pill-row');
-    const categorySelect = filterBar.find('.ica--template-category-select');
-    categorySelect.append($('<option>').val('').text('All types'));
-    for (const category of categoryOrder) categorySelect.append($('<option>').val(category).text(getTemplateCategoryLabel(category)));
     const templateResults = $('<div class="ica--template-results"></div>');
     const allPill = $(`
         <button type="button" class="ica--template-pill is-active" data-category="">
@@ -5762,6 +5757,7 @@ async function openTemplateBrowser() {
         wrapper.attr('data-rendered-search', String(filterBar.find('.ica--template-search').val() ?? ''));
         const searchTerm = filterBar.find('.ica--template-search').val()?.toString() ?? '';
         templateBrowserSearchValue = searchTerm;
+        templateBrowserSelectedCategory = selectedCategory;
         const filteredTemplates = filterTemplates(visibleTemplates, {
             searchTerm,
             category: selectedCategory,
@@ -5769,7 +5765,6 @@ async function openTemplateBrowser() {
         const searchActive = Boolean(searchTerm.trim());
         wrapper.find('.ica--library-kits').prop('hidden', searchActive || Boolean(selectedCategory));
 
-        categorySelect.val(selectedCategory);
         updateTemplatePills(searchTerm);
         templateResults.empty();
 
@@ -5795,10 +5790,6 @@ async function openTemplateBrowser() {
     }
 
     const renderTemplateResultsDebounced = debounce(renderTemplateResults, debounce_timeout.short);
-    categorySelect.on('change', function () {
-        selectedCategory = this.value;
-        renderTemplateResults();
-    });
     filterBar.find('.ica--template-search').on('input', renderTemplateResultsDebounced);
     pillRow.on('click', '.ica--template-pill', function () {
         selectedCategory = $(this).attr('data-category') || '';
@@ -5812,9 +5803,21 @@ async function openTemplateBrowser() {
     content.append(tplSection);
     layout.append(filterBar, content);
     wrapper.append(layout);
+    $(mount).empty().append(wrapper);
+    templateLibraryRefresh = () => {
+        if (wrapper[0]?.isConnected) {
+            renderTemplateResults();
+        }
+    };
     renderTemplateResults();
+}
 
-    await new Popup(wrapper, POPUP_TYPE.TEXT, '', { wide: true, large: true, okButton: 'Close library' }).show();
+/**
+ * Switches to the Library workspace tab and ensures its templates are loaded.
+ */
+async function openTemplateBrowser() {
+    setAgentWorkspaceView('library');
+    await renderTemplateLibraryPanel();
 }
 
 /**
@@ -7576,7 +7579,6 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
     $('#ica--importAgent').on('click', () => $('#ica--importFile').trigger('click'));
     $('#ica--importFile').on('change', agentAction(handleImport));
     $('#ica--exportAll').on('click', handleExportAll);
-    $('#ica--templates').on('click', agentAction(openTemplateBrowser));
     $('#ica--askTaro').on('click', () => {
         void openTaroGuide();
     });

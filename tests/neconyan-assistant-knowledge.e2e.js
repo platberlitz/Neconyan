@@ -260,7 +260,7 @@ for (const phone of [false, true]) {
                         ['How do I import a SillyBunny persona backup JSON?', 'no picture bytes'],
                         ['Can I try a Vectorization search without a reply?', 'one embedding query'],
                         ['How do I update my source ZIP installation?', 'downloads and verifies the official release'],
-                        ['How do I activate the relationship tracker?', 'Agents → Manage agents → Browse library'],
+                        ['How do I activate the relationship tracker?', 'Agents → Library'],
                         ['How do I edit the sidebar Quick Actions?', 'Desktop and mobile keep separate lists'],
                         ['How do I start the Nori Presets tour?', 'with a new name keeps the original'],
                         ['Can I hide the message statistics below the avatar?', 'Settings → Appearance → Visual Toggles'],
@@ -278,7 +278,7 @@ for (const phone of [false, true]) {
             }
             return { revision: KNOWLEDGE_REVISION, results };
         }, refreshedKnowledgeCases);
-        expect(references.revision).toBe(186);
+        expect(references.revision).toBe(187);
         expect(references.results).toHaveLength((13 + refreshedKnowledgeCases.length) * 9);
         expect(references.results.filter(result => !result.found)).toEqual([]);
         expect(references.results.filter(result => result.tokens > 2048)).toEqual([]);
@@ -301,11 +301,13 @@ for (const phone of [false, true]) {
         await expect(invitation).toBeVisible();
         await invitation.getByRole('button', { name: 'Not now', exact: true }).click();
         await expect(invitation).toBeHidden();
-        await page.getByRole('button', { name: 'Browse library', exact: true }).click();
+        await page.getByRole('tab', { name: 'Library', exact: true }).click();
         await page.getByRole('textbox', { name: 'Search templates', exact: true }).fill('Relationship Tracker');
         const template = page.locator('.ica--template-card[data-id="tpl-relationship-tracker"]');
+        await expect(template.getByRole('button', { name: 'Add agent', exact: true })).toBeVisible();
+        await template.getByRole('button', { name: 'Add agent', exact: true }).click();
         await expect(template.getByRole('button', { name: 'Add another', exact: true })).toBeVisible();
-        await page.getByRole('button', { name: 'Close library', exact: true }).click();
+        await page.getByRole('tab', { name: 'My agents', exact: true }).click();
         const enabled = page.getByRole('button', { name: 'Enable Relationship Tracker', exact: true });
         await expect(enabled).toHaveAttribute('aria-pressed', 'false');
         await enabled.click();

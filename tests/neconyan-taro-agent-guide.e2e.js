@@ -115,19 +115,23 @@ for (const width of [1280, 393]) {
                 ({ seededIds } = await prepareDeterministicAgents(page, requestHeaders, originalAgents));
                 await openAgents(page, navigate);
 
+                const manageTab = page.locator('#ica--workspaceNav .ica--workspace-tab[data-workspace-view="manage"]');
+                const libraryTab = page.locator('#ica--workspaceNav .ica--workspace-tab[data-workspace-view="library"]');
                 const toolbar = page.locator('#ica--settings .ica--toolbar-actions');
                 const create = toolbar.locator('#ica--addAgent');
-                const browse = toolbar.locator('#ica--templates');
-                const help = toolbar.locator('#ica--askTaro');
+                const help = page.locator('#ica--panel-library #ica--askTaro');
                 const guide = page.locator('#ica--taroGuide');
                 const master = page.locator('#ica--globalEnabled');
                 if (width === 393) {
-                    const [createBox, browseBox, helpBox] = await Promise.all([create, browse, help].map(locator => locator.boundingBox()));
+                    const createBox = await create.boundingBox();
                     expect(createBox.height).toBeGreaterThanOrEqual(44);
-                    expect(browseBox.height).toBeGreaterThanOrEqual(44);
+                }
+
+                await libraryTab.click();
+                await expect(page.locator('#ica--panel-library')).toBeVisible();
+                if (width === 393) {
+                    const helpBox = await help.boundingBox();
                     expect(helpBox.height).toBeGreaterThanOrEqual(44);
-                    expect(Math.abs(helpBox.y - browseBox.y)).toBeLessThanOrEqual(6);
-                    expect(helpBox.y).toBeGreaterThanOrEqual(createBox.y + createBox.height);
                 }
 
                 await help.click();
@@ -187,14 +191,20 @@ for (const width of [1280, 393]) {
                     expect(copies.every(agent => !agent.enabled)).toBe(true);
                 }
 
+                await manageTab.click();
                 if (await master.getAttribute('aria-pressed') === 'true') await master.click();
+                await libraryTab.click();
                 await expect(guide.locator('.ica--taro-guide-paused')).toBeVisible();
+                await manageTab.click();
                 await master.click();
+                await libraryTab.click();
                 await expect(guide.locator('.ica--taro-guide-paused')).toHaveCount(0);
 
                 await guide.locator('.ica--taro-guide-primary').click();
                 await expect(page.locator('.ica--taro-guide-applied')).toContainText('Switched on 2 agents.');
                 await expect(page.locator('.ica--taro-guide-status')).toContainText('Switched on 2 agents.');
+                await capture(page, info, `taro-guide-applied-${width}`);
+                await manageTab.click();
                 for (const name of ['Repeat Spotter', 'Position Tracker']) {
                     const cards = page.locator('#ica--agentList .ica--agent-card').filter({ hasText: name });
                     await expect(cards.locator('.ica--card-toggle[aria-pressed="true"]')).toHaveCount(1);
@@ -203,8 +213,8 @@ for (const width of [1280, 393]) {
                 for (const id of targetTemplateIds) {
                     expect(afterApply.some(agent => agent.sourceTemplateId === id && agent.enabled)).toBe(true);
                 }
-                await capture(page, info, `taro-guide-applied-${width}`);
 
+                await libraryTab.click();
                 await guide.locator('.ica--taro-guide-close').click();
                 await expect(guide).toBeHidden();
                 await help.click();
@@ -214,10 +224,12 @@ for (const width of [1280, 393]) {
                 await capture(page, info, `taro-guide-reopened-${width}`);
                 await guide.locator('#ica--taro-guide-undo').click();
                 await expect(page.locator('.ica--taro-guide-status')).toContainText('Switched off 2 agents.');
+                await manageTab.click();
                 for (const name of ['Repeat Spotter', 'Position Tracker']) {
                     const cards = page.locator('#ica--agentList .ica--agent-card').filter({ hasText: name });
                     await expect(cards.locator('.ica--card-toggle[aria-pressed="true"]')).toHaveCount(0);
                 }
+                await libraryTab.click();
                 const afterUndo = await settingsAgents(page);
                 for (const id of targetTemplateIds) {
                     const copies = afterUndo.filter(agent => agent.sourceTemplateId === id);
@@ -230,8 +242,10 @@ for (const width of [1280, 393]) {
                 await expect(help).toBeFocused();
                 expect(pageErrors).toEqual([]);
             } finally {
+                const manageTabReset = page.locator('#ica--workspaceNav .ica--workspace-tab[data-workspace-view="manage"]');
+                if (await manageTabReset.isVisible()) await manageTabReset.click();
                 const master = page.locator('#ica--globalEnabled');
-                if (await master.count()) {
+                if (await master.count() && await master.isVisible()) {
                     const pressed = await master.getAttribute('aria-pressed') === 'true';
                     if (pressed !== masterWasPressed) await master.click();
                 }

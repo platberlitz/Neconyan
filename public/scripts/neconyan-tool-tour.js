@@ -902,14 +902,14 @@ const TOOL_PAGES = Object.freeze({
                 id: 'create', tab: '.ica--workspace-tab[data-workspace-view="manage"]',
                 targets: ['.ica--toolbar'],
                 title: 'Make an agent, or borrow one',
-                body: '**Create agent** starts a blank agent. **Browse library** lists ready-made agents and **Starter kits**, which add a few agents that work together.\n**Select** lets you tick several agents and change them at once: their settings, their connection, or whether their notes stay in the chat history.',
+                body: '**Create agent** starts a blank agent. The **Library** tab lists ready-made agents and **Starter kits**, which add a few agents that work together.\n**Select** lets you tick several agents and change them at once: their settings, their connection, or whether their notes stay in the chat history.',
                 hint: 'Start from the library. Writing everything yourself is how people end up writing it twice.',
             },
             {
-                id: 'taro-guide', tab: '.ica--workspace-tab[data-workspace-view="manage"]', optional: true,
+                id: 'taro-guide', tab: '.ica--workspace-tab[data-workspace-view="library"]', optional: true,
                 targets: ['#ica--askTaro'],
                 title: 'Let Taro ask first',
-                body: '**Help me choose** asks four short questions: what you are playing, what the reply should do better, what to keep track of, and how many extra requests you allow.\nTaro then lists agents with a reason for each one and says whether it adds prompt text or makes an extra request. Nothing is switched on until you tick the ones you want and press **Switch on**. You can change the answers, close the guide, or undo the switches it made.',
+                body: '**Help me choose** sits in the **Library** tab and asks four short questions: what you are playing, what the reply should do better, what to keep track of, and how many extra requests you allow.\nTaro then lists agents with a reason for each one and says whether it adds prompt text or makes an extra request. Nothing is switched on until you tick the ones you want and press **Switch on**. You can change the answers, close the guide, or undo the switches it made.',
                 hint: 'I ask. You decide. Then I take the blame if the prose is still bad.',
             },
             {
@@ -938,7 +938,7 @@ const TOOL_PAGES = Object.freeze({
                 targets: ['#ica--agentList .ica--agent-card .ica--card-header', '#ica--agentList'],
                 title: 'Reading an agent card',
                 body: 'The switch on the left turns this agent on or off. Beside the name, the card shows when it runs: before the reply, after it, or as a companion note.\nThe small labels underneath only appear when they matter: a chance to run below 100%, a reply rewrite, its own connection or model, or an update. The star pins it, and the handle lets you drag it into a new position.',
-                emptyBody: 'Your agent list is empty, so there is no card to show yet. Use **Browse library** or **Create agent** first.\nEach card has a switch, shows when it runs, and lists its main settings underneath.',
+                emptyBody: 'Your agent list is empty, so there is no card to show yet. Use the **Library** tab or **Create agent** first.\nEach card has a switch, shows when it runs, and lists its main settings underneath.',
                 hint: 'Read the labels. They tell you most of the story without opening anything.',
             },
             {

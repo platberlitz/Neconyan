@@ -494,7 +494,7 @@ describe('in-chat agent bundled templates', () => {
             companion: { trigger: 'auto', displayMode: 'panel', format: 'html', includeHistory: true, historyDepth: 1,
                 includePersona: true, includeCharacterCard: true, includeSystemPrompt: false, feedback: { enabled: false } },
             postProcess: { enabled: false } });
-        expect(readIndexSetBody('DEFAULT_BUNDLED_TEMPLATE_IDS')).toContain(`'${clothing.id}'`);
+        expect(readIndexSetBody('HIDDEN_TEMPLATE_BROWSER_IDS')).not.toContain(`'${clothing.id}'`);
         expect(readIndexSetBody('BUNDLED_REGEX_POST_DEFAULT_EXCLUDED_TEMPLATE_IDS')).toContain('CLOTHING_TRACKER_TEMPLATE_ID');
         expect(readTemplate('groups.json').find(group => group.id === 'grp-companions').agentTemplateIds).toContain(clothing.id);
         expect(clothing.prompt).toContain('List {{user}} first if present');
@@ -903,7 +903,6 @@ describe('in-chat agent bundled templates', () => {
             'visual-map-map-close',
         ]);
         expect(readIndexSetBody('BUNDLED_REGEX_POST_DEFAULT_EXCLUDED_TEMPLATE_IDS')).toContain('VISUAL_MAP_TEMPLATE_ID');
-        expect(readIndexSetBody('DEFAULT_BUNDLED_TEMPLATE_IDS')).toContain('\'tpl-visual-map-companion\'');
         expect(readIndexSetBody('HIDDEN_TEMPLATE_BROWSER_IDS')).not.toContain('\'tpl-visual-map-companion\'');
         expect(companionGroup.agentTemplateIds).toContain('tpl-visual-map-companion');
 
@@ -1139,7 +1138,6 @@ describe('in-chat agent bundled templates', () => {
         }
         expect(vitals.prompt).toContain('tracker-none');
         expect(readIndexSetBody('BUNDLED_REGEX_POST_DEFAULT_EXCLUDED_TEMPLATE_IDS')).toContain('VITALS_TEMPLATE_ID');
-        expect(readIndexSetBody('DEFAULT_BUNDLED_TEMPLATE_IDS')).toContain('\'tpl-vitals-companion\'');
         expect(readIndexSetBody('HIDDEN_TEMPLATE_BROWSER_IDS')).not.toContain('\'tpl-vitals-companion\'');
         const companionGroup = JSON.parse(fs.readFileSync(new URL('groups.json', templateDir), 'utf8'))
             .find(group => group.id === 'grp-companions');
@@ -1169,7 +1167,6 @@ describe('in-chat agent bundled templates', () => {
         expect(dice.prompt).toContain('keep the dice, the numbers and the word roll out of the reply');
         expect(dice.conditions.generationTypes).toEqual(expect.arrayContaining(['normal', 'continue', 'swipe', 'regenerate']));
         expect(readIndexSetBody('BUNDLED_REGEX_POST_DEFAULT_EXCLUDED_TEMPLATE_IDS')).toContain('DICE_ROLLER_TEMPLATE_ID');
-        expect(readIndexSetBody('DEFAULT_BUNDLED_TEMPLATE_IDS')).toContain('\'tpl-dice-roller-companion\'');
         expect(readIndexSetBody('HIDDEN_TEMPLATE_BROWSER_IDS')).not.toContain('\'tpl-dice-roller-companion\'');
         const companionGroup = JSON.parse(fs.readFileSync(new URL('groups.json', templateDir), 'utf8'))
             .find(group => group.id === 'grp-companions');
@@ -1374,10 +1371,10 @@ describe('in-chat agent bundled templates', () => {
         expect(humaniser.prompt).toContain('Output ONLY the revised message.');
         expect(humaniser.prompt).toContain('Leave all other narration untouched.');
         expect(humaniser.prompt).not.toMatch(/roleplay|\u2014/i);
-        expect(readIndexSetBody('DEFAULT_BUNDLED_TEMPLATE_IDS')).toContain('\'tpl-dialogue-humaniser\'');
+        expect(readIndexSetBody('HIDDEN_TEMPLATE_BROWSER_IDS')).not.toContain('\'tpl-dialogue-humaniser\'');
     });
 
-    test('installs the NSFW Enhancer by default as a post-phase rewrite that leaves other text and the user alone', () => {
+    test('ships the NSFW Enhancer as a post-phase rewrite that leaves other text and the user alone', () => {
         const enhancer = readTemplate('nsfw-enhancer.json');
 
         expect(enhancer).toMatchObject({
@@ -1395,7 +1392,7 @@ describe('in-chat agent bundled templates', () => {
         expect(enhancer.prompt).toContain('Write nothing for {{user}}');
         expect(enhancer.prompt).toContain('Keep every character an adult');
         expect(enhancer.id).not.toBe('tpl-nsfw-mode');
-        expect(readIndexSetBody('DEFAULT_BUNDLED_TEMPLATE_IDS')).toContain('\'tpl-nsfw-enhancer\'');
+        expect(readIndexSetBody('HIDDEN_TEMPLATE_BROWSER_IDS')).not.toContain('\'tpl-nsfw-enhancer\'');
     });
 
     test('Thinking Reply Recovery is a disabled post-phase rewrite that reads the reference sheet and runs before the Continuity Corrector', () => {
@@ -1405,7 +1402,7 @@ describe('in-chat agent bundled templates', () => {
             phase: 'post', execution: 'inline', enabled: false, version: 1, author: 'Purachina', conditions: { generationTypes: ['normal', 'continue'] },
             postProcess: { promptTransformEnabled: true, promptTransformMode: 'rewrite', promptTransformContextMessages: 8, promptTransformMaxTokens: 32000 } });
         expect(recovery.injection.order).toBeLessThan(corrector.injection.order);
-        expect(readIndexSetBody('DEFAULT_BUNDLED_TEMPLATE_IDS')).toContain('\'tpl-thinking-reply-recovery\'');
+        expect(readIndexSetBody('HIDDEN_TEMPLATE_BROWSER_IDS')).not.toContain('\'tpl-thinking-reply-recovery\'');
         for (const reference of ['description', 'personality', 'group-cards', 'persona', 'scenario', 'mesExamplesRaw', 'active-lore', 'active-authors-note',
             'tracker-state', 'mewmory-facts', 'mewmory-interview', 'preset-prompts']) {
             expect(recovery.prompt).toContain(`{{${reference}}}`);
@@ -1413,8 +1410,8 @@ describe('in-chat agent bundled templates', () => {
         expect(`${recovery.description}\n${recovery.prompt}`).not.toMatch(/roleplay|\u2014/i);
     });
 
-    test('installs the reply rewrite chain by default in a fixed running order with the recent chat each pass needs', () => {
-        const defaults = readIndexSetBody('DEFAULT_BUNDLED_TEMPLATE_IDS');
+    test('ships the reply rewrite chain in the library in a fixed running order with the recent chat each pass needs', () => {
+        const hidden = readIndexSetBody('HIDDEN_TEMPLATE_BROWSER_IDS');
         const chain = [
             ['continuity-corrector.json', 'tpl-continuity-corrector', 'Continuity Corrector', 12],
             ['character-authenticity.json', 'tpl-character-authenticity', 'Character Authenticity Checker', 8],
@@ -1442,7 +1439,7 @@ describe('in-chat agent bundled templates', () => {
             });
             expect(template.prompt).toContain('Output ONLY the revised message.');
             expect(`${template.prompt}\n${template.description}`).not.toMatch(/roleplay|\u2014/i);
-            expect(defaults).toContain(`'${id}'`);
+            expect(hidden).not.toContain(`'${id}'`);
             orders.push(template.injection.order);
         }
 
@@ -1465,7 +1462,7 @@ describe('in-chat agent bundled templates', () => {
         }
     });
 
-    test('installs the fast pre-generation wrap notes by default, disabled, and says which agents not to run them with', () => {
+    test('ships the fast pre-generation wrap notes in the library, disabled, and says which agents not to run them with', () => {
         const catalog = readTemplate('index.json');
         const names = new Set(catalog.map(template => template.name));
         const notes = new Map([
@@ -1490,38 +1487,54 @@ describe('in-chat agent bundled templates', () => {
             for (const name of [...avoid, ...fine]) {
                 expect(names).toContain(name);
             }
-            expect(readIndexSetBody('DEFAULT_BUNDLED_TEMPLATE_IDS')).toContain(`'${template.id}'`);
             expect(readIndexSetBody('HIDDEN_TEMPLATE_BROWSER_IDS')).not.toContain(`'${template.id}'`);
         }
     });
 
-    test('installs Pura\'s trackers by default, disabled, and keeps the Ethereality kit library-only', () => {
+    test('seeds the light 7-agent starter set for brand-new accounts, all disabled, while keeping the full catalogue in the library', () => {
+        const catalog = readTemplate('index.json');
+        const defaultsBody = readIndexSetBody('DEFAULT_BUNDLED_TEMPLATE_IDS');
+        const defaultIds = [...defaultsBody.matchAll(/'([^']+)'/g)].map(match => match[1]);
+        expect(defaultIds).toEqual([
+            'tpl-plot-compass-companion',
+            'tpl-position-tracker-companion',
+            'tpl-proofreader',
+            'tpl-beat-planner',
+            'tpl-scene-tracker',
+            'tpl-status-tracker',
+            'tpl-grounded-complication',
+        ]);
+        for (const id of defaultIds) {
+            expect(catalog.find(template => template.id === id)?.enabled).toBe(false);
+        }
+    });
+
+    test('keeps Pura\'s trackers and the Ethereality kit disabled in the library catalogue', () => {
         const groups = readTemplate('groups.json');
         const catalog = readTemplate('index.json');
-        const defaults = readIndexSetBody('DEFAULT_BUNDLED_TEMPLATE_IDS');
+        const hidden = readIndexSetBody('HIDDEN_TEMPLATE_BROWSER_IDS');
         const kit = id => groups.find(group => group.id === id).agentTemplateIds;
         const puraTrackers = kit('grp-pura-trackers');
 
         expect(puraTrackers.length).toBeGreaterThan(10);
         for (const id of puraTrackers) {
-            expect(defaults).toContain(`'${id}'`);
+            expect(hidden).not.toContain(`'${id}'`);
             expect(catalog.find(template => template.id === id)?.enabled).toBe(false);
         }
         for (const id of kit('grp-pura-ethereality-trackers')) {
-            expect(defaults).not.toContain(`'${id}'`);
+            expect(hidden).not.toContain(`'${id}'`);
+            expect(catalog.find(template => template.id === id)?.enabled).toBe(false);
         }
     });
 
-    test('installs Pura\'s randomisers by default, disabled, before the reply', () => {
+    test('keeps Pura\'s randomisers disabled in the library catalogue, before the reply', () => {
         const groups = readTemplate('groups.json');
         const catalog = readTemplate('index.json');
-        const defaults = readIndexSetBody('DEFAULT_BUNDLED_TEMPLATE_IDS');
         const hidden = readIndexSetBody('HIDDEN_TEMPLATE_BROWSER_IDS');
         const randomisers = groups.find(group => group.id === 'grp-pura-randomisers').agentTemplateIds;
 
         expect(randomisers.length).toBeGreaterThan(5);
         for (const id of randomisers) {
-            expect(defaults).toContain(`'${id}'`);
             expect(hidden).not.toContain(`'${id}'`);
             expect(catalog.find(template => template.id === id)).toMatchObject({ category: 'randomizer', phase: 'pre', enabled: false });
         }

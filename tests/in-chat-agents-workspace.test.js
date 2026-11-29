@@ -242,13 +242,30 @@ describe('in-chat agents workspace redesign', () => {
     });
 
     test('renders starter-kit agent counts through scoped keys with data-i18n-ignore', () => {
-        const start = indexSource.indexOf('async function openTemplateBrowser()');
+        const start = indexSource.indexOf('async function renderTemplateLibraryPanel(');
         const end = indexSource.indexOf('function buildTemplateCard(', start);
         const browserSource = indexSource.slice(start, end);
         expect(browserSource).toContain('translate(\'${0} agent\', \'scoped.ica.kit_agent_one\')');
         expect(browserSource).toContain('translate(\'${0} agents\', \'scoped.ica.kit_agent_many\')');
         expect(browserSource).toContain('<span class="ica--card-pill" data-i18n-ignore>${escapeHtml(countLabel)}</span>');
         expect(browserSource).not.toContain('<span class="ica--card-pill">${count} agents</span>');
+    });
+
+    test('promotes Library to a top-level workspace tab with horizontal phone category pills and Switched on default', () => {
+        expect(indexSource).toContain('const AGENT_WORKSPACE_VIEWS = [\'manage\', \'library\', \'connections\'];');
+        expect(settingsSource).toContain('data-workspace-view="manage"');
+        expect(settingsSource).toContain('data-workspace-view="library"');
+        expect(settingsSource).toContain('data-workspace-view="connections"');
+        expect(settingsSource).toContain('id="ica--panel-library"');
+        expect(settingsSource).toContain('id="ica--libraryMount"');
+        expect(settingsSource).not.toContain('id="ica--templates"');
+        expect(settingsSource).toMatch(/id="ica--panel-library"[\s\S]*id="ica--askTaro"[\s\S]*id="ica--taroGuide"/);
+        expect(indexSource).not.toContain('ica--template-category-select');
+        expect(indexSource).toContain('return candidates.some(agent => isAgentEnabledForCurrentScope(agent)) ? \'on\' : \'all\';');
+        expect(indexSource).toContain('const isFreshProfile = autoSeededTemplateIds.size === 0;');
+        expect(styleSource).toContain('.ica--template-browser .ica--template-pill-row');
+        expect(styleSource).toContain('touch-action: pan-x;');
+        expect(styleSource).not.toContain('.ica--template-category-select');
     });
 
     test('keeps cards calm with 2-line description clamp, accent-aware primary buttons, Mewmory pill switches, and update-only version badges', () => {

@@ -408,6 +408,7 @@ describe('mobile shell lifecycle wiring', () => {
         for (const [rootSelector, railSelector] of [
             ['#sheld', '.group_speaker_list'],
             ['#left-nav-panel', '.ica--agent-tabs'],
+            ['#left-nav-panel', '.ica--workspace-tabs'],
             ['#right-nav-panel', '.me-tabs'],
             ['#right-nav-panel', '#bg-header-fixed .bg-header-row-1'],
             ['#right-nav-panel', '.me-ref-chips'],
