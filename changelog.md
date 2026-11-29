@@ -4,9 +4,11 @@
 
 ### Highlights
 - **Agents**, **Mewmory** and **Story Mode** can now translate whole captions and counts while keeping your character names, notes and preset names as you wrote them.
+- If you use **Português (Brasil)**, dates in **Change history** now use Brazilian Portuguese formatting and your saved language choice still works.
 
 ### Merged Staging PRs
 - PR #1053 (2026-11-29) `fix(i18n): localise dynamic interface captions`
+- PR #1054 (2026-11-29) `fix(locale): use pt-br for Brazilian Portuguese`
 
 ## v1.6.1
 
