@@ -68,7 +68,7 @@ for (const device of ['desktop', 'phone']) {
                 await searchAgentList(page, original.name, { agentId: original.id });
                 const card = page.locator('.ica--agent-card[data-agent-id="' + original.id + '"]');
                 await expect(page.locator('.ica--agent-tab-heading')).toHaveText('Türler');
-                await expect(card.locator('[data-quick-depth] + span')).toHaveText('not');
+                await expect(card.locator('label').filter({ has: page.locator('[data-quick-depth]') }).locator('span:has(+ [data-quick-depth])')).toHaveText('Notlar');
                 await page.evaluate(async () => {
                     const dashboard = await import('/scripts/extensions/in-chat-agents/companion/companion-dashboard.js');
                     void dashboard.openCompanionDashboard();
@@ -113,6 +113,175 @@ async function pushRecall(page, retrieval) {
         notifyMewmory();
     }, retrieval);
 }
+
+async function openReturningCompanionAccount(app, { roleplay = true } = {}) {
+    const account = await app.account({ contextOptions: { locale: 'tr-tr' } });
+    await account.context.addInitScript(() => localStorage.setItem('language', 'tr-tr'));
+    const page = await account.open({ workspace: false });
+    await expect(page.locator('#ica--tracker-panel')).toBeAttached();
+    await expect.poll(() => page.evaluate(async () => {
+        const { accountStorage } = await import('/scripts/util/AccountStorage.js');
+        return Boolean(accountStorage.getItem('ica--catalogue-revision'));
+    })).toBe(true);
+    await page.evaluate(async () => { await (await import('/script.js')).saveSettings(); });
+
+    const companion = (id, name, extra = {}) => ({
+        id, name, enabled: true, execution: 'companion', category: 'companion', prompt: 'Record a note.',
+        companion: { displayMode: 'panel', trigger: 'manual', includeInChatHistory: true, includeAllChatHistory: false, chatHistoryDepth: 2 },
+        ...extra,
+    });
+    const existing = await account.post('/api/in-chat-agents/list');
+    const bundle = existing.find(agent => agent.sourceTemplateId === 'tpl-position-tracker-companion');
+    const proofreader = existing.find(agent => agent.sourceTemplateId === 'tpl-proofreader');
+    expect(bundle.name).toBe('Position Tracker');
+    expect(proofreader.name).toBe('Proofreader');
+    for (const agent of [
+        { ...bundle, enabled: true, companion: { ...bundle.companion, displayMode: 'panel' } },
+        companion('notes-host', 'History fixture'), companion('chosen-recap', 'Recap', { sourceTemplateId: 'tpl-plot-compass-companion' }),
+        companion('starter', 'Companion Agent', { companionStarterName: true }), companion('unmarked', 'Companion Agent'),
+        { id: 'active-recap', name: 'Recap', enabled: false, execution: 'inline', category: 'content', phase: 'post', prompt: 'Reply.' },
+    ]) await account.post('/api/in-chat-agents/save', agent);
+
+    const catalogues = [];
+    page.on('request', request => {
+        if (new URL(request.url()).pathname.endsWith('/in-chat-agents/templates/index.json')) catalogues.push(request.url());
+    });
+    // Chat navigation restores the initial workspace at the end of startup, after the panel is mounted.
+    await page.addInitScript(() => window.addEventListener('neconyan:ready', () => { window.companionFixtureReady = true; }, { once: true }));
+    await page.reload();
+    await page.waitForFunction(() => window.companionFixtureReady);
+    await expect(page.locator('#ica--tracker-panel')).toBeAttached();
+    if (roleplay) {
+        await openCharacter(page, account.avatar);
+        await page.evaluate(() => window.NeconyanShell.activateMode('roleplay'));
+        await expect(page.locator('#send_textarea')).toBeVisible();
+    }
+    expect(catalogues).toHaveLength(0);
+    const panelNames = [[bundle.id, 'Konum İzleyici'], ['chosen-recap', 'Recap'], ['starter', 'Yoldaş Ajan'], ['unmarked', 'Companion Agent']];
+    const readAgent = async id => (await account.post('/api/in-chat-agents/list')).find(agent => agent.id === id);
+    return { page, bundle, proofreader, catalogues, panelNames, readAgent };
+}
+
+const noteLabel = root => root.locator('.ica--companion-quick-depth > span:has(+ input[data-quick-depth])');
+
+test('pre-Wave-2 Companion panel resolves names on direct opening and keeps links searchable after saving', async ({ app }) => {
+    const { page, bundle, proofreader, catalogues, panelNames, readAgent } = await openReturningCompanionAccount(app);
+    await page.evaluate(async () => {
+        const { chat } = await import('/script.js');
+        const { setCompanionResult } = await import('/scripts/extensions/in-chat-agents/companion/companion-runner.js');
+        const agent = { id: 'orphan', name: 'Recap 20345602-939a-44c2-8522-525fb7212b0e', execution: 'companion' };
+        setCompanionResult(chat[0], agent, { status: 'done', content: 'Saved note.', displayMode: 'panel' });
+        (await import('/scripts/extensions/in-chat-agents/companion/companion-panel.js')).openCompanionPanel();
+    });
+    const panel = page.locator('#ica--tracker-panel');
+    const section = id => panel.locator(`section[data-agent-id="${id}"]`);
+    const heading = id => section(id).locator('.ica--tpanel-agent-name > span');
+    for (const [id, name] of [...panelNames, ['orphan', 'Recap']]) await expect(heading(id)).toHaveText(name);
+    expect(catalogues).toHaveLength(1);
+    const search = panel.locator('[data-role="panel-search"]');
+    for (const query of ['Konum İzleyici', 'Position Tracker']) {
+        await search.fill(query);
+        await expect(heading(bundle.id)).toBeVisible();
+        await expect(heading('chosen-recap')).toBeHidden();
+    }
+    await search.fill('');
+
+    const host = section('notes-host');
+    const count = host.locator('[data-quick-depth]');
+    await expect(noteLabel(host)).toHaveText('Notlar');
+    await count.fill('5');
+    await count.press('Tab');
+    await expect.poll(async () => (await readAgent('notes-host')).companion.chatHistoryDepth).toBe(5);
+    await host.locator('.ica--companion-quick-links > summary').click();
+    const links = host.locator('[data-quick-group="dependencies"]');
+    const candidate = links.getByRole('checkbox', { name: 'Recap', exact: true });
+    await expect(links.getByRole('checkbox', { name: 'Konum İzleyici', exact: true })).toBeVisible();
+    await candidate.check();
+    await expect.poll(async () => (await readAgent('notes-host')).companion.dependencies).toContain('chosen-recap');
+    await expect(candidate).toBeChecked();
+    const filter = host.locator('[data-quick-search]');
+    for (const query of ['Position Tracker', 'Konum İzleyici']) {
+        await filter.fill(query);
+        await expect(links.getByRole('checkbox', { name: 'Konum İzleyici', exact: true })).toBeVisible();
+        await expect(candidate).toBeHidden();
+    }
+
+    await panel.locator('[data-panel-tab="agents"]').click();
+    await expect(panel.locator(`[data-active-agent-id="${proofreader.id}"] .ica--tpanel-agent-toggle-name`)).toHaveText('Düzeltmen');
+    const active = panel.locator('[data-active-agent-id="active-recap"]');
+    await active.getByRole('button', { name: 'Etkinleştir: Recap', exact: true }).click();
+    await expect(active.getByRole('button', { name: 'Devre dışı bırak: Recap', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(active.locator('.ica--tpanel-agent-toggle-badge')).toHaveText('Yanıttan sonra');
+    await active.getByRole('button', { name: 'Devre dışı bırak: Recap', exact: true }).click();
+    await expect(active.getByRole('button', { name: 'Etkinleştir: Recap', exact: true })).toHaveAttribute('aria-pressed', 'false');
+    await panel.locator('[data-action="panel-close"]').click();
+});
+
+test('pre-Wave-2 Companion cards, bulk actions and dashboard retain the named notes field', async ({ app }) => {
+    const { page, panelNames, readAgent } = await openReturningCompanionAccount(app, { roleplay: false });
+    await openAgents(page);
+    for (const [id, name] of panelNames) {
+        const agent = await readAgent(id);
+        await searchAgentList(page, agent.name, { agentId: id });
+        expect(await readCardName(page.locator(`.ica--agent-card[data-agent-id="${id}"]`))).toBe(name);
+    }
+    expect((await readAgent('starter')).companionStarterName).toBe(true);
+    expect((await readAgent('unmarked')).companionStarterName).not.toBe(true);
+    await searchAgentList(page, 'History fixture', { agentId: 'notes-host' });
+    const card = page.locator('.ica--agent-card[data-agent-id="notes-host"]');
+    await expect(noteLabel(card)).toHaveText('Notlar');
+    await expect(card.locator('[data-quick-depth]')).toHaveValue('2');
+    await card.locator('[data-quick-depth]').fill('5');
+    await card.locator('[data-quick-depth]').press('Tab');
+    await expect.poll(async () => (await readAgent('notes-host')).companion.chatHistoryDepth).toBe(5);
+    await card.locator('.ica--card-toggle').click();
+    await expect(card.locator('.ica--companion-quick-paused-summary')).toContainText('Notes kept in chat: 5');
+    await card.locator('.ica--card-toggle').click();
+    await card.locator('[data-quick-depth]').fill('');
+    await card.locator('[data-quick-depth]').press('Tab');
+    await expect.poll(async () => (await readAgent('notes-host')).companion.includeAllChatHistory).toBe(true);
+    await card.locator('.ica--card-toggle').click();
+    await expect(card.locator('.ica--companion-quick-paused-summary')).toContainText('Sohbette tut: Tümü');
+    await card.locator('.ica--card-toggle').click();
+    await page.locator('#ica--selectMode').click();
+    await card.locator('.ica--card-select').check();
+    await expect(page.locator('.ica--bulk-history label > span:has(+ #ica--bulkHistoryDepth)')).toHaveText('Notlar');
+    await page.locator('#ica--bulkCancel').click();
+    await page.locator('#ica--moreTools > summary').click();
+    await page.locator('#ica--companionsDashboard').click();
+    const dashboard = page.locator('dialog[open] .ica--cdash-row[data-agent-id="notes-host"]');
+    await expect(noteLabel(dashboard)).toHaveText('Notlar');
+    await expect(dashboard.locator('[data-quick-depth]')).toHaveValue('');
+});
+
+test('pre-Wave-2 Companion activity opens from the wand before the bundled name catalogue arrives', async ({ app }) => {
+    const { page, catalogues } = await openReturningCompanionAccount(app);
+    let releaseCatalogue;
+    const gate = new Promise(resolve => { releaseCatalogue = resolve; });
+    await page.route('**/in-chat-agents/templates/index.json*', async route => {
+        await gate;
+        await route.continue();
+    });
+    const dashboard = page.locator('dialog[open] .ica--cdash-row[data-agent-id="notes-host"]');
+    const links = dashboard.locator('[data-quick-group="dependencies"]');
+    try {
+        // Loading Roleplay clicks and focuses the composer after painting the messages.
+        // That click dismisses an already-open wand, so wait for the normal focus transfer.
+        await expect(page.locator('#send_textarea')).toBeFocused();
+        await page.locator('#extensionsMenuButton').click();
+        const wand = page.locator('#extensionsMenu');
+        await expect(wand).toBeVisible();
+        await wand.locator('#ica_companions_wand_item').click();
+        await dashboard.locator('.ica--companion-quick-links > summary').click();
+        await expect(links.getByRole('checkbox', { name: 'Position Tracker', exact: true })).toBeVisible();
+        await expect(links.getByRole('checkbox', { name: 'Recap', exact: true })).toBeVisible();
+    } finally {
+        releaseCatalogue();
+    }
+    await expect(links.getByRole('checkbox', { name: 'Konum İzleyici', exact: true })).toBeVisible();
+    await expect(links.getByRole('checkbox', { name: 'Recap', exact: true })).toBeVisible();
+    expect(catalogues).toHaveLength(1);
+});
 
 for (const [lang, skipped, proposed] of [
     ['en', 'Original chat passages already in the model’s input: 3 skipped.',

@@ -1257,12 +1257,13 @@ function renderRetrievalLog() {
     );
 
     if (items.length === 0) {
-        output.text('No Pawthfinder retrieval activity recorded yet.');
+        output.text(translate('No Pawthfinder retrieval activity recorded yet.'));
         return;
     }
 
     const text = formatRetrievalLog(items);
-    output.text(text || 'No Pawthfinder retrieval activity recorded yet.');
+    // This log includes literal user names, prompts and provider output alongside translated captions.
+    output.attr('data-i18n-ignore', '').text(text);
 }
 
 function formatTime(timestamp) {
@@ -1276,8 +1277,7 @@ function compactText(value, maxLength = 220) {
 
 function formatCount(count, noun) {
     const value = Number(count) || 0;
-    const plural = noun === 'entry' ? 'entries' : `${noun}s`;
-    return `${value} ${value === 1 ? noun : plural}`;
+    return `${value} ${value === 1 ? noun : `${noun}s`}`;
 }
 
 function prettyJson(value, fallback = '') {
@@ -1306,8 +1306,18 @@ function formatRetrievalMode(mode) {
 
 function formatStageLine(stage) {
     const stageNumber = Number.isFinite(Number(stage.stageIndex)) ? Number(stage.stageIndex) + 1 : null;
-    const label = stage.promptName || stage.stageName || stage.promptId || (stageNumber ? `Stage ${stageNumber}` : 'Stage');
-    const status = stage.success === false ? 'failed' : (stage.skipped ? 'skipped' : 'completed');
+    const name = stage.promptName || stage.stageName || stage.promptId;
+    let label = name || translate('Stage');
+    if (stageNumber) {
+        label = name
+            ? formatLocaleSlots(translate('Stage ${0} (${1})', 'scoped.pathfinder.log_named_stage'), stageNumber, name)
+            : formatLocaleSlots(translate('Stage ${0}'), stageNumber);
+    }
+    const frame = stage.success === false
+        ? translate('${0} failed. Entries: ${1}.', 'scoped.pathfinder.log_stage_failed')
+        : stage.skipped
+            ? translate('${0} skipped. Entries: ${1}.', 'scoped.pathfinder.log_stage_skipped')
+            : translate('${0} completed. Entries: ${1}.', 'scoped.pathfinder.log_stage_completed');
     const count = stage.entriesFound ?? stage.selectedEntries ?? 0;
     const extras = [];
 
@@ -1316,7 +1326,19 @@ function formatStageLine(stage) {
     if (stage.reasoning) extras.push(`Reasoning: ${compactText(stage.reasoning, 180)}`);
     if (stage.scores) extras.push(`Decision scores (threshold ${stage.threshold}): ${stage.scores.map(item => `${item.id}: ${item.score}`).join(', ')}`);
 
-    return `  ${stageNumber ? `${stageNumber}. ` : '- '}${label}: ${status}, ${formatCount(count, 'entry')}${extras.length ? `; ${extras.join('; ')}` : ''}`;
+    return '  ' + [formatLocaleSlots(frame, label, count), ...extras].join(' ');
+}
+
+function formatSelectedEntryCount(count, candidates) {
+    if (candidates !== undefined) {
+        return formatLocaleSlots(translate('Selected entries: ${0}. Candidates: ${1}.', 'scoped.pathfinder.log_selected_candidates'), count, candidates);
+    }
+    return formatLocaleSlots(translate('Selected entries: ${0}', 'scoped.pathfinder.log_selected', { fallbackKey: 'Selected entries: ${0}' }), count);
+}
+
+function formatLegacyRetrieval(item) {
+    const ids = (item.nodeIds || []).join(', ') || translate('None');
+    return formatLocaleSlots(translate('Legacy retrieval. Selected entries: ${0}. Waypoint IDs: ${1}.', 'scoped.pathfinder.log_legacy_entries'), item.entryCount ?? 0, ids);
 }
 
 function formatRetrievalDetail(item, { detailed = false } = {}) {
@@ -1327,7 +1349,7 @@ function formatRetrievalDetail(item, { detailed = false } = {}) {
     const lines = [
         `▸ ${formatRetrievalMode(item.mode)} at ${formatTime(item.timestamp)}`,
         `  Lorebooks: ${(item.books || []).join(', ') || 'none'}`,
-        `  Result: ${formatCount(selectedEntries.length, 'entry')} selected${metadata.candidateCount !== undefined ? ` from ${formatCount(metadata.candidateCount, 'candidate')}` : ''}`,
+        '  ' + formatSelectedEntryCount(selectedEntries.length, metadata.candidateCount),
     ];
 
     if (metadata.reason) {
@@ -1336,7 +1358,7 @@ function formatRetrievalDetail(item, { detailed = false } = {}) {
     if (metadata.serverJobId) lines.push(`  Server run: ${metadata.serverState || 'unknown'}`);
 
     if (metadata.skippedNaturalActivationCount > 0) {
-        lines.push(`  Skipped native World Info activations: ${formatCount(metadata.skippedNaturalActivationCount, 'entry')}`);
+        lines.push('  ' + formatLocaleSlots(translate('Skipped native World Info activations: ${0}', 'scoped.pathfinder.log_skipped_native'), metadata.skippedNaturalActivationCount));
     }
 
     if (stageResults.length > 0) {
@@ -1393,7 +1415,7 @@ function formatPipelineSummary(items) {
 
     const lines = ['Recent pipeline activity:'];
     if (latestStart) lines.push(`  Started “${latestStart.pipelineName}” at ${formatTime(latestStart.timestamp)} (${formatCount(latestStart.stageCount, 'stage')}).`);
-    if (latestComplete) lines.push(`  Finished with ${formatCount(latestComplete.totalEntries, 'entry')} across ${formatCount(latestComplete.stageResults, 'stage result')}.`);
+    if (latestComplete) lines.push('  ' + formatLocaleSlots(translate('Pipeline finished. Entries: ${0}. Stage results: ${1}.', 'scoped.pathfinder.log_finished'), latestComplete.totalEntries ?? 0, latestComplete.stageResults ?? 0));
     if (latestError) lines.push(`  Last error: ${latestError.stageName || latestError.pipelineName}: ${latestError.error}`);
     if (!latestComplete && !latestError) lines.push(`  Progress: ${completedStages}/${startedStages || '?'} stages completed.`);
 
@@ -1480,7 +1502,7 @@ function formatRetrievalLog(items) {
 
     const legacyRetrieval = items.find(item => item.type === 'sidecar_retrieval');
     if (legacyRetrieval && latestDetail?.mode !== 'tool-retrieval') {
-        sections.push(`Legacy retrieval: selected ${formatCount(legacyRetrieval.entryCount, 'entry')} from waypoint IDs ${(legacyRetrieval.nodeIds || []).join(', ') || 'none'}.`);
+        sections.push(formatLegacyRetrieval(legacyRetrieval));
     }
 
     return sections.filter(Boolean).join('\n\n');
@@ -1496,7 +1518,7 @@ function formatRetrievalLogItem(item) {
             const lines = [
                 `[${timestamp}] Retrieval (${item.mode || 'unknown'})`,
                 `Books: ${(item.books || []).join(', ') || 'None'}`,
-                `Selected entries: ${selectedEntries.length}`,
+                formatSelectedEntryCount(selectedEntries.length),
             ];
 
             if (selectedEntries.length > 0) {
@@ -1538,13 +1560,13 @@ function formatRetrievalLogItem(item) {
         case 'pipeline_stage_start':
             return `[${timestamp}] Pipeline stage start: ${item.stageName} (${item.stageIndex}/${item.totalStages})`;
         case 'pipeline_stage_complete':
-            return `[${timestamp}] Pipeline stage complete: ${item.stageName} (${item.entriesFound} entries)`;
+            return `[${timestamp}] ` + formatLocaleSlots(translate('Pipeline stage ${0} completed. Entries: ${1}.', 'scoped.pathfinder.log_stage_event'), item.stageName, item.entriesFound ?? 0);
         case 'pipeline_complete':
-            return `[${timestamp}] Pipeline complete: ${item.pipelineName} (${item.totalEntries} entries, ${item.stageResults} stage results)`;
+            return `[${timestamp}] ` + formatLocaleSlots(translate('Pipeline ${0} completed. Entries: ${1}. Stage results: ${2}.', 'scoped.pathfinder.log_pipeline_event'), item.pipelineName, item.totalEntries ?? 0, item.stageResults ?? 0);
         case 'pipeline_error':
             return `[${timestamp}] Pipeline error: ${item.pipelineName} / ${item.stageName} - ${item.error}`;
         case 'sidecar_retrieval':
-            return `[${timestamp}] Legacy retrieval selected ${item.entryCount} entries from node IDs: ${(item.nodeIds || []).join(', ') || 'none'}`;
+            return `[${timestamp}] ` + formatLegacyRetrieval(item);
         case 'tool_call_started':
             return `[${timestamp}] Tool started: ${item.toolName}`;
         case 'tool_call_completed':

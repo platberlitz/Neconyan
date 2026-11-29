@@ -401,8 +401,8 @@ function isReadableLabel(label) {
 }
 
 /** Imported/AI-generated agents sometimes carry a uuid suffix in their name; never display it. */
-export function cleanCompanionAgentName(name) {
-    return String(name ?? '').replace(TRAILING_ID_IN_NAME_RE, '').trim() || 'Companion';
+export function cleanCompanionAgentName(name, fallback = 'Companion') {
+    return String(name ?? '').replace(TRAILING_ID_IN_NAME_RE, '').trim() || fallback;
 }
 
 const CHOICE_PREFIX_RE = /^(?:[-*•→>]|\d+[.):]|[a-z][.)])\s+/i;

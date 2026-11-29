@@ -3149,7 +3149,7 @@ function updateBulkBar() {
         ? translate('Keep notes from ${0} selected companion in chat', 'scoped.ica.kept_companion_one')
         : translate('Keep notes from ${0} selected companions in chat', 'scoped.ica.kept_companion_many'), companions))
         .attr('data-i18n-ignore', '').find('span').text(translate('Keep in chat'));
-    $('#ica--bulkHistoryDepth + span').text(translate('notes', 'scoped.ica.kept_notes_unit', { fallbackKey: 'notes' }))
+    $('#ica--bulkHistoryDepthLabel').text(translate('Notes', 'scoped.ica.kept_notes_label', { fallbackKey: 'Notes' }))
         .attr('data-i18n-ignore', '');
     $('#ica--bulkBar').toggle(selectModeActive);
     $('#ica--selectMode').toggleClass('is-active', selectModeActive);
@@ -3928,7 +3928,7 @@ function renderAgentList() {
                         ${modelOverrideLabel ? `<span class="ica--card-pill"><i class="fa-solid fa-microchip fa-xs"></i> ${escapeHtml(modelOverrideLabel)}</span>` : ''}
                         ${buildAgentVersionPill(agent)}
                     </div>
-                    ${companionExecution ? buildCompanionQuickControlsHtml(agent, { enabled: agentEnabled }) : ''}
+                    ${companionExecution ? buildCompanionQuickControlsHtml(agent, { enabled: agentEnabled, displayAgentName }) : ''}
                     <div class="ica--card-actions">
                         <div class="ica--card-primary-actions">
                             ${isPathfinderAgent(agent) ? '' : `<button type="button" class="ica--card-btn ica--btn-run ica--quick-chip-apply" title="${escapeHtml(applyTitle)}" aria-label="${escapeHtml(applyAria)}"><i class="fa-solid ${applyIcon}"></i><span>${applyLabel}</span></button>`}
@@ -5476,6 +5476,10 @@ async function loadTemplates() {
     if (templates.length > 0) return;
     templateLoad ??= fetchTemplates().finally(() => { templateLoad = null; });
     await templateLoad;
+}
+
+function loadDisplayNames() {
+    return templates.length ? null : loadTemplates().then(() => templates.length > 0);
 }
 
 async function fetchTemplates() {
@@ -7540,6 +7544,8 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
     renderAgentListWhenShown();
     initCompanionCardUi();
     configureCompanionDashboard({
+        displayAgentName,
+        loadDisplayNames,
         openEditor: agentId => openEditor(agentId),
         openCompanionDraftEditor: ({ autoOpenCompanionMaker = false } = {}) => openEditor(null, { draft: buildCompanionDraftAgent(), autoOpenCompanionMaker }),
         toggleAgentEnabled,
@@ -7552,6 +7558,8 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
     });
     initCompanionWandMenuItem();
     configureCompanionPanel({
+        displayAgentName,
+        loadDisplayNames,
         openEditor: agentId => openEditor(agentId),
         refreshAgentList: () => renderAgentList(),
         saveCompanionDraft: draft => saveCompanionAgentDrafts([draft], 'Companion settings'),
@@ -7694,6 +7702,7 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
     }));
     bindCompanionQuickControls(document.getElementById('ica--agentList'), {
         scope: 'card',
+        displayAgentName,
         save: (_, draft) => saveCompanionAgentDrafts([draft], 'Companion settings'),
         openMore: id => openQuickSettings([id], 'connections'),
     });

@@ -180,10 +180,10 @@ describe('in-chat agents workspace redesign', () => {
     });
 
     test('puts kept notes and companion connections on cards, the bulk bar and the Companion panel', () => {
-        expect(indexSource).toContain('${companionExecution ? buildCompanionQuickControlsHtml(agent, { enabled: agentEnabled }) : \'\'}');
+        expect(indexSource).toContain('${companionExecution ? buildCompanionQuickControlsHtml(agent, { enabled: agentEnabled, displayAgentName }) : \'\'}');
         expect(indexSource).toContain('bindCompanionQuickControls(document.getElementById(\'ica--agentList\'), {');
         const panelSource = readRepoFile('public/scripts/extensions/in-chat-agents/companion/companion-panel.js');
-        expect(panelSource).toContain('buildCompanionQuickControlsHtml(state.agent, { scope: \'panel\' })');
+        expect(panelSource).toContain('buildCompanionQuickControlsHtml(state.agent, { scope: \'panel\', displayAgentName: panelHooks?.displayAgentName })');
         expect(panelSource).toContain('bindCompanionQuickControls($(\'#ica--tracker-panel\')[0], {');
         expect(settingsSource).toContain('id="ica--bulkHistoryDepth"');
         expect(settingsSource).toContain('id="ica--bulkHistoryOff"');

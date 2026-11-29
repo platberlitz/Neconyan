@@ -105,6 +105,15 @@ describe('companion quick controls', () => {
         expect(blank).toContain('placeholder="Auto"');
     });
 
+    test.each(['', '1', '2', '21'])('the standalone notes label precedes its accessible history input with value "%s"', value => {
+        const agent = quick.applyCompanionQuickChange(companion('a', 'Alpha'), { kind: 'depth', value });
+        const html = quick.buildCompanionQuickControlsHtml(agent);
+        expect(html).toMatch(/<span data-i18n-ignore>Notes<\/span>\s*<input type="number"[^>]+data-quick-depth/);
+        expect(html).toContain(`min="1" step="1" inputmode="numeric" placeholder="All" value="${value}" data-quick-depth aria-label="Notes to keep in chat history for Alpha (blank keeps all)"`);
+        expect(quick.describePausedCompanionSummary(agent, [])).toBe(value ? 'Notes kept in chat: ' + value : 'Keep in chat: All');
+        expect(quick.describePausedCompanionSummary(companion('a', 'Alpha'), [])).toBe('Not kept in chat');
+    });
+
     test('folds paused companion cards into a quiet 1-line summary and expands them when enabled', () => {
         agents = [
             companion('a', 'Alpha', { includeInChatHistory: true, includeAllChatHistory: false, chatHistoryDepth: 3, dependencies: ['b'] }),
@@ -113,7 +122,7 @@ describe('companion quick controls', () => {
         const paused = quick.buildCompanionQuickControlsHtml(agents[0], { scope: 'card', enabled: false });
         expect(paused).toContain('ica--companion-quick--paused');
         expect(paused).toContain('data-companion-quick-paused="true"');
-        expect(paused).toContain('Keep in chat: 3 notes · Runs after Beta');
+        expect(paused).toContain('Notes kept in chat: 3 · Runs after Beta');
         expect(paused).not.toContain('data-quick-keep');
         expect(paused).not.toContain('ica--companion-quick-links');
 

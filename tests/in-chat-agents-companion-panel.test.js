@@ -182,7 +182,7 @@ describe('companion tracker panel', () => {
 
         await jest.unstable_mockModule('../public/scripts/extensions/in-chat-agents/companion/companion-ui.js', () => ({
             buildLastRunErrorNotice: jest.fn(() => ''),
-            cleanCompanionAgentName: jest.fn(name => String(name ?? '').trim() || 'Companion'),
+            cleanCompanionAgentName: jest.fn((name, fallback = 'Companion') => String(name ?? '').trim() || fallback),
             editCompanionResult: jest.fn(async () => {}),
             formatCompanionContent: formatCompanionContentMock,
             getChatroomReplyRunOptions: jest.fn((agentId, messageIndex, viewerText) => ({
@@ -256,6 +256,42 @@ describe('companion tracker panel', () => {
         expect(states[0].history).toHaveLength(7);
         expect(states[0].history[0].messageIndex).toBe(6);
         expect(states[0].history.at(-1).messageIndex).toBe(0);
+    });
+
+    test('protects the resolved names in all section headers, active rows and their accessible actions', async () => {
+        const companion = (id, name, extra = {}) => ({ id, name, execution: 'companion', enabled: true, companion: { displayMode: 'panel' }, ...extra });
+        const raw = 'Recap ${0} $& <b>';
+        const escaped = 'Recap ${0} $&amp; &lt;b&gt;';
+        agents = [
+            companion('dice', 'Dice Roller', { sourceTemplateId: 'tpl-dice-roller-companion' }),
+            companion('empty', 'Companion Agent', { companionStarterName: true }),
+            companion('same', 'Companion Agent'), companion('latest', raw), companion('chosen', 'Companion'),
+            { id: 'on', name: raw, enabled: true }, { id: 'off', name: 'Untitled Agent', enabled: false },
+        ];
+        const message = { is_user: false, mes: 'reply' };
+        chat.push(message);
+        companionResultsByMessage.set(message, {
+            latest: { status: 'done', content: 'latest state', agentName: 'Old name' },
+            orphan: { status: 'done', content: 'orphan state', agentName: 'Recap' },
+            blank: { status: 'done', content: 'old state', agentName: '' },
+        });
+        const translations = {
+            Companion: 'Fallback', 'Untitled Agent': 'Unnamed', 'scoped.ica.panel_disable_agent': '${0} OFF',
+            'scoped.ica.panel_enable_agent': '${0} ON', 'After reply': 'Afterwards',
+        };
+        const panel = await importPanel({ translate: (text, key) => translations[key ?? text] ?? text });
+        const displayAgentName = jest.fn(agent => agent.id === 'dice' ? 'Dice fixture' : agent.companionStarterName ? 'Starter fixture' : agent.name);
+        panel.configureCompanionPanel({ displayAgentName });
+        const html = panel.buildPanelHtml();
+        for (const [id, name] of Object.entries({ dice: 'Dice fixture', empty: 'Starter fixture', same: 'Companion Agent', latest: escaped, chosen: 'Companion', orphan: 'Recap', blank: 'Fallback' })) {
+            const section = html.split(`data-agent-id="${id}"`)[1].split('</section>')[0];
+            expect(section).toContain(`<span data-i18n-ignore>${name}</span></span>`);
+        }
+        expect(html).toContain(`class="ica--tpanel-agent-toggle-name" data-i18n-ignore>${escaped}</span>`);
+        expect(html).toContain(`aria-label="${escaped} OFF"`);
+        expect(html).toContain('aria-label="Untitled Agent ON"');
+        expect(html).toContain('ica--tpanel-agent-toggle-badge">Afterwards</span>');
+        expect(displayAgentName.mock.calls.every(([agent]) => agents.includes(agent))).toBe(true);
     });
 
     test('puts the local Dice Roller widget in the panel instead of a note or run state', async () => {
