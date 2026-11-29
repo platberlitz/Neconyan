@@ -37,6 +37,9 @@ test('one accepted CSS job saves into settings after the page is gone and never 
     const generate = async options => {
         calls++;
         assert.deepEqual(options.messages[0], { role: 'system', content: CUSTOM_CSS_AI_SYSTEM_PROMPT });
+        assert.match(options.messages[0].content, /html\[data-sb-compact-mode="true"\]/);
+        assert.match(options.messages[0].content, /paints no fill of its own/);
+        assert.doesNotMatch(options.messages[0].content, /color-mix surface background/);
         assert.match(options.messages[1].content, /Rounder buttons/);
         assert.match(options.messages[1].content, /\.old \{ color: red; \}/);
         assert.match(options.messages[1].content, /--neco-ink: #222;/);

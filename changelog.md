@@ -3,43 +3,45 @@
 ## v1.6.1
 
 ### Highlights
-- Host checking now switches on once for setups carried over from older versions, where it was off by default; if you switch it off again afterwards, it stays off. The **Forbidden** page now names the address it turned away and shows the exact lines to add to `config.yaml`.
+- Pura's randomisers, including **Chaos Mode**, **Genre Randomiser** and **Combined Director's Cut**, now come already installed in **Agents**, switched off, so you can turn one on without adding it from the library first.
+- Scratchpad's **Dictate** and **Talk mode** buttons are now off until you turn them on with **Show Dictate beside Send** and **Show Talk mode beside Send** under **Context → Setup → Dictation and voice**.
+- A chat save cut off by a brief server restart or dropped connection now keeps retrying and unlocks the chat once the server confirms it, instead of refusing every later save, reply and **Mewmory** update until you reload. A save a crash left half-done no longer locks the whole account until the server restarts.
+- **Chat could not be saved** now shows once instead of once per attempt and says what actually went wrong, as do the settings, theme and preset save notices, and **Group Chat** saves that lose the connection now say so.
+- Deleting messages while the chat can't be saved now puts them back with a **Message not deleted** notice, instead of taking them off the screen while the saved chat still has them.
+- A connection problem between Neconyan and your AI provider now says so instead of showing a bare 'Connection error.'
+- Replies and **Agents** keep going while the Android or iPhone app is in the background, and the Android app no longer reloads your workspace after one missed check of its local server.
+- Quiet replies stay open behind a reverse proxy, and Android diagnostics now include a short, redacted record of page warnings and errors.
+- Several **Agents** and **Companions** running at once over a plain local address, as in the Android app, Termux or on your home network, now finish instead of being cut off partway, and a dropped connection or a timed-out request is reported as such rather than looking like you pressed **Stop**.
+- With **After-reply agents** set to **Run together**, at most four **Agents** or **Companions** send their requests at once, and on a server reply the additions from Agents that finished are kept when another one running beside them fails.
+- A burst of the same error now shows one notice instead of a pile, at most four error and warning notices show at a time and the rest wait their turn, and every one is also written to the browser console so there's something to go on when reporting a problem.
+- Several Agents failing in one pass share a single toast that names them, a provider error from a background Agent or Companion request no longer shows a second toast, and saying no to **Connecting To Proxy** shows its message once for every request that was waiting.
+- After a reply with **Agents** finishes, a reply that already showed its error no longer comes back a few seconds later as 'A reply that ran in the background failed'.
+- **Mewmory** shows a lasting automatic-hiding problem once instead of after every reply, **Text to Speech** reports a voice service it can't reach once per message and stops reading the rest of it, and **Quick Image Gen** and **Notebooks** stop repeating the same connection error.
+- Automatic chat naming tries again after the next reply when the model can't be reached, instead of showing an error.
+- **Vector Storage** and **Character Expressions** wait for a running reply, Roleplay job or Agents before saving the chat.
+- A server reply finishing no longer runs **Quick Replies** set to run on chat change, stops speech or cancels image generation as if you'd switched chats.
+- Reopening the **Companion Panel** after a server reply finishes its **Agents** now takes you back to the card you were reading instead of dropping you near the bottom, and opening it in a different chat starts at the top.
+- Dragging in **Edit sidebar** is steadier: an interrupted drag, such as by a system gesture, an alert or switching apps, puts the button back where it was, holding a grip on a phone no longer selects text or opens the long-press menu, and with reduced motion on a phone the button lands where you let go.
+- Host checking now switches on once for setups carried over from older versions, where it was off by default; if you switch it off again afterwards, it stays off.
+- Pasting a full address such as `https://neconyan.example.com/` into `hostWhitelist.hosts` in `config.yaml` now works: Neconyan reads it as the host name and says so at startup, and entries it can't use now get a startup warning instead of failing silently.
+- The **Forbidden** pages now have the Neconyan look, with a pixel cat holding up a stop sign, name the address they turned away and show the exact lines to add to `config.yaml`. Long addresses wrap on phones instead of running off the screen.
+- The **Connection not secure** and **Not found** pages now wear the same dark card and backflipping cat as **Session expired**, and **Not found** has a link back to Neconyan.
+- With reduced motion turned on, the cats on **Session expired**, the loading screen and the **In-Chat Agents Glossary** now stay still, and Safari and iPhone no longer download the 347 KB moving pixel cat when **Home** opens.
 - Character names keep symbols like & and < exactly as you typed them, even after you edit the card or start a chat from **Pals**.
 - Restoring a complete account from a ZIP or folder now brings back your **Mewmory** stories and their recovery records.
 - Clear the proxy in a **Chat Completion** profile and both replies and helper requests connect directly, even if you previously used a proxy for that provider.
-- The **Forbidden** pages for an address that isn't on the allowed host list or the IP whitelist now have the Neconyan look, with a pixel cat holding up a stop sign, and long addresses wrap on phones instead of running off the screen.
-- A long line without a line break can no longer keep growing in the server log buffer.
-- **Mewmory**’s **Embeddings** settings now show the matched tokenizer as soon as the automatic choice saves.
 - **Chat Completion** and helper requests use their own **Word Bias** preset, even if you change it while another request is starting.
+- Edits made in **Prompts** now stay with the intended preset.
+- **Mewmory**'s **Embeddings** settings now show the matched tokenizer as soon as the automatic choice saves, and **Mewmory** holds on to less memory after reading very large chats or archives.
+- Saved **Scratchpad** discussions remain readable if notebook proposal data is damaged.
 - Opening **Games** no longer brings back an empty **Conversation** DM after you delete it.
 - In **Conversation**, **Remember group DMs in this solo DM** now includes group memories for every active member who enables it.
-- Long folder names wrap above the note list in **Notebooks**.
-- Pasting a full address such as `https://neconyan.example.com/` into `hostWhitelist.hosts` in `config.yaml` now works: Neconyan reads it as the host name and says so at startup, and entries it can't use now get a startup warning instead of failing silently.
-- The **Connection not secure** and **Not found** pages now wear the same dark card and backflipping cat as **Session expired**, and **Not found** has a link back to Neconyan.
-- The **Missing lorebook links** notice waits for a character that's still loading, so it no longer leaves out the reminder to import the card's embedded lorebook.
-- With reduced motion turned on in your device settings, the cat on the **Session expired** page now stands still instead of backflipping, just like the one on **Not found**.
-- With reduced motion turned on, either in your device settings or with Neconyan's own **Reduced Motion** setting, the cat at the top of the **In-Chat Agents Glossary** now rests instead of backflipping and the page stays still, and the waving kitty on the loading screen stops as soon as your settings load.
-- Reopening the **Companion Panel** after a server reply finishes its **Agents** now takes you back to the card you were reading instead of dropping you near the bottom, and opening it in a different chat starts at the top.
-- Several **Agents** and **Companions** running at once over a plain local address, as in the Android app, Termux or on your home network, now finish instead of being cut off partway, and a dropped connection or a timed-out request is reported as such rather than looking like you pressed **Stop**.
-- Agents, Companion and Mewmory screens in 17 languages now use each language's settled terms throughout, so help text names every button as it appears, and their untranslated text is now translated.
-- A chat save cut off by a brief server restart or dropped connection now keeps retrying, and the chat unlocks once the server confirms it, instead of refusing every later save, reply and **Mewmory** update until you reload. Repeated failures show one **Chat could not be saved** notice instead of one per attempt, **Group Chat** saves that lose the connection now say so, and a save a crash left half-done no longer locks the whole account until the server restarts.
-- With **After-reply agents** set to **Run together**, at most four **Agents** or **Companions** now send their requests at once, several Agents failing in one pass share a single toast that names them instead of one toast each, a provider error from a background Agent or Companion request no longer shows a second toast of its own, saying no to **Connecting To Proxy** shows its message once for every request that was waiting, and on a server reply the additions from Agents that finished are kept when another one running beside them fails.
-- With Reduce Motion on in your iPhone settings or **Reduced Motion** on in Neconyan, Safari and iPhone no longer download the 347 KB moving pixel cat when **Home** opens.
-- A burst of the same error no longer stacks a pile of identical notices on screen: you see one, at most four error and warning notices show at a time and the rest wait their turn, and every error and warning notice is now also written to the browser console so there's something to go on when reporting a problem.
-- Untranslated interface labels such as **Import a character** on **Home** now stay in plain English instead of appearing half-translated in other languages.
-- After a reply with **Agents** finishes, a reply that already showed its error no longer comes back a few seconds later as 'A reply that ran in the background failed', **Mewmory** shows a lasting automatic-hiding problem once instead of after every reply, automatic chat naming tries again after the next reply when the model can't be reached instead of showing an error, **Text to Speech** reports a voice service it can't reach once per message and stops reading the rest of it, **Quick Image Gen** and **Notebooks** stop repeating the same connection error, **Vector Storage** and **Character Expressions** wait for a running reply, Roleplay job or Agents before saving the chat, and a server reply finishing no longer runs **Quick Replies** set to run on chat change, stops speech or cancels image generation as if you'd switched chats.
-- On a phone with reduced motion turned on, dragging a button in **Edit sidebar** no longer drops it one place further down than where you let go.
-- Replies and **Agents** keep going while the Android or iPhone app is in the background, the Android app no longer reloads your workspace after one missed check of its local server, quiet replies stay open behind a reverse proxy, and Android diagnostics now include a short, redacted record of page warnings and errors.
-- **Mewmory** retains less memory after reading very large chats or archives.
-- Saved **Scratchpad** discussions remain readable if notebook proposal data is damaged.
-- Edits made in **Prompts** now stay with the intended preset.
-- Pura's randomisers, including **Chaos Mode**, **Genre Randomiser** and **Combined Director's Cut**, now come already installed in **Agents**, switched off, so you can turn one on without adding it from the library first.
-- Scratchpad's **Dictate** and **Talk mode** buttons are now off until you turn them on with **Show Dictate beside Send** and **Show Talk mode beside Send** under **Context → Setup → Dictation and voice**.
-- Deleting a message or a selection of messages while the chat can't be saved now puts them back with a **Message not deleted** notice, instead of taking them off the screen while the saved chat still has them. **Chat could not be saved** and the settings, theme and preset save notices now say what actually went wrong instead of always blaming your connection to Neconyan, and a connection problem between Neconyan and your AI provider now says so instead of showing a bare 'Connection error.'
-- If a drag in **Edit sidebar** gets interrupted, such as by a system gesture, an alert or switching apps, the button now goes back to where it was instead of staying stuck under your finger, and the next drag works first time.
-- In **Edit sidebar** on phones, holding a button's drag handle no longer selects text or opens the phone's long-press menu, so the drag starts instead of being cancelled.
-- In other languages, the **Purrks** bulk-delete checkboxes now read fully translated, and a group chat in **Recent** whose member has no name no longer shows 'Character · Conversation Mode' in English.
 - Opening a group chat no longer silently stops when the app refreshes its group list at the same moment, and if the group was deleted meanwhile you now get a message saying so instead of nothing happening.
+- The **Missing lorebook links** notice waits for a character that's still loading, so it no longer leaves out the reminder to import the card's embedded lorebook.
+- Long folder names wrap above the note list in **Notebooks**.
+- Agents, Companion and Mewmory screens in 17 languages now use each language's settled terms throughout, so help text names every button as it appears, and their untranslated text is now translated.
+- The character-finding labels on **Home** and in **Simple Mode**, such as **Import a character**, are now translated, and labels without a translation yet stay in plain English instead of appearing half-translated.
+- In other languages, the **Purrks** bulk-delete checkboxes now read fully translated, and a group chat in **Recent** whose member has no name no longer shows 'Character · Conversation Mode' in English.
 - The **Replace With** hint in the **Regex** editor now mentions named capture groups in every language and keeps `{{match}}` untranslated, and the Russian warning about an invalid reasoning return type now names the type you gave it.
 
 ### Merged Staging PRs

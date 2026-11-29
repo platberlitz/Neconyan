@@ -763,4 +763,10 @@ export const refreshedKnowledgeCases = [
     ['Why did I get Could not name this chat automatically?', 'chat.auto-naming', 'shows the error once'],
     ['How many append agents send requests at once when they run together?', 'agents.rewrite-order', 'at most four append agents'],
     ['Why did one toast say several Agents failed?', 'agents.rewrite-order', 'one toast names them all'],
+    ['Can I paste a full address like https://nas.example.com:8443/ into hostWhitelist?', 'admin.host-check', 'is read as nas.example.com'],
+    ['Why does startup say it is ignoring these hostWhitelist.hosts entries?', 'admin.host-check', 'get a startup warning that names the problem'],
+    ['Automatic chat naming failed because my provider was offline, will it try again?', 'chat.auto-naming', 'tries again after the next reply'],
+    ['What does Chat could not be saved mean?', 'chat.save-failed', 'Neconyan tries again with your next change'],
+    ['I deleted a message and it came back with Message not deleted, why?', 'chat.save-failed', 'so the screen matches the saved chat'],
+    ['My Edit sidebar drag got interrupted by an alert, where did the button go?', 'navigation.reorder-sidebar', 'the button goes back to where it was'],
 ];

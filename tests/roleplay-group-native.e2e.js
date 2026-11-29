@@ -227,7 +227,7 @@ for (const [viewport, phone] of [['desktop', false], ['phone', true]]) {
         await app.release();
         await setup.account.settled(jobId, 'interrupted');
         await expect(page.locator('.toast-error')).toContainText('Reply interrupted');
-        await expect(page.locator('.toast-error')).toContainText('The connection to your model provider closed before a complete reply was received.');
+        await expect(page.locator('.toast-error')).toContainText('Neconyan lost its connection to the AI provider before a reply arrived. Wait a moment, then try again.');
         await expect(page.locator('.toast-error')).toContainText('not retried automatically');
         await expect.poll(() => page.evaluate(async () => {
             const core = await import('/script.js');

@@ -233,10 +233,52 @@ describe('Neconyan Custom CSS AI helper', () => {
         expect(system.content).toContain('#sb_conversation_stage');
         expect(system.content).toContain('.sb-conversation-composer');
         expect(system.content).toContain('#sb_conversation_pals_rail');
-        expect(system.content).toContain('translucent inset scroll pane');
+        expect(system.content).toContain('translucent scroll pane (overflow-y: auto) that paints no fill of its own');
+        expect(system.content).not.toContain('color-mix surface background');
         expect(system.content).toContain('Keep the timeline scrollable');
         expect(system.content).toContain('composer reachable');
         expect(system.content).toContain('centred empty Pals state');
+    });
+
+    test('describes the borderless Conversation timeline outside Windows 98 and XP', async () => {
+        const { helper } = await importHelper();
+        const [system] = helper.buildCustomCssAIMessages({ instruction: 'Frame the Conversation timeline', mode: 'append' });
+        const conversationCss = fs.readFileSync(new URL('../public/css/neconyan-conversation.css', import.meta.url), 'utf8');
+        const starlightCss = fs.readFileSync(new URL('../public/css/shell-styles/starlight-conservatory.css', import.meta.url), 'utf8');
+
+        const messengerTimeline = conversationCss.match(/:root:not\(\[data-sb-theme='windows-98'\]\):not\(\[data-sb-theme='windows-xp'\]\) body\.neconyan:not\(\.sbterm\) #sheld\[data-sb-conversation-mode='on'\] \.sb-conversation-timeline \{[^}]*\}/);
+        expect(messengerTimeline).not.toBeNull();
+        expect(messengerTimeline[0]).toMatch(/margin: 0;/);
+        expect(messengerTimeline[0]).toMatch(/border: 0;/);
+        expect(messengerTimeline[0]).not.toMatch(/background/);
+        expect(starlightCss).toMatch(/\.sb-conversation-timeline[^{]*\{[^}]*background:[^}]*\}/);
+        expect(system.content).toContain('Most shell styles draw the timeline edge to edge without a border');
+        expect(system.content).toContain('Windows 98 and Windows XP keep an inset frame (margin, border and radius)');
+        expect(system.content).toContain('Starlight Conservatory adds its own tinted backing');
+        expect(system.content).toContain('The message bubbles carry the Panels message backing through --sb-message-opacity');
+    });
+
+    test('documents Compact Mode from its live attribute and deferred sheet', async () => {
+        const { helper } = await importHelper();
+        const [system] = helper.buildCustomCssAIMessages({ instruction: 'Tighten the chat', mode: 'append' });
+        const tabsSource = fs.readFileSync(new URL('../public/scripts/neconyan-tabs.js', import.meta.url), 'utf8');
+        const settingsTabsSource = fs.readFileSync(new URL('../public/scripts/neconyan-settings-tabs.js', import.meta.url), 'utf8');
+        const compactCss = fs.readFileSync(new URL('../public/css/neconyan-compact-mode.css', import.meta.url), 'utf8');
+        const indexHtml = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+
+        expect(tabsSource).toContain('document.documentElement.dataset.sbCompactMode = String(nextEnabled)');
+        expect(tabsSource).toContain('createElement(\'strong\', { text: \'Compact Mode\' })');
+        expect(settingsTabsSource).toMatch(/'DesktopSection': 'system-device'/);
+        expect(settingsTabsSource).toMatch(/'MobileSection': 'system-device'/);
+        expect(indexHtml).toMatch(/css\/neconyan-compact-mode\.css[^>]*data-sb-deferred-style|data-sb-deferred-style[^>]*css\/neconyan-compact-mode\.css/);
+        expect(compactCss).toMatch(/:root\[data-sb-compact-mode='true'\] body\.neconyan \{[^}]*--neco-gutter:[^}]*--neco-bubble-pad:[^}]*\}/);
+        expect(compactCss).toContain('@media (min-width: 1001px)');
+        expect(system.content).toContain('Compact Mode (Settings → System & Device → Desktop or Mobile)');
+        expect(system.content).toContain('html[data-sb-compact-mode="true"]');
+        expect(system.content).toContain('tightens --neco-gutter, --neco-bubble-pad and chat spacing');
+        expect(system.content).toContain('keeps 44px tap targets');
+        expect(system.content).toContain('@media (min-width: 1001px)');
+        expect(system.content).toContain(':root[data-sb-compact-mode="true"]');
     });
 
     test('adds the secondary accent to the prompt and the live palette snapshot', async () => {
