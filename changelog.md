@@ -9,6 +9,7 @@
 ### Merged Staging PRs
 - PR #1053 (2026-11-29) `fix(i18n): localise dynamic interface captions`
 - PR #1054 (2026-11-29) `fix(locale): use pt-br for Brazilian Portuguese`
+- PR #1055 (2026-11-29) `docs(readme): refresh agents and scratchpad screenshots`
 
 ## v1.6.1
 
