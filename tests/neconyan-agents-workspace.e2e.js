@@ -175,17 +175,22 @@ for (const width of [1280, 393]) {
                 for (const agent of agents) {
                     const card = page.locator(`[data-agent-id="${agent.id}"]`);
                     const badge = card.locator('.ica--card-name .ica--card-pill--version');
-                    await expect(badge).toHaveText(`v${agent.version ?? 1}`);
-                    await badge.scrollIntoViewIfNeeded();
-                    const geometry = await badge.evaluate(element => ({
-                        badge: element.getBoundingClientRect().toJSON(), parent: element.closest('.ica--card-name').getBoundingClientRect().toJSON(),
-                        visibility: window.getComputedStyle(element).visibility,
-                    }));
-                    expect(geometry.visibility).toBe('visible');
-                    expect(geometry.badge.x).toBeGreaterThanOrEqual(geometry.parent.x);
-                    expect(geometry.badge.right).toBeLessThanOrEqual(geometry.parent.right + 1);
-                    expect(geometry.badge.bottom).toBeLessThanOrEqual(geometry.parent.bottom + 1);
-                    await expect(card.locator('.ica--card-pill--version-update')).toHaveCount(agent === agents[0] ? 1 : 0);
+                    if (agent === agents[0]) {
+                        await expect(badge).toHaveText(`v${agent.version ?? 1}`);
+                        await badge.scrollIntoViewIfNeeded();
+                        const geometry = await badge.evaluate(element => ({
+                            badge: element.getBoundingClientRect().toJSON(), parent: element.closest('.ica--card-name').getBoundingClientRect().toJSON(),
+                            visibility: window.getComputedStyle(element).visibility,
+                        }));
+                        expect(geometry.visibility).toBe('visible');
+                        expect(geometry.badge.x).toBeGreaterThanOrEqual(geometry.parent.x);
+                        expect(geometry.badge.right).toBeLessThanOrEqual(geometry.parent.right + 1);
+                        expect(geometry.badge.bottom).toBeLessThanOrEqual(geometry.parent.bottom + 1);
+                        await expect(card.locator('.ica--card-pill--version-update')).toHaveCount(1);
+                    } else {
+                        await expect(badge).toHaveCount(0);
+                        await expect(card.locator('.ica--card-pill--version-update')).toHaveCount(0);
+                    }
                 }
                 const outdated = page.locator(`[data-agent-id="${agents[0].id}"]`);
                 expect(catalogueRequests).toBe(1);
@@ -195,7 +200,7 @@ for (const width of [1280, 393]) {
                 await page.locator('dialog.popup:visible .popup-button-ok').click();
                 await expect(page.locator('.toast-success')).toContainText(`Updated "${template.name}" to v${template.version}.`);
                 await page.locator('#ica--search').fill('Knowledge Guard');
-                await expect(outdated.locator('.ica--card-name .ica--card-pill--version')).toHaveText(`v${template.version}`);
+                await expect(outdated.locator('.ica--card-name .ica--card-pill--version')).toHaveCount(0);
                 await expect(outdated.locator('.ica--card-pill--version-update')).toHaveCount(0);
                 await page.locator('#ica--templates').click();
                 await page.locator('.ica--template-search').fill('Knowledge Guard');

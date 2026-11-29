@@ -180,7 +180,7 @@ describe('in-chat agents workspace redesign', () => {
     });
 
     test('puts kept notes and companion connections on cards, the bulk bar and the Companion panel', () => {
-        expect(indexSource).toContain('${companionExecution ? buildCompanionQuickControlsHtml(agent) : \'\'}');
+        expect(indexSource).toContain('${companionExecution ? buildCompanionQuickControlsHtml(agent, { enabled: agentEnabled }) : \'\'}');
         expect(indexSource).toContain('bindCompanionQuickControls(document.getElementById(\'ica--agentList\'), {');
         const panelSource = readRepoFile('public/scripts/extensions/in-chat-agents/companion/companion-panel.js');
         expect(panelSource).toContain('buildCompanionQuickControlsHtml(state.agent, { scope: \'panel\' })');
@@ -249,6 +249,18 @@ describe('in-chat agents workspace redesign', () => {
         expect(browserSource).toContain('translate(\'${0} agents\', \'scoped.ica.kit_agent_many\')');
         expect(browserSource).toContain('<span class="ica--card-pill" data-i18n-ignore>${escapeHtml(countLabel)}</span>');
         expect(browserSource).not.toContain('<span class="ica--card-pill">${count} agents</span>');
+    });
+
+    test('keeps cards calm with 2-line description clamp, accent-aware primary buttons, Mewmory pill switches, and update-only version badges', () => {
+        expect(indexSource).toContain('const versionBadgeHtml = hasTemplateUpdate(agent)');
+        expect(styleSource).toMatch(/\.ica--card-desc\s*\{[^}]*display:\s*-webkit-box;[^}]*-webkit-line-clamp:\s*2;/);
+        expect(styleSource).not.toMatch(/\.ica--card-desc\s*\{[^}]*display:\s*block;/);
+        expect(styleSource).not.toContain('--neco-charcoal');
+        expect(styleSource).not.toContain('--neco-action-gradient');
+        expect(styleSource).toMatch(/#ica--settings \.ica--action-primary\s*\{[^}]*--neco-ginger[^}]*--neco-on-accent/s);
+        expect(styleSource).toMatch(/\.ica--card-toggle\s*\{[^}]*width:\s*2\.5rem;[^}]*height:\s*1\.45rem;/);
+        expect(styleSource).toMatch(/\.ica--card-toggle\.is-on::after[\s\S]*?\{[^}]*translate:\s*1\.02rem -50%;/);
+        expect(styleSource).toContain('body.reduced-motion .ica--card-toggle,');
     });
 });
 

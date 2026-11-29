@@ -89,13 +89,14 @@
 
 .ica--card-toggle {
     position: relative;
-    width: 28px;
-    height: 14px;
+    width: 2.5rem;
+    min-width: 2.5rem;
+    height: 1.45rem;
     border-radius: 999px;
-    border: none;
-    background: color-mix(in srgb, var(--SmartThemeBorderColor) 80%, transparent);
+    border: 1px solid color-mix(in srgb, var(--neco-ink, var(--SmartThemeBodyColor)) 18%, transparent);
+    background: color-mix(in srgb, var(--neco-ink, var(--SmartThemeBodyColor)) 16%, var(--neco-surface, var(--SmartThemeBlurTintColor)));
     cursor: pointer;
-    transition: background 0.2s;
+    transition: background-color 160ms ease, border-color 160ms ease;
     flex-shrink: 0;
     padding: 0;
 }
@@ -103,21 +104,33 @@
 .ica--card-toggle::after {
     content: '';
     position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    background: var(--SmartThemeBodyColor, #ccc);
-    transition: transform 0.2s;
+    top: 50%;
+    left: 0.17rem;
+    width: 1.05rem;
+    height: 1.05rem;
+    border-radius: 999px;
+    background: var(--neco-ink, var(--SmartThemeBodyColor));
+    translate: 0 -50%;
+    transition: translate 160ms ease, background-color 160ms ease;
 }
 
-.ica--card-toggle.is-on {
-    background: var(--SmartThemeQuoteColor, #8b8);
+.ica--card-toggle:hover,
+.ica--card-toggle:focus-visible {
+    border-color: var(--neco-ginger-hover, var(--neco-ginger, var(--SmartThemeQuoteColor)));
 }
 
-.ica--card-toggle.is-on::after {
-    transform: translateX(14px);
+.ica--card-toggle.is-on,
+#ica--settings .ica--card-toggle.is-on,
+#ica--settings .ica--card-toggle[aria-pressed='true'] {
+    background: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    border-color: var(--neco-ginger, var(--SmartThemeQuoteColor));
+}
+
+.ica--card-toggle.is-on::after,
+#ica--settings .ica--card-toggle.is-on::after,
+#ica--settings .ica--card-toggle[aria-pressed='true']::after {
+    background: var(--neco-on-accent, var(--SmartThemeBlurTintColor));
+    translate: 1.02rem -50%;
 }
 
 .ica--card-favorite {
@@ -3044,12 +3057,6 @@ body .ica--cwin .ica--cwin-action.ica--cwin-action--primary:focus-visible:not(:d
         touch-action: pan-y;
     }
 
-    .ica--card-toggle::before {
-        content: '';
-        position: absolute;
-        inset: -14px -10px;
-    }
-
     .ica--card-favorite {
         position: relative;
     }
@@ -3670,15 +3677,17 @@ body.neconyan .ica--standalone-title { display: none; }
 }
 
 #ica--settings .ica--action-primary {
-    border-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #c9c6a8) 64%, transparent);
-    background: var(--SmartThemeQuoteColor, #c9c6a8);
-    color: var(--neco-on-accent, var(--SmartThemeShadowColor, #181a1f));
+    border-color: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    background: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    color: var(--neco-on-accent, var(--SmartThemeBlurTintColor));
 }
 
 #ica--settings .ica--action-primary:hover,
 #ica--settings .ica--action-primary:focus-visible {
-    background: color-mix(in srgb, var(--SmartThemeQuoteColor, #c9c6a8) 84%, var(--SmartThemeBodyColor, #d6d2c8) 16%);
-    color: var(--neco-on-accent, var(--SmartThemeShadowColor, #181a1f));
+    background: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    border-color: var(--neco-ginger-hover, var(--neco-ginger, var(--SmartThemeQuoteColor)));
+    color: var(--neco-on-accent, var(--SmartThemeBlurTintColor));
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--neco-ginger-hover, var(--neco-ginger, var(--SmartThemeQuoteColor))) 32%, transparent);
 }
 
 .ica--more-tools {
@@ -3915,7 +3924,11 @@ body.neconyan .ica--standalone-title { display: none; }
 }
 
 .ica--card-desc {
-    display: block;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
     max-width: 72ch;
     color: var(--ica-muted);
     font-size: calc(var(--mainFontSize) * 0.76);
@@ -3943,30 +3956,10 @@ body.neconyan .ica--standalone-title { display: none; }
     text-transform: none;
 }
 
-.ica--card-toggle {
-    width: 32px;
-    min-width: 32px;
-    height: 18px;
-    background: color-mix(in srgb, var(--SmartThemeBorderColor, #555b66) 82%, transparent);
-}
-
-.ica--card-toggle::after {
-    width: 14px;
-    height: 14px;
-}
-
-.ica--card-toggle.is-on {
-    background: var(--SmartThemeQuoteColor, #c9c6a8);
-}
-
-.ica--card-toggle.is-on::after {
-    transform: translateX(14px);
-}
-
 .ica--card-meta {
     min-height: 24px;
     gap: 5px;
-    padding-left: 42px;
+    padding-left: calc(2.5rem + 10px);
 }
 
 .ica--card-meta:not(:has(> *)) {
@@ -3980,6 +3973,21 @@ body.neconyan .ica--standalone-title { display: none; }
     padding: 8px 0 0;
     border-top: 1px solid var(--ica-border-subtle, var(--SmartThemeBorderColor));
     font-size: 0.9em;
+}
+
+.ica--companion-quick--paused {
+    padding: 6px 0 0;
+    gap: 0;
+}
+
+.ica--companion-quick-paused-summary {
+    display: block;
+    color: var(--ica-muted);
+    font-size: calc(var(--mainFontSize) * 0.78);
+    line-height: 1.35;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .ica--tpanel-agent .ica--companion-quick {
@@ -5022,20 +5030,32 @@ body.neconyan .ica--standalone-title { display: none; }
     .ica--cdash button {
         min-width: 44px; min-height: 44px;
     }
-    #ica--settings .ica--card-toggle {
+    #ica--settings .ica--card-toggle,
+    #ica--settings .ica--card-toggle.is-on,
+    #ica--settings .ica--card-toggle[aria-pressed='true'] {
         position: relative; width: 44px; height: 44px; min-width: 44px; min-height: 44px;
         border: 0; background: transparent; border-radius: 6px; flex: 0 0 44px;
     }
     #ica--settings .ica--card-toggle::before {
-        content: ''; position: absolute; width: 34px; height: 20px; left: 5px; top: 12px;
-        border-radius: 12px; background: var(--ica-border);
+        content: ''; position: absolute; width: 40px; height: 24px; left: 2px; top: 10px;
+        border-radius: 999px;
+        border: 1px solid color-mix(in srgb, var(--neco-ink, var(--SmartThemeBodyColor)) 18%, transparent);
+        background: color-mix(in srgb, var(--neco-ink, var(--SmartThemeBodyColor)) 16%, var(--neco-surface, var(--SmartThemeBlurTintColor)));
+        transition: background-color 160ms ease, border-color 160ms ease;
     }
     #ica--settings .ica--card-toggle::after {
-        width: 14px; height: 14px; left: 8px; top: 15px; transform: none;
-        background: var(--SmartThemeBodyColor);
+        width: 18px; height: 18px; left: 5px; top: 50%; translate: 0 -50%;
+        background: var(--neco-ink, var(--SmartThemeBodyColor));
     }
-    #ica--settings .ica--card-toggle.is-on::before { background: var(--SmartThemeQuoteColor); }
-    #ica--settings .ica--card-toggle.is-on::after { left: 22px; background: var(--neco-on-accent, var(--SmartThemeBlurTintColor)); }
+    #ica--settings .ica--card-toggle.is-on::before {
+        background: var(--neco-ginger, var(--SmartThemeQuoteColor));
+        border-color: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    }
+    #ica--settings .ica--card-toggle.is-on::after,
+    #ica--settings .ica--card-toggle[aria-pressed='true']::after {
+        translate: 16px -50%;
+        background: var(--neco-on-accent, var(--SmartThemeBlurTintColor));
+    }
 }
 
 #ica--editor, #ica--editor label { text-align: left; }
@@ -5076,7 +5096,11 @@ body.neconyan .ica--standalone-title { display: none; }
     .ica--workspace-tab,
     #ica--settings .ica--workspace-tab,
     .ica--agent-tab,
-    .ica--editor-tab {
+    .ica--editor-tab,
+    .ica--card-toggle,
+    .ica--card-toggle::before,
+    #ica--settings .ica--card-toggle::before,
+    .ica--card-toggle::after {
         transition: none;
         animation: none;
     }
@@ -5084,7 +5108,11 @@ body.neconyan .ica--standalone-title { display: none; }
 body.reduced-motion .ica--workspace-tab,
 body.reduced-motion #ica--settings .ica--workspace-tab,
 body.reduced-motion .ica--agent-tab,
-body.reduced-motion .ica--editor-tab {
+body.reduced-motion .ica--editor-tab,
+body.reduced-motion .ica--card-toggle,
+body.reduced-motion .ica--card-toggle::before,
+body.reduced-motion #ica--settings .ica--card-toggle::before,
+body.reduced-motion .ica--card-toggle::after {
     transition: none;
     animation: none;
 }
@@ -5305,12 +5333,19 @@ body.reduced-motion .ica--editor-tab {
 #ica--cancel-agents[hidden] { display: none !important; }
 #ica--settings .ica--toolbar-actions { flex-wrap: wrap; gap: 10px; align-items: center; }
 #ica--settings .ica--action-primary {
-    --sb-button-bg: var(--neco-action-gradient, var(--SmartThemeQuoteColor));
-    --sb-button-hover: var(--sb-button-bg);
+    --sb-button-bg: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    --sb-button-hover: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    border-color: var(--neco-ginger, var(--SmartThemeQuoteColor));
     background: var(--sb-button-bg);
-    color: var(--neco-charcoal, var(--SmartThemeBlurTintColor));
+    color: var(--neco-on-accent, var(--SmartThemeBlurTintColor));
 }
-#ica--settings .ica--action-primary:hover { background: var(--sb-button-bg); }
+#ica--settings .ica--action-primary:hover,
+#ica--settings .ica--action-primary:focus-visible {
+    background: var(--sb-button-bg);
+    border-color: var(--neco-ginger-hover, var(--neco-ginger, var(--SmartThemeQuoteColor)));
+    color: var(--neco-on-accent, var(--SmartThemeBlurTintColor));
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--neco-ginger-hover, var(--neco-ginger, var(--SmartThemeQuoteColor))) 32%, transparent);
+}
 .ica--template-browser .ica--template-empty button { min-height: 44px; }
 
 @media (max-width: 1100px) {

@@ -66,6 +66,25 @@ export function describeCompanionLinks(agent, companions = getOtherCompanions(ag
     return companions.length ? 'Not connected' : 'No other companions yet';
 }
 
+/** Quiet 1-line summary shown on paused companion cards instead of the full quick-controls tray. */
+export function describePausedCompanionSummary(agent, companions = getOtherCompanions(agent)) {
+    const config = getCompanionConfig(agent);
+    const parts = [];
+    if (config.includeInChatHistory) {
+        const notesLabel = config.includeAllChatHistory
+            ? translate('All')
+            : [String(config.chatHistoryDepth), translate('notes', 'scoped.ica.kept_notes_unit', { fallbackKey: 'notes' })].join(' ');
+        parts.push([translate('Keep in chat'), notesLabel].join(': '));
+    } else {
+        parts.push(translate('Not kept in chat'));
+    }
+    const linksSummary = describeCompanionLinks(agent, companions);
+    if (linksSummary && linksSummary !== 'No other companions yet') {
+        parts.push(linksSummary);
+    }
+    return parts.join(' · ');
+}
+
 /**
  * Returns a changed copy of a companion for one quick control.
  * @param {object} agent
@@ -231,11 +250,18 @@ function fillCompanionQuickGroups(details, scope = 'card') {
  * Keep-in-history switch, notes count and inline connections for one companion.
  * Callers bind the controls with {@link readCompanionQuickChange}.
  */
-export function buildCompanionQuickControlsHtml(agent, { scope = 'card' } = {}) {
+export function buildCompanionQuickControlsHtml(agent, { scope = 'card', enabled = true } = {}) {
     if (!agent || !isCompanionAgent(agent)) return '';
     const config = getCompanionConfig(agent);
     const companions = getOtherCompanions(agent);
     const id = escapeHtml(agent.id);
+    if (scope === 'card' && enabled === false) {
+        const pausedSummary = describePausedCompanionSummary(agent, companions);
+        return `
+            <div class="ica--companion-quick ica--companion-quick--paused" data-companion-quick="${id}" data-companion-quick-paused="true">
+                <span class="ica--companion-quick-paused-summary" data-i18n-ignore>${escapeHtml(pausedSummary)}</span>
+            </div>`;
+    }
     const depth = config.includeAllChatHistory ? '' : String(config.chatHistoryDepth);
     const insertDepth = config.chatHistoryInsertDepth === null || config.chatHistoryInsertDepth === undefined ? '' : String(config.chatHistoryInsertDepth);
     const open = isCompanionLinksOpen(scope, agent.id);
@@ -244,6 +270,13 @@ export function buildCompanionQuickControlsHtml(agent, { scope = 'card' } = {}) 
     const groups = open
         ? `<div class="ica--companion-quick-groups">${buildCompanionQuickGroupsHtml(agent, companions, { scope })}</div>`
         : '<div class="ica--companion-quick-groups" data-quick-groups-pending></div>';
+    const insertDepthHtml = config.includeInChatHistory
+        ? `
+                <label class="ica--companion-quick-depth ica--companion-quick-insert" title="Depth Insertion: how many messages up from the newest reply the kept-notes block sits. Setting a depth switches kept notes to one labelled block. Leave blank to use the agent's Position and Depth fields.">
+                    <input type="number" class="text_pole" min="0" max="99" step="1" inputmode="numeric" placeholder="${escapeHtml(translate('Auto'))}" value="${insertDepth}" data-quick-insert-depth aria-label="${escapeHtml(formatLocaleSlots(translate('Depth to insert kept notes for ${0} (blank uses the agent\'s fields)', 'scoped.ica.keep_notes_depth_aria'), agent.name))}" data-i18n-ignore>
+                    <span data-i18n-ignore>${escapeHtml(translate('at depth', 'scoped.ica.kept_notes_depth', { fallbackKey: 'at depth' }))}</span>
+                </label>`
+        : '';
     return `
         <div class="ica--companion-quick" data-companion-quick="${id}">
             <div class="ica--companion-quick-history">
@@ -254,11 +287,7 @@ export function buildCompanionQuickControlsHtml(agent, { scope = 'card' } = {}) 
                 <label class="ica--companion-quick-depth" title="How many recent notes stay in chat history. Leave blank to keep all of them.">
                     <input type="number" class="text_pole" min="1" step="1" inputmode="numeric" placeholder="${escapeHtml(translate('All'))}" value="${depth}" data-quick-depth aria-label="${escapeHtml(formatLocaleSlots(translate('Notes to keep in chat history for ${0} (blank keeps all)', 'scoped.ica.keep_notes_aria'), agent.name))}" data-i18n-ignore>
                     <span data-i18n-ignore>${escapeHtml(translate('notes', 'scoped.ica.kept_notes_unit', { fallbackKey: 'notes' }))}</span>
-                </label>
-                <label class="ica--companion-quick-depth ica--companion-quick-insert" title="Depth Insertion: how many messages up from the newest reply the kept-notes block sits. Setting a depth switches kept notes to one labelled block. Leave blank to use the agent's Position and Depth fields.">
-                    <input type="number" class="text_pole" min="0" max="99" step="1" inputmode="numeric" placeholder="${escapeHtml(translate('Auto'))}" value="${insertDepth}" data-quick-insert-depth aria-label="${escapeHtml(formatLocaleSlots(translate('Depth to insert kept notes for ${0} (blank uses the agent\'s fields)', 'scoped.ica.keep_notes_depth_aria'), agent.name))}" data-i18n-ignore>
-                    <span data-i18n-ignore>${escapeHtml(translate('at depth', 'scoped.ica.kept_notes_depth', { fallbackKey: 'at depth' }))}</span>
-                </label>
+                </label>${insertDepthHtml}
             </div>
             <details class="ica--companion-quick-links"${open ? ' open' : ''}${isConnected ? ' data-connected="true"' : ''}>
                 <summary><i class="fa-solid fa-link" aria-hidden="true"></i><span data-i18n="scoped.links.connections">Connections</span><small>${escapeHtml(summaryText)}</small></summary>

@@ -3916,12 +3916,16 @@ function renderAgentList() {
                     ? '<button type="button" class="ica--card-btn ica--btn-convert-execution" title="Make this a prompt or reply agent again (it works on the main reply instead of writing a separate note)" aria-label="Make prompt or reply agent"><i class="fa-solid fa-right-left"></i><span>To prompt or reply</span></button>'
                     : '<button type="button" class="ica--card-btn ica--btn-convert-execution" title="Make this a companion (it writes a separate note beside replies and never edits the reply)" aria-label="Make companion"><i class="fa-solid fa-user-astronaut"></i><span>To companion</span></button>');
 
+            const versionBadgeHtml = hasTemplateUpdate(agent)
+                ? ` <span class="ica--card-pill ica--card-pill--version">v${escapeHtml(getAgentVersionValue(agent))}</span>`
+                : '';
+
             const card = $(`
                 <div class="ica--agent-card ${enabledClass}${selectModeActive ? ' ica--selectable' : ''}${selectedAgentIds.has(agent.id) ? ' ica--selected' : ''}" data-agent-id="${escapeHtml(agent.id)}">
                     <div class="ica--card-header">
                         ${selectModeActive ? `<input type="checkbox" class="ica--card-select" title="Select agent" ${selectedAgentIds.has(agent.id) ? 'checked' : ''} />` : `<button type="button" class="ica--card-toggle ${toggleClass}" aria-pressed="${agentEnabled}" data-i18n-ignore aria-label="${escapeHtml(agentEnabled ? t`Disable ${agent.name}` : t`Enable ${agent.name}`)}" title="${escapeHtml(agentEnabled ? translate('Disable') : translate('Enable'))}"></button>`}
                         <div class="ica--card-identity">
-                            <span class="ica--card-name" data-i18n-ignore>${escapeHtml(displayAgentName(agent))} <span class="ica--card-pill ica--card-pill--version">v${escapeHtml(getAgentVersionValue(agent))}</span></span>
+                            <span class="ica--card-name" data-i18n-ignore>${escapeHtml(displayAgentName(agent))}${versionBadgeHtml}</span>
                             <span class="ica--card-mobile-phase">${escapeHtml(getAgentCardPhaseLabel(agent))}${companionExecution ? ' · Companion' : ''}</span>
                             <span class="ica--card-desc" data-i18n-ignore>${escapeHtml(isBundledAgentDescription(agent) ? translate(desc) : desc)}</span>
                         </div>
@@ -3944,7 +3948,7 @@ function renderAgentList() {
                         ${modelOverrideLabel ? `<span class="ica--card-pill"><i class="fa-solid fa-microchip fa-xs"></i> ${escapeHtml(modelOverrideLabel)}</span>` : ''}
                         ${buildAgentVersionPill(agent)}
                     </div>
-                    ${companionExecution ? buildCompanionQuickControlsHtml(agent) : ''}
+                    ${companionExecution ? buildCompanionQuickControlsHtml(agent, { enabled: agentEnabled }) : ''}
                     <div class="ica--card-actions">
                         <div class="ica--card-primary-actions">
                             ${isPathfinderAgent(agent) ? '' : `<button type="button" class="ica--card-btn ica--btn-run ica--quick-chip-apply" title="${escapeHtml(applyTitle)}" aria-label="${escapeHtml(applyAria)}"><i class="fa-solid ${applyIcon}"></i><span>${applyLabel}</span></button>`}
