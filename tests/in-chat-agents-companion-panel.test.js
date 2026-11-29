@@ -598,9 +598,17 @@ describe('companion tracker panel', () => {
     });
 
     test.each([
-        ['tr-tr', 'Henüz durum yok. Sonraki yanıttan sonra görünecek.'],
-        ['de-de', 'Noch kein Zustand vorhanden. Er erscheint nach der nächsten Antwort.'],
-    ])('preserves the shipped automatic empty-state translation in %s and keeps the manual sentence whole', async (locale, expected) => {
+        [
+            'tr-tr',
+            'Henüz durum yok. Sonraki yanıttan sonra görünecek.',
+            'Henüz durum yok. Çalıştırdığınız sonraki yanıttan sonra görünecek.',
+        ],
+        [
+            'de-de',
+            'Noch kein Zustand vorhanden. Er erscheint nach der nächsten Antwort.',
+            'Noch kein Zustand vorhanden. Er erscheint nach der nächsten Antwort, bei der du ihn ausführst.',
+        ],
+    ])('preserves the shipped automatic empty-state translation in %s and keeps the manual sentence whole', async (locale, expectedAuto, expectedManual) => {
         const readLocale = file => JSON.parse(fs.readFileSync(new URL(`../public/locales/${file}`, import.meta.url), 'utf8'));
         const { dictionary, scoped } = assembleLocaleData({
             base: readLocale(`${locale}.json`),
@@ -618,7 +626,9 @@ describe('companion tracker panel', () => {
         }));
         const panel = await importPanel({ translate });
         const emptyLabels = () => Array.from(panel.buildPanelHtml().matchAll(/<div class="ica--cdash-empty" data-i18n-ignore>([^<]*)<\/div>/g), match => match[1]);
-        expect(emptyLabels()).toEqual([expected, 'No state yet. It will appear after the next reply you run it on.']);
+        expect(emptyLabels()).toEqual([expectedAuto, expectedManual]);
+        delete scoped['scoped.ica.panel_empty_manual'];
+        expect(emptyLabels()).toEqual([expectedAuto, 'No state yet. It will appear after the next reply you run it on.']);
         scoped['scoped.ica.panel_empty_auto'] = 'Fixture: automatic status.';
         scoped['scoped.ica.panel_empty_manual'] = 'Fixture: manual status.';
         expect(emptyLabels()).toEqual(['Fixture: automatic status.', 'Fixture: manual status.']);

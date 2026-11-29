@@ -1782,10 +1782,10 @@ test('L10N-SCOPED-COUNT-PLURALS: Story Mode selects Arabic one, few and neutral 
         }
     }, counts);
     expect(result.standard).toEqual([
-        'Word count:\u00a00', '1\u00a0كلمة', 'Word count:\u00a02', '3\u00a0كلمات', '10\u00a0كلمات',
-        'Word count:\u00a011', 'Word count:\u00a0100', 'Word count:\u00a0250',
+        'عدد الكلمات:\u00a00', '1\u00a0كلمة', 'عدد الكلمات:\u00a02', '3\u00a0كلمات', '10\u00a0كلمات',
+        'عدد الكلمات:\u00a011', 'عدد الكلمات:\u00a0100', 'عدد الكلمات:\u00a0250',
     ]);
-    expect(result.unavailable).toEqual(counts.map(count => count === 1 ? '1\u00a0كلمة' : `Word count:\u00a0${count}`));
+    expect(result.unavailable).toEqual(counts.map(count => count === 1 ? '1\u00a0كلمة' : `عدد الكلمات:\u00a0${count}`));
 });
 
 for (const [lang, single, first, continuation, tooltip] of [
@@ -1864,10 +1864,10 @@ for (const { lang, draft, draftBold, done, doneBold } of [
         lang: 'tr-tr',
         draft: [
             'Değişikliği düz sözcüklerle anlatın, örneğin yıldızlar arasındaki her şeyi gizle. Nereye kaydedileceğini ve hangi Bağlantının yazacağını seçin: geçerli bağlantınız veya Bağlantılar sayfasında kaydettiğiniz herhangi bir profil.',
-            'Kural taslağı düzenleyiciyi açar, modele sorar, kuralı doldurur ve son yanıtınızda çalıştırır. Kaydet düğmesine basana kadar hiçbir şey kaydedilmez.',
+            'Kural taslağı düzenleyiciyi açar ve modelin kuralının ne yaptığını gösterir. Saklamak için Kaydet düğmesine basın.',
         ],
         draftBold: ['yıldızlar arasındaki her şeyi gizle', 'Bağlantı', 'Bağlantılar', 'Kural taslağı', 'Kaydet'],
-        done: 'Bunu yeniden görmek için istediğiniz zaman Tur düğmesine basın. Üstte bir kural anlatın veya düzenleyicide bir tariften başlayın ve kaydetmeden önce son yanıtınızda deneyin.',
+        done: 'Sayfanın üstünde bir kural anlatın veya düzenleyicide bir tarifle başlayın. Kaydetmeden önce son sohbet mesajında veya bir örnek üzerinde deneyin. Bu adımları yeniden görmek için Tur düğmesine basın.',
         doneBold: 'Tur',
     },
 ]) {
