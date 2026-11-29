@@ -1,6 +1,7 @@
 /* global document, window, localStorage */
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
+import { closeAgentLibrary, openAgentLibrary } from './in-chat-agents-e2e-helpers.js';
 
 test.use({ serviceWorkers: 'block', contextOptions: { reducedMotion: 'reduce' } });
 test.setTimeout(120000);
@@ -49,7 +50,7 @@ for (const [layout, viewport, hasTouch] of [
             const runStatus = [german['No automatic agents enabled'], german['Ready for the next reply']];
             await expect.poll(() => page.locator('#ica--run-status').textContent()).toMatch(new RegExp(`^(?:${runStatus.join('|')})$`));
             // The shared release account can remember Connections & defaults from another test.
-            const manage = page.locator('#ica--workspaceNav').getByRole('tab', { name: german['Manage agents'], exact: true });
+            const manage = page.locator('#ica--workspaceNav .ica--workspace-tab[data-workspace-view="manage"]');
             await manage.click();
             await expect(manage).toHaveAttribute('aria-selected', 'true');
             const agentList = page.locator('#ica--panel-manage #ica--agentList');
@@ -62,21 +63,18 @@ for (const [layout, viewport, hasTouch] of [
             await page.keyboard.press('Escape');
             await expect(page.locator('#ica--editor')).toHaveCount(0);
 
-            await page.locator('#ica--templates').click();
+            await openAgentLibrary(page);
             const library = page.locator('.ica--template-browser');
-            await expect(library).toBeVisible();
 
-            const libraryHeaderSubtitleKey = 'Add a single agent, or choose a starter kit.';
             const starterKitSubtitleKey = 'Install a complete set of agents at once. Existing agents are kept.';
             const createCustomKitDescKey = 'Save your current agents as a reusable kit.';
-            const allTypesKey = 'All types';
+            const allCategoriesKey = 'All';
             const kitManyKey = 'scoped.ica.kit_agent_many';
             const partCKeys = ['Pawthfinder', 'Mewmory', 'Meower', 'Pawspective', 'Termeownal UI', 'Purrks', 'Character Purrks'];
             for (const key of [
-                libraryHeaderSubtitleKey,
                 starterKitSubtitleKey,
                 createCustomKitDescKey,
-                allTypesKey,
+                allCategoriesKey,
                 'Plot Compass',
                 'Memory Shard',
                 'Director\'s Commentary',
@@ -88,7 +86,6 @@ for (const [layout, viewport, hasTouch] of [
             expect(german[kitManyKey]).toBeTruthy();
             expect(german[kitManyKey]).not.toBe('${0} agents');
 
-            await expect(library.locator('.ica--library-header p')).toHaveText(german[libraryHeaderSubtitleKey]);
             const kitsDetails = library.locator('.ica--library-kits');
             if (!await kitsDetails.evaluate(el => el.hasAttribute('open'))) {
                 await library.locator('.ica--library-kits > summary').click();
@@ -108,7 +105,7 @@ for (const [layout, viewport, hasTouch] of [
             await expect(puraTrackersDesc).toHaveText(german['All tracker agents including interactive menus and profile sheets']);
             expect(await puraTrackersDesc.getAttribute('data-i18n-ignore')).toBeNull();
             await expect(library.locator('.ica--group-card-create .ica--group-card-desc')).toHaveText(german[createCustomKitDescKey]);
-            await expect(library.locator('.ica--template-category-select option[value=""]')).toHaveText(german[allTypesKey]);
+            await expect(library.locator('.ica--template-pill[data-category=""] > span').first()).toHaveText(german[allCategoriesKey]);
 
             const beatPlannerDescKey = 'Fast three-line plan for the next reply: what {{user}} just did, what {{char}} wants, one concrete next beat. Don\'t run it with: Intent Reader, Plot Compass, Scene Driving Force, Scene Pressure Cocktail, Combined Director\'s Cut, Chaos Mode.';
             const beatCard = library.locator('.ica--template-card[data-id="tpl-beat-planner"]');
@@ -134,8 +131,7 @@ for (const [layout, viewport, hasTouch] of [
             const itemTrackerDescKey = 'Track items {{user}} acquires, loses, or uses that have narrative significance';
             await expect(library.locator('.ica--template-card[data-id="tpl-item-tracker"] .ica--template-card-description')).toHaveText(german[itemTrackerDescKey]);
 
-            await page.locator('dialog.popup:has(.ica--template-browser)').getByRole('button', { name: german['Close library'], exact: true }).click();
-            await expect(library).toHaveCount(0);
+            await closeAgentLibrary(page);
 
             await page.evaluate(() => window.NeconyanShell.openTab('left', 'mewmory'));
             await expect(page.locator('#left-nav-panel .sb-shell-title')).toHaveText(german.Mewmory);
