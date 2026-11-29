@@ -263,7 +263,7 @@ describe('Notebook links in the link-cleanup report', () => {
         reporter.reportFailures('Old', null, [notebookOnly, { label: 'this chat', reason: 'Why.' }]);
         expect(shown.map(item => item.title)).toEqual(['Lorebook links not fully updated', 'Lorebook links not fully updated']);
         expect(shown[0].body).not.toContain('missing-lorebook notice');
-        expect(shown[0].body).toContain('<li>Notebook \'A\': Why.</li>');
+        expect(shown[0].body).toContain('<li data-i18n-ignore>Notebook \'A\': Why.</li>');
         expect(shown[1].body).toContain('missing-lorebook notice');
     });
 
