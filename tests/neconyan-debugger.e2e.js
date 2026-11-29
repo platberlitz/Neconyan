@@ -3,10 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 
-const extensionRoot = fileURLToPath(new URL(
-    '../public/scripts/extensions/neconyan-debugger/',
-    import.meta.url,
-));
+const scriptsRoot = fileURLToPath(new URL('../public/scripts/', import.meta.url));
 const bundlePath = fileURLToPath(new URL(
     '../public/scripts/extensions/neconyan-debugger/lib/eruda.js',
     import.meta.url,
@@ -39,19 +36,21 @@ async function initializeExtensionFixture(page) {
 test.beforeEach(async ({ page }) => {
     await page.route('http://sbdbg.test/**', route => {
         const url = new URL(route.request().url());
-        const extensionPrefix = '/scripts/extensions/neconyan-debugger/';
-        if (url.pathname === '/scripts/crash-report-reader.js') {
-            return route.fulfill({ contentType: 'text/javascript', path: fileURLToPath(new URL('../public/scripts/crash-report-reader.js', import.meta.url)) });
+        const scriptsPrefix = '/scripts/';
+        // The Debugger may only load translations lazily, so a static import of i18n.js fails here.
+        if (url.pathname === '/scripts/i18n.js') {
+            return route.abort();
         }
-        if (url.pathname.startsWith(extensionPrefix)) {
+        // Serve the real shared scripts so modules the Debugger imports bring their own imports along.
+        if (url.pathname.startsWith(scriptsPrefix)) {
             let relativePath;
             try {
-                relativePath = decodeURIComponent(url.pathname.slice(extensionPrefix.length));
+                relativePath = decodeURIComponent(url.pathname.slice(scriptsPrefix.length));
             } catch {
                 return route.abort();
             }
-            const filePath = path.resolve(extensionRoot, relativePath);
-            const localPath = path.relative(extensionRoot, filePath);
+            const filePath = path.resolve(scriptsRoot, relativePath);
+            const localPath = path.relative(scriptsRoot, filePath);
             if (localPath === '..' || localPath.startsWith(`..${path.sep}`) || path.isAbsolute(localPath)) {
                 return route.abort();
             }
