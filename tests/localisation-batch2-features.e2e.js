@@ -313,6 +313,8 @@ for (const [branch, response, expected, starterOrigin] of [
 }
 
 test('M114: a generated fallback names the card through reload and a same-spelling edit clears its origin', async ({ app }) => {
+    // This loads the app twice and drives the Companion Maker, which takes about 30 seconds on a busy runner.
+    test.setTimeout(60000);
     const page = await openApp(app, 'tr-tr', { seedConversation: false });
     await openAgents(page);
     const editor = await generateStarterInEditor(page, app.provider,
