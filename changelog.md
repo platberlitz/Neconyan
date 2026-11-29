@@ -19,6 +19,7 @@
 - PR #1059 (2026-11-29) `feat(agents): redesign workspace, cards, Library, Companions and editor`
 - PR #1060 (2026-11-29) `fix(companions): keep both panel tabs when switching`
 - PR #1061 (2026-11-29) `perf(agents): show Agent changes as soon as Agents finish`
+- PR #1062 (2026-11-29) `test(e2e): fix Debugger imports and Agents Library browser checks`
 
 ## v1.6.1
 
