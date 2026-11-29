@@ -20841,7 +20841,7 @@
   "Writes a missing reply from completed thinking, then passes it to your other enabled Agents. Runs only when thinking finishes without reply text.": "Escreve uma resposta ausente a partir do raciocínio concluído e a passa para os outros Agentes ativados. Só é executado quando o raciocínio termina sem texto de resposta.",
   "Roll a d20 or another die for what you attempt. The roll lands in the chat as your message, and the next reply treats the result as settled fact. It runs locally in its panel or note, with no extra model request.": "Role um d20 ou outro dado para o que você tentar fazer. A rolagem entra no chat como sua mensagem, e a próxima resposta trata o resultado como fato consumado. Roda localmente no próprio painel ou nota, sem solicitação extra ao modelo.",
   "All tracker agents including interactive menus and profile sheets": "Todos os agentes rastreadores, incluindo menus interativos e fichas de perfil",
-  "Just the randomiser agents from Director Preset v12": "Apenas os agentes randomizadores do Director Preset v12",
+  "Just the randomiser agents from Director Preset v16": "Apenas os agentes randomizadores do Director Preset v16",
   "All bundled companion agents: auxiliary notes, reaction feeds, trackers fed back into context, and the rolling memory shard": "Todos os agentes companion incluídos: notas auxiliares, feeds de reação, rastreadores reinjetados no contexto e o fragmento de memória contínuo",
   "All trackers from The Ethereality Express, plus the Doors and Dice menus": "Todos os rastreadores de The Ethereality Express, mais os menus Portas e Dados",
   "Edit this note by hand (for example, type your Plot Compass objective)": "Edite esta nota manualmente (por exemplo, digite seu objetivo para a Bússola da Trama)",

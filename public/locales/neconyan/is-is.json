@@ -19920,7 +19920,7 @@
   "Writes a missing reply from completed thinking, then passes it to your other enabled Agents. Runs only when thinking finishes without reply text.": "Skrifar svar sem vantar út frá lokinni rökhugsun og sendir það síðan til annarra virkra erindreka þinna. Keyrir aðeins þegar rökhugsun lýkur án svartexta.",
   "Roll a d20 or another die for what you attempt. The roll lands in the chat as your message, and the next reply treats the result as settled fact. It runs locally in its panel or note, with no extra model request.": "Kastaðu d20 eða öðrum teningi fyrir það sem þú reynir. Kastið lendir í spjallinu sem skilaboð frá þér og næsta svar lítur á niðurstöðuna sem óhagganlega staðreynd. Keyrir staðbundið í spjaldinu eða glósunni án aukabeiðni til líkans.",
   "All tracker agents including interactive menus and profile sheets": "Allir vaktaraerindrekar, þar á meðal gagnvirkar valmyndir og prófílblöð",
-  "Just the randomiser agents from Director Preset v12": "Aðeins slembivalserindrekarnir úr Director Preset v12",
+  "Just the randomiser agents from Director Preset v16": "Aðeins slembivalserindrekarnir úr Director Preset v16",
   "All bundled companion agents: auxiliary notes, reaction feeds, trackers fed back into context, and the rolling memory shard": "Allir innbyggðir förunautaerindrekar: hliðarglósur, viðbragðsstraumar, vaktarar sem eru færðir aftur inn í samhengið og síuppfærða minnisbrotið",
   "All trackers from The Ethereality Express, plus the Doors and Dice menus": "Allir vaktarar úr The Ethereality Express, auk valmyndanna Dyr og Teningakastari",
   "Edit this note by hand (for example, type your Plot Compass objective)": "Breyttu þessari glósu handvirkt (skrifaðu til dæmis markmið þitt fyrir Söguáttavita)",

@@ -19854,7 +19854,7 @@
   "Writes a missing reply from completed thinking, then passes it to your other enabled Agents. Runs only when thinking finishes without reply text.": "Створює відсутню відповідь на основі завершених міркувань, а потім передає її іншим твоїм увімкненим агентам. Запускається лише тоді, коли міркування завершуються без тексту відповіді.",
   "Roll a d20 or another die for what you attempt. The roll lands in the chat as your message, and the next reply treats the result as settled fact. It runs locally in its panel or note, with no extra model request.": "Кинь d20 або інший кубик для своєї спроби. Кидок потрапляє в чат як твоє повідомлення, а наступна відповідь сприймає результат як доконаний факт. Працює локально у власній панелі чи нотатці без додаткового запиту до моделі.",
   "All tracker agents including interactive menus and profile sheets": "Усі агенти-трекери, включно з інтерактивними меню та картками профілів",
-  "Just the randomiser agents from Director Preset v12": "Лише агенти-рандомізатори з Director Preset v12",
+  "Just the randomiser agents from Director Preset v16": "Лише агенти-рандомізатори з Director Preset v16",
   "All bundled companion agents: auxiliary notes, reaction feeds, trackers fed back into context, and the rolling memory shard": "Усі вбудовані агенти-компаньйони: допоміжні нотатки, стрічки реакцій, трекери з поверненням у контекст і оновлюваний уламок пам'яті",
   "All trackers from The Ethereality Express, plus the Doors and Dice menus": "Усі трекери з «The Ethereality Express», а також меню «Двері» й меню кубиків",
   "Edit this note by hand (for example, type your Plot Compass objective)": "Відредагуйте цю нотатку вручну (наприклад, впишіть мету для Компаса сюжету)",

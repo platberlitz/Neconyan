@@ -19874,7 +19874,7 @@
   "Writes a missing reply from completed thinking, then passes it to your other enabled Agents. Runs only when thinking finishes without reply text.": "يكتب الرد الناقص من التفكير المكتمل، ثم يمرره إلى الوكلاء المفعّلين الآخرين لديك. يعمل فقط عندما ينتهي التفكير دون نص رد.",
   "Roll a d20 or another die for what you attempt. The roll lands in the chat as your message, and the next reply treats the result as settled fact. It runs locally in its panel or note, with no extra model request.": "ارمِ نرد d20 أو أي نرد آخر لما تحاول فعله. تظهر الرمية في الدردشة كرسالتك، ويعامل الرد التالي النتيجة كحقيقة ثابتة. يعمل محلياً في لوحته أو ملاحظته دون طلب إضافي للنموذج.",
   "All tracker agents including interactive menus and profile sheets": "جميع وكلاء المتتبعات بما في ذلك القوائم التفاعلية وصحائف التعريف",
-  "Just the randomiser agents from Director Preset v12": "وكلاء التوليد العشوائي فقط من إعداد Director Preset v12 المسبق",
+  "Just the randomiser agents from Director Preset v16": "وكلاء التوليد العشوائي فقط من إعداد Director Preset v16 المسبق",
   "All bundled companion agents: auxiliary notes, reaction feeds, trackers fed back into context, and the rolling memory shard": "جميع الرفاق المدمجين: الملاحظات المساعدة، وموجزات ردود الفعل، والمتتبعات التي يُعاد إدراجها في السياق، وشظية الذاكرة المتجددة",
   "All trackers from The Ethereality Express, plus the Doors and Dice menus": "جميع المتتبعات من The Ethereality Express، بالإضافة إلى قوائم الأبواب والنرد",
   "Edit this note by hand (for example, type your Plot Compass objective)": "عدّل هذه الملاحظة يدوياً (على سبيل المثال، اكتب هدف بوصلة الحبكة)",
