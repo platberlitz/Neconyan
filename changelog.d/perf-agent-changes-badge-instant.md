@@ -1,1 +1,0 @@
-When a reply runs on the server, the **View agent changes** icon now shows up the moment your post-reply Agents finish, instead of a few seconds later once Companions, translation and the save are done, and you can open it to read the changes straight away.

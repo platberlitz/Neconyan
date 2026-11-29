@@ -7,6 +7,7 @@
 - If you use **Português (Brasil)**, dates in **Change history** now use Brazilian Portuguese formatting and your saved language choice still works.
 - The **Agents** page has a cleaner layout with a dedicated **Library** tab, calmer cards, a unified **Companion** setup, a lighter starter set on new accounts, and a tidier **Edit Agent** sheet.
 - Switching between **Companions** and **Active agents** in the Companions panel no longer makes the other tab vanish.
+- When a reply runs on the server, the **View agent changes** icon now shows up the moment your post-reply Agents finish, instead of a few seconds later once Companions, translation and the save are done, and you can open it to read the changes straight away.
 
 ### Merged Staging PRs
 - PR #1053 (2026-11-29) `fix(i18n): localise dynamic interface captions`
@@ -17,6 +18,7 @@
 - PR #1058 (2026-11-29) `fix(localisation): clarify memory sharing and other chat captions`
 - PR #1059 (2026-11-29) `feat(agents): redesign workspace, cards, Library, Companions and editor`
 - PR #1060 (2026-11-29) `fix(companions): keep both panel tabs when switching`
+- PR #1061 (2026-11-29) `perf(agents): show Agent changes as soon as Agents finish`
 
 ## v1.6.1
 
