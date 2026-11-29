@@ -33,7 +33,7 @@ const imageRefusals = () => [
 ];
 
 const realFile = name => JSON.parse(fs.readFileSync(new URL(`../public/locales/${name}.json`, import.meta.url), 'utf8'));
-const portuguese = assembleLocaleData({ base: realFile('pt-pt'), supplement: realFile('neconyan/pt-pt'), catalogue: realFile('neconyan/en') }).dictionary;
+const portuguese = assembleLocaleData({ base: realFile('pt-br'), supplement: realFile('neconyan/pt-br'), catalogue: realFile('neconyan/en') }).dictionary;
 // A multi-word non-broad Portuguese pattern captures this wording when nothing protects it.
 const captured = 'Could not open the page, then try again.';
 

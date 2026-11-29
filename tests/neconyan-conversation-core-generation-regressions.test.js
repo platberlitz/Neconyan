@@ -238,7 +238,7 @@ describe('Conversation core generated reply regressions', () => {
         const toast = { find: selector => ({ attr: (name, value) => marks.push([selector, name, value]) }) };
         const toastr = { warning: jest.fn(() => toast), error: jest.fn(() => toast) };
         const realFiles = name => JSON.parse(readFileSync(new URL(`../public/locales/${name}.json`, import.meta.url), 'utf8'));
-        const portuguese = assembleLocaleData({ base: realFiles('pt-pt'), supplement: realFiles('neconyan/pt-pt'), catalogue: realFiles('neconyan/en') }).dictionary;
+        const portuguese = assembleLocaleData({ base: realFiles('pt-br'), supplement: realFiles('neconyan/pt-br'), catalogue: realFiles('neconyan/en') }).dictionary;
         // A multi-word non-broad Portuguese pattern captures this wording when nothing protects it.
         const captured = 'Could not open the page, then try again.';
         let dispatched;

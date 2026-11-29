@@ -39,7 +39,7 @@ const callsTo = (name, node = syntax, found = []) => {
 };
 const realLocaleFile = name => JSON.parse(fs.readFileSync(new URL(`../public/locales/${name}.json`, import.meta.url), 'utf8'));
 const englishCatalogue = realLocaleFile('neconyan/en');
-const portuguese = assembleLocaleData({ base: realLocaleFile('pt-pt'), supplement: realLocaleFile('neconyan/pt-pt'), catalogue: englishCatalogue }).dictionary;
+const portuguese = assembleLocaleData({ base: realLocaleFile('pt-br'), supplement: realLocaleFile('neconyan/pt-br'), catalogue: englishCatalogue }).dictionary;
 // The stand-ins follow i18n.js: translate is one exact lookup, and t builds a ${0} key, translates it, then fills the holes.
 const translateInPortuguese = (text, key = null) => portuguese[key || text] ?? text;
 const tInPortuguese = (strings, ...values) => {

@@ -50,7 +50,7 @@ for (const { size, viewport, hasTouch } of [
         const context = await browser.newContext({ viewport, hasTouch, serviceWorkers: 'block', reducedMotion: 'reduce' });
         try {
             const page = await context.newPage();
-            await page.addInitScript(() => window.localStorage.setItem('language', 'pt-pt'));
+            await page.addInitScript(() => window.localStorage.setItem('language', 'pt-br'));
             await isolateSettingsSaves(page, settings => {
                 settings.firstRun = false;
                 settings.accountStorage = { ...settings.accountStorage, 'NeconyanTutorialStatus.v1': 'skipped' };
@@ -61,7 +61,7 @@ for (const { size, viewport, hasTouch } of [
                 };
             });
             await openConnections(page);
-            await expect(page.locator('html')).toHaveAttribute('lang', 'pt-pt');
+            await expect(page.locator('html')).toHaveAttribute('lang', 'pt-br');
             const groups = page.locator('#connection_profiles optgroup');
             await expect(groups.last()).toHaveAttribute('label', '📁 Default Stats');
             await page.locator('#sb-connection_profiles-picker-button').click();

@@ -103,7 +103,7 @@ test('L10N-33: replay remembers each field without suppressing independent sourc
     });
 });
 
-for (const [lang, expected] of [['pt-pt', 'Abrir Personas'], ['de-de', 'Personas öffnen']]) {
+for (const [lang, expected] of [['pt-br', 'Abrir Personas'], ['de-de', 'Personas öffnen']]) {
     test(`L10N-33: Open Personas keeps its ordinary title fallback on replay (${lang})`, async ({ page }) => {
         await page.addInitScript(locale => localStorage.setItem('language', locale), lang);
         await page.goto('/', { waitUntil: 'domcontentloaded' });
@@ -233,7 +233,7 @@ test('text that is already a translation is not translated again by a ${n} key',
     await page.addScriptTag({ type: 'module', content: `${source}\nwindow.localizeControls = localizeControls;` });
     await page.waitForFunction(() => typeof window.localizeControls === 'function');
     const result = await page.evaluate(() => {
-        // Portuguese values that begin with the English word 'Use' beside the 'Use ${0}' key, as in pt-pt.json.
+        // Portuguese values that begin with the English word 'Use' beside the 'Use ${0}' key, as in pt-br.json.
         const dictionary = { 'Use ${0}': 'Usar ${0}', 'Use AI21 Tokenizer': 'Use o tokenizador AI21' };
         const root = document.getElementById('root');
         const read = () => ['placed', 'twice', 'english'].map(id => document.getElementById(id)).map(element => [element.textContent, element.title]);
@@ -398,8 +398,8 @@ async function openLocaliser(page, markup) {
     await page.waitForFunction(() => typeof window.localizeControls === 'function');
 }
 
-test('the top bar title, panel heading, Quick Reply label and sprite folder show a value that equals a key as written (pt-pt)', async ({ page }) => {
-    const dictionary = await mergedDictionary('pt-pt');
+test('the top bar title, panel heading, Quick Reply label and sprite folder show a value that equals a key as written (pt-br)', async ({ page }) => {
+    const dictionary = await mergedDictionary('pt-br');
     // The values are keys of the real dictionary, as the names people give things can be.
     for (const key of ['Thoughts', 'Summary', 'Continue', 'Solo']) expect(dictionary[key], key).toBeTruthy();
     await openLocaliser(page, `
@@ -430,8 +430,8 @@ test('the top bar title, panel heading, Quick Reply label and sprite folder show
     });
 });
 
-test('a translate="no" slot keeps a value, and translates the fallback after the attribute is removed, each time it is rewritten (pt-pt)', async ({ page }) => {
-    const dictionary = await mergedDictionary('pt-pt');
+test('a translate="no" slot keeps a value, and translates the fallback after the attribute is removed, each time it is rewritten (pt-br)', async ({ page }) => {
+    const dictionary = await mergedDictionary('pt-br');
     await openLocaliser(page, '<span id="slot" class="sb-conversation-pal-kind"></span><button id="recent" title="Summary" aria-label="Summary" translate="no"><span>Summary</span><small>Chat</small></button>');
     const result = await page.evaluate(dictionary => {
         const slot = document.getElementById('slot');
@@ -453,8 +453,8 @@ test('a translate="no" slot keeps a value, and translates the fallback after the
     expect(result.recent).toEqual(['Summary', 'Summary', 'Summary', 'Chat']);
 });
 
-test('a protected element keeps the captions the code translated, and English ones inside it stay English, so the code must translate them (pt-pt)', async ({ page }) => {
-    const dictionary = await mergedDictionary('pt-pt');
+test('a protected element keeps the captions the code translated, and English ones inside it stay English, so the code must translate them (pt-br)', async ({ page }) => {
+    const dictionary = await mergedDictionary('pt-br');
     await openLocaliser(page, `
         <span id="stack" translate="no" title="Alice, Bob">
             <span id="translated" title="Personagem" aria-label="Mostrar imagem completa de Alice"></span>
@@ -520,7 +520,7 @@ test('the six extension updater refusals are translated whole by the localiser, 
     ]);
 });
 
-// M71: one proof per userText entry the change adds (rule F). Each element only ever shows a name a person chose. The name equals a pt-pt
+// M71: one proof per userText entry the change adds (rule F). Each element only ever shows a name a person chose. The name equals a pt-br
 // key, so it must stay as written, while an unmarked control beside it, of the same tag, still translates. Each fails on the code before the
 // change, where the entry is missing.
 for (const [selector, attribute, where] of [
@@ -536,8 +536,8 @@ for (const [selector, attribute, where] of [
     ['.sbca-owner-choice-name', 'class="sbca-owner-choice-name"', 'Chats archive owner choices'],
     ['.neconyan-lorebook-book-name', 'class="neconyan-lorebook-book-name"', 'lorebook library card names (neconyan-native-workspaces.js)'],
 ]) {
-    test(`userText ${selector}: a name that equals a key stays as written, and an unmarked control beside it translates (pt-pt)`, async ({ page }) => {
-        const dictionary = await mergedDictionary('pt-pt');
+    test(`userText ${selector}: a name that equals a key stays as written, and an unmarked control beside it translates (pt-br)`, async ({ page }) => {
+        const dictionary = await mergedDictionary('pt-br');
         for (const key of ['Default', 'Summary']) expect(dictionary[key], key).toBeTruthy();
         await openLocaliser(page, `<div><span ${attribute} title="Summary">Default</span><span id="control" title="Summary">Default</span></div>`);
         const result = await page.evaluate(([query, dictionary]) => {

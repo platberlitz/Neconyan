@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 
 // Calls the real render code of each surface that shows a name or text a person wrote, and then runs the real run-time localiser over the result
-// with the merged pt-pt dictionary. 'Defect' assertions fail on code before the user-text change and pass after it; 'preservation' assertions
+// with the merged pt-br dictionary. 'Defect' assertions fail on code before the user-text change and pass after it; 'preservation' assertions
 // (the interface's own captions on the same elements) pass on both. The render functions are cut out of their modules and run against stubs
 // for the app's state (the modules import the whole app), as tests/notes-user-text.e2e.js does; a helper the change adds is defined only when
 // this code has it, so the same file runs on code before and after the change.
@@ -46,7 +46,7 @@ async function mergedDictionary(lang) {
     return { ...await readJson(`public/locales/${lang}.json`), ...await readJson(`public/locales/neconyan/${lang}.json`) };
 }
 
-/** Opens a page with the localiser, the merged pt-pt dictionary and a scope that holds the real render code; unknown names are no-op stubs. */
+/** Opens a page with the localiser, the merged pt-br dictionary and a scope that holds the real render code; unknown names are no-op stubs. */
 async function openRender(page) {
     const sources = {};
     for (const [file, names] of Object.entries(wanted)) {
@@ -88,7 +88,7 @@ async function openRender(page) {
             getConversationAttachmentLabels: () => [], parsePositiveInt: (value, fallback, min = 1) => { const number = Number.parseInt(value, 10); return Number.isFinite(number) && number >= min ? number : fallback; } });
         const localise = () => window.localizeControls(document.getElementById('root'), dictionary);
         window.render = { scope, localise, stubbed, dictionary, has: name => Boolean(sources[name]) };
-    }, [sources, await mergedDictionary('pt-pt')]);
+    }, [sources, await mergedDictionary('pt-br')]);
 }
 
 test('the Pals rail shows names, branch names and previews as written, translates its own captions, and keeps the default branch Main translated', async ({ page }) => {

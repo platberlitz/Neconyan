@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { test } from 'node:test';
-import { BROWSER_LANGUAGE, LANGUAGE_CHOICE_KEY, initialLanguageChoice, isNewLanguageInstallation, readLanguageChoice, saveLanguagePreference, effectiveLanguagePreference } from '../public/scripts/page-locale.js';
+import { BROWSER_LANGUAGE, LANGUAGE_CHOICE_KEY, initialLanguageChoice, isNewLanguageInstallation, readLanguageChoice, writeLanguageChoice, saveLanguagePreference, effectiveLanguagePreference } from '../public/scripts/page-locale.js';
 
-const codes = ['de-de', 'it-it', 'pt-pt', 'zh-cn', 'zh-tw'];
+const codes = ['de-de', 'it-it', 'pt-br', 'zh-cn', 'zh-tw'];
 const german = ['de', 'en-US', 'en'];
 
 test('existing and ambiguous users retain the pre-C8 effective language', () => {
@@ -13,11 +13,46 @@ test('existing and ambiguous users retain the pre-C8 effective language', () => 
         assert.equal(result.locale, 'en');
         assert.equal(result.prompt, result.suggested !== 'en');
     }
-    for (const code of codes) {
+    for (const code of ['de-de', 'it-it', 'zh-cn', 'zh-tw']) {
         const result = initialLanguageChoice(null, [code, 'en'], codes);
         assert.equal(result.locale, code);
         assert.equal(result.prompt, false);
     }
+});
+
+test('unmarked profiles keep their historical first-tag match and offer Brazilian Portuguese where appropriate', () => {
+    assert.deepEqual(initialLanguageChoice(null, ['Pt-PT', 'en'], codes), {
+        locale: 'pt-br', suggested: 'pt-br', prompt: false, record: { mode: 'legacy', locale: 'pt-br', handled: true },
+    });
+    for (const language of ['pt-BR', 'pt', 'pt-AO']) {
+        assert.deepEqual(initialLanguageChoice(null, [language, 'en'], codes), {
+            locale: 'en', suggested: 'pt-br', prompt: true, record: { mode: 'legacy', locale: 'en', handled: false },
+        });
+        assert.deepEqual(initialLanguageChoice(null, [language, 'en'], codes, { newInstallation: true }), {
+            locale: 'pt-br', suggested: 'pt-br', prompt: false, record: { mode: 'browser', locale: 'pt-br', handled: true },
+        });
+    }
+});
+
+test('saved Portuguese keys and records keep their precedence, mode and acknowledgement', () => {
+    for (const mode of ['fixed', 'legacy']) {
+        for (const handled of [true, false]) {
+            const record = { mode, locale: 'Pt-Pt', handled };
+            assert.deepEqual(initialLanguageChoice(null, ['en'], codes, { record }), {
+                locale: 'pt-br', suggested: 'en', prompt: false, record: { ...record, locale: 'pt-br' },
+            });
+            for (const [stored, browser, locale] of [
+                ['pt-pt', ['en'], 'pt-br'], ['Pt-pT', ['en'], 'pt-br'], ['en', ['pt-BR'], 'en'],
+                [BROWSER_LANGUAGE, ['it'], 'it-it'], [BROWSER_LANGUAGE, ['pt-BR'], 'pt-br'],
+            ]) {
+                const result = initialLanguageChoice(stored, browser, codes, { record });
+                assert.deepEqual([result.locale, result.prompt, result.record], [locale, false, null]);
+            }
+        }
+    }
+    const record = { mode: 'browser', locale: 'pt-pt', handled: true };
+    assert.equal(initialLanguageChoice(null, ['pt-PT'], codes, { record }).locale, 'pt-br');
+    assert.equal(initialLanguageChoice(null, ['it'], codes, { record }).locale, 'it-it');
 });
 
 test('only positively identified new settings follow broader browser matching automatically', () => {
@@ -78,7 +113,48 @@ test('sign-in and app share explicit preference and acknowledgement persistence'
         saveLanguagePreference('en');
         assert.equal(effectiveLanguagePreference(), 'en');
         assert.equal(JSON.parse(values.get(LANGUAGE_CHOICE_KEY)).locale, 'en');
+        saveLanguagePreference('Pt-pT');
+        assert.equal(values.get('language'), 'pt-br');
+        assert.deepEqual(JSON.parse(values.get(LANGUAGE_CHOICE_KEY)), { mode: 'fixed', locale: 'pt-br', handled: true });
     });
+});
+
+test('reading and writing a legacy acknowledgement preserves its mode and handled flag', () => {
+    const record = { mode: 'legacy', locale: 'PT-PT', handled: false };
+    const values = new Map([[LANGUAGE_CHOICE_KEY, JSON.stringify(record)]]);
+    withStorage({ getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) }, () => {
+        const canonical = { ...record, locale: 'pt-br' };
+        assert.deepEqual(readLanguageChoice(), canonical);
+        assert.equal(effectiveLanguagePreference(), 'pt-br');
+        assert.equal(values.has('language'), false);
+        writeLanguageChoice(record);
+        assert.deepEqual(JSON.parse(values.get(LANGUAGE_CHOICE_KEY)), canonical);
+    });
+});
+
+test('each explicit Portuguese write can survive the other failing', () => {
+    for (const failedKey of ['language', LANGUAGE_CHOICE_KEY]) {
+        const values = new Map();
+        withStorage({ getItem: key => values.get(key) ?? null, setItem: (key, value) => {
+            if (key === failedKey) throw new Error('blocked');
+            values.set(key, value);
+        } }, () => {
+            assert.doesNotThrow(() => saveLanguagePreference('pt-pt'));
+            assert.equal(values.has(failedKey), false);
+            assert.equal(effectiveLanguagePreference(), 'pt-br');
+            if (failedKey === 'language') assert.equal(JSON.parse(values.get(LANGUAGE_CHOICE_KEY)).locale, 'pt-br');
+            else assert.equal(values.get('language'), 'pt-br');
+        });
+    }
+});
+
+test('the preference and acknowledgement each survive a failure reading the other key', () => {
+    for (const failedKey of ['language', LANGUAGE_CHOICE_KEY]) {
+        withStorage({ getItem: key => {
+            if (key === failedKey) throw new Error('blocked');
+            return key === 'language' ? 'Pt-pT' : JSON.stringify({ mode: 'fixed', locale: 'pt-pt', handled: true });
+        } }, () => assert.equal(effectiveLanguagePreference(), 'pt-br'));
+    }
 });
 
 test('acknowledgement still preserves dismissal when the language-key write fails', () => {

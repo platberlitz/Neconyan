@@ -10,7 +10,7 @@ import { localizeString } from '../public/scripts/ui-localization.js';
 
 const readJson = file => JSON.parse(readFileSync(new URL(`../public/locales/${file}`, import.meta.url), 'utf8'));
 const batch2 = JSON.parse(readFileSync(new URL('./fixtures/localisation-batch2-scoped.json', import.meta.url), 'utf8'));
-const LANGUAGES = ['pt-pt', 'it-it', 'de-de'];
+const LANGUAGES = ['pt-br', 'it-it', 'de-de'];
 const NANO_REASONING_SCOPED_KEY = 'scoped.nanogpt.reasoning.unavailable';
 const SCRATCHPAD_HISTORY_SCOPED_KEY = 'scoped.scratchpad.HIS-01';
 const PATHFINDER_SCOPED_KEYS = [
@@ -106,7 +106,7 @@ test('every real scoped key is a catalogued image choice or an explicit collisio
     assert.equal(catalogue['scoped.ica.kit_agent_many'], '${0} agents');
 });
 
-test('the assembled dictionary equals today\'s byte for byte for pt-pt, it-it and de-de, and the scoped table is the files\' scoped entries', () => {
+test('the assembled dictionary equals today\'s byte for byte for pt-br, it-it and de-de, and the scoped table is the files\' scoped entries', () => {
     for (const language of LANGUAGES) {
         const { dictionary, scoped } = assembleLocaleData(files[language]);
         const reference = todaysAssembly(stripScoped(files[language]));

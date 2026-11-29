@@ -182,12 +182,12 @@ test('B5(a) the host page follows Accept-Language', async t => {
     const response = await send(server, { headers: { 'host': 'blocked.test', 'accept': CHROMIUM_ACCEPT, 'accept-language': 'pt-PT' } });
     assert.equal(response.status, 403);
     const $ = load(response.body.toString('utf8'));
-    assert.equal($('html').attr('lang'), 'pt-pt');
+    assert.equal($('html').attr('lang'), 'pt-br');
     assert.equal(response.headers['content-type'], 'text/html; charset=utf-8');
-    assert.equal(response.headers['content-language'], 'pt-pt');
+    assert.equal(response.headers['content-language'], 'pt-br');
     assert.ok(varies(response, 'Accept-Language'));
     const { translationFor } = await import('../public/scripts/page-locale.js');
-    const portuguese = realDictionary('pt-pt');
+    const portuguese = realDictionary('pt-br');
     const pick = key => translationFor(portuguese, key) ?? key;
     assert.notEqual(pick('Forbidden'), 'Forbidden');
     assert.equal($('title').text(), pick('Forbidden'));
@@ -257,7 +257,7 @@ test('B5(e) the host page sentences are translated where the other pages before 
         ['The file is the one named on the ${0} line Neconyan prints when it starts. To turn host checking off instead, set ${1} to ${2} there.', ['Using config path', 'enabled', 'false']],
     ];
     const unnamed = 'Neconyan did not recognise the address this request was sent to, so it turned it away.';
-    for (const [acceptLanguage, locale] of [['de-DE', 'de-de'], ['it-IT', 'it-it'], ['pt-PT', 'pt-pt']]) {
+    for (const [acceptLanguage, locale] of [['de-DE', 'de-de'], ['it-IT', 'it-it'], ['pt-PT', 'pt-br']]) {
         const dictionary = realDictionary(locale);
         const named = await send(server, { headers: { host: 'st.example.test:8443', 'accept': CHROMIUM_ACCEPT, 'accept-language': acceptLanguage } });
         const paragraphs = load(named.body.toString('utf8'))('p').toArray().map(element => collapse(load(element).text()));
@@ -520,7 +520,8 @@ test('C8-B9 the whitelist, host and HTTPS pages choose their language from Accep
         // The measured header of Chromium and Edge with plain German at the top of the Languages settings.
         ['de,en-US;q=0.9,en;q=0.8', 'de-de'],
         ['it', 'it-it'],
-        ['pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7', 'pt-pt'],
+        ['pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7', 'pt-br'],
+        ['pt-PT', 'pt-br'],
         ['fr-CH', 'fr-fr'],
         ['en-US,en;q=0.9,de;q=0.8', 'en'],
         ['nb-NO,nb;q=0.9,en;q=0.8', 'en'],
@@ -534,7 +535,9 @@ test('C8-B9 the whitelist, host and HTTPS pages choose their language from Accep
             assert.equal($('html').attr('lang'), locale, message);
             assert.equal(response.headers['content-language'], locale, message);
             const expectedTitle = locale === 'en' ? key : translationFor(realDictionary(locale), key) ?? key;
+            if (locale === 'pt-br') assert.notEqual(expectedTitle, key, message);
             assert.equal($('title').text(), expectedTitle, message);
+            assert.equal($('h1').text(), expectedTitle, message);
         }
     }
 });

@@ -5,7 +5,7 @@ import { elements, installDocument, settle } from './prompt-media-dom-stub.js';
 
 // Loads the real public/scripts/prompt-media-ui.js and prompt-media-labels.js against stand-ins for the app they import and for the
 // browser objects they use. The lookup stand-ins read the same two tables the page's translate() reads (a scoped key from the scoped
-// table, any other key from the matching dictionary), so a test can use the real pt-pt files as the page assembles them.
+// table, any other key from the matching dictionary), so a test can use the real pt-br files as the page assembles them.
 
 const readJson = file => JSON.parse(readFileSync(new URL(`../public/locales/${file}`, import.meta.url), 'utf8'));
 /** The dictionary and scoped table the page builds for a language, from the real base, supplement and catalogue files. */

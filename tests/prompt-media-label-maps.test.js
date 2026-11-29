@@ -66,7 +66,7 @@ describe('the labels themselves', () => {
     });
 
     test('the labels follow the interface language: a status and a stage are translated through their keys', () => {
-        env.use('pt-pt');
+        env.use('pt-br');
         env.scoped['scoped.prompt_media.RVW-36.8'] = 'Anexo danificado';
         env.scoped['scoped.prompt_media.HIS-02.1'] = 'Concluída';
         env.dictionary['Stored inside the chat file'] = 'Guardada dentro do ficheiro do chat';
@@ -76,16 +76,16 @@ describe('the labels themselves', () => {
     });
 
     test('a scoped key missing from the scoped table shows its English, never the value of a dictionary entry with the same English', () => {
-        env.use('pt-pt');
+        env.use('pt-br');
         // The scoped table is read for scoped keys only: the same English as a dictionary entry never gets an entry's value.
-        // The real pt-pt supplement may hold a translation of this key, so the case needs it missing from the scoped table.
+        // The real pt-br supplement may hold a translation of this key, so the case needs it missing from the scoped table.
         delete env.scoped['scoped.prompt_media.HIS-02.6'];
         env.dictionary.Discarded = 'Descartado (global)';
         expect(labels.historyStageLabel({ stage: 'discarded' })).toBe('Discarded');
     });
 
     test('a scoped key that is present in the scoped table is read from it, not from the dictionary entry with the same English', () => {
-        env.use('pt-pt');
+        env.use('pt-br');
         env.dictionary.Discarded = 'Descartado (global)';
         env.scoped['scoped.prompt_media.HIS-02.6'] = 'Descartado (so deste estado)';
         expect(labels.historyStageLabel({ stage: 'discarded' })).toBe('Descartado (so deste estado)');
@@ -95,10 +95,10 @@ describe('the labels themselves', () => {
 describe('dates (C-6)', () => {
     const iso = '2026-03-04T10:20:30.000Z';
     test('a date is formatted for the interface language, and an unreadable one is left out', () => {
-        for (const language of ['en', 'pt-pt', 'it-it', 'de-de']) {
+        for (const language of ['en', 'pt-br', 'it-it', 'de-de']) {
             expect(labels.formatChangeDate(iso, language)).toBe(new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso)));
         }
-        expect(labels.formatChangeDate(iso, 'de-de')).not.toBe(labels.formatChangeDate(iso, 'pt-pt'));
+        expect(labels.formatChangeDate(iso, 'de-de')).not.toBe(labels.formatChangeDate(iso, 'pt-br'));
         expect(labels.formatChangeDate(iso, 'not a language tag!')).toBe(labels.formatChangeDate(iso, 'en'));
         expect(labels.formatChangeDate(iso, '')).toBe(labels.formatChangeDate(iso, 'en'));
         for (const bad of [null, undefined, '', 'yesterday']) expect(labels.formatChangeDate(bad, 'en')).toBe('');

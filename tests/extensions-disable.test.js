@@ -36,8 +36,9 @@ function createJqueryMock(value = '') {
     return api;
 }
 
-function installExtensionModuleMocks() {
+function installExtensionModuleMocks(locale = 'en') {
     const saveSettingsDebounced = jest.fn();
+    const addLocaleData = jest.fn();
     jest.unstable_mockModule('../public/lib.js', () => ({
         DOMPurify: { sanitize: jest.fn(value => String(value ?? '')) },
         Popper: { createPopper: jest.fn(() => ({ update: jest.fn() })) },
@@ -92,8 +93,8 @@ function installExtensionModuleMocks() {
     }));
 
     jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
-        addLocaleData: jest.fn(),
-        getCurrentLocale: jest.fn(() => 'en'),
+        addLocaleData,
+        getCurrentLocale: jest.fn(() => locale),
         localizeMessage: jest.fn(text => text),
         t: jest.fn(strings => Array.isArray(strings) ? strings.join('') : String(strings ?? '')),
     }));
@@ -115,7 +116,7 @@ function installExtensionModuleMocks() {
         prefetchAsset: jest.fn(),
     }));
 
-    return { saveSettingsDebounced };
+    return { saveSettingsDebounced, addLocaleData };
 }
 
 function installExtensionDiscovery(extensions) {
@@ -140,6 +141,15 @@ function installExtensionDiscovery(extensions) {
                     ...extension.manifest,
                 }),
             };
+        }
+
+        const pathname = text.split('?')[0];
+        for (const { name, localeFiles = {} } of extensions) {
+            const prefix = `/scripts/extensions/${name}/`;
+            if (!pathname.startsWith(prefix)) continue;
+            const file = pathname.slice(prefix.length);
+            if (!Object.hasOwn(localeFiles, file)) continue;
+            return localeFiles[file]();
         }
 
         return { ok: false, json: async () => ({}) };
@@ -203,6 +213,84 @@ describe('disabled extensions', () => {
         expect(findExtension('vectors')).toEqual({ name: 'vectors', enabled: false });
         expect(getExtensionManifest('vectors').generate_interceptor).toBe('vectors_rearrangeChat');
         expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    });
+
+    const dictionaryResponse = body => () => ({ ok: true, json: async () => body });
+    const localeRequests = () => globalThis.fetch.mock.calls.map(([url]) => String(url).split('?')[0])
+        .filter(pathname => pathname.includes('/locale/'));
+
+    test.each([
+        { entry: 'canonical', codes: ['pt-br', 'pt-pt'], first: 'mixed' },
+        { entry: 'canonical', codes: ['pt-br', 'pt-pt'], first: 'legacy' },
+        { entry: 'legacy', codes: ['pt-pt', 'pt-br'], first: 'mixed' },
+        { entry: 'legacy', codes: ['pt-pt', 'pt-br'], first: 'legacy' },
+    ])('uses canonical Portuguese when the $entry entry comes first and $first activates first', async ({ codes, first }) => {
+        const { addLocaleData } = installExtensionModuleMocks('pt-br');
+        const canonical = { Shared: 'Canônico', 'scoped.mixed.only': 'Com escopo' };
+        const legacy = { Distinct: 'Legado', 'scoped.legacy.only': 'Outro escopo' };
+        installExtensionDiscovery([
+            { name: 'mixed', manifest: { loading_order: first === 'mixed' ? 0 : 1, dependencies: first === 'legacy' ? ['legacy'] : [],
+                i18n: Object.fromEntries(codes.map(code => [code, `locale/${code}.json`])) },
+            localeFiles: { 'locale/pt-br.json': dictionaryResponse(canonical), 'locale/pt-pt.json': dictionaryResponse({ Shared: 'Valor antigo' }) } },
+            { name: 'legacy', manifest: { loading_order: first === 'legacy' ? 0 : 1, dependencies: first === 'mixed' ? ['mixed'] : [],
+                i18n: { 'pt-pt': 'locale/pt-pt.json' } }, localeFiles: { 'locale/pt-pt.json': dictionaryResponse(legacy) } },
+        ]);
+        const { loadExtensionSettings } = await import('../public/scripts/extensions.js');
+        await loadExtensionSettings({ extension_settings: { disabledExtensions: [] } }, false, false);
+
+        const firstDictionary = first === 'mixed' ? canonical : legacy;
+        const secondDictionary = first === 'mixed' ? legacy : canonical;
+        expect(addLocaleData.mock.calls).toEqual([['pt-br', firstDictionary], ['pt-br', secondDictionary]]);
+        expect(localeRequests().sort()).toEqual(['/scripts/extensions/legacy/locale/pt-pt.json', '/scripts/extensions/mixed/locale/pt-br.json']);
+    });
+
+    const rejectedJson = () => ({ ok: true, json: async () => { throw new SyntaxError('bad JSON'); } });
+    const failedFetch = () => { throw new TypeError('failed fetch'); };
+    const missingFile = () => ({ ok: false, status: 404 });
+    const legacy = { Shared: 'Valor antigo' };
+    test.each([
+        { title: 'canonical only', canonical: dictionaryResponse({ Shared: 'Canônico' }), expected: { Shared: 'Canônico' } },
+        { title: 'missing canonical file', canonical: missingFile, fallback: dictionaryResponse(legacy), expected: legacy, usesFallback: true },
+        { title: 'invalid canonical JSON', canonical: rejectedJson, fallback: dictionaryResponse(legacy), expected: legacy, usesFallback: true },
+        { title: 'canonical network error', canonical: failedFetch, fallback: dictionaryResponse(legacy), expected: legacy, usesFallback: true },
+        { title: 'array in the canonical file', canonical: dictionaryResponse(['Não é um dicionário']), fallback: dictionaryResponse(legacy), expected: legacy, usesFallback: true },
+        { title: 'valid empty canonical file', canonical: dictionaryResponse({}), fallback: dictionaryResponse(legacy), expected: {} },
+        { title: 'neither file loads', canonical: rejectedJson, fallback: missingFile, expected: null, usesFallback: true },
+    ])('registers the expected resource for $title and completes activation', async ({ canonical, fallback, expected, usesFallback }) => {
+        const { addLocaleData } = installExtensionModuleMocks('pt-br');
+        const i18n = { 'pt-br': 'locale/pt-br.json' };
+        const localeFiles = { 'locale/pt-br.json': canonical };
+        if (fallback) {
+            i18n['pt-pt'] = 'locale/pt-pt.json';
+            localeFiles['locale/pt-pt.json'] = fallback;
+        }
+        installExtensionDiscovery([{ name: 'localized', manifest: { i18n, generate_interceptor: 'localized_interceptor' }, localeFiles }]);
+        const { activeGenerationInterceptors, loadExtensionSettings } = await import('../public/scripts/extensions.js');
+        await loadExtensionSettings({ extension_settings: { disabledExtensions: [] } }, false, false);
+
+        expect(addLocaleData.mock.calls).toEqual(expected === null ? [] : [['pt-br', expected]]);
+        expect(localeRequests()).toEqual([
+            '/scripts/extensions/localized/locale/pt-br.json',
+            ...(usesFallback ? ['/scripts/extensions/localized/locale/pt-pt.json'] : []),
+        ]);
+        globalThis.localized_interceptor = jest.fn();
+        try {
+            expect(activeGenerationInterceptors()).toContainEqual({ name: 'localized', key: 'localized_interceptor' });
+        } finally {
+            delete globalThis.localized_interceptor;
+        }
+    });
+
+    test('requests only the declared language when the current locale is German', async () => {
+        const { addLocaleData } = installExtensionModuleMocks('de-de');
+        const german = { Shared: 'Gemeinsam' };
+        installExtensionDiscovery([{ name: 'localized', manifest: { i18n: { 'pt-pt': 'locale/pt-pt.json', 'de-de': 'locale/de-de.json' } },
+            localeFiles: { 'locale/pt-pt.json': dictionaryResponse(legacy), 'locale/de-de.json': dictionaryResponse(german) } }]);
+        const { loadExtensionSettings } = await import('../public/scripts/extensions.js');
+        await loadExtensionSettings({ extension_settings: { disabledExtensions: [] } }, false, false);
+
+        expect(addLocaleData.mock.calls).toEqual([['de-de', german]]);
+        expect(localeRequests()).toEqual(['/scripts/extensions/localized/locale/de-de.json']);
     });
 
     test('does not run generate interceptors for disabled extensions', async () => {

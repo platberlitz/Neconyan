@@ -151,7 +151,7 @@ for (const viewport of [{ width: 393, height: 852 }, { width: 1280, height: 900 
             await expect(aside).toHaveValue('Keep this draft');
             await expect(page.locator('details')).toHaveAttribute('open', '');
 
-            const translations = JSON.parse(read('../public/locales/neconyan/pt-pt.json'));
+            const translations = JSON.parse(read('../public/locales/neconyan/pt-br.json'));
             await page.evaluate(translations => { window.panelTranslations = translations; }, translations);
             await lock.click();
             await page.evaluate(() => window.lockAction);

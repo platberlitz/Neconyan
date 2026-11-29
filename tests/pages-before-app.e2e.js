@@ -32,7 +32,7 @@ test.setTimeout(240000);
 const LANGUAGES = [
     { name: 'en', code: 'en', locale: 'en-GB' },
     { name: 'de', code: 'de-de', locale: 'de-DE' },
-    { name: 'pt', code: 'pt-pt', locale: 'pt-PT' },
+    { name: 'pt', code: 'pt-br', locale: 'pt-BR' },
     { name: 'it', code: 'it-it', locale: 'it-IT' },
     { name: 'ar', code: 'ar-sa', locale: 'ar-SA' },
     { name: 'ar-bare', code: 'ar-sa', locale: 'ar' },
@@ -286,6 +286,21 @@ async function signInWorkspace(page, username, password) {
     await page.locator('#workspacePassword').fill(password);
     await page.locator('#workspaceLoginButton').click();
     await expect(page.locator('[data-neconyan-cat]')).toBeVisible({ timeout: 90000 });
+}
+
+async function expectAppStylesheet(page) {
+    if (process.env.NECONYAN_TEST_FRONTEND_BUILD === '1') {
+        const manifest = JSON.parse(await fs.readFile(path.join(root, 'dist/frontend/asset-manifest.json'), 'utf8'));
+        const output = manifest.assets['style.css'].output;
+        expect(output).toMatch(/^style-[\w-]+\.css$/);
+        await expect(page.locator(`link[rel="stylesheet"][href="/frontend-assets/${output}"]`)).toHaveCount(1);
+        return;
+    }
+    const versions = await page.locator('link[rel="stylesheet"][href]').evaluateAll(links => links
+        .map(link => new URL(link.href))
+        .filter(url => url.pathname === '/style.css')
+        .map(url => url.searchParams.get('v')));
+    expect(versions).toEqual([expect.stringMatching(/\S/)]);
 }
 
 async function accountContext(browser, app, options) {
@@ -587,17 +602,25 @@ test.describe('S2 basic-auth mode', () => {
         await context.close();
     });
 
-    test('S2 a stored pt-pt beats the browser language; after sign-in the 404 and session-expired pages follow it', async ({ browser }) => {
-        const context = await browser.newContext({ serviceWorkers: 'block', locale: 'de-DE', viewport: { width: 1280, height: 900 } });
-        await context.addInitScript(() => window.localStorage.setItem('language', 'pt-pt'));
+    test('M132 a saved legacy Portuguese choice follows sign-in, 404 and session expiry', async ({ browser }) => {
+        const context = await browser.newContext({ serviceWorkers: 'block', locale: 'en-US', viewport: { width: 1280, height: 900 } });
+        await context.addInitScript(() => {
+            if (!window.localStorage.getItem('language') && !window.localStorage.getItem('NeconyanLanguageChoice.v1')) {
+                window.localStorage.setItem('language', 'pt-pt');
+            }
+        });
         const page = await context.newPage();
         await page.goto(app.url + '/login');
-        await expect.poll(() => loginMismatches(page, 'pt-pt'), { timeout: 20000 }).toEqual([]);
+        await expect.poll(() => loginMismatches(page, 'pt-br'), { timeout: 20000 }).toEqual([]);
+        const picker = page.locator('#loginLanguage');
+        await expect(picker).toHaveValue('pt-br');
+        await expect(picker.locator('option:checked')).toHaveText('Português (Brasil)');
+        await expect(picker.locator('option[value^="pt"]')).toHaveCount(1);
         await signInWorkspace(page, app.username, app.password);
         const notFound = await page.goto(app.url + '/no-such-page');
         expect(notFound.status()).toBe(404);
-        await expect.poll(() => pageLang(page)).toBe('pt-pt');
-        await expect(page.locator('h1')).toHaveText(expected('pt-pt', KEYS.notFoundTitle));
+        await expect.poll(() => pageLang(page)).toBe('pt-br');
+        await expect(page.locator('h1')).toHaveText(expected('pt-br', KEYS.notFoundTitle));
         // Signed in, the cat and the locale script load at any depth, because the page asks for them from the root.
         // The cache is off so that every visit asks the server again.
         await (await context.newCDPSession(page)).send('Network.setCacheDisabled', { cacheDisabled: true });
@@ -612,8 +635,8 @@ test.describe('S2 basic-auth mode', () => {
                 answers.length = 0;
                 const deep = await page.goto(app.url + pathname);
                 expect(deep.status(), label).toBe(404);
-                await expect(page.locator('h1'), label).toHaveText(expected('pt-pt', KEYS.notFoundTitle));
-                await expectBackflipCard(page, 'pt-pt', { motion, label });
+                await expect(page.locator('h1'), label).toHaveText(expected('pt-br', KEYS.notFoundTitle));
+                await expectBackflipCard(page, 'pt-br', { motion, label });
                 expect(answers.filter(answer => answer.path !== pathname && answer.status >= 400), label).toEqual([]);
                 expect(answers.map(answer => answer.path), label).toEqual(expect.arrayContaining([picture, '/scripts/page-locale.js']));
             }
@@ -621,9 +644,46 @@ test.describe('S2 basic-auth mode', () => {
         await page.emulateMedia({ reducedMotion: 'no-preference' });
         expect(failed).toEqual([]);
         await postWithoutToken(page, app.url);
-        await expect.poll(() => pageLang(page)).toBe('pt-pt');
-        await expect(page.locator('h1')).toHaveText(expected('pt-pt', KEYS.sessionTitle));
+        await expect.poll(() => pageLang(page)).toBe('pt-br');
+        await expect(page.locator('h1')).toHaveText(expected('pt-br', KEYS.sessionTitle));
         await context.close();
+    });
+
+    test('M132 asset URLs preserve signed-out locale fetches in both static modes', async ({ browser }) => {
+        const context = await browser.newContext({ serviceWorkers: 'block', locale: 'en-US' });
+        try {
+            for (const directory of ['', 'neconyan/']) {
+                const oldUrl = `/locales/${directory}pt-pt.json?v=legacy`;
+                const newUrl = `/locales/${directory}pt-br.json`;
+                const first = await context.request.get(app.url + oldUrl, { maxRedirects: 0 });
+                expect(first.status(), oldUrl).toBe(307);
+                expect(first.headers()['cache-control'], oldUrl).toBe('no-cache');
+                expect(first.headers().location, oldUrl).toBe(newUrl + '?v=legacy');
+
+                const shipped = await fs.readFile(path.join(localesRoot, directory, 'pt-br.json'));
+                for (const requestUrl of [oldUrl, newUrl]) {
+                    const response = await context.request.get(app.url + requestUrl);
+                    expect(response.status(), requestUrl).toBe(200);
+                    expect(response.headers()['content-type'], requestUrl).toMatch(/^application\/json\b/);
+                    expect((await response.body()).equals(shipped), requestUrl + ' serves the shipped JSON bytes').toBe(true);
+                    expect(new URL(response.url()).pathname, requestUrl).toBe(newUrl);
+                }
+            }
+            const unaffected = await context.request.get(app.url + '/locales/de-de.json?v=legacy', { maxRedirects: 0 });
+            expect(unaffected.status()).toBe(200);
+            expect(unaffected.headers().location).toBeUndefined();
+            expect((await unaffected.body()).equals(await fs.readFile(path.join(localesRoot, 'de-de.json')))).toBe(true);
+            const protectedAsset = await context.request.get(app.url + '/script.js', { maxRedirects: 0 });
+            expect(protectedAsset.status()).toBe(401);
+
+            const page = await context.newPage();
+            await page.goto(app.url + '/login');
+            await signInWorkspace(page, app.username, app.password);
+            await expect(page).toHaveURL(app.url + '/');
+            await expectAppStylesheet(page);
+        } finally {
+            await context.close();
+        }
     });
 
     test('S2 against the real server: the sign-in finishes before a dictionary held for five seconds arrives', async ({ browser }) => {
@@ -1198,7 +1258,7 @@ test.describe('S4 the app chooses its language from ordinary browser settings', 
         expect(await languageState(page)).toEqual({ locale: 'de-de', lang: 'de-de' });
         expect(await languageLabel(page)).toBe(squash(expected('de-de', 'UI Language')));
         // Found in the page: the options of a closed list are not displayed.
-        expect(squash(await page.locator('#ui_language_select option[value="pt-pt"]').textContent())).toBe('Português (Brasil)');
+        expect(squash(await page.locator('#ui_language_select option[value="pt-br"]').textContent())).toBe('Português (Brasil)');
         expect(errors).toEqual([]);
         await close();
     });
@@ -1225,7 +1285,7 @@ test.describe('S4 the app chooses its language from ordinary browser settings', 
     });
 
     test('C8-S4-4 Brazilian Portuguese, Austrian German and Hong Kong Chinese use their language\'s dictionary', async ({ browser }) => {
-        for (const [locale, code] of [['pt-BR', 'pt-pt'], ['de-AT', 'de-de'], ['zh-HK', 'zh-tw']]) {
+        for (const [locale, code] of [['pt-BR', 'pt-br'], ['de-AT', 'de-de'], ['zh-HK', 'zh-tw']]) {
             const { page, close } = await openApp(browser, app, { locale });
             expect(await languageState(page), locale).toEqual({ locale: code, lang: code });
             expect(await languageLabel(page), locale).toBe(squash(expected(code, 'UI Language')));

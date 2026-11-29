@@ -17,7 +17,7 @@ const root = new URL('../', import.meta.url);
 const read = path => readFile(new URL(path, root), 'utf8');
 const conversation = 'public/scripts/neconyan-conversation';
 const quickImageGen = 'public/scripts/extensions/quick-image-gen/index.js';
-const languages = ['pt-pt', 'de-de'];
+const languages = ['pt-br', 'de-de'];
 const DEFECT = 'defect';
 const PRESERVATION = 'preservation';
 
@@ -42,7 +42,7 @@ const wanted = {
 // The expected captions, and the wording that has to stay as it is. 'Thoughts', 'Draft', 'Summary' and 'Main' are keys of the dictionaries, which is
 // why a name like them shows the defect before the change.
 const wording = {
-    'pt-pt': {
+    'pt-br': {
         openChatLabel: 'Abrir chat', editCardLabel: 'Editar card', editGroupLabel: 'Editar grupo', newBranchLabel: 'Nova ramificação', defaultBranchRow: 'Principal',
         A1: 'Abrir chat com Thoughts', A2: 'Editar Thoughts', A2Edit: 'Editar Edit Thoughts', A2Ampersand: 'Editar Tom & Jerry', A3: 'Editar Draft', B1: 'Abrir Draft',
         A4Solo: 'Excluir histórico da DM individual com Thoughts', A4Group: 'Excluir DM em grupo \'Group chat\'',
@@ -63,14 +63,14 @@ const wording = {
         A8GlobalOnly: 'Nur global', A8CharacterMissing: 'Charakter: Character 7',
     },
 };
-// B1 ('Open ${0}' on a group named Draft): the pt-pt value reads the same before and after; German moves from 'Entwurf öffnen' to 'Draft öffnen'.
-const b1Kind = { 'pt-pt': PRESERVATION, 'de-de': DEFECT };
-// A8 'Card: ${0}': the pt-pt value of the key equals the key, so the English label already equals the expected one.
-const a8CardKind = { 'pt-pt': PRESERVATION, 'de-de': DEFECT };
+// B1 ('Open ${0}' on a group named Draft): the pt-br value reads the same before and after; German moves from 'Entwurf öffnen' to 'Draft öffnen'.
+const b1Kind = { 'pt-br': PRESERVATION, 'de-de': DEFECT };
+// A8 'Card: ${0}': the pt-br value of the key equals the key, so the English label already equals the expected one.
+const a8CardKind = { 'pt-br': PRESERVATION, 'de-de': DEFECT };
 // The Draft branch (A5 rename, A6 delete) is checked in German only: the name comes first there, so an unmarked caption holding the word Draft is changed
 // to Entwurf by the localiser, and the mark is what stops it.
 const draftChecks = {
-    'pt-pt': [],
+    'pt-br': [],
     'de-de': [{ site: 'A5', button: 'rename', verb: 'rename', wording: 'A5Draft' }, { site: 'A6', button: 'remove', verb: 'delete', wording: 'A6Draft' }],
 };
 

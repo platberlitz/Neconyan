@@ -47,7 +47,8 @@ test('T1 chooseRequestLocale follows the server rows of the language table', () 
         ['zh-TW', 'zh-tw'],
         ['zh-Hant-TW', 'zh-tw'],
         ['de', 'de-de'],
-        ['pt-BR', 'pt-pt'],
+        ['pt-BR', 'pt-br'],
+        ['pt-PT', 'pt-br'],
         ['nb-NO', 'en'],
         ['*', 'en'],
         ['', 'en'],
@@ -91,7 +92,7 @@ test('T2 getPageTranslations merges the two files, keeps the requested keys only
     assert.equal(translations.get('Connection not secure'), '«de» Verbindung nicht sicher', 'a key only in the base file');
     assert.equal(translations.get(hostKey), null, 'the value lost its hole');
     assert.equal(translations.get('Not in any file'), null);
-    const portuguese = await getPageTranslations('pt-pt', ['Forbidden', 'Connection not secure'], opts);
+    const portuguese = await getPageTranslations('pt-br', ['Forbidden', 'Connection not secure'], opts);
     assert.equal(portuguese.get('Forbidden'), '«pt» Proibido', 'a missing supplement file counts as empty');
     assert.equal(portuguese.get('Connection not secure'), null);
 });
@@ -120,8 +121,8 @@ test('T2 a language is read once, and again only for keys not seen before', asyn
     assert.equal(more.get('Connection not secure'), 'Changed too', 'a new key causes one more read');
     assert.equal(readFile.mock.callCount(), reads + 2);
     const concurrent = await Promise.all([
-        getPageTranslations('pt-pt', ['Forbidden'], { localesRoot: folder }),
-        getPageTranslations('pt-pt', ['Forbidden'], { localesRoot: folder }),
+        getPageTranslations('pt-br', ['Forbidden'], { localesRoot: folder }),
+        getPageTranslations('pt-br', ['Forbidden'], { localesRoot: folder }),
     ]);
     assert.equal(concurrent[0].get('Forbidden'), concurrent[1].get('Forbidden'));
     assert.equal(readFile.mock.callCount(), reads + 2 + 2, 'two requests at once share one read of a language');

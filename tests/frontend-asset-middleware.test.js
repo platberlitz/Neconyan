@@ -55,6 +55,35 @@ describe('frontend asset fallback headers', () => {
         expect(getCacheControlFor('/script.js.map')).toBe('no-cache');
     });
 
+    test.each([
+        ['/locales/pt-pt.json', '/locales/pt-br.json'],
+        ['/locales/neconyan/pt-pt.json', '/locales/neconyan/pt-br.json'],
+    ])('redirects the exact legacy dictionary %s and preserves its query', (path, target) => {
+        for (const [method, query] of [['GET', '?v=old&other=%2B'], ['HEAD', '']]) {
+            const response = { redirect: jest.fn(), setHeader: jest.fn() };
+            const next = jest.fn();
+            redirectLegacyFrontendAsset({ method, path, url: path + query }, response, next);
+            expect(response.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-cache');
+            expect(response.redirect).toHaveBeenCalledWith(307, target + query);
+            expect(next).not.toHaveBeenCalled();
+        }
+        for (const [method, pathname] of [
+            ['POST', path],
+            ['GET', target],
+            ['GET', path.replace('pt-pt', 'PT-PT')],
+            ['GET', path + '/'],
+            ['GET', path + '.map'],
+            ['GET', '/' + path],
+        ]) {
+            const response = { redirect: jest.fn(), setHeader: jest.fn() };
+            const next = jest.fn();
+            redirectLegacyFrontendAsset({ method, path: pathname, url: pathname }, response, next);
+            expect(response.setHeader).not.toHaveBeenCalled();
+            expect(response.redirect).not.toHaveBeenCalled();
+            expect(next).toHaveBeenCalledTimes(1);
+        }
+    });
+
     test('revalidates public JavaScript modules for every browser', () => {
         expect(getCacheControlFor('/script.js')).toBe('no-cache');
         expect(getCacheControlFor('/scripts/chat-render-lifecycle/render-window.js')).toBe('no-cache');

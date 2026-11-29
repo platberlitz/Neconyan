@@ -120,12 +120,12 @@ async function checkBulkControlContrast(page, selector, phone) {
 test('bulk deletion keeps the chosen name in Portuguese checkbox captions', async ({ app }) => {
     test.setTimeout(120000);
     const account = await app.account();
-    await account.context.addInitScript(() => window.localStorage.setItem('language', 'pt-pt'));
+    await account.context.addInitScript(() => window.localStorage.setItem('language', 'pt-br'));
     const labels = ['Default', 'card: Default', 'card: $& and $1'];
     const items = labels.map((label, i) => ({ ...initialPurrks.items[i], label }));
     await seedPurrks(account, account.avatar, { ...initialPurrks, items });
     const page = await account.open({ workspace: false });
-    await expect(page.locator('html')).toHaveAttribute('lang', 'pt-pt');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'pt-br');
     const block = await openEditor(page, account.avatar, 'Editar Durable Nova');
     const first = block.locator(`[data-purrk-id="${items[0].id}"] input.neconyan-purrk-toggle`);
     const second = block.locator(`[data-purrk-id="${items[1].id}"] input.neconyan-purrk-toggle`);
@@ -149,14 +149,14 @@ test('bulk deletion keeps the chosen name in Portuguese checkbox captions', asyn
     await page.close();
 
     // Exercise an exact translation that moves and repeats the slot before interpolating the chosen name.
-    await account.context.route('**/locales/neconyan/pt-pt.json', async route => {
+    await account.context.route('**/locales/neconyan/pt-br.json', async route => {
         const response = await route.fetch();
         const supplement = await response.json();
         supplement['Select ${0} for deletion'] = '${0} — apagar ${0}';
         await route.fulfill({ response, json: supplement });
     });
     const fresh = await account.open({ workspace: false });
-    await expect(fresh.locator('html')).toHaveAttribute('lang', 'pt-pt');
+    await expect(fresh.locator('html')).toHaveAttribute('lang', 'pt-br');
     const editor = await openEditor(fresh, account.avatar, 'Editar Durable Nova');
     await editor.locator('#character_purrks_bulk_delete_btn').click();
     await expect(editor.locator(`[data-purrk-id="${items[2].id}"] input.neconyan-purrk-toggle`))

@@ -518,8 +518,8 @@ describe('Home recent chat identifiers after template sanitisation', () => {
 describe('recent chat rail labels', () => {
     const readLocale = file => JSON.parse(readFileSync(path.join(repoRoot, 'public', 'locales', file), 'utf8'));
     const dictionary = assembleLocaleData({
-        base: readLocale('pt-pt.json'),
-        supplement: readLocale('neconyan/pt-pt.json'),
+        base: readLocale('pt-br.json'),
+        supplement: readLocale('neconyan/pt-br.json'),
         catalogue: readLocale('neconyan/en.json'),
     }).dictionary;
     const context = vm.createContext({ translate: text => dictionary[text] ?? text });

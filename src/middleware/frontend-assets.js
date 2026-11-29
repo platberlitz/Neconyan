@@ -11,19 +11,29 @@ export const LEGACY_FRONTEND_ASSET_PREFIXES = Object.freeze(NECONYAN_NATIVE_EXTE
     ]).filter(source => source !== target).map(source => [source, target]);
 }));
 
+const LEGACY_LOCALE_ASSETS = new Map([
+    ['/locales/pt-pt.json', '/locales/pt-br.json'],
+    ['/locales/neconyan/pt-pt.json', '/locales/neconyan/pt-br.json'],
+]);
+
 export function redirectLegacyFrontendAsset(request, response, next) {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
         return next();
     }
 
-    const requestPath = String(request.path ?? '').replace(/^\/+/, '');
-    const alias = LEGACY_FRONTEND_ASSET_PREFIXES.find(([legacyPrefix]) => requestPath.startsWith(legacyPrefix));
-    if (!alias) {
-        return next();
+    let canonicalPath = LEGACY_LOCALE_ASSETS.get(request.path);
+    if (canonicalPath) {
+        response.setHeader('Cache-Control', 'no-cache');
+    } else {
+        const requestPath = String(request.path ?? '').replace(/^\/+/, '');
+        const alias = LEGACY_FRONTEND_ASSET_PREFIXES.find(([legacyPrefix]) => requestPath.startsWith(legacyPrefix));
+        if (!alias) {
+            return next();
+        }
+        canonicalPath = `/${alias[1]}${requestPath.slice(alias[0].length)}`;
     }
-    const canonicalPath = `${alias[1]}${requestPath.slice(alias[0].length)}`;
 
-    return response.redirect(307, `/${canonicalPath}${request.url.includes('?') ? request.url.slice(request.url.indexOf('?')) : ''}`);
+    return response.redirect(307, `${canonicalPath}${request.url.includes('?') ? request.url.slice(request.url.indexOf('?')) : ''}`);
 }
 
 import {

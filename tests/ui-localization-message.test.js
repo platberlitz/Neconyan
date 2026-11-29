@@ -241,7 +241,7 @@ describe('localizeString', () => {
             }).dictionary;
         };
 
-        for (const language of ['vi-vn', 'de-de', 'fr-fr', 'pt-pt', 'ja-jp']) {
+        for (const language of ['vi-vn', 'de-de', 'fr-fr', 'pt-br', 'ja-jp']) {
             const dictionary = loadDictionary(language);
             // Strip the exact entry so the shipped broad 1-word pattern ('Import ${0}') is tested against an untranslated caption.
             delete dictionary['Import a character'];

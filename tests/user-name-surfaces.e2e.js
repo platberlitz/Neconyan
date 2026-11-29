@@ -23,7 +23,7 @@ const FULL = process.env.NECONYAN_NAME_SWEEP === 'full';
 const SHOTS = process.env.NECONYAN_NAME_SWEEP_SHOTS || '';
 const HOLES_OFF = process.env.NECONYAN_NAME_SWEEP_HOLES === 'off';
 const ONLY = (process.env.NECONYAN_NAME_SWEEP_ONLY || '').split(',').filter(Boolean);
-const LANGS = (process.env.NECONYAN_NAME_SWEEP_LANGS || 'pt-pt').split(',').filter(Boolean);
+const LANGS = (process.env.NECONYAN_NAME_SWEEP_LANGS || 'pt-br').split(',').filter(Boolean);
 const OPEN = '⟦';
 const CLOSE = '⟧';
 
@@ -1053,9 +1053,9 @@ test('L10N-06: lorebook and preset selection, lookup, export and delete preserve
     await account.post('/api/worldinfo/edit', { name: TOKENS.lorebook, data: { entries: { 0: lorebookEntry(0, 'Another entry') } } });
     // A Kobold preset named 'Default' sits beside the built-in 'gui' option.
     await account.post('/api/presets/save', { apiId: 'kobold', name: 'Default', preset: { temp: 1 } });
-    const page = await openPlain(account, 'pt-pt');
-    const pt = await mergedDictionary('pt-pt');
-    expect(pt.Default, 'Default is a pt-pt key, so the localiser would show it differently').toBeTruthy();
+    const page = await openPlain(account, 'pt-br');
+    const pt = await mergedDictionary('pt-br');
+    expect(pt.Default, 'Default is a pt-br key, so the localiser would show it differently').toBeTruthy();
 
     await shell(page, 'characters', 'world-info');
     await page.waitForFunction(() => document.querySelector('#world_editor_select option[value="0"]'));
@@ -1130,7 +1130,7 @@ for (const phone of [false, true]) {
             0: lorebookEntry(0, 'Keyword entry', { key: ['Default', 'Twice key'] }),
             1: lorebookEntry(1, 'Other keyword entry', { key: ['Twice key'] }),
         } } });
-        await account.context.route('**/locales/neconyan/pt-pt.json', async route => {
+        await account.context.route('**/locales/neconyan/pt-br.json', async route => {
             const response = await route.fetch();
             await route.fulfill({ response, json: { ...await response.json(),
                 'No results found': 'Fixture: no keywords',
@@ -1140,7 +1140,7 @@ for (const phone of [false, true]) {
                 'Used as a key ${0} times in this lorebook': 'Fixture uses: ${0}',
             } });
         });
-        const page = await openPlain(account, 'pt-pt');
+        const page = await openPlain(account, 'pt-br');
         expect(await page.evaluate(async () => {
             const { isMobile } = await import('/scripts/RossAscends-mods.js');
             const { power_user } = await import('/scripts/power-user.js');
@@ -1198,9 +1198,9 @@ test('L10N-31: the favourite connection profiles heading is translated', async (
     const saved = JSON.parse((await account.post('/api/settings/get')).settings);
     saved.extension_settings.connectionManager.profiles.push({ id: 'nm-profile-a', name: TOKENS.profile, api: 'custom', mode: 'cc', model: 'm', 'api-url': 'http://127.0.0.1:1/v1', fav: true });
     await account.post('/api/settings/save', saved);
-    const page = await openPlain(account, 'pt-pt');
-    const pt = await mergedDictionary('pt-pt');
-    expect(pt['★ Favorites'], '★ Favorites is a pt-pt key').toBeTruthy();
+    const page = await openPlain(account, 'pt-br');
+    const pt = await mergedDictionary('pt-br');
+    expect(pt['★ Favorites'], '★ Favorites is a pt-br key').toBeTruthy();
     await page.waitForSelector('#connection_profiles optgroup', { state: 'attached' });
     const labels = await page.evaluate(() => [...document.querySelectorAll('#connection_profiles optgroup')]
         .filter(group => [...group.querySelectorAll('option')].some(option => option.dataset.favorite === 'true')).map(group => group.label));
@@ -1211,10 +1211,10 @@ test('AC 17: a reset Nsfw and Jailbreak prompt keep their translated names in th
     info.setTimeout(10 * 60 * 1000);
     const account = await app.account({});
     await account.post('/api/characters/create', { ch_name: TOKENS.character, description: 'A character.', first_mes: 'Hello.', mes_example: '' }).catch(() => {});
-    const page = await openPlain(account, 'pt-pt');
-    const pt = await mergedDictionary('pt-pt');
-    expect(pt['Nsfw Prompt'], 'Nsfw Prompt is a pt-pt key').toBeTruthy();
-    expect(pt['Jailbreak Prompt'], 'Jailbreak Prompt is a pt-pt key').toBeTruthy();
+    const page = await openPlain(account, 'pt-br');
+    const pt = await mergedDictionary('pt-br');
+    expect(pt['Nsfw Prompt'], 'Nsfw Prompt is a pt-br key').toBeTruthy();
+    expect(pt['Jailbreak Prompt'], 'Jailbreak Prompt is a pt-br key').toBeTruthy();
     await openChat(page, { pause: false });
     await shell(page, 'left', 'presets');
     await page.evaluate(() => document.getElementById('openai-tab-btn-prompts')?.click());
@@ -1253,11 +1253,11 @@ test('rule D: a prompt a person adds or renames keeps its name when the account 
     info.setTimeout(10 * 60 * 1000);
     const account = await app.account({});
     await account.post('/api/characters/create', { ch_name: TOKENS.character, description: 'A character.', first_mes: 'Hello.', mes_example: '' }).catch(() => {});
-    const page = await openPlain(account, 'pt-pt');
-    const pt = await mergedDictionary('pt-pt');
+    const page = await openPlain(account, 'pt-br');
+    const pt = await mergedDictionary('pt-br');
     for (const key of ['Draft', 'Notes', 'Main Prompt']) {
-        expect(pt[key], `${key} is a pt-pt key`).toBeTruthy();
-        expect(pt[key], `${key} has its own pt-pt value`).not.toBe(key);
+        expect(pt[key], `${key} is a pt-br key`).toBeTruthy();
+        expect(pt[key], `${key} has its own pt-br value`).not.toBe(key);
     }
     await openChat(page, { pause: false });
     await shell(page, 'left', 'presets');
@@ -1317,16 +1317,16 @@ test('rule D: a prompt a person adds or renames keeps its name when the account 
 // Coverage proofs (M71-A1 A1-12 item 5; Run 3 hand-back ruling R1 and R2; M71-A3 A3-1). Each element below is changed by this fix and
 // has no sweep row, or is a markup case the ruling names. Each case runs the shipped code in a durable-fixture page: the real template
 // read from disk and rendered, or the app's own builder reached through an exported entry point or the app's own UI action. It then
-// reads the live DOM after the run-time localiser has run. A name equal to a pt-pt key must stay as written (and, where the fix marks
-// the option, carry data-i18n-ignore); the element's built-in options must carry no data-i18n-ignore and show the merged pt-pt value.
+// reads the live DOM after the run-time localiser has run. A name equal to a pt-br key must stay as written (and, where the fix marks
+// the option, carry data-i18n-ignore); the element's built-in options must carry no data-i18n-ignore and show the merged pt-br value.
 // Each case fails on code without the change, where the name option is unmarked and a whole name is translated.
-test('changed select options the sweep does not reach keep a chosen name and still translate their built-in options (pt-pt)', async ({ app }, info) => {
+test('changed select options the sweep does not reach keep a chosen name and still translate their built-in options (pt-br)', async ({ app }, info) => {
     info.setTimeout(10 * 60 * 1000);
-    const pt = await mergedDictionary('pt-pt');
+    const pt = await mergedDictionary('pt-br');
     for (const key of ['Summary', 'Notes', 'Default', '--- None ---', 'Root (No Folder)', '[No presets saved]', 'Add styles below', 'No companion agents available']) {
-        expect(pt[key], `${key} is a pt-pt key`).toBeTruthy();
+        expect(pt[key], `${key} is a pt-br key`).toBeTruthy();
     }
-    // 'Current chat model' is built with t and is a key in no pt-pt dictionary today, so it shows its English.
+    // 'Current chat model' is built with t and is a key in no pt-br dictionary today, so it shows its English.
     const shown = key => pt[key] ?? key;
     const options = (page, selector) => page.evaluate(query => [...document.querySelectorAll(query)].map(option => ({
         value: option.value, text: option.textContent.trim(), marked: option.hasAttribute('data-i18n-ignore'),
@@ -1336,7 +1336,7 @@ test('changed select options the sweep does not reach keep a chosen name and sti
     // Regex preset list (RegexPresetManager.renderPresetList): its one built-in option shows only while no preset is saved, so it is
     // read before the seed.
     {
-        const page = await openPlain(account, 'pt-pt');
+        const page = await openPlain(account, 'pt-br');
         await page.waitForSelector('#regex_presets option', { state: 'attached' });
         expect.soft(await options(page, '#regex_presets option'), 'regex preset list: the fallback option').toEqual([
             { value: '', text: pt['[No presets saved]'], marked: false },
@@ -1365,7 +1365,7 @@ test('changed select options the sweep does not reach keep a chosen name and sti
     } };
     await account.post('/api/settings/save', saved);
 
-    const page = await openPlain(account, 'pt-pt');
+    const page = await openPlain(account, 'pt-br');
     // Three companion agents: the chatroom companion whose editor is read, a chosen name, and one with its bundled template's name.
     const companionOrder = 37;
     await page.evaluate(async order => {
