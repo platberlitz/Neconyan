@@ -20,6 +20,7 @@
 - PR #1060 (2026-11-29) `fix(companions): keep both panel tabs when switching`
 - PR #1061 (2026-11-29) `perf(agents): show Agent changes as soon as Agents finish`
 - PR #1062 (2026-11-29) `test(e2e): fix Debugger imports and Agents Library browser checks`
+- PR #1063 (2026-11-29) `fix(localisation): fill missing captions across all 17 locales`
 
 ## v1.6.1
 
