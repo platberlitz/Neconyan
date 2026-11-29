@@ -75,7 +75,7 @@ export function renderPreviewHtml(archetype, theme, options = {}) {
     const substitute = value => String(value)
         .replaceAll('{{user}}', context?.name1 ?? 'You')
         .replaceAll('{{char}}', context?.name2 ?? '');
-    const raw = applyList(sampleFor(spec), scripts, substitute);
+    const raw = applyList(sampleFor(spec), scripts, substitute, { theme, options, translate: context?.translate });
 
     if (typeof context?.messageFormatting !== 'function') {
         return '';
@@ -95,7 +95,9 @@ export function mountPreview(hostElement, archetype, theme, options = {}) {
     } else {
         const unavailable = document.createElement('p');
         unavailable.className = 'rat-preview-unavailable';
-        unavailable.textContent = 'Preview unavailable until Neconyan formatting is ready.';
+        const translate = getContext()?.translate ?? (text => text);
+        unavailable.textContent = translate('Preview unavailable until Neconyan formatting is ready.', 'scoped.regex_display.preview-unavailable');
+        unavailable.setAttribute('data-i18n-ignore', '');
         surface.append(unavailable);
     }
     hostElement.append(surface);

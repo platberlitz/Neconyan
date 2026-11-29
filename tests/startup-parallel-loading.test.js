@@ -38,7 +38,10 @@ describe('startup system templates', () => {
         const { run, pending, messages, safety, render } = messageFixture();
         const task = run();
         expect([...pending.keys()]).toEqual(['help', 'hotkeys', 'formatting', 'welcome', 'welcomePrompt', 'assistantNote']);
-        expect(render).toHaveBeenCalledWith('welcome', { displayVersion: 'test-version' });
+        expect(render).toHaveBeenCalledWith('welcome', { displayVersion: 'test-version' }, true, 'message');
+        for (const name of ['help', 'hotkeys', 'formatting', 'welcomePrompt', 'assistantNote']) {
+            expect(render).toHaveBeenCalledWith(name, {}, true, 'message');
+        }
         for (const [name, wait] of [...pending].reverse()) {
             if (name !== 'help') wait.resolve(`rendered:${name}`);
         }

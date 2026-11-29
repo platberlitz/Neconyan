@@ -98,6 +98,7 @@ import { renderTemplateAsync } from './templates.js';
 import { SlashCommandEnumValue } from './slash-commands/SlashCommandEnumValue.js';
 import { callGenericPopup, Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
 import { t, translate, getCurrentLocale } from './i18n.js';
+import { formatLocalizedList } from './localization-format.js';
 import { createSelectPicker } from './select-picker.js';
 import { attachModelListSearch, focusModelListSearch, syncModelListSearchValue } from './model-list-search.js';
 import { formatModelLabelWithSource } from './model-family.js';
@@ -3852,8 +3853,8 @@ function updateChatCompletionReasoningAvailability() {
     };
     const names = support.supportedEfforts.map(value => labels[value]);
     const locale = getCurrentLocale() || 'en';
-    const supportedList = new Intl.ListFormat(locale, { type: 'conjunction' }).format(names);
-    const choices = new Intl.ListFormat(locale, { type: 'disjunction' }).format(names);
+    const supportedList = formatLocalizedList(names, locale, 'conjunction', () => translate('', 'and'));
+    const choices = formatLocalizedList(names, locale, 'disjunction', () => translate('', 'or'));
     for (const option of select.options) {
         const label = labels[option.value] ?? option.textContent;
         option.disabled = support.state === 'no-selector' || support.forbiddenEfforts.includes(option.value)
@@ -3889,6 +3890,7 @@ function updateChatCompletionReasoningAvailability() {
     const hint = document.getElementById(source === 'openrouter' ? 'openrouter_reasoning_effort_hint'
         : source === 'nanogpt' ? 'nanogpt_reasoning_effort_hint' : 'native_reasoning_effort_hint');
     if (hint) {
+        hint.setAttribute('data-i18n-ignore', '');
         hint.textContent = invalidNone ? noneMessage : support.state === 'no-selector' ? noSelectorMessage
             : support.state === 'unknown' && support.forbiddenEfforts.length ? mandatoryMessage
                 : aliasMessage ? aliasMessage

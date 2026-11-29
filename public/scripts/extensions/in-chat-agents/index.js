@@ -12,10 +12,12 @@ import { setPlotCompassObjectives } from './companion/companion-shared.js';
 import { buildPlotCompassControls, readPlotCompassControls } from './companion/plot-compass-controls.js';
 import { planMissingPlotCompassScripts } from './companion/plot-compass-regex-migration.js';
 import { composeCatalogueRevision, markAgentLibraryStartupSettled } from './library-startup.js';
+import { prepareSavedAgentRegexDisplay } from './regex-display-ingress.js';
 import { activateSendButtons, CLIENT_VERSION, chat, getChatGeneration, getCurrentChatId, getRequestHeaders, is_send_press, normalizeContentText, saveChatDebounced, saveSettings, saveSettingsDebounced, substituteParams } from '../../../script.js';
 import { getCurrentUserHandle } from '../../user.js';
 import { eventSource, event_types } from '../../events.js';
-import { t, translate } from '../../i18n.js';
+import { getCurrentLocale, t, translate } from '../../i18n.js';
+import { formatLocaleSlots, formatLocalizedCount } from '../../localization-format.js';
 import { is_group_generating } from '../../group-chats.js';
 import {
     areAgentsGloballyEnabled,
@@ -549,6 +551,9 @@ async function fetchAgentLibrary() {
     if (handle !== getCurrentUserHandle()) throw new Error('The active account changed.');
     if (settings.inChatAgentAccount !== undefined && settings.inChatAgentAccount !== handle) throw new Error('The signed-in account changed. Reload the page before editing agents.');
     if (!Array.isArray(settings.inChatAgents)) throw new Error('The server returned an invalid agent library.');
+    const displayProofs = prepareSavedAgentRegexDisplay(settings.inChatAgents);
+    if (displayProofs) await displayProofs;
+    if (handle !== getCurrentUserHandle()) throw new Error('The active account changed.');
     loadAgents(settings.inChatAgents, { account: settings.inChatAgentAccount ?? handle,
         isCurrent: () => handle === getCurrentUserHandle(), errors: settings.inChatAgentLoadErrors ?? [] });
     if (getAgentLibraryErrors().length) throw new Error(`Some agent files could not be read: ${getAgentLibraryErrors().map(item => item.file).join(', ')}. Repair them before running agents or saving a setup.`);
@@ -637,8 +642,9 @@ async function retryAgentSetupLoading() {
     }
 }
 
-async function confirmAgentSetupChange(header, text, okButton) {
-    const result = await Popup.show.confirm(escapeHtml(header), `<p>${escapeHtml(text)}</p>`, { okButton, cancelButton: 'Cancel' });
+async function confirmAgentSetupChange(header, text, okButton, { localizedHeader = false } = {}) {
+    const heading = localizedHeader ? `<span data-i18n-ignore>${escapeHtml(header)}</span>` : escapeHtml(header);
+    const result = await Popup.show.confirm(heading, `<p>${escapeHtml(text)}</p>`, { okButton, cancelButton: 'Cancel' });
     return result === POPUP_RESULT.AFFIRMATIVE;
 }
 
@@ -730,7 +736,10 @@ async function loadSelectedAgentSetup() {
 async function deleteSelectedAgentSetup() {
     if (!agentSetupOperationAllowed()) return;
     const preset = getAgentSetupPresetById(selectedAgentSetupId);
-    if (!preset || !await confirmAgentSetupChange(`Delete ${preset.name}?`, 'This deletes the saved setup only. Your agents stay as they are.', 'Delete')) return;
+    if (!preset || !await confirmAgentSetupChange(
+        formatLocaleSlots(translate('Delete ${0}?', 'scoped.ica.delete_setup', { fallbackKey: 'Delete ${0}?' }), preset.name),
+        'This deletes the saved setup only. Your agents stay as they are.', 'Delete', { localizedHeader: true },
+    )) return;
     const handle = getCurrentUserHandle();
     const canPersist = () => handle === getCurrentUserHandle();
     agentSetupOperationBusy = true;
@@ -763,6 +772,20 @@ let templates = [];
 function isBundledAgentName(agent) {
     const sourceId = String(agent?.sourceTemplateId ?? '').trim();
     return Boolean(sourceId) && templates.some(template => template?.id === sourceId && template?.name === agent.name);
+}
+
+function isBundledAgentDescription(agent) {
+    const sourceId = String(agent?.sourceTemplateId ?? '').trim();
+    return Boolean(sourceId && agent?.description) && templates.some(template => template?.id === sourceId && template.description === agent.description);
+}
+
+const DEFAULT_COMPANION_NAME = 'Companion Agent';
+
+function displayAgentName(agent) {
+    if (agent.companionStarterName === true && agent.name === DEFAULT_COMPANION_NAME) {
+        return translate('Companion Agent');
+    }
+    return isBundledAgentName(agent) ? translate(agent.name) : agent.name;
 }
 let templateLoadError = null;
 let templateRegexBundles = {};
@@ -1743,7 +1766,9 @@ function buildAgentVersionPill(agent) {
 
     if (hasTemplateUpdate(agent)) {
         const templateVersion = getTemplateVersionValue(findSourceTemplateForAgent(agent));
-        return `<button type="button" class="ica--card-pill ica--card-pill--version ica--card-pill--version-update" title="A newer version of this agent is available. Click to update it.">Update v${escapeHtml(agentVersion)} &rarr; v${escapeHtml(templateVersion)}</button>`;
+        const title = translate('A newer version of this agent is available. Click to update it.');
+        const caption = formatLocaleSlots(translate('Update v${0} → v${1}', 'scoped.ica.version_update'), agentVersion, templateVersion);
+        return `<button type="button" class="ica--card-pill ica--card-pill--version ica--card-pill--version-update" data-i18n-ignore title="${escapeHtml(title)}">${escapeHtml(caption)}</button>`;
     }
 
     return '';
@@ -2029,8 +2054,8 @@ function buildCompanionCardPill(agent) {
 function buildAgentQuickSummary(agent) {
     const companionExecution = isCompanionAgent(agent);
     const parts = [
-        getAgentCardPhaseLabel(agent),
-        companionExecution ? 'Companion note' : 'Prompt or reply',
+        translate(getAgentCardPhaseLabel(agent)),
+        companionExecution ? translate('Companion note') : translate('Prompt or reply'),
         t`Order ${getAgentOrderValue(agent)}`,
     ];
     const injectsBeforeReply = agent.phase === 'pre' || agent.phase === 'both';
@@ -2038,8 +2063,10 @@ function buildAgentQuickSummary(agent) {
         parts.push(t`depth ${agent.injection.depth}`);
     }
     const regexCount = getAgentRegexScripts(agent).length;
-    if (regexCount > 0) parts.push(regexCount === 1 ? '1 regex rule' : `${regexCount} regex rules`);
-    parts.push(`Version ${getAgentVersionValue(agent)}`);
+    if (regexCount > 0) parts.push(formatLocaleSlots(regexCount === 1
+        ? translate('${0} regex rule', 'scoped.ica.regex_rule_one')
+        : translate('${0} regex rules', 'scoped.ica.regex_rule_many'), regexCount));
+    parts.push(formatLocaleSlots(translate('Version ${0}', 'scoped.ica.version', { fallbackKey: 'Version ${0}' }), getAgentVersionValue(agent)));
     return parts.join(' · ');
 }
 
@@ -2189,7 +2216,9 @@ async function updateAllAgentsFromSourceTemplates() {
         .join('');
     const editedCount = outdatedAgents.filter(agent => agent.phaseLocked).length;
     const editedWarning = editedCount > 0
-        ? `<p class="ica--update-all-warning">${editedCount === 1 ? 'One of these agents has' : `${editedCount} of these agents have`} your own edits. Updating replaces ${editedCount === 1 ? 'its' : 'their'} prompt and settings with the new version.</p>`
+        ? `<p class="ica--update-all-warning" data-i18n-ignore>${escapeHtml(editedCount === 1
+            ? translate('One of these agents has your own edits. Updating replaces its prompt and settings with the new version.', 'scoped.ica.update_overwrite_one')
+            : formatLocaleSlots(translate('${0} of these agents have your own edits. Updating replaces their prompt and settings with the new version.', 'scoped.ica.update_overwrite_many'), editedCount))}</p>`
         : '';
     const result = await new Popup(
         `Update ${outdatedAgents.length} agent(s) to their latest templates? Your companion settings, context choices, enabled state, pin, order and profile overrides will be kept.${editedWarning}<ul class="ica--update-all-list">${names}</ul>`,
@@ -3136,7 +3165,12 @@ function updateBulkBar() {
     $('#ica--bulkBar button').not('#ica--bulkSelectAll, #ica--bulkClear, #ica--bulkCancel').prop('disabled', count === 0);
     $('#ica--bulkConnect').prop('disabled', companions < 2);
     $('#ica--bulkHistory, #ica--bulkHistoryOff, #ica--bulkHistoryDepth').prop('disabled', companions === 0);
-    $('#ica--bulkHistory').attr('title', `Keep notes from ${companions} selected ${companions === 1 ? 'companion' : 'companions'} in chat history`);
+    $('#ica--bulkHistory').attr('title', formatLocaleSlots(companions === 1
+        ? translate('Keep notes from ${0} selected companion in chat history', 'scoped.ica.kept_companion_one')
+        : translate('Keep notes from ${0} selected companions in chat history', 'scoped.ica.kept_companion_many'), companions))
+        .attr('data-i18n-ignore', '').find('span').text(translate('Keep in history'));
+    $('#ica--bulkHistoryDepth + span').text(translate('notes', 'scoped.ica.kept_notes_unit', { fallbackKey: 'notes' }))
+        .attr('data-i18n-ignore', '');
     $('#ica--bulkBar').toggle(selectModeActive);
     $('#ica--selectMode').toggleClass('is-active', selectModeActive);
 }
@@ -3555,7 +3589,8 @@ function syncAgentListKindTabs(agents, activeTab) {
                     const info = AGENT_CATEGORIES[kind];
                     return buildAgentListTabMarkup(kind, info.icon, info.label, kindCounts.get(kind) ?? 0);
                 }).join('');
-                strip.insertAdjacentHTML('beforeend', `<div class="ica--agent-tab-kinds" role="presentation"><span class="ica--agent-tab-heading" aria-hidden="true">Types</span>${markup}</div>`);
+                const types = translate('Types', 'scoped.ica.agent_types', { fallbackKey: 'Types' });
+                strip.insertAdjacentHTML('beforeend', `<div class="ica--agent-tab-kinds" role="presentation"><span class="ica--agent-tab-heading" aria-hidden="true" data-i18n-ignore>${escapeHtml(types)}</span>${markup}</div>`);
             }
         }
     }
@@ -3869,11 +3904,11 @@ function renderAgentList() {
             const card = $(`
                 <div class="ica--agent-card ${enabledClass}${selectModeActive ? ' ica--selectable' : ''}${selectedAgentIds.has(agent.id) ? ' ica--selected' : ''}" data-agent-id="${escapeHtml(agent.id)}">
                     <div class="ica--card-header">
-                        ${selectModeActive ? `<input type="checkbox" class="ica--card-select" title="Select agent" ${selectedAgentIds.has(agent.id) ? 'checked' : ''} />` : `<button type="button" class="ica--card-toggle ${toggleClass}" aria-pressed="${agentEnabled}" aria-label="${escapeHtml(agentEnabled ? t`Disable ${agent.name}` : t`Enable ${agent.name}`)}" title="${agentEnabled ? 'Disable' : 'Enable'}"></button>`}
+                        ${selectModeActive ? `<input type="checkbox" class="ica--card-select" title="Select agent" ${selectedAgentIds.has(agent.id) ? 'checked' : ''} />` : `<button type="button" class="ica--card-toggle ${toggleClass}" aria-pressed="${agentEnabled}" data-i18n-ignore aria-label="${escapeHtml(agentEnabled ? t`Disable ${agent.name}` : t`Enable ${agent.name}`)}" title="${escapeHtml(agentEnabled ? translate('Disable') : translate('Enable'))}"></button>`}
                         <div class="ica--card-identity">
-                            <span class="ica--card-name"${isBundledAgentName(agent) ? '' : ' data-i18n-ignore'}>${escapeHtml(agent.name)} <span class="ica--card-pill ica--card-pill--version">v${escapeHtml(getAgentVersionValue(agent))}</span></span>
+                            <span class="ica--card-name" data-i18n-ignore>${escapeHtml(displayAgentName(agent))} <span class="ica--card-pill ica--card-pill--version">v${escapeHtml(getAgentVersionValue(agent))}</span></span>
                             <span class="ica--card-mobile-phase">${escapeHtml(getAgentCardPhaseLabel(agent))}${companionExecution ? ' · Companion' : ''}</span>
-                            <span class="ica--card-desc">${escapeHtml(desc)}</span>
+                            <span class="ica--card-desc" data-i18n-ignore>${escapeHtml(isBundledAgentDescription(agent) ? translate(desc) : desc)}</span>
                         </div>
                         <div class="ica--card-header-actions">
                             <span class="ica--card-phase">${escapeHtml(getAgentCardPhaseLabel(agent))}</span>
@@ -3900,7 +3935,7 @@ function renderAgentList() {
                             ${isPathfinderAgent(agent) ? '' : `<button type="button" class="ica--card-btn ica--btn-run ica--quick-chip-apply" title="${escapeHtml(applyTitle)}" aria-label="${escapeHtml(applyAria)}"><i class="fa-solid ${applyIcon}"></i><span>${applyLabel}</span></button>`}
                             <div class="ica--card-settings-actions">
                                 <button type="button" class="ica--card-btn ica--btn-settings" title="Change the most common settings without opening the editor"><i class="fa-solid fa-sliders" aria-hidden="true"></i><span>Quick settings</span></button>
-                                <button type="button" class="ica--card-btn ica--btn-edit" title="Open the editor with every setting for this agent" aria-label="${escapeHtml(t`Edit ${agent.name}`)}"><i class="fa-solid fa-pen-to-square" aria-hidden="true"></i><span>Edit</span></button>
+                                <button type="button" class="ica--card-btn ica--btn-edit" data-i18n-ignore title="${escapeHtml(translate('Open the editor with every setting for this agent'))}" aria-label="${escapeHtml(t`Edit ${agent.name}`)}"><i class="fa-solid fa-pen-to-square" aria-hidden="true"></i><span>${escapeHtml(translate('Edit'))}</span></button>
                             </div>
                         </div>
                         <details class="ica--card-secondary">
@@ -4075,7 +4110,7 @@ function renderAgentList() {
             card.find('.ica--btn-delete').on('click', agentAction(async event => {
                 stopEvent(event);
                 const isCurrent = captureAgentSaveGuard([agent.id]);
-                const result = await new Popup('Delete agent "' + escapeHtml(agent.name) + '"?', POPUP_TYPE.CONFIRM).show();
+                const result = await new Popup(`<span data-i18n-ignore>${escapeHtml(formatLocaleSlots(translate('Delete agent "${0}"?', 'scoped.ica.delete_agent'), agent.name))}</span>`, POPUP_TYPE.CONFIRM).show();
                 if (result === POPUP_RESULT.AFFIRMATIVE) {
                     if (!isCurrent()) throw new Error('The agent changed. Reopen its deletion confirmation.');
                     await deleteAgentBatch([agent.id]);
@@ -4299,11 +4334,16 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
     // Both captions are built with t, so the title can be left alone by the localiser when it holds a name a person chose.
     editorEl.find('#ica--editor-title').text(existingAgent ? t`Edit ${agent.name}` : t`New agent`)
         .attr('data-i18n-ignore', existingAgent && !isBundledAgentName(agent) ? '' : null);
-    editorEl.find('#ica--editor-summary').text(existingAgent ? buildAgentQuickSummary(agent) : '').prop('hidden', !existingAgent);
+    editorEl.find('#ica--editor-summary').text(existingAgent ? buildAgentQuickSummary(agent) : '').attr('data-i18n-ignore', '').prop('hidden', !existingAgent);
 
     // Populate fields
-    editorEl.find('#ica--editor-name').val(agent.name);
+    const nameInput = editorEl.find('#ica--editor-name').val(agent.name);
+    let companionStarterName = agent.companionStarterName === true;
+    nameInput.on('input', () => { companionStarterName = false; });
     editorEl.find('#ica--editor-category').val(agent.category);
+    editorEl.find('#ica--editor-category option[value="randomizer"]')
+        .text(translate('Randomiser', 'scoped.ica.randomiser', { fallbackKey: 'Randomiser' }))
+        .attr('data-i18n-ignore', '');
     editorEl.find('#ica--editor-phase').val(agent.phase);
     editorEl.find('#ica--editor-execution').val(isCompanionAgent(agent) ? 'companion' : 'inline');
     editorEl.find('#ica--editor-description').val(agent.description);
@@ -5020,16 +5060,16 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
             <div class="ica--regex-editor">
                 ${generatedKit.usedFallback ? '<div class="ica--regex-note"><strong>Starter companion used.</strong> The response had an invalid format. Review this local starter before applying it.</div>' : ''}
                 <div class="ica--editor-section ica--regex-subsection">
-                    <strong>${escapeHtml(generatedKit.name)}</strong>
-                    <div class="ica--regex-note">${escapeHtml(generatedKit.description)}</div>
+                    <strong data-i18n-ignore>${escapeHtml(displayAgentName(generatedKit))}</strong>
+                    <div class="ica--regex-note" data-i18n-ignore>${escapeHtml(generatedKit.description)}</div>
                 </div>
                 <div class="ica--editor-section ica--regex-subsection">
                     <strong>Prompt</strong>
-                    <pre style="white-space:pre-wrap;max-height:260px;overflow-y:auto;padding:10px;border:1px solid var(--SmartThemeBorderColor);border-radius:8px;">${escapeHtml(generatedKit.prompt)}</pre>
+                    <pre style="white-space:pre-wrap;max-height:260px;overflow-y:auto;padding:10px;border:1px solid var(--SmartThemeBorderColor);border-radius:8px;" data-i18n-ignore>${escapeHtml(generatedKit.prompt)}</pre>
                 </div>
                 <div class="ica--editor-section ica--regex-subsection">
                     <strong>Settings</strong>
-                    <div class="ica--regex-note">Trigger: ${escapeHtml(generatedCompanion.trigger)}. Display: ${escapeHtml(generatedCompanion.displayMode)}. Format: ${escapeHtml(generatedCompanion.format)}. Context: ${escapeHtml(generatedCompanion.contextMessages)} messages. Max tokens: ${escapeHtml(generatedCompanion.maxTokens)}.</div>
+                    <div class="ica--regex-note" data-i18n-ignore>${escapeHtml(describeGeneratedCompanionSettings(generatedCompanion))}</div>
                 </div>
             </div>
         `);
@@ -5045,8 +5085,9 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         }
         assertEditorRequest(requestOptions);
 
-        if (!agentName && generatedKit.name) {
-            editorEl.find('#ica--editor-name').val(generatedKit.name);
+        if (!agentName && !nameInput.val()?.toString().trim() && generatedKit.name) {
+            nameInput.val(generatedKit.name);
+            companionStarterName = generatedKit.companionStarterName === true;
         }
         if (!description && generatedKit.description) {
             editorEl.find('#ica--editor-description').val(generatedKit.description);
@@ -5201,7 +5242,9 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
     async function saveEditorChanges() {
         if (!savedAgentIsCurrent()) throw new Error('The agent or account changed. Reopen the editor before saving.');
         // Read values back
-        agent.name = editorEl.find('#ica--editor-name').val().toString().trim() || 'Untitled Agent';
+        agent.name = nameInput.val().toString().trim() || 'Untitled Agent';
+        if (companionStarterName && agent.name === DEFAULT_COMPANION_NAME) agent.companionStarterName = true;
+        else delete agent.companionStarterName;
         agent.category = editorEl.find('#ica--editor-category').val().toString();
         agent.execution = agent.category === 'companion' || editorEl.find('#ica--editor-execution').val()?.toString() === 'companion'
             ? 'companion'
@@ -5489,10 +5532,10 @@ async function openTemplateBrowser() {
         const groupGrid = $('<div class="ica--group-grid"></div>');
         for (const group of allGroups) {
             const count = group.agentTemplateIds.length + (group.customAgents?.length ?? 0);
-            const countLabel = (count === 1
-                ? translate('${0} agent', 'scoped.ica.kit_agent_one')
-                : translate('${0} agents', 'scoped.ica.kit_agent_many')
-            ).replace('${0}', String(count));
+            const countLabel = formatLocalizedCount(count, getCurrentLocale(), {
+                one: () => translate('${0} agent', 'scoped.ica.kit_agent_one'),
+                many: () => translate('${0} agents', 'scoped.ica.kit_agent_many'),
+            });
             const card = $(`
                 <div class="ica--group-card">
                     <div class="ica--group-card-header">
@@ -5678,10 +5721,13 @@ async function openTemplateBrowser() {
                 continue;
             }
 
+            const subgroupLabel = subcategoryId === 'prose-quality'
+                ? translate('Prose', 'scoped.ica.library_prose', { fallbackKey: 'Prose' })
+                : translate(subcategory.label);
             categorySection.append(`
                 <div class="ica--template-subgroup-title">
                     <i class="fa-solid ${subcategory.icon}"></i>
-                    <span>${escapeHtml(subcategory.label)}</span>
+                    <span data-i18n-ignore>${escapeHtml(subgroupLabel)}</span>
                     <span>${subgroupTemplates.length}</span>
                 </div>
             `);
@@ -6217,8 +6263,18 @@ function buildTrackerPreviewPopupContent(generatedKit, sampleText, extraInstruct
     return previewContent;
 }
 
+function describeGeneratedCompanionSettings(companion) {
+    const trigger = companion.trigger === 'manual' ? translate('Only when I run it') : translate('Automatically after replies');
+    const display = companion.displayMode === 'panel' ? translate('Companion panel')
+        : companion.displayMode === 'hidden' ? translate('Hidden') : translate('Under replies');
+    const format = companion.format === 'html' ? translate('Safe HTML')
+        : companion.format === 'text' ? translate('Plain text') : translate('Markdown');
+    return formatLocaleSlots(translate('Trigger: ${0}. Display: ${1}. Format: ${2}. Context: ${3} messages. Max tokens: ${4}.', 'scoped.ica.generated_companion_settings'),
+        trigger, display, format, companion.contextMessages, companion.maxTokens);
+}
+
 function buildCompanionFallbackKit({ agentName, description, currentPrompt, goalText }) {
-    const name = agentName?.trim() || 'Companion Agent';
+    const chosenName = agentName?.trim();
     const goal = normalizeContentText(goalText || description || currentPrompt || 'watch for useful side notes').trim();
     const prompt = currentPrompt?.trim() || [
         'Read the latest assistant reply and recent context as a companion note taker.',
@@ -6228,7 +6284,8 @@ function buildCompanionFallbackKit({ agentName, description, currentPrompt, goal
     ].join('\n');
 
     return {
-        name,
+        name: chosenName || DEFAULT_COMPANION_NAME,
+        companionStarterName: !chosenName,
         description: description?.trim() || 'Companion note saved under assistant replies',
         prompt,
         companion: getCompanionConfig({
@@ -6249,9 +6306,11 @@ function buildCompanionFallbackKit({ agentName, description, currentPrompt, goal
 }
 
 function normalizeCompanionKitResponse(rawResult, fallbackKit) {
+    const chosenName = typeof rawResult?.name === 'string' ? rawResult.name.trim() : '';
     return {
         ...fallbackKit,
-        name: typeof rawResult?.name === 'string' && rawResult.name.trim() ? rawResult.name.trim() : fallbackKit.name,
+        name: chosenName || fallbackKit.name,
+        companionStarterName: !chosenName && fallbackKit.companionStarterName,
         description: typeof rawResult?.description === 'string' && rawResult.description.trim() ? rawResult.description.trim() : fallbackKit.description,
         prompt: typeof rawResult?.prompt === 'string' && rawResult.prompt.trim() ? rawResult.prompt.trim() : fallbackKit.prompt,
         companion: getCompanionConfig({ companion: rawResult?.companion ?? fallbackKit.companion }),
@@ -6562,9 +6621,11 @@ async function openPromptTransformHistoryPopup(messageIndex) {
     const preGenerationEntries = preGenerationHistory.map(buildPreGenerationInterceptEntryMarkup).join('');
     const postGenerationEntries = history.map((entry, i) => {
         const timestamp = entry.timestamp ? new Date(entry.timestamp).toLocaleString() : '';
+        const name = !entry.agentId && entry.mode === 'continue' && entry.agentName === 'Continued'
+            ? translate('Continued', 'scoped.ica.history_continued', { fallbackKey: 'Continued' }) : entry.agentName || translate('Agent');
         return `
             <div class="ica-transform-history-entry" data-index="${i}">
-                <h5>${escapeHtml(entry.agentName || 'Agent')} <small>(${escapeHtml(entry.mode || 'replace')})</small></h5>
+                <h5><span data-i18n-ignore>${escapeHtml(name)}</span> <small>(${escapeHtml(entry.mode || 'replace')})</small></h5>
                 <small>${escapeHtml(`Order ${entry.order ?? 'n/a'} | Model: ${describeAgentRunModel(entry) || 'Current model'}`)}</small>
                 <small>${timestamp}</small>
                 <div class="ica-transform-diff">${buildPromptTransformDiffMarkup(entry.beforeText ?? '', entry.afterText ?? '')}</div>
@@ -6980,7 +7041,7 @@ async function refineLLMCall(systemPrompt, userPrompt, connectionProfile = '', o
     const response = await requestPromptTransform({
         category: 'custom', connectionProfile,
         modelOverride: options.modelOverride || '', execution: options.execution || 'inline',
-    }, messages, DEFAULT_AGENT_MAX_TOKENS, options);
+    }, messages, DEFAULT_AGENT_MAX_TOKENS, { ...options, editorOwned: true });
     assertEditorRequest(options);
     if (response.lengthLimited) throw new Error('The response reached its output limit. Try a shorter request.');
     if (!response.output?.trim()) throw new Error('The model returned no output.');
@@ -7570,7 +7631,9 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
         await setAgentsChatHistory([...selectedAgentIds], true, depth);
         toastr.success(depth === 'all'
             ? 'Selected companions keep all their notes in chat history.'
-            : `Selected companions keep their last ${depth} ${depth === 1 ? 'note' : 'notes'} in chat history.`);
+            : formatLocaleSlots(depth === 1
+                ? translate('Selected companions keep their last ${0} note in chat history.', 'scoped.ica.keep_selected_note_one')
+                : translate('Selected companions keep their last ${0} notes in chat history.', 'scoped.ica.keep_selected_note_many'), depth));
     }));
     $('#ica--bulkHistoryOff').on('click', agentAction(async () => {
         await setAgentsChatHistory([...selectedAgentIds], false);

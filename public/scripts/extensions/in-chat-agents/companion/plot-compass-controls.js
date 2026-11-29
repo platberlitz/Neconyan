@@ -1,3 +1,4 @@
+import { translate } from '../../../i18n.js';
 import { escapeHtml } from '../../../utils.js';
 import { getPlotCompassIdentity } from './plot-compass-context.js';
 import { getPlotCompassObjective, getPlotCompassScopeKey, isPlotCompassObjectiveEnabled, PLOT_COMPASS_OBJECTIVE_MAX_CHARS, PLOT_COMPASS_SCOPES } from './companion-shared.js';
@@ -5,13 +6,31 @@ import { getPlotCompassObjective, getPlotCompassScopeKey, isPlotCompassObjective
 export function buildPlotCompassControls(agent, { panel = false, editor = false, identity = getPlotCompassIdentity() } = {}) {
     const settings = agent.settings ?? {};
     const labels = { global: 'Global', character: identity.groupId ? 'This group' : 'This character card', chat: 'This chat only' };
+    const accessibleLabels = {
+        global: [
+            translate('Include Global objective', 'scoped.ica.plot_include_global'),
+            translate('Global Plot Objective', 'scoped.ica.plot_edit_global'),
+        ],
+        character: identity.groupId ? [
+            translate('Include This group objective', 'scoped.ica.plot_include_group'),
+            translate('This group Plot Objective', 'scoped.ica.plot_edit_group'),
+        ] : [
+            translate('Include This character card objective', 'scoped.ica.plot_include_character'),
+            translate('This character card Plot Objective', 'scoped.ica.plot_edit_character'),
+        ],
+        chat: [
+            translate('Include This chat only objective', 'scoped.ica.plot_include_chat'),
+            translate('This chat only Plot Objective', 'scoped.ica.plot_edit_chat'),
+        ],
+    };
     const layers = PLOT_COMPASS_SCOPES.map(scope => {
         const available = Boolean(getPlotCompassScopeKey(scope, identity));
         const objective = escapeHtml(getPlotCompassObjective(settings, identity, scope));
         const enabled = isPlotCompassObjectiveEnabled(settings, identity, scope);
+        const [includeLabel, objectiveLabel] = accessibleLabels[scope];
         return `<div class="ica--plot-objective-layer">
-            <label class="checkbox_label"><input type="checkbox" data-role="plot-compass-enabled" data-plot-scope="${scope}" data-plot-saved-value="${enabled}" aria-label="Include ${labels[scope]} objective"${enabled ? ' checked' : ''}${available ? '' : ' disabled'}><span>${labels[scope]}</span></label>
-            <textarea class="text_pole textarea_compact" rows="1" data-role="plot-compass-objective" data-plot-scope="${scope}" data-plot-available="${available}" data-plot-saved-value="${objective}" maxlength="${PLOT_COMPASS_OBJECTIVE_MAX_CHARS}" placeholder="${available ? 'Where should the story go?' : 'Open a chat to set this objective'}" aria-label="${labels[scope]} Plot Objective"${available ? '' : ' disabled'}>${objective}</textarea>
+            <label class="checkbox_label"><input type="checkbox" data-role="plot-compass-enabled" data-plot-scope="${scope}" data-plot-saved-value="${enabled}" data-i18n-ignore aria-label="${escapeHtml(includeLabel)}"${enabled ? ' checked' : ''}${available ? '' : ' disabled'}><span>${labels[scope]}</span></label>
+            <textarea class="text_pole textarea_compact" rows="1" data-role="plot-compass-objective" data-plot-scope="${scope}" data-plot-available="${available}" data-plot-saved-value="${objective}" maxlength="${PLOT_COMPASS_OBJECTIVE_MAX_CHARS}" data-i18n-ignore placeholder="${escapeHtml(available ? translate('Where should the story go?') : translate('Open a chat to set this objective'))}" aria-label="${escapeHtml(objectiveLabel)}"${available ? '' : ' disabled'}>${objective}</textarea>
         </div>`;
     }).join('');
     return `

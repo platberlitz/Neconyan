@@ -30,6 +30,11 @@ await jest.unstable_mockModule('../public/scripts/ui-motion.js', () => ({
     },
 }));
 
+await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+    t: (strings, ...values) => String.raw({ raw: strings }, ...values),
+    translate: text => text,
+}));
+
 globalThis.document = {
     getElementById: (id) => {
         if (id === 'settings-drawer') return drawer;

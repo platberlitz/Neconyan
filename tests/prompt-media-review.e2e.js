@@ -92,6 +92,67 @@ test('opening legacy attachments keeps their descriptions subject to the image c
     ]);
 });
 
+test('duplicate image repairs show the exact translated status once', async ({ app }) => {
+    const account = await app.account();
+    const page = await account.open({ workspace: false });
+    const choices = 'This repair ID already has different choices.';
+    const savedInputs = 'This repair already has different saved inputs.';
+    await page.evaluate(async ({ avatar, url, choices, savedInputs }) => {
+        const core = await import('/script.js');
+        const { addLocaleData, getCurrentLocale } = await import('/scripts/i18n.js');
+        addLocaleData(getCurrentLocale(), {
+            [choices]: 'Fixture conflict: choices',
+            [savedInputs]: 'Fixture conflict: saved inputs',
+            'Fixture conflict: choices': 'This would be a second lookup.',
+            'Fixture conflict: saved inputs': 'This would also be a second lookup.',
+        });
+        const context = window.SillyTavern.getContext();
+        await context.getCharacters();
+        await core.selectCharacterById(context.characters.findIndex(char => char.avatar === avatar), { switchMenu: false });
+        core.chat.push({ name: 'User', is_user: true, is_system: false, mes: 'Keep this repair fixture.', extra: {
+            media: [{ type: 'image', url, title: 'An image for review' }],
+        } });
+        if (!await core.saveChatConditional()) throw new Error('Fixture chat was not saved.');
+        void (await import('/scripts/prompt-media-ui.js')).showPromptMediaReview();
+    }, { avatar: account.avatar, url: `data:image/png;base64,${png.toString('base64')}`, choices, savedInputs });
+    let firstKey;
+    let mode = 'first';
+    await page.route('**/api/roleplay/images/apply', async route => {
+        const request = route.request().postDataJSON();
+        if (mode === 'first') {
+            firstKey = request.key;
+            await route.continue();
+        } else if (mode === 'reuse') {
+            const response = await route.fetch({ postData: { ...request, key: firstKey } });
+            await route.fulfill({ response });
+        } else {
+            // The defensive reservation guard has no ordinary UI route.
+            await route.fulfill({ status: 409, json: { error: savedInputs, code: 'ROLEPLAY_IMAGE_RECOVERY' } });
+        }
+    });
+    const panel = page.locator('#prompt-media-review');
+    const choice = panel.getByRole('combobox', { name: 'What the model receives from this image' });
+    const save = panel.getByRole('button', { name: 'Save choice', exact: true });
+    const status = panel.getByRole('status');
+    await choice.selectOption('display-only');
+    await save.click();
+    await expect(status).toHaveText('Saved. Change history keeps a backup of the chat from before this change: you can download it, or undo the change while the chat stays unchanged.');
+    mode = 'reuse';
+    await choice.selectOption('include');
+    const conflict = page.waitForResponse(response => response.url().endsWith('/images/apply'));
+    await save.click();
+    const response = await conflict;
+    expect(response.status()).toBe(409);
+    expect(await response.json()).toEqual({ error: choices, code: 'ROLEPLAY_IMAGE_RECOVERY' });
+    await expect(status).toHaveText('Fixture conflict: choices');
+    await expect(status).toHaveAttribute('data-i18n-ignore', '');
+
+    mode = 'mocked-reservation';
+    await save.click();
+    await expect(status).toHaveText('Fixture conflict: saved inputs');
+    await expect(status).toHaveAttribute('data-i18n-ignore', '');
+});
+
 const confirmOk = page => page.locator('dialog.popup:not(:has(#prompt-media-review)) .popup-button-ok');
 async function chatFiles(root) {
     const found = [];

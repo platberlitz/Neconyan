@@ -1,12 +1,13 @@
 /* global document, window, getComputedStyle */
 /* eslint-disable playwright/no-conditional-in-test -- Exercise the same contract across reply locations and viewports. */
 import { execFileSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { expect } from '@playwright/test';
 import { acknowledgeActiveSettings, test } from './neconyan-conversation-durable-fixture.js';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
-import { compileStructuredPrefill } from '../public/scripts/structured-prefill.js';
+import { compileStructuredPrefill, STRUCTURED_PREFILL_PRESETS } from '../public/scripts/structured-prefill.js';
 import { decodePrefillStream } from '../src/structured-prefill.js';
 
 test.setTimeout(180000);
@@ -29,6 +30,77 @@ async function capture(page, filename) {
     await settleCssTransitions(page);
     await page.screenshot({ path: path.join(screenshots, filename) });
 }
+
+test('L10N-36: bundled descriptions and reply checks localise without rewriting starter data', async ({ app }) => {
+    const account = await app.account({ activeConnection: true });
+    await account.context.addInitScript(() => window.localStorage.setItem('language', 'de-de'));
+    await account.context.route('**/locales/neconyan/de-de.json', async route => {
+        const response = await route.fetch();
+        await route.fulfill({ response, json: { ...await response.json(),
+            'The starter model failed.': 'Fixture: Starter fehlgeschlagen.',
+            'The main reply continued with an empty [[pg]] slot.': 'Fixture: Weiter mit leerem [[pg]].',
+            'Save a model in this connection profile.': 'Fixture: Modell im Profil speichern.',
+            Notes: 'Fixture: Notes must stay raw inside warnings.',
+        } });
+    });
+    const page = await account.open({ workspace: false });
+    const dictionary = JSON.parse(await readFile(new URL('../public/locales/neconyan/de-de.json', import.meta.url), 'utf8'));
+    await openControls(page);
+    await expect(page.locator('html')).toHaveAttribute('lang', 'de-de');
+    const details = page.locator('#structured-prefill-settings');
+    await expect(details).toHaveJSProperty('open', true);
+    const description = details.locator('[data-sp-description]');
+    const bundled = details.locator('[data-sp-bundled]');
+    const starter = details.locator('[data-sp="override_prefill_text"]');
+    await expect(bundled).toBeVisible();
+    const defaultDescription = dictionary['Choose a preset, check its starter template, then turn on Structured Prefill. Your saved presets stay separate.'];
+    await expect(description).toHaveText(defaultDescription);
+    await expect(starter).toHaveAttribute('placeholder', dictionary['I feel [[opt:calm|curious]]. [[keep]]']);
+    for (const preset of STRUCTURED_PREFILL_PRESETS) {
+        await bundled.selectOption(preset.name);
+        await expect(bundled).toHaveValue(preset.name);
+        await expect(bundled.locator('option:checked')).toHaveText(dictionary[preset.name] ?? preset.name);
+        await expect(description).toHaveText(dictionary[preset.description]);
+        await expect(starter).toHaveValue(preset.override_prefill_text);
+        await description.evaluate(async () => (await import('/scripts/i18n.js')).applyLocale(document));
+        await expect(description).toHaveText(dictionary[preset.description]);
+    }
+    await bundled.selectOption('');
+    await expect(description).toHaveText(defaultDescription);
+    await expect(starter).toHaveValue('[[pg]]');
+    await starter.fill('[[opt:Default|Curious]]: {{char}} [[keep]]');
+    await expect(starter).toHaveValue('[[opt:Default|Curious]]: {{char}} [[keep]]');
+    await expect(description).toHaveText(defaultDescription);
+    const status = details.locator('[data-sp-verification]');
+    await status.evaluate(async () => {
+        const { reportStructuredPrefillStatus } = await import('/scripts/structured-prefill.js');
+        reportStructuredPrefillStatus({ verification: 'matched', method: 'instructions', source: 'custom',
+            model: 'Default ${0}', starter: 'generated', warnings: ['Notes'] });
+    });
+    await expect(status).toHaveText([
+        dictionary['Provider accepted the request. Reply matches the full pattern.'],
+        dictionary['Instructions are best effort.'],
+        'custom · Default ${0}',
+        dictionary['Starter model supplied the opening.'],
+        'Notes',
+    ].join(' '));
+    for (const [detail, expected] of [
+        ['', 'Fixture: Starter fehlgeschlagen. Fixture: Weiter mit leerem [[pg]].'],
+        ['Save a model in this connection profile.', 'Fixture: Starter fehlgeschlagen. Fixture: Modell im Profil speichern. Fixture: Weiter mit leerem [[pg]].'],
+        ['Notes', 'Fixture: Starter fehlgeschlagen. Notes Fixture: Weiter mit leerem [[pg]].'],
+    ]) {
+        await status.evaluate(async (_element, detail) => {
+            const { reportStructuredPrefillStatus, structuredPrefillStarterWarning } = await import('/scripts/structured-prefill.js');
+            reportStructuredPrefillStatus({
+                verification: 'matched', source: 'custom', model: 'Default ${0}', starter: 'failed',
+                warnings: [structuredPrefillStarterWarning(detail), 'Notes'],
+            });
+        }, detail);
+        await expect(status).toHaveText([
+            dictionary['Provider accepted the request. Reply matches the full pattern.'], 'custom · Default ${0}', expected, 'Notes',
+        ].join(' '));
+    }
+});
 
 for (const [location, phone] of [['browser', false], ['server', true]]) {
     test(`${location} Starter sends a separate request with expanded chat stops`, async ({ app }) => {

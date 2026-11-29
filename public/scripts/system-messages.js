@@ -34,12 +34,12 @@ export const system_message_types = {
 
 export async function initSystemMessages() {
     const [help, hotkeys, formatting, welcome, welcomePrompt, assistantNote] = await Promise.all([
-        renderTemplateAsync('help'),
-        renderTemplateAsync('hotkeys'),
-        renderTemplateAsync('formatting'),
-        renderTemplateAsync('welcome', { displayVersion }),
-        renderTemplateAsync('welcomePrompt'),
-        renderTemplateAsync('assistantNote'),
+        renderTemplateAsync('help', {}, true, 'message'),
+        renderTemplateAsync('hotkeys', {}, true, 'message'),
+        renderTemplateAsync('formatting', {}, true, 'message'),
+        renderTemplateAsync('welcome', { displayVersion }, true, 'message'),
+        renderTemplateAsync('welcomePrompt', {}, true, 'message'),
+        renderTemplateAsync('assistantNote', {}, true, 'message'),
     ]);
     /** @type {ChatMessage} */
     const defaultMessage = {

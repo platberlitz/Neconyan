@@ -1,3 +1,5 @@
+import { translate } from '../../../i18n.js';
+import { formatLocaleSlots } from '../../../localization-format.js';
 import { escapeHtml } from '../../../utils.js';
 import { getAgents, getCompanionConfig, isCompanionAgent } from '../agent-store.js';
 import { getCompanionReferenceIds } from './companion-shared.js';
@@ -234,7 +236,6 @@ export function buildCompanionQuickControlsHtml(agent, { scope = 'card' } = {}) 
     const config = getCompanionConfig(agent);
     const companions = getOtherCompanions(agent);
     const id = escapeHtml(agent.id);
-    const name = escapeHtml(agent.name);
     const depth = config.includeAllChatHistory ? '' : String(config.chatHistoryDepth);
     const insertDepth = config.chatHistoryInsertDepth === null || config.chatHistoryInsertDepth === undefined ? '' : String(config.chatHistoryInsertDepth);
     const open = isCompanionLinksOpen(scope, agent.id);
@@ -251,16 +252,16 @@ export function buildCompanionQuickControlsHtml(agent, { scope = 'card' } = {}) 
                     <span>Keep in chat</span>
                 </label>
                 <label class="ica--companion-quick-depth" title="How many recent notes stay in chat history. Leave blank to keep all of them.">
-                    <input type="number" class="text_pole" min="1" step="1" inputmode="numeric" placeholder="All" value="${depth}" data-quick-depth aria-label="Notes to keep in chat history for ${name} (blank keeps all)">
-                    <span>notes</span>
+                    <input type="number" class="text_pole" min="1" step="1" inputmode="numeric" placeholder="${escapeHtml(translate('All'))}" value="${depth}" data-quick-depth aria-label="${escapeHtml(formatLocaleSlots(translate('Notes to keep in chat history for ${0} (blank keeps all)', 'scoped.ica.keep_notes_aria'), agent.name))}" data-i18n-ignore>
+                    <span data-i18n-ignore>${escapeHtml(translate('notes', 'scoped.ica.kept_notes_unit', { fallbackKey: 'notes' }))}</span>
                 </label>
                 <label class="ica--companion-quick-depth ica--companion-quick-insert" title="Depth Insertion: how many messages up from the newest reply the kept-notes block sits. Setting a depth switches kept notes to one labelled block. Leave blank to use the agent's Position and Depth fields.">
-                    <input type="number" class="text_pole" min="0" max="99" step="1" inputmode="numeric" placeholder="Auto" value="${insertDepth}" data-quick-insert-depth aria-label="Depth to insert kept notes for ${name} (blank uses the agent's fields)">
-                    <span>at depth</span>
+                    <input type="number" class="text_pole" min="0" max="99" step="1" inputmode="numeric" placeholder="${escapeHtml(translate('Auto'))}" value="${insertDepth}" data-quick-insert-depth aria-label="${escapeHtml(formatLocaleSlots(translate('Depth to insert kept notes for ${0} (blank uses the agent\'s fields)', 'scoped.ica.keep_notes_depth_aria'), agent.name))}" data-i18n-ignore>
+                    <span data-i18n-ignore>${escapeHtml(translate('at depth', 'scoped.ica.kept_notes_depth', { fallbackKey: 'at depth' }))}</span>
                 </label>
             </div>
             <details class="ica--companion-quick-links"${open ? ' open' : ''}${isConnected ? ' data-connected="true"' : ''}>
-                <summary><i class="fa-solid fa-link" aria-hidden="true"></i><span>Connections</span><small>${escapeHtml(summaryText)}</small></summary>
+                <summary><i class="fa-solid fa-link" aria-hidden="true"></i><span data-i18n="scoped.links.connections">Connections</span><small>${escapeHtml(summaryText)}</small></summary>
                 ${groups}
                 ${companions.length ? '<button type="button" class="menu_button ica--companion-quick-more" data-quick-more>More connection options</button>' : ''}
             </details>

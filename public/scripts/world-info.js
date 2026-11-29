@@ -3589,25 +3589,32 @@ function enableKeysInputHelper({ template, entry, entryPropName, name, data }) {
     });
 
     function templateStyling(item, { searchStyle = false } = {}) {
-        const content = $('<span>').addClass('item').text(item.text).attr('title', `${item.text}\n\nClick to edit`);
+        const edit = t`Click to edit`;
+        const content = $('<span>').addClass('item').text(item.text).attr({
+            title: `${item.text}\n\n${edit}`,
+            'data-i18n-ignore': '',
+        });
         const isRegex = isValidRegex(item.text);
         if (isRegex) {
             content.html(highlightRegex(item.text));
-            content.addClass('regex_item').prepend($('<span>').addClass('regex_icon').text('•*').attr('title', 'Regex'));
+            content.addClass('regex_item').prepend($('<span>').addClass('regex_icon').text('•*').attr('title', t`Regex`));
         } else if (classifyKey(item.text) === 'invalid-regex') {
             const warning = t`Looks like a regex but is not valid, so SillyTavern matches it as plain text.`;
-            content.addClass('invalid_regex_item').attr('title', `${item.text}\n\n${warning}\n\nClick to edit`)
+            content.addClass('invalid_regex_item').attr('title', `${item.text}\n\n${warning}\n\n${edit}`)
                 .prepend($('<span>').addClass('regex_icon invalid_regex_icon fa-solid fa-triangle-exclamation').attr({ title: warning, 'aria-label': warning }));
         }
         if (searchStyle && item.count) {
+            const title = item.count === 1 ? t`Used as a key ${item.count} time in this lorebook`
+                : t`Used as a key ${item.count} times in this lorebook`;
             const wrapper = $('<span>').addClass('result_block').append(content);
-            wrapper.append($('<span>').addClass('item_count').text(item.count).attr('title', `Used as a key ${item.count} ${item.count != 1 ? 'times' : 'time'} in this lorebook`));
+            wrapper.append($('<span>').addClass('item_count').text(item.count).attr('title', title));
             return wrapper;
         }
         return content;
     }
 
     if (isFancyInput) {
+        input.attr('data-i18n-ignore', '');
         select2ModifyOptions(input, entry[entryPropName], { select: true, changeEventArgs: { skipReset: true, noSave: true } });
         input.select2({
             ajax: dynamicSelect2DataViaAjax(() => worldEntryKeyOptionsCache),
@@ -3616,9 +3623,32 @@ function enableKeysInputHelper({ template, entry, entryPropName, name, data }) {
             // @ts-ignore
             tokenizer: customTokenizer,
             placeholder: input.attr('placeholder'),
+            language: {
+                noResults: () => t`No results found`,
+                searching: () => t`Searching…`,
+                removeItem: () => t`Remove item`,
+                removeAllItems: () => t`Remove all items`,
+                search: () => t`Search`,
+                errorLoading: () => t`The results could not be loaded.`,
+                loadingMore: () => t`Loading more results…`,
+                inputTooLong: ({ input, maximum }) => {
+                    const count = input.length - maximum;
+                    return count === 1 ? t`Please delete ${count} character` : t`Please delete ${count} characters`;
+                },
+                inputTooShort: ({ input, minimum }) => {
+                    const count = minimum - input.length;
+                    return count === 1 ? t`Please enter ${count} more character` : t`Please enter ${count} more characters`;
+                },
+                maximumSelected: ({ maximum }) => maximum === 1
+                    ? t`You can only select ${maximum} item` : t`You can only select ${maximum} items`,
+            },
             templateResult: item => templateStyling(item, { searchStyle: true }),
             templateSelection: item => templateStyling(item),
         });
+        // Select2 copies keyword names into its own titles and writes the resolved
+        // captions itself. The general localiser must leave those strings alone.
+        input.next('.select2-container').attr('data-i18n-ignore', '');
+        input.data('select2')?.$dropdown?.attr('data-i18n-ignore', '');
 
         // TypeScript-safe event handler
         /**

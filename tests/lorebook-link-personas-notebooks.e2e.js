@@ -213,8 +213,15 @@ for (const device of ['desktop', 'phone']) {
             test.setTimeout(180000);
             const { account, page } = await setup(app, phone);
             const ids = await notebook(page);
+            await page.evaluate(async () => {
+                const { addLocaleData, getCurrentLocale } = await import('/scripts/i18n.js');
+                addLocaleData(getCurrentLocale(), { 'scoped.notebooks.lore_published_at': 'Fixture published [${0}]' });
+            });
             const details = await openNote(page, ids);
             await expect(details.getByText(`Lore entry: Healing (${TARGET})`)).toBeVisible();
+            const publishedAt = (await linked(page, ids)).bindings[0].publishedAt;
+            const formatted = await page.evaluate(async timestamp => (await import('/scripts/notebooks/dom.js')).formatTime(timestamp), publishedAt);
+            await expect(details.locator('li.notes-binding .notes-hint')).toContainText(`Fixture published [${formatted}]`);
             await hideNotes(page);
 
             await openBook(page, TARGET);

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, test, expect, jest, beforeEach, afterEach } from '@jest/globals';
+import { assembleLocaleData } from '../public/scripts/locale-assembly.js';
 
 describe('companion tracker panel', () => {
     let chat;
@@ -47,7 +48,7 @@ describe('companion tracker panel', () => {
         };
     }
 
-    async function importPanel() {
+    async function importPanel({ translate = text => text } = {}) {
         jest.resetModules();
         isCompanionRunStoppableMock = jest.fn(() => true);
         stopCompanionRunMock = jest.fn(async () => true);
@@ -76,6 +77,7 @@ describe('companion tracker panel', () => {
 
         // The real i18n.js needs more of power-user.js than this suite provides. This one records each key and returns the English text.
         await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+            translate,
             t: (strings, ...values) => {
                 translatedKeys.push(strings.reduce((key, part, index) => key + part + (index < values.length ? `\${${index}}` : ''), ''));
                 return strings.reduce((text, part, index) => text + part + (index < values.length ? values[index] : ''), '');
@@ -593,6 +595,33 @@ describe('companion tracker panel', () => {
         // already produced state, otherwise manual companions can only regenerate the first run
         // and never pick up a newer assistant reply from the draggable panel.
         expect(html).toMatch(/<section class="ica--tpanel-agent"[\s\S]*?data-message-index="0"[\s\S]*?data-action="panel-run-latest"[\s\S]*?<\/section>/);
+    });
+
+    test.each([
+        ['tr-tr', 'Henüz durum yok. Sonraki yanıttan sonra görünecek.'],
+        ['de-de', 'Noch kein Zustand vorhanden. Er erscheint nach der nächsten Antwort.'],
+    ])('preserves the shipped automatic empty-state translation in %s and keeps the manual sentence whole', async (locale, expected) => {
+        const readLocale = file => JSON.parse(fs.readFileSync(new URL(`../public/locales/${file}`, import.meta.url), 'utf8'));
+        const { dictionary, scoped } = assembleLocaleData({
+            base: readLocale(`${locale}.json`),
+            supplement: readLocale(`neconyan/${locale}.json`),
+            catalogue: readLocale('neconyan/en-aliases.json'),
+        });
+        const translate = (text, key = text, { fallbackKey } = {}) => {
+            const isScoped = key.startsWith('scoped.');
+            const table = isScoped ? scoped : dictionary;
+            if (Object.hasOwn(table, key)) return table[key] || text;
+            return isScoped && typeof fallbackKey === 'string' ? dictionary[fallbackKey] || text : text;
+        };
+        agents = ['auto', 'manual'].map(trigger => ({
+            id: trigger, name: trigger, execution: 'companion', enabled: true, companion: { trigger, displayMode: 'panel' },
+        }));
+        const panel = await importPanel({ translate });
+        const emptyLabels = () => Array.from(panel.buildPanelHtml().matchAll(/<div class="ica--cdash-empty" data-i18n-ignore>([^<]*)<\/div>/g), match => match[1]);
+        expect(emptyLabels()).toEqual([expected, 'No state yet. It will appear after the next reply you run it on.']);
+        scoped['scoped.ica.panel_empty_auto'] = 'Fixture: automatic status.';
+        scoped['scoped.ica.panel_empty_manual'] = 'Fixture: manual status.';
+        expect(emptyLabels()).toEqual(['Fixture: automatic status.', 'Fixture: manual status.']);
     });
 
     test('offers labelled Run all, Run automatic and Run failed again buttons under the panel header', async () => {

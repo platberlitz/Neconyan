@@ -56,7 +56,7 @@ function getUrlAsync(url) {
  * @param {string} templateId ID of the template to render
  * @param {Record<string, any>} templateData The data to pass to the template
  * @param {boolean} sanitize Should the template be sanitized with DOMPurify
- * @param {boolean} localize Should the template be localized
+ * @param {boolean|'message'} localize Localize the template. Use 'message' for HTML stored as chat content.
  * @param {boolean} fullPath Should the template ID be treated as a full path or a relative path
  * @returns {Promise<string>} Rendered template
  */
@@ -93,7 +93,7 @@ export async function renderTemplateAsync(templateId, templateData = {}, sanitiz
         }
 
         if (localize) {
-            result = applyLocale(result);
+            result = applyLocale(result, { retainProvenance: localize !== 'message' });
         }
 
         return result;
@@ -108,7 +108,7 @@ export async function renderTemplateAsync(templateId, templateData = {}, sanitiz
  * @param {string} templateId ID of the template to render
  * @param {Record<string, any>} templateData The data to pass to the template
  * @param {boolean} sanitize Should the template be sanitized with DOMPurify
- * @param {boolean} localize Should the template be localized
+ * @param {boolean|'message'} localize Localize the template. Use 'message' for HTML stored as chat content.
  * @param {boolean} fullPath Should the template ID be treated as a full path or a relative path
  * @returns {string} Rendered template
  *
@@ -137,7 +137,7 @@ export function renderTemplate(templateId, templateData = {}, sanitize = true, l
         }
 
         if (localize) {
-            result = applyLocale(result);
+            result = applyLocale(result, { retainProvenance: localize !== 'message' });
         }
 
         return result;

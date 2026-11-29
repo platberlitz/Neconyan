@@ -12,10 +12,11 @@ import { messageHistoryPlan } from './history-policy.js';
 import { flushMewmoryConfigAutosave, mewmoryConfigAutosave } from './config-autosave.js';
 import { conversationState } from '../neconyan-conversation/state.js';
 import { cancelJob } from '../jobs.js';
-import { uuidv4 } from '../utils.js';
+import { escapeHtml, uuidv4 } from '../utils.js';
 import { getPreparedMewmoryContext, setPreparedMewmoryContext } from '../extensions/in-chat-agents/agent-context-macros.js';
 import { isAgentWorkPending, waitForAgentWorkIdle } from '../extensions/in-chat-agents/agent-work-state.js';
 import { t, translate } from '../i18n.js';
+import { formatLocaleSlots } from '../localization-format.js';
 import { getGroupPromptViewers, hasRestrictedGroupHistory } from '../group-chat-visibility.js';
 import { MEWMORY_CATCH_UP_TIMEOUT_MS, observeMewmoryCatchUp } from './catch-up.js';
 import { decorateMessages, MEWMORY_OFF_RECORD_KEY, putBackOnRecord, recallSummary, stampMessage } from './in-chat.js';
@@ -419,8 +420,8 @@ export async function hideOverflowMessages({ limit } = {}) {
     const flushed = await flushMewmoryConfigAutosave();
     if (scope !== getMewmoryScope()) return 0;
     if (!flushed.ok) {
-        toastr.error('Mewmory settings could not be saved before hiding old messages: '
-            + (flushed.error || 'the settings in the Mewmory panel are incomplete.'));
+        toastr.error(formatLocaleSlots(translate('Mewmory settings could not be saved before hiding old messages: ${0}', 'scoped.mewmory.manual_hide_settings_error'),
+            flushed.error || translate('the settings in the Mewmory panel are incomplete.')));
         return 0;
     }
     if (!mewmory.config) {
@@ -471,13 +472,17 @@ export async function hideOverflowMessages({ limit } = {}) {
                 + value.toLocaleString() + ' tokens yet, so nothing needs hiding.');
         return 0;
     }
-    const answer = await new Popup('This chat reached your Mewmory hiding trigger of ' + value.toLocaleString() + ' tokens. Hide the '
-        + plan.indices.length + ' older visible ' + (plan.indices.length === 1 ? 'message' : 'messages')
-        + ' in one go? The latest reply and any messages after it stay visible, and counting starts again from what remains. '
-        + (mewmory.config?.roles?.extractor?.enabled
-            ? 'Messages Mewmory has not finished reading stay visible until it has, so nothing drops out of its memory. ' : '')
-        + 'You can unhide messages any time with the eye button on a message.',
-    POPUP_TYPE.CONFIRM).show();
+    const confirmation = [
+        formatLocaleSlots(translate('This chat reached your Mewmory hiding trigger of ${0} tokens.', 'scoped.mewmory.hide_trigger'), value.toLocaleString()),
+        formatLocaleSlots(plan.indices.length === 1
+            ? translate('Hide the ${0} older visible message in one go?', 'scoped.mewmory.confirm_hide_one')
+            : translate('Hide the ${0} older visible messages in one go?', 'scoped.mewmory.confirm_hide_many'), plan.indices.length),
+        translate('The latest reply and any messages after it stay visible, and counting starts again from what remains.'),
+        mewmory.config?.roles?.extractor?.enabled
+            ? translate('Messages Mewmory has not finished reading stay visible until it has, so nothing drops out of its memory.') : '',
+        translate('You can unhide messages any time with the eye button on a message.'),
+    ].filter(Boolean).join(' ');
+    const answer = await new Popup(`<span data-i18n-ignore>${escapeHtml(confirmation)}</span>`, POPUP_TYPE.CONFIRM).show();
     if (answer !== POPUP_RESULT.AFFIRMATIVE) return 0;
     const again = await getOverflowPlan(value, scope);
     if (again.changed || again.snapshot.policy !== plan.snapshot.policy
@@ -535,15 +540,15 @@ export async function hideOverflowAutomatically({ limit } = {}) {
             await refreshMewmory();
             if (scope !== getMewmoryScope()) return 0;
             if (!mewmory.view && mewmory.error) {
-                reportFailure('Could not hide older messages automatically: ' + mewmory.error);
+                reportFailure(formatLocaleSlots(translate('Could not hide older messages automatically: ${0}', 'scoped.mewmory.auto_hide_error'), mewmory.error));
                 return 0;
             }
         }
         const flushed = await flushMewmoryConfigAutosave();
         if (scope !== getMewmoryScope()) return 0;
         if (!flushed.ok) {
-            reportFailure('Could not hide older messages automatically because Mewmory settings were not saved: '
-                + (flushed.error || 'the settings in the Mewmory panel are incomplete.'));
+            reportFailure(formatLocaleSlots(translate('Could not hide older messages automatically because Mewmory settings were not saved: ${0}', 'scoped.mewmory.auto_hide_settings_error'),
+                flushed.error || translate('the settings in the Mewmory panel are incomplete.')));
             return 0;
         }
         if (!mewmory.config?.autoHide) return 0;
@@ -578,7 +583,7 @@ export async function hideOverflowAutomatically({ limit } = {}) {
         }
         return hidden;
     } catch (error) {
-        if (scope === getMewmoryScope()) reportFailure('Could not hide older messages automatically: ' + error.message);
+        if (scope === getMewmoryScope()) reportFailure(formatLocaleSlots(translate('Could not hide older messages automatically: ${0}', 'scoped.mewmory.auto_hide_error'), error.message));
         return 0;
     } finally {
         autoHiding = false;
@@ -744,7 +749,7 @@ function scheduleDecorate() {
     const frame = globalThis.requestAnimationFrame ?? (callback => setTimeout(callback, 0));
     decorateFrame = frame(() => {
         decorateFrame = 0;
-        decorateMessages(globalThis.document?.getElementById?.('chat'), chat);
+        decorateMessages(globalThis.document?.getElementById?.('chat'), chat, translate);
     });
 }
 

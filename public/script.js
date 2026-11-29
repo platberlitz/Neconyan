@@ -312,6 +312,7 @@ import { getRegexedString, regex_placement } from './scripts/extensions/regex/en
 import { AGENT_REGEX_PLACEMENT, applyRegexScriptList } from './scripts/extensions/in-chat-agents/regex-scripts.js';
 import { stripTrackerMandatoryMarkers } from './scripts/tracker-mandatory-marker.js';
 import { resolveRegexScriptsForSnapshot } from './scripts/extensions/in-chat-agents/regex-snapshot-store.js';
+import { prepareSavedRoleplayRegexDisplay } from './scripts/extensions/in-chat-agents/regex-display-ingress.js';
 import { isAgentWorkPending, waitForAgentWorkIdle } from './scripts/extensions/in-chat-agents/agent-work-state.js';
 import { buildCompanionChatHistoryBlocks, COMPANION_HISTORY_PROMPT_KEY_PREFIX, consolidateCompanionChatHistory, hasCompanionChatHistoryForHiddenHost, selectCompanionChatHistory, stripEmptyOutputSentinelLines } from './scripts/extensions/in-chat-agents/companion/companion-shared.js';
 import { IN_CHAT_AGENT_PROMPT_KEY_PREFIX, instrumentInChatAgentPromptValue, trimOldestRetainedContribution } from './scripts/in-chat-agent-inspection.js';
@@ -326,7 +327,7 @@ import {
     formatInstructModeStoryString,
     getInstructStoppingSequences,
 } from './scripts/instruct-mode.js';
-import { initLocales, localizeMessage, showLanguageChoicePrompt, t } from './scripts/i18n.js';
+import { initLocales, localizeMessage, showLanguageChoicePrompt, t, translate } from './scripts/i18n.js';
 import { describeServedCodeChange, hasServedCodeChanged, isPlaceholderPackageVersion } from './scripts/server-restart-monitor.js';
 import { getFriendlyTokenizerName, getTokenCount, getTokenCountAsync, initTokenizers, saveTokenCache } from './scripts/tokenizers.js';
 import {
@@ -5483,6 +5484,10 @@ async function adoptSavedChatTail(signal) {
     // Another chat opened while reading: that load owns the screen now.
     if (!isCurrent() || generation !== chatGeneration) return true;
     if (!Array.isArray(records) || records.length < 2) return false;
+    const displayProofs = prepareSavedRoleplayRegexDisplay(records);
+    if (displayProofs) await displayProofs;
+    signal?.throwIfAborted();
+    if (!isCurrent() || generation !== chatGeneration) return true;
     if (isChatSaving || hasPendingChatSave() || this_edit_mes_id !== undefined) return false;
 
     await saveItemizedPrompts(chatId);
@@ -5770,6 +5775,7 @@ function prepareMessageDisplayText(mes, ch_name, isSystem, isUser, messageId, is
                 isMarkdown: true,
                 isEdit: Boolean(chatMessage?.extra?.inChatAgents?.edited),
                 depth,
+                localizeDisplay: translate,
                 substituteParamsFn: substituteParams,
                 substituteParamsExtendedFn: substituteParamsExtended,
             });
@@ -15000,6 +15006,7 @@ export async function getChat({ allowMissingPersisted = false, switchMenu = true
         incrementChatGeneration();
         const generation = chatGeneration;
         const characterId = this_chid;
+        const account = getCurrentUserHandle();
         await unshallowCharacter(characterId);
         if (!navigationGuard()) return false;
         const resolvedChat = exactChat ? { chatName: exactChat, created: false }
@@ -15009,8 +15016,11 @@ export async function getChat({ allowMissingPersisted = false, switchMenu = true
         const { records: data, evidence } = await loadRoleplayChat(locator, { allowCreate: resolvedChat.created });
         if (!navigationGuard()) return false;
         if (expectedSourceId && evidence?.source?.instanceId !== expectedSourceId) throw Object.assign(new Error('The saved chat changed while opening.'), { status: 409 });
+        const displayProofs = prepareSavedRoleplayRegexDisplay(data);
+        if (displayProofs) await displayProofs;
+        if (!navigationGuard() || account !== getCurrentUserHandle() || this_chid !== characterId || chatGeneration !== generation || selected_group) return false;
         if (exactChat && !await verifyTarget()) return false;
-        if (!navigationGuard()) return false;
+        if (!navigationGuard() || account !== getCurrentUserHandle()) return false;
         if (this_chid !== characterId || chatGeneration !== generation || selected_group) return false;
         if (exactChat) characters[characterId].chat = exactChat;
         if (!rememberRoleplayRead(locator, evidence)) throw new Error('A chat save is still in progress. Keep your current edits.');

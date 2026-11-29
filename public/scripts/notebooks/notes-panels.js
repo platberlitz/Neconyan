@@ -8,7 +8,8 @@ import { headingOutline } from './render.js';
 import { renderHeadingOutline } from './outline.js';
 import { blankPropertyRow, createPropertyDraft, propertyChanges, RESERVED_PROPERTIES } from './property-fields.js';
 import { proposalLabel, regionLabel, userPhrase } from './user-text.js';
-import { t } from '../i18n.js';
+import { t, translate } from '../i18n.js';
+import { formatLocaleSlots } from '../localization-format.js';
 
 const TABS = [['properties', 'Properties'], ['links', 'Links'], ['lore', 'Lore'], ['ai', 'AI access'], ['history', 'History']];
 const LORE_STATUS = {
@@ -506,9 +507,13 @@ function bindingRow(app, binding) {
             ? userPhrase`${regionLabel(binding.selector, binding.selectorLabel)} → ${binding.book}: entry ${binding.uid}`
             : userPhrase`${regionLabel(binding.selector, binding.selectorLabel)} → ${binding.book}: ${binding.entryTitle}`),
         h('p', { class: 'notes-binding-status', text: `${label}. ${explanation}` }),
-        h('p', { class: 'notes-hint', text: [binding.publishedAt ? `Published ${formatTime(binding.publishedAt)}` : null,
-            binding.enabled === false ? 'entry disabled' : binding.enabled ? 'entry enabled' : null,
-            binding.policy === 'live' ? 'updates when you save' : 'updates only when you choose'].filter(Boolean).join(', ') }),
+        h('p', { class: 'notes-hint', 'data-i18n-ignore': '', text: [
+            binding.publishedAt
+                ? formatLocaleSlots(translate('Published ${0}', 'scoped.notebooks.lore_published_at', { fallbackKey: 'Published ${0}' }), formatTime(binding.publishedAt))
+                : null,
+            binding.enabled === false ? translate('entry disabled') : binding.enabled ? translate('entry enabled') : null,
+            binding.policy === 'live' ? translate('updates when you save') : translate('updates only when you choose'),
+        ].filter(Boolean).join(', ') }),
         binding.lastError ? notice(`Last attempt: ${binding.lastError.message ?? binding.lastError.code ?? binding.lastError}`, 'warning') : null,
         h('div', { class: 'notes-nav-actions notes-wrap' }, ...actions));
 }

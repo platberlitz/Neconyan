@@ -65,19 +65,21 @@ const INTEGRITY = {
     'FIL-I08': 'The destination immutable image record differs.',
     'FIL-I09': 'Different bytes occupy the destination prompt-copy location.',
 };
-// Request-validation messages kept plain. 'This repair ID already has different choices.' is still shown, plain, for a non-Undo request that conflicts under one key (an Undo shows the wrapped sentence instead); it stays plain by decision.
+// Request-validation messages kept plain.
 const UNWRAPPED = new Set([
     'Invalid image review page.',
     'Invalid image coordinates.',
     'An image was selected twice.',
     'Choose how to use this image.',
     'A stable image repair ID is required.',
-    'This repair ID already has different choices.',
     'Invalid recovery history page.',
     'Invalid chat list page.',
     'Invalid image recovery record.',
-    'This repair already has different saved inputs.',
 ]);
+const DUPLICATE_REPAIR_MESSAGES = [
+    'This repair ID already has different choices.',
+    'This repair already has different saved inputs.',
+];
 const SOURCES = ['src/roleplay-image-recovery.js', 'src/roleplay-image-repair-store.js', 'src/managed-image-files.js', 'src/operations/import-managed-images.js'];
 // Integrity rows that no test can reach through the public functions, with the reason.
 const STATIC_ONLY = {
@@ -545,6 +547,13 @@ test('the catalogue builder collects every uiText message of the server files', 
         count++;
     }
     assert.ok(count >= 60, 'the server files wrap their messages');
+    const english = JSON.parse(fs.readFileSync(path.join(root, 'public/locales/neconyan/en.json'), 'utf8'));
+    const aliases = JSON.parse(fs.readFileSync(path.join(root, 'public/locales/neconyan/en-aliases.json'), 'utf8'));
+    for (const text of DUPLICATE_REPAIR_MESSAGES) {
+        assert.ok(collected.has(text), text);
+        assert.equal(english[text], text);
+        assert.equal(Object.hasOwn(aliases, text), false);
+    }
 });
 
 // The route: the tag travels in the JSON error, and an actionable error leaves it out.
@@ -582,6 +591,18 @@ test('the route leaves integrity out of an actionable error', async t => {
     assert.equal(status, 409);
     assert.deepEqual(body, { error: 'The chat changed while you were reviewing it. List its images again, then choose.', code: CODE });
     assert.equal(Object.hasOwn(body, 'integrity'), false);
+});
+
+test('a conflicting non-Undo retry returns the exact actionable copy from both repair endpoints', async t => {
+    const f = setup(t);
+    const post = await serve(t, f);
+    assert.equal((await post('/images/apply', f.input)).status, 200);
+    const before = fs.readFileSync(f.filename);
+    for (const route of ['/images/apply', '/images/materialise']) {
+        const result = await post(route, { ...f.input, actions: [{ ...f.input.actions[0], mode: 'detach' }] });
+        assert.deepEqual(result, { status: 409, body: { error: DUPLICATE_REPAIR_MESSAGES[0], code: CODE } });
+        assert.deepEqual(fs.readFileSync(f.filename), before);
+    }
 });
 
 test('the route reports a failure from a managed-image check with the same tag', async t => {

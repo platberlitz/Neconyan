@@ -52,7 +52,16 @@ export function listCreatorDrafts(lease) {
     return fs.readdirSync(directory).filter(name => /^[a-zA-Z0-9_-]{1,64}\.json$/.test(name))
         .map(name => {
             const item = readItem(lease, name.slice(0, -5));
-            return item ? { id: item.draft.id, name: item.draft.card.data.name || 'Untitled character', updatedAt: item.updatedAt, revision: item.revision, avatar: item.draft.source?.avatar ?? null } : null;
+            if (!item) return null;
+            const draftName = item.draft.card.data.name;
+            return {
+                id: item.draft.id,
+                name: draftName || 'Untitled character',
+                ...(!draftName ? { unnamed: true } : {}),
+                updatedAt: item.updatedAt,
+                revision: item.revision,
+                avatar: item.draft.source?.avatar ?? null,
+            };
         }).filter(Boolean);
 }
 

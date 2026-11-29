@@ -129,12 +129,15 @@ test('bulk deletion keeps the chosen name in Portuguese checkbox captions', asyn
     const block = await openEditor(page, account.avatar, 'Editar Durable Nova');
     const first = block.locator(`[data-purrk-id="${items[0].id}"] input.neconyan-purrk-toggle`);
     const second = block.locator(`[data-purrk-id="${items[1].id}"] input.neconyan-purrk-toggle`);
+    await expect(block.locator(`[data-purrk-id="${items[0].id}"] .neconyan-purrk-label-btn`)).toHaveText('Default');
     await expect(first).toHaveAccessibleName('Ativar Default');
     await expect(second).toHaveAccessibleName('Ativar card: Default');
     const bulk = block.locator('#character_purrks_bulk_delete_btn');
     await bulk.click();
     await expect(first).toHaveAccessibleName('Selecionar Default para exclusão');
     await expect(second).toHaveAccessibleName('Selecionar card: Default para exclusão');
+    await block.evaluate(async () => (await import('/scripts/i18n.js')).applyLocale(document));
+    await expect(first).toHaveAccessibleName('Selecionar Default para exclusão');
     await second.check();
     await expect(second).toBeChecked();
     await block.getByRole('button', { name: 'Cancelar', exact: true }).click();

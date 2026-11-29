@@ -1,4 +1,6 @@
 import { isUiClosing, setUiVisibility } from '../ui-motion.js';
+import { t, translate } from '../i18n.js';
+import { formatLocaleSlots } from '../localization-format.js';
 import {
     CHROME_IDS,
     DEFAULT_INACTIVITY_THRESHOLD,
@@ -507,11 +509,11 @@ export function renderScheduleDisplay() {
         blocksHtml = `<p class="sb-conversation-schedule-empty">No blocks scheduled for ${escapeHtmlText(WEEKDAY_LABELS[todayIndex])}.</p>`;
     }
 
-    const metaParts = [`Talkativeness ${talkativeness}`];
+    const metaParts = [t`Talkativeness ${talkativeness}`];
     if (generatedLabel) {
-        metaParts.push(`Updated ${generatedLabel}`);
+        metaParts.push(formatLocaleSlots(translate('Updated ${0}', 'scoped.conversation.schedule_updated', { fallbackKey: 'Updated ${0}' }), generatedLabel));
     }
-    const metaHtml = `<p class="sb-conversation-schedule-meta">${escapeHtmlText(metaParts.join(' \u00b7 '))}</p>`;
+    const metaHtml = `<p class="sb-conversation-schedule-meta" data-i18n-ignore>${escapeHtmlText(metaParts.join(' \u00b7 '))}</p>`;
 
     display.innerHTML = currentLine + blocksHtml + metaHtml;
 }

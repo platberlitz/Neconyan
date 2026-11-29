@@ -98,7 +98,7 @@ export function reserveRepair(lease, id, bytes, plan) {
     const planHash = roleplayHash(plan);
     const old = catalogue.value.entries[id];
     if (old) {
-        if (old.planHash !== planHash || old.bytes !== bytes) throw repairFailure('This repair already has different saved inputs.');
+        if (old.planHash !== planHash || old.bytes !== bytes) throw repairFailure(uiText('This repair already has different saved inputs.'));
         return;
     }
     const entries = Object.values(catalogue.value.entries);

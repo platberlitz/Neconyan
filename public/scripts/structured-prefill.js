@@ -1,4 +1,6 @@
 /** Native Structured Prefill. This module has no browser or server dependencies. */
+import { uiText } from './ui-text.js';
+
 export const STRUCTURED_PREFILL_DEFAULTS = Object.freeze({
     enabled: false, output_method: 'schema', hide_prefill_in_display: true, remove_prefill_from_history: false, newline_token: '<NL>', min_chars_after_prefix: 80,
     continue_overlap_chars: 14, anti_slop_ban_list: '', override_prefill_enabled: false, override_prefill_text: '',
@@ -9,20 +11,56 @@ export const STRUCTURED_PREFILL_DEFAULTS = Object.freeze({
 
 /** Bundled examples stay separate from the user's saved presets. */
 export const STRUCTURED_PREFILL_PRESETS = Object.freeze([
-    { name: 'Dialogue first', description: 'Begin with a spoken line, then continue the scene.', override_prefill_text: '"[[words:3-12]]"', hide_prefill_in_display: false },
-    { name: 'Action first', description: 'Begin with a short action in italics.', override_prefill_text: '*[[action]]*', hide_prefill_in_display: false },
-    { name: 'Choose a mood', description: 'Show a calm, curious or playful opening before the reply.', override_prefill_text: '[[opt:Calm|Curious|Playful]]: ', hide_prefill_in_display: false },
-    { name: 'Private scene note', description: 'Generate a short scene note, then remove it from both the visible reply and saved chat. Text after [[keep]] stays.', override_prefill_text: 'Scene note: [[thought]]\n[[keep]]', hide_prefill_in_display: true, remove_prefill_from_history: true },
-    { name: 'Starter model', description: 'Choose a saved starter connection first. It writes a short opening in [[pg]]; this adds one model request.', override_prefill_text: '[[pg]]', hide_prefill_in_display: false, prefill_gen_enabled: true, prefill_gen_extra_prompt: 'Write only a short opening action for the character’s next reply. Stay in the current scene. Use at most six words. Do not explain your choice.' },
-].map(preset => Object.freeze({ ...STRUCTURED_PREFILL_DEFAULTS, override_prefill_enabled: true, ...preset })));
+    { label: 'Dialogue first', description: 'Begin with a spoken line, then continue the scene.', override_prefill_text: '"[[words:3-12]]"', hide_prefill_in_display: false },
+    { label: 'Action first', description: 'Begin with a short action in italics.', override_prefill_text: '*[[action]]*', hide_prefill_in_display: false },
+    { label: 'Choose a mood', description: 'Show a calm, curious or playful opening before the reply.', override_prefill_text: '[[opt:Calm|Curious|Playful]]: ', hide_prefill_in_display: false },
+    { label: 'Private scene note', description: 'Generate a short scene note, then remove it from both the visible reply and saved chat. Text after [[keep]] stays.', override_prefill_text: 'Scene note: [[thought]]\n[[keep]]', hide_prefill_in_display: true, remove_prefill_from_history: true },
+    { label: 'Starter model', description: 'Choose a saved starter connection first. It writes a short opening in [[pg]]; this adds one model request.', override_prefill_text: '[[pg]]', hide_prefill_in_display: false, prefill_gen_enabled: true, prefill_gen_extra_prompt: 'Write only a short opening action for the character’s next reply. Stay in the current scene. Use at most six words. Do not explain your choice.' },
+].map(({ label, ...preset }) => Object.freeze({ ...STRUCTURED_PREFILL_DEFAULTS, override_prefill_enabled: true, name: label, ...preset })));
+
+const starterFailed = 'The starter model failed.';
+const emptyStarter = uiText('The main reply continued with an empty [[pg]] slot.');
+const starterSetupDetails = new Set([
+    uiText('Enable the starter model to use [[pg]].'),
+    uiText('Choose a starter model connection profile to use [[pg]].'),
+    'Check the saved starter connection profile.',
+    'The starter model timed out.',
+    'The starter model returned no usable text.',
+    'Connection Manager is disabled.',
+    'More than one saved connection profile has this name.',
+    'The saved connection profile no longer exists.',
+    'This operation requires a Chat Completion connection profile.',
+    'Save a model in this connection profile.',
+    'The saved Chat Completion settings are missing.',
+    'The profile has an invalid completion preset.',
+    'The profile’s completion preset no longer exists.',
+]);
+
+/** The warning stored with a reply uses the original English wrapper. */
+export function structuredPrefillStarterWarning(detail = '') {
+    return [starterFailed, detail, emptyStarter].filter(Boolean).join(' ');
+}
+
+function localizeStarterWarning(warning, translate) {
+    const prefix = starterFailed + ' ';
+    if (typeof warning !== 'string' || !warning.startsWith(prefix) || !warning.endsWith(emptyStarter)) return warning;
+    const middle = warning.slice(prefix.length, -emptyStarter.length);
+    if (middle && !middle.endsWith(' ')) return warning;
+    const detail = middle.slice(0, -1);
+    const displayDetail = starterSetupDetails.has(detail) ? translate(detail) : detail;
+    return [translate(starterFailed), displayDetail, translate(emptyStarter)].filter(Boolean).join(' ');
+}
 
 /** A successful request is evidence of acceptance, not proof of internal enforcement. */
-export function structuredPrefillStatus(metadata) {
-    if (!metadata) return 'No Structured Prefill reply checked yet.';
+export function structuredPrefillStatus(metadata, translate = caption => caption) {
+    if (!metadata) return translate('No Structured Prefill reply checked yet.');
     const labels = { waiting: 'Waiting for the provider.', failed: 'Request failed. Structured Prefill acceptance was not confirmed.', skipped: 'Structured Prefill was not used for this request.', streaming: 'Provider accepted the request. Checking the reply…', matched: 'Provider accepted the request. Reply matches the full pattern.', mismatch: 'Provider accepted the request, but the reply does not match the pattern.', incomplete: 'Provider accepted the request. The reply is incomplete; the pattern was not confirmed.', invalid: 'Provider accepted the request, but did not return the requested JSON format.', unchecked: 'Provider accepted the request. Pattern checking exceeded its time limit.' };
-    const result = labels[metadata.verification] ?? 'This older reply has no recorded pattern check.';
-    return [result, metadata.method === 'instructions' ? 'Instructions are best effort.' : '', metadata.source ? `${metadata.source}${metadata.model ? ' · ' + metadata.model : ''}` : '',
-        metadata.starter === 'generated' ? 'Starter model supplied the opening.' : '', ...(metadata.warnings ?? [])].filter(Boolean).join(' ');
+    const result = Object.hasOwn(labels, metadata.verification) ? labels[metadata.verification] : 'This older reply has no recorded pattern check.';
+    return [translate(result), metadata.method === 'instructions' ? translate('Instructions are best effort.') : '',
+        metadata.source ? `${metadata.source}${metadata.model ? ' · ' + metadata.model : ''}` : '',
+        metadata.starter === 'generated' ? translate('Starter model supplied the opening.') : '',
+        ...Array.from(metadata.warnings ?? [], warning => metadata.starter === 'failed' ? localizeStarterWarning(warning, translate) : warning),
+    ].filter(Boolean).join(' ');
 }
 
 export function reportStructuredPrefillStatus(metadata) {

@@ -149,6 +149,7 @@ describe('companion dashboard', () => {
 
         // The real i18n.js needs more of power-user.js than this suite provides. This one records each key and returns the English text.
         await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+            translate: text => text,
             t: (strings, ...values) => {
                 translatedKeys.push(strings.reduce((key, part, index) => key + part + (index < values.length ? `\${${index}}` : ''), ''));
                 return strings.reduce((text, part, index) => text + part + (index < values.length ? values[index] : ''), '');
@@ -211,8 +212,7 @@ describe('companion dashboard', () => {
         expect(companionsSection).toContain('Scene Notes');
         expect(companionsSection).toContain('data-action="to-inline"');
         expect(companionsSection).toContain('<span>Run</span>');
-        expect(companionsSection).toContain('<span>Window</span>');
-        expect(companionsSection).toContain('data-action="window"');
+        expect(companionsSection).toMatch(/data-action="window"[^>]*>(?:(?!<\/button>)[\s\S])*?<span(?:\s[^>]*)?>Window<\/span>/);
         expect(companionsSection).toContain('<span>Edit</span>');
         expect(companionsSection).toContain('manual');
         expect(companionsSection).toContain('batch');

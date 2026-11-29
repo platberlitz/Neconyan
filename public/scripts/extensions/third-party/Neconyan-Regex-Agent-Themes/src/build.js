@@ -11,6 +11,7 @@ import {
     buildMeterScript, buildReplaceString, ownedScriptId,
 } from './render/index.js';
 import { OWNED_SCRIPT_PREFIX } from './constants.js';
+import './display-theme-identity.js';
 
 /** True for scripts this extension appended rather than themed in place. */
 export function isOwnedScript(script) {

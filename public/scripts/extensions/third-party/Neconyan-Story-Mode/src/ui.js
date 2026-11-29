@@ -4,7 +4,8 @@
  * the settings drawer. The manuscript look itself is style.css under body.sbstory.
  */
 import * as api from './api.js';
-import { t, translate } from '../../../../i18n.js';
+import { getCurrentLocale, t, translate } from '../../../../i18n.js';
+import { formatLocalizedCount } from '../../../../localization-format.js';
 import { BODY_CLASS, DEFAULT_RULES, classifyBlock, computeJoins, formatDuration } from './core.js';
 
 const BAR_ID = 'sbstory-bar';
@@ -269,10 +270,16 @@ export function refreshBar() {
     const { words } = api.manuscript();
     if (wordCount) {
         const countText = words.toLocaleString();
-        const template = words === 1
-            ? translate('${0} word', 'scoped.story_mode.word_count_one')
-            : translate('${0} words', 'scoped.story_mode.word_count_many');
-        const formatted = template.replace('${0}', countText);
+        const locale = getCurrentLocale();
+        const arabic = locale === 'ar-sa';
+        const formatted = formatLocalizedCount(words, locale, {
+            one: () => translate('${0} word', 'scoped.story_mode.word_count_one'),
+            many: () => translate('${0} words', 'scoped.story_mode.word_count_many'),
+            other: () => translate('Word count: ${0}', 'scoped.story_mode.word_count_other'),
+            oneCategory: arabic,
+            manyCategory: arabic ? 'few' : undefined,
+            number: countText,
+        });
         const splitAt = formatted.indexOf(countText);
         if (splitAt === -1) {
             wordCount.replaceChildren(el('span', { className: 'sbstory-words-num', attrs: { 'data-i18n-ignore': '' }, text: formatted }));
@@ -848,8 +855,11 @@ export async function openThinkingDialog(message, opener = document.activeElemen
         const stepCopy = document.createElement('button');
         stepCopy.type = 'button';
         stepCopy.className = 'sbstory-thought-copy fa-solid fa-copy';
-        stepCopy.title = 'Copy this thought';
-        stepCopy.setAttribute('aria-label', `Copy ${label.textContent.toLowerCase()}`);
+        stepCopy.dataset.i18nIgnore = '';
+        stepCopy.title = t`Copy this thought`;
+        const copyLabel = reasonings.length === 1 ? t`Copy thoughts`
+            : i === 0 ? t`Copy passage 1` : t`Copy continuation ${i}`;
+        stepCopy.setAttribute('aria-label', copyLabel);
         stepCopy.addEventListener('click', async (e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -859,6 +869,7 @@ export async function openThinkingDialog(message, opener = document.activeElemen
 
         const textDiv = document.createElement('div');
         textDiv.className = 'sbstory-thought-text';
+        textDiv.dataset.i18nIgnore = '';
         textDiv.textContent = entry.text;
 
         entryEl.append(summary, textDiv);

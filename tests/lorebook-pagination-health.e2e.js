@@ -137,7 +137,16 @@ for (const [device, { phone, contextOptions, prepare, applyCss }] of Object.entr
         await expect(health.locator('.neco-lore-badge')).toHaveText('2');
         await expect(icon).toBeVisible();
         expect(await icon.evaluate(node => getComputedStyle(node, '::before').maskImage)).toContain('#triangle-exclamation');
+        await page.evaluate(async () => {
+            const { addLocaleData, getCurrentLocale } = await import('/scripts/i18n.js');
+            addLocaleData(getCurrentLocale(), {
+                'scoped.lorebook_health.error_tally': 'Fixture errors: ${0}',
+                'scoped.lorebook_health.found_tally': 'Fixture tally [${0}]',
+                'Fixture tally [Fixture errors: 2]': 'A replay would change this.',
+            });
+        });
         await health.click();
+        await expect(page.locator('.neco-lore-health-summary p')).toHaveText('Fixture tally [Fixture errors: 2]');
         const findings = page.locator('.neco-lore-health-results li');
         await expect(findings).toHaveCount(2);
         await expect(findings.locator('strong')).toHaveText(['Damaged entries', 'Damaged entries']);

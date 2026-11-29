@@ -1,4 +1,4 @@
-/* global getComputedStyle, globalThis, requestAnimationFrame, Storage */
+/* global getComputedStyle, globalThis, localStorage, requestAnimationFrame, Storage */
 import { expect, test } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -51,6 +51,21 @@ async function openCanvas(page, viewport) {
     await expect(canvasView(page)).toBeVisible();
     await expect(card(page, 'file')).toContainText('Saved note passage.', { timeout: 30000 });
 }
+
+test('L10N-38: the Canvas link heading and model-service button have distinct keys', async ({ page }) => {
+    const viewport = { width: 1280, height: 900 };
+    await page.addInitScript(() => localStorage.setItem('language', 'en'));
+    await setup(page, viewport);
+    await page.evaluate(async () => {
+        const { addLocaleData, applyLocale } = await import('/scripts/i18n.js');
+        addLocaleData('en', { Connections: 'Fixture model services', 'scoped.links.connections': 'Fixture canvas links' });
+        applyLocale();
+    });
+    await openCanvas(page, viewport);
+    await expect(canvasView(page).locator('.notes-canvas-connections h3')).toHaveText('Fixture canvas links');
+    await expect(page.locator('#neconyan-workspace-rail .neconyan-rail-button[data-neconyan-route="model"]')).toHaveText('Fixture model services');
+    await expect(canvasView(page).locator('.notes-canvas-connection').first()).toContainText('Saved relation');
+});
 
 async function editText(page, id, text) {
     await card(page, id).getByRole('button', { name: 'Edit card', exact: true }).click();

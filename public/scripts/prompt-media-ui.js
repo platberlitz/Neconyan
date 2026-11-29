@@ -95,7 +95,7 @@ function showFailure(target, error) {
     if (error?.integrity === true) {
         target.append(element('span', t`Neconyan stopped because its saved change records are not as expected. Some steps may already have completed and have not been reversed. Check Change history before trying again, and show the details below to whoever runs this server.`));
         if (error.message) target.append(document.createElement('br'), authored('span', error.message));
-    } else target.textContent = String(error?.message ?? '');
+    } else final(target).textContent = String(error?.message ?? '');
 }
 export async function setAccountChoice(checked) {
     const account = getCurrentUserHandle(), before = power_user.neconyan_prompt_media;

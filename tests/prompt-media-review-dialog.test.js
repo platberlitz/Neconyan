@@ -201,6 +201,22 @@ describe('description sources (D20)', () => {
 });
 
 describe('failures shown in the status line', () => {
+    test.each(['This repair ID already has different choices.', 'This repair already has different saved inputs.'])(
+        'a mocked duplicate-repair conflict shows its exact result once: %s', async message => {
+            env.dictionary[message] = 'Review';
+            env.dictionary.Review = 'A second translation would replace this.';
+            env.routes.scan = () => scanResult([scanIssue()], target);
+            env.routes.apply = () => ({ failure: { status: 409, body: { error: message, code: 'ROLEPLAY_IMAGE_RECOVERY' } } });
+            const { content, status } = await env.open(target);
+            await buttonsNamed(rowsOf(content)[0], 'Save choice')[0].click();
+            await settle();
+            expect(status.textContent).toBe('Review');
+            expect(env.lookups.filter(([text]) => text === message)).toHaveLength(1);
+            expect(localizeString(status.textContent, env.dictionary)).toBe('A second translation would replace this.');
+            unreached(status, 'duplicate-repair status');
+        },
+    );
+
     test('D12: an integrity failure shows the explanation, then the server\'s English detail in an element of its own, with markup shown as written', async () => {
         const detail = 'Backup <b>hash</b> mismatch for "Review" & its copy.';
         env.dictionary['Neconyan stopped because its saved change records are not as expected. Some steps may already have completed and have not been reversed. Check Change history before trying again, and show the details below to whoever runs this server.'] = 'Traduzido.';

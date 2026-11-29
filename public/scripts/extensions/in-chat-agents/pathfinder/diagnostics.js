@@ -3,6 +3,7 @@ import { ALL_TOOL_NAMES, getActiveTunnelVisionBooks, getContextualLorebooks } fr
 import { getFeedItems } from './activity-feed.js';
 import { getEnabledToolAgents } from '../agent-store.js';
 import { getPathfinderRuntimeAgent, getToolRecursionState, isPathfinderToolEnabledForAgent, syncToolAgentRegistrations } from '../agent-runner.js';
+import { formatLocalizedCount, formatLocaleSlots } from '../../../localization-format.js';
 
 function translate(text, key = null) {
     const fn = (globalThis.SillyTavern ?? globalThis.window?.SillyTavern)?.getContext?.()?.translate;
@@ -140,16 +141,18 @@ function getToolRegistrationDetail(enabledTools, registeredTools) {
 }
 
 function getPipelineStageSummary(stageResults = []) {
+    const locale = globalThis.document?.documentElement?.lang || 'en';
     return stageResults
         .filter(stage => stage && Number.isFinite(Number(stage.entriesFound)))
         .map(stage => {
             const count = Number(stage.entriesFound);
             const stageNum = Number(stage.stageIndex ?? 0) + 1;
-            const label = stage.promptId || translate('stage ${0}', 'scoped.pathfinder.stage_label').replace('${0}', String(stageNum));
-            const countText = (count === 1
-                ? translate('${0} entry', 'scoped.pathfinder.stage_entry_one')
-                : translate('${0} entries', 'scoped.pathfinder.stage_entry_many')
-            ).replace('${0}', String(count));
+            const label = stage.promptId || formatLocaleSlots(translate('stage ${0}', 'scoped.pathfinder.stage_label'), stageNum);
+            const countText = formatLocalizedCount(count, locale, {
+                one: () => translate('${0} entry', 'scoped.pathfinder.stage_entry_one'),
+                many: () => translate('${0} entries', 'scoped.pathfinder.stage_entry_many'),
+                oneCategory: locale === 'is-is',
+            });
             return `${label}: ${countText}`;
         })
         .join('; ');

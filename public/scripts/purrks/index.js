@@ -532,10 +532,10 @@ function renderEditorPurrkCard(item) {
     toggle.type = 'checkbox';
     toggle.className = 'neconyan-purrk-toggle';
     toggle.checked = selection ? selection.selectedIds.has(itemId) : Boolean(item.enabled);
+    toggle.setAttribute('data-i18n-ignore', '');
     if (selection) {
         const frame = localizeMessage(uiText('Select ${0} for deletion'));
         toggle.setAttribute('aria-label', frame.replaceAll('${0}', () => item.label || itemId));
-        toggle.setAttribute('data-i18n-ignore', '');
     } else {
         toggle.setAttribute('aria-label', t`Enable ${item.label || itemId}`);
     }
@@ -552,6 +552,7 @@ function renderEditorPurrkCard(item) {
 
     const labelBtn = el('button', 'neconyan-purrk-label-btn', item.label || itemId);
     labelBtn.type = 'button';
+    labelBtn.setAttribute('data-i18n-ignore', '');
     if (selection) {
         labelBtn.addEventListener('click', () => toggle.click());
     } else {
@@ -575,6 +576,7 @@ function renderEditorPurrkCard(item) {
     }
     const editBtn = el('button', 'menu_button', isExpanded ? t`Done` : t`Edit`);
     editBtn.type = 'button';
+    editBtn.setAttribute('data-i18n-ignore', '');
     editBtn.setAttribute('aria-label', isExpanded ? t`Close ${item.label || itemId}` : t`Edit ${item.label || itemId}`);
     setExpanded(editBtn, isExpanded);
     editBtn.addEventListener('click', toggleExpanded);
@@ -1099,10 +1101,12 @@ export function renderChatPurrksPopover() {
             const statusBadge = el('span', 'neconyan-purrk-badge', statusLabel(reason, active, injectNegative));
             if (active) statusBadge.dataset.tone = 'active';
             const labelSpan = el('span', 'neconyan-purrk-label-btn', item.label);
+            labelSpan.setAttribute('data-i18n-ignore', '');
             mainCol.append(statusBadge, labelSpan);
 
             const controls = el('div', 'neconyan-purrks-override-controls');
             controls.setAttribute('role', 'group');
+            controls.setAttribute('data-i18n-ignore', '');
             controls.setAttribute('aria-label', t`Switch for ${item.label}`);
             const setOverride = (nextValue) => {
                 const nextState = readChatPurrksState();

@@ -1,4 +1,4 @@
-import { t } from '../i18n.js';
+import { t, translate } from '../i18n.js';
 import { button, clear, formatTime, h } from './dom.js';
 import { attachmentUrl, newOperationId } from './api.js';
 import { CANVAS_LIMITS, changeCanvasDocument, serializeCanvasDocument, validateCanvasDocument } from './canvas-format.js';
@@ -505,7 +505,9 @@ export function createCanvasView(app, container) {
         }
         container.append(list);
         if (document.edges?.length) {
-            const connections = h('div', { class: 'notes-canvas-connections' }, h('h3', { text: 'Connections' }));
+            const connections = h('div', { class: 'notes-canvas-connections' }, h('h3', {
+                text: translate('Connections', 'scoped.links.connections'), 'data-i18n-ignore': '',
+            }));
             for (const edge of document.edges) connections.append(h('div', { class: 'notes-canvas-connection' }, h('span', { text: edge.label || 'Connection', 'data-i18n-ignore': edge.label ? '' : null }),
                 button('Edit connection', () => { if (current()) void edgeEditor(edge); }, { disabled: saving }),
                 button('Remove connection', () => { if (current()) change([{ type: 'remove-edge', id: edge.id }]); }, { disabled: saving })));

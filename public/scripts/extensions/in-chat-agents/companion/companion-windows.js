@@ -1,4 +1,6 @@
 import { chat, getCurrentChatId } from '../../../../script.js';
+import { translate } from '../../../i18n.js';
+import { formatLocaleSlots } from '../../../localization-format.js';
 import { escapeHtml } from '../../../utils.js';
 import {
     areAgentsGloballyEnabled,
@@ -472,11 +474,14 @@ export function buildCompanionWindowHtml({
     const pausedNote = !areAgentsGloballyEnabled() || !isAgentEnabledForCurrentScope(agent)
         ? '<p class="ica--cwin-paused">Runs are off for this companion. Its saved note stays here.</p>'
         : '';
+    const toggleWindowLabel = formatLocaleSlots(collapsed
+        ? translate('Expand ${0} window', 'scoped.ica.window_expand')
+        : translate('Collapse ${0} window', 'scoped.ica.window_collapse'), name);
 
     return `
         <section class="ica--cwin" data-agent-id="${escapeHtml(agent.id)}" data-collapsed="${collapsed}" data-front="${isFront}" role="region" aria-labelledby="${titleId}">
             <header class="ica--cwin-head" data-cwin-drag-handle>
-                <button type="button" class="ica--cwin-grip" data-cwin-grip data-cwin-focus="grip" aria-label="${escapeHtml(`Move ${name} window: arrow keys move, Shift for 64 pixels, Home resets`)}" title="Drag to move. Arrow keys move, Shift for 64 pixels, Home resets.">
+                <button type="button" class="ica--cwin-grip" data-cwin-grip data-cwin-focus="grip" data-i18n-ignore aria-label="${escapeHtml(formatLocaleSlots(translate('Move ${0} window: arrow keys move, Shift for 64 pixels, Home resets', 'scoped.ica.window_move', { fallbackKey: 'Move ${0} window: arrow keys move, Shift for 64 pixels, Home resets' }), name))}" title="${escapeHtml(translate('Drag to move. Arrow keys move, Shift for 64 pixels, Home resets.'))}">
                     <i class="fa-solid fa-grip-vertical" aria-hidden="true"></i>
                 </button>
                 <span class="ica--cwin-heading">
@@ -484,10 +489,10 @@ export function buildCompanionWindowHtml({
                     <span class="ica--cwin-name" id="${titleId}">${safeName}</span>
                 </span>
                 <span class="ica--cwin-status" data-tone="${status.tone}" data-role="cwin-status">${status.label}</span>
-                <button type="button" class="ica--cwin-icon-button" data-action="cwin-collapse" data-cwin-focus="collapse" aria-expanded="${!collapsed}" aria-controls="${bodyId}" title="${collapsed ? 'Expand window' : 'Collapse window'}" aria-label="${escapeHtml(`${collapsed ? 'Expand' : 'Collapse'} ${name} window`)}">
+                <button type="button" class="ica--cwin-icon-button" data-action="cwin-collapse" data-cwin-focus="collapse" aria-expanded="${!collapsed}" aria-controls="${bodyId}" data-i18n-ignore title="${escapeHtml(collapsed ? translate('Expand window') : translate('Collapse window'))}" aria-label="${escapeHtml(toggleWindowLabel)}">
                     <i class="fa-solid ${collapsed ? 'fa-chevron-down' : 'fa-chevron-up'}" aria-hidden="true"></i>
                 </button>
-                <button type="button" class="ica--cwin-icon-button" data-action="cwin-close" data-cwin-focus="close" title="Close window" aria-label="${escapeHtml(`Close ${name} window`)}">
+                <button type="button" class="ica--cwin-icon-button" data-action="cwin-close" data-cwin-focus="close" data-i18n-ignore title="${escapeHtml(translate('Close window'))}" aria-label="${escapeHtml(formatLocaleSlots(translate('Close ${0} window', 'scoped.ica.window_close', { fallbackKey: 'Close ${0} window' }), name))}">
                     <i class="fa-solid fa-xmark" aria-hidden="true"></i>
                 </button>
             </header>

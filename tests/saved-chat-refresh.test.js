@@ -24,6 +24,7 @@ function fixture() {
         isChatSaving: false, this_edit_mes_id: undefined, hasPendingChatSave: () => false,
         getCurrentChatId: () => 'chat', captureChatRenderValidity: () => () => runtime.chatGeneration === 1,
         loadRoleplayChat: read, rememberRoleplayRead: () => true, rememberChatPatchBase, fingerprintMessages,
+        prepareSavedRoleplayRegexDisplay: () => null,
         reloadChatMutex: { isBusy: false }, reloadCurrentChat: reload,
         chatElement: { 0: { querySelector: selector => selector.startsWith('.mes') ? {} : null }, find: selector => ({ remove: () => remove(selector) }) },
         getRenderedChatMessageWindow: () => ({ renderedMessageCount: 1, firstMessageId: 0, lastMessageId: 0 }),

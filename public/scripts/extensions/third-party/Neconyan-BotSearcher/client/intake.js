@@ -18,6 +18,7 @@
  */
 
 import { el, setLinkSafe, setText } from './render.js';
+import { formatLocaleSlots } from '../../../../localization-format.js';
 import {
     cleanBytes,
     commitPreparedCardImport,
@@ -40,6 +41,7 @@ import {
     cleanPlan,
     duplicateMessage,
     formatCount,
+    formatNumber,
     importErrorMessage,
     INTAKE_COPY,
     intakeCompletionMessage,
@@ -1094,7 +1096,12 @@ export async function showBulkImport(container, entries, onBack, { signal: exter
     };
     const back = backButton(leaveOrStop);
     const bottomBack = backButton(leaveOrStop, 'sbbs-intake-back');
-    batch.append(header(back), el('h2', 'sbbs-intake-title', `Import ${formatCount(entries.length, 'card')}`));
+    const translate = context().translate ?? (text => text);
+    const batchTitle = el('h2', 'sbbs-intake-title', formatLocaleSlots(entries.length === 1
+        ? translate('Import ${0} card', 'scoped.botsearcher.import_card_one')
+        : translate('Import ${0} cards', 'scoped.botsearcher.import_cards'), formatNumber(entries.length)));
+    batchTitle.setAttribute('data-i18n-ignore', '');
+    batch.append(header(back), batchTitle);
     batch.append(el('p', 'sbbs-trust-note', mode === 'clean' ? INTAKE_COPY.batchCleanPolicy : INTAKE_COPY.batchExactPolicy));
 
     const status = el('div', 'sbbs-state', 'Starting...');
@@ -1123,6 +1130,7 @@ export async function showBulkImport(container, entries, onBack, { signal: exter
     const start = el('button', 'menu_button menu_button_primary sbbs-bulk-start', INTAKE_COPY.batchStart);
     const retry = el('button', 'menu_button sbbs-bulk-retry', INTAKE_COPY.batchRetry);
     const undo = el('button', 'menu_button sbbs-undo-import');
+    undo.setAttribute('data-i18n-ignore', '');
     for (const button of [start, retry, undo]) {
         button.type = 'button';
     }
@@ -1163,9 +1171,12 @@ export async function showBulkImport(container, entries, onBack, { signal: exter
         start.disabled = running || removing;
         retry.hidden = !rows.some((row) => row.state === 'failed');
         retry.disabled = running || removing;
-        undo.hidden = undoableRows().length === 0;
+        const undoCount = undoableRows().length;
+        undo.hidden = undoCount === 0;
         undo.disabled = running || removing;
-        setText(undo, `Undo ${formatCount(undoableRows().length, 'import')}`);
+        setText(undo, formatLocaleSlots(undoCount === 1
+            ? translate('Undo ${0} import', 'scoped.botsearcher.undo_import_one')
+            : translate('Undo ${0} imports', 'scoped.botsearcher.undo_imports'), formatNumber(undoCount)));
         for (const row of rows) {
             row.node.dataset.state = row.state;
             row.reviewButton.hidden = row.state === 'imported';
@@ -1297,7 +1308,7 @@ export async function showBulkImport(container, entries, onBack, { signal: exter
         removing = true;
         const targets = undoableRows().reverse();
         updateControls();
-        setText(undo, 'Removing...');
+        setText(undo, translate('Removing...'));
         let removed = 0;
         for (const row of targets) {
             try {

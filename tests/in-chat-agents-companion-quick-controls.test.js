@@ -4,6 +4,7 @@ let agents = [];
 let quick;
 
 beforeAll(async () => {
+    await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ translate: text => text }));
     await jest.unstable_mockModule('../public/scripts/utils.js', () => ({
         escapeHtml: value => String(value ?? '')
             .replace(/&/g, '&amp;')

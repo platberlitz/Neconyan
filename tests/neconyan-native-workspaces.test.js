@@ -6,7 +6,7 @@ import { tableForKey } from '../public/scripts/locale-assembly.js';
 
 // translateElement reads its table through lookupTable, which reads tableForKey and the two module tables, so all three are in the scope.
 function translateElementContext(source, localeData) {
-    const context = vm.createContext({ localeData, scopedData: {}, tableForKey });
+    const context = vm.createContext({ localeData, scopedData: {}, tableForKey, rememberLocalizedAttribute: jest.fn() });
     for (const name of ['lookupTable', 'translateElement']) vm.runInContext(source.match(new RegExp(`^function ${name}\\([\\s\\S]*?^}`, 'm'))[0], context);
     return context;
 }
@@ -19,6 +19,7 @@ describe('Neconyan native workspace module', () => {
         context.translateElement(element);
         expect(element.textContent).toBe('After');
         expect(element.setAttribute).toHaveBeenCalledWith('title', 'After');
+        expect(context.rememberLocalizedAttribute).toHaveBeenCalledWith(element, { Before: 'After' }, 'title', 'After');
         element.getAttribute = () => null;
         expect(() => context.translateElement(element)).not.toThrow();
         expect(element.textContent).toBe('After');

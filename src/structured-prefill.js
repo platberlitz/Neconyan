@@ -2,7 +2,7 @@ import { Readable } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 import { Script } from 'node:vm';
 import fetch, { Response } from 'node-fetch';
-import { compileStructuredPrefill, structuredPrefillRequest, structuredPrefillSchema } from '../public/scripts/structured-prefill.js';
+import { compileStructuredPrefill, structuredPrefillRequest, structuredPrefillSchema, structuredPrefillStarterWarning } from '../public/scripts/structured-prefill.js';
 import { abortOnRequestClose } from './util.js';
 import { normalisePrefillReply } from './structured-prefill-formats.js';
 import { assertStructuredPrefillRuntime } from './runtime-support.js';
@@ -167,7 +167,7 @@ export async function prepareStructuredPrefill(request) {
         try { generated = await generatedStarter(request, config, messages); starter = 'generated'; } catch (error) {
             if (error.code === 'PREFILL_CANCELLED' || request.aborted || request.generationSignal?.aborted) throw error;
             starter = 'failed';
-            warnings.push(`The starter model failed. ${error.starterMessage ? error.starterMessage + ' ' : ''}The main reply continued with an empty [[pg]] slot.`);
+            warnings.push(structuredPrefillStarterWarning(error.starterMessage));
         }
     }
     const compiled = compileStructuredPrefill(template, { ...config, ...(continuing ? { hide_prefill_in_display: false, remove_prefill_from_history: false } : {}) },

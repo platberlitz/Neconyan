@@ -1,8 +1,8 @@
 import { addLanguageOptions, browserLanguages, initialLanguageChoice, isNewLanguageInstallation, readLanguageChoice, saveLanguagePreference, storedLanguage, writeLanguageChoice, BROWSER_LANGUAGE } from './page-locale.js';
 import { registerDebugFunction } from './power-user.js';
 import { updateSecretDisplay } from './secrets.js';
-import { assembleLocaleData, tableForKey } from './locale-assembly.js';
-import { localizeControls, localizeString } from './ui-localization.js';
+import { assembleLocaleData, isScopedKey, tableForKey } from './locale-assembly.js';
+import { discardLocaleProvenance, localizeControls, localizeString, rememberLocalizedAttribute, serializeLocalizedControls } from './ui-localization.js';
 
 let localeFile = 'en';
 var langs;
@@ -105,11 +105,11 @@ const observer = new MutationObserver(mutations => {
         if (root.hasAttribute('data-i18n')) translateElement(root);
         root.querySelectorAll('[data-i18n]').forEach(translateElement);
     }
-    for (const root of connectedMutationRoots(roots)) {
-        localizeControls(root, localeData || {});
-    }
     for (const element of attributes) {
         if (element.isConnected) translateElement(element);
+    }
+    for (const root of connectedMutationRoots(roots)) {
+        localizeControls(root, localeData);
     }
 });
 
@@ -159,9 +159,10 @@ export function t(strings, ...values) {
  *
  * @param {string} text - The text to translate
  * @param {string?} key - The key to use for translation. If not provided, text is used as the key.
+ * @param {{ fallbackKey?: string }} [options] Allows a scoped caller to retain an approved same-sense ordinary translation.
  * @returns {string} - The translated text
  */
-export function translate(text, key = null) {
+export function translate(text, key = null, { fallbackKey } = {}) {
     const translationKey = key || text;
     if (translationKey === null || translationKey === undefined) {
         console.trace('WARN: No translation key provided');
@@ -171,7 +172,12 @@ export function translate(text, key = null) {
     if (trackMissingDynamicTranslate && table && !Object.hasOwn(table, translationKey)) {
         trackMissingDynamicTranslate.add(translationKey);
     }
-    return (table && Object.hasOwn(table, translationKey) ? table[translationKey] : '') || text;
+    if (table && Object.hasOwn(table, translationKey)) return table[translationKey] || text;
+    if (isScopedKey(translationKey) && typeof fallbackKey === 'string' && !isScopedKey(fallbackKey)
+        && localeData && Object.hasOwn(localeData, fallbackKey)) {
+        return localeData[fallbackKey] || text;
+    }
+    return text;
 }
 
 /**
@@ -269,7 +275,9 @@ function translateElement(element) {
             if (!isTranslatableAttribute(attributeMatch[1])) continue;
             const localizedValue = readLocaleEntry(attributeMatch[2]);
             if (localizedValue || localizedValue === '') {
-                element.setAttribute(attributeMatch[1], localizedValue);
+                const attribute = attributeMatch[1].trim().toLowerCase();
+                element.setAttribute(attribute, localizedValue);
+                rememberLocalizedAttribute(element, localeData, attribute, localizedValue);
             }
         } else { // No attribute tag, treat as 'text'
             const localizedValue = readLocaleEntry(key);
@@ -353,9 +361,10 @@ async function getMissingTranslations() {
 /**
  * Applies localization to a given root element or HTML string.
  * @param {Document|string} root The root element or HTML string to apply localization to
+ * @param {{ retainProvenance?: boolean }} options Whether HTML is going to a later UI insertion pass
  * @returns {Document|string} Translated root, in the same format as the input (Document or HTML string)
  */
-export function applyLocale(root = document) {
+export function applyLocale(root = document, { retainProvenance = true } = {}) {
     if (!hasLocaleData) {
         return root;
     }
@@ -369,7 +378,10 @@ export function applyLocale(root = document) {
     localizeControls($root.get(0), localeData);
 
     if (root !== document) {
-        return $root.get(0).body.innerHTML;
+        const body = $root.get(0).body;
+        if (retainProvenance) serializeLocalizedControls(body, localeData);
+        else discardLocaleProvenance(body);
+        return body.innerHTML;
     }
 }
 

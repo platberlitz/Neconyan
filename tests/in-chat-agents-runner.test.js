@@ -369,6 +369,7 @@ describe('in-chat agent post-processing runner', () => {
 
         // The real i18n.js needs more of power-user.js than this suite provides. This one records each key and returns the English text.
         await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+            translate: text => text === 'Current companion agent note' ? 'Test localized note heading' : text,
             t: (strings, ...values) => {
                 translatedKeys.push(strings.reduce((key, part, index) => key + part + (index < values.length ? `\${${index}}` : ''), ''));
                 return strings.reduce((text, part, index) => text + part + (index < values.length ? values[index] : ''), '');
@@ -4930,6 +4931,7 @@ describe('in-chat agent post-processing runner', () => {
             expect(generateQuietPrompt).toHaveBeenCalledTimes(2);
             expect(prompts()[1]).toContain('Repair mode');
             expect(prompts()[1]).toContain('Current companion agent note');
+            expect(prompts()[1]).not.toContain('Test localized note heading');
             expect(prompts()[1]).toContain('Mira wandered past the stalls');
         });
 
@@ -6843,22 +6845,77 @@ describe('in-chat agent post-processing runner', () => {
         expect(extensionPrompts.inchat_agent_saved.value).toBe('current prompt');
     });
 
-    test.each(['abort', 'draft changed'])('editor-owned requests discard a response after %s', async reason => {
+    test.each(['abort', 'draft changed', 'Stop'])('editor-owned requests discard a response after %s', async reason => {
         const runner = await import('../public/scripts/extensions/in-chat-agents/agent-runner.js');
+        runner.initAgentRunner();
+        const { isAgentRuntimeAllowed } = await import('../public/scripts/extensions/in-chat-agents/agent-store.js');
+        isAgentRuntimeAllowed.mockReturnValue(false);
         const controller = new AbortController();
         let current = true;
         let finish;
         generateQuietPrompt.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
         const request = runner.requestPromptTransform({ category: 'custom', execution: 'companion' }, [{ role: 'user', content: 'Only the editor task' }], 100, {
-            signal: controller.signal, isCurrent: () => current, cancelRevision: runner.getAgentGenerationCancelRevision(),
+            editorOwned: true, signal: controller.signal, isCurrent: () => current, cancelRevision: runner.getAgentGenerationCancelRevision(),
         }).then(value => ({ value }), error => ({ error }));
         await waitFor(() => typeof finish === 'function');
         if (reason === 'abort') controller.abort();
+        else if (reason === 'Stop') await eventSource.emit(eventTypes.GENERATION_STOPPED);
         else current = false;
         finish('obsolete draft');
         expect((await request).error?.name).toBe('AbortError');
         expect(generateRawData).toHaveBeenCalledTimes(1);
-        expect(generateRawData.mock.calls[0][0].signal.aborted).toBe(reason === 'abort');
+        expect(generateRawData.mock.calls[0][0].signal.aborted).toBe(reason !== 'draft changed');
+    });
+
+    test('a live editor sends an auxiliary prompt even when Agents are paused', async () => {
+        const { requestPromptTransform, getAgentGenerationCancelRevision } = await import('../public/scripts/extensions/in-chat-agents/agent-runner.js');
+        const { isAgentRuntimeAllowed } = await import('../public/scripts/extensions/in-chat-agents/agent-store.js');
+        isAgentRuntimeAllowed.mockReturnValue(false);
+        generateQuietPrompt.mockResolvedValueOnce('Companion draft');
+        const response = await requestPromptTransform({ category: 'custom', execution: 'companion' }, [{ role: 'user', content: 'Draft companion notes' }], 100, {
+            editorOwned: true, signal: new AbortController().signal, isCurrent: () => true, cancelRevision: getAgentGenerationCancelRevision(),
+        });
+        expect(response.output).toBe('Companion draft');
+        expect(generateRawData).toHaveBeenCalledTimes(1);
+    });
+
+    test('an unmarked auxiliary prompt keeps the ordinary runtime gate', async () => {
+        const { requestPromptTransform } = await import('../public/scripts/extensions/in-chat-agents/agent-runner.js');
+        const { isAgentRuntimeAllowed } = await import('../public/scripts/extensions/in-chat-agents/agent-store.js');
+        const subject = { category: 'custom', execution: 'companion' };
+        const messages = [{ role: 'user', content: 'Auxiliary task' }];
+        generateQuietPrompt.mockResolvedValueOnce('Unfiltered legacy result');
+        await expect(requestPromptTransform(subject, messages, 100)).resolves.toMatchObject({ output: 'Unfiltered legacy result' });
+        isAgentRuntimeAllowed.mockReturnValue(false);
+        await expect(requestPromptTransform(subject, messages, 100)).rejects.toHaveProperty('name', 'AbortError');
+        expect(generateRawData).toHaveBeenCalledTimes(1);
+    });
+
+    test('an editor flag cannot exempt an unowned task, a delegated Agent or a paused saved Agent from a runtime gate', async () => {
+        const { requestPromptTransform, getAgentGenerationCancelRevision } = await import('../public/scripts/extensions/in-chat-agents/agent-runner.js');
+        const { isAgentRuntimeAllowed } = await import('../public/scripts/extensions/in-chat-agents/agent-store.js');
+        isAgentRuntimeAllowed.mockImplementation(agent => agent?.id === 'allowed');
+        const subject = { category: 'custom', execution: 'companion' };
+        const messages = [{ role: 'user', content: 'Draft companion notes' }];
+        const controller = new AbortController();
+        const live = { editorOwned: true, signal: controller.signal, isCurrent: () => true, cancelRevision: getAgentGenerationCancelRevision() };
+        const denied = [
+            [undefined, live],
+            [subject, { ...live, editorOwned: false }],
+            [subject, { ...live, signal: undefined }],
+            [subject, { ...live, isCurrent: undefined }],
+            [subject, { ...live, isCurrent: () => false }],
+            [subject, { ...live, cancelRevision: undefined }],
+            [subject, { ...live, cancelRevision: live.cancelRevision + 1 }],
+            [subject, { ...live, runtimeAgents: [{ id: 'allowed' }] }],
+            [{ ...subject, id: 'paused' }, live],
+        ];
+        for (const [agent, options] of denied) {
+            await expect(requestPromptTransform(agent, messages, 100, options)).rejects.toHaveProperty('name', 'AbortError');
+        }
+        controller.abort();
+        await expect(requestPromptTransform(subject, messages, 100, live)).rejects.toHaveProperty('name', 'AbortError');
+        expect(generateRawData).not.toHaveBeenCalled();
     });
 
     test('an isolated text helper receives only its prepared context and leaves shared prompts alone', async () => {

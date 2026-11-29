@@ -30,7 +30,7 @@ test('editor requests use only their prepared task and retain model, profile and
     expect(await context.refineLLMCall('Instructions', 'Draft', 'chosen-profile', options)).toBe('Revised instructions');
     expect(request).toHaveBeenCalledWith(
         { category: 'custom', connectionProfile: 'chosen-profile', modelOverride: 'chosen-model', execution: 'companion' },
-        [{ role: 'system', content: 'Instructions' }, { role: 'user', content: 'Draft' }], 64000, options,
+        [{ role: 'system', content: 'Instructions' }, { role: 'user', content: 'Draft' }], 64000, { ...options, editorOwned: true },
     );
 });
 

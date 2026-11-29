@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+    translate: text => text,
     t: (strings, ...values) => strings.reduce((out, part, index) => out + part + (index < values.length ? String(values[index]) : ''), ''),
 }));
 
@@ -162,6 +163,7 @@ function createWorld({ settingsReady = true } = {}) {
         power_user: power,
         structuredPrefillSettings,
         structuredPrefillStatus,
+        translate: text => text,
         saveSettingsDebounced: jest.fn(),
         t: (strings, ...values) => strings.reduce((out, part, index) => out + part + (index < values.length ? String(values[index]) : ''), ''),
         chat,

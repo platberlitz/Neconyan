@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globa
 import fs from 'node:fs';
 import { load } from 'cheerio';
 import { assembleLocaleData } from '../public/scripts/locale-assembly.js';
+import { formatLocaleSlots } from '../public/scripts/localization-format.js';
 
 // The real public/scripts/i18n.js, run in Node with its imports mocked and the few browser objects it touches replaced
 // by small stand-ins. These tests cover how the two tables are loaded and read: a 'scoped.' key is looked up in the
@@ -108,7 +109,13 @@ function registerMocks(locale) {
     }));
     jest.unstable_mockModule('../public/scripts/power-user.js', () => ({ registerDebugFunction: mocks.registerDebugFunction }));
     jest.unstable_mockModule('../public/scripts/secrets.js', () => ({ updateSecretDisplay: mocks.updateSecretDisplay }));
-    jest.unstable_mockModule('../public/scripts/ui-localization.js', () => ({ localizeControls: mocks.localizeControls, localizeString: mocks.localizeString }));
+    jest.unstable_mockModule('../public/scripts/ui-localization.js', () => ({
+        discardLocaleProvenance: jest.fn(),
+        localizeControls: mocks.localizeControls,
+        localizeString: mocks.localizeString,
+        rememberLocalizedAttribute: jest.fn(),
+        serializeLocalizedControls: jest.fn(),
+    }));
     return mocks;
 }
 
@@ -141,6 +148,61 @@ describe('scoped key lookups', () => {
     });
 
     describe('translate', () => {
+        test('a scoped route can opt into an approved exact fallback only when its scoped entry is absent', async () => {
+            const { i18n } = await loadI18n();
+            i18n.addLocaleData('pt-pt', {
+                'Shared English': 'Ordinary value',
+                'scoped.test.distinct': 'Scoped value',
+                'scoped.test.identity': 'Shared English',
+                'scoped.test.empty': '',
+                'Empty ordinary': '',
+            });
+            const english = 'Shared English';
+            const compatibility = { fallbackKey: english };
+            expect(i18n.translate(english, 'scoped.test.distinct', compatibility)).toBe('Scoped value');
+            expect(i18n.translate(english, 'scoped.test.identity', compatibility)).toBe(english);
+            expect(i18n.translate(english, 'scoped.test.empty', compatibility)).toBe(english);
+            expect(i18n.translate(english, 'scoped.test.absent', compatibility)).toBe('Ordinary value');
+            expect(i18n.translate(english, 'scoped.test.absent', { fallbackKey: 'Empty ordinary' })).toBe(english);
+            expect(i18n.translate(english, 'scoped.test.absent', { fallbackKey: 'scoped.test.distinct' })).toBe(english);
+            expect(i18n.translate(english, 'ordinary.missing', compatibility)).toBe(english);
+            expect(i18n.translate(english, 'scoped.test.absent')).toBe(english);
+            expect(i18n.translate(english)).toBe('Ordinary value');
+        });
+
+        test('M125 callers keep installed Turkish frames and interpolate opaque values', async () => {
+            const locale = 'tr-tr';
+            const readLocale = file => JSON.parse(fs.readFileSync(new URL(`../public/locales/${file}`, import.meta.url), 'utf8'));
+            const files = {
+                'tr-tr.json': readLocale('tr-tr.json'),
+                'neconyan/tr-tr.json': readLocale('neconyan/tr-tr.json'),
+                'neconyan/en-aliases.json': readLocale('neconyan/en-aliases.json'),
+            };
+            const { i18n } = await loadI18n({ locale, languages: readLocale('lang.json'), files });
+            const name = 'Main $& ${1}';
+            const type = 'data $& ${0}';
+            const witness = [
+                ['user.js', 'scoped.passkeys.added_and_used', 'Added ${0}, last used ${1}', ['28 Nov', '29 Nov'], '28 Nov eklendi, son kullanım 29 Nov'],
+                ['user.js', 'scoped.passkeys.remove_named', 'Remove ${0}', [name], `${name} öğesini kaldırın`],
+                ['power-user.js', 'scoped.accent_profiles.apply_title', 'Apply ${0}', [name], `Uygula: ${name}`],
+                ['creator/index.js', 'scoped.creator.add_tags', 'Add tags', [], 'Etiket ekle'],
+                ['creator/interview.js', 'scoped.creator.edit_collaborator_named', 'Edit ${0} details', [name], `${name} ayrıntılarını düzenle`],
+                ['notebooks/notes-panels.js', 'scoped.notebooks.lore_published_at', 'Published ${0}', ['28 Nov'], 'Yayımlanma: 28 Nov'],
+                ['neconyan-conversation/settings-panel.js', 'scoped.conversation.schedule_updated', 'Updated ${0}', ['28 Nov'], 'Güncellendi: 28 Nov'],
+                ['extensions/third-party/MacroEnhanced/src/help/reference-ui.js', 'scoped.macro_enhanced.returns_type', 'Returns ${0}', [type], `${type} döndürür`],
+                ['extensions/third-party/Neconyan-Regex-Agent-Themes/src/ui.js', 'scoped.regex_themes.preview', 'Preview ${0}', [name], `Önizle: ${name}`],
+                ['extensions/quick-reply/src/ui/quick-reply-helpers.js', 'scoped.quick_reply.insert_macro', 'Insert ${0}', ['{{user}}'], 'Ekle: {{user}}'],
+                ['neconyan-lorebook-tools.js', 'scoped.lorebook_health.note_tally', '${0} notes', [2], '2 not'],
+            ];
+            for (const [path, key, english, values, expected] of witness) {
+                const source = fs.readFileSync(new URL(`../public/scripts/${path}`, import.meta.url), 'utf8');
+                const calls = Array.from(source.matchAll(/translate\(\s*'([^']+)',\s*'(scoped\.[^']+)',\s*\{\s*fallbackKey:\s*'([^']+)'\s*\}/g));
+                const call = calls.find(([, , candidate]) => candidate === key);
+                expect(call?.slice(1)).toEqual([english, key, english]);
+                expect(formatLocaleSlots(i18n.translate(english, key, { fallbackKey: english }), ...values)).toBe(expected);
+            }
+        });
+
         test('a scoped key reads the scoped table, and a plain key reads the matching dictionary', async () => {
             const { i18n } = await loadI18n();
 

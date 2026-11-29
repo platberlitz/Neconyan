@@ -13,6 +13,7 @@ describe('companion floating windows', () => {
 
     async function importWindows() {
         jest.resetModules();
+        await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ translate: text => text }));
 
         await jest.unstable_mockModule('../public/script.js', () => ({
             chat,

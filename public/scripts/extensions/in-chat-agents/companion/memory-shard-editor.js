@@ -6,6 +6,8 @@
  * switch to Raw Markdown at any time without losing content.
  */
 
+import { translate } from '../../../i18n.js';
+import { formatLocaleSlots } from '../../../localization-format.js';
 import { attachTextareaFullscreen } from '../textarea-fullscreen.js';
 import {
     countMemoryShardSectionLines,
@@ -19,6 +21,31 @@ import {
 const DEFAULT_MAX_CHARS = 65536;
 const MIN_SECTION_ROWS = 4;
 const MAX_SECTION_ROWS = 14;
+
+const LOCALIZED_STARTERS = {
+    'current-snapshot': () => translate('- Location: \n- Time: \n- Present: \n- Situation: \n- Mood: \n- Physical: \n- Next up: ', 'scoped.ica.memory_shard_starter_snapshot'),
+    characters: () => translate('### Character Name\n- Role: \n- Appearance: \n- Personality: \n- Abilities: \n- Status: \n- Growth: ', 'scoped.ica.memory_shard_starter_characters'),
+    relationships: () => translate('- Character A -> Character B: ', 'scoped.ica.memory_shard_starter_relationships'),
+    'world-setting': () => translate('- Locations: \n- Factions: \n- Items: ', 'scoped.ica.memory_shard_starter_world'),
+    'story-events': () => formatLocaleSlots(translate('### 1. ${0} Event Title (Location)\n- What happened: \n- Aftermath: ', 'scoped.ica.memory_shard_starter_events'), '[Major]'),
+    'key-scenes': () => translate('### Scene Title\n', 'scoped.ica.memory_shard_starter_scenes'),
+    'memorable-quotes': () => translate('- Speaker (context): ""', 'scoped.ica.memory_shard_starter_quotes'),
+    'sensory-anchors': () => translate('- Detail (sense): ', 'scoped.ica.memory_shard_starter_senses'),
+    'intimate-moments': () => translate('### Scene Title (Participants)\n', 'scoped.ica.memory_shard_starter_intimate'),
+};
+
+function setSectionBodyLabels(textarea, heading, placeholder) {
+    textarea.setAttribute('data-i18n-ignore', '');
+    textarea.placeholder = translate(placeholder);
+    textarea.setAttribute('aria-label', heading
+        ? formatLocaleSlots(translate('${0} notes', 'scoped.ica.memory_shard_section_notes', { fallbackKey: '${0} notes' }), heading)
+        : translate('Section notes'));
+}
+
+function setSectionPreviewText(element, content, emptyLabel) {
+    element.toggleAttribute('data-i18n-ignore', Boolean(content));
+    element.textContent = content || emptyLabel;
+}
 
 /**
  * Compute an initial textarea row count that fits the section without excessive scrolling.
@@ -345,11 +372,11 @@ export function createMemoryShardEditor({
 
             const headingTextEl = document.createElement('span');
             headingTextEl.className = 'ica--ms-editor-card-heading';
-            headingTextEl.textContent = section.heading || 'Untitled section';
+            setSectionPreviewText(headingTextEl, section.heading, 'Untitled section');
 
             const previewEl = document.createElement('span');
             previewEl.className = 'ica--ms-editor-card-preview';
-            previewEl.textContent = summarizeMemoryShardSection(section.body) || 'Empty section';
+            setSectionPreviewText(previewEl, summarizeMemoryShardSection(section.body), 'Empty section');
 
             titleWrap.append(headingTextEl, previewEl);
 
@@ -405,8 +432,7 @@ export function createMemoryShardEditor({
             bodyTextarea.className = 'text_pole ica--ms-editor-textarea';
             bodyTextarea.rows = computeSectionRows(section.body);
             bodyTextarea.value = section.body;
-            bodyTextarea.placeholder = meta.placeholder;
-            bodyTextarea.setAttribute('aria-label', section.heading ? `${section.heading} notes` : 'Section notes');
+            setSectionBodyLabels(bodyTextarea, section.heading, meta.placeholder);
 
             bodyEl.append(controlsRow, bodyTextarea);
             card.append(headerBtn, bodyEl);
@@ -436,11 +462,10 @@ export function createMemoryShardEditor({
                 }
                 const nextMeta = getMemoryShardSectionMeta(section.heading);
                 card.dataset.msTone = nextMeta.tone;
-                headingTextEl.textContent = section.heading.trim() || 'Untitled section';
+                setSectionPreviewText(headingTextEl, section.heading.trim(), 'Untitled section');
                 iconChip.textContent = '';
                 iconChip.appendChild(createIcon(nextMeta.icon));
-                bodyTextarea.placeholder = nextMeta.placeholder;
-                bodyTextarea.setAttribute('aria-label', section.heading.trim() ? `${section.heading.trim()} notes` : 'Section notes');
+                setSectionBodyLabels(bodyTextarea, section.heading.trim(), nextMeta.placeholder);
                 refreshAddSectionOptions();
                 updateCharCounter();
             });
@@ -448,7 +473,7 @@ export function createMemoryShardEditor({
             bodyTextarea.addEventListener('input', () => {
                 section.body = bodyTextarea.value;
                 sectionsDirty = true;
-                previewEl.textContent = summarizeMemoryShardSection(section.body) || 'Empty section';
+                setSectionPreviewText(previewEl, summarizeMemoryShardSection(section.body), 'Empty section');
                 countBadge.textContent = formatLineCountLabel(section.body);
                 updateCharCounter();
             });
@@ -591,7 +616,7 @@ export function createMemoryShardEditor({
             const preset = missing.find((entry) => entry.id === presetId);
             if (preset) {
                 heading = preset.heading;
-                body = preset.starter;
+                body = LOCALIZED_STARTERS[preset.id]?.() ?? preset.starter;
             }
         } else {
             heading = '';

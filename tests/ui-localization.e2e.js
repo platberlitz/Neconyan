@@ -53,6 +53,131 @@ test('interface text is localised everywhere except user-authored content', asyn
     });
 });
 
+test('L10N-33: replay remembers each field without suppressing independent source collisions', async ({ page }) => {
+    await openLocaliser(page, '<main id="root"><div id="items"></div><p id="identity">Identity</p><textarea id="macro">Network</textarea><pre id="raw">Network</pre></main>');
+    const result = await page.evaluate(() => {
+        const dictionary = {
+            Network: 'Red', Red: 'Rojo', Notes: 'Note', Note: 'Nota',
+            Posts: 'Post', Post: 'Pubblica', Profiles: 'Profile', Profile: 'Profil',
+            Identity: 'Identity', 'Identity ${0}': 'Incorrect ${0}', 'New caption': 'Fresh caption',
+        };
+        const items = document.querySelector('#items');
+        const add = label => {
+            const button = document.createElement('button');
+            button.textContent = label;
+            button.setAttribute('title', label);
+            button.setAttribute('aria-label', label);
+            items.append(button);
+            return button;
+        };
+        const captions = ['Network', 'Notes', 'Posts', 'Profiles'];
+        const read = node => [node.textContent, node.title, node.getAttribute('aria-label')];
+        const firstNodes = captions.map(add);
+        window.localizeControls(items, dictionary);
+        const first = firstNodes.map(read);
+        // Move the existing translated nodes and add a second set of genuinely
+        // new nodes whose raw captions equal the first set's translated values.
+        for (const node of firstNodes) items.append(node);
+        const independent = captions.map(label => add(dictionary[label]));
+        window.localizeControls(document.body, dictionary);
+        const replayed = firstNodes.map(read);
+        const rawMatches = independent.map(read);
+        const changed = firstNodes[0];
+        changed.firstChild.data = 'New caption';
+        changed.title = 'New caption';
+        window.localizeControls(document.body, dictionary);
+        return {
+            first, replayed, rawMatches, changed: read(changed),
+            identity: document.getElementById('identity').textContent,
+            textarea: document.getElementById('macro').value,
+            raw: document.getElementById('raw').textContent,
+        };
+    });
+    const triples = captions => captions.map(caption => [caption, caption, caption]);
+    expect(result).toEqual({
+        first: triples(['Red', 'Note', 'Post', 'Profile']),
+        replayed: triples(['Red', 'Note', 'Post', 'Profile']),
+        rawMatches: triples(['Rojo', 'Nota', 'Pubblica', 'Profil']),
+        changed: ['Fresh caption', 'Fresh caption', 'Red'],
+        identity: 'Identity', textarea: 'Network', raw: 'Network',
+    });
+});
+
+for (const [lang, expected] of [['pt-pt', 'Abrir Personas'], ['de-de', 'Personas öffnen']]) {
+    test(`L10N-33: Open Personas keeps its ordinary title fallback on replay (${lang})`, async ({ page }) => {
+        await page.addInitScript(locale => localStorage.setItem('language', locale), lang);
+        await page.goto('/', { waitUntil: 'domcontentloaded' });
+        await expect(page.locator('html')).toHaveAttribute('lang', lang);
+        const button = page.locator('#an_open_persona_management');
+        await expect(button).toHaveAttribute('title', expected);
+        await button.evaluate(async element => {
+            const { applyLocale } = await import('/scripts/i18n.js');
+            applyLocale(document);
+            const parent = element.parentElement;
+            element.remove();
+            parent.append(element);
+        });
+        await expect(button).toHaveAttribute('title', expected);
+    });
+}
+
+test('L10N-33: serialized templates retain translated fields and explicit attribute fallbacks', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('language', 'vi-vn'));
+    await page.route('**/scripts/templates/localization-replay-fixture.html', route => route.fulfill({
+        contentType: 'text/html',
+        body: `<section>
+            <p data-replay-text>Fixture Allow</p>
+            <p data-replay-original>Cho phép</p>
+            <button data-replay-explicit title="Fixture fallback" aria-label="Fixture fallback"
+                data-i18n="[title]fixture.explicit;[aria-label]fixture.identity"></button>
+            <input title="Fixture fallback" aria-label="Fixture fallback" placeholder="Fixture fallback"
+                data-i18n="[title]scoped.fixture.missing;[aria-label]scoped.fixture.empty;[placeholder]fixture.ordinary.missing">
+        </section>`,
+    }));
+    await page.route('**/scripts/templates/localization-replay-outer.html', route => route.fulfill({
+        contentType: 'text/html',
+        body: '<article>{{{inner}}}<aside data-i18n-ignore>{{{protectedInner}}}</aside></article>',
+    }));
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('html')).toHaveAttribute('lang', 'vi-vn');
+    await expect(page.locator('option[data-i18n="Allow"]')).toHaveText('Chấp thuận');
+    const detached = await page.evaluate(async () => {
+        const { addLocaleData } = await import('/scripts/i18n.js');
+        const { renderTemplateAsync } = await import('/scripts/templates.js');
+        addLocaleData('vi-vn', {
+            'Fixture Allow': 'Cho phép',
+            'Fixture fallback': 'Fixture match',
+            'fixture.explicit': 'Cho phép',
+            'fixture.identity': 'fixture.identity',
+            'scoped.fixture.empty': '',
+        });
+        const inner = await renderTemplateAsync('localization-replay-fixture');
+        const outer = await renderTemplateAsync('localization-replay-outer', { inner });
+        const message = await renderTemplateAsync('localization-replay-outer', { inner, protectedInner: inner }, true, 'message');
+        const root = document.createElement('div');
+        root.id = 'locale-replay-fixture';
+        root.innerHTML = outer;
+        const detachedText = root.querySelector('[data-replay-text]').textContent;
+        document.body.append(root);
+        return { detachedText, message };
+    });
+    expect(detached.detachedText).toBe('Cho phép');
+    expect(detached.message).toContain('Cho phép');
+    expect(detached.message).not.toMatch(/data-i18n-rendered|i18n-rendered:/);
+    const scope = page.locator('#locale-replay-fixture');
+    await expect(scope.locator('[data-replay-text]')).toHaveText('Cho phép');
+    await expect(scope.locator('[data-replay-original]')).toHaveText('Ủy quyền');
+    await expect(scope.locator('[data-replay-explicit]')).toHaveAttribute('title', 'Cho phép');
+    await expect(scope.locator('[data-replay-explicit]')).toHaveAttribute('aria-label', 'fixture.identity');
+    await expect(scope.locator('input')).toHaveAttribute('title', 'Fixture fallback');
+    await expect(scope.locator('input')).toHaveAttribute('aria-label', '');
+    await expect(scope.locator('input')).toHaveAttribute('placeholder', 'Fixture match');
+    await scope.evaluate(async () => (await import('/scripts/i18n.js')).applyLocale(document));
+    await expect(scope.locator('[data-replay-text]')).toHaveText('Cho phép');
+    await expect(scope.locator('[data-replay-explicit]')).toHaveAttribute('title', 'Cho phép');
+    await expect(scope.locator('input')).toHaveAttribute('title', 'Fixture fallback');
+});
+
 test('regex script names, chat names and group member names stay as the user wrote them', async ({ page }) => {
     const source = await readFile(new URL('../public/scripts/ui-localization.js', import.meta.url), 'utf8');
     await page.setContent(`
@@ -1278,6 +1403,9 @@ test('M102a localises ja-jp Lorebook 12-entry tooltip and tr-tr Pawthfinder per-
         sliceFn('formatInjectedSummary'),
         sliceFn('getPipelineStageSummary'),
     ].join('\n');
+    const formatSource = await readFile(new URL('../public/scripts/localization-format.js', import.meta.url), 'utf8');
+    await page.addScriptTag({ type: 'module', content: `${formatSource}\nwindow.localeFormat = { formatLocalizedCount, formatLocaleSlots };` });
+    await page.waitForFunction(() => Boolean(window.localeFormat));
 
     const trResult = await page.evaluate(([dict, scoped, helpersCode]) => {
         globalThis.SillyTavern = {
@@ -1285,7 +1413,10 @@ test('M102a localises ja-jp Lorebook 12-entry tooltip and tr-tr Pawthfinder per-
                 translate: (text, key = null) => (key && Object.hasOwn(scoped, key) ? scoped[key] : (dict[text] ?? text)),
             }),
         };
-        const api = new Function(`${helpersCode}\nreturn { formatZeroSelectionSummary, formatInjectedSummary, getPipelineStageSummary };`)();
+        const api = new Function('formatLocalizedCount', 'formatLocaleSlots',
+            `${helpersCode}\nreturn { formatZeroSelectionSummary, formatInjectedSummary, getPipelineStageSummary };`)(
+            window.localeFormat.formatLocalizedCount, window.localeFormat.formatLocaleSlots,
+        );
 
         const renderRows = results => {
             const output = document.getElementById('pf--diagnostics-output');
@@ -1409,8 +1540,9 @@ test('Dialogue Colors showUndoToast renders escaped message and undo prompt in s
     });
 });
 
-async function openRoutedM104App(page, lang, { stubModules = {}, documents = {} } = {}) {
+async function openRoutedM104App(page, lang, { stubModules = {}, documents = {}, extraDictionary = {} } = {}) {
     const localeData = await assembledLocale(lang);
+    Object.assign(localeData.dictionary, extraDictionary);
     const origin = 'http://m104.test';
     const publicDir = path.join(repoRoot, 'public');
     const contentType = p => p.endsWith('.html') ? 'text/html; charset=utf-8'
@@ -1419,6 +1551,7 @@ async function openRoutedM104App(page, lang, { stubModules = {}, documents = {} 
     const i18nStub = `
         import { localizeString } from '/scripts/ui-localization.js';
         const localeData = ${JSON.stringify(localeData)};
+        export const getCurrentLocale = () => ${JSON.stringify(lang)};
         export function translate(text, key = null) {
             const k = key || text;
             const table = k.startsWith('scoped.') ? localeData.scoped : localeData.dictionary;
@@ -1614,6 +1747,136 @@ test('L10N-52: Story Mode word count localises via scoped keys while keeping ord
     }
 });
 
+test('L10N-SCOPED-COUNT-PLURALS: Story Mode selects Arabic one, few and neutral count frames', async ({ page }) => {
+    await openRoutedM104App(page, 'ar-sa', {
+        stubModules: {
+            '/scripts/extensions/third-party/Neconyan-Story-Mode/src/api.js': `
+                export const isBusy = () => false;
+                export const isEnabled = () => true;
+                export const canUndo = () => false;
+                export const canRedo = () => false;
+                export const manuscript = () => ({ words: globalThis.__storyWords, text: '' });
+                export const ctx = () => ({});
+                export const toast = () => {};
+            `,
+        },
+    });
+    const counts = [0, 1, 2, 3, 10, 11, 100, 250];
+    const result = await page.evaluate(async values => {
+        const { mountBar, refreshBar } = await import('/scripts/extensions/third-party/Neconyan-Story-Mode/src/ui.js');
+        document.getElementById('root').innerHTML = '<div id="send_form"><div id="nonQRFormItems"></div></div>';
+        globalThis.__storyWords = 0;
+        mountBar().hidden = false;
+        const read = () => values.map(count => {
+            globalThis.__storyWords = count;
+            refreshBar();
+            return document.getElementById('sbstory-words').textContent;
+        });
+        const standard = read();
+        const original = Intl.PluralRules;
+        try {
+            Intl.PluralRules = undefined;
+            return { standard, unavailable: read() };
+        } finally {
+            Intl.PluralRules = original;
+        }
+    }, counts);
+    expect(result.standard).toEqual([
+        'Word count:\u00a00', '1\u00a0كلمة', 'Word count:\u00a02', '3\u00a0كلمات', '10\u00a0كلمات',
+        'Word count:\u00a011', 'Word count:\u00a0100', 'Word count:\u00a0250',
+    ]);
+    expect(result.unavailable).toEqual(counts.map(count => count === 1 ? '1\u00a0كلمة' : `Word count:\u00a0${count}`));
+});
+
+test('M125: Story Mode labels reasoning-copy buttons by the full action', async ({ page }) => {
+    const { dictionary } = await openRoutedM104App(page, 'tr-tr', {
+        extraDictionary: {
+            'Copy thoughts': 'Fixture: copy thoughts',
+            'Copy passage 1': 'Fixture: copy first passage',
+            'Copy continuation ${0}': 'Fixture: copy continuation ${0}',
+            'Copy ${0}': 'Unexpected generic ${0}',
+        },
+        stubModules: {
+            '/scripts/extensions/third-party/Neconyan-Story-Mode/src/api.js': `
+                export const getMessageReasonings = message => message;
+                export const ctx = () => ({
+                    POPUP_TYPE: { DISPLAY: 0 },
+                    Popup: class {
+                        constructor(content) {
+                            this.dlg = document.createElement('dialog');
+                            this.closeButton = document.createElement('button');
+                            this.dlg.append(content, this.closeButton);
+                        }
+                        show() { document.getElementById('root').replaceChildren(this.dlg); this.dlg.showModal(); }
+                    },
+                });
+            `,
+        },
+    });
+    const result = await page.evaluate(async dictionary => {
+        const { openThinkingDialog } = await import('/scripts/extensions/third-party/Neconyan-Story-Mode/src/ui.js');
+        const { localizeControls } = await import('/scripts/ui-localization.js');
+        const root = document.getElementById('root');
+        const read = async reasonings => {
+            await openThinkingDialog(reasonings.map(text => ({ text })));
+            localizeControls(root, dictionary);
+            return [...root.querySelectorAll('.sbstory-thought-copy')].map(button => ({
+                label: button.getAttribute('aria-label'),
+                reasoning: button.closest('details').querySelector('.sbstory-thought-text').textContent,
+            }));
+        };
+        const single = await read(['Notes']);
+        root.querySelector('dialog').close();
+        return { single, multiple: await read(['Notes', 'Default']) };
+    }, dictionary);
+    expect(result).toEqual({
+        single: [{ label: 'Fixture: copy thoughts', reasoning: 'Notes' }],
+        multiple: [
+            { label: 'Fixture: copy first passage', reasoning: 'Notes' },
+            { label: 'Fixture: copy continuation 1', reasoning: 'Default' },
+        ],
+    });
+});
+
+test('L10N-IS-LISTFORMAT-OR: Icelandic list literals handle native, English ICU and missing Intl', async ({ page }) => {
+    await openRoutedM104App(page, 'is-is');
+    const result = await page.evaluate(async () => {
+        const { formatLocalizedList } = await import('/scripts/localization-format.js');
+        const { translate } = await import('/scripts/i18n.js');
+        const native = Intl.ListFormat;
+        // The items themselves can contain words from another language.
+        const items = ['and', 'or', 'Hátt'];
+        const read = () => ['conjunction', 'disjunction'].map(type => Array.from({ length: 4 }, (_, length) =>
+            formatLocalizedList(items.slice(0, length), 'is-is', type, () => translate('', type === 'conjunction' ? 'and' : 'or'))));
+        const standard = read();
+        try {
+            Intl.ListFormat = class LegacyIcelandicListFormat {
+                constructor(_locale, options) { this.formatter = new native('en', options); }
+                resolvedOptions() { return { locale: 'is-IS' }; }
+                formatToParts(values) { return this.formatter.formatToParts(values); }
+            };
+            const wrongLiterals = read();
+            Intl.ListFormat = class FallbackListFormat extends Intl.ListFormat {
+                resolvedOptions() { return { locale: 'en-GB' }; }
+            };
+            const wrongLocale = read();
+            Intl.ListFormat = undefined;
+            const unavailable = read();
+            const noTranslation = formatLocalizedList(items, 'is-is', 'conjunction', () => '');
+            return { standard, wrongLiterals, wrongLocale, unavailable, noTranslation };
+        } finally {
+            Intl.ListFormat = native;
+        }
+    });
+    const expected = [
+        ['', 'and', 'and og or', 'and, or og Hátt'],
+        ['', 'and', 'and eða or', 'and, or eða Hátt'],
+    ];
+    expect(result).toEqual({
+        standard: expected, wrongLiterals: expected, wrongLocale: expected, unavailable: expected, noTranslation: 'and, or, Hátt',
+    });
+});
+
 test('L10N-52: Meower sessionBar translates generated default timelines while keeping user-named Timeline verbatim (tr-tr)', async ({ page }) => {
     await openSlicedRenderer(page, {
         '../public/scripts/extensions/third-party/Neconyan-Hopper/src/ui.js': ['el', 'icon', 'hostTag', 'translate', 'sessionDisplayName', 'button', 'sessionBar'],
@@ -1806,14 +2069,16 @@ test('Scratchpad Change button uses verb scoped.action.change in tr-tr', async (
     expect(buttonText).toBe('Değiştir');
 });
 
-test('hotkeys.html (is-is), help.html (fr-fr) and Contrastive_search_txt [title] (de-de) render aligned scoped and tooltip translations', async ({ page }) => {
+test('hotkeys, Help, checkpoint and contrastive controls keep their scoped and whole translations', async ({ page }) => {
     const [hotkeysHtml, helpHtml, indexHtml] = await Promise.all([
         readFile(new URL('../public/scripts/templates/hotkeys.html', import.meta.url), 'utf8'),
         readFile(new URL('../public/scripts/templates/help.html', import.meta.url), 'utf8'),
         readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
     ]);
     const contrastiveMatch = indexHtml.match(/<div[^>]*data-i18n="\[title\]Contrastive_search_txt"[^>]*>/);
+    const checkpointMatch = indexHtml.match(/<div[^>]*data-tooltip="Open checkpoint chat[^>]*>/);
     expect(contrastiveMatch).toBeTruthy();
+    expect(checkpointMatch).toBeTruthy();
 
     await openSlicedRenderer(page, {}, 'is-is');
     const isResult = await page.evaluate(html => {
@@ -1822,14 +2087,14 @@ test('hotkeys.html (is-is), help.html (fr-fr) and Contrastive_search_txt [title]
         window.renderHarness.applyLocale(root);
         return {
             key7: root.querySelector('[data-i18n="help_hotkeys_7"]').textContent.trim(),
-            key9: root.querySelector('[data-i18n="help_hotkeys_9"]').textContent.trim(),
+            enter: root.querySelector('[data-i18n="scoped.key.enter"]').textContent.trim(),
             key19_1: root.querySelector('[data-i18n="help_hotkeys_19_1"]').textContent.trim(),
             key20: root.querySelector('[data-i18n="help_hotkeys_20"]').textContent.trim(),
         };
     }, hotkeysHtml);
     expect(isResult).toEqual({
         key7: 'Hægri',
-        key9: 'Enter',
+        enter: 'Enter',
         key19_1: 'Skruna neðst í spjallið',
         key20: 'Markdown flýtileiðir',
     });
@@ -1843,14 +2108,31 @@ test('hotkeys.html (is-is), help.html (fr-fr) and Contrastive_search_txt [title]
     }, helpHtml);
     expect(frKbd).toEqual(['Entrée', 'Entrée', 'Entrée']);
 
-    await openSlicedRenderer(page, {}, 'de-de');
-    const deTitle = await page.evaluate(snippet => {
+    const ukDictionary = await openSlicedRenderer(page, {}, 'uk-ua');
+    const ukHotkey = await page.evaluate(html => {
         const root = document.getElementById('root');
-        root.innerHTML = `${snippet}</div>`;
+        root.innerHTML = html;
         window.renderHarness.applyLocale(root);
-        return root.querySelector('[data-i18n="[title]Contrastive_search_txt"]').getAttribute('title');
-    }, contrastiveMatch[0]);
-    expect(deTitle).toContain('Ein Sampler, der Vielfalt fördert');
+        return ['scoped.key.enter', 'help_hotkeys_10_1'].map(key => root.querySelector(`[data-i18n="${key}"]`).textContent.trim());
+    }, hotkeysHtml);
+    expect(ukDictionary.Enter).toBe('Увійти');
+    expect(ukHotkey).toEqual(['Enter', ukDictionary.help_hotkeys_10_1]);
+
+    const deDictionary = await openSlicedRenderer(page, {}, 'de-de');
+    const deTitle = await page.evaluate(([contrastive, checkpoint]) => {
+        const root = document.getElementById('root');
+        root.innerHTML = `${contrastive}</div>${checkpoint}</div>`;
+        window.renderHarness.applyLocale(root);
+        const bookmark = root.querySelector('.mes_bookmark');
+        return {
+            contrastive: root.querySelector('[data-i18n="[title]Contrastive_search_txt"]').getAttribute('title'),
+            checkpoint: bookmark.getAttribute('data-tooltip'),
+            ariaLabel: bookmark.getAttribute('aria-label'),
+        };
+    }, [contrastiveMatch[0], checkpointMatch[0]]);
+    expect(deTitle.contrastive).toContain('Ein Sampler, der Vielfalt fördert');
+    expect(deTitle.checkpoint).toBe(deDictionary['Open checkpoint chat\nShift+Click to replace the existing checkpoint with a new one']);
+    expect(deTitle.ariaLabel).toBe(deDictionary['Open checkpoint chat']);
 });
 
 test('broad 1-word fallback keeps untranslated static captions in English while translating dynamic and anchored captions', async ({ page }) => {

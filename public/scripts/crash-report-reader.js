@@ -1,4 +1,6 @@
 /** Retained reports are readable without application startup, Debugger or a server. */
+import { formatLocaleSlots, formatLocalizedList } from './localization-format.js';
+
 const redact = text => globalThis.NeconyanCrashDiagnostics?.redact?.(text, 60000) ?? text.slice(0, 60000);
 // Theme tokens are black until the saved theme loads. A reader opened from the
 // pre-boot safe start needs its own readable palette; after boot the saved theme wins.
@@ -111,6 +113,13 @@ export function openCrashReportReader({ browserReports = globalThis.NeconyanCras
     const select = element('select', '', 'text_pole'); select.setAttribute('aria-label', 'Select a crash report');
     const summary = element('p'); summary.setAttribute('role', 'status');
     const activity = element('p');
+    const translate = localizeMessage;
+    const locale = document.documentElement.lang || 'en';
+    const conjunction = () => {
+        const word = translate('and');
+        return word !== 'and' || /^en(?:-|$)/i.test(locale) ? word : '';
+    };
+    activity.setAttribute('data-i18n-ignore', '');
     const textarea = element('textarea', '', 'text_pole sbdbg-report-text');
     textarea.readOnly = true; textarea.setAttribute('aria-label', 'Saved crash reports');
     textarea.wrap = 'soft'; textarea.rows = 12;
@@ -125,10 +134,16 @@ export function openCrashReportReader({ browserReports = globalThis.NeconyanCras
         summary.textContent = selected ? redact(combined || localizeMessage('Saved crash report')).slice(0, 400) : 'No saved browser crash reports.';
         const sample = selected?.lastKnownActivity?.snapshot;
         const safe = sample && globalThis.NeconyanCrashDiagnostics?.validateActivity?.(sample);
-        activity.textContent = safe ? `Last known activity: ${safe.mode}${safe.chat.messageCount !== null ? `, ${safe.chat.messageCount} messages` : ''}.`
-            + (safe.agents.running.length ? ` Running ${safe.agents.running.map(agent => agent.label).join(' and ')}.` : '')
-            + (safe.chat.agentHistoryEntries !== null ? ` Agent history: ${safe.chat.agentHistoryEntries} entries.` : '')
-            + (safe.at ? ` Last activity recorded at ${new Date(safe.at).toLocaleString()}.` : '') : redact(serverMemoryLine(selected)) || 'No earlier activity sample was available.';
+        activity.textContent = safe ? [
+            safe.chat.messageCount !== null
+                ? formatLocaleSlots(translate('Last known activity: ${0}, ${1} messages.'), safe.mode, safe.chat.messageCount)
+                : formatLocaleSlots(translate('Last known activity: ${0}.'), safe.mode),
+            safe.agents.running.length
+                ? formatLocaleSlots(translate('Running ${0}.'), formatLocalizedList(safe.agents.running.map(agent => agent.label), locale, 'conjunction', conjunction)) : '',
+            safe.chat.agentHistoryEntries !== null
+                ? formatLocaleSlots(translate('Agent history: ${0} entries.'), safe.chat.agentHistoryEntries) : '',
+            safe.at ? formatLocaleSlots(translate('Last activity recorded at ${0}.'), new Date(safe.at).toLocaleString()) : '',
+        ].filter(Boolean).join(' ') : redact(serverMemoryLine(selected)) || translate('No earlier activity sample was available.');
     };
     const populate = () => {
         const previous = selected;

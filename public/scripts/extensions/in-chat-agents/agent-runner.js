@@ -4032,11 +4032,17 @@ export async function requestPromptTransform(agent, promptMessages, maxTokens, o
         }
     } catch { /* Optional diagnostics. */ }
     try {
+        // Editor helpers build their own prompt without running a saved Agent.
+        // Their live editor guard owns the request instead of the chat's Agent filter.
+        const hasAgentId = Boolean(agent?.id);
+        const editorOwned = options.editorOwned === true && Boolean(agent) && !hasAgentId && !options.runtimeAgents?.length
+            && Boolean(options.signal) && typeof options.isCurrent === 'function' && Number.isInteger(options.cancelRevision);
         const isRequestCurrent = () => !options.signal?.aborted
         && (!options.isCurrent || options.isCurrent())
         && (options.cancelRevision === undefined || options.cancelRevision === agentGenerationCancelRevision);
         const isRuntimeAllowed = () => isRequestCurrent()
-        && isAgentRuntimeAllowed(agent) && (options.runtimeAgents ?? []).every(isAgentRuntimeAllowed);
+        && (editorOwned || isAgentRuntimeAllowed(agent))
+        && (options.runtimeAgents ?? []).every(isAgentRuntimeAllowed);
         if (!isRuntimeAllowed()) {
             throw new DOMException('', 'AbortError');
         }

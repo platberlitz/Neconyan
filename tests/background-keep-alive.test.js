@@ -81,7 +81,7 @@ function createMediaSession() {
     };
 }
 
-function setup({ enabled = true, audio = createAudioStub(), hidden = false, onActivity } = {}) {
+function setup({ enabled = true, audio = createAudioStub(), hidden = false, onActivity, translate } = {}) {
     const documentRef = createDocument();
     if (hidden) documentRef.visibilityState = 'hidden';
     const storage = createStorage(enabled ? { [BACKGROUND_KEEP_ALIVE_STORAGE_KEY]: 'on' } : {});
@@ -95,6 +95,7 @@ function setup({ enabled = true, audio = createAudioStub(), hidden = false, onAc
         documentRef,
         navigatorRef: { mediaSession },
         storage,
+        translate,
         createAudio: () => audio,
         createObjectUrl: () => 'blob:quiet-tone',
         onStatus: status => statuses.push(status),
@@ -264,6 +265,22 @@ describe('background keep-alive honesty', () => {
         await flush();
         return fixture;
     }
+
+    test('translates the persistent media metadata when playback begins and clears it on return', async () => {
+        const original = globalThis.MediaMetadata;
+        globalThis.MediaMetadata = class MediaMetadata {
+            constructor(data) { Object.assign(this, data); }
+        };
+        try {
+            const { documentRef, mediaSession } = await awayAndPlaying({ translate: caption => `fixture ${caption}` });
+            expect(mediaSession.metadata).toEqual({ title: 'fixture Neconyan is staying open', artist: 'fixture Stay open in the background' });
+            documentRef.setVisibility('visible');
+            expect(mediaSession.metadata).toBeNull();
+            expect(mediaSession.handlers).toEqual({ stop: null, pause: null });
+        } finally {
+            globalThis.MediaMetadata = original;
+        }
+    });
 
     test('counts the sound as playing only once the element reports it', async () => {
         const audio = createAudioStub(() => Promise.resolve(), { announce: false });
@@ -612,6 +629,24 @@ describe('iPhone app reply keep-alive', () => {
         expect(audio.pause).toHaveBeenCalledTimes(1);
         expect(controller.isPlaying()).toBe(false);
         expect(controller.isHolding()).toBe(true);
+    });
+
+    test('translates the temporary reply notification and keeps brand and teardown', () => {
+        const original = globalThis.MediaMetadata;
+        globalThis.MediaMetadata = class MediaMetadata {
+            constructor(data) { Object.assign(this, data); }
+        };
+        try {
+            const { activity, documentRef, mediaSession } = setupReply({ translate: caption => `fixture ${caption}` });
+            activity(true);
+            documentRef.setVisibility('hidden');
+            expect(mediaSession.metadata).toEqual({ title: 'fixture Neconyan is finishing a reply', artist: 'Neconyan' });
+            documentRef.setVisibility('visible');
+            expect(mediaSession.metadata).toBeNull();
+            expect(mediaSession.handlers).toEqual({ stop: null, pause: null });
+        } finally {
+            globalThis.MediaMetadata = original;
+        }
     });
 
     test('starts at once when a reply begins on a hidden page', () => {

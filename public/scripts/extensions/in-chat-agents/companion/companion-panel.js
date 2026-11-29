@@ -1,6 +1,7 @@
 import { chat, chat_metadata } from '../../../../script.js';
 import { hideChatMessageRange } from '../../../chats.js';
-import { t } from '../../../i18n.js';
+import { t, translate } from '../../../i18n.js';
+import { formatLocaleSlots } from '../../../localization-format.js';
 import { captureVisibleMessageAnchor, measureVisibleMessageAnchorShift, restoreVisibleMessageAnchor } from '../../../chat-render-lifecycle/anchor.js';
 import { eventSource, event_types } from '../../../events.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE } from '../../../popup.js';
@@ -986,8 +987,8 @@ function buildCompanionTokenUsagePillsHtml(result = {}) {
     const outputTokens = normalizeTokenCount(result?.tokenUsage?.outputTokens);
 
     const pills = [
-        inputTokens ? `<span class="ica--card-pill ica--card-pill--tokens" title="Estimated input tokens" aria-label="Input tokens ${escapeHtml(formatTokenCount(inputTokens))}"><span>Input</span><strong>${escapeHtml(formatTokenCount(inputTokens))}</strong></span>` : '',
-        outputTokens ? `<span class="ica--card-pill ica--card-pill--tokens" title="Estimated output tokens" aria-label="Output tokens ${escapeHtml(formatTokenCount(outputTokens))}"><span>Output</span><strong>${escapeHtml(formatTokenCount(outputTokens))}</strong></span>` : '',
+        inputTokens ? `<span class="ica--card-pill ica--card-pill--tokens" title="${escapeHtml(translate('Estimated input tokens', 'scoped.ica.estimated_input_tokens', { fallbackKey: 'Estimated input tokens' }))}" data-i18n-ignore aria-label="${escapeHtml(formatLocaleSlots(translate('Input tokens ${0}', 'scoped.ica.input_tokens'), formatTokenCount(inputTokens)))}"><span>${escapeHtml(translate('Input', 'scoped.ica.token_meter_input', { fallbackKey: 'Input' }))}</span><strong>${escapeHtml(formatTokenCount(inputTokens))}</strong></span>` : '',
+        outputTokens ? `<span class="ica--card-pill ica--card-pill--tokens" title="${escapeHtml(translate('Estimated output tokens', 'scoped.ica.estimated_output_tokens', { fallbackKey: 'Estimated output tokens' }))}" data-i18n-ignore aria-label="${escapeHtml(formatLocaleSlots(translate('Output tokens ${0}', 'scoped.ica.output_tokens'), formatTokenCount(outputTokens)))}"><span>${escapeHtml(translate('Output', 'scoped.ica.token_meter_output', { fallbackKey: 'Output' }))}</span><strong>${escapeHtml(formatTokenCount(outputTokens))}</strong></span>` : '',
     ].filter(Boolean).join('');
 
     return pills ? `<span class="ica--tpanel-agent-token-pills">${pills}</span>` : '';
@@ -1068,7 +1069,7 @@ function buildModelPillHtml(result = {}) {
         return '';
     }
     const fullModel = String(result?.model || result?.modelLabel || '').trim() || modelName;
-    return `<span class="ica--card-pill ica--card-pill--model" title="Model: ${escapeHtml(fullModel)}" aria-label="Model ${escapeHtml(modelName)}"><i class="fa-solid fa-microchip" aria-hidden="true"></i><span>${escapeHtml(modelName)}</span></span>`;
+    return `<span class="ica--card-pill ica--card-pill--model" title="${escapeHtml(formatLocaleSlots(translate('Model: ${0}', 'scoped.ica.panel_model_title', { fallbackKey: 'Model: ${0}' }), fullModel))}" data-i18n-ignore aria-label="${escapeHtml(formatLocaleSlots(translate('Model ${0}', 'scoped.ica.panel_model_name'), modelName))}"><i class="fa-solid fa-microchip" aria-hidden="true"></i><span>${escapeHtml(modelName)}</span></span>`;
 }
 
 /** Marks a note whose host message is hidden from prompts - the note itself still counts. */
@@ -1093,6 +1094,15 @@ function isPanelEntryStoppable(agentId, entry) {
 
 function buildPanelStopButton(stoppable) {
     return `<button type="button" class="ica--cdash-action ica--tpanel-stop" data-action="panel-stop" title="Stop this companion" aria-label="Stop this companion"${stoppable ? '' : ' disabled'}><i class="fa-solid fa-stop"></i></button>`;
+}
+
+function getAutomaticEmptyLabel() {
+    const exact = { fallbackKey: 'No state yet. It will appear after the next reply.' };
+    // Some shipped translations predate the complete sentence and still use the old suffix slot.
+    const fallback = translate('', exact.fallbackKey)
+        ? exact
+        : { fallbackKey: 'No state yet. It will appear after the next reply${0}.' };
+    return formatLocaleSlots(translate('No state yet. It will appear after the next reply.', 'scoped.ica.panel_empty_auto', fallback), '');
 }
 
 function buildPanelAgentSection(state) {
@@ -1148,13 +1158,18 @@ function buildPanelAgentSection(state) {
     }
 
     if (!latest) {
+        const emptyLabel = isPlotCompassAgent(state.agent)
+            ? translate('Press Save and run to start planning.')
+            : getCompanionConfig(state.agent).trigger === 'manual'
+                ? translate('No state yet. It will appear after the next reply you run it on.', 'scoped.ica.panel_empty_manual')
+                : getAutomaticEmptyLabel();
         return `
             <section class="ica--tpanel-agent" data-agent-id="${escapeHtml(agentId)}" data-hidden="${isHidden}" data-search-text="${searchText}">
                 <div class="ica--tpanel-agent-head">
                     <span class="ica--tpanel-agent-name"><i class="fa-solid ${escapeHtml(icon)}"></i><span>${escapeHtml(name)}</span></span>
                     <span class="ica--tpanel-agent-actions">${dragHandleButton}${hiddenButton}${runLatestButton}${windowButton}${settingsButton}</span>
                 </div>
-                <div class="ica--cdash-empty">${isPlotCompassAgent(state.agent) ? 'Press Save and run to start planning.' : `No state yet. It will appear after the next reply${getCompanionConfig(state.agent).trigger === 'manual' ? ' you run it on' : ''}.`}</div>
+                <div class="ica--cdash-empty" data-i18n-ignore>${escapeHtml(emptyLabel)}</div>
                 ${buildPanelEntryControls(state)}
                 ${buildCompanionQuickControlsHtml(state.agent, { scope: 'panel' })}
             </section>
@@ -1182,7 +1197,7 @@ function buildPanelAgentSection(state) {
                 `).join('')}
                 ${shownHistory.length > 0 && hiddenHistoryCount > 0 ? `
                     <div class="ica--tpanel-history-more">
-                        <span>Showing ${shownHistory.length} of ${state.history.length}</span>
+                        <span data-i18n-ignore>${escapeHtml(formatLocaleSlots(translate('Showing ${0} of ${1}', 'scoped.ica.panel_history_count'), shownHistory.length, state.history.length))}</span>
                         <button type="button" class="menu_button" data-action="panel-history-more">Show older notes</button>
                     </div>` : ''}
             </details>
@@ -2929,9 +2944,9 @@ async function handlePanelAction(event) {
                     ? t`1 companion failed again. Check your connection, then try again.`
                     : t`${failedAgain} companions failed again. Check your connection, then try again.`);
             } else {
-                toastr.success(results.length === 1
-                    ? `Retried ${results.length} companion.`
-                    : `Retried ${results.length} companions.`);
+                toastr.success(formatLocaleSlots(results.length === 1
+                    ? translate('Retried ${0} companion.', 'scoped.ica.retry_companion_one', { fallbackKey: 'Retried ${0} companion.' })
+                    : translate('Retried ${0} companions.', 'scoped.ica.retry_companion_many', { fallbackKey: 'Retried ${0} companions.' }), results.length));
             }
         } finally {
             button.prop('disabled', false);

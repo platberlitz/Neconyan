@@ -31,6 +31,8 @@ function setup() {
         await hold.released;
     };
     const events = [];
+    const loadedIds = new WeakMap();
+    let visibleMessages = [];
     const runtime = vm.createContext({
         console: { info() {}, log() {}, error: jest.fn(), warn: jest.fn() },
         groups: freshGroups(), characters: [{ avatar: 'cat.png', name: 'Cat' }],
@@ -45,21 +47,28 @@ function setup() {
         unshallowGroupMembers: async () => {}, loadItemizedPrompts: async () => {},
         loadGroupChat: async id => {
             await pause('get', id);
+            const records = [{ chat_metadata: { tainted: true } }, { name: 'Cat', mes: `Hello from ${id}` }];
+            loadedIds.set(records, id);
             return {
-                records: [{ chat_metadata: { tainted: true } }, { name: 'Cat', mes: `Hello from ${id}` }],
+                records,
                 evidence: { account, source: { instanceId: randomUUID(), revision: 1, rawHash: 'a'.repeat(64) } },
             };
         },
+        prepareSavedRoleplayRegexDisplay: records => {
+            const id = loadedIds.get(records);
+            return holds.has(`proof:${id}`) ? pause('proof', id) : null;
+        },
         roleplayLoadErrorMessage: error => String(error), humanizedDateTime: () => 'fresh-chat',
-        chatElement: { find: () => ({ remove() {} }) },
-        ensureMessageMediaIsArray() {}, importPresenceRecords() {}, printMessages: async () => {},
+        chatElement: { find: () => ({ remove() { visibleMessages = []; } }) },
+        ensureMessageMediaIsArray() {}, importPresenceRecords() {},
+        printMessages: async () => { visibleMessages = messages(); },
         updateChatMetadata: metadata => { runtime.chat_metadata = metadata; },
         addFreshGroupGreeting: () => -1, saveGroupChat: async () => true,
         select_group_chats() {}, syncCharacterMenuActiveEntity() {}, scrollReopenedChatToBottom: async () => {},
         flushPendingChatSavesForNavigation: async () => { await pause('flush', 'all'); return true; },
         setCharacterId() {}, setCharacterName() {}, setEditedMessageId() {}, cancelTtsPlay() {},
         resetSelectedGroup: () => { runtime.selected_group = null; },
-        clearChat: async () => { runtime.chat.splice(0, runtime.chat.length); generation++; },
+        clearChat: async () => { runtime.chat.splice(0, runtime.chat.length); visibleMessages = []; generation++; },
         event_types: { CHAT_CHANGED: 'chat_changed', GROUP_CHAT_CREATED: 'group_chat_created',
             MESSAGE_RECEIVED: 'message_received', CHARACTER_MESSAGE_RENDERED: 'character_message_rendered' },
         eventSource: { emit: async (...args) => { events.push(args); } },
@@ -78,13 +87,16 @@ function setup() {
         return { reached, release };
     };
     const messages = () => runtime.chat.map(message => message.mes);
+    const visible = () => visibleMessages;
     const changed = () => events.filter(([event]) => event === 'chat_changed').map(([, id]) => id);
-    return { runtime, hold, messages, changed };
+    return { runtime, hold, messages, visible, changed };
 }
 
-for (const [stage, moment] of [['info', 'its chats are checked'], ['get', 'its chat loads']]) {
-    test(`a group still opens when the group list reloads while ${moment}`, async () => {
-        const { runtime, hold, messages, changed } = setup();
+const loadStages = [['its chat loads', 'get'], ['its Regex display proof is pending', 'proof']];
+
+test.each([['its chats are checked', 'info'], ...loadStages])(
+    'a group still opens when the group list reloads while %s', async (_moment, stage) => {
+        const { runtime, hold, messages, visible, changed } = setup();
         const held = hold(stage, 'A1');
         const open = runtime.openGroupById('A');
         await held.reached;
@@ -94,10 +106,11 @@ for (const [stage, moment] of [['info', 'its chats are checked'], ['get', 'its c
         await expect(open).resolves.toBe(true);
         expect(runtime.selected_group).toBe('A');
         expect(messages()).toEqual(['Hello from A1']);
+        expect(visible()).toEqual(['Hello from A1']);
         expect(changed()).toEqual(['A1']);
         expect(runtime.toastr.error).not.toHaveBeenCalled();
-    });
-}
+    },
+);
 
 test('group repairs found while the chats are checked land on the reloaded group', async () => {
     const { runtime, hold, messages } = setup();
@@ -115,11 +128,11 @@ test('group repairs found while the chats are checked land on the reloaded group
     expect(messages()).toEqual(['Hello from A1']);
 });
 
-test('a chat picked before the reload stays the one that opens', async () => {
-    const { runtime, hold, messages } = setup();
+test.each(loadStages)('a chat picked before a group list reload stays the one that opens while %s', async (_moment, stage) => {
+    const { runtime, hold, messages, visible } = setup();
     runtime.selected_group = 'A';
     runtime.groups[0].chat_id = 'A2';
-    const held = hold('get', 'A2');
+    const held = hold(stage, 'A2');
     const open = runtime.getGroupChat('A', false, { readOnlyRoute: true });
     await held.reached;
     runtime.groups = freshGroups();
@@ -129,11 +142,12 @@ test('a chat picked before the reload stays the one that opens', async () => {
     expect(runtime.groups[0].chat_id).toBe('A2');
     expect(runtime.getCurrentChatId()).toBe('A2');
     expect(messages()).toEqual(['Hello from A2']);
+    expect(visible()).toEqual(['Hello from A2']);
 });
 
-test('a group deleted while it opens tells the user and closes the half-open group', async () => {
-    const { runtime, hold, messages, changed } = setup();
-    const held = hold('get', 'A1');
+test.each(loadStages)('deleting a group while %s tells the user and closes the half-open group', async (_moment, stage) => {
+    const { runtime, hold, messages, visible, changed } = setup();
+    const held = hold(stage, 'A1');
     const open = runtime.openGroupById('A');
     await held.reached;
     runtime.groups = freshGroups().filter(group => group.id !== 'A');
@@ -145,12 +159,13 @@ test('a group deleted while it opens tells the user and closes the half-open gro
     expect(runtime.console.warn).toHaveBeenCalledWith('Group A no longer exists, so it could not open.');
     expect(runtime.selected_group).toBeNull();
     expect(messages()).toEqual([]);
+    expect(visible()).toEqual([]);
     expect(changed()).toEqual([undefined]);
 });
 
-test('a chat removed from its group while it opens says which group it was', async () => {
-    const { runtime, hold, messages } = setup();
-    const held = hold('get', 'A1');
+test.each(loadStages)('removing a chat while %s tells the user which group it was in', async (_moment, stage) => {
+    const { runtime, hold, messages, visible, changed } = setup();
+    const held = hold(stage, 'A1');
     const open = runtime.openGroupById('A');
     await held.reached;
     runtime.groups = freshGroups();
@@ -163,26 +178,41 @@ test('a chat removed from its group while it opens says which group it was', asy
     expect(runtime.console.warn).toHaveBeenCalledWith('Group A no longer lists chat A1, so it could not open.');
     expect(runtime.selected_group).toBeNull();
     expect(messages()).toEqual([]);
+    expect(visible()).toEqual([]);
+    expect(changed()).toEqual([undefined]);
 });
 
-test('a read-only route only logs a vanished group, because its caller reports the failure', async () => {
-    const { runtime, hold, changed } = setup();
-    runtime.selected_group = 'A';
-    const held = hold('get', 'A1');
-    const open = runtime.getGroupChat('A', true, { readOnlyRoute: true });
-    await held.reached;
-    runtime.groups = [];
-    held.release();
+for (const [vanished, updateGroups, warning] of [
+    ['group', () => [], 'Group A no longer exists, so it could not open.'],
+    ['chat', () => {
+        const groups = freshGroups();
+        groups[0].chats = ['A2'];
+        groups[0].chat_id = 'A2';
+        return groups;
+    }, 'Group A no longer lists chat A1, so it could not open.'],
+]) {
+    test.each(loadStages)(`a read-only route returns false and only logs a vanished ${vanished} while %s`, async (_moment, stage) => {
+        const { runtime, hold, messages, visible, changed } = setup();
+        runtime.selected_group = 'A';
+        const held = hold(stage, 'A1');
+        const open = runtime.getGroupChat('A', true, { readOnlyRoute: true });
+        await held.reached;
+        runtime.groups = updateGroups();
+        held.release();
 
-    await expect(open).resolves.toBe(false);
-    expect(runtime.console.warn).toHaveBeenCalledWith('Group A no longer exists, so it could not open.');
-    expect(runtime.toastr.error).not.toHaveBeenCalled();
-    expect(changed()).toEqual([]);
-});
+        await expect(open).resolves.toBe(false);
+        expect(runtime.console.warn).toHaveBeenCalledWith(warning);
+        expect(runtime.toastr.error).not.toHaveBeenCalled();
+        expect(runtime.selected_group).toBe('A');
+        expect(messages()).toEqual([]);
+        expect(visible()).toEqual([]);
+        expect(changed()).toEqual([]);
+    });
+}
 
-test('a newer open of another group still wins over the one a reload interrupted', async () => {
-    const { runtime, hold, messages } = setup();
-    const held = hold('get', 'A1');
+test.each(loadStages)('a newer open of another group still wins over the one a reload interrupted while %s', async (_moment, stage) => {
+    const { runtime, hold, messages, visible, changed } = setup();
+    const held = hold(stage, 'A1');
     const first = runtime.openGroupById('A');
     await held.reached;
     await expect(runtime.openGroupById('B')).resolves.toBe(true);
@@ -192,13 +222,15 @@ test('a newer open of another group still wins over the one a reload interrupted
     await expect(first).resolves.toBeNull();
     expect(runtime.selected_group).toBe('B');
     expect(messages()).toEqual(['Hello from B1']);
+    expect(visible()).toEqual(['Hello from B1']);
+    expect(changed()).toEqual(['B1']);
     expect(runtime.toastr.error).not.toHaveBeenCalled();
     expect(runtime.console.warn).not.toHaveBeenCalled();
 });
 
-test('a newer open also wins when the interrupted group was deleted meanwhile', async () => {
-    const { runtime, hold, messages } = setup();
-    const held = hold('get', 'A1');
+test.each(loadStages)('a newer open also wins when the interrupted group is deleted while %s', async (_moment, stage) => {
+    const { runtime, hold, messages, visible, changed } = setup();
+    const held = hold(stage, 'A1');
     const first = runtime.openGroupById('A');
     await held.reached;
     await expect(runtime.openGroupById('B')).resolves.toBe(true);
@@ -208,7 +240,10 @@ test('a newer open also wins when the interrupted group was deleted meanwhile', 
     await expect(first).resolves.toBeNull();
     expect(runtime.selected_group).toBe('B');
     expect(messages()).toEqual(['Hello from B1']);
+    expect(visible()).toEqual(['Hello from B1']);
+    expect(changed()).toEqual(['B1']);
     expect(runtime.toastr.error).not.toHaveBeenCalled();
+    expect(runtime.console.warn).not.toHaveBeenCalled();
 });
 
 test('switching chats inside a group survives a reload while the old chat closes', async () => {

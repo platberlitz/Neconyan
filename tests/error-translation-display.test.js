@@ -292,10 +292,8 @@ describe('the changed lines are in the source as planned', () => {
         [`${AGENTS}/agent-runner.js`, ': t`1 error. Some trackers could not be repaired. Check the connection the agent uses, then try again.`;'],
         [`${AGENTS}/agent-runner.js`, 'toastr.warning([...parts, errors].join(\', \'), \'Tracker repair incomplete\');'],
         // Companion retry toasts: one text for one companion, one for several.
-        [`${AGENTS}/companion/companion-dashboard.js`, 'import { t } from \'../../../i18n.js\';'],
         [`${AGENTS}/companion/companion-dashboard.js`, '? t`1 companion failed again. Check your connection, then try again.`'],
         [`${AGENTS}/companion/companion-dashboard.js`, ': t`${failedAgain} companions failed again. Check your connection, then try again.`);'],
-        [`${AGENTS}/companion/companion-panel.js`, 'import { t } from \'../../../i18n.js\';'],
         [`${AGENTS}/companion/companion-panel.js`, '? t`1 companion failed again. Check your connection, then try again.`'],
         [`${AGENTS}/companion/companion-panel.js`, ': t`${failedAgain} companions failed again. Check your connection, then try again.`);'],
         // Server tools and account import notes now fall back to the wording of their toasts.
@@ -313,6 +311,13 @@ describe('the changed lines are in the source as planned', () => {
 
     test.each(lines)('%s has the line %s', (file, line) => {
         expect(read(file)).toContain(line);
+    });
+
+    test.each(['companion-dashboard.js', 'companion-panel.js'])('%s imports the retry toast tag from i18n', file => {
+        const source = read(`${AGENTS}/companion/${file}`);
+        const namedImports = source.matchAll(/^\s*import\s*\{([^{}]*)\}\s*from\s*['"]\.\.\/\.\.\/\.\.\/i18n\.js['"]/gm);
+        const names = Array.from(namedImports).flatMap(([, specifiers]) => specifiers.split(',').map(specifier => specifier.trim()));
+        expect(names).toContain('t');
     });
 
     test('the old forms are gone from the sites that changed', () => {

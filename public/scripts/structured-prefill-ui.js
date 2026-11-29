@@ -1,5 +1,5 @@
 import { structuredPrefillSettings, STRUCTURED_PREFILL_PRESETS } from './structured-prefill.js';
-import { t } from './i18n.js';
+import { t, translate } from './i18n.js';
 
 let cleanupPreset;
 
@@ -13,20 +13,34 @@ export function initialiseStructuredPrefillUI(power, save, profiles) {
     const current = () => power.structured_prefill;
     cleanupPreset?.();
     const bundled = root.querySelector('[data-sp-bundled]');
+    const description = root.querySelector('[data-sp-description]');
+    const showDefaultDescription = () => {
+        if (description) description.textContent = t`Choose a preset, check its starter template, then turn on Structured Prefill. Your saved presets stay separate.`;
+    };
     const clearStartingPoint = () => {
         if (bundled) bundled.value = '';
-        const description = root.querySelector('[data-sp-description]');
-        if (description) description.textContent = '';
+        showDefaultDescription();
     };
-    if (bundled) bundled.replaceChildren(new Option(t`Choose a starting point`, ''), ...STRUCTURED_PREFILL_PRESETS.map(preset => new Option(preset.name, preset.name)));
-    if (bundled) bundled.onchange = () => {
-        const preset = STRUCTURED_PREFILL_PRESETS.find(item => item.name === bundled.value);
-        if (!preset) return;
-        power.structured_prefill = structuredPrefillSettings({ ...preset, enabled: current().enabled,
-            prefill_gen_profile_id: current().prefill_gen_profile_id });
-        root.querySelector('[data-sp-description]').textContent = preset.description;
-        name.value = ''; refresh(); save();
-    };
+    if (bundled) {
+        const examples = STRUCTURED_PREFILL_PRESETS.map(preset => {
+            const option = new Option(translate(preset.name), preset.name);
+            option.setAttribute('data-i18n-ignore', '');
+            return option;
+        });
+        bundled.replaceChildren(new Option(t`Choose a starting point`, ''), ...examples);
+        bundled.onchange = () => {
+            const preset = STRUCTURED_PREFILL_PRESETS.find(item => item.name === bundled.value);
+            if (!preset) {
+                showDefaultDescription();
+                return;
+            }
+            power.structured_prefill = structuredPrefillSettings({ ...preset, enabled: current().enabled,
+                prefill_gen_profile_id: current().prefill_gen_profile_id });
+            if (description) description.textContent = translate(preset.description);
+            name.value = ''; refresh(); save();
+        };
+    }
+    showDefaultDescription();
     const options = (select, entries, selected, empty) => {
         // The names are data (profiles and saved presets); the 'empty' caption is built with t.
         const named = entries.map(entry => new Option(entry.name, entry.id ?? entry.name));

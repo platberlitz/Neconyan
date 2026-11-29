@@ -10,6 +10,8 @@
  *  - `$<name>` named groups are supported.
  */
 
+import { RegexDisplayProjection } from './display-projection.js';
+
 /** Mirrors public/scripts/utils.js regexFromString, including its flagless fallback. */
 export function regexFromString(input) {
     try {
@@ -32,33 +34,39 @@ export function regexFromString(input) {
  * @param {string} replaceString The script's replacement.
  * @param {(value: string) => string} [substituteParams] Macro expander.
  */
-export function applyOne(text, findRegex, replaceString, substituteParams = value => value) {
+export function applyOne(text, findRegex, replaceString, substituteParams = value => value, displayProjection = null) {
     const compiled = regexFromString(findRegex);
     if (!compiled) {
         return text;
     }
 
-    return text.replace(compiled, function replacer(...args) {
+    const render = (args, getCapture = (_, value) => value) => {
         const groups = args;
-        const template = String(replaceString).replace(/{{match}}/gi, '$0');
+        const replacementTemplate = String(replaceString).replace(/{{match}}/gi, '$0');
+        const template = displayProjection?.markReplacement(replacementTemplate) ?? replacementTemplate;
         const interpolated = template.replaceAll(/\$(\d+)|\$<([^>]+)>/g, (_, index, name) => {
             const value = index
                 ? groups[Number(index)]
                 : (groups.at(-1) && typeof groups.at(-1) === 'object' ? groups.at(-1)[name] : undefined);
-            return value ? String(value) : '';
+            return value ? getCapture(index ? Number(index) : name, String(value)) : '';
         });
         return substituteParams(interpolated);
-    });
+    };
+    return displayProjection
+        ? displayProjection.replace(text, compiled, render)
+        : text.replace(compiled, (...args) => render(args));
 }
 
 /** Runs a themed script list in order, as the display pipeline does. */
-export function applyList(text, scripts, substituteParams = value => value) {
+export function applyList(text, scripts, substituteParams = value => value, preview = null) {
     let out = String(text);
+    const displayProjection = preview?.translate ? new RegexDisplayProjection(preview.translate, preview) : null;
     for (const script of scripts) {
         if (script.disabled || script.promptOnly) {
             continue;
         }
-        out = applyOne(out, script.findRegex, script.replaceString, substituteParams);
+        const displayScript = displayProjection?.prepare(script) ?? script;
+        out = applyOne(out, displayScript.findRegex, displayScript.replaceString, substituteParams, displayProjection);
     }
-    return out;
+    return displayProjection ? displayProjection.finish(out) : out;
 }
