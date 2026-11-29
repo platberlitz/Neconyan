@@ -38,17 +38,20 @@ describe('in-chat agents workspace redesign', () => {
         expect(settingsSource).toContain('id="ica--globalEnabled"');
         expect(settingsSource).toContain('id="ica--moreTools"');
         const moreTools = settingsSource.slice(settingsSource.indexOf('id="ica--moreTools"'), settingsSource.indexOf('</details>', settingsSource.indexOf('id="ica--moreTools"')));
-        for (const id of ['ica--setupSelect', 'ica--setupSave', 'ica--setupLoad', 'ica--setupDelete', 'ica--setupStatus']) {
+        for (const id of ['ica--setupSelect', 'ica--setupSave', 'ica--setupLoad', 'ica--setupDelete', 'ica--setupStatus', 'ica--fixTrackers']) {
             expect(moreTools).toContain(`id="${id}"`);
         }
         expect(settingsSource).toContain('id="ica--workspaceSelect"');
-        expect(settingsSource).toContain('id="ica--agentViewSelect"');
+        expect(settingsSource).not.toContain('id="ica--agentViewSelect"');
         expect(editorSource).toContain('id="ica--editor-section-select"');
-        expect(settingsSource).toContain('aria-orientation="vertical"');
+        expect(settingsSource).toContain('class="ica--workspace-tabs" role="tablist" aria-orientation="horizontal" aria-label="Agent workspace views"');
         expect(indexSource).toContain('settingsRoot.addEventListener(\'sb:reveal-search-target\'');
         expect(indexSource).toContain('setAgentWorkspaceView(viewPanel.dataset.icaView, { focus: false })');
+        expect(indexSource).toContain('overviewBar.hidden = nextView !== \'manage\';');
+        expect(indexSource).toContain('hasBrokenTrackersInCurrentChat()');
         expect(indexSource).toContain('tab.setAttribute(\'tabindex\', active ? \'0\' : \'-1\');');
-        expect(indexSource).toContain('event.key === \'ArrowDown\'');
+        expect(indexSource).toContain('event.key === \'ArrowRight\'');
+        expect(indexSource).toContain('event.key === \'ArrowLeft\'');
         expect(indexSource).toContain('event.key === \'Home\'');
     });
 

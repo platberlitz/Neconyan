@@ -869,6 +869,7 @@ const TOOL_PAGES = Object.freeze({
     agents: {
         assistant: 'taro',
         name: 'Agents',
+        compactIntro: true,
         kicker: 'Prompts that work beside the chat',
         description: 'Agents are saved prompts that run around each reply. They can steer the reply before it is written, rewrite it afterwards, or keep notes of their own.',
         invite: 'Taro can walk you through this page, one step at a time.',

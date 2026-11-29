@@ -127,6 +127,7 @@ import {
     createDefaultRegexScript,
     normalizeRegexScript,
 } from './regex-scripts.js';
+import { inspectTrackerRepairState } from './tracker-state.js';
 import { updateRetiredFindPatterns, updateRetiredReplacements } from './retired-regex-patterns.js';
 import { isRetiredBundledPrompt } from './retired-prompts.js';
 import { initPathfinder, teardownPathfinder } from './pathfinder-init.js';
@@ -440,6 +441,10 @@ function setAgentWorkspaceView(view = 'manage', { focus = false } = {}) {
     settingsRoot.querySelectorAll('[data-ica-view]').forEach(panel => {
         panel.hidden = panel.dataset.icaView !== nextView;
     });
+    const overviewBar = settingsRoot.querySelector('.ica--overview');
+    if (overviewBar instanceof HTMLElement) {
+        overviewBar.hidden = nextView !== 'manage';
+    }
 
     try {
         agentUiPreferences.setItem(AGENT_WORKSPACE_VIEW_STORAGE_KEY, nextView);
@@ -3388,6 +3393,22 @@ async function applyBulkEdit(root, ids) {
     return true;
 }
 
+function hasBrokenTrackersInCurrentChat() {
+    if (!areAgentsGloballyEnabled()) return false;
+    const inlineMessageIndex = getLastAssistantMessageIndex();
+    if (inlineMessageIndex < 0) return false;
+    const messageText = normalizeContentText(chat[inlineMessageIndex]?.mes);
+    const enabledTrackers = getEnabledAgents().filter(agent => !isCompanionAgent(agent) && isTrackerFixAgent(agent));
+    if (enabledTrackers.length === 0) return false;
+    return enabledTrackers.some(agent => {
+        const scripts = getAgentRegexScripts(agent);
+        const inspection = inspectTrackerRepairState(agent, messageText, { scripts });
+        return inspection.status === 'malformed'
+            || inspection.status === 'invalid-pattern'
+            || inspection.status === 'unrenderable';
+    });
+}
+
 function updateFixTrackersButtonVisibility() {
     const hasInlineCandidates = getAgents().some(agent => !isCompanionAgent(agent) && isTrackerFixAgent(agent));
     const hasCompanionCandidates = getAgents().some(agent => isCompanionAgent(agent) && isTrackerFixAgent(agent));
@@ -3407,10 +3428,25 @@ function updateFixTrackersButtonVisibility() {
     }
 
     const $agentsButton = $('#ica--fixTrackers');
+    const agentsButton = $agentsButton[0];
+    if (agentsButton instanceof HTMLElement) {
+        const surfaceInOverview = fixTrackersRunning || hasBrokenTrackersInCurrentChat();
+        const overviewActions = document.querySelector('#ica--settings .ica--overview-actions');
+        const moreToolsMenu = document.querySelector('#ica--moreTools .ica--more-tools-menu');
+        if (surfaceInOverview && overviewActions instanceof HTMLElement) {
+            if (agentsButton.parentElement !== overviewActions) {
+                const cancelBtn = document.getElementById('ica--cancelGeneration');
+                overviewActions.insertBefore(agentsButton, cancelBtn?.parentElement === overviewActions ? cancelBtn : null);
+            }
+        } else if (moreToolsMenu instanceof HTMLElement && agentsButton.parentElement !== moreToolsMenu) {
+            const convertBtn = document.getElementById('ica--convertAllTrackers');
+            moreToolsMenu.insertBefore(agentsButton, convertBtn?.parentElement === moreToolsMenu ? convertBtn : null);
+        }
+    }
     const canRun = hasAnyFixableAgents();
     const unavailableMessage = getFixTrackersUnavailableMessage();
     // Not .show(): it reads the computed style to check, and nothing but this inline style hides the button.
-    if ($agentsButton[0]?.style.display === 'none') $agentsButton[0].style.display = '';
+    if (agentsButton?.style.display === 'none') agentsButton.style.display = '';
     $agentsButton.prop('disabled', fixTrackersRunning);
     $agentsButton.attr('aria-disabled', String(!canRun || fixTrackersRunning));
     $agentsButton.attr('title', unavailableMessage || 'Re-run enabled tracker and connected companion agents on the last message');
@@ -3557,11 +3593,10 @@ function buildAgentListTabMarkup(tab, icon, label, count) {
 
 /**
  * Builds the type tabs (Trackers, Writing, Companions...) for the kinds the user
- * actually has, and refreshes the counts on every tab and the phone/tablet select.
+ * actually has, and refreshes the counts on every tab.
  */
 function syncAgentListKindTabs(agents, activeTab) {
     const strip = document.getElementById('ica--agentTabs');
-    const select = document.getElementById('ica--agentViewSelect');
     const kindCounts = new Map();
     for (const agent of agents) {
         const kind = getAgentListKind(agent);
@@ -3573,7 +3608,6 @@ function syncAgentListKindTabs(agents, activeTab) {
         on: agents.filter(agent => isAgentEnabledForCurrentScope(agent)).length,
         quick: agents.filter(agent => agent.favorite).length,
     };
-    const viewLabels = { all: 'All agents', on: 'Switched on', quick: 'Pinned' };
 
     if (strip instanceof HTMLElement) {
         for (const tab of AGENT_LIST_VIEW_TABS) {
@@ -3594,23 +3628,6 @@ function syncAgentListKindTabs(agents, activeTab) {
             }
         }
     }
-
-    if (select instanceof HTMLSelectElement) {
-        const options = [
-            ...AGENT_LIST_VIEW_TABS.map(tab => [tab, `${viewLabels[tab]} (${viewCounts[tab]})`]),
-            ...kinds.map(kind => [kind, `${AGENT_CATEGORIES[kind].label} (${kindCounts.get(kind) ?? 0})`]),
-        ];
-        const signature = options.map(([value, label]) => `${value}\u0000${label}`).join('\u0001');
-        if (select.dataset.signature !== signature) {
-            select.dataset.signature = signature;
-            select.replaceChildren(...options.map(([value, label]) => {
-                const option = document.createElement('option');
-                option.value = value;
-                option.textContent = label;
-                return option;
-            }));
-        }
-    }
 }
 
 function setActiveAgentListTab(tab) {
@@ -3628,8 +3645,6 @@ function syncAgentTabStrip(activeTab) {
         $(this).attr('aria-selected', String(isActive));
         $(this).attr('tabindex', isActive ? '0' : '-1');
     });
-    const select = document.getElementById('ica--agentViewSelect');
-    if (select && 'value' in select) select.value = activeTab;
 }
 
 /**
@@ -7354,9 +7369,9 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
             const tabs = [...settingsRoot.querySelectorAll('.ica--workspace-tab')];
             const currentIndex = tabs.indexOf(tab);
             let nextIndex = currentIndex;
-            if (event.key === 'ArrowDown') {
+            if (event.key === 'ArrowRight') {
                 nextIndex = (currentIndex + 1) % tabs.length;
-            } else if (event.key === 'ArrowUp') {
+            } else if (event.key === 'ArrowLeft') {
                 nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
             } else if (event.key === 'Home') {
                 nextIndex = 0;
@@ -7562,6 +7577,10 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
         void openTaroGuide();
     });
     $('#ica--fixTrackers').on('click', async function () {
+        const moreTools = this.closest('#ica--moreTools');
+        if (moreTools instanceof HTMLDetailsElement) {
+            moreTools.open = false;
+        }
         if (showFixTrackersUnavailableToast()) {
             updateFixTrackersButtonVisibility();
             return;
@@ -7696,10 +7715,6 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
     $('#ica--bulkEditProps').on('click', agentAction(openBulkEditPopup));
 
     // Wire up filter
-    $('#ica--agentViewSelect').on('change', function () {
-        setActiveAgentListTab(this.value);
-        renderAgentList();
-    });
     $('#ica--agentTabs').on('click', '.ica--agent-tab', function () {
         setActiveAgentListTab($(this).attr('data-tab') || 'all');
         renderAgentList();

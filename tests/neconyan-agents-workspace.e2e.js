@@ -560,26 +560,31 @@ test.describe('Agents navigation with an open chat', () => {
                         await expect(page.locator('#ica--workspaceSelect')).toBeHidden();
                         await page.locator('.ica--workspace-tab[data-workspace-view="connections"]').click();
                         await expect(page.locator('[data-ica-view="connections"]')).toBeVisible();
+                        await expect(page.locator('#ica--settings .ica--overview')).toBeHidden();
                         await page.locator('.ica--workspace-tab[data-workspace-view="manage"]').click();
+                        await expect(page.locator('#ica--settings .ica--overview')).toBeVisible();
                         await expect(page.locator('#ica--agentTabs')).toBeVisible();
                         await page.locator('#ica--agentTabs .ica--agent-tab[data-tab="quick"]').click();
                         await page.locator('#ica--agentTabs .ica--agent-tab[data-tab="all"]').click();
                     } else {
                         const tabs = page.locator('.ica--workspace-tab');
-                        const top = await tabs.nth(0).boundingBox();
-                        const bottom = await tabs.nth(1).boundingBox();
-                        if (width <= 1100) {
-                            expect(Math.abs(bottom.y - top.y)).toBeLessThanOrEqual(top.height + 8);
-                        } else {
-                            expect(bottom.y).toBeGreaterThan(top.y + top.height);
-                        }
+                        const firstTab = await tabs.nth(0).boundingBox();
+                        const secondTab = await tabs.nth(1).boundingBox();
+                        expect(Math.abs(secondTab.y - firstTab.y)).toBeLessThanOrEqual(8);
+                        expect(secondTab.x).toBeGreaterThan(firstTab.x + firstTab.width - 1);
                         await tabs.nth(0).focus();
-                        await page.keyboard.press('ArrowDown');
+                        await page.keyboard.press('ArrowRight');
                         await expect(page.locator('[data-ica-view="connections"]')).toBeVisible();
+                        await expect(page.locator('#ica--settings .ica--overview')).toBeHidden();
                         await page.keyboard.press('Home');
                         await expect(page.locator('[data-ica-view="manage"]')).toBeVisible();
+                        await expect(page.locator('#ica--settings .ica--overview')).toBeVisible();
+                        await expect(page.locator('#ica--agentTabs')).toBeVisible();
                         if (width <= 1100) {
-                            await expect(page.locator('#ica--agentViewSelect')).toBeVisible();
+                            const filters = page.locator('.ica--agent-tab');
+                            const first = await filters.first().boundingBox();
+                            const second = await filters.nth(1).boundingBox();
+                            expect(Math.abs(second.y - first.y)).toBeLessThanOrEqual(8);
                         } else {
                             const filters = page.locator('.ica--agent-tab');
                             const first = await filters.first().boundingBox();

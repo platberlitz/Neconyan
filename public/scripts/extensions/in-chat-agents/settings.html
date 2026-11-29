@@ -14,20 +14,22 @@
         <div class="ica--workspace-layout">
         <nav id="ica--workspaceNav" class="ica--workspace-nav" aria-label="In-Chat Agents workspace">
             <h2 class="ica--standalone-title">In-Chat Agents</h2>
-            <a class="menu_button" href="/docs/in-chat-agents-glossary" target="_blank" rel="noopener" data-i18n="How Agents work">How Agents work</a>
-            <select id="ica--workspaceSelect" class="text_pole ica--workspace-select" aria-label="Agent workspace view">
+            <select id="ica--workspaceSelect" class="text_pole ica--workspace-select" aria-label="Agent workspace view" tabindex="-1" aria-hidden="true">
                 <option value="manage">Manage agents</option>
                 <option value="connections">Connections &amp; defaults</option>
             </select>
-            <div class="ica--workspace-tabs" role="tablist" aria-orientation="vertical" aria-label="Agent workspace views">
-                <button type="button" class="ica--workspace-tab is-active" data-workspace-view="manage" aria-controls="ica--panel-manage" role="tab" aria-selected="true" tabindex="0">
-                    <i class="fa-solid fa-sliders" aria-hidden="true"></i>
-                    <span>Manage agents</span>
-                </button>
-                <button type="button" class="ica--workspace-tab" data-workspace-view="connections" aria-controls="ica--panel-connections" role="tab" aria-selected="false" tabindex="-1">
-                    <i class="fa-solid fa-plug" aria-hidden="true"></i>
-                    <span>Connections &amp; defaults</span>
-                </button>
+            <div class="ica--workspace-nav-bar">
+                <div class="ica--workspace-tabs" role="tablist" aria-orientation="horizontal" aria-label="Agent workspace views">
+                    <button type="button" class="ica--workspace-tab is-active" data-workspace-view="manage" aria-controls="ica--panel-manage" role="tab" aria-selected="true" tabindex="0">
+                        <i class="fa-solid fa-sliders" aria-hidden="true"></i>
+                        <span>Manage agents</span>
+                    </button>
+                    <button type="button" class="ica--workspace-tab" data-workspace-view="connections" aria-controls="ica--panel-connections" role="tab" aria-selected="false" tabindex="-1">
+                        <i class="fa-solid fa-plug" aria-hidden="true"></i>
+                        <span>Connections &amp; defaults</span>
+                    </button>
+                </div>
+                <a class="menu_button ica--workspace-docs-link" href="/docs/in-chat-agents-glossary" target="_blank" rel="noopener" data-i18n="How Agents work">How Agents work</a>
             </div>
         </nav>
 
@@ -49,9 +51,6 @@
                 <button type="button" id="ica--globalEnabled" class="ica--master-toggle menu_button menu_button_icon" title="Pause future runs without changing individual agent switches" aria-pressed="true">
                     <i class="fa-solid fa-power-off" aria-hidden="true"></i><span>Agents On</span>
                 </button>
-                <button type="button" id="ica--fixTrackers" class="menu_button menu_button_icon" title="Re-run enabled tracker agents on the last assistant reply">
-                    <i class="fa-solid fa-wrench" aria-hidden="true"></i><span>Fix trackers</span>
-                </button>
                 <button type="button" id="ica--cancelGeneration" class="menu_button menu_button_icon caution" title="Stop the active agent generation" style="display:none">
                     <i class="fa-solid fa-stop" aria-hidden="true"></i><span>Stop agent</span>
                 </button>
@@ -65,20 +64,20 @@
                         <i class="fa-solid fa-plus" aria-hidden="true"></i>
                         <span>Create agent</span>
                     </button>
-                    <button type="button" id="ica--templates" data-neconyan-cat-control class="ica--action-secondary menu_button menu_button_icon" title="Add pre-made agents from the template library">
+                    <button type="button" id="ica--templates" data-neconyan-cat-control class="ica--action-secondary menu_button menu_button_icon" aria-label="Browse library" title="Add pre-made agents from the template library">
                         <i class="fa-solid fa-book-open" aria-hidden="true"></i>
                         <span>Browse library</span>
                     </button>
-                    <button type="button" id="ica--askTaro" class="ica--action-secondary menu_button menu_button_icon" title="Answer four short questions and let Taro suggest agents" aria-expanded="false" aria-controls="ica--taroGuide">
+                    <button type="button" id="ica--askTaro" class="ica--action-secondary menu_button menu_button_icon" aria-label="Help me choose" title="Answer four short questions and let Taro suggest agents" aria-expanded="false" aria-controls="ica--taroGuide">
                         <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
                         <span>Help me choose</span>
                     </button>
-                    <button type="button" id="ica--selectMode" class="menu_button menu_button_icon" title="Select multiple agents for bulk actions">
+                    <button type="button" id="ica--selectMode" class="menu_button menu_button_icon" aria-label="Select" title="Select multiple agents for bulk actions">
                         <i class="fa-solid fa-check-square" aria-hidden="true"></i>
                         <span>Select</span>
                     </button>
                     <details id="ica--moreTools" class="ica--more-tools">
-                        <summary><i class="fa-solid fa-toolbox" aria-hidden="true"></i><span>More tools</span></summary>
+                        <summary aria-label="More tools" title="More tools"><i class="fa-solid fa-toolbox" aria-hidden="true"></i><span>More tools</span></summary>
                         <div class="ica--more-tools-menu">
                             <div class="ica--setup-controls" role="group" aria-labelledby="ica--setupHeading">
                                 <strong id="ica--setupHeading" class="ica--more-tools-heading">Saved setups</strong>
@@ -105,6 +104,9 @@
                                 <i class="fa-solid fa-user-astronaut" aria-hidden="true"></i>
                                 <span>Companion activity</span>
                             </button>
+                            <button type="button" id="ica--fixTrackers" class="menu_button menu_button_icon" title="Re-run enabled tracker agents on the last assistant reply">
+                                <i class="fa-solid fa-wrench" aria-hidden="true"></i><span>Fix trackers</span>
+                            </button>
                             <button type="button" id="ica--convertAllTrackers" class="menu_button menu_button_icon" title="Turn every tracker agent that writes into the prompt into a companion that runs on its own and shows in the Companion panel">
                                 <i class="fa-solid fa-people-arrows" aria-hidden="true"></i>
                                 <span>Move trackers to companions</span>
@@ -123,6 +125,21 @@
                             </button>
                         </div>
                     </details>
+                    <div class="ica--filter" role="search">
+                        <label class="ica--search-field">
+                            <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                            <span class="sr-only">Search agents</span>
+                            <input type="text" id="ica--search" class="text_pole" placeholder="Search agents" title="Search names, descriptions and tags" />
+                        </label>
+                        <label class="ica--timing-field">
+                            <span class="sr-only">Filter by when agents run</span>
+                            <select id="ica--timingFilter" class="text_pole" title="Show agents by when they run">
+                                <option value="">Any time</option>
+                                <option value="pre">Before the reply</option>
+                                <option value="post">After the reply</option>
+                            </select>
+                        </label>
+                    </div>
                 </div>
             </div>
 
@@ -135,32 +152,9 @@
                 <button type="button" class="ica--agent-tab" data-tab="on" role="tab" aria-selected="false" tabindex="-1"><i class="fa-solid fa-toggle-on fa-fw" aria-hidden="true"></i><span class="ica--agent-tab-label">Switched on</span><span class="ica--agent-tab-count"></span></button>
                 <button type="button" class="ica--agent-tab" data-tab="quick" role="tab" aria-selected="false" tabindex="-1"><i class="fa-solid fa-star fa-fw" aria-hidden="true"></i><span class="ica--agent-tab-label">Pinned</span><span class="ica--agent-tab-count"></span></button>
             </div>
-            <label class="ica--agent-view-select-label">
-                <span class="sr-only">Agent list view</span>
-                <select id="ica--agentViewSelect" class="text_pole" aria-label="Agent list view">
-                    <option value="all">All agents</option>
-                    <option value="on">Switched on</option>
-                    <option value="quick">Pinned</option>
-                </select>
-            </label>
             </aside>
 
             <div class="ica--manage-content">
-            <div class="ica--filter" role="search">
-                <label class="ica--search-field">
-                    <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-                    <span class="sr-only">Search agents</span>
-                    <input type="text" id="ica--search" class="text_pole" placeholder="Search agents" title="Search names, descriptions and tags" />
-                </label>
-                <label class="ica--timing-field">
-                    <span class="sr-only">Filter by when agents run</span>
-                    <select id="ica--timingFilter" class="text_pole" title="Show agents by when they run">
-                        <option value="">Any time</option>
-                        <option value="pre">Before the reply</option>
-                        <option value="post">After the reply</option>
-                    </select>
-                </label>
-            </div>
 
             <div id="ica--bulkBar" class="ica--bulk-bar" style="display:none">
                 <div class="ica--bulk-bar-top">

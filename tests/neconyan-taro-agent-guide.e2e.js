@@ -123,11 +123,11 @@ for (const width of [1280, 393]) {
                 const master = page.locator('#ica--globalEnabled');
                 if (width === 393) {
                     const [createBox, browseBox, helpBox] = await Promise.all([create, browse, help].map(locator => locator.boundingBox()));
-                    expect(Math.abs(createBox.width - browseBox.width)).toBeLessThan(3);
-                    expect(Math.abs(browseBox.width - helpBox.width)).toBeLessThan(3);
-                    expect(helpBox.y).toBeGreaterThanOrEqual(browseBox.y + browseBox.height);
+                    expect(createBox.height).toBeGreaterThanOrEqual(44);
+                    expect(browseBox.height).toBeGreaterThanOrEqual(44);
                     expect(helpBox.height).toBeGreaterThanOrEqual(44);
-                    expect(await browse.locator('span').evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+                    expect(Math.abs(helpBox.y - browseBox.y)).toBeLessThanOrEqual(6);
+                    expect(helpBox.y).toBeGreaterThanOrEqual(createBox.y + createBox.height);
                 }
 
                 await help.click();
