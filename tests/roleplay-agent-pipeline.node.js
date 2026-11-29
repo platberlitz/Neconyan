@@ -1218,6 +1218,44 @@ test('the completed stream frame gains its token count before a held Companion r
     assert.equal(f.saved().at(-1).extra.reasoning_tokens, completed.reasoning_tokens);
 });
 
+for (const concurrent of [false, true]) {
+    test(`the post-reply Agent history reaches the preview while ${concurrent ? 'a concurrent' : 'the following'} Companion is held`, { timeout: 20000 }, async t => {
+        const parent = `history-preview-parent-${concurrent}`;
+        const f = prepared(t, [
+            { id: 'edit', phase: 'post', prompt: 'EDIT_REPLY', postProcess: { enabled: true, promptTransformEnabled: true } },
+            { id: 'side', name: 'Side', enabled: true, category: 'companion', execution: 'companion', phase: 'pre',
+                prompt: 'TASK_SIDE', companion: { includeWorldInfo: false } },
+        ], { previewParent: parent, globalSettings: { companionConcurrentWithPostGen: concurrent } });
+        const frames = [];
+        const unsubscribe = subscribeRoleplayPreview(f.scope.owner, parent, preview => frames.push({
+            stage: preview.stage, text: preview.text, history: preview.inChatAgentTransformHistory,
+        }));
+        t.after(unsubscribe);
+        let releaseSide;
+        const sideHeld = new Promise(resolve => { releaseSide = resolve; });
+        const running = f.run({
+            generate: paid('main', () => 'Main reply'),
+            generateAgent: paid('agent', async ({ messages }) => {
+                if (JSON.stringify(messages).includes('EDIT_REPLY')) return 'Edited reply';
+                await sideHeld;
+                return 'Side note';
+            }),
+        });
+        for (let wait = 0; wait < 400 && !frames.some(frame => frame.stage === 'companions'); wait++) {
+            await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        const finished = frames.findIndex(frame => frame.stage === 'companions');
+        assert.ok(finished >= 0, 'the post-reply Agents finish while the Companion is held');
+        assert.equal(frames[finished].text, 'Edited reply');
+        assert.deepEqual(frames[finished].history.map(entry => [entry.beforeText, entry.afterText]), [['Main reply', 'Edited reply']]);
+        assert.ok(frames.slice(0, finished).every(frame => frame.history === undefined), 'running Agents never show finished history');
+        assert.equal(f.saved().length, 3, 'the reply is not saved while the Companion is held');
+        releaseSide();
+        await running;
+        assert.deepEqual(f.saved().at(-1).extra.inChatAgentTransformHistory, frames[finished].history);
+    });
+}
+
 test('a source edit between the saved Agent input and dispatch refuses without a provider call', async t => {
     const f = prepared(t, [{ id: 'edit', phase: 'post', prompt: 'REWRITE_REPLY', postProcess: {
         enabled: true, promptTransformEnabled: true, promptTransformMaxTokens: 64,
