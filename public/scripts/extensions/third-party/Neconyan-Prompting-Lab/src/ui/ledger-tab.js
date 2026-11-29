@@ -1,4 +1,6 @@
-import { element, emptyState, errorMessage, field, formatTokens, replace, statusRegion, button } from '../dom.js';
+import { formatInterfaceCount, formatLocaleSlots } from '../../../../../localization-format.js';
+import { getContext } from '../host.js';
+import { element, emptyState, errorMessage, field, replace, statusRegion, button } from '../dom.js';
 import { isLedgerRecordingEnabled, setLedgerRecordingEnabled } from '../ledger.js';
 import { getSettings, isSettingsReadOnly, updateSettings } from '../settings.js';
 import * as storage from '../storage.js';
@@ -60,19 +62,20 @@ export function createLedgerTab({ ledger }) {
             return;
         }
         const summary = summarizeLedger(entries);
+        const locale = getContext();
         const rows = element('div', { className: 'sbpl-ledger-summary-rows' });
-        const row = (label, value) => {
+        const row = (label, value, section = false) => {
             const node = element('div', { className: 'sbpl-readout-row' });
             node.append(
-                element('span', { className: 'sbpl-readout-label', text: label }),
-                element('span', { className: 'sbpl-readout-value', text: value }),
+                element('span', { className: 'sbpl-readout-label', text: label, attributes: section ? { 'data-i18n-ignore': '' } : {} }),
+                element('span', { className: 'sbpl-readout-value', text: value, attributes: { 'data-i18n-ignore': '' } }),
             );
             return node;
         };
         rows.append(
             row('Recorded prompts', String(summary.count)),
-            row('Average prompt size', `${formatTokens(summary.meanTotal)} tokens`),
-            ...summary.sections.map(section => row(section.label || section.id, `${formatTokens(section.mean)} tokens avg`)),
+            row('Average prompt size', formatInterfaceCount('tokens', summary.meanTotal, locale)),
+            ...summary.sections.map(section => row(section.label || section.id, formatInterfaceCount('tokens_avg', section.mean, locale), true)),
         );
         replace(
             summaryHost,
@@ -89,16 +92,19 @@ export function createLedgerTab({ ledger }) {
             ));
             return;
         }
+        const locale = getContext();
+        const translate = locale?.translate ?? (english => english);
         const items = entries.slice(0, SHOWN_ENTRIES).map((entry) => {
             const details = element('details', { className: 'sbpl-ledger-entry' });
             const summary = element('summary');
             summary.append(
                 element('span', { className: 'sbpl-ledger-when', text: formatWhen(entry.at) }),
-                element('span', { className: 'sbpl-ledger-name', text: entry.characterName || entry.api }),
+                element('span', { className: 'sbpl-ledger-name', text: entry.characterName || entry.api, attributes: { 'data-i18n-ignore': '' } }),
                 element('span', { className: 'sbpl-ledger-kind', text: KIND_LABEL[entry.kind] ?? entry.kind }),
                 element('span', {
                     className: 'sbpl-ledger-total',
-                    text: `${formatTokens(entry.total)} tokens${entry.estimated ? ' (estimated)' : ''}`,
+                    attributes: { 'data-i18n-ignore': '' },
+                    text: formatInterfaceCount(entry.estimated ? 'tokens_estimated' : 'tokens', entry.total, locale),
                 }),
             );
             details.append(summary);
@@ -106,7 +112,9 @@ export function createLedgerTab({ ledger }) {
             [...entry.sections]
                 .sort((left, right) => right.tokens - left.tokens)
                 .forEach(section => list.append(element('li', {
-                    text: `${section.label || section.id}: ${formatTokens(section.tokens)} tokens`,
+                    attributes: { 'data-i18n-ignore': '' },
+                    text: formatLocaleSlots(translate('${0}: ${1}', 'scoped.ledger.section_tokens'),
+                        section.label || section.id, formatInterfaceCount('tokens', section.tokens, locale)),
                 })));
             if (entry.wiEntryCount) {
                 list.append(element('li', {

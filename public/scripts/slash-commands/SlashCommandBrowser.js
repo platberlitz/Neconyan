@@ -1,6 +1,9 @@
 import { escapeRegex } from '../utils.js';
 import { SlashCommandParser } from './SlashCommandParser.js';
-import { t } from '../i18n.js';
+import * as i18n from '../i18n.js';
+import { formatInterfaceCount } from '../localization-format.js';
+
+const { t } = i18n;
 
 export class SlashCommandBrowser {
     /**@type {SlashCommand[]}*/ cmdList;
@@ -36,7 +39,7 @@ export class SlashCommandBrowser {
                     } else if (isFiltered) {
                         countBadge.textContent = t`${visibleCount} of ${totalCount}`;
                     } else {
-                        countBadge.textContent = totalCount === 1 ? t`1 command` : t`${totalCount} commands`;
+                        countBadge.textContent = formatInterfaceCount('commands', totalCount, i18n);
                     }
                     if (emptyListEl) {
                         emptyListEl.hidden = visibleCount > 0;
@@ -66,6 +69,7 @@ export class SlashCommandBrowser {
                     countBadge = document.createElement('span');
                     countBadge.classList.add('nn-scb-count');
                     countBadge.setAttribute('aria-live', 'polite');
+                    countBadge.setAttribute('data-i18n-ignore', '');
 
                     headingGroup.append(iconWrap, title, countBadge);
 

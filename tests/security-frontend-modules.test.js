@@ -195,7 +195,7 @@ describe('Stored XSS in confirmation popups', () => {
         expect(scratchpad).toContain('${escapeHtml(setup.name)}');
         expect(scratchpad.match(/\$\{escapeHtml\(session\.name\)\}/g)?.length).toBeGreaterThanOrEqual(2);
         expect(source('scratchpad/assistants.js')).toContain('${escapeHtml(profile.name)}');
-        expect(source('purrks/index.js')).toContain('t`Delete the Purrk \'${escapeHtml(item.label || itemId)}\'?`');
+        expect(source('purrks/index.js')).toContain('t`Delete the Purrk \'${escapeHtml(labelBtn.textContent)}\'?`');
     });
 });
 

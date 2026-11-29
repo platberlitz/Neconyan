@@ -1,3 +1,5 @@
+import { translate, rendered } from './captions.js';
+import { formatLocaleSlots } from '../localization-format.js';
 import { element, button } from './fields.js';
 import { creatorAgentTargets, startCreatorAgentProcessing } from './agent-processing.js';
 import { foldSearchText } from '../util/fuzzy-search.js';
@@ -111,8 +113,9 @@ export async function renderCreatorAgents(workspace, main) {
         const selectedChip = categoryButtons.get('selected');
         if (selectedChip) selectedChip.textContent = `Selected (${count})`;
         order.textContent = count
-            ? `Order: ${selectedAgents.map(id => agents.find(agent => agent.id === id)?.name ?? 'Unavailable agent').join(' → ')}`
-            : 'No agents selected.';
+            ? formatLocaleSlots(translate('Order: ${0}', 'scoped.creator.agent_order', { fallbackKey: 'Order: ${0}' }), selectedAgents.map(id => agents.find(agent => agent.id === id)?.name ?? translate('Unavailable agent')).join(' → '))
+            : translate('No agents selected.');
+        rendered(order);
         order.classList.toggle('is-active', count > 0);
         for (const row of agentRows) {
             const stepIndex = selectedAgents.indexOf(row.id);
@@ -137,8 +140,8 @@ export async function renderCreatorAgents(workspace, main) {
         const input = element('input');
         input.type = 'checkbox';
         input.checked = selectedAgents.includes(agent.id);
-        input.setAttribute('aria-label', agent.name);
-        const textSpan = element('span', 'creator-choice-label', agent.name);
+        rendered(input).setAttribute('aria-label', agent.name);
+        const textSpan = rendered(element('span', 'creator-choice-label', agent.name));
         const badge = element('span', 'creator-agent-step-badge');
         badge.setAttribute('aria-hidden', 'true');
         badge.hidden = true;

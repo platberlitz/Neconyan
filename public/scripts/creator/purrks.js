@@ -12,6 +12,9 @@ import {
     buildAiPurrksGenerationMessages,
     parseAiGeneratedPurrksResponse,
 } from '../purrks/model.js';
+import { translate, rendered } from './captions.js';
+import { formatLocaleSlots } from '../localization-format.js';
+import { purrkDepthCaption, purrkDisplayLabel } from '../purrks/captions.js';
 import { requestCreatorReply } from './assistant.js';
 import { button, element } from './fields.js';
 
@@ -227,13 +230,18 @@ function renderCreatorPurrkCard(workspace, item, index, expandedIds) {
     toggle.type = 'checkbox';
     toggle.className = 'neconyan-purrk-toggle';
     toggle.checked = Boolean(item.enabled);
-    toggle.setAttribute('aria-label', `Enable ${item.label || itemId}`);
+    rendered(toggle);
     toggle.addEventListener('change', () => {
         updateItem(target => { target.enabled = toggle.checked; });
         card.dataset.enabled = String(toggle.checked);
     });
 
-    const labelBtn = element('button', 'neconyan-purrk-label-btn', item.label || itemId);
+    const labelBtn = rendered(element('button', 'neconyan-purrk-label-btn'));
+    const showLabel = name => {
+        labelBtn.textContent = name;
+        toggle.setAttribute('aria-label', formatLocaleSlots(translate('Enable ${0}'), name));
+    };
+    showLabel(purrkDisplayLabel(item, translate));
     labelBtn.type = 'button';
     labelBtn.setAttribute('aria-expanded', String(isExpanded));
     labelBtn.addEventListener('click', toggleExpanded);
@@ -245,8 +253,9 @@ function renderCreatorPurrkCard(workspace, item, index, expandedIds) {
     const placeBadge = element(
         'span',
         'neconyan-purrk-badge',
-        item.placement === 'depth' ? `@ Depth ${item.depth} (${item.role})` : (PLACEMENT_LABELS[item.placement] || item.placement),
+        item.placement === 'depth' ? purrkDepthCaption(item, translate) : (PLACEMENT_LABELS[item.placement] || item.placement),
     );
+    if (item.placement === 'depth') rendered(placeBadge);
     badges.append(modeBadge, placeBadge);
     if (item.source === 'orb') badges.append(element('span', 'neconyan-purrk-badge', 'Orb'));
     const editBtn = button(isExpanded ? 'Done' : 'Edit', toggleExpanded);
@@ -267,9 +276,12 @@ function renderCreatorPurrkCard(workspace, item, index, expandedIds) {
     const labelInput = element('input', 'text_pole');
     labelInput.type = 'text';
     labelInput.value = item.label;
+    if (item.labelOrigin) labelInput.addEventListener('input', () => {
+        updateItem(target => { delete target.labelOrigin; });
+        showLabel(item.label);
+    }, { once: true });
     labelInput.addEventListener('change', () => {
-        updateItem(target => { target.label = labelInput.value; });
-        labelBtn.textContent = labelInput.value.trim() || itemId;
+        updateItem(target => { delete target.labelOrigin; target.label = labelInput.value; }, true);
     });
 
     const modeSelect = selectControl(PURRK_MODES.map(mode => [mode, MODE_LABELS[mode] || mode]), item.mode);
@@ -344,7 +356,7 @@ function renderCreatorPurrkCard(workspace, item, index, expandedIds) {
         if (!changed) return;
         expandedIds.delete(itemId);
         workspace.render();
-        workspace.status(`Deleted '${item.label || itemId}'. Undo brings it back.`);
+        workspace.status(formatLocaleSlots(translate('Deleted \'${0}\'. Undo brings it back.'), labelBtn.textContent), false, true);
     });
     actionsRow.append(element('span', 'neconyan-purrks-subtitle', `ID: ${itemId}`), deleteBtn);
     details.append(actionsRow);

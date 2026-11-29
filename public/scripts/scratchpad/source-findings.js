@@ -1,4 +1,5 @@
-import { t } from '../i18n.js';
+import { t, translate } from '../i18n.js';
+import { formatLocaleSlots } from '../localization-format.js';
 import { h } from '../notebooks/dom.js';
 import { copyText } from '../utils.js';
 import { bugReportMarkdown } from './bug-report.js';
@@ -23,7 +24,9 @@ export function renderSourceLookup(message) {
             const [, path, start, end] = SOURCE_FILE.exec(file);
             list.append(h('li', {},
                 h('code', { class: 'scratchpad-source-path', 'data-i18n-ignore': '', text: path }),
-                h('small', { class: 'scratchpad-web-url', text: start === end ? t`Line ${start}` : t`Lines ${start} to ${end}` })));
+                h('small', { class: 'scratchpad-web-url', 'data-i18n-ignore': '', text: start === end
+                    ? formatLocaleSlots(translate('Line ${0}', 'scoped.scratchpad.source_line', { fallbackKey: 'Line ${0}' }), start)
+                    : t`Lines ${start} to ${end}` })));
         }
         body.append(list);
     }

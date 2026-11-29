@@ -103,7 +103,8 @@ function serverMemoryLine(report) {
     return parts.join(' ');
 }
 export function openCrashReportReader({ browserReports = globalThis.NeconyanCrashDiagnostics?.getReports?.() ?? { reports: [] }, selectedReportId,
-    popup = showRetainedReportPopup, loadServerReports, nativeReader = typeof globalThis.NeconyanExport?.showCrashReports === 'function' ? openAndroidCrashReports : undefined, localizeMessage = text => text } = {}) {
+    popup = showRetainedReportPopup, loadServerReports, nativeReader = typeof globalThis.NeconyanExport?.showCrashReports === 'function' ? openAndroidCrashReports : undefined,
+    localizeMessage = text => text, translate = (text, key) => key ? text : localizeMessage(text) } = {}) {
     const stylesheet = document.querySelector('link[href^="css/neconyan-crash-reports.css"]');
     if (stylesheet) stylesheet.rel = 'stylesheet';
     const content = element('div', '', 'neconyan-crash-report sbdbg-report');
@@ -113,7 +114,6 @@ export function openCrashReportReader({ browserReports = globalThis.NeconyanCras
     const select = element('select', '', 'text_pole'); select.setAttribute('aria-label', 'Select a crash report');
     const summary = element('p'); summary.setAttribute('role', 'status');
     const activity = element('p');
-    const translate = localizeMessage;
     const locale = document.documentElement.lang || 'en';
     const conjunction = () => {
         const word = translate('and');
@@ -149,7 +149,11 @@ export function openCrashReportReader({ browserReports = globalThis.NeconyanCras
         const previous = selected;
         select.replaceChildren();
         reports.forEach((report, index) => {
-            const option = element('option', `${report.runtime === 'server' ? 'Server' : 'Browser'}: ${report.at || 'Time unavailable'} - ${report.kind || 'Error'}`);
+            const frame = report.runtime === 'server'
+                ? translate('Server: ${0} - ${1}', 'scoped.crash_report.server_option')
+                : translate('Browser: ${0} - ${1}', 'scoped.crash_report.browser_option');
+            const option = element('option', formatLocaleSlots(frame, report.at || localizeMessage('Time unavailable'), report.kind || localizeMessage('Error')));
+            option.setAttribute('data-i18n-ignore', '');
             option.value = String(index); select.append(option);
             if (selectionTouched ? report === previous : selectedReportId !== undefined && report.id === selectedReportId) select.value = String(index);
         });

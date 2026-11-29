@@ -1,3 +1,4 @@
+import { rendered, writingProgress } from './captions.js';
 import { characters, getOneCharacter } from '../../script.js';
 import { CreatorSession } from './session.js';
 import { element, button, textField } from './fields.js';
@@ -64,13 +65,15 @@ class CreatorWorkspace {
         return this.activeAction;
     }
 
-    status(message, error = false) {
+    status(message, error = false, projected = false) {
         this.statusRevision = (this.statusRevision ?? 0) + 1;
         this.message = message;
         this.messageError = error;
+        this.messageProjected = projected;
         const output = this.host.querySelector('.creator-status');
         if (output) {
-            output.replaceChildren(element('span', '', message));
+            const text = element('span', '', message);
+            output.replaceChildren(projected ? rendered(text) : text);
             if (message) {
                 const actions = element('div', 'creator-actions');
                 actions.append(button('Dismiss', () => this.status(''), false, 'creator-chip-btn'));
@@ -93,7 +96,7 @@ class CreatorWorkspace {
         output.setAttribute('role', 'status');
         output.hidden = !this.message;
         this.host.append(output);
-        this.status(this.message, this.messageError);
+        this.status(this.message, this.messageError, this.messageProjected);
     }
 
     async home() {
@@ -605,7 +608,7 @@ class CreatorWorkspace {
                     if (!this.edit(draft => { draft.proposals[draft.proposals.findIndex(item => item.id === id)] = next; }, false, { record: false })) throw new Error(this.message);
                     break;
                 }
-                this.status(`Writing ${proposal.plan.next + 1} of ${proposal.plan.steps.length}: ${proposal.plan.steps[proposal.plan.next].label}. Finished steps are saved for review.`);
+                this.status(writingProgress(proposal.plan, true), false, true);
                 const step = proposal.plan.steps[proposal.plan.next];
                 const sameStep = () => {
                     const latest = this.session.draft?.proposals.find(item => item.id === id);
@@ -692,7 +695,7 @@ class CreatorWorkspace {
         const asking = proposal.plan?.phase === 'questions';
         const answering = proposal.plan?.phase === 'answers';
         if (asking || answering) review.append(element('p', 'creator-muted', asking ? 'Ask questions before generating any fields.' : proposal.questions.length ? 'Answer what you like, then choose Generate. Unanswered questions can be revisited later.' : 'The model has no questions. Choose Generate when you are ready.'));
-        else if (proposal.plan) review.append(element('p', 'creator-muted', `Written ${proposal.plan.next} of ${proposal.plan.steps.length} steps.${unfinished ? ` Next: ${proposal.plan.steps[proposal.plan.next].label}.` : ' Ready to review.'}`));
+        else if (proposal.plan) review.append(rendered(element('p', 'creator-muted', writingProgress(proposal.plan))));
         if (unfinished && !writing && !answering) review.append(button(asking ? 'Retry questions' : 'Continue writing', () => this.run(() => this.continueWriting(proposal.id)), true));
         for (const [key, title] of [['coverage', 'How your information was used']]) {
             if (!proposal[key]?.length) continue;

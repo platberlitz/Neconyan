@@ -113,7 +113,7 @@ function buildVersusContext(rules, state, user, pals) {
         lines.push(['The game is over.', winnerLine(status, user, pals), reason].filter(Boolean).join(' '));
     } else {
         const turn = rules.turn(state);
-        const check = status.label === 'Check' ? ' The king is in check.' : '';
+        const check = status.inCheck ? ' The king is in check.' : '';
         if (turn === 'pal') {
             lines.push(`It is your side's turn to move next.${check}`);
         } else if (turn === 'you') {

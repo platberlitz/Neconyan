@@ -1,3 +1,4 @@
+import { loreEntryCaption, rendered } from './captions.js';
 import { element, button, textField } from './fields.js';
 import { editCreatorDraft } from './model.js';
 import { renderCreatorLoreTools } from './lore-tools.js';
@@ -99,7 +100,7 @@ export async function renderLore(workspace, main) {
         for (const [uid, entry] of Object.entries(book.data.entries)) {
             const row = element('details', 'creator-review-item creator-lore-entry');
             row.dataset.search = foldSearchText(`${entry.comment} ${(entry.key ?? []).join(' ')} ${entry.content}`);
-            row.append(element('summary', '', `${entry.disable ? 'Disabled: ' : ''}${entry.comment || `Entry ${uid}`}${entry.agentBlacklisted ? ' · Protected from AI' : ''}`));
+            row.append(rendered(element('summary', '', loreEntryCaption(entry, uid))));
             const update = change => workspace.edit(next => change(next.books.find(item => item.id === book.id).data.entries[uid]));
             const entryGrid = element('div', 'creator-form-grid');
             entryGrid.append(

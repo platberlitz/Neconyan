@@ -24,9 +24,12 @@ import { groups, resetSelectedGroup, selected_group } from './group-chats.js';
 import { convertCharacterToPersona } from './personas.js';
 import { callGenericPopup, POPUP_TYPE } from './popup.js';
 import { createTagInput, getTagKeyForEntity, getTagsList, printTagList, tag_map, compareTagsForSort, removeTagFromMap, importTags, tag_import_setting } from './tags.js';
-import { t } from './i18n.js';
+import * as i18n from './i18n.js';
+import { formatInterfaceCount } from './localization-format.js';
 import { sendRoleplayLifecycle } from './roleplay-save-chain.js';
 import { uuidv4 } from './utils.js';
+
+const { t } = i18n;
 
 function getBulkEntity(id) {
     if (typeof id === 'number') {
@@ -787,7 +790,7 @@ class BulkEditOverlay {
      */
     updateSelectedCount = (countOverride = undefined) => {
         const count = countOverride ?? this.selectedCharacters.length;
-        $(`#${BulkEditOverlay.bulkSelectedCountId}`).text(count).attr('title', `${count} selected`);
+        $(`#${BulkEditOverlay.bulkSelectedCountId}`).text(count).attr('data-i18n-ignore', '').attr('title', formatInterfaceCount('characters_selected', count, i18n));
     };
 
     /**

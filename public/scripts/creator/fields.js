@@ -1,3 +1,4 @@
+import { formatInterfaceCount, formatLocaleSlots } from '../localization-format.js';
 import { withCreatorTextEdit } from './model.js';
 
 /** DOM construction uses text nodes: card and model text are never trusted markup. */
@@ -17,6 +18,8 @@ export function button(text, action, primary = false, extraClass = '') {
 }
 
 export function expandField(input, label) {
+    const i18n = globalThis.SillyTavern?.getContext?.();
+    const translate = i18n?.translate ?? (text => text);
     const selection = [input.selectionStart, input.selectionEnd];
     const scroll = input.scrollTop;
     const dialog = element('dialog', 'creator-fullscreen');
@@ -28,7 +31,8 @@ export function expandField(input, label) {
     if (input.dataset.macros !== undefined) editor.dataset.macros = input.dataset.macros;
     editor.setAttribute('aria-label', label);
     const count = element('output', 'creator-muted');
-    const update = () => { count.textContent = `${editor.value.length.toLocaleString()} characters`; };
+    count.setAttribute('data-i18n-ignore', '');
+    const update = () => { count.textContent = formatInterfaceCount('creator_characters', editor.value.length, i18n); };
     const refresh = () => {
         const following = editor.scrollTop + editor.clientHeight >= editor.scrollHeight - 24;
         editor.value = input.value;
@@ -58,9 +62,12 @@ export function expandField(input, label) {
         try {
             const { getTokenCountAsync } = await import('../tokenizers.js');
             const total = await getTokenCountAsync(value);
-            if (dialog.isConnected && editor.value === value) count.textContent = `${value.length.toLocaleString()} characters · approximately ${total.toLocaleString()} tokens`;
+            if (dialog.isConnected && editor.value === value) {
+                count.textContent = formatLocaleSlots(translate('${0} · ${1}', 'scoped.creator.characters_and_tokens'),
+                    formatInterfaceCount('creator_characters', value.length, i18n), formatInterfaceCount('tokens_approx', total, i18n));
+            }
         } catch {
-            if (dialog.isConnected) count.textContent = 'Token count unavailable. Your text is unchanged.';
+            if (dialog.isConnected) count.textContent = translate('Token count unavailable. Your text is unchanged.');
         } finally { tokens.disabled = false; }
     }, false, 'creator-chip-btn');
     toolbar.append(tokens, count);

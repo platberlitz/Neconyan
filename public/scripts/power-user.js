@@ -3,7 +3,7 @@ import { applyDesktopResponseControls, normaliseDesktopResponseControls } from '
 import { Fuse, Handlebars } from '../lib.js';
 import { accessibleTheme } from './theme-contrast.js';
 import { CHAT_AUTO_NAME_DEFAULT_THRESHOLD, normalizeChatAutoNameThreshold } from './chat-label.js';
-import { BUNDLED_THEME_NAMES, createUiThemePicker } from './neconyan-ui-theme-picker.js';
+import { BUNDLED_THEME_NAMES, createUiThemePicker, identifyShippedUiTheme, isShippedSage, uiThemeCaption } from './neconyan-ui-theme-picker.js';
 import { createChatStylePicker } from './neconyan-chat-style-picker.js';
 import { resolveCustomStoppingStrings } from './chat-request-controls.js';
 import { fixGeneratedMarkdown } from './generation-format.js';
@@ -728,11 +728,19 @@ setSlashCommandParserSettingsGetter(() => ({
 
 let themes = [];
 let uiThemePicker;
+let selectedStockSage, inheritedSageEffects;
 
 function syncUiThemePicker() {
     const host = document.getElementById('nn-ui-theme-gallery');
     const select = document.getElementById('themes');
     if (!host || !select) return;
+    const sage = power_user.theme === 'Sage' && themes.find(isShippedSage);
+    if (sage !== selectedStockSage) {
+        selectedStockSage = sage;
+        // Effects absent from the bundled file retain their value from the preceding theme.
+        inheritedSageEffects = sage && Object.fromEntries(THEME_EFFECT_PROPERTIES
+            .filter(({ key }) => !Object.hasOwn(sage, key)).map(({ key }) => [key, power_user[key]]));
+    }
     uiThemePicker ??= createUiThemePicker(host, {
         onSelect: name => $('#themes').val(name).trigger('change'),
         translate,
@@ -3462,10 +3470,11 @@ export async function loadPowerUserSettings(settings, data) {
 
     $('#themes').empty();
     for (const theme of themes) {
+        identifyShippedUiTheme(theme);
         const option = document.createElement('option');
         option.value = theme.name;
-        option.innerText = theme.name;
-        if (!BUNDLED_THEME_NAMES.has(theme.name)) option.setAttribute('data-i18n-ignore', '');
+        option.innerText = uiThemeCaption(theme, translate);
+        if (theme.name === 'Sage' || !BUNDLED_THEME_NAMES.has(theme.name)) option.setAttribute('data-i18n-ignore', '');
         option.selected = theme.name == power_user.theme;
         $('#themes').append(option);
     }
@@ -4264,7 +4273,24 @@ async function deleteTheme() {
  * Exports the current theme to a file.
  */
 async function exportTheme() {
-    const themeFile = await saveTheme(power_user.theme);
+    const name = power_user.theme;
+    let themeFile;
+    if (selectedStockSage && name === selectedStockSage.name) {
+        const snapshot = getThemeObject(name);
+        const expected = { ...inheritedSageEffects, ...accessibleTheme(selectedStockSage) };
+        const unchanged = Object.entries(snapshot).every(([key, value]) => {
+            const stockValue = expected[key];
+            if (value === stockValue) return true;
+            // Colour pickers report an explicit alpha of 1 for the opaque RGB written on selection.
+            return typeof stockValue === 'string' && stockValue.startsWith('rgb(')
+                && value === `rgba(${stockValue.slice(4, -1)}, 1)`;
+        });
+        // Export always saves first. Retain the verified definition only for an unchanged stock selection.
+        await saveTheme(name, unchanged ? selectedStockSage : snapshot);
+        themeFile = snapshot;
+    } else {
+        themeFile = await saveTheme(name);
+    }
     const fileName = `${themeFile.name}.json`;
     download(JSON.stringify(themeFile, null, 4), fileName, 'application/json');
 }
@@ -4408,11 +4434,12 @@ async function saveTheme(name = undefined, theme = undefined) {
         option.selected = true;
         option.value = name;
         option.innerText = name;
-        if (!BUNDLED_THEME_NAMES.has(name)) option.setAttribute('data-i18n-ignore', '');
+        if (name === 'Sage' || !BUNDLED_THEME_NAMES.has(name)) option.setAttribute('data-i18n-ignore', '');
         $('#themes').append(option);
     } else {
         themes[themeIndex] = theme;
-        $('#themes option').filter((_, option) => option.value === name).prop('selected', true);
+        const selected = $('#themes option').filter((_, option) => option.value === name).prop('selected', true);
+        if (name === 'Sage') selected.attr('data-i18n-ignore', '').text(uiThemeCaption(theme, translate));
     }
 
     power_user.theme = name;

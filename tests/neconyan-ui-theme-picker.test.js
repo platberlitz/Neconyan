@@ -1,6 +1,7 @@
 import { describe, expect, test } from '@jest/globals';
 import { readFileSync, readdirSync } from 'node:fs';
-import { deriveUiThemePreview } from '../public/scripts/neconyan-ui-theme-picker.js';
+import { createHash } from 'node:crypto';
+import { deriveUiThemePreview, identifyShippedUiTheme, uiThemeCaption } from '../public/scripts/neconyan-ui-theme-picker.js';
 import { contrastRatio } from '../public/scripts/theme-contrast.js';
 
 const directory = new URL('../default/content/themes/', import.meta.url);
@@ -8,6 +9,21 @@ const themes = readdirSync(directory).filter(name => name.endsWith('.json'))
     .map(name => JSON.parse(readFileSync(new URL(name, directory), 'utf8')));
 
 describe('automatic UI theme previews', () => {
+    test('only a verified copy of the shipped Sage record projects its theme caption', () => {
+        const stock = themes.find(theme => theme.name === 'Sage');
+        const reordered = Object.fromEntries(Object.entries(stock).reverse());
+        const translate = (source, key) => key === 'scoped.ui_theme.sage' ? 'HerbFixture' : source;
+        const digest = text => createHash('sha256').update(text).digest('hex');
+        for (const record of [stock, reordered]) {
+            identifyShippedUiTheme(record, digest);
+            expect(uiThemeCaption(record, translate)).toBe('HerbFixture');
+        }
+        for (const record of [{ name: 'Sage' }, { ...stock, custom_css: '' }, { ...stock, custom: true }]) {
+            identifyShippedUiTheme(record, digest);
+            expect(uiThemeCaption(record, translate)).toBe('Sage');
+        }
+    });
+
     test('every bundled theme has a usable palette and tone', () => {
         expect(themes.length).toBeGreaterThan(180);
         for (const theme of themes) {

@@ -338,3 +338,61 @@ test('Purrks selection stays with its editor and also works before saving a new 
         return draft ? (await savedPurrks(account, draft.avatar)).items.map(item => item.label) : null;
     }).toEqual(['Draft second']);
 });
+
+test('M136-B both Purrks editors localise generated Orb names and retain explicit identical names', async ({ app }) => {
+    test.setTimeout(180000);
+    const account = await app.account();
+    const source = { spec: 'chara_card_v2', spec_version: '2.0', data: { name: 'Origin fixture', description: 'A cat.', personality: '', scenario: '', first_mes: 'Hello.', mes_example: '',
+        extensions: { orb: { fragments: { mood: [{ prompt: 'Whisper.' }, { label: 'Mood 1', prompt: 'Sing.' }], interactive: [{ description: 'Close the shutters.' }] } } } } };
+    const importCard = async card => {
+        const response = await account.context.request.post('/api/characters/import', { headers: Object.fromEntries(Object.entries(account.headers).filter(([key]) => key.toLowerCase() !== 'content-type')),
+            multipart: { file_type: 'json', avatar: { name: 'origin.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(card)) } } });
+        expect(response.ok(), await response.text()).toBe(true);
+        const { file_name: fileName } = await response.json();
+        return fileName.replace(/\.png$/, '') + '.png';
+    };
+    const avatar = await importCard(source);
+    const page = await account.open({ workspace: false });
+    const dictionary = { 'Mood 1': 'wrong mood', 'Directive 1': 'wrong directive',
+        'scoped.purrks.generated_mood': 'mood#${0}', 'scoped.purrks.generated_directive': 'rule#${0}',
+        'scoped.purrks.depth_role': '(${1}) d${0}', 'scoped.purrks.depth_system': 'SYS' };
+    await page.evaluate(async dictionary => {
+        const { addLocaleData, getCurrentLocale } = await import('/scripts/i18n.js');
+        addLocaleData(getCurrentLocale(), dictionary);
+    }, dictionary);
+    const editor = await openEditor(page, avatar, 'Edit Origin fixture');
+    await expect(editor.locator('.neconyan-purrk-label-btn')).toHaveText(['mood#1', 'Mood 1', 'rule#1']);
+    const first = editor.locator('[data-purrk-id="mood-1"]');
+    await expect(first.getByRole('checkbox')).toHaveAccessibleName('Enable mood#1');
+    await expect(first.getByText('(SYS) d4')).toBeVisible();
+    await first.locator('.neconyan-purrk-label-btn').click();
+    const input = first.getByLabel('Label', { exact: true });
+    await expect(input).toHaveValue('Mood 1');
+    await input.press('ControlOrMeta+a');
+    await input.pressSequentially('Mood 1');
+    await input.press('Tab');
+    await expect(first.locator('.neconyan-purrk-label-btn')).toHaveText('Mood 1');
+    await expect(first.getByRole('checkbox')).toHaveAccessibleName('Enable Mood 1');
+    await expect.poll(async () => Boolean((await savedPurrks(account, avatar)).items[0].labelOrigin)).toBe(false);
+    const exported = await account.post('/api/characters/export', { avatar_url: avatar, format: 'json' });
+    expect(exported.data.extensions.neconyan_purrks.items[0]).not.toHaveProperty('labelOrigin');
+    expect(exported.data.extensions.neconyan_purrks.items[2].labelOrigin).toEqual({ kind: 'directive', value: 1 });
+    const copy = await importCard(exported);
+    expect(await savedPurrks(account, copy)).toEqual(exported.data.extensions.neconyan_purrks);
+    const creator = page.locator('#sb_character_creator_panel');
+    await page.locator('#sb_character_open_creator').click();
+    await creator.getByRole('button', { name: 'Prompts', exact: true }).click();
+    await expect(creator.locator('.neconyan-purrk-label-btn')).toHaveText(['Mood 1', 'Mood 1', 'rule#1']);
+    const directive = creator.locator('[data-purrk-id="directive-1"]');
+    await expect(directive.getByRole('checkbox')).toHaveAccessibleName('Enable rule#1');
+    await directive.locator('.neconyan-purrk-label-btn').click();
+    const label = directive.getByLabel('Label', { exact: true });
+    await label.press('ControlOrMeta+a');
+    await label.pressSequentially('Directive 1');
+    await label.press('Tab');
+    await expect(directive.locator('.neconyan-purrk-label-btn')).toHaveText('Directive 1');
+    await expect(directive.getByRole('checkbox')).toHaveAccessibleName('Enable Directive 1');
+    const retained = await page.evaluate(() => JSON.parse(window.localStorage.getItem('neconyan.creator.recovery:default-user')).draft.card.data.extensions.neconyan_purrks.items);
+    expect(retained[2]).toMatchObject({ id: 'directive-1', label: 'Directive 1', prompt: '[Directive 1: Close the shutters.]' });
+    expect(retained[2]).not.toHaveProperty('labelOrigin');
+});

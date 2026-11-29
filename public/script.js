@@ -1501,7 +1501,7 @@ async function firstLoadInit() {
     try {
         initialiseCrashActivity({ eventSource, event_types, getChat: () => chat,
             getExtensionCount: () => extensionNames.filter(name => !extension_settings.disabledExtensions.some(disabled => areExtensionIdsEqual(name, disabled))).length,
-            getRequestHeaders, refreshCsrfToken, isAdmin, getAccount: getCurrentUserHandle, localizeMessage });
+            getRequestHeaders, refreshCsrfToken, isAdmin, getAccount: getCurrentUserHandle, localizeMessage, translate });
     } catch { /* Diagnostics must never prevent application startup. */ }
     setChatNavigationBlocked(true);
     const scheduleStartupLoaderCleanup = (reason) => {
@@ -1604,6 +1604,7 @@ async function firstLoadInit() {
         prefetchGroups();
         prefetchUserAvatars();
         await initLocales(initialSettingsData);
+        globalThis.NeconyanCrashDiagnostics?.refreshPendingNotice?.();
         // The top bar was first built before the translations loaded, and its title is protected from the localiser, so rebuild its label now.
         globalThis.NeconyanShell?.refreshTopBarLabel?.();
         initChatUtilities();

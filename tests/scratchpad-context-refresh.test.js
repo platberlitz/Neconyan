@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { formatInterfaceCount } from '../public/scripts/localization-format.js';
 import vm from 'node:vm';
 import { describe, expect, jest, test } from '@jest/globals';
 import { sameSourceBucket, sameSourceContext } from '../public/scripts/scratchpad/source.js';
@@ -76,6 +77,7 @@ function fixture(kind = 'roleplay') {
     const writePrefs = jest.fn();
     const h = (tag, attributes, ...children) => new Element(tag, attributes, children);
     const runtime = vm.createContext({ markFollowUpsAway() {}, endTalk() {}, checkTalkSession() {}, reconcileFollowUps() {}, app, structuredClone, DEFAULT_SETTINGS: defaults, ASSISTANTS: [],
+        formatInterfaceCount, i18n: {},
         h, append: (element, children) => element.append(children), clear: element => element.replaceChildren(), document: {},
         t: (strings, ...values) => strings.reduce((text, part, index) => text + part + (values[index] ?? ''), ''),
         renderHeader() {}, renderChat() {}, renderSessions() {}, renderHistoryView() {}, syncDraft() {}, syncWatchers() {}, announceReplyChange() {},
@@ -479,6 +481,28 @@ describe('Scratchpad Context refresh lifecycle', () => {
     const drawer = (f, id) => f.panel.descendants().find(item => item.attributes['data-context-drawer'] === id);
     const badge = (f, id) => drawer(f, id).find('scratchpad-drawer-badge')[0].attributes.text;
     const pane = (f, key) => f.panel.querySelector(`#scratchpad-context-pane-${key}`);
+
+    test('the selected locale reaches live pills and each count-bearing drawer badge', () => {
+        const diagnostic = f => {
+            f.runtime.i18n = { getCurrentLocale: () => 'ru', translate: (_english, key) => key.slice(13) + '[${0}]' };
+        };
+        const f = fixture();
+        diagnostic(f);
+        f.app.library.assistants = [{ id: 'miso' }, { id: 'taro' }, { id: 'nori' }];
+        withSettings(f, { depth: 21, include: { regex: true, agents: true }, loreOverrides: { x: 'always', y: 'never' },
+            assistantPrompts: { taro: 'Be brief.', nori: 'Be sharp.' } });
+        expect(pills(f)).toEqual(['context_messages_one[21]', 'context_tools_few[2]']);
+        expect(badge(f, 'lore')).toBe('context_overrides_few[2]');
+        expect(badge(f, 'tools')).toBe('context_shared_few[2]');
+        expect(badge(f, 'other-assistants')).toBe('context_custom_few[2]');
+        withSettings(f, { picked: ['a', 'b'], pickedSource: 'chat' });
+        expect(pills(f)).toEqual(['context_picked_few[2]']);
+        expect(badge(f, 'picks')).toBe('context_picked_few[2]');
+        const general = fixture('general');
+        diagnostic(general);
+        withSettings(general, { lorebooks: ['Recap', 'Notes'] });
+        expect(pills(general)).toEqual(['context_lorebooks_few[2]']);
+    });
 
     test('the summary pills follow a toggle at once, before and after its save settles', async () => {
         const f = fixture();

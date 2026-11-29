@@ -131,7 +131,7 @@ export class RegexDisplayProjection {
     #preview;
     #settings;
     #digest;
-    #trusted;
+    #trustedId;
     #replacement;
     #slots = [];
     #markerPrefix;
@@ -146,7 +146,7 @@ export class RegexDisplayProjection {
     }
 
     #mark(source) {
-        const translated = localizeDisplayLabel(source, this.#translate);
+        const translated = localizeDisplayLabel(source, this.#translate, this.#trustedId);
         if (translated === source) return source;
         if (!this.#markerPrefix) {
             const crypto = globalThis.crypto;
@@ -162,13 +162,13 @@ export class RegexDisplayProjection {
     }
 
     prepare(script) {
-        this.#trusted = canProject(script) && identifyDisplayScript(script, this.#preview, this.#settings, this.#digest);
+        this.#trustedId = canProject(script) && identifyDisplayScript(script, this.#preview, this.#settings, this.#digest) ? script.id : null;
         this.#replacement = null;
-        return this.#trusted && script.id === fieldRowId ? { ...script, findRegex: fieldRowPattern } : script;
+        return this.#trustedId === fieldRowId ? { ...script, findRegex: fieldRowPattern } : script;
     }
 
     markReplacement(source) {
-        if (!this.#trusted) return source;
+        if (!this.#trustedId) return source;
         if (this.#replacement?.source === source) return this.#replacement.marked;
         const marked = mapDisplayLabels(source, match => this.#mark(match));
         this.#replacement = { source, marked };
@@ -177,7 +177,7 @@ export class RegexDisplayProjection {
 
     replace(input, regex, render) {
         const oldSlots = this.#slots;
-        if (!this.#trusted && !oldSlots.length) return replaceWithRegex(input, regex, (...args) => render(args));
+        if (!this.#trustedId && !oldSlots.length) return replaceWithRegex(input, regex, (...args) => render(args));
         const newSlots = [];
         let delta = 0;
         let nextOldSlot = 0;
@@ -219,7 +219,7 @@ export class RegexDisplayProjection {
             delta += output.length - (end - start);
             return output;
         };
-        const output = oldSlots.length && this.#trusted
+        const output = oldSlots.length && this.#trustedId
             ? replaceWithRegex(input, regex, replace, true)
             : replaceWithRegex(input, regex, (...args) => replace(null, ...args));
         copyBefore(input.length);

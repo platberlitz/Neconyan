@@ -4,12 +4,12 @@ import { test } from 'node:test';
 
 import { assembleLocaleData, isScopedKey, tableForKey } from '../public/scripts/locale-assembly.js';
 import { localizeString } from '../public/scripts/ui-localization.js';
+import { reviewedScopedKeys } from './locale-scoped-expectations.js';
 
 // Scoped keys ('scoped.' prefix) are for strings that only translate() and data-i18n may reach. The loader must keep
 // them, and their English text, out of the dictionary the run-time localiser matches page text against.
 
 const readJson = file => JSON.parse(readFileSync(new URL(`../public/locales/${file}`, import.meta.url), 'utf8'));
-const batch2 = JSON.parse(readFileSync(new URL('./fixtures/localisation-batch2-scoped.json', import.meta.url), 'utf8'));
 const LANGUAGES = ['pt-br', 'it-it', 'de-de'];
 const NANO_REASONING_SCOPED_KEY = 'scoped.nanogpt.reasoning.unavailable';
 const SCRATCHPAD_HISTORY_SCOPED_KEY = 'scoped.scratchpad.HIS-01';
@@ -33,7 +33,7 @@ const EXTRA_SCOPED_KEYS = [
     ...HOPPER_TIMELINE_KEYS,
     ...PATHFINDER_SCOPED_KEYS,
     ...ICA_KIT_COUNT_KEYS,
-    ...batch2.keys.filter(key => !key.startsWith('scoped.prompt_media.')),
+    ...reviewedScopedKeys.filter(key => !key.startsWith('scoped.prompt_media.')),
 ];
 const ALL_LOCALES = readJson('lang.json').filter(entry => entry.lang !== 'en').map(entry => entry.lang);
 const catalogue = readJson('neconyan/en.json');
@@ -82,11 +82,11 @@ test('every real scoped key is a catalogued image choice or an explicit collisio
             }
         }
     }
-    // Batch 2 extends the existing catalogue only through its reviewed route allowlist.
+    // Each additional caption family has an independently reviewed list of keys.
     const catalogued = Object.keys(catalogue).filter(isScopedKey);
-    assert.equal(catalogued.length, 67 + batch2.keys.length);
+    assert.equal(catalogued.length, 67 + reviewedScopedKeys.length);
     assert.equal(catalogued.filter(key => key.startsWith('scoped.prompt_media.')).length,
-        51 + batch2.keys.filter(key => key.startsWith('scoped.prompt_media.')).length);
+        51 + reviewedScopedKeys.filter(key => key.startsWith('scoped.prompt_media.')).length);
     assert.deepEqual(catalogued.filter(key => !key.startsWith('scoped.prompt_media.')).sort(), [...EXTRA_SCOPED_KEYS].sort());
     assert.equal(catalogue[NANO_REASONING_SCOPED_KEY], '${0} (unavailable)');
     assert.equal(catalogue[SCRATCHPAD_HISTORY_SCOPED_KEY], 'Change history');

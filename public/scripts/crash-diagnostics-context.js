@@ -1,7 +1,8 @@
 /** Application adapter. Only scalar counts and fixed states leave the application. */
 import { fetchWithCsrfRetry } from './csrf-token-refresh.js';
+import { formatLocalizedList } from './localization-format.js';
 
-export function createServerCrashObserver({ isAdmin, getAccount, getRequestHeaders, refreshCsrfToken, fetchFn = fetch, showNotice = options => globalThis.NeconyanCrashDiagnostics?.showNotice?.(options), localizeMessage = text => text }) {
+export function createServerCrashObserver({ isAdmin, getAccount, getRequestHeaders, refreshCsrfToken, fetchFn = fetch, showNotice = options => globalThis.NeconyanCrashDiagnostics?.showNotice?.(options), localizeMessage = text => text, translate }) {
     let active = false, timer = null, inFlight = null, lastRequest = -Infinity, runId = null, disconnected = false, currentNotice = null;
     const memorySeen = new Map();
     const scope = account => {
@@ -46,7 +47,7 @@ export function createServerCrashObserver({ isAdmin, getAccount, getRequestHeade
                         if (!valid(account)) return;
                         const module = await import('./crash-report-reader.js');
                         if (!valid(account)) return;
-                        module.openCrashReportReader({ selectedReportId: latest.id, localizeMessage, loadServerReports: async () => {
+                        module.openCrashReportReader({ selectedReportId: latest.id, localizeMessage, translate, loadServerReports: async () => {
                             const response = await fetchWithCsrfRetry('/api/server-admin/crash-reports', () => ({ method: 'POST', credentials: 'same-origin', headers: getRequestHeaders() }), { refreshCsrfToken, fetchFn });
                             if (!valid(account) || !response.ok) return { unavailable: 'Server reports are unavailable for this account.' };
                             const result = await response.json();
@@ -64,12 +65,19 @@ export function createServerCrashObserver({ isAdmin, getAccount, getRequestHeade
     return { start: () => { if (isAdmin()) { active = true; void poll(); } }, stop, recovered: () => { disconnected = true; resume(); } };
 }
 
-export function initialiseCrashActivity({ eventSource, event_types, getChat, getExtensionCount, isAdmin, getAccount, getRequestHeaders, refreshCsrfToken, localizeMessage = text => text }) {
+export function initialiseCrashActivity({ eventSource, event_types, getChat, getExtensionCount, isAdmin, getAccount, getRequestHeaders, refreshCsrfToken, localizeMessage = text => text, translate = text => text }) {
     const api = globalThis.NeconyanCrashDiagnostics;
     if (!api) return;
     const safe = callback => (...args) => { try { callback(...args); } catch { /* Optional diagnostics. */ } };
     const update = patch => api.updateActivity?.(patch);
-    const server = isAdmin && getAccount ? createServerCrashObserver({ isAdmin, getAccount, getRequestHeaders, refreshCsrfToken, localizeMessage }) : null;
+    api.setNoticeLocale?.({ translate, localizeMessage, formatList: labels => {
+        const locale = document.documentElement.lang || 'en';
+        return formatLocalizedList(labels, locale, 'conjunction', () => {
+            const and = translate('and');
+            return and !== 'and' || /^en(?:-|$)/i.test(locale) ? and : '';
+        });
+    } });
+    const server = isAdmin && getAccount ? createServerCrashObserver({ isAdmin, getAccount, getRequestHeaders, refreshCsrfToken, localizeMessage, translate }) : null;
     api.serverRecovered = safe(() => server?.recovered());
     let revision = 0, lengths = [], historyCounts = [], total = 0, totalHistory = 0, idleHandle = null, alternativesComplete = true;
     const cancelMeasurement = () => { if (idleHandle !== null) { if (globalThis.cancelIdleCallback) cancelIdleCallback(idleHandle); else clearTimeout(idleHandle); idleHandle = null; } };

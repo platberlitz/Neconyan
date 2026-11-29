@@ -37,8 +37,9 @@ import { eventSource, event_types } from '../events.js';
 import { ConnectionManagerRequestService } from '../extensions/shared.js';
 import { extractProfileResponseText } from '../extensions/in-chat-agents/llm-utils.js';
 import { callGenericPopup, POPUP_TYPE, POPUP_RESULT } from '../popup.js';
-import { localizeMessage, t } from '../i18n.js';
-import { uiText } from '../ui-text.js';
+import { t, translate } from '../i18n.js';
+import { formatLocaleSlots } from '../localization-format.js';
+import { purrkDepthCaption, purrkDisplayLabel } from './captions.js';
 import { escapeHtml } from '../utils.js';
 
 const SCENE_DIRECTOR_TIMEOUT_MS = 20000;
@@ -533,12 +534,6 @@ function renderEditorPurrkCard(item) {
     toggle.className = 'neconyan-purrk-toggle';
     toggle.checked = selection ? selection.selectedIds.has(itemId) : Boolean(item.enabled);
     toggle.setAttribute('data-i18n-ignore', '');
-    if (selection) {
-        const frame = localizeMessage(uiText('Select ${0} for deletion'));
-        toggle.setAttribute('aria-label', frame.replaceAll('${0}', () => item.label || itemId));
-    } else {
-        toggle.setAttribute('aria-label', t`Enable ${item.label || itemId}`);
-    }
     toggle.addEventListener('change', () => {
         if (selection) {
             if (toggle.checked) selection.selectedIds.add(itemId);
@@ -550,7 +545,7 @@ function renderEditorPurrkCard(item) {
         card.dataset.enabled = String(toggle.checked);
     });
 
-    const labelBtn = el('button', 'neconyan-purrk-label-btn', item.label || itemId);
+    const labelBtn = el('button', 'neconyan-purrk-label-btn');
     labelBtn.type = 'button';
     labelBtn.setAttribute('data-i18n-ignore', '');
     if (selection) {
@@ -568,8 +563,9 @@ function renderEditorPurrkCard(item) {
     const placeBadge = el(
         'span',
         'neconyan-purrk-badge',
-        item.placement === 'depth' ? t`@ Depth ${item.depth} (${item.role})` : placementLabel(item.placement),
+        item.placement === 'depth' ? purrkDepthCaption(item, translate) : placementLabel(item.placement),
     );
+    if (item.placement === 'depth') placeBadge.setAttribute('data-i18n-ignore', '');
     badges.append(modeBadge, placeBadge);
     if (item.source === 'orb') {
         badges.append(el('span', 'neconyan-purrk-badge', 'Orb'));
@@ -577,7 +573,13 @@ function renderEditorPurrkCard(item) {
     const editBtn = el('button', 'menu_button', isExpanded ? t`Done` : t`Edit`);
     editBtn.type = 'button';
     editBtn.setAttribute('data-i18n-ignore', '');
-    editBtn.setAttribute('aria-label', isExpanded ? t`Close ${item.label || itemId}` : t`Edit ${item.label || itemId}`);
+    const showLabel = name => {
+        labelBtn.textContent = name;
+        const toggleFrame = selection ? translate('Select ${0} for deletion') : translate('Enable ${0}');
+        toggle.setAttribute('aria-label', formatLocaleSlots(toggleFrame, name));
+        editBtn.setAttribute('aria-label', formatLocaleSlots(isExpanded ? translate('Close ${0}') : translate('Edit ${0}'), name));
+    };
+    showLabel(purrkDisplayLabel(item, translate));
     setExpanded(editBtn, isExpanded);
     editBtn.addEventListener('click', toggleExpanded);
     if (!selection) badges.append(editBtn);
@@ -612,9 +614,13 @@ function renderEditorPurrkCard(item) {
     const labelInput = el('input', 'text_pole');
     labelInput.type = 'text';
     labelInput.value = item.label;
+    if (item.labelOrigin) labelInput.addEventListener('input', () => {
+        updateItem(target => { delete target.labelOrigin; });
+        showLabel(item.label);
+    }, { once: true });
     labelInput.addEventListener('change', () => {
-        const saved = updateItem(target => { target.label = labelInput.value; });
-        if (saved) labelBtn.textContent = saved.label || itemId;
+        const saved = updateItem(target => { delete target.labelOrigin; target.label = labelInput.value; });
+        if (saved) showLabel(purrkDisplayLabel(saved, translate));
     });
 
     const modeSelect = select(PURRK_MODES, item.mode, modeLabel);
@@ -689,7 +695,7 @@ function renderEditorPurrkCard(item) {
     const deleteBtn = el('button', 'menu_button', t`Delete Purrk`);
     deleteBtn.type = 'button';
     deleteBtn.addEventListener('click', async () => {
-        const confirmed = await callGenericPopup(t`Delete the Purrk '${escapeHtml(item.label || itemId)}'?`, POPUP_TYPE.CONFIRM);
+        const confirmed = await callGenericPopup(t`Delete the Purrk '${escapeHtml(labelBtn.textContent)}'?`, POPUP_TYPE.CONFIRM);
         if (confirmed !== POPUP_RESULT.AFFIRMATIVE) return;
         const current = readEditorPurrks();
         const index = current.items.findIndex(entry => entry.id === itemId);
@@ -1100,14 +1106,15 @@ export function renderChatPurrksPopover() {
             const mainCol = el('div', 'neconyan-purrk-main');
             const statusBadge = el('span', 'neconyan-purrk-badge', statusLabel(reason, active, injectNegative));
             if (active) statusBadge.dataset.tone = 'active';
-            const labelSpan = el('span', 'neconyan-purrk-label-btn', item.label);
+            const name = purrkDisplayLabel(item, translate);
+            const labelSpan = el('span', 'neconyan-purrk-label-btn', name);
             labelSpan.setAttribute('data-i18n-ignore', '');
             mainCol.append(statusBadge, labelSpan);
 
             const controls = el('div', 'neconyan-purrks-override-controls');
             controls.setAttribute('role', 'group');
             controls.setAttribute('data-i18n-ignore', '');
-            controls.setAttribute('aria-label', t`Switch for ${item.label}`);
+            controls.setAttribute('aria-label', formatLocaleSlots(translate('Switch for ${0}'), name));
             const setOverride = (nextValue) => {
                 const nextState = readChatPurrksState();
                 if (nextValue === null) {

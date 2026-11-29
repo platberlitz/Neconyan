@@ -3,6 +3,7 @@
  * every generation and lists the macros that break the caching discount.
  */
 import { button, el, helpButton } from '../dom.js';
+import { formatLocaleSlots } from '../../../../../localization-format.js';
 import { getSettings, saveSettings } from '../settings.js';
 import { isVolatileClass, runAudit } from './audit.js';
 import { renderMacroText } from '../ui/macro-text.js';
@@ -30,20 +31,21 @@ function describeConfig(config) {
 }
 
 function fixFor(finding) {
+    const translate = globalThis.SillyTavern?.getContext?.()?.translate ?? (text => text);
     const name = String(finding.name ?? '').toLowerCase();
     if (name === 'time') {
-        return 'Use {{timeofday}} for a coarse time that changes a few times a day.';
+        return formatLocaleSlots(translate('Fix: Use ${0} for a coarse time that changes a few times a day.', 'scoped.macro_audit.fix_time'), '{{timeofday}}');
     }
     if (name === 'date') {
-        return 'Use {{season}} or {{daily}} when a date only needs to change once a day.';
+        return formatLocaleSlots(translate('Fix: Use ${0} or ${1} when a date only needs to change once a day.', 'scoped.macro_audit.fix_date'), '{{season}}', '{{daily}}');
     }
     if (name === 'random') {
-        return 'Use {{listpick}} or {{rollonce}} so the pick stays stable.';
+        return formatLocaleSlots(translate('Fix: Use ${0} or ${1} so the pick stays stable.', 'scoped.macro_audit.fix_random'), '{{listpick}}', '{{rollonce}}');
     }
     if (name === 'roll') {
-        return 'Use {{rollonce}} so the roll is saved once per chat.';
+        return formatLocaleSlots(translate('Fix: Use ${0} so the roll is saved once per chat.', 'scoped.macro_audit.fix_roll'), '{{rollonce}}');
     }
-    return 'Wrap the changing part in {{freeze}}, {{sticky}} or {{daily}}, or move it below the cache breakpoint.';
+    return formatLocaleSlots(translate('Fix: Wrap the changing part in ${0}, ${1} or ${2}, or move it below the cache breakpoint.', 'scoped.macro_audit.fix_other'), '{{freeze}}', '{{sticky}}', '{{daily}}');
 }
 
 function renderFindingCard(finding) {
@@ -58,7 +60,9 @@ function renderFindingCard(finding) {
         card.appendChild(el('p', 'me-audit-why', finding.why));
     }
     if (finding.verdict !== 'harmless' && finding.verdict !== 'friendly') {
-        card.appendChild(el('p', 'me-audit-fix', `Fix: ${fixFor(finding)}`));
+        const fix = el('p', 'me-audit-fix', fixFor(finding));
+        fix.setAttribute('data-i18n-ignore', '');
+        card.appendChild(fix);
     }
     return card;
 }

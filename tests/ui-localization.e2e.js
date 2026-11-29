@@ -719,9 +719,49 @@ async function openSlicedRenderer(page, fileMap, lang) {
     return assembled;
 }
 
+test('Caption displays preserve every audit macro and escaped lorebook failure detail', async ({ page }) => {
+    await openSlicedRenderer(page, {
+        '../public/scripts/extensions/third-party/MacroEnhanced/src/auditor/auditor-ui.js': ['fixFor', 'renderFindingCard'],
+        '../public/scripts/extensions/third-party/MacroEnhanced/src/dom.js': ['el'],
+        '../public/scripts/localization-format.js': ['formatLocaleSlots'],
+        '../public/scripts/lorebook-link-cleanup.js': ['rewriteLorebookLinks', 'reportFailures'],
+        '../public/scripts/lorebook-link-rewrite.js': ['runLorebookLinkSteps'],
+        '../public/scripts/utils.js': ['escapeHtml'],
+    }, 'tr-tr');
+    const results = await page.evaluate(async () => {
+        const { scope, scoped, dictionary, translate } = window.renderHarness;
+        Object.assign(scoped, {
+            'scoped.lorebook_cleanup.personas': 'PersonaFixture',
+            'scoped.macro_audit.fix_time': 'T ${0}', 'scoped.macro_audit.fix_date': 'D ${1} ${0}',
+            'scoped.macro_audit.fix_random': 'P ${1} ${0}', 'scoped.macro_audit.fix_roll': 'R ${0}',
+            'scoped.macro_audit.fix_other': 'O ${2} ${0} ${1}',
+        });
+        const root = document.getElementById('root');
+        const fail = async () => { throw Error('<b>$&'); };
+        globalThis.SillyTavern = { getContext: () => ({ translate }) };
+        Object.assign(scope, {
+            renderMacroText: text => scope.el('code', '', text), VERDICT_TEXT: {},
+            planCardLinkRewrites: () => [{ owner: 'personas' }], rewritePersonaLinks: fail, rewriteCard: fail,
+            closedChatSteps: () => [], notebookResults: () => ({ moved: 0, failed: [] }),
+            toastr: { error: html => root.insertAdjacentHTML('beforeend', html) },
+        });
+        await scope.rewriteLorebookLinks('My book');
+        for (const name of ['time', 'date', 'random', 'roll', 'other']) {
+            root.append(scope.renderFindingCard({ name, verdict: 'costly', count: 1, sourceLabel: 'My card' }));
+        }
+        for (let pass = 0; pass < 2; pass++) window.localizeControls(root, dictionary);
+        return { lines: [...root.querySelectorAll('li')].map(n => n.textContent), elements: root.querySelectorAll('li b').length,
+            fixes: [...root.querySelectorAll('.me-audit-fix')].map(n => n.textContent) };
+    });
+    expect(results.lines).toEqual(['PersonaFixture: <b>$&', 'personas: <b>$&']);
+    expect(results.elements).toBe(0);
+    expect(results.fixes).toEqual(['T {{timeofday}}', 'D {{daily}} {{season}}', 'P {{rollonce}} {{listpick}}', 'R {{rollonce}}', 'O {{daily}} {{freeze}} {{sticky}}']);
+});
+
 test('Meower real renderers protect user and model content while keeping UI fallbacks and composer frames translatable (tr-tr)', async ({ page }) => {
     const trDict = await openSlicedRenderer(page, {
-        '../public/scripts/extensions/third-party/Neconyan-Hopper/src/api.js': ['listPersonas'],
+        '../public/scripts/extensions/third-party/Neconyan-Hopper/src/api.js': ['listPersonas', 'getPersona', 'getScenarioNotes'],
+        '../public/scripts/extensions/third-party/Neconyan-Hopper/src/core.js': ['deriveAccounts', 'accountKey', 'handleFromName', 'stringValue'],
         '../public/scripts/extensions/third-party/Neconyan-Hopper/src/ui.js': [
             'el', 'icon', 'hostTag', 'sessionDisplayName', 'button', 'field', 'checkbox', 'settingsGroup',
             'bodyNode', 'pollVotersNode', 'pollNode', 'imageNode', 'engagementNode',
@@ -783,6 +823,7 @@ test('Meower real renderers protect user and model content while keeping UI fall
 
         Object.assign(scope, {
             KIND_CHARACTER: 'character',
+            KIND_PERSONA: 'persona', unnamedPersonas: new WeakSet(),
             REPLY_MAX_CHARS: 500,
             FEED_LIMIT: 160,
             REPLY_LIMIT: 12,
@@ -921,8 +962,39 @@ test('Meower real renderers protect user and model content while keeping UI fall
         mentionField.dispatchEvent(new Event('input'));
 
         mount('composer-named', scope.replyComposer(mainPost));
-        currentPersona = null;
+        const deriveSpeaker = (chosen, profile = '', activeName = '', avatar = 'me') => {
+            const host = scope.ctx;
+            scope.ctx = () => ({ userAvatar: avatar, name1: activeName, powerUserSettings: { personas: { me: chosen } } });
+            const resolved = scope.getPersona('me');
+            scope.ctx = host;
+            return scope.deriveAccounts({ persona: resolved, profiles: { 'persona:me': { name: profile } } })[0];
+        };
+        currentPersona = deriveSpeaker('', ' ', 'Someone else', 'different-avatar');
+        const rawFallback = JSON.stringify(currentPersona);
+        const noScope = scope.replyComposer(mainPost).querySelector('textarea').placeholder;
+        Object.assign(window.renderHarness.scoped, {
+            'scoped.hopper.reply_self_placeholder': 'SelfPlaceholder',
+            'scoped.hopper.reply_self': 'SelfLabel',
+            'scoped.hopper.reply_to_self': 'SelfFixture ${0}',
+        });
         mount('composer-anon', scope.replyComposer(mainPost));
+        const chosenLabels = [];
+        for (const args of [['You'], ['you'], ['', 'You'], ['', '', 'you']]) {
+            currentPersona = deriveSpeaker(...args);
+            const field = scope.replyComposer(mainPost).querySelector('textarea');
+            chosenLabels.push([currentPersona.name, field.placeholder, field.getAttribute('aria-label')]);
+        }
+        const sameRaw = JSON.stringify(deriveSpeaker('You')) === rawFallback;
+        currentPersona = deriveSpeaker('');
+        scope.state.replyingTo = { postId: mainPost.id, parentInteractionId: 'r1' };
+        scope.answerableOn = () => replyItem;
+        const draftKey = scope.replyTargetKey(scope.state.replyingTo);
+        scope.replyDrafts.set(draftKey, 'Summary <b>$&');
+        const nested = scope.replyComposer(mainPost).querySelector('textarea');
+        currentPersona = deriveSpeaker('', ' you <b>$& ');
+        const nestedNamed = scope.replyComposer(mainPost).querySelector('textarea');
+        scope.state.replyingTo = null;
+        scope.answerableOn = () => null;
 
         window.localizeControls(root, dictionary);
 
@@ -985,6 +1057,8 @@ test('Meower real renderers protect user and model content while keeping UI fall
             notificationPreviews: texts('#notifications .sbtw-notification-preview'),
             namedComposer: [namedComposer.getAttribute('placeholder'), namedComposer.getAttribute('aria-label')],
             anonComposer: [anonComposer.getAttribute('placeholder'), anonComposer.getAttribute('aria-label')],
+            noScope, sameRaw, chosenLabels, nested: [nested.placeholder, nested.getAttribute('aria-label'), nested.value],
+            nestedNamed: [nestedNamed.getAttribute('aria-label'), nestedNamed.value],
             youReplyButton: {
                 ariaLabel: youReplyButton.getAttribute('aria-label'),
                 title: youReplyButton.getAttribute('title'),
@@ -1043,7 +1117,12 @@ test('Meower real renderers protect user and model content while keeping UI fall
     expect(result.handles.every(handle => handle === '@default')).toBe(true);
     expect(result.notificationPreviews).toEqual(['Nice to meet you!', 'Görselli gönderi', 'Gönder']);
     expect(result.namedComposer).toEqual(['Summary olarak yanıt verin...', 'Summary olarak yanıt verin']);
-    expect(result.anonComposer).toEqual(['siz olarak yanıt verin...', 'siz olarak yanıt verin']);
+    expect(result.noScope).toBe('Reply as you...');
+    expect(result.sameRaw).toBe(true);
+    expect(result.chosenLabels).toEqual(['You', 'you', 'You', 'you'].map(name => [name, `${name} olarak yanıt verin...`, `${name} olarak yanıt verin`]));
+    expect(result.anonComposer).toEqual(['SelfPlaceholder', 'SelfLabel']);
+    expect(result.nested).toEqual([trDict['Reply to @${0}...'].replace('${0}', 'default'), 'SelfFixture default', 'Summary <b>$&']);
+    expect(result.nestedNamed).toEqual([trDict['Reply to @${0} as ${1}'].replace('${0}', 'default').replace('${1}', () => 'you <b>$&'), 'Summary <b>$&']);
     expect(result.youReplyButton).toEqual({
         ariaLabel: '@you hesabına yanıt ver',
         title: 'Yanıtla',
@@ -1781,11 +1860,13 @@ test('L10N-SCOPED-COUNT-PLURALS: Story Mode selects Arabic one, few and neutral 
             Intl.PluralRules = original;
         }
     }, counts);
+    const digits = await page.evaluate(values => values.map(value => value.toLocaleString('ar-sa')), counts);
+    const neutral = n => `عدد الكلمات:\u00a0${n}`;
     expect(result.standard).toEqual([
-        'عدد الكلمات:\u00a00', '1\u00a0كلمة', 'عدد الكلمات:\u00a02', '3\u00a0كلمات', '10\u00a0كلمات',
-        'عدد الكلمات:\u00a011', 'عدد الكلمات:\u00a0100', 'عدد الكلمات:\u00a0250',
+        neutral(digits[0]), `${digits[1]}\u00a0كلمة`, neutral(digits[2]), `${digits[3]}\u00a0كلمات`, `${digits[4]}\u00a0كلمات`,
+        neutral(digits[5]), neutral(digits[6]), neutral(digits[7]),
     ]);
-    expect(result.unavailable).toEqual(counts.map(count => count === 1 ? '1\u00a0كلمة' : `عدد الكلمات:\u00a0${count}`));
+    expect(result.unavailable).toEqual(counts.map((count, i) => count === 1 ? `${digits[i]}\u00a0كلمة` : neutral(digits[i])));
 });
 
 for (const [lang, single, first, continuation, tooltip] of [

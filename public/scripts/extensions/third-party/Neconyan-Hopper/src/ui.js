@@ -7,6 +7,7 @@ import {
     KIND_AMBIENT,
     KIND_CHARACTER,
     KIND_PERSONA,
+    unnamedPersonas,
     POST_MAX_CHARS,
     REPLY_MAX_CHARS,
     handleIndex,
@@ -1404,18 +1405,20 @@ function replyComposer(post) {
     const key = replyTargetKey(target);
     const parentHandle = parent ? handleFor(parent.actorKey, parent.actorSnapshot) : '';
     const hostT = hostTag();
-    const speaker = me?.name || hostT`you`;
+    const speaker = unnamedPersonas.has(me) ? '' : me?.name;
+    const directPlaceholder = speaker ? hostT`Reply as ${speaker}...` : translate('Reply as you...', 'scoped.hopper.reply_self_placeholder');
+    const directLabel = speaker ? hostT`Reply as ${speaker}` : translate('Reply as you', 'scoped.hopper.reply_self');
+    const nestedLabel = parentHandle && (speaker ? hostT`Reply to @${parentHandle} as ${speaker}`
+        : translate('Reply to @${0} as you', 'scoped.hopper.reply_to_self').replace(/\$\{0\}/g, () => parentHandle));
     const field = el('textarea', {
         className: 'sbtw-input',
         attrs: {
             rows: '2',
             maxlength: String(REPLY_MAX_CHARS),
-            placeholder: parentHandle ? hostT`Reply to @${parentHandle}...` : hostT`Reply as ${speaker}...`,
+            placeholder: parentHandle ? hostT`Reply to @${parentHandle}...` : directPlaceholder,
             'data-focus-key': `reply-composer:${key}`,
             'data-i18n-ignore': '',
-            'aria-label': parentHandle
-                ? hostT`Reply to @${parentHandle} as ${speaker}`
-                : hostT`Reply as ${speaker}`,
+            'aria-label': nestedLabel || directLabel,
         },
     });
     // The draft survives re-renders; focus is only claimed when the composer opens.

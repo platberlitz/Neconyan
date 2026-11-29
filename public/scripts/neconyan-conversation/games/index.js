@@ -10,7 +10,9 @@
  */
 import { loadStylesheetAsync } from '../../dynamic-styles.js';
 import { eventSource, event_types } from '../../events.js';
-import { t } from '../../i18n.js';
+import { getCurrentLocale, t, translate } from '../../i18n.js';
+import { formatLocaleSlots, formatLocalizedList } from '../../localization-format.js';
+import { describeGameMove, gameResultCaption, gameStatusCaption } from './captions.js';
 import { clear, h } from '../../notebooks/dom.js';
 import { accountStorage } from '../../util/AccountStorage.js';
 import { SAFE_TOAST_OPTIONS } from '../constants.js';
@@ -82,25 +84,11 @@ function warn(error, fallback) {
 }
 
 function joinNames(names) {
-    const list = (names || []).filter(Boolean);
-    if (!list.length) {
-        return '';
-    }
-    if (list.length === 1) {
-        return list[0];
-    }
-    return `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
+    return formatLocalizedList((names || []).filter(Boolean), getCurrentLocale(), 'conjunction', () => translate('', 'and'));
 }
 
 function palLabel() {
     return joinNames(app.target?.names) || t`your pal`;
-}
-
-function sentence(label, detail) {
-    const parts = [label, detail]
-        .map(part => String(part || '').trim().replace(/\.$/, ''))
-        .filter(Boolean);
-    return parts.length ? `${parts.join('. ')}.` : '';
 }
 
 /* Preferences */
@@ -332,16 +320,16 @@ function build() {
 
     el.subtitle = h('p', { class: 'neco-games-subtitle' });
     el.picker = h('div', { class: 'neco-games-picker' });
-    el.name = h('span', { class: 'neco-games-game-name' });
+    el.name = h('span', { class: 'neco-games-game-name', 'data-i18n-ignore': '' });
     el.icon = h('i', { class: 'fa-solid fa-chess', 'aria-hidden': 'true' });
-    el.meta = h('p', { class: 'neco-games-game-meta' });
-    el.status = h('p', { class: 'neco-games-status' });
+    el.meta = h('p', { class: 'neco-games-game-meta', 'data-i18n-ignore': '' });
+    el.status = h('p', { class: 'neco-games-status', 'data-i18n-ignore': '' });
     el.dots = h('span', { class: 'neco-games-dots', 'aria-hidden': 'true' },
         h('span'), h('span'), h('span'));
-    el.thinkingText = h('span', { class: 'neco-games-thinking-text' });
+    el.thinkingText = h('span', { class: 'neco-games-thinking-text', 'data-i18n-ignore': '' });
     el.thinking = h('p', { class: 'neco-games-thinking', hidden: true }, el.dots, el.thinkingText);
     el.board = h('div', { class: 'neco-games-board' });
-    el.note = h('p', { class: 'neco-games-note', hidden: true });
+    el.note = h('p', { class: 'neco-games-note', 'data-i18n-ignore': '', hidden: true });
     el.hint = actionButton('fa-lightbulb', t`Hint`, () => showHint(), 'neco-games-button-quiet neco-games-hint');
     el.againText = h('span', { text: t`New game` });
     el.again = h('button', {
@@ -473,7 +461,7 @@ function renderPicker() {
         },
         h('span', { class: 'neco-games-card-icon' }, h('i', { class: `fa-solid ${rules.icon}`, 'aria-hidden': 'true' })),
         h('span', { class: 'neco-games-card-text' },
-            h('span', { class: 'neco-games-card-name', text: rules.name }),
+            h('span', { class: 'neco-games-card-name', text: rules.name, 'data-i18n-ignore': '' }),
             h('span', { class: 'neco-games-card-blurb', text: rules.blurb })),
         h('span', {
             class: 'neco-games-card-kind',
@@ -540,7 +528,7 @@ function renderGame() {
     app.el.icon.className = `fa-solid ${rules.icon}`;
     app.el.name.textContent = rules.name;
     app.el.meta.textContent = metaText();
-    app.el.status.textContent = sentence(status.label, status.detail);
+    app.el.status.textContent = gameStatusCaption(rules, state, status, translate, getCurrentLocale());
     app.el.status.dataset.turn = status.over ? 'over' : (app.busy || turn === 'pal' ? 'pal' : 'you');
     app.el.thinking.hidden = !app.busy;
     app.el.thinkingText.textContent = t`${palLabel()} is working out a move.`;
@@ -576,16 +564,16 @@ function metaText() {
     const bits = [];
     const difficulty = (rules.difficulties || []).find(item => item.id === record.difficulty);
     if (difficulty) {
-        bits.push(difficulty.label);
+        bits.push(translate(difficulty.label));
     }
     for (const option of rules.options || []) {
         const value = option.values.find(item => item.id === record.options?.[option.id]);
         if (value) {
-            bits.push(value.label);
+            bits.push(translate(value.label));
         }
     }
     if (rules.kind === 'versus') {
-        bits.push(t`With ${palLabel()}`);
+        bits.push(formatLocaleSlots(translate('With ${0}', 'scoped.games.with_pal', { fallbackKey: 'With ${0}' }), palLabel()));
     }
     return bits.join(' · ');
 }
@@ -687,17 +675,7 @@ function noteStart(rules) {
 }
 
 function noteResult(rules, status) {
-    const owner = palLabel();
-    let line = '';
-    if (rules.kind === 'versus') {
-        const outcome = status.winner === 'you'
-            ? t`you won`
-            : (status.winner === 'pal' ? t`${owner} won` : t`a draw`);
-        line = t`${rules.name} with ${owner}: ${outcome}.`;
-    } else {
-        line = t`${rules.name}: ${String(status.label || '').toLowerCase()}.`;
-    }
-    noteTimeline(line);
+    noteTimeline(gameResultCaption(rules, status, palLabel(), translate));
 }
 
 function showHint() {
@@ -717,7 +695,7 @@ function showHint() {
     }
     app.hint = hint;
     app.note = hint
-        ? t`Hint: ${rules.describeMove(app.record.state, hint) || t`look at the highlighted square`}.`
+        ? formatLocaleSlots(translate('Hint: ${0}.', 'scoped.games.hint', { fallbackKey: 'Hint: ${0}.' }), describeGameMove(rules, app.record.state, hint, translate) || t`look at the highlighted square`)
         : t`Nothing to suggest right now.`;
     render();
 }
@@ -985,4 +963,4 @@ const api = Object.freeze({
 
 globalThis.NeconyanGames = api;
 
-export const testExports = Object.freeze({ joinNames, sentence, palLabelForTests: palLabel });
+export const testExports = Object.freeze({ joinNames, palLabelForTests: palLabel });

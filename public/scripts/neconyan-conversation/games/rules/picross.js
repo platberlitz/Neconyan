@@ -279,13 +279,14 @@ function status(state) {
     };
 }
 
-function describeMove(state, move) {
+function describeMove(state, move, caption) {
     const row = Number(move?.row);
     const col = Number(move?.col);
     if (!state || !Number.isInteger(row) || !Number.isInteger(col)) {
         return '';
     }
     const wanted = String(move?.value || 'paint');
+    if (caption) return caption(wanted, row + 1, col + 1);
     const label = wanted === 'mark' ? 'Marked' : (wanted === 'clear' ? 'Cleared' : 'Painted');
     return `${label} row ${row + 1}, column ${col + 1}`;
 }

@@ -1,3 +1,5 @@
+import { localizeMessage, translate } from '../i18n.js';
+import { formatLocaleSlots } from '../localization-format.js';
 import { element, button, textField } from './fields.js';
 import { requestCreatorReply } from './assistant.js';
 import { buildCreatorFieldRequest, acceptCreatorField } from './field-generation.js';
@@ -36,10 +38,17 @@ export function attachCreatorGenerator(workspace, node, target) {
             throw error;
         } finally { generate.disabled = false; cancel.hidden = true; }
     }), false, 'creator-chip-btn');
-    generate.setAttribute('aria-label', `Generate ${node.querySelector('label')?.textContent || target}`);
-    generate.title = 'Generate from your Dossier and this field. Review the suggestion before replacing the text.';
+    const field = node.querySelector('label');
+    if (field) {
+        field.textContent = localizeMessage(field.textContent);
+        field.setAttribute('data-i18n-ignore', '');
+    }
+    generate.textContent = translate('Generate');
+    generate.setAttribute('data-i18n-ignore', '');
+    generate.setAttribute('aria-label', formatLocaleSlots(translate('Generate ${0}', 'scoped.creator.generate_field', { fallbackKey: 'Generate ${0}' }), field?.textContent || target));
+    generate.title = translate('Generate from your Dossier and this field. Review the suggestion before replacing the text.');
     generate.disabled = workspace.session.draft.locks.includes(target.split(':')[0]);
-    if (generate.disabled) generate.title = 'Unlock this field to generate a suggestion.';
+    if (generate.disabled) generate.title = translate('Unlock this field to generate a suggestion.');
     node.querySelector('.creator-field-heading').append(generate, cancel);
     node.append(feedback);
     return node;

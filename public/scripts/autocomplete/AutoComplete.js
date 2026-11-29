@@ -1,4 +1,5 @@
-import { t } from '../i18n.js';
+import * as i18n from '../i18n.js';
+import { formatInterfaceCount } from '../localization-format.js';
 import { power_user } from '../power-user.js';
 import { debounce, escapeRegex } from '../utils.js';
 import { AutoCompleteOption } from './AutoCompleteOption.js';
@@ -6,6 +7,8 @@ import { AutoCompleteFuzzyScore } from './AutoCompleteFuzzyScore.js';
 import { BlankAutoCompleteOption } from './BlankAutoCompleteOption.js';
 import { AutoCompleteNameResult } from './AutoCompleteNameResult.js';
 import { AutoCompleteSecondaryNameResult } from './AutoCompleteSecondaryNameResult.js';
+
+const { t, translate } = i18n;
 
 /**@readonly*/
 /**@enum {Number}*/
@@ -123,11 +126,13 @@ export class AutoComplete {
             this.headerCountDom = document.createElement('span');
             this.headerCountDom.classList.add('nn-ac-count');
             this.headerCountDom.setAttribute('aria-live', 'polite');
+            this.headerCountDom.setAttribute('data-i18n-ignore', '');
 
             const hints = document.createElement('span');
             hints.classList.add('nn-ac-hints');
             hints.setAttribute('aria-hidden', 'true');
-            for (const label of ['↑↓', 'Tab', 'Ctrl+Space']) {
+            hints.setAttribute('data-i18n-ignore', '');
+            for (const label of ['↑↓', translate('Tab', 'scoped.key.tab'), 'Ctrl+Space']) {
                 const key = document.createElement('kbd');
                 key.textContent = label;
                 hints.append(key);
@@ -410,7 +415,7 @@ export class AutoComplete {
         if (this.headerCountDom) {
             this.headerCountDom.textContent = count === 0
                 ? t`No matches`
-                : (count === 1 ? t`1 match` : t`${count} matches`);
+                : formatInterfaceCount('matches', count, i18n);
         }
         if (this.detailsTitleTextDom) {
             this.detailsTitleTextDom.textContent = detailsTitle;

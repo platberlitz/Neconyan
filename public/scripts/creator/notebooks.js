@@ -1,3 +1,5 @@
+import { translate, rendered } from './captions.js';
+import { formatLocaleSlots } from '../localization-format.js';
 import { notesRequest } from '../notebooks/api.js';
 import { element, button, textField } from './fields.js';
 import { appendCreatorNote } from './notebook-source.js';
@@ -43,5 +45,5 @@ export async function renderCreatorNotebooks(workspace, main) {
     const { notebooks = [] } = await request('/list');
     for (const notebook of notebooks) libraries.append(button(notebook.name || notebook.title || 'Notebook', () => workspace.run(() => showNotes(notebook.id))));
     if (!notebooks.length) libraries.append(element('p', 'creator-muted', 'Create a notebook in Notebooks, then return here to import its notes.'));
-    for (const source of workspace.session.draft.notebookSources ?? []) main.append(element('p', 'creator-muted', `Imported: ${source.title}`));
+    for (const source of workspace.session.draft.notebookSources ?? []) main.append(rendered(element('p', 'creator-muted', formatLocaleSlots(translate('Imported: ${0}', 'scoped.creator.imported_notebook', { fallbackKey: 'Imported: ${0}' }), source.title))));
 }

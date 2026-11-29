@@ -148,7 +148,7 @@ export function createChessView({ onMove } = {}) {
 
         const flipped = state.you === 'b';
         const last = state.history?.[state.history.length - 1] || null;
-        const inCheck = status?.label === 'Check';
+        const inCheck = status?.inCheck;
         const kingIndex = inCheck ? state.board.indexOf(`${state.toMove}K`) : -1;
         const hinted = hint && Number.isInteger(hint.from) && Number.isInteger(hint.to) ? hint : null;
         const targets = new Set(selected === null ? [] : moves.filter(move => move.from === selected).map(move => move.to));

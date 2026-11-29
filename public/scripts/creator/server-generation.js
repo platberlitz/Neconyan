@@ -1,3 +1,4 @@
+import { appendInterviewExchange } from './interview-turns.js';
 import { element, button, textField } from './fields.js';
 import { updateCreatorLiveReply } from './live-reply.js';
 import { creatorTargetsSignature } from './formats.js';
@@ -24,7 +25,7 @@ export function recoverCreatorServerReply(draft, result) {
             if (JSON.stringify(next.interview?.turns ?? []) !== JSON.stringify(source.interview?.turns ?? [])) throw new Error('The interview changed. The saved reply is still available to copy.');
             if (!text.trim() || text.length > 100000 || (next.interview?.turns?.length ?? 0) >= 100) throw new Error('The reply or interview is too long.');
             next.interview ??= { turns: [], assistants: [] };
-            next.interview.turns.push({ id: crypto.randomUUID(), speaker: 'Interviewer', text: recovery.question }, { id: crypto.randomUUID(), speaker: recovery.speaker, text });
+            appendInterviewExchange(next.interview, recovery.question, recovery.speaker, text);
         }
     });
 }

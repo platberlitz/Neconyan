@@ -347,13 +347,14 @@ function status(state) {
     return { over: true, winner: null, label: 'Mine hit', detail: 'A mine went up and the field is lost.' };
 }
 
-function describeMove(state, move) {
+function describeMove(state, move, caption) {
     const row = Number(move?.row);
     const col = Number(move?.col);
     if (!state || !Number.isInteger(row) || !Number.isInteger(col)) {
         return '';
     }
     const wanted = String(move?.value || 'reveal');
+    if (caption) return caption(wanted, row + 1, col + 1);
     const where = `row ${row + 1}, column ${col + 1}`;
     if (wanted === 'flag') {
         return `Flagged ${where}`;

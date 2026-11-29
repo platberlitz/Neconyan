@@ -30,7 +30,8 @@ import { debounce_timeout } from './constants.js';
 import { INTERACTABLE_CONTROL_CLASS } from './keyboard.js';
 import { commonEnumProviders } from './slash-commands/SlashCommandCommonEnumsProvider.js';
 import { renderTemplateAsync } from './templates.js';
-import { t, translate } from './i18n.js';
+import * as i18n from './i18n.js';
+import { formatInterfaceCount, formatLocaleSlots } from './localization-format.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { foldSearchText } from './util/fuzzy-search.js';
 import { enumTypes, SlashCommandEnumValue } from './slash-commands/SlashCommandEnumValue.js';
@@ -54,6 +55,8 @@ import {
     setEntityOrganizerNote,
     setTagNote,
 } from './neconyan-character-tag-manager.js';
+
+const { t, translate } = i18n;
 
 export {
     TAG_FOLDER_TYPES,
@@ -2560,7 +2563,7 @@ function appendViewTagToList(list, tag, count, record = null) {
     selection.prop('disabled', isMergePrimary);
     selection.attr('aria-label', tagManagerState.mode === 'merge'
         ? t`Merge '${tag.name}' into the kept tag`
-        : t`Select ${`'${tag.name}'`}`);
+        : formatLocaleSlots(translate('Select ${0}', 'scoped.tags.select_tag', { fallbackKey: 'Select ${0}' }), `'${tag.name}'`));
     selection.attr('data-i18n-ignore', '');
     selectionWrap.prop('hidden', tagManagerState.mode === 'normal' || isMergePrimary);
     template.toggleClass('is-merge-primary', isMergePrimary);
@@ -3040,8 +3043,8 @@ function updateTagManagerSummary() {
         .length;
     const noteCount = tagNoteCount + entityNoteCount;
     const items = [
-        tags.length === 1 ? t`1 tag` : t`${tags.length} tags`,
-        folderCount === 1 ? t`1 folder` : t`${folderCount} folders`,
+        formatInterfaceCount('tags', tags.length, i18n),
+        formatInterfaceCount('folders', folderCount, i18n),
         noteCount === 1 ? t`1 note` : t`${noteCount} notes`,
     ];
 
@@ -3049,7 +3052,7 @@ function updateTagManagerSummary() {
         if (index > 0) {
             summary.append($('<span aria-hidden="true"></span>').text('·'));
         }
-        summary.append($('<span class="neconyan-tag-summary-item"></span>').text(item));
+        summary.append($('<span class="neconyan-tag-summary-item" data-i18n-ignore></span>').text(item));
     });
 }
 
@@ -3109,8 +3112,8 @@ function updateTagManagerModeBars() {
 
     root.find('.neconyan-tag-merge-bar').prop('hidden', mode !== 'merge');
     root.find('.neconyan-tag-bulk-delete-bar').prop('hidden', mode !== 'delete');
-    root.find('#neconyan_tag_merge_count').text(selectedCount === 1 ? t`1 selected` : t`${selectedCount} selected`);
-    root.find('#neconyan_tag_bulk_delete_count').text(selectedCount === 1 ? t`1 selected` : t`${selectedCount} selected`);
+    root.find('#neconyan_tag_merge_count, #neconyan_tag_bulk_delete_count')
+        .attr('data-i18n-ignore', '').text(formatInterfaceCount('tags_selected', selectedCount, i18n));
     root.find('#tag_merge_confirm').prop('disabled', selectedCount === 0 || !hasPrimary);
     root.find('#tag_bulk_delete_confirm').prop('disabled', selectedCount === 0);
     renderTagManagerUndoBar();
@@ -3219,7 +3222,7 @@ function updateTagManagerAssignButtons() {
 function updateTagManagerEntitySelectionUi() {
     const root = getTagManagerRoot();
     const count = tagManagerState.selectedEntityKeys.size;
-    root.find('#neconyan_tag_char_selection_count').text(count === 1 ? t`1 selected` : t`${count} selected`);
+    root.find('#neconyan_tag_char_selection_count').attr('data-i18n-ignore', '').text(formatInterfaceCount('characters_selected', count, i18n));
     root.find('#neconyan_tag_char_clear_selection').prop('disabled', count === 0);
     root.find('#neconyan_tag_char_select_all').prop('disabled', tagManagerState.visibleEntityKeys.length === 0);
     updateTagManagerAssignButtons();
@@ -3399,7 +3402,8 @@ function appendTagManagerEntityRow(container, record) {
     const selectLabel = $('<label class="checkbox_label neconyan-tag-entity-check"></label>');
     const checkbox = $('<input type="checkbox" class="neconyan-tag-entity-select">')
         .prop('checked', tagManagerState.selectedEntityKeys.has(record.key))
-        .attr('aria-label', `Select '${record.name}'`);
+        .attr('data-i18n-ignore', '')
+        .attr('aria-label', formatLocaleSlots(translate('Select ${0}', 'scoped.tags.select_entity', { fallbackKey: 'Select ${0}' }), `'${record.name}'`));
     checkbox.on('change', function () {
         if ($(this).prop('checked')) {
             tagManagerState.selectedEntityKeys.add(record.key);
@@ -3416,13 +3420,13 @@ function appendTagManagerEntityRow(container, record) {
 
     const identity = $('<span class="neconyan-tag-entity-identity"></span>');
     const nameLine = $('<span class="neconyan-tag-entity-name-line"></span>');
-    $('<span class="neconyan-tag-entity-name"></span>').text(record.name).appendTo(nameLine);
+    $('<span class="neconyan-tag-entity-name" data-i18n-ignore></span>').text(record.name).appendTo(nameLine);
     $('<span class="neconyan-tag-entity-badge"></span>').text(record.type === 'group' ? t`Group` : t`Character`).appendTo(nameLine);
     if (record.fav) {
         $('<span class="neconyan-tag-entity-fav" aria-label="Favourite"></span>').append('<i class="fa-solid fa-star" aria-hidden="true"></i>').appendTo(nameLine);
     }
-    const meta = $('<span class="neconyan-tag-entity-meta"></span>');
-    meta.text(record.tagIds.length === 1 ? t`1 tag` : t`${record.tagIds.length} tags`);
+    const meta = $('<span class="neconyan-tag-entity-meta" data-i18n-ignore></span>');
+    meta.text(formatInterfaceCount('tags', record.tagIds.length, i18n));
     if (record.folderTags.length > 0) {
         meta.append(' · ');
         meta.append($('<span></span>').text(record.folderTags.map(tag => tag.name).join(', ')));
@@ -3446,10 +3450,11 @@ function appendTagManagerEntityRow(container, record) {
         if (isBogusFolder(tag)) {
             chip.append('<i class="fa-solid fa-folder" aria-hidden="true"></i>');
         }
-        chip.append($('<span class="neconyan-tag-entity-chip-name"></span>').text(tag.name));
+        chip.append($('<span class="neconyan-tag-entity-chip-name" data-i18n-ignore></span>').text(tag.name));
         const removeButton = $('<button type="button" class="neconyan-tag-chip-remove"></button>')
-            .attr('aria-label', `Remove tag '${tag.name}'`)
-            .attr('title', `Remove '${tag.name}'`);
+            .attr('data-i18n-ignore', '')
+            .attr('aria-label', formatLocaleSlots(translate('Remove tag \'${0}\'', 'scoped.tags.remove_named_tag'), tag.name))
+            .attr('title', formatLocaleSlots(translate('Remove ${0}', 'scoped.tags.remove_chip', { fallbackKey: 'Remove ${0}' }), `'${tag.name}'`));
         removeButton.append('<i class="fa-solid fa-xmark" aria-hidden="true"></i>');
         removeButton.on('click', () => {
             removeTagFromManagerEntity(tag.id, record.key);

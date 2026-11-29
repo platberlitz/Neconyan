@@ -3,6 +3,7 @@
  * Reuses rendering logic from MacroBrowser for consistency and DRY.
  */
 
+import { translate } from '../i18n.js';
 import { AutoCompleteOption } from './AutoCompleteOption.js';
 import {
     formatMacroSignature,
@@ -373,10 +374,17 @@ export class EnhancedMacroAutoCompleteOption extends AutoCompleteOption {
 
         const text = document.createElement('span');
         const scopedMacroName = this.#context.scopedMacroName;
-        const closingHint = this.#context.isScopedContentOptional ? '. Can optionally close with ' : '. Close with ';
+        text.setAttribute('data-i18n-ignore', '');
+        const frame = this.#context.isScopedContentOptional
+            ? translate('Typing ${0} for ${1}. Can optionally close with ${2}', 'scoped.autocomplete.scoped_optional')
+            : translate('Typing ${0} for ${1}. Close with ${2}', 'scoped.autocomplete.scoped_required');
         const strong = document.createElement('strong');
-        strong.textContent = 'scoped content';
-        text.append('Typing ', strong, ' for ', createCodeElement(`{{${scopedMacroName}}}`), closingHint, createCodeElement(`{{/${scopedMacroName}}}`));
+        strong.textContent = translate('scoped content', 'scoped.autocomplete.scoped_content');
+        const nodes = [strong, createCodeElement(`{{${scopedMacroName}}}`), createCodeElement(`{{/${scopedMacroName}}}`)];
+        for (const part of frame.split(/(\$\{[012]\})/)) {
+            const slot = /^\$\{([012])\}$/.exec(part);
+            text.append(slot ? nodes[Number(slot[1])].cloneNode(true) : part);
+        }
         info.append(text);
 
         return info;

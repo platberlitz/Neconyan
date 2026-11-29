@@ -1,12 +1,15 @@
 import { branchChat } from './bookmarks.js';
 import { SWIPE_DIRECTION, SWIPE_SOURCE } from './constants.js';
-import { t } from './i18n.js';
+import * as i18n from './i18n.js';
+import { formatInterfaceCount } from './localization-format.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
 import { power_user } from './power-user.js';
 import { isMobile } from './RossAscends-mods.js';
 import { getTokenCountAsync } from './tokenizers.js';
 import { addLongPressEvent, clamp, copyText, timestampToMoment } from './utils.js';
 import { chat, deleteSwipe, ensureSwipes, getChatExportOwnerKey, getChatGeneration, getCurrentChatId, isMessageSwipeable, isSwipingAllowed, swipe, syncMesToSwipe } from '/script.js';
+
+const { t } = i18n;
 
 /**
  * Returns whether a swipe picker can be opened for the message.
@@ -104,6 +107,7 @@ async function openSwipePicker(messageId) {
     headingText.textContent = t`Swipes`;
     const swipeCount = document.createElement('span');
     swipeCount.classList.add('swipe_picker_count');
+    swipeCount.setAttribute('data-i18n-ignore', '');
     heading.append(headingText, swipeCount);
 
     const hint = document.createElement('p');
@@ -348,7 +352,7 @@ async function openSwipePicker(messageId) {
         if (!isPickerScopeCurrent()) return false;
         listContainer.replaceChildren(...swipeCards);
         swipeCount.textContent = String(swipeCards.length);
-        swipeCount.title = t`${swipeCards.length} swipes`;
+        swipeCount.title = formatInterfaceCount('swipes', swipeCards.length, i18n);
         setSelectedSwipe(selectedSwipeId);
         scheduleMeasure();
 

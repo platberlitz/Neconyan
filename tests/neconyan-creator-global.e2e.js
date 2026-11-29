@@ -280,3 +280,71 @@ for (const phone of [true, false]) {
         expect((await currentDraft(page)).privateNotes).toBe('');
     });
 }
+
+test('M136-B Catelier preserves colliding interview names and canonical macro inputs while translating controls', async ({ app }) => {
+    test.setTimeout(180000);
+    const account = await app.account({ configureSettings(saved) {
+        saved.extension_settings.neconyan_creator = structuredClone(preferences);
+        Object.assign(saved.extension_settings.neconyan_creator.writing.connection, { stream: false, prefill: '' });
+    } });
+    const name = 'Interviewer';
+    const authored = '$& <b>Recap</b>';
+    const draft = privateDraft('interview-captions', name);
+    draft.interview = { defaultsAdded: true, assistants: [{ id: 'peer', name, instructions: 'Be brief.' }], turns: [
+        { id: 'old-q', speaker: name, text: authored }, { id: 'old-a', speaker: 'character', text: authored },
+    ] };
+    draft.notebookSources = [{ title: authored }];
+    draft.books = [{ id: 'lore-fixture', name: 'Fixture book', mode: 'copy', data: { entries: {
+        0: { uid: 0, comment: authored, content: 'Keep.', key: [], disable: true, agentBlacklisted: true },
+        1: { uid: 1, comment: '', content: 'Keep.', key: [], disable: false, agentBlacklisted: false },
+    } } }];
+    const saved = await account.context.request.post('/api/creator/save', {
+        headers: { ...account.headers, 'X-Neconyan-Account': 'default-user' }, data: { draft, expectedRevision: null },
+    });
+    expect(saved.ok(), await saved.text()).toBe(true);
+    app.provider.mode.reply = () => ({ choices: [{ message: { role: 'assistant', content: authored } }] });
+    const page = await account.open({ workspace: false });
+    await page.evaluate(async () => {
+        const { addLocaleData, getCurrentLocale } = await import('/scripts/i18n.js');
+        addLocaleData(getCurrentLocale(), { Description: 'fixture description', Interviewer: 'wrong speaker',
+            'scoped.creator.generate_field': '[${0}] generate', 'scoped.creator.interview_questioner': 'fixture interviewer',
+            'scoped.creator.connection_fallback': '#${0} fallback', 'scoped.creator.imported_notebook': '[${0}] source',
+            'scoped.creator.lore_disabled_protected': '[${0}] protected off', 'scoped.creator.lore_entry': 'entry#${0}',
+            'scoped.creator.agent_order': '[${0}] order', 'scoped.character_folders.story_setting': 'fictional world' });
+    });
+    const creator = await openCatelier(page);
+    await creator.locator('.creator-draft-list').getByRole('button', { name, exact: true }).click();
+    await expect(creator.getByRole('button', { name: '[fixture description] generate', exact: true })).toBeVisible();
+    await creator.getByRole('button', { name: 'Writing instructions', exact: true }).click();
+    await expect(creator.getByRole('combobox', { name: '#1 fallback' })).toHaveValue('durable');
+    await expect(creator.getByText('#1 fallback', { exact: true })).toBeVisible();
+    await creator.getByRole('button', { name: 'Interview', exact: true }).click();
+    const transcript = creator.locator('.creator-interview');
+    await expect(transcript.locator('h4')).toHaveText(['fixture interviewer', name]);
+    await creator.getByRole('textbox', { name: 'Ask or direct the conversation', exact: true }).fill('Question for the collaborator.');
+    await creator.getByRole('button', { name: 'Ask Interviewer', exact: true }).click();
+    await expect(transcript.locator('h4')).toHaveText(['fixture interviewer', name, 'fixture interviewer', name], { timeout: 60000 });
+    await expect(transcript.locator('.creator-interview-text').last()).toHaveText(authored);
+    await expect(transcript.locator('b')).toHaveCount(0);
+    const turns = (await currentDraft(page)).interview.turns;
+    expect(turns.map(turn => turn.speaker)).toEqual([name, 'character', name, name]);
+    await creator.getByRole('button', { name: 'Macros & pronouns', exact: true }).click();
+    await expect(creator.getByRole('textbox', { name: 'Example user name', exact: true })).toHaveValue(name);
+    const preview = page.waitForRequest(req => req.url().endsWith('/api/creator/macro-preview'));
+    await creator.getByRole('button', { name: 'Preview built-in macros', exact: true }).click();
+    expect((await preview).postDataJSON()).toMatchObject({ user: name, character: name, text: '{{char}} meets {{user}}.' });
+    await creator.getByRole('button', { name: 'Notebook sources', exact: true }).click();
+    await expect(creator.getByText(`[${authored}] source`, { exact: true })).toBeVisible();
+    await creator.getByRole('button', { name: 'Lorebooks', exact: true }).click();
+    await expect(creator.locator('.creator-lore-entry > summary')).toHaveText([`[${authored}] protected off`, 'entry#1']);
+    await creator.getByRole('button', { name: 'Post-process with agents', exact: true }).click();
+    const agent = creator.locator('.creator-agent-pill').first();
+    const agentName = await agent.locator('.creator-choice-label').innerText();
+    await agent.getByRole('checkbox').check();
+    await expect(creator.locator('.creator-agent-order')).toHaveText(`[${agentName}] order`);
+    await page.evaluate(async () => { void (await import('/scripts/neconyan-character-folders.js')).openOrganiser(); });
+    const preset = page.locator('.neconyan-folder-ai select').first();
+    await preset.selectOption('setting');
+    await expect(preset.locator('option:checked')).toHaveText('fictional world');
+    await expect(page.locator('.neconyan-folder-organiser-prompt')).toContainText('Sort each character by the world their story takes place in');
+});

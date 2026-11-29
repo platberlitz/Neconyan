@@ -44,6 +44,23 @@ export const BUNDLED_THEME_NAMES = new Set([
 ]);
 const SEARCH_FILTER_DELAY_MS = 120;
 
+// Only loaded records are compared. Theme writes replace the record and project their own name.
+const shippedSage = new WeakSet();
+export function identifyShippedUiTheme(theme, digest = globalThis.SillyTavern?.libs?.sha256) {
+    if (theme?.name !== 'Sage' || !digest) return;
+    const keys = Object.keys(theme).sort();
+    const record = JSON.stringify(keys.map(key => [key, theme[key]]));
+    if (digest(record) === '88f192d59c8f688a9fc3ac3bd3bbdb8d327f43bb8522cac0966ad99344a2ce73') shippedSage.add(theme);
+}
+
+export function isShippedSage(theme) {
+    return shippedSage.has(theme);
+}
+
+export function uiThemeCaption(theme, translate) {
+    return isShippedSage(theme) ? translate('Sage', 'scoped.ui_theme.sage') : theme.name;
+}
+
 /** Use the same resolved colours as theme application, including imported palettes. */
 export function deriveUiThemePreview(theme) {
     const resolved = accessibleTheme(theme);
@@ -240,8 +257,9 @@ export function createUiThemePicker(host, { onSelect, translate = text => text }
                         swatch.style.backgroundColor = preview[role];
                         palette.append(swatch);
                     }
-                    const name = element('span', 'nn-ui-theme-name', theme.name);
-                    if (!BUNDLED_THEME_NAMES.has(theme.name)) name.setAttribute('data-i18n-ignore', '');
+                    const caption = uiThemeCaption(theme, translate);
+                    const name = element('span', 'nn-ui-theme-name', caption);
+                    if (theme.name === 'Sage' || !BUNDLED_THEME_NAMES.has(theme.name)) name.setAttribute('data-i18n-ignore', '');
                     const meta = element('span', 'nn-ui-theme-meta');
                     meta.append(element('span', '', translate(preview.tone === 'light' ? 'Light' : 'Dark')));
                     const check = element('span', 'nn-ui-theme-check', '✓');
@@ -254,21 +272,22 @@ export function createUiThemePicker(host, { onSelect, translate = text => text }
                         onSelect(theme.name);
                         settle();
                     });
-                    return { name: theme.name, search: foldSearchText(theme.name), tone: preview.tone, button, filtered: false };
+                    const search = foldSearchText(caption === theme.name ? caption : [theme.name, caption].join(' '));
+                    return { name: theme.name, caption, search, tone: preview.tone, button, filtered: false };
                 });
                 grid.replaceChildren(...entries.map(entry => entry.button));
             }
             const changed = activeName !== selected;
             activeName = selected;
-            currentName.textContent = selected || translate('No theme selected.');
+            const active = entries.find(entry => entry.name === selected);
+            currentName.textContent = active?.caption || selected || translate('No theme selected.');
             // A chosen name stays as written; a bundled name and the fallback caption keep translating.
-            currentName.toggleAttribute('data-i18n-ignore', Boolean(selected) && !BUNDLED_THEME_NAMES.has(selected));
+            currentName.toggleAttribute('data-i18n-ignore', Boolean(selected) && (selected === 'Sage' || !BUNDLED_THEME_NAMES.has(selected)));
             for (const entry of entries) {
                 const pressed = String(entry.name === selected);
                 if (entry.button.getAttribute('aria-pressed') !== pressed) entry.button.setAttribute('aria-pressed', pressed);
             }
             filter();
-            const active = entries.find(entry => entry.name === selected);
             if (changed && active?.filtered) {
                 search.value = '';
                 tone = 'all';
