@@ -87,6 +87,7 @@
 - PR #1048 (2026-11-28) `fix(l10n): finish translations nightly browser checks caught`
 - PR #1049 (2026-11-28) `fix(groups): finish group opens interrupted by a group list reload`
 - PR #1050 (2026-11-28) `test(locales): fail translations that drop or add placeholders`
+- PR #1051 (2026-11-29) `chore(release): prepare 1.6.1`
 
 ## v1.6.0
 
