@@ -73,21 +73,19 @@ for (const phone of [true, false]) {
             await picker.selectOption('memory-shard');
             await expect(page.locator('#rat_drawer [data-rat-arch="memory-shard"]').first()).toBeVisible();
 
-            // Verify the installed Clothing Tracker and bundled Plot Compass template through the real formatter.
-            await expect.poll(() => page.evaluate(async () => {
-                const { getAgents } = await import('/scripts/extensions/in-chat-agents/agent-store.js');
-                const installed = getAgents().filter(agent => agent.sourceTemplateId === 'tpl-clothing-tracker-companion');
-                return installed.map(agent => ({ enabled: agent.enabled, execution: agent.execution, phase: agent.phase }));
-            })).toEqual([{ enabled: false, execution: 'companion', phase: 'post' }]);
+            // Fresh accounts no longer install the Clothing Tracker, so check both bundled templates through the real formatter.
             const storedNote = await page.evaluate(async () => {
                 const { getAgents, loadAgents } = await import('/scripts/extensions/in-chat-agents/agent-store.js');
                 const { formatCompanionContent } = await import('/scripts/extensions/in-chat-agents/companion/companion-ui.js');
                 const { SAMPLES } = await import('/scripts/extensions/third-party/Neconyan-Regex-Agent-Themes/src/samples.js');
                 const originalAgents = getAgents();
-                const agent = originalAgents.find(item => item.sourceTemplateId === 'tpl-clothing-tracker-companion');
-                const render = content => formatCompanionContent(agent.id, { content, format: 'html', status: 'done' });
-                const note = document.createElement('div');
-                note.innerHTML = render(SAMPLES.clothing.full);
+                const clothingTemplate = await fetch('/scripts/extensions/in-chat-agents/templates/clothing-tracker-companion.json').then(r => r.json());
+                const transientClothingAgent = {
+                    ...structuredClone(clothingTemplate),
+                    id: 'rat-e2e-clothing-tracker',
+                    sourceTemplateId: clothingTemplate.id,
+                };
+                const render = content => formatCompanionContent(transientClothingAgent.id, { content, format: 'html', status: 'done' });
 
                 const plotTemplate = await fetch('/scripts/extensions/in-chat-agents/templates/plot-compass-companion.json').then(r => r.json());
                 const transientPlotAgent = {
@@ -105,11 +103,15 @@ for (const phone of [true, false]) {
                     is_user: false,
                     extra: { inChatAgentCompanionResults: { [transientPlotAgent.id]: plotResult } },
                 };
-                loadAgents([...originalAgents, transientPlotAgent], { fromServer: false });
+                loadAgents([...originalAgents, transientClothingAgent, transientPlotAgent], { fromServer: false });
                 ctx.chat.push(syntheticMessage);
+                const note = document.createElement('div');
+                let empty;
                 let plotNode;
                 let plotFallback;
                 try {
+                    note.innerHTML = render(SAMPLES.clothing.full);
+                    empty = render('tracker-none');
                     plotNode = document.createElement('div');
                     plotNode.innerHTML = formatCompanionContent(transientPlotAgent.id, plotResult, syntheticMessage);
                     plotFallback = formatCompanionContent(transientPlotAgent.id, { content: 'Bring a sealed letter into the scene.', format: 'markdown', status: 'done' }, syntheticMessage);
@@ -119,7 +121,13 @@ for (const phone of [true, false]) {
                 }
                 return {
                     wearers: [...note.querySelectorAll('[data-clothing-wearer]')].map(el => el.textContent),
-                    empty: render('tracker-none'),
+                    empty,
+                    clothingMeta: {
+                        enabled: clothingTemplate.enabled,
+                        execution: clothingTemplate.execution,
+                        phase: clothingTemplate.phase,
+                        format: clothingTemplate.companion?.format,
+                    },
                     plotMeta: {
                         version: plotTemplate.version,
                         enabled: plotTemplate.enabled,
@@ -137,6 +145,7 @@ for (const phone of [true, false]) {
             });
             expect(storedNote.wearers).toEqual([expect.stringMatching(/^(?!.*\{\{user\}\}).+$/), 'Mira', 'Léa O’Connor']);
             expect(storedNote.empty).toBe('');
+            expect(storedNote.clothingMeta).toEqual({ enabled: false, execution: 'companion', phase: 'post', format: 'html' });
             expect(storedNote.plotMeta).toEqual({
                 version: 2,
                 enabled: false,

@@ -1,7 +1,7 @@
 /* global window, document */
 import { expect, test } from '@playwright/test';
 import { isolateSettingsSaves } from './chat-scroll-regression-helpers.js';
-import { searchAgentTemplates } from './in-chat-agents-e2e-helpers.js';
+import { openAgentLibrary, searchAgentTemplates } from './in-chat-agents-e2e-helpers.js';
 
 test.use({ serviceWorkers: 'block' });
 test.setTimeout(120000);
@@ -71,7 +71,7 @@ for (const width of [1280, 393]) {
 
             await page.evaluate(() => window.NeconyanShell.openTab('left', 'agents'));
             await expect(page.locator('#ica--settings')).toBeVisible();
-            await page.locator('#ica--templates').click();
+            await openAgentLibrary(page);
             await searchAgentTemplates(page, 'Prompt Adherence Checker', { count: 1 });
             const card = page.locator('.ica--template-card[data-id="tpl-prompt-adherence-checker"]');
             await expect(card).toContainText('before or after the main prompt');

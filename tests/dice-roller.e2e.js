@@ -3,7 +3,7 @@
 import path from 'node:path';
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { searchAgentList, searchAgentTemplates } from './in-chat-agents-e2e-helpers.js';
+import { addAgentFromLibrary, searchAgentList, showAllAgents } from './in-chat-agents-e2e-helpers.js';
 
 test.setTimeout(240000);
 
@@ -48,8 +48,16 @@ async function waitForAgents(page) {
         const { extension_settings } = await import('/scripts/extensions.js');
         return store.areAgentsLoaded()
             && store.getAgents().length > 0
-            && (extension_settings.inChatAgents?.autoSeededTemplateIds ?? []).includes('tpl-dice-roller-companion');
+            && (extension_settings.inChatAgents?.autoSeededTemplateIds ?? []).length > 0;
     }), { timeout: 30000 }).toBe(true);
+}
+
+/** Fresh accounts no longer start with the Dice Roller, so add it from the Library as people do. */
+async function addDice(page) {
+    await openAgentsTab(page);
+    const id = await addAgentFromLibrary(page, 'tpl-dice-roller-companion', 'Dice Roller');
+    await page.evaluate(() => window.NeconyanShell.closeWorkspace());
+    return id;
 }
 
 async function diceAgent(page) {
@@ -64,7 +72,7 @@ async function enableDice(page, displayMode = 'panel') {
     const id = await page.evaluate(async displayMode => {
         const store = await import('/scripts/extensions/in-chat-agents/agent-store.js');
         const agent = store.getAgents().find(item => item.sourceTemplateId === 'tpl-dice-roller-companion');
-        if (!agent) throw new Error('The seeded Dice Roller agent is missing.');
+        if (!agent) throw new Error('The Dice Roller agent is missing.');
         const saved = await store.saveAgent(agent.id, { update: draft => {
             draft.enabled = true;
             draft.companion = { ...draft.companion, displayMode };
@@ -82,6 +90,7 @@ async function openAgentsTab(page) {
 
 async function saveDiceViaAgents(page, { enabled = true, displayMode = 'card' } = {}) {
     await openAgentsTab(page);
+    await showAllAgents(page);
     await searchAgentList(page, 'Dice Roller', { count: 1 });
     const card = page.locator('#ica--agentList .ica--agent-card').filter({ hasText: 'Dice Roller' }).first();
     await expect(card).toBeVisible();
@@ -139,6 +148,7 @@ for (const [location, phone] of [['browser', false], ['server', true]]) {
             configureSettings: saved => useReplyLocation(saved, location) });
         const page = await openChat(account);
         await waitForAgents(page);
+        await addDice(page);
         expect(await diceAgent(page)).toEqual(expect.objectContaining({ name: 'Dice Roller', enabled: false, displayMode: 'panel', trigger: 'manual' }));
 
         await page.evaluate(() => { Math.random = () => 0.85; });
@@ -260,6 +270,7 @@ for (const [location, phone] of [['browser', false], ['server', true]]) {
             configureSettings: saved => useReplyLocation(saved, location) });
         const page = await openChat(account);
         await waitForAgents(page);
+        await addDice(page);
         await page.evaluate(() => { Math.random = () => 0.85; });
         await enableDice(page);
         const panel = await openCompanionPanel(page);
@@ -328,6 +339,7 @@ for (const [viewport, phone] of [['phone', true], ['desktop', false]]) {
         const account = await app.account({ phone, activeConnection: true });
         const page = await openChat(account);
         await waitForAgents(page);
+        await addDice(page);
         const id = await enableDice(page);
         // Hidden on an earlier visit, before the dice were ever shown.
         await page.evaluate(async id => {
@@ -387,21 +399,8 @@ function choiceBlock(tag) {
 
 async function addCompanionFromLibrary(page, templateId, name) {
     await openAgentsTab(page);
-    const installed = await page.evaluate(async id => {
-        const store = await import('/scripts/extensions/in-chat-agents/agent-store.js');
-        return store.getAgents().some(agent => agent.sourceTemplateId === id);
-    }, templateId);
-    if (!installed) {
-        await page.locator('#ica--templates').click();
-        const library = page.locator('.ica--template-browser');
-        await expect(library).toBeVisible();
-        await searchAgentTemplates(page, name, { templateId });
-        const added = page.waitForResponse(response => response.url().endsWith('/api/in-chat-agents/save') && response.request().postDataJSON()?.sourceTemplateId === templateId);
-        await library.locator(`.ica--template-card[data-id="${templateId}"] .ica--template-add`).click();
-        expect((await added).ok()).toBe(true);
-        await page.locator('dialog.popup:visible .popup-button-ok').click();
-        await expect(library).toBeHidden();
-    }
+    await addAgentFromLibrary(page, templateId, name);
+    await showAllAgents(page);
     await searchAgentList(page, name, { count: 1 });
     const card = page.locator('#ica--agentList .ica--agent-card').filter({ hasText: name }).first();
     if (await card.locator('.ica--card-toggle').getAttribute('aria-pressed') !== 'true') {
@@ -429,6 +428,7 @@ for (const [location, phone, templateId, name, tag] of [
             : mainReply);
         const page = await openChat(account);
         await waitForAgents(page);
+        await addDice(page);
         await enableDice(page);
         await addCompanionFromLibrary(page, templateId, name);
 
@@ -490,10 +490,11 @@ for (const [location, phone, templateId, name, tag] of [
     });
 }
 
-test('dice companion switches notes, cards and the global switch through the real UI, and is seeded only once', async ({ app }) => {
+test('dice companion switches notes, cards and the global switch through the real UI, and stays deleted after a reload', async ({ app }) => {
     const account = await app.account({ phone: false, activeConnection: true });
     const page = await openChat(account);
     await waitForAgents(page);
+    await addDice(page);
     expect(await diceAgent(page)).toEqual(expect.objectContaining({ enabled: false }));
 
     await page.evaluate(() => { Math.random = () => 0.85; });
@@ -574,6 +575,7 @@ for (const [viewport, phone] of [['phone', true], ['desktop', false]]) {
         const account = await app.account({ phone });
         const page = await openChat(account);
         await waitForAgents(page);
+        await addDice(page);
         await enableDice(page);
         const panel = await openCompanionPanel(page);
         const widget = panel.locator('.neco-dice');
@@ -614,6 +616,7 @@ for (const [viewport, phone] of [['phone', true], ['desktop', false]]) {
         const account = await app.account({ phone });
         const page = await openChat(account);
         await waitForAgents(page);
+        await addDice(page);
         await enableDice(page);
         const panel = await openCompanionPanel(page);
         const options = panel.locator('.neco-dice-options');

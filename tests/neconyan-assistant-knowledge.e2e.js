@@ -296,11 +296,8 @@ for (const phone of [false, true]) {
         });
         await page.evaluate(() => window.NeconyanShell.openTab('left', 'agents'));
         await expect(page.locator('#ica--settings')).toBeVisible();
-        // The first-visit invitation mounts after the settings become visible and moves the toolbar.
-        const invitation = page.locator('.neconyan-tool-tour-invite[data-tool-page="agents"]');
-        await expect(invitation).toBeVisible();
-        await invitation.getByRole('button', { name: 'Not now', exact: true }).click();
-        await expect(invitation).toBeHidden();
+        // The Agents page has a compact intro, so its tour waits behind the Tour button instead of a first-visit invitation.
+        await expect(page.locator('.neconyan-tool-tour-invite[data-tool-page="agents"]')).toHaveCount(0);
         await page.getByRole('tab', { name: 'Library', exact: true }).click();
         await page.getByRole('textbox', { name: 'Search templates', exact: true }).fill('Relationship Tracker');
         const template = page.locator('.ica--template-card[data-id="tpl-relationship-tracker"]');
@@ -308,6 +305,8 @@ for (const phone of [false, true]) {
         await template.getByRole('button', { name: 'Add agent', exact: true }).click();
         await expect(template.getByRole('button', { name: 'Add another', exact: true })).toBeVisible();
         await page.getByRole('tab', { name: 'My agents', exact: true }).click();
+        // Memory Shard starts switched on, so the list opens on switched-on agents and offers the rest behind this button.
+        await page.getByRole('button', { name: 'See all agents', exact: true }).click();
         const enabled = page.getByRole('button', { name: 'Enable Relationship Tracker', exact: true });
         await expect(enabled).toHaveAttribute('aria-pressed', 'false');
         await enabled.click();

@@ -1,6 +1,6 @@
 /* global document, localStorage, Node, window */
 import { expect } from '@playwright/test';
-import { searchAgentList } from './in-chat-agents-e2e-helpers.js';
+import { addAgentFromLibrary, searchAgentList, showAllAgents } from './in-chat-agents-e2e-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 
 async function openApp(app, locale, { translations = {}, phone = false, seedConversation = true, prepare = async () => {} } = {}) {
@@ -31,8 +31,11 @@ async function openAgents(page) {
     await expect(page.locator('#ica--settings')).toBeVisible();
     await expect.poll(() => page.evaluate(async () => {
         const store = await import('/scripts/extensions/in-chat-agents/agent-store.js');
-        return store.areAgentsLoaded() && store.getAgents().some(agent => agent.sourceTemplateId === 'tpl-dice-roller-companion');
+        const { extension_settings } = await import('/scripts/extensions.js');
+        return store.areAgentsLoaded() && (extension_settings.inChatAgents?.autoSeededTemplateIds ?? []).length > 0;
     })).toBe(true);
+    // The Companions these tests make start switched off.
+    await showAllAgents(page);
 }
 
 async function openCharacter(page, avatar) {
@@ -55,13 +58,12 @@ for (const device of ['desktop', 'phone']) {
         test('M114: Turkish Agents and Dice Roller keep reviewed captions', async ({ app }) => {
             const page = await openApp(app, 'tr-tr', { phone: device === 'phone', translations: { 'scoped.dice.more_dice': 'Test: add another die' } });
             await openAgents(page);
-            const original = await page.evaluate(async () => {
+            const id = await addAgentFromLibrary(page, 'tpl-dice-roller-companion', 'Dice Roller');
+            const original = await page.evaluate(async id => {
                 const store = await import('/scripts/extensions/in-chat-agents/agent-store.js');
-                const agent = store.getAgents().find(item => item.sourceTemplateId === 'tpl-dice-roller-companion');
-                const { id, name, enabled, companion } = agent;
                 await store.saveAgent(id, { update: draft => ({ ...draft, enabled: true, companion: { ...draft.companion, displayMode: 'panel' } }) });
-                return { id, name, enabled, companion };
-            });
+                return { id, name: store.getAgentById(id).name };
+            }, id);
             try {
                 await searchAgentList(page, original.name, { agentId: original.id });
                 const card = page.locator('.ica--agent-card[data-agent-id="' + original.id + '"]');
@@ -90,10 +92,10 @@ for (const device of ['desktop', 'phone']) {
                 await widget.locator('.neco-dice-roll').click();
                 await expect(widget.locator('.neco-dice-outcome')).toHaveText('Başarı');
             } finally {
-                await page.evaluate(async ({ id, enabled, companion }) => {
+                await page.evaluate(async id => {
                     const store = await import('/scripts/extensions/in-chat-agents/agent-store.js');
-                    await store.saveAgent(id, { update: draft => ({ ...draft, enabled, companion }) });
-                }, original);
+                    await store.deleteAgent(id);
+                }, id);
             }
         });
     });
@@ -311,6 +313,8 @@ for (const [branch, response, expected, starterOrigin] of [
 }
 
 test('M114: a generated fallback names the card through reload and a same-spelling edit clears its origin', async ({ app }) => {
+    // This loads the app twice and drives the Companion Maker, which takes about 30 seconds on a busy runner.
+    test.setTimeout(60000);
     const page = await openApp(app, 'tr-tr', { seedConversation: false });
     await openAgents(page);
     const editor = await generateStarterInEditor(page, app.provider,
