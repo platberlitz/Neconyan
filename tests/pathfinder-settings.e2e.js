@@ -309,6 +309,54 @@ test('Jev browser pipeline keeps candidate identities and handles an empty selec
     expect(empty.selectedEntryData).toEqual([]);
 });
 
+test('pre-Wave-2 retrieval counts keep reordered slots and raw values through both log modes', async ({ page, baseURL }) => {
+    await openSettings(page, baseURL);
+    await page.evaluate(async () => {
+        const { addLocaleData, getCurrentLocale } = await import('/scripts/i18n.js');
+        // Test-only translations exercise slot order without depending on any Wave 2 language.
+        addLocaleData(getCurrentLocale(), {
+            'scoped.pathfinder.log_selected': 'Picked [${0}]',
+            'scoped.pathfinder.log_selected_candidates': 'Available [${1}] picked [${0}]',
+            'scoped.pathfinder.log_named_stage': '${1} (#${0})',
+            'scoped.pathfinder.log_stage_completed': '${1} found by ${0}',
+            'scoped.pathfinder.log_skipped_native': 'Native skipped [${0}]',
+            'scoped.pathfinder.log_finished': 'Stages [${1}] entries [${0}]',
+            'scoped.pathfinder.log_stage_event': 'Found [${1}] in ${0}',
+            'scoped.pathfinder.log_pipeline_event': 'Stages [${2}] entries [${1}] in ${0}',
+            'scoped.pathfinder.log_legacy_entries': 'IDs [${1}] picked [${0}]',
+            'Recap ${0}': 'Test collision ${0}',
+        });
+        const feed = await import('/scripts/extensions/in-chat-agents/pathfinder/activity-feed.js');
+        feed.clearFeed();
+        feed.logPathfinderRetrievalDetail({
+            mode: 'pipeline', books: ['Book $&'], selectedEntries: [{ name: 'Entry <fixture>', uid: 2 }],
+            stageResults: [{ stageIndex: 0, promptName: 'Recap ${0}', entriesFound: 5 }],
+            metadata: { candidateCount: 21, skippedNaturalActivationCount: 2 }, injectedPrompt: 'Prompt ${1}',
+        });
+        feed.logPipelineStageComplete('Pipeline $&', 'Recap ${0}', 5);
+        feed.logPipelineComplete('Pipeline $&', 1, [{}, {}]);
+        feed.logSidecarRetrieval(['id-${0}', 'id-<fixture>'], 0);
+    });
+    await page.locator('[aria-controls="pf--retrieval-log-body"]').click();
+    const mode = page.locator('#pf--log-mode');
+    const output = page.locator('#pf--retrieval-log-output');
+    await mode.selectOption('summary');
+    await page.locator('#pf--refresh-log').click();
+    const summary = ['Available [21] picked [1]', '5 found by Recap ${0} (#1)', 'Native skipped [2]',
+        'Stages [2] entries [1]', 'IDs [id-${0}, id-<fixture>] picked [0]', 'Book $&', 'Entry <fixture>', 'Prompt ${1}'];
+    for (const line of summary) await expect(output).toContainText(line);
+    await mode.selectOption('detailed');
+    for (const line of [...summary, 'Picked [1]', 'Found [5] in Recap ${0}', 'Stages [2] entries [1] in Pipeline $&']) {
+        await expect(output).toContainText(line);
+    }
+    const detailed = await output.textContent();
+    await page.locator('#pf--refresh-log').click();
+    await expect(output).toHaveText(detailed, { useInnerText: false });
+    await mode.selectOption('summary');
+    await expect(output).not.toContainText('Event timeline:');
+    await expect(output).toContainText('5 found by Recap ${0} (#1)');
+});
+
 test('Pathfinder uses native keyboard disclosures, labelled controls and narrow layouts', async ({ page, baseURL }, testInfo) => {
     const state = await openSettings(page, baseURL);
     expect(state.reads).toEqual([]);

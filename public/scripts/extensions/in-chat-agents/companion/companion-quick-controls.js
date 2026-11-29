@@ -71,10 +71,9 @@ export function describePausedCompanionSummary(agent, companions = getOtherCompa
     const config = getCompanionConfig(agent);
     const parts = [];
     if (config.includeInChatHistory) {
-        const notesLabel = config.includeAllChatHistory
-            ? translate('All')
-            : [String(config.chatHistoryDepth), translate('notes', 'scoped.ica.kept_notes_unit', { fallbackKey: 'notes' })].join(' ');
-        parts.push([translate('Keep in chat'), notesLabel].join(': '));
+        parts.push(config.includeAllChatHistory
+            ? [translate('Keep in chat'), translate('All')].join(': ')
+            : formatLocaleSlots(translate('Notes kept in chat: ${0}', 'scoped.ica.kept_notes_count'), config.chatHistoryDepth));
     } else {
         parts.push(translate('Not kept in chat'));
     }
@@ -139,7 +138,7 @@ export function applyCompanionQuickChange(agent, change) {
  * times, so a closed panel leaves them out and {@link bindCompanionQuickControls} fills them in when
  * it opens.
  */
-export function buildCompanionQuickGroupsHtml(agent, companions = getOtherCompanions(agent), { scope = 'card' } = {}) {
+export function buildCompanionQuickGroupsHtml(agent, companions = getOtherCompanions(agent), { scope = 'card', displayAgentName } = {}) {
     if (!companions.length) return '<p class="ica--companion-quick-help">Make another agent a companion to connect them.</p>';
     const config = getCompanionConfig(agent);
     const key = `${scope}:${agent?.id ?? ''}`;
@@ -183,11 +182,13 @@ export function buildCompanionQuickGroupsHtml(agent, companions = getOtherCompan
         let visibleCount = 0;
         const optionsHtml = sortedCompanions.map(candidate => {
             const linked = isLinked(ids, candidate);
-            const matchesQuery = !normalizedQuery || candidate.name.toLowerCase().includes(normalizedQuery);
+            const name = displayAgentName?.(candidate) ?? candidate.name;
+            const searchName = name === candidate.name ? name.toLowerCase() : [candidate.name, name].join('\n').toLowerCase();
+            const matchesQuery = !normalizedQuery || searchName.includes(normalizedQuery);
             const matchesSelected = !selectedOnly || linked;
             const visible = matchesQuery && matchesSelected;
             if (visible) visibleCount += 1;
-            return `<label class="checkbox_label ica--companion-quick-option${linked ? ' is-selected' : ''}${visible ? '' : ' displayNone'}" data-candidate-name="${escapeHtml(candidate.name.toLowerCase())}"><input type="checkbox" data-quick-link="${field}" data-candidate-id="${escapeHtml(candidate.id)}"${linked ? ' checked' : ''}><span>${escapeHtml(candidate.name)}</span></label>`;
+            return `<label class="checkbox_label ica--companion-quick-option${linked ? ' is-selected' : ''}${visible ? '' : ' displayNone'}" data-candidate-name="${escapeHtml(searchName)}"><input type="checkbox" data-quick-link="${field}" data-candidate-id="${escapeHtml(candidate.id)}"${linked ? ' checked' : ''}><span data-i18n-ignore>${escapeHtml(name)}</span></label>`;
         }).join('');
         const emptyText = selectedOnly && !normalizedQuery
             ? 'No connected companions in this tab yet.'
@@ -236,13 +237,13 @@ function applyCompanionQuickFilter(container, scope, agentId) {
     });
 }
 
-function fillCompanionQuickGroups(details, scope = 'card') {
+function fillCompanionQuickGroups(details, scope, displayAgentName) {
     const groups = details?.querySelector(':scope > .ica--companion-quick-groups[data-quick-groups-pending]');
     if (!groups) return;
     const agentId = details.closest('[data-companion-quick]')?.getAttribute('data-companion-quick');
     const agent = getAgents().find(item => item.id === agentId);
     if (!agent) return;
-    groups.innerHTML = buildCompanionQuickGroupsHtml(agent, getOtherCompanions(agent), { scope });
+    groups.innerHTML = buildCompanionQuickGroupsHtml(agent, getOtherCompanions(agent), { scope, displayAgentName });
     groups.removeAttribute('data-quick-groups-pending');
 }
 
@@ -250,7 +251,7 @@ function fillCompanionQuickGroups(details, scope = 'card') {
  * Keep-in-history switch, notes count and inline connections for one companion.
  * Callers bind the controls with {@link readCompanionQuickChange}.
  */
-export function buildCompanionQuickControlsHtml(agent, { scope = 'card', enabled = true } = {}) {
+export function buildCompanionQuickControlsHtml(agent, { scope = 'card', enabled = true, displayAgentName } = {}) {
     if (!agent || !isCompanionAgent(agent)) return '';
     const config = getCompanionConfig(agent);
     const companions = getOtherCompanions(agent);
@@ -268,7 +269,7 @@ export function buildCompanionQuickControlsHtml(agent, { scope = 'card', enabled
     const summaryText = describeCompanionLinks(agent, companions);
     const isConnected = summaryText !== 'Not connected' && summaryText !== 'No other companions yet';
     const groups = open
-        ? `<div class="ica--companion-quick-groups">${buildCompanionQuickGroupsHtml(agent, companions, { scope })}</div>`
+        ? `<div class="ica--companion-quick-groups">${buildCompanionQuickGroupsHtml(agent, companions, { scope, displayAgentName })}</div>`
         : '<div class="ica--companion-quick-groups" data-quick-groups-pending></div>';
     const insertDepthHtml = config.includeInChatHistory
         ? `
@@ -285,8 +286,8 @@ export function buildCompanionQuickControlsHtml(agent, { scope = 'card', enabled
                     <span>Keep in chat</span>
                 </label>
                 <label class="ica--companion-quick-depth" title="How many recent notes stay in chat history. Leave blank to keep all of them.">
+                    <span data-i18n-ignore>${escapeHtml(translate('Notes', 'scoped.ica.kept_notes_label', { fallbackKey: 'Notes' }))}</span>
                     <input type="number" class="text_pole" min="1" step="1" inputmode="numeric" placeholder="${escapeHtml(translate('All'))}" value="${depth}" data-quick-depth aria-label="${escapeHtml(formatLocaleSlots(translate('Notes to keep in chat history for ${0} (blank keeps all)', 'scoped.ica.keep_notes_aria'), agent.name))}" data-i18n-ignore>
-                    <span data-i18n-ignore>${escapeHtml(translate('notes', 'scoped.ica.kept_notes_unit', { fallbackKey: 'notes' }))}</span>
                 </label>${insertDepthHtml}
             </div>
             <details class="ica--companion-quick-links"${open ? ' open' : ''}${isConnected ? ' data-connected="true"' : ''}>
@@ -339,7 +340,7 @@ export function getCompanionQuickControlSelector(target) {
  * the caller re-renders. `save(agentId, draft)` writes the draft; `openMore(agentId)` opens the
  * full connection options.
  */
-export function bindCompanionQuickControls(root, { scope, save, openMore, getRoot = () => root }) {
+export function bindCompanionQuickControls(root, { scope, save, openMore, displayAgentName, getRoot = () => root }) {
     if (typeof root?.addEventListener !== 'function' || root.dataset.companionQuickBound === scope) return;
     root.dataset.companionQuickBound = scope;
     root.addEventListener('toggle', event => {
@@ -347,12 +348,12 @@ export function bindCompanionQuickControls(root, { scope, save, openMore, getRoo
         if (!(details instanceof HTMLDetailsElement) || !details.matches('.ica--companion-quick-links')) return;
         const agentId = details.closest('[data-companion-quick]')?.getAttribute('data-companion-quick');
         if (agentId) setCompanionLinksOpen(scope, agentId, details.open);
-        if (details.open) fillCompanionQuickGroups(details, scope);
+        if (details.open) fillCompanionQuickGroups(details, scope, displayAgentName);
     }, true);
     // Fill the groups before the summary opens the panel, so it never paints empty.
     root.addEventListener('click', event => {
         const summary = event.target instanceof Element ? event.target.closest('.ica--companion-quick-links > summary') : null;
-        if (summary) fillCompanionQuickGroups(summary.parentElement, scope);
+        if (summary) fillCompanionQuickGroups(summary.parentElement, scope, displayAgentName);
     }, true);
     root.addEventListener('click', async event => {
         const target = event.target instanceof Element ? event.target : null;
@@ -437,13 +438,15 @@ export function bindCompanionQuickControls(root, { scope, save, openMore, getRoo
         const optionsEl = target instanceof Element ? target.closest('.ica--companion-quick-options') : null;
         const savedScrollTop = optionsEl ? optionsEl.scrollTop : 0;
         const activeGroupField = target instanceof Element ? (target.closest('[data-quick-group]')?.getAttribute('data-quick-group') || '') : '';
-        container.querySelectorAll('input').forEach(input => { input.disabled = true; });
+        // Redrawing the panel moves the live search field into the replacement section.
+        const inputsToRestore = container.querySelectorAll('input:enabled');
+        inputsToRestore.forEach(input => { input.disabled = true; });
         try {
             await save(agentId, draft);
         } catch (error) {
             toastr.error(escapeHtml(error?.message || String(error)), 'Could not save the companion');
         } finally {
-            container.querySelectorAll('input').forEach(input => { input.disabled = false; });
+            inputsToRestore.forEach(input => { input.disabled = false; });
             const rendered = [...getRoot().querySelectorAll('[data-companion-quick]')]
                 .find(element => element.getAttribute('data-companion-quick') === agentId);
             if (rendered && activeGroupField && savedScrollTop > 0) {

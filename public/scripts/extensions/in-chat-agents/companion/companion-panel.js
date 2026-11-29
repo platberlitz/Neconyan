@@ -233,6 +233,7 @@ function scrollChatMessageIntoView(messageElement) {
 
 /** Behavior owned by index.js (the agent editor) arrives through this seam — no import cycle. */
 let panelHooks = null;
+let displayNamesLoad = null;
 /** @type {'companions'|'agents'} */
 let panelActiveTab = 'companions';
 
@@ -980,7 +981,8 @@ export function shouldShowCompanionPanelTopbarButton() {
 }
 
 function getStateDisplayName(state) {
-    return cleanCompanionAgentName(state.agent?.name ?? state.latest?.result?.agentName);
+    const name = state.agent ? (panelHooks?.displayAgentName?.(state.agent) ?? state.agent.name) : state.latest?.result?.agentName;
+    return cleanCompanionAgentName(name, '') || translate('Companion');
 }
 
 function getStateIcon(state) {
@@ -1124,7 +1126,7 @@ function buildPanelAgentSection(state) {
     const agentId = state.agentId ?? state.agent?.id ?? '';
     const latest = state.latest;
     const name = getStateDisplayName(state);
-    const searchText = escapeHtml(foldSearchText(`${name} ${latest?.result?.content ?? ''}`));
+    const searchText = escapeHtml(foldSearchText([name, state.agent?.name, latest?.result?.content].filter(Boolean).join(' ')));
     const icon = getStateIcon(state);
     const isHidden = isAgentHidden(agentId);
     const canSendToLorebook = isLorebookAgent(state.agent);
@@ -1165,7 +1167,7 @@ function buildPanelAgentSection(state) {
         return `
             <section class="ica--tpanel-agent ica--tpanel-agent--dice" data-agent-id="${escapeHtml(agentId)}" data-hidden="${isHidden}" data-search-text="${searchText}">
                 <div class="ica--tpanel-agent-head">
-                    <span class="ica--tpanel-agent-name"><i class="fa-solid ${escapeHtml(icon)}"></i><span>${escapeHtml(name)}</span></span>
+                    <span class="ica--tpanel-agent-name"><i class="fa-solid ${escapeHtml(icon)}"></i><span data-i18n-ignore>${escapeHtml(name)}</span></span>
                     <span class="ica--tpanel-agent-actions">${dragHandleButton}${hiddenButton}${windowButton}${settingsButton}</span>
                 </div>${diceBody}
             </section>
@@ -1181,12 +1183,12 @@ function buildPanelAgentSection(state) {
         return `
             <section class="ica--tpanel-agent" data-agent-id="${escapeHtml(agentId)}" data-hidden="${isHidden}" data-search-text="${searchText}">
                 <div class="ica--tpanel-agent-head">
-                    <span class="ica--tpanel-agent-name"><i class="fa-solid ${escapeHtml(icon)}"></i><span>${escapeHtml(name)}</span></span>
+                    <span class="ica--tpanel-agent-name"><i class="fa-solid ${escapeHtml(icon)}"></i><span data-i18n-ignore>${escapeHtml(name)}</span></span>
                     <span class="ica--tpanel-agent-actions">${dragHandleButton}${hiddenButton}${runLatestButton}${windowButton}${settingsButton}</span>
                 </div>
                 <div class="ica--cdash-empty" data-i18n-ignore>${escapeHtml(emptyLabel)}</div>
                 ${buildPanelEntryControls(state)}
-                ${buildCompanionQuickControlsHtml(state.agent, { scope: 'panel' })}
+                ${buildCompanionQuickControlsHtml(state.agent, { scope: 'panel', displayAgentName: panelHooks?.displayAgentName })}
             </section>
         `;
     }
@@ -1230,7 +1232,7 @@ function buildPanelAgentSection(state) {
     return `
         <section class="ica--tpanel-agent" data-agent-id="${escapeHtml(agentId)}" ${latest.preview ? 'data-roleplay-draft="true"' : `data-message-index="${latest.messageIndex}"`} data-hidden="${isHidden}" data-host-hidden="${Boolean(latest.hostHidden)}" data-search-text="${searchText}">
             <div class="ica--tpanel-agent-head">
-                <span class="ica--tpanel-agent-name"><i class="fa-solid ${escapeHtml(icon)}"></i><span>${escapeHtml(name)}</span></span>
+                <span class="ica--tpanel-agent-name"><i class="fa-solid ${escapeHtml(icon)}"></i><span data-i18n-ignore>${escapeHtml(name)}</span></span>
                 <span class="ica--tpanel-agent-when">${latest.preview ? 'Live reply' : latest.opening ? 'Before the conversation' : `#${latest.messageIndex}`}</span>
                 ${buildAbsorbedPillHtml(latest)}
                 ${buildModelPillHtml(latest.result)}
@@ -1250,7 +1252,7 @@ function buildPanelAgentSection(state) {
             <div class="ica--tpanel-agent-body">${buildPanelEntryBody(agentId, latest)}</div>
             ${latest.preview ? '' : buildPanelEntryControls(state)}
             ${latest.preview ? '' : buildCompactionButton(state)}
-            ${buildCompanionQuickControlsHtml(state.agent, { scope: 'panel' })}
+            ${buildCompanionQuickControlsHtml(state.agent, { scope: 'panel', displayAgentName: panelHooks?.displayAgentName })}
             ${historyHtml}
         </section>
     `;
@@ -1349,17 +1351,20 @@ function buildPanelActiveAgentsHtml(entries) {
     }
 
     const rows = entries.map(({ agent, enabled }) => {
-        const name = agent.name || translate('Untitled Agent');
+        const name = (panelHooks?.displayAgentName?.(agent) ?? agent.name) || translate('Untitled Agent');
+        const action = enabled
+            ? translate('Disable ${0}', 'scoped.ica.panel_disable_agent', { fallbackKey: 'Disable ${0}' })
+            : translate('Enable ${0}', 'scoped.ica.panel_enable_agent', { fallbackKey: 'Enable ${0}' });
         const badge = getPanelActiveAgentBadge(agent);
         return `
             <div class="ica--tpanel-agent-toggle-row${enabled ? ' is-enabled' : ''}" data-active-agent-id="${escapeHtml(agent.id)}">
                 <div class="ica--tpanel-agent-toggle-meta">
-                    <span class="ica--tpanel-agent-toggle-name">${escapeHtml(name)}</span>
+                    <span class="ica--tpanel-agent-toggle-name" data-i18n-ignore>${escapeHtml(name)}</span>
                     <span class="ica--tpanel-agent-toggle-badge">${escapeHtml(badge)}</span>
                 </div>
-                <button type="button" class="ica--tpanel-agent-toggle${enabled ? ' is-enabled' : ''}" data-action="panel-toggle-agent" data-agent-id="${escapeHtml(agent.id)}" aria-pressed="${enabled}" aria-label="${escapeHtml(`${enabled ? 'Disable' : 'Enable'} ${name}`)}" title="${enabled ? 'Disable agent' : 'Enable agent'}">
+                <button type="button" class="ica--tpanel-agent-toggle${enabled ? ' is-enabled' : ''}" data-action="panel-toggle-agent" data-agent-id="${escapeHtml(agent.id)}" aria-pressed="${enabled}" aria-label="${escapeHtml(formatLocaleSlots(action, name))}" title="${escapeHtml(enabled ? translate('Disable agent') : translate('Enable agent'))}" data-i18n-ignore>
                     <i class="fa-solid ${enabled ? 'fa-toggle-on' : 'fa-toggle-off'}" aria-hidden="true"></i>
-                    <span>${enabled ? translate('On') : translate('Off')}</span>
+                    <span>${escapeHtml(enabled ? translate('On') : translate('Off'))}</span>
                 </button>
             </div>
         `;
@@ -2811,6 +2816,10 @@ export function openCompanionPanel() {
 
     const wasOpen = panelOpen;
     if (!wasOpen) {
+        // Returning accounts can open this panel before the Agents library has loaded.
+        displayNamesLoad ??= panelHooks?.loadDisplayNames?.()?.then(loaded => {
+            if (loaded && panelOpen) renderPanel();
+        }).finally(() => { displayNamesLoad = null; });
         returnFocus = document.activeElement;
         stopPanelHydration();
         panelOpenHydrationEarliestAt = Date.now() + PANEL_HYDRATION_OPEN_DELAY_MS;
@@ -3406,6 +3415,7 @@ export function initCompanionPanel() {
 
     bindCompanionQuickControls($('#ica--tracker-panel')[0], {
         scope: 'panel',
+        displayAgentName: panelHooks?.displayAgentName,
         save: async (_, draft) => {
             if (typeof panelHooks?.saveCompanionDraft !== 'function') throw new Error('Companion settings are not available.');
             await panelHooks.saveCompanionDraft(draft);

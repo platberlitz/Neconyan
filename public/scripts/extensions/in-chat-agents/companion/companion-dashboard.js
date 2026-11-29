@@ -51,6 +51,8 @@ const CLEANUP_UNDO_TIMEOUT_MS = 12000;
  * Behavior owned by index.js (editor, list rendering, conversion flow) arrives through this seam
  * so the dashboard never imports index.js back.
  * @type {{
+ *   displayAgentName: (agent: object) => string,
+ *   loadDisplayNames: () => Promise<boolean>|null,
  *   openEditor: (agentId: string) => void,
  *   openCompanionDraftEditor: (options?: { autoOpenCompanionMaker?: boolean }) => void,
  *   toggleAgentEnabled: (agent: object) => Promise<void>,
@@ -265,6 +267,7 @@ export function buildCompanionAgentRowHtml(agent, { mode = 'normal', batchSummar
     const quickControlsHtml = mode === 'normal'
         ? buildCompanionQuickControlsHtml(agent, {
             scope: 'dashboard',
+            displayAgentName: dashboardHooks?.displayAgentName,
             includeConnections: true,
             openMore: Boolean(dashboardHooks?.openConnections),
         })
@@ -1119,6 +1122,7 @@ export async function openCompanionDashboard() {
     rerender();
     bindCompanionQuickControls(root[0], {
         scope: 'dashboard',
+        displayAgentName: dashboardHooks?.displayAgentName,
         save: async (_agentId, draft) => {
             if (dashboardSaving) {
                 toastr.info('Still saving the last change. Try again in a moment.');
@@ -1198,7 +1202,11 @@ export async function openCompanionDashboard() {
     activeDashboardPopup = popup;
 
     try {
-        await popup.show();
+        const closed = popup.show();
+        dashboardHooks.loadDisplayNames?.()?.then(loaded => {
+            if (loaded && activeDashboardPopup === popup && popup.dlg.matches('[open]:not([closing])')) rerender();
+        });
+        await closed;
     } finally {
         activeDashboardPopup = null;
         dashboardDragging = false;

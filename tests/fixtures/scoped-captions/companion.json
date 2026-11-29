@@ -1,0 +1,28 @@
+{
+  "keys": [
+    "scoped.ica.kept_notes_label",
+    "scoped.ica.kept_notes_count",
+    "scoped.ica.panel_enable_agent",
+    "scoped.ica.panel_disable_agent",
+    "scoped.pathfinder.log_named_stage",
+    "scoped.pathfinder.log_stage_failed",
+    "scoped.pathfinder.log_stage_skipped",
+    "scoped.pathfinder.log_stage_completed",
+    "scoped.pathfinder.log_selected_candidates",
+    "scoped.pathfinder.log_selected",
+    "scoped.pathfinder.log_legacy_entries",
+    "scoped.pathfinder.log_skipped_native",
+    "scoped.pathfinder.log_finished",
+    "scoped.pathfinder.log_stage_event",
+    "scoped.pathfinder.log_pipeline_event"
+  ],
+  "existingExact": [
+    "Notes",
+    "Enable ${0}",
+    "Disable ${0}"
+  ],
+  "retiredScoped": {
+    "scoped.ica.kept_notes_unit": "notes"
+  },
+  "retiredExact": ["notes"]
+}

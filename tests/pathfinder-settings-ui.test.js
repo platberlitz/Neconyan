@@ -126,7 +126,8 @@ await jest.unstable_mockModule('../public/scripts/extensions/in-chat-agents/agen
 }));
 
 const { ALL_TOOL_NAMES: toolNames, getActiveTunnelVisionBooks: activeBooks } = await import('../public/scripts/extensions/in-chat-agents/pathfinder/pathfinder-tool-bridge.js');
-await jest.unstable_mockModule('../public/scripts/extensions/in-chat-agents/pathfinder/activity-feed.js', () => ({ clearFeed: jest.fn(), getFeedItems: () => [], setServerActivity: jest.fn() }));
+const getFeedItems = jest.fn(() => []);
+await jest.unstable_mockModule('../public/scripts/extensions/in-chat-agents/pathfinder/activity-feed.js', () => ({ clearFeed: jest.fn(), getFeedItems, setServerActivity: jest.fn() }));
 await jest.unstable_mockModule('../public/scripts/extensions/in-chat-agents/pathfinder/summary-memory-store.js', () => ({
     getSummaryMemoryState: () => ({ ...summary }),
     onSummaryMemoryChanged: listener => { summaryListeners.add(listener); return () => summaryListeners.delete(listener); },
@@ -184,6 +185,7 @@ function backgroundSaves() {
 
 beforeEach(() => {
     jest.clearAllMocks();
+    getFeedItems.mockReturnValue([]);
     globalThis.$ = value => value instanceof Control ? value : new Control();
     globalThis.Option = class { constructor(text, value) { this.text = text; this.value = value; } };
     globalThis.document = { createElement: () => ({ append() {} }) };
@@ -225,6 +227,46 @@ afterEach(() => {
 });
 
 describe('Pathfinder settings persistence', () => {
+    test.each([0, 1, 2, 5, 21])('renders %i selected entries and preserves raw fields in Summary and Detailed modes', async count => {
+        const stage = 'Recap ${0}';
+        const detail = {
+            type: 'pathfinder_retrieval_detail', mode: 'pipeline', selectedEntries: Array.from({ length: count }, (_, i) => ({ name: 'Note ' + i })),
+            stageResults: [
+                { stageIndex: 0, promptName: stage, success: true, entriesFound: count },
+                { stageIndex: 1, skipped: true, reason: 'Skipped <value>', entriesFound: 0 },
+                { stageName: 'Untimed', success: false, error: 'Failure $&', selectedEntries: 2 },
+            ], metadata: { skippedNaturalActivationCount: 5 },
+        };
+        getFeedItems.mockReturnValue([detail,
+            { type: 'pipeline_stage_complete', stageName: stage, entriesFound: 1 },
+            { type: 'pipeline_complete', pipelineName: 'Plan ${1}', totalEntries: count, stageResults: 3 },
+            { type: 'sidecar_retrieval', entryCount: 21, nodeIds: ['id-$&', 'id-${0}'] },
+        ]);
+        const panel = await ui.openPathfinderSettings(store.getAgentById('agent-a'));
+        const mode = panel.find('#pf--log-mode');
+        const output = panel.find('#pf--retrieval-log-output');
+        mode.val('summary').fire('change');
+        const summary = output.text().split('\n').map(line => line.trim());
+        expect(summary).toEqual(expect.arrayContaining([
+            `Selected entries: ${count}`, `Stage 1 (${stage}) completed. Entries: ${count}.`,
+            'Stage 2 skipped. Entries: 0. Skipped <value>', 'Untimed failed. Entries: 2. Error: Failure $&',
+            'Skipped native World Info activations: 5', `Pipeline finished. Entries: ${count}. Stage results: 3.`,
+            'Legacy retrieval. Selected entries: 21. Waypoint IDs: id-$&, id-${0}.',
+        ]));
+        detail.metadata.candidateCount = 0;
+        mode.val('detailed').fire('change');
+        const detailed = output.text();
+        expect(detailed).toContain(`Selected entries: ${count}. Candidates: 0.`);
+        const timeline = detailed.split('Event timeline:')[1];
+        expect(timeline).toContain(`\n    Selected entries: ${count}\n`);
+        expect(timeline).toContain('Pipeline stage Recap ${0} completed. Entries: 1.');
+        expect(timeline).toContain(`Pipeline Plan \${1} completed. Entries: ${count}. Stage results: 3.`);
+        expect(timeline).toContain('Legacy retrieval. Selected entries: 21. Waypoint IDs: id-$&, id-${0}.');
+        mode.val('detailed').fire('change');
+        expect(output.text()).toBe(detailed);
+        mode.val('summary').fire('change');
+    });
+
     test('serialises chat auto-sync with panel edits without losing the newer setting', async () => {
         const panel = await ui.openPathfinderSettings(store.getAgentById('agent-a'));
         const runtime = backgroundSaves();
