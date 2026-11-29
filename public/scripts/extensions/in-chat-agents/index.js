@@ -3421,7 +3421,7 @@ function updateFixTrackersButtonVisibility() {
     const canRun = hasAnyFixableAgents();
     const unavailableMessage = getFixTrackersUnavailableMessage();
     // Not .show(): it reads the computed style to check, and nothing but this inline style hides the button.
-    if (agentsButton?.style.display === 'none') agentsButton.style.display = '';
+    if ($agentsButton[0]?.style.display === 'none') $agentsButton[0].style.display = '';
     $agentsButton.prop('disabled', fixTrackersRunning);
     $agentsButton.attr('aria-disabled', String(!canRun || fixTrackersRunning));
     $agentsButton.attr('title', unavailableMessage || 'Re-run enabled tracker and connected companion agents on the last message');
