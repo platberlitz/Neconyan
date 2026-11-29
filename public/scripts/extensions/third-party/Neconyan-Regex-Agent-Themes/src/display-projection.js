@@ -1,6 +1,6 @@
 import { replaceWithRegex } from '../../../../regex-utils.js';
 import { SETTINGS_KEY } from './constants.js';
-import { localizeDisplayLabel, mapDisplayLabels } from './display-labels.js';
+import { displayTextRanges, hasCaptionBoundaries, localizeDisplayLabel, mapDisplayLabels } from './display-labels.js';
 import { DEFAULT_DISPLAY_PROOF_IDS, DEFAULT_DISPLAY_PROOF_VERSION, DEFAULT_FIELD_ROW_PROOF, STOCK_DISPLAY_PROOF } from './stock-display-proof.js';
 
 const fieldRowId = 'memory-shard-kv-row';
@@ -228,11 +228,18 @@ export class RegexDisplayProjection {
     }
 
     finish(output) {
+        if (!this.#slots.length) return output;
         let start = 0;
         let result = '';
-        for (const slot of this.#slots) {
-            result += output.slice(start, slot.start) + this.#markers.get(slot.marker).localized;
-            start = slot.end;
+        let next = 0;
+        for (const range of displayTextRanges(output)) {
+            while (next < this.#slots.length && this.#slots[next].start < range.end) {
+                const slot = this.#slots[next++];
+                if (slot.start < range.start || slot.end > range.end || !hasCaptionBoundaries(output, slot.start, slot.end, range)) continue;
+                result += output.slice(start, slot.start) + this.#markers.get(slot.marker).localized;
+                start = slot.end;
+            }
+            if (next === this.#slots.length) break;
         }
         return result + output.slice(start);
     }

@@ -185,8 +185,7 @@ const spellings = [...Object.keys(labels), "the bond's form", "clerk's remarks",
 const escapePattern = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const alternatives = spellings.sort((a, b) => b.length - a.length).map(escapePattern).join('|');
 // Prefer full frames and keep any surrounding glyphs, punctuation and captures intact.
-const displayLabelPattern = new RegExp(`\\{\\{[^}]*\\}\\}|\\$\\d+|(?:${alternatives})(?![\\p{L}\\p{M}\\p{N}])`, 'giu');
-const wordEnding = /[\p{L}\p{M}\p{N}]$/u;
+const displayLabelPattern = new RegExp(alternatives, 'giu');
 
 export function localizeDisplayLabel(source, translate) {
     const key = source.toLowerCase().replace(/&apos;|'/g, '’');
@@ -198,17 +197,160 @@ export function localizeDisplayLabel(source, translate) {
     return result;
 }
 
-// Search only the canonical template's text and accessible labels. Quoted
-// attribute values can contain angle brackets, and style data stays opaque.
-const markupParts = /<style\b[^>]*>[\s\S]*?<\/style>|<!--[\s\S]*?-->|<(?:[^<>"']|"[^"]*"|'[^']*')+>|[^<]+|</gi;
-const labelAttribute = /\s(?:aria-label|title)="([^"]*)"/g;
+const voidElements = new Set('area base br col embed hr img input link meta param source track wbr'.split(' '));
+const rawElements = new Set(['script', 'style', 'iframe', 'textarea']);
+
+// Pair complete macros, including nested ones. An unmatched opener in user
+// text must not swallow the next card's tags or captions.
+function macroEnds(markup) {
+    if (!markup.includes('{{')) return null;
+    const ends = new Map();
+    const opens = [];
+    for (const match of markup.matchAll(/\{\{|\}\}/g)) {
+        if (match[0] === '{{') opens.push(match.index);
+        else if (opens.length) ends.set(opens.pop(), match.index + 2);
+    }
+    return ends;
+}
+
+// The host renders Markdown after projection. Only paired code delimiters hide
+// tags here. Cache failed searches so repeated literal openers stay inexpensive.
+function markdownCodeEnd(markup, token, missing) {
+    const delimiter = token[0];
+    const after = token.index + delimiter.length;
+    const closingEnd = (key, pattern) => {
+        if (missing.has(key)) return 0;
+        pattern.lastIndex = after;
+        if (pattern.exec(markup)) return pattern.lastIndex;
+        missing.add(key);
+        return 0;
+    };
+    const linePrefix = markup.slice(Math.max(0, token.index - 4), token.index);
+    if (delimiter.length >= 3 && /(?:^|[\r\n]) {0,3}$/.test(linePrefix)) {
+        const closingFence = new RegExp('^ {0,3}' + delimiter[0] + '{' + delimiter.length + ',}[ \\t]*\\r?$', 'gm');
+        const end = closingEnd('fence:' + delimiter, closingFence);
+        if (end) return end;
+    }
+    if (delimiter[0] !== '`') return 0;
+    return closingEnd(delimiter, new RegExp('[^`]' + delimiter + '(?!`)', 'g'));
+}
+
+function* textRanges(text, offset, macros, leftEdge = true, rightEdge = true) {
+    const placeholders = /\{\{|\$<(?:[^<>\s]+>)?|\$\d+/g;
+    let start = 0;
+    let token;
+    while ((token = placeholders.exec(text))) {
+        if (start < token.index) yield { start: offset + start, end: offset + token.index, leftEdge: leftEdge && !start, rightEdge: false };
+        if (token[0] === '{{' && macros?.has(offset + token.index)) {
+            placeholders.lastIndex = macros.get(offset + token.index) - offset;
+        }
+        start = placeholders.lastIndex;
+    }
+    if (start < text.length) yield { start: offset + start, end: offset + text.length, leftEdge: leftEdge && !start, rightEdge };
+}
+
+function* accessibleAttributes(tag, offset, macros) {
+    // Consume every attribute and its whole value, including quotes and '>' in data.
+    const attributes = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+    for (const match of tag.matchAll(attributes)) {
+        if (!/^(?:title|aria-label)$/i.test(match[1])) continue;
+        const value = match[2] ?? match[3] ?? match[4];
+        if (!value) continue;
+        const quoted = match[4] === undefined;
+        const end = offset + match.index + match[0].length - Number(quoted);
+        yield* textRanges(value, end - value.length, macros);
+    }
+}
+
+export function* displayTextRanges(markup) {
+    const tokens = /`+|~{3,}|<!--|<!|<\?|\{\{|\$<(?:[^<>\s]+>)?|<(\/?)([a-z][^\s/>]*)/gi;
+    const tagTail = /(?:[^"'>]|"[^"]*"|'[^']*')*>/y;
+    const macros = macroEnds(markup);
+    const stack = [];
+    const missingDelimiters = new Set();
+    let leftEdge = true;
+    let literalDepth = 0;
+    let start = 0;
+    let token;
+    while ((token = tokens.exec(markup))) {
+        if (token[0] === '{{' || token[0].startsWith('$<')) {
+            tokens.lastIndex = macros?.get(token.index) ?? tokens.lastIndex;
+            continue;
+        }
+        if (token[0][0] === '`' || token[0][0] === '~') {
+            const end = !literalDepth && markdownCodeEnd(markup, token, missingDelimiters);
+            if (!end) continue;
+            if (stack.length) yield* textRanges(markup.slice(start, token.index), start, macros, leftEdge, false);
+            start = tokens.lastIndex = end;
+            leftEdge = false;
+            continue;
+        }
+        if (stack.length && !literalDepth) yield* textRanges(markup.slice(start, token.index), start, macros, leftEdge);
+        leftEdge = true;
+        if (token[0] === '<!--') {
+            const close = markup.indexOf('-->', tokens.lastIndex);
+            tokens.lastIndex = close < 0 ? markup.length : close + 3;
+        } else {
+            const tailStart = tokens.lastIndex;
+            tagTail.lastIndex = tailStart;
+            const tail = tagTail.exec(markup)?.[0];
+            if (!tail) return;
+            tokens.lastIndex = tagTail.lastIndex;
+            const name = token[2]?.toLowerCase();
+            if (name && token[1]) {
+                const open = stack.lastIndexOf(name);
+                if (open >= 0) stack.length = open;
+                if (literalDepth > stack.length) literalDepth = 0;
+            } else if (name) {
+                if (!literalDepth) yield* accessibleAttributes(tail, tailStart, macros);
+                if (rawElements.has(name)) {
+                    const close = new RegExp('</' + name + '(?=[\\s/>])[^>]*>', 'gi');
+                    close.lastIndex = tokens.lastIndex;
+                    tokens.lastIndex = close.exec(markup) ? close.lastIndex : markup.length;
+                } else if (!voidElements.has(name)) {
+                    stack.push(name);
+                    if (!literalDepth && (name === 'code' || name === 'pre')) literalDepth = stack.length;
+                }
+            }
+        }
+        start = tokens.lastIndex;
+    }
+    if (stack.length && !literalDepth) yield* textRanges(markup.slice(start), start, macros, leftEdge);
+}
+
+export function hasCaptionBoundaries(markup, start, end, range) {
+    if (markup[start - 1] === '(' && markup[end] === ')' && start > range.start && end < range.end) {
+        start--;
+        end++;
+    } else if (end < range.end && markup[end] === ':') {
+        end++;
+    }
+    return ((start === range.start && range.leftEdge) || /\s/.test(markup.charAt(start - 1)))
+        && ((end === range.end && range.rightEdge) || /\s/.test(markup.charAt(end)));
+}
 
 export function mapDisplayLabels(markup, map) {
-    const mapText = text => text.replace(displayLabelPattern, (match, offset) =>
-        offset && wordEnding.test(text.slice(0, offset)) ? match : map(match));
-    return markup.replace(markupParts, part => {
-        if (!part.startsWith('<')) return mapText(part);
-        if (/^<(?:style\b|!--)/i.test(part)) return part;
-        return part.replace(labelAttribute, (attribute, text) => attribute.replace(text, () => mapText(text)));
-    });
+    let result = '';
+    let copied = 0;
+    for (const range of displayTextRanges(markup)) {
+        const text = markup.slice(range.start, range.end);
+        for (const match of text.matchAll(displayLabelPattern)) {
+            const start = range.start + match.index;
+            const end = start + match[0].length;
+            if (!hasCaptionBoundaries(markup, start, end, range)) continue;
+            result += markup.slice(copied, start) + map(match[0]);
+            copied = end;
+        }
+    }
+    return result + markup.slice(copied);
+}
+
+// A verified rule may carry an earlier caption in a capture even when its own
+// catalogue word occurs in a working token. Keep this coarse signal build-only.
+const proofCandidatePattern = new RegExp('(?:^|[^\\p{L}\\p{M}\\p{N}])(?:' + alternatives + ')(?![\\p{L}\\p{M}\\p{N}])', 'iu');
+export function hasDisplayProofCandidate(markup) {
+    for (const { start, end } of displayTextRanges(markup)) {
+        if (proofCandidatePattern.test(markup.slice(start, end))) return true;
+    }
+    return false;
 }
