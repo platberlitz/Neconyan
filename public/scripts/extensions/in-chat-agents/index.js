@@ -6647,7 +6647,17 @@ async function openPromptTransformHistoryPopup(messageIndex) {
         return;
     }
 
-    const message = chat[Number(messageIndex)];
+    await showPromptTransformHistoryPopup(chat[Number(messageIndex)], Number(messageIndex));
+}
+
+/**
+ * Shows a message's Agent document history. A live server draft is not in the
+ * chat yet, so it opens read-only: Undo and Redo need the saved message.
+ * @param {object} message Saved chat message or live draft
+ * @param {number|null} messageIndex Chat index for Undo/Redo, or null for a draft
+ * @param {{readOnly?: boolean}} [options]
+ */
+async function showPromptTransformHistoryPopup(message, messageIndex, { readOnly = false } = {}) {
     const preGenerationHistory = getPreGenerationInterceptHistoryForMessage(message);
     const history = getPromptTransformHistoryForMessage(message);
     if ((!Array.isArray(preGenerationHistory) || preGenerationHistory.length === 0) && (!Array.isArray(history) || history.length === 0)) {
@@ -6666,10 +6676,10 @@ async function openPromptTransformHistoryPopup(messageIndex) {
                 <small>${escapeHtml(`Order ${entry.order ?? 'n/a'} | Model: ${describeAgentRunModel(entry) || 'Current model'}`)}</small>
                 <small>${timestamp}</small>
                 <div class="ica-transform-diff">${buildPromptTransformDiffMarkup(entry.beforeText ?? '', entry.afterText ?? '')}</div>
-                <div class="ica-transform-actions">
+                ${readOnly ? '' : `<div class="ica-transform-actions">
                     <button class="ica-undo-btn menu_button" data-mesid="${messageIndex}">Undo</button>
                     <button class="ica-redo-btn menu_button" data-mesid="${messageIndex}">Redo</button>
-                </div>
+                </div>`}
             </div>
         `;
     }).join('');
@@ -6681,7 +6691,7 @@ async function openPromptTransformHistoryPopup(messageIndex) {
 
     // Undo/redo must act on the message this history was opened for, not whatever
     // occupies that index after a chat switch or deletion.
-    const historyMessage = chat[messageIndex];
+    const historyMessage = message;
     const isHistoryTargetCurrent = idx => chat[idx] === historyMessage;
 
     html.find('.ica-undo-btn').on('click', async function () {
@@ -8045,7 +8055,20 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
         updateAgentTokenCounter();
     });
 
+    // The live server draft has no chat index; keep the message it last drew
+    // so its Agent changes icon can open the history before the reply is saved.
+    const draftMessages = new WeakMap();
+    document.addEventListener('neconyan:roleplay-preview-rendered', ({ detail }) => {
+        if (detail?.element) draftMessages.set(detail.element, detail.message);
+    });
+
     $(document).on('click', '.agent-transform-badge, .mes_view_agent_changes', async function () {
+        const row = this.closest('.mes');
+        const draft = row?.matches('[data-roleplay-draft]') ? draftMessages.get(row) : null;
+        if (draft) {
+            await showPromptTransformHistoryPopup(draft, null, { readOnly: true });
+            return;
+        }
         const mesId = $(this).closest('.mes').attr('mesid');
         const messageIndex = Number(mesId);
         await openPromptTransformHistoryPopup(messageIndex);
