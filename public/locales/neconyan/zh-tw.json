@@ -18667,7 +18667,7 @@
   "Writes a missing reply from completed thinking, then passes it to your other enabled Agents. Runs only when thinking finishes without reply text.": "根據已完成的思考內容補寫遺漏的回覆，再交給你其他已啟用的代理程式。僅在思考結束卻沒有回覆文字時執行。",
   "Roll a d20 or another die for what you attempt. The roll lands in the chat as your message, and the next reply treats the result as settled fact. It runs locally in its panel or note, with no extra model request.": "針對你的嘗試擲出 d20 或其他骰子。擲骰結果會以你的訊息送進聊天中，下一則回覆會將其視為既定事實。此功能直接在面板或筆記中本機執行，不會發送額外的模型請求。",
   "All tracker agents including interactive menus and profile sheets": "所有追蹤器代理程式，包含互動式選單與資料表",
-  "Just the randomiser agents from Director Preset v12": "僅包含 Director Preset v12 中的隨機產生器代理程式",
+  "Just the randomiser agents from Director Preset v16": "僅包含 Director Preset v16 中的隨機產生器代理程式",
   "All bundled companion agents: auxiliary notes, reaction feeds, trackers fed back into context, and the rolling memory shard": "所有內建伴隨代理程式：輔助筆記、反應動態、回饋至上下文的追蹤器，以及滾動式記憶碎片",
   "All trackers from The Ethereality Express, plus the Doors and Dice menus": "來自《空靈快車》的所有追蹤器，外加「門扉」與擲骰選單",
   "Edit this note by hand (for example, type your Plot Compass objective)": "手動編輯此筆記（例如輸入你的劇情羅盤目標）",

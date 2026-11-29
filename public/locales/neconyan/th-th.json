@@ -19991,7 +19991,7 @@
   "Writes a missing reply from completed thinking, then passes it to your other enabled Agents. Runs only when thinking finishes without reply text.": "เขียนการตอบกลับที่ขาดหายจากกระบวนการคิดที่เสร็จสมบูรณ์ แล้วส่งต่อไปยังเอเจนต์อื่นที่คุณเปิดใช้งานอยู่ ทำงานเฉพาะเมื่อการคิดจบลงโดยไม่มีข้อความตอบกลับ",
   "Roll a d20 or another die for what you attempt. The roll lands in the chat as your message, and the next reply treats the result as settled fact. It runs locally in its panel or note, with no extra model request.": "ทอยลูกเต๋า d20 หรือลูกเต๋าอื่นสำหรับสิ่งที่คุณพยายามทำ ผลทอยจะลงในแชทเป็นข้อความของคุณ และการตอบกลับถัดไปจะถือว่าผลลัพธ์นั้นเป็นข้อเท็จจริงที่ยุติแล้ว ทำงานในเครื่องภายในพาเนลหรือโน้ตโดยไม่เรียกขอโมเดลเพิ่มเติม",
   "All tracker agents including interactive menus and profile sheets": "เอเจนต์ตัวติดตามทั้งหมด รวมถึงเมนูโต้ตอบและแผ่นโปรไฟล์",
-  "Just the randomiser agents from Director Preset v12": "เฉพาะเอเจนต์ตัวสุ่มจาก Director Preset v12",
+  "Just the randomiser agents from Director Preset v16": "เฉพาะเอเจนต์ตัวสุ่มจาก Director Preset v16",
   "All bundled companion agents: auxiliary notes, reaction feeds, trackers fed back into context, and the rolling memory shard": "เอเจนต์เพื่อนร่วมทางที่รวมมาให้ทั้งหมด ทั้งโน้ตเสริม ฟีดปฏิกิริยา ตัวติดตามที่ป้อนกลับเข้าบริบท และเศษเสี้ยวความทรงจำแบบต่อเนื่อง",
   "All trackers from The Ethereality Express, plus the Doors and Dice menus": "ตัวติดตามทั้งหมดจาก The Ethereality Express พร้อมเมนู “ประตู” และลูกเต๋า",
   "Edit this note by hand (for example, type your Plot Compass objective)": "แก้ไขโน้ตนี้ด้วยตนเอง (เช่น พิมพ์เป้าหมายของเข็มทิศโครงเรื่อง)",

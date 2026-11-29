@@ -19814,7 +19814,7 @@
   "Writes a missing reply from completed thinking, then passes it to your other enabled Agents. Runs only when thinking finishes without reply text.": "完了した思考内容から欠落した返信を生成し、有効な他のエージェントへ引き渡します。返信本文が出力されずに思考のみ完了した場合にのみ実行されます。",
   "Roll a d20 or another die for what you attempt. The roll lands in the chat as your message, and the next reply treats the result as settled fact. It runs locally in its panel or note, with no extra model request.": "試みる行動に対してd20などのダイスを振ります。出目は自分のメッセージとしてチャットに記録され、次の返信ではその結果が確定した事実として扱われます。パネルまたはノート内でローカル実行されるため、追加のモデルリクエストは発生しません。",
   "All tracker agents including interactive menus and profile sheets": "インタラクティブなメニューやプロフィールシートを含む、すべてのトラッカーエージェント",
-  "Just the randomiser agents from Director Preset v12": "Director Preset v12のランダマイザーエージェントのみ",
+  "Just the randomiser agents from Director Preset v16": "Director Preset v16のランダマイザーエージェントのみ",
   "All bundled companion agents: auxiliary notes, reaction feeds, trackers fed back into context, and the rolling memory shard": "同梱のすべてのコンパニオンエージェント：補助ノート、リアクションフィード、コンテキストに反映されるトラッカー、ローリング方式のメモリーシャード",
   "All trackers from The Ethereality Express, plus the Doors and Dice menus": "The Ethereality Expressの全トラッカーに加え、「扉」とダイスのメニューを収録",
   "Edit this note by hand (for example, type your Plot Compass objective)": "このノートを手動で編集（例：プロットコンパスの目標を入力）",

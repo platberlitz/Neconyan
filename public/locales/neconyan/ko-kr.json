@@ -19664,7 +19664,7 @@
   "Writes a missing reply from completed thinking, then passes it to your other enabled Agents. Runs only when thinking finishes without reply text.": "완료된 사고 과정을 바탕으로 누락된 답장을 작성한 뒤 활성화된 다른 에이전트로 넘겨줘요. 답장 텍스트 없이 사고 과정이 끝났을 때만 실행돼요.",
   "Roll a d20 or another die for what you attempt. The roll lands in the chat as your message, and the next reply treats the result as settled fact. It runs locally in its panel or note, with no extra model request.": "시도하려는 행동에 대해 d20이나 다른 주사위를 굴려요. 굴림 결과는 내 메시지로 채팅에 올라가고, 다음 답장은 이를 확정된 사실로 다뤄요. 패널이나 메모에서 로컬로 실행되며 추가 모델 요청은 발생하지 않아요.",
   "All tracker agents including interactive menus and profile sheets": "대화형 메뉴와 프로필 시트를 포함한 모든 트래커 에이전트예요",
-  "Just the randomiser agents from Director Preset v12": "디렉터 프리셋 v12의 랜더마이저 에이전트만 모아 뒀어요",
+  "Just the randomiser agents from Director Preset v16": "디렉터 프리셋 v16의 랜더마이저 에이전트만 모아 뒀어요",
   "All bundled companion agents: auxiliary notes, reaction feeds, trackers fed back into context, and the rolling memory shard": "기본 제공되는 모든 컴패니언 에이전트예요: 보조 메모, 반응 피드, 컨텍스트에 다시 반영되는 트래커, 순환 기억 파편",
   "All trackers from The Ethereality Express, plus the Doors and Dice menus": "The Ethereality Express의 모든 트래커와 문 및 주사위 메뉴예요",
   "Edit this note by hand (for example, type your Plot Compass objective)": "이 메모를 직접 편집하세요 (예: 플롯 나침반 목표 입력)",

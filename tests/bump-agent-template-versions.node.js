@@ -61,3 +61,39 @@ test('version bumps keep each template file in its own indentation', () => {
         fs.rmSync(root, { recursive: true, force: true });
     }
 });
+
+test('a starter kit edit alone still refreshes the catalogue revision', async () => {
+    const { createHash } = await import('node:crypto');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-template-revision-'));
+    try {
+        fs.mkdirSync(path.join(root, 'scripts'));
+        fs.copyFileSync(scriptSource, path.join(root, 'scripts/bump-agent-template-versions.js'));
+        const templatesDir = path.join(root, templatesRel);
+        fs.mkdirSync(templatesDir, { recursive: true });
+
+        const template = { id: 'tpl-one', version: 1, prompt: 'Prompt.' };
+        writeJson(path.join(templatesDir, 'one.json'), template, 2);
+        writeJson(path.join(templatesDir, 'index.json'), [template], 4);
+        writeJson(path.join(templatesDir, 'groups.json'), [{ id: 'grp-one', description: 'Old wording' }], 4);
+        writeJson(path.join(templatesDir, 'regex-bundles.json'), {}, 2);
+        writeJson(path.join(templatesDir, 'revision.json'), { revision: 'stale' }, 2);
+
+        git(root, 'init', '-q');
+        git(root, 'add', '.');
+        git(root, 'commit', '-q', '-m', 'base');
+
+        writeJson(path.join(templatesDir, 'groups.json'), [{ id: 'grp-one', description: 'New wording' }], 4);
+
+        execFileSync(process.execPath, ['scripts/bump-agent-template-versions.js'], { cwd: root, stdio: 'pipe' });
+
+        const hash = createHash('sha256');
+        for (const name of ['index.json', 'regex-bundles.json', 'groups.json']) {
+            hash.update(fs.readFileSync(path.join(templatesDir, name)));
+        }
+        const revision = JSON.parse(fs.readFileSync(path.join(templatesDir, 'revision.json'), 'utf8'));
+        assert.equal(revision.revision, hash.digest('hex'));
+        assert.equal(JSON.parse(fs.readFileSync(path.join(templatesDir, 'one.json'), 'utf8')).version, 1);
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+});
