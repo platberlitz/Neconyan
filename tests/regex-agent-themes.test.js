@@ -30,10 +30,11 @@ const settings = () => ({ ...structuredClone(DEFAULTS), theme: theme.slug });
 const agentFor = id => ({ id: `agent-${id}`, name: id, sourceTemplateId: id, version: 5,
     phaseLocked: false, prompt: 'Keep my instructions', regexScripts: scriptsFor(id) });
 
-function withStockProof(render) {
+function withStockProof(render, themeSettings) {
     const previous = global.SillyTavern;
     global.SillyTavern = {
         ...previous,
+        ...(themeSettings && { getContext: () => ({ extensionSettings: { [SETTINGS_KEY]: themeSettings } }) }),
         libs: { sha256: value => createHash('sha256').update(value).digest('hex') },
     };
     try {
@@ -44,6 +45,17 @@ function withStockProof(render) {
     }
 }
 
+function renderRecorded(input, rules) {
+    const scripts = rules.map(([name, findRegex, replaceString]) => ({ id: 'rat:meter:' + name, findRegex, replaceString }));
+    const ledger = { fixture: { scripts: Object.fromEntries(scripts.map(script =>
+        [script.id, { findRegex: script.findRegex, applied: script.replaceString }])) } };
+    const values = { heart: 'Cardiac', vitals: 'Readings', change: 'Delta' };
+    return withStockProof(() => applyRegexScriptList(input, scripts, AGENT_REGEX_PLACEMENT.AI_OUTPUT, {
+        isMarkdown: true,
+        localizeDisplay: (source, key) => values[key.slice('scoped.regex_display.'.length)] ?? source,
+    }), { ledger });
+}
+
 describe('bundled tracker contracts', () => {
     test('default display proof shards match the current shipped renderer and stock definitions', () => {
         const run = spawnSync(process.execPath, ['scripts/build-regex-agent-themes-stock.js', '--check'], {
@@ -51,6 +63,129 @@ describe('bundled tracker contracts', () => {
         });
         expect({ status: run.status, stderr: run.stderr, error: run.error?.message }).toEqual({
             status: 0, stderr: '', error: undefined,
+        });
+    });
+
+    test('Vitals keeps its health icon while Relationship Bond translates Heart', () => {
+        const reading = 'vitals|Mira|Resting\nbar|Health|68|0|Heart\nvitals-end';
+        const bond = SAMPLES['relationship-bond'].full.replace('Honest answers', 'Heart');
+        const translate = (source, key) => key === 'scoped.regex_display.heart' ? 'Trái tim' : source;
+        const visible = html => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+        for (const selected of [null, theme]) {
+            const rules = id => selected ? buildAgentScripts(id, scriptsFor(id), selected).scripts : scriptsFor(id);
+            const render = (text, scripts, localizeDisplay) => withStockProof(() =>
+                applyRegexScriptList(text, scripts, AGENT_REGEX_PLACEMENT.AI_OUTPUT, { isMarkdown: true, localizeDisplay }),
+            selected && settings());
+            const vitals = rules('tpl-vitals-companion');
+            const html = render(reading, vitals, translate);
+            const healthIcon = [...html.matchAll(/<i\b[^>]*\bclass="([^"]*)"/g)].find(match => match[1].includes('-pulse'));
+            expect(healthIcon?.[1]).toBe('fa-solid fa-heart-pulse');
+            expect(visible(html.slice(healthIcon.index))).toMatch(/Health\s+Fair\s+68\s+Heart\b/i);
+            expect(html).not.toMatch(/vitals\||bar[|~]|vitals-end|\[\[vitals-change/);
+            expect(html).toBe(render(reading, vitals));
+            const bondText = visible(render(bond, rules('tpl-relationship-tracker'), translate));
+            expect(bondText).toMatch(/Trái tim:?\s+7\/10/i);
+            expect(bondText).toMatch(/likes:?\s+Heart\b/i);
+        }
+    });
+
+    test('Markdown code examples before Relationship Bond preserve the example and the translated card', () => {
+        const render = input => withStockProof(() => applyRegexScriptList(input, scriptsFor('tpl-relationship-tracker'),
+            AGENT_REGEX_PLACEMENT.AI_OUTPUT, { isMarkdown: true, localizeDisplay: (source, key) => key === 'scoped.regex_display.heart' ? 'Cœur' : source }));
+        const bond = SAMPLES['relationship-bond'].full;
+        const card = render(bond);
+        expect(card).toContain('Cœur');
+        for (const example of ['The literal opener is `<textarea>`.', 'Use `<!--` here.', '```html\n  <textarea>\n```', '~~~html\n<!--\n~~~~']) {
+            expect(render(example + '\n\n' + bond)).toBe(example + '\n\n' + card);
+        }
+        const rules = [['caption', '/CAP/g', '<b>Heart</b>']];
+        expect(renderRecorded('`` ` CAP ` `` CAP', rules)).toBe('`` ` <b>Heart</b> ` `` <b>Cardiac</b>');
+        expect(renderRecorded('CAP', [['caption', 'CAP', '`<textarea>` <b>Heart</b>']])).toBe('`<textarea>` <b>Cardiac</b>');
+    });
+
+    test('only element captions and accessible attribute values are projected', () => {
+        const markup = 'Heart <img title=Heart> Heart '
+            + '<div class="Heart" data-note=\' title="Heart" > Heart\' href="/Heart" style="--Heart: 1" aria-label="Heart" title=\'❤ HEART\'>'
+            + 'Heart: <b>(Heart)</b><br> [[vitals-change:$4]] fa-Heart-pulse x_Heart /Heart Heart|42 {{ Heart }}'
+            + '<!-- <b title="Heart"> Heart </b> -->'
+            + '<script>const Heart = "<b title=\'Heart\'> Heart </b>"</script>'
+            + '<iframe><b title="Heart">Heart</b></iframe><style> Heart { content: "<b> Heart </b>" }</style>'
+            + '<pre title="Heart"><code><i title="Heart"> Heart </i></code></pre>'
+            + '<code> Heart </code><textarea aria-label="Heart"><b> Heart </b></textarea></div> Heart';
+        const expected = markup.replace('<img title=Heart>', '<img title=Cardiac>')
+            .replace('aria-label="Heart" title=\'❤ HEART\'>Heart: <b>(Heart)', 'aria-label="Cardiac" title=\'❤ Cardiac\'>Cardiac: <b>(Cardiac)')
+            .replace('<pre title="Heart">', '<pre title="Cardiac">').replace('<textarea aria-label="Heart">', '<textarea aria-label="Cardiac">')
+            .replace('$4', '');
+        const rules = [
+            ['root', 'ROOT', markup],
+            ['bare', 'BARE', 'Heart'],
+            ['row', 'ROW', 'Heart|Heart|fa-Heart-pulse'],
+        ];
+        expect(renderRecorded('ROOT\nBARE\nROW', rules)).toBe(expected + '\nHeart\nHeart|Heart|fa-Heart-pulse');
+    });
+
+    test('captured captions translate only when they land in a display position', () => {
+        const rules = [
+            ['source', 'START (Heart)', '<b>Heart</b><em>$1</em>'],
+            ['move', '<b>(?<label>Heart)</b>', '<i class="$1" data-name="$<label>" title="$1" aria-label="❤ $<label>">$1</i>'],
+        ];
+        expect(renderRecorded('START Heart', rules))
+            .toBe('<i class="Heart" data-name="Heart" title="Cardiac" aria-label="❤ Cardiac">Cardiac</i><em>Heart</em>');
+        const intoText = [
+            ['source', 'START', '<i data-name="Heart" title="Heart"></i>'],
+            ['move', '<i data-name="(Heart)" title="(Heart)"></i>', '<b>$1</b><b>$2</b>'],
+        ];
+        expect(renderRecorded('START', intoText)).toBe('<b>Heart</b><b>Cardiac</b>');
+        const afterCapture = [['note', 'NOTE (.+)', '<em>$1</em><b>Heart</b>']];
+        expect(renderRecorded('NOTE Heart {{ and $<', afterCapture)).toBe('<em>Heart {{ and $<</em><b>Cardiac</b>');
+    });
+
+    test('edits around surviving slots preserve machine and literal text at the final offsets', () => {
+        const rules = [
+            ['source', 'START (Heart)', '<a>Heart</a><b>Heart</b><c>Heart</c><d>Heart</d><e>Heart</e><f>Heart</f><i>Heart</i><em>$1</em>'],
+            ['attr', '<a>', '<a data-value="prefix '],
+            ['script', '</a><b>', ' suffix"></a><script>const '],
+            ['code', '</b><c>', ' = 1</script><code><span>'],
+            ['pre', '</c><d>', '</span></code><pre><b>'],
+            ['textarea', '</d><e>', '</b></pre><textarea>'],
+            ['identifier', '</e><f>', '</textarea><span>fa-'],
+            ['end', '</f>', '-pulse</span>'],
+        ];
+        expect(renderRecorded('START Heart', rules)).toBe('<a data-value="prefix Heart suffix"></a><script>const Heart = 1</script>'
+            + '<code><span>Heart</span></code><pre><b>Heart</b></pre><textarea>Heart</textarea>'
+            + '<span>fa-Heart-pulse</span><i>Cardiac</i><em>Heart</em>');
+    });
+
+    test('a restored Vitals fallback carries an earlier badge after its default proof loads', async () => {
+        const id = 'tpl-vitals-companion';
+        const critical = scriptsFor('tpl-memory-shard-companion').find(script => script.id === 'memory-shard-tag-critical');
+        const scripts = [critical, ...buildAgentScripts(id, scriptsFor(id), theme).scripts];
+        await jest.isolateModulesAsync(async () => {
+            const { applyRegexScriptList: apply } = await import('../public/scripts/extensions/in-chat-agents/regex-scripts.js');
+            const { prepareRegexDisplayProofs } = await import('../public/scripts/extensions/third-party/Neconyan-Regex-Agent-Themes/src/display-projection.js');
+            const originalFetch = global.fetch;
+            const fetchShard = jest.fn(async url => ({
+                ok: true,
+                json: () => JSON.parse(readFileSync(new URL('../public' + url.split('?')[0], import.meta.url), 'utf8')),
+            }));
+            global.fetch = fetchShard;
+            try {
+                const render = () => withStockProof(() => apply('bar|Health|unrated|0|[Critical] Critical', scripts,
+                    AGENT_REGEX_PLACEMENT.AI_OUTPUT, {
+                        isMarkdown: true,
+                        localizeDisplay: (source, key) => key === 'scoped.regex_display.critical' ? 'Urgent' : source,
+                    }), {});
+                const badge = '<span class="ms-tag ms-tag-critical">Critical</span> Critical';
+                expect(render()).toContain(badge);
+                await withStockProof(() => prepareRegexDisplayProofs(scripts), {});
+                expect(fetchShard).toHaveBeenCalledWith(expect.stringMatching(/\/vitals-bar-other\.json\?v=/));
+                const warm = render();
+                expect(warm).toContain(badge.replace('>Critical<', '>Urgent<'));
+                expect(warm).toContain('>unrated<');
+            } finally {
+                if (originalFetch) global.fetch = originalFetch;
+                else delete global.fetch;
+            }
         });
     });
 

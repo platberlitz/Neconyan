@@ -70,7 +70,7 @@ for (const [name, content] of Object.entries(files)) outputFile(name, content);
 
 // Read the canonical output after the normal stock regeneration so the display
 // proofs and the saved definitions always describe the same renderer inputs.
-const [{ buildReplaceString }, { THEMES }, { ARCHETYPES, getSpec }, { localizeDisplayLabel, mapDisplayLabels }] = await Promise.all([
+const [{ buildReplaceString }, { THEMES }, { ARCHETYPES, getSpec }, { hasDisplayProofCandidate }] = await Promise.all([
     import(new URL('render/index.js', output)),
     import(new URL('themes/index.js', output)),
     import(new URL('specs.js', output)),
@@ -89,12 +89,7 @@ for (const rule of stock) {
             fieldDefaults.add(fingerprint(JSON.stringify([rule.findRegex, replacement])));
             continue;
         }
-        let hasCaption = false;
-        mapDisplayLabels(replacement, source => localizeDisplayLabel(source, english => {
-            hasCaption = true;
-            return english;
-        }));
-        if (!hasCaption) continue;
+        if (!hasDisplayProofCandidate(replacement)) continue;
         const hashes = defaultProofs.get(rule.scriptId) ?? new Set();
         hashes.add(fingerprint(JSON.stringify([rule.scriptId, rule.findRegex, replacement])));
         defaultProofs.set(rule.scriptId, hashes);
