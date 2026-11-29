@@ -281,7 +281,7 @@ export function buildCompanionQuickControlsHtml(agent, { scope = 'card', enabled
         <div class="ica--companion-quick" data-companion-quick="${id}">
             <div class="ica--companion-quick-history">
                 <label class="checkbox_label" title="Saved notes become context for future replies">
-                    <input type="checkbox" aria-label="Keep in chat history" data-quick-keep${config.includeInChatHistory ? ' checked' : ''}>
+                    <input type="checkbox" aria-label="Keep in chat" data-quick-keep${config.includeInChatHistory ? ' checked' : ''}>
                     <span>Keep in chat</span>
                 </label>
                 <label class="ica--companion-quick-depth" title="How many recent notes stay in chat history. Leave blank to keep all of them.">

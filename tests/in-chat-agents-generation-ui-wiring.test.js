@@ -207,7 +207,7 @@ describe('in-chat agents generation UI wiring', () => {
         expect(editorTemplateSource).toContain('ica--editor-companion-contextRecipientAgentIds');
         expect(editorTemplateSource).toContain('ica--editor-companion-waitForDependencies');
         expect(editorTemplateSource).toContain('Delay until selected companions finish');
-        expect(editorTemplateSource).toContain('<span>Keep in chat history</span>');
+        expect(editorTemplateSource).toContain('<span>Keep in chat</span>');
         expect(editorTemplateSource).toContain('Notes to keep');
         expect(editorTemplateSource).toContain('Keeps this agent\'s most recent notes in the AI\'s context. Only notes that finished generating are counted.');
         expect(editorTemplateSource).toContain('<span>Keep all saved notes</span>');
@@ -461,7 +461,33 @@ describe('in-chat agents generation UI wiring', () => {
         expect(settingsSource).toContain('ica--bulkEnableOnCompanions');
         expect(settingsSource).toContain('On Companions');
         expect(handlerSource).toContain('await openQuickSettings([...selectedAgentIds], \'companion-outputs\')');
-        expect(handlerSource).toContain('exitSelectMode();');
+        expect(handlerSource).toContain('updateBulkBar();');
+        expect(handlerSource).not.toContain('exitSelectMode();');
+    });
+
+    test('promotes bulk Enable and Disable out of More changes and keeps Select mode active', () => {
+        const bulkBar = settingsSource.slice(
+            settingsSource.indexOf('<div class="ica--bulk-bar-actions">'),
+            settingsSource.indexOf('<details>', settingsSource.indexOf('<div class="ica--bulk-bar-actions">')),
+        );
+        expect(bulkBar).toContain('id="ica--bulkEnable"');
+        expect(bulkBar).toContain('id="ica--bulkDisable"');
+        expect(bulkBar).toContain('id="ica--bulkHistory"');
+        expect(bulkBar).toContain('<span>Keep in chat</span>');
+
+        const enableStart = indexSource.indexOf('$(\'#ica--bulkEnable\').on(\'click\'');
+        const enableEnd = indexSource.indexOf('$(\'#ica--bulkEnableOnCompanions\').on(\'click\'', enableStart);
+        const enableHandler = indexSource.slice(enableStart, enableEnd);
+        expect(enableHandler).not.toContain('exitSelectMode()');
+        expect(enableHandler).toContain('updateBulkBar()');
+        expect(enableHandler).toContain('toastr.success(');
+
+        const disableStart = indexSource.indexOf('$(\'#ica--bulkDisable\').on(\'click\'');
+        const disableEnd = indexSource.indexOf('$(\'#ica--bulkDelete\').on(\'click\'', disableStart);
+        const disableHandler = indexSource.slice(disableStart, disableEnd);
+        expect(disableHandler).not.toContain('exitSelectMode()');
+        expect(disableHandler).toContain('updateBulkBar()');
+        expect(disableHandler).toContain('toastr.success(');
     });
 
     test('allows manual agent application to multiple selected targets', () => {
@@ -516,13 +542,13 @@ describe('in-chat agents generation UI wiring', () => {
         const held = indexSource.indexOf('#ica--settings .ica--toolbar-actions > button:not(:disabled)', mounted);
         const firstWait = indexSource.indexOf('await decorateAgentControls(document.getElementById(\'ica--settings\'));', mounted);
         const released = indexSource.indexOf('for (const button of startingToolbarButtons) {\n        button.disabled = false;', mounted);
-        const wired = ['addAgent', 'templates', 'askTaro', 'selectMode'].map(id => indexSource.indexOf(`$('#ica--${id}').on('click'`, mounted));
+        const wired = ['addAgent', 'askTaro', 'selectMode'].map(id => indexSource.indexOf(`$('#ica--${id}').on('click'`, mounted));
 
         expect(mounted).toBeGreaterThanOrEqual(0);
         expect(held).toBeGreaterThan(mounted);
         expect(held).toBeLessThan(firstWait);
         expect(wired.every(position => position > held && position < released)).toBe(true);
-        for (const id of ['addAgent', 'templates', 'askTaro', 'selectMode']) {
+        for (const id of ['addAgent', 'selectMode']) {
             expect(settingsSource).toMatch(new RegExp(`<div class="ica--toolbar-actions">[\\s\\S]*?id="ica--${id}"`));
         }
     });

@@ -465,6 +465,8 @@ for (const width of [1280, 393]) {
                 await page.evaluate(() => window.NeconyanShell.openTab('left', 'agents'));
             }
             await page.locator('.ica--workspace-tab[data-workspace-view="connections"]').click();
+            await expect(page.locator('#ica--prefill-group')).not.toHaveAttribute('open', '');
+            await page.locator('#ica--prefill-group > summary').click();
             const ordinary = page.getByLabel('Extra messages', { exact: true });
             const partial = page.getByLabel('Kimi K3 / K3.1 partial prefill', { exact: true });
             await ordinary.scrollIntoViewIfNeeded();
@@ -497,6 +499,8 @@ for (const width of [1280, 393]) {
                 await expect(page.locator('#ica--settings')).toBeVisible();
             }
             await page.locator('.ica--workspace-tab[data-workspace-view="connections"]').click();
+            await expect(page.locator('#ica--cleanup-group')).not.toHaveAttribute('open', '');
+            await page.locator('#ica--cleanup-group > summary').click();
             const enabled = page.locator('#ica--companionAutoCleanupEnabled');
             const count = page.locator('#ica--companionAutoCleanupOlderNotes');
             await expect(enabled).not.toBeChecked();
@@ -530,6 +534,7 @@ for (const width of [1280, 393]) {
             await savedSetting;
             await openAgents(page);
             await page.locator('.ica--workspace-tab[data-workspace-view="connections"]').click();
+            await page.locator('#ica--cleanup-group > summary').click();
             await expect(enabled).toBeChecked();
             await expect(count).toHaveValue('0');
             await enabled.uncheck();

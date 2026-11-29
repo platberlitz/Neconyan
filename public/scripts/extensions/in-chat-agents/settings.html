@@ -159,18 +159,18 @@
                     <button type="button" id="ica--bulkCancel" class="menu_button">Done</button>
                 </div>
                 <div class="ica--bulk-bar-actions">
+                    <button type="button" id="ica--bulkEnable" class="menu_button menu_button_icon"><i class="fa-solid fa-toggle-on" aria-hidden="true"></i><span>Enable</span></button>
+                    <button type="button" id="ica--bulkDisable" class="menu_button menu_button_icon"><i class="fa-solid fa-toggle-off" aria-hidden="true"></i><span>Disable</span></button>
                     <button type="button" id="ica--bulkSettings" class="menu_button menu_button_icon"><i class="fa-solid fa-sliders" aria-hidden="true"></i><span>Quick settings</span></button>
                     <button type="button" id="ica--bulkConnect" class="menu_button menu_button_icon" title="Select at least two companions to batch them or share notes"><i class="fa-solid fa-link" aria-hidden="true"></i><span>Batch &amp; connect</span></button>
-                    <span class="ica--bulk-history" role="group" aria-label="Chat history for selected companions">
-                        <button type="button" id="ica--bulkHistory" class="menu_button menu_button_icon"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i><span>Keep in history</span></button>
-                        <label class="ica--companion-quick-depth" title="How many recent notes stay in chat history. Leave blank to keep all of them."><input type="number" id="ica--bulkHistoryDepth" class="text_pole" min="1" step="1" inputmode="numeric" placeholder="All" aria-label="Notes to keep in chat history (blank keeps all)"><span>notes</span></label>
+                    <span class="ica--bulk-history" role="group" aria-label="Keep in chat for selected companions">
+                        <button type="button" id="ica--bulkHistory" class="menu_button menu_button_icon"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i><span>Keep in chat</span></button>
+                        <label class="ica--companion-quick-depth" title="How many recent notes stay in chat. Leave blank to keep all of them."><input type="number" id="ica--bulkHistoryDepth" class="text_pole" min="1" step="1" inputmode="numeric" placeholder="All" aria-label="Notes to keep in chat (blank keeps all)"><span>notes</span></label>
                         <button type="button" id="ica--bulkHistoryOff" class="menu_button">Stop keeping</button>
                     </span>
                     <details>
                         <summary class="menu_button">More changes</summary>
                         <div class="ica--bulk-bar-actions">
-                            <button type="button" id="ica--bulkEnable" class="menu_button">Enable</button>
-                            <button type="button" id="ica--bulkDisable" class="menu_button">Disable</button>
                             <button type="button" id="ica--bulkEnableOnCompanions" class="menu_button" title="Let the selected after-reply agents also work on companion notes">On Companions</button>
                             <button type="button" id="ica--bulkRoleSystem" class="menu_button">System role</button>
                             <button type="button" id="ica--bulkRoleUser" class="menu_button">User role</button>
@@ -180,7 +180,7 @@
                         </div>
                     </details>
                 </div>
-                <small class="ica--bulk-help">Batching and chat history apply to companions. Settings apply to every selected agent.</small>
+                <small class="ica--bulk-help">Batching and Keep in chat apply to companions. Enable, Disable and Quick settings apply to every selected agent.</small>
             </div>
             <div id="ica--agentList" class="ica--agentList">
                 <div class="ica--empty-state ica--agent-list-loading" role="status">
@@ -216,7 +216,7 @@
                 <p>Shared settings apply unless an agent has its own override.</p>
             </div>
             <div class="ica--settings-groups">
-                <section class="ica--settings-group" aria-labelledby="ica--connection-group-title">
+                <section id="ica--connection-group" class="ica--settings-group" data-ica-settings-group="connection" aria-labelledby="ica--connection-group-title">
                     <div class="ica--settings-group-heading">
                         <span class="ica--settings-group-icon"><i class="fa-solid fa-plug" aria-hidden="true"></i></span>
                         <div><h4 id="ica--connection-group-title">Connection profiles</h4><p>Choose the model connection used by agents and companions.</p></div>
@@ -227,64 +227,74 @@
                     <div id="ica--companionConnectionFallbacks" class="ica--fallback-list" data-ica-fallback-key="companionConnectionFallbacks" data-ica-fallback-noun="companion"></div>
                     <label class="ica--profile-label"><span>Fix trackers connection profile</span><select id="ica--trackerRepairConnectionProfile" class="text_pole" title="Which connection profile Fix trackers uses when it re-runs tracker agents. Leave empty to use each tracker's usual connection."><option value="">Each tracker's usual connection</option></select><small class="ica--profile-help">Used only when you press Fix trackers. A chosen profile uses its own model.</small></label>
                     <div id="ica--trackerRepairConnectionFallbacks" class="ica--fallback-list" data-ica-fallback-key="trackerRepairConnectionFallbacks" data-ica-fallback-noun="Fix trackers"></div>
-                    <label class="ica--profile-label"><span>Fix trackers time limit (seconds)</span><input id="ica--trackerRepairTimeoutSeconds" class="text_pole" type="number" min="0" max="3600" step="1" inputmode="numeric" title="How long Fix trackers waits for one connection before trying the next fallback. 0 waits forever."><small class="ica--profile-help">If a connection has not answered in this time, Fix trackers stops waiting and tries the next fallback. 0 waits forever.</small></label>
+                    <label class="ica--profile-label"><span>Fix trackers time limit (seconds)</span><input id="ica--trackerRepairTimeoutSeconds" class="text_pole" type="number" min="0" max="3600" step="1" inputmode="numeric" title="How long Fix trackers waits for one connection before trying the next fallback. 0 waits forever."><small class="ica--profile-help">Time before Fix trackers tries the next fallback. 0 waits forever.</small></label>
                 </section>
 
-                <section class="ica--settings-group" aria-labelledby="ica--execution-group-title">
-                    <div class="ica--settings-group-heading">
+                <details id="ica--execution-group" class="ica--settings-group ica--settings-fold" data-ica-settings-group="execution">
+                    <summary class="ica--settings-fold-summary">
                         <span class="ica--settings-group-icon"><i class="fa-solid fa-shuffle" aria-hidden="true"></i></span>
-                        <div><h4 id="ica--execution-group-title">Execution rhythm</h4><p>Running together is faster. Taking turns is easier on rate limits.</p></div>
+                        <div class="ica--settings-fold-heading"><h4 id="ica--execution-group-title">Execution rhythm</h4><p>Run agents together for speed, or one at a time for strict rate limits.</p></div>
+                    </summary>
+                    <div class="ica--settings-fold-body">
+                        <label class="ica--profile-label"><span>After-reply agents</span><select id="ica--appendAgentsExecutionMode" class="text_pole" title="Choose how automatic after-reply agents and the Rerun agents button run. Running a single agent by hand still runs one at a time."><option value="parallel">Run together</option><option value="sequential">Run one at a time</option></select></label>
+                        <label class="ica--profile-label"><span>Companion agents</span><select id="ica--companionExecutionMode" class="text_pole" title="Run companion agents in parallel or sequentially."><option value="parallel">Run together</option><option value="sequential">Run one at a time</option></select></label>
+                        <small class="ica--profile-help">Run together gives every agent the same reply and combines separate rewrites. Run one at a time follows each agent's order.</small>
+                        <label class="checkbox_label" title="Run companion agents at the same time as after-reply agents instead of after them."><input type="checkbox" id="ica--companionConcurrent" /><span>Run companions at the same time as after-reply agents</span></label>
                     </div>
-                    <label class="ica--profile-label"><span>After-reply agents</span><select id="ica--appendAgentsExecutionMode" class="text_pole" title="Choose how automatic after-reply agents and the Rerun agents button run. Running a single agent by hand still runs one at a time."><option value="parallel">Run together</option><option value="sequential">Run one at a time</option></select></label>
-                    <label class="ica--profile-label"><span>Companion agents</span><select id="ica--companionExecutionMode" class="text_pole" title="Run companion agents in parallel or sequentially."><option value="parallel">Run together</option><option value="sequential">Run one at a time</option></select></label>
-                    <small class="ica--profile-help">For automatic runs and Rerun agents, Together sends every after-reply agent the original reply. Different rewrites use one extra combining request on the last rewrite agent's connection. One at a time follows Order. Manually applied single agents always queue in the order you start them, each using the previous result. The Rerun agents button deliberately runs every enabled after-reply agent on the message you pick, whatever its activation chance or generation types.</small>
-                    <label class="checkbox_label" title="Run companion agents at the same time as after-reply agents instead of after them."><input type="checkbox" id="ica--companionConcurrent" /><span>Run companions at the same time as after-reply agents</span></label>
-                </section>
+                </details>
 
-                <section class="ica--settings-group" aria-labelledby="ica--cleanup-group-title">
-                    <div class="ica--settings-group-heading">
+                <details id="ica--cleanup-group" class="ica--settings-group ica--settings-fold" data-ica-settings-group="cleanup">
+                    <summary class="ica--settings-fold-summary">
                         <span class="ica--settings-group-icon"><i class="fa-solid fa-broom" aria-hidden="true"></i></span>
-                        <div><h4 id="ica--cleanup-group-title">Companion note clean-up</h4><p>Trim old notes in the open chat after each successful Companion run.</p></div>
+                        <div class="ica--settings-fold-heading"><h4 id="ica--cleanup-group-title">Companion note clean-up</h4><p>Automatically trim older notes in this chat after each Companion run.</p></div>
+                    </summary>
+                    <div class="ica--settings-fold-body">
+                        <label class="checkbox_label"><input type="checkbox" id="ica--companionAutoCleanupEnabled" aria-describedby="ica--cleanup-help" /><span>Automatically clean up old Companion notes</span></label>
+                        <label class="ica--profile-label"><span>Older notes to keep per Companion</span><input type="number" id="ica--companionAutoCleanupOlderNotes" class="text_pole" min="0" max="1000" step="1" aria-describedby="ica--cleanup-help" /></label>
+                        <small id="ica--cleanup-help" class="ica--profile-help">Always keeps the newest note (set 0 for newest only) and starts on the next run. Removed notes cannot be restored; chat messages stay.</small>
                     </div>
-                    <label class="checkbox_label"><input type="checkbox" id="ica--companionAutoCleanupEnabled" aria-describedby="ica--cleanup-help" /><span>Automatically clean up old Companion notes</span></label>
-                    <label class="ica--profile-label"><span>Older notes to keep per Companion</span><input type="number" id="ica--companionAutoCleanupOlderNotes" class="text_pole" min="0" max="1000" step="1" aria-describedby="ica--cleanup-help" /></label>
-                    <small id="ica--cleanup-help" class="ica--profile-help">Always keeps the newest readable note and leaves running notes alone. Set 0 to keep only the newest. Starts with the next successful run; switching this on does not delete anything immediately. Removed notes, including saved reply versions, cannot be restored here and are no longer available as model context. Your agents and chat messages stay.</small>
-                </section>
+                </details>
 
-                <section class="ica--settings-group ica--prefill-group" aria-labelledby="ica--prefill-group-title">
-                    <div class="ica--settings-group-heading">
+                <details id="ica--prefill-group" class="ica--settings-group ica--settings-fold ica--prefill-group" data-ica-settings-group="prefill">
+                    <summary class="ica--settings-fold-summary">
                         <span class="ica--settings-group-icon"><i class="fa-solid fa-pen-nib" aria-hidden="true"></i></span>
-                        <div><h4 id="ica--prefill-group-title">Agent prefills</h4><p>Add messages or give Kimi a starting point for its response.</p></div>
+                        <div class="ica--settings-fold-heading"><h4 id="ica--prefill-group-title">Agent prefills</h4><p>Add extra starting messages or a Kimi partial prefill to agent requests.</p></div>
+                    </summary>
+                    <div class="ica--settings-fold-body">
+                        <label for="ica--helperPrefillMessages">Extra messages</label>
+                        <textarea id="ica--helperPrefillMessages" class="text_pole ica--helper-prefill-field" rows="5" aria-describedby="ica--prefill-help" placeholder="[system]&#10;Extra instruction&#10;&#10;[assistant]&#10;Start of agent response"></textarea>
+                        <small id="ica--prefill-help" class="ica--profile-help">Put [system], [user] or [assistant] on its own line, then write the message below. Plain text is an assistant message.</small>
+                        <label for="ica--kimiPartialPrefill">Kimi K3 / K3.1 partial prefill</label>
+                        <textarea id="ica--kimiPartialPrefill" class="text_pole ica--helper-prefill-field" rows="4" aria-describedby="ica--kimi-prefill-help" placeholder="&lt;think&gt;&#10;I will follow the agent's instructions."></textarea>
+                        <small id="ica--kimi-prefill-help" class="ica--profile-help">Kimi continues this text on Kimi connections only. Start with &lt;think&gt; to seed reasoning, or leave blank.</small>
                     </div>
-                    <label for="ica--helperPrefillMessages">Extra messages</label>
-                    <textarea id="ica--helperPrefillMessages" class="text_pole ica--helper-prefill-field" rows="5" aria-describedby="ica--prefill-help" placeholder="[system]&#10;Extra instruction&#10;&#10;[assistant]&#10;Start of agent response"></textarea>
-                    <small id="ica--prefill-help" class="ica--profile-help">Put [system], [user] or [assistant] on its own line, then write the message below. Plain text is an assistant message.</small>
-                    <label for="ica--kimiPartialPrefill">Kimi K3 / K3.1 partial prefill</label>
-                    <textarea id="ica--kimiPartialPrefill" class="text_pole ica--helper-prefill-field" rows="4" aria-describedby="ica--kimi-prefill-help" placeholder="&lt;think&gt;&#10;I will follow the agent's instructions."></textarea>
-                    <small id="ica--kimi-prefill-help" class="ica--profile-help">Kimi continues this text after the extra messages. Start with &lt;think&gt; to seed reasoning, or enter the start of the answer. Applies to Kimi connections and fallbacks only; leave blank to use just the extra messages.</small>
-                </section>
+                </details>
 
-                <section class="ica--settings-group" aria-labelledby="ica--context-group-title">
-                    <div class="ica--settings-group-heading">
+                <details id="ica--context-group" class="ica--settings-group ica--settings-fold" data-ica-settings-group="context">
+                    <summary class="ica--settings-fold-summary">
                         <span class="ica--settings-group-icon"><i class="fa-solid fa-layer-group" aria-hidden="true"></i></span>
-                        <div><h4 id="ica--context-group-title">Context &amp; notifications</h4><p>Control agent prompts and how their work is shown while you chat.</p></div>
+                        <div class="ica--settings-fold-heading"><h4 id="ica--context-group-title">Context &amp; notifications</h4><p>Control chat scopes, refusal handling, notices and the Companion panel button.</p></div>
+                    </summary>
+                    <div class="ica--settings-fold-body">
+                        <label class="checkbox_label" title="Keep enabled In-Chat Agents separate between Individual chats and Group chats."><input type="checkbox" id="ica--separateRecentChats" /><span>Keep individual and group chat switches separate</span></label>
+                        <label class="checkbox_label" title="Show a pop-up message when an agent edits the prompt or the reply."><input type="checkbox" id="ica--promptTransformShowNotifications" /><span>Show agent edit notifications</span></label>
+                        <label class="checkbox_label" title="Show the reply as it arrives, before an agent that checks the reply has finished."><input type="checkbox" id="ica--postMainInterceptShowMessageFirst" /><span>Show the reply before agents check it</span></label>
+                        <label class="checkbox_label" title="When an Agent answers with a refusal instead of the text, discard it and keep the original. When the reply itself is a refusal, Agents and Companions skip it."><input type="checkbox" id="ica--promptTransformRefusalGuard" /><span>Keep the original when an Agent refuses</span></label>
+                        <label class="ica--profile-label"><span>Companion panel button</span><select id="ica--companionPanelLauncher" class="text_pole" title="Choose where the button that opens the Companion panel lives. Only one of them is shown at a time."><option value="handle">Floating side button</option><option value="topbar">Top bar button</option></select></label>
                     </div>
-                    <label class="checkbox_label" title="Keep enabled In-Chat Agents separate between Individual chats and Group chats."><input type="checkbox" id="ica--separateRecentChats" /><span>Keep individual and group chat switches separate</span></label>
-                    <label class="checkbox_label" title="Show a pop-up message when an agent edits the prompt or the reply."><input type="checkbox" id="ica--promptTransformShowNotifications" /><span>Show agent edit notifications</span></label>
-                    <label class="checkbox_label" title="Show the reply as it arrives, before an agent that checks the reply has finished."><input type="checkbox" id="ica--postMainInterceptShowMessageFirst" /><span>Show the reply before agents check it</span></label>
-                    <label class="checkbox_label" title="When an Agent answers with a refusal instead of the text, discard it and keep the original. When the reply itself is a refusal, Agents and Companions skip it."><input type="checkbox" id="ica--promptTransformRefusalGuard" /><span>Keep the original when an Agent refuses</span></label>
-                    <label class="ica--profile-label"><span>Companion panel button</span><select id="ica--companionPanelLauncher" class="text_pole" title="Choose where the button that opens the Companion panel lives. Only one of them is shown at a time."><option value="handle">Floating side button</option><option value="topbar">Top bar button</option></select></label>
-                </section>
+                </details>
 
-                <section class="ica--settings-group" aria-labelledby="ica--pathfinder-group-title">
-                    <div class="ica--settings-group-heading">
+                <details id="ica--pathfinder-group" class="ica--settings-group ica--settings-fold" data-ica-settings-group="pathfinder">
+                    <summary class="ica--settings-fold-summary">
                         <span class="ica--settings-group-icon"><i class="fa-solid fa-route" aria-hidden="true"></i></span>
-                        <div><h4 id="ica--pathfinder-group-title">Pawthfinder</h4><p>Pawthfinder lets an agent search your lorebooks with tools. This switch keeps it loaded; the Pawthfinder agent&#39;s own switch turns it on for your chats.</p></div>
+                        <div class="ica--settings-fold-heading"><h4 id="ica--pathfinder-group-title">Pawthfinder</h4><p>Turn lorebook search tools on or off and open Pawthfinder settings.</p></div>
+                    </summary>
+                    <div class="ica--settings-fold-body">
+                        <label class="checkbox_label" title="Turns Pawthfinder on or off and loads or unloads its lorebook tools. Your other agents keep working."><input type="checkbox" id="ica--pathfinderSubmoduleEnabled" aria-describedby="ica--pathfinderStatus" /><span>Enable Pawthfinder</span></label>
+                        <p id="ica--pathfinderStatus" class="ica--profile-help" role="status" aria-live="polite"></p>
+                        <button type="button" id="ica--pathfinderSettings" class="menu_button">Open Pawthfinder</button>
                     </div>
-                    <label class="checkbox_label" title="Turning this off unloads Pawthfinder and its tools everywhere. Your other agents keep working."><input type="checkbox" id="ica--pathfinderSubmoduleEnabled" aria-describedby="ica--pathfinderStatus" /><span>Keep Pawthfinder available</span></label>
-                    <p id="ica--pathfinderStatus" class="ica--profile-help" role="status" aria-live="polite"></p>
-                    <button type="button" id="ica--pathfinderSettings" class="menu_button">Open Pawthfinder</button>
-                </section>
+                </details>
             </div>
         </section>
         </div>

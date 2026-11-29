@@ -34,7 +34,7 @@ for (const width of [393, 1280]) {
                 return ids.map(id => store.getAgentById(id));
             }, ids);
             const openPicker = async () => {
-                await page.locator('#ica--selectMode').click();
+                if (!await page.locator('#ica--bulkBar').isVisible()) await page.locator('#ica--selectMode').click();
                 await page.locator('#ica--bulkSelectAll').click();
                 const more = page.locator('#ica--bulkBar details');
                 if (!await more.evaluate(details => details.open)) await more.locator('summary').click();
@@ -166,7 +166,7 @@ for (const width of [393, 1280]) {
                     const context = window.SillyTavern.getContext();
                     const index = context.chat.findLastIndex(message => !message.is_user && !message.is_system);
                     for (const [i, id] of ids.entries()) {
-                        const agent = { ...store.createDefaultAgent(), id, name: `${prefix} ${i}`, execution: i === 2 ? 'inline' : 'companion', category: 'custom', prompt: 'Write a note.', connectionProfile: `missing-${i}`, modelOverride: `initial-${i}`, companion: { trigger: 'manual', batchAgentIds: i === 0 ? [ids[3]] : [] } };
+                        const agent = { ...store.createDefaultAgent(), id, name: `${prefix} ${i}`, execution: i === 2 ? 'inline' : 'companion', enabled: true, category: 'custom', prompt: 'Write a note.', connectionProfile: `missing-${i}`, modelOverride: `initial-${i}`, companion: { trigger: 'manual', batchAgentIds: i === 0 ? [ids[3]] : [] } };
                         await store.saveAgent(agent);
                         if (i < 2) companion.setCompanionResult(context.chat[index], store.getAgentById(id), { status: 'done', content: 'A retained test note.' });
                     }
@@ -179,10 +179,10 @@ for (const width of [393, 1280]) {
                 const first = cards.filter({ has: page.locator(`.ica--card-name:text-is("${prefix} 0")`) });
                 storageRequests.length = 0;
                 const historyStart = Date.now();
-                const keep = first.locator('.ica--companion-quick').getByLabel('Keep in chat history', { exact: true });
+                const keep = first.locator('.ica--companion-quick').getByLabel('Keep in chat', { exact: true });
                 await keep.check();
-                await expect(first.locator('.ica--companion-quick').getByLabel('Keep in chat history', { exact: true })).toBeChecked();
-                await expect(first.locator('.ica--companion-quick').getByLabel('Keep in chat history', { exact: true })).toBeFocused();
+                await expect(first.locator('.ica--companion-quick').getByLabel('Keep in chat', { exact: true })).toBeChecked();
+                await expect(first.locator('.ica--companion-quick').getByLabel('Keep in chat', { exact: true })).toBeFocused();
                 timings.history = { milliseconds: Date.now() - historyStart, requests: [...storageRequests] };
                 expect(storageRequests.filter(path => path.startsWith('/api/in-chat-agents/'))).toEqual(['/api/in-chat-agents/save']);
                 expect(await page.evaluate(async id => {
@@ -347,7 +347,7 @@ for (const width of [393, 1280]) {
                 await page.evaluate(() => window.NeconyanShell.openTab('left', 'agents'));
                 await expect(page.locator('#ica--settings')).toBeVisible();
                 await searchForAgent(page, `${prefix} 0`, ids[0]);
-                await expect(first.locator('.ica--companion-quick').getByLabel('Keep in chat history', { exact: true })).toBeChecked();
+                await expect(first.locator('.ica--companion-quick').getByLabel('Keep in chat', { exact: true })).toBeChecked();
                 await expect(first.locator('.ica--companion-quick [data-quick-depth]')).toHaveValue('3');
                 expect((await readAgents())[0]).toMatchObject({ modelOverride: 'shared-test-model', companion: { batchAgentIds: [ids[3], ids[1]], contextRecipientAgentIds: [ids[1]], chatHistoryDepth: 3 } });
                 await first.getByRole('button', { name: 'Quick settings', exact: true }).click();

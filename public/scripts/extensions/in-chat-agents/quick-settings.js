@@ -208,7 +208,7 @@ export async function openAgentQuickSettings(ids, { view = 'settings', lockAgent
         }
         if (companions.length) {
             const history = addSection('Chat history');
-            addSelect(history, 'includeInChatHistory', 'Keep in chat history', yesNo, config.includeInChatHistory, true);
+            addSelect(history, 'includeInChatHistory', 'Keep in chat', yesNo, config.includeInChatHistory, true);
             addSelect(history, 'includeAllChatHistory', 'Keep all saved notes', yesNo, config.includeAllChatHistory, true);
             addNumber(history, 'chatHistoryDepth', 'Notes to keep when not keeping all', config.chatHistoryDepth, 1, null, true);
             addSelect(history, 'chatHistoryPlacement', 'Where kept notes go', [['latest', 'Newest reply'], ['source', 'Each note\'s own reply'], ['block', 'One labelled block']], config.chatHistoryPlacement ?? 'latest', true);

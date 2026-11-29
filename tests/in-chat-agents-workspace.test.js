@@ -465,18 +465,32 @@ test('new generation clears the previous manual result', () => {
     expect(runtime.lastManualRunFeedback).toBeNull();
 });
 
-test('Pawthfinder opens its own panel and the settings cards do not stretch', () => {
+test('Pawthfinder opens its own panel, folds secondary settings, and uses stable tour targets', () => {
     expect(settingsSource).toContain('Open Pawthfinder');
     expect(settingsSource).toContain('id="ica--pathfinderStatus"');
-    expect(settingsSource).toContain('Keep Pawthfinder available');
+    expect(settingsSource).toContain('Enable Pawthfinder');
     expect(indexSource).toContain('function getPathfinderStatusText()');
-    expect(indexSource).toContain('Loaded, but the Pawthfinder agent is switched off.');
+    expect(indexSource).not.toContain('Add the Pawthfinder agent from Browse library to use it.');
+    expect(indexSource).not.toContain('Switch it on in the agent list or in Open Pawthfinder.');
     expect(settingsSource).not.toContain('Detailed Pawthfinder controls are in Extensions.');
     expect(indexSource).not.toContain('PATHFINDER_EXTENSIONS_HOST_ID');
     expect(indexSource).not.toContain('openPathfinderExtensionsDrawer');
     expect(indexSource).not.toContain('schedulePathfinderExtensionsMount');
     expect(indexSource).toContain('openPathfinder: (...args)');
     expect(indexSource).toContain('mountPathfinderSettings: (...args)');
+    expect(settingsSource).toContain('<section id="ica--connection-group" class="ica--settings-group"');
+    for (const foldId of ['ica--execution-group', 'ica--cleanup-group', 'ica--prefill-group', 'ica--context-group', 'ica--pathfinder-group']) {
+        expect(settingsSource).toContain(`<details id="${foldId}" class="ica--settings-group ica--settings-fold`);
+        expect(settingsSource).not.toContain(`<details id="${foldId}" open`);
+    }
+    const tourSource = readRepoFile('public/scripts/neconyan-tool-tour.js');
+    expect(tourSource).not.toContain('#ica--panel-connections .ica--settings-group:nth-of-type(');
+    expect(tourSource).toContain('#ica--connection-group');
+    expect(tourSource).toContain('open: \'#ica--execution-group > summary\'');
+    expect(tourSource).toContain('open: \'#ica--context-group > summary\'');
+    expect(tourSource).toContain('open: \'#ica--pathfinder-group > summary\'');
+    const pathfinderSettingsHtml = readRepoFile('public/scripts/extensions/in-chat-agents/pathfinder-settings.html');
+    expect(pathfinderSettingsHtml).not.toContain('same switch as the Pawthfinder card in the Agents list');
     expect(styleSource).toContain('.ica--settings-groups {\n    display: grid;\n    grid-template-columns: repeat(2, minmax(0, 1fr));\n    gap: 10px;\n    align-items: start;\n}');
     expect(styleSource).toContain('#ica--settings .ica--settings-group > * { flex: 0 0 auto; }');
 });

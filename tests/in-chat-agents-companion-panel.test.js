@@ -641,7 +641,7 @@ describe('companion tracker panel', () => {
         expect(html).toContain('Run the 1 automatic companion on the latest reply');
         expect(html).toContain('<span>Run all</span>');
         expect(html).toContain('<span>Run automatic</span>');
-        expect(html).toMatch(/<div class="ica--tpanel-header">[\s\S]*?<\/div>\s*<div class="ica--tpanel-run" role="group" aria-label="Run companions">/);
+        expect(html).toMatch(/<div class="ica--tpanel-header">[\s\S]*?<\/div>\s*<div class="ica--tpanel-tabs"[\s\S]*?<div class="ica--tpanel-run" role="group" aria-label="Run companions">/);
         expect(html).toContain('data-action="panel-retry-failed"');
         expect(html).toContain('Run the 2 companions that failed on message #0 again');
         expect(html).toContain('<span>Run failed again</span>');
@@ -3308,6 +3308,86 @@ describe('companion tracker panel', () => {
                 sim.flushOneFrame();
                 sim.flushOneFrame();
                 expect(sim.getScrollTop()).toBe(beforeWheelTop + 240);
+            } finally {
+                sim.restore();
+            }
+        });
+
+        test('Active agents tab lists and toggles non-Companion agents while preserving panelCardHeightCache on tab switch', async () => {
+            const cardSpecs = [
+                { id: 'c0', realHeight: 722 },
+                { id: 'c1', realHeight: 522 },
+            ];
+            const promptAgent = { id: 'prompt-1', name: 'Pacing Guard', description: 'Keeps scene momentum steady.', execution: 'inline', phase: 'pre', enabled: true };
+            const replyAgent = { id: 'reply-1', name: 'Prose Polish', description: 'Cleans up repeated phrases.', execution: 'inline', phase: 'post', enabled: false };
+            agents = [
+                ...cardSpecs.map(spec => ({ id: spec.id, name: spec.id, execution: 'companion', enabled: true, companion: { displayMode: 'panel' } })),
+                promptAgent,
+                replyAgent,
+            ];
+            const toggleAgentEnabled = jest.fn(async agent => {
+                if (agent) agent.enabled = !agent.enabled;
+            });
+            const sim = createScrollSimulation({ cardSpecs, viewportHeight: 400, chromeBlock: 22 });
+            try {
+                const panel = await importPanel();
+                panel.configureCompanionPanel({
+                    getVisibleAgents: () => agents,
+                    toggleAgentEnabled,
+                });
+                panel.initCompanionPanel();
+                await eventSource.emit('chat_changed', 'chat-1');
+                panel.openCompanionPanel();
+                sim.drainAll();
+
+                // Height cache is populated for Companion cards.
+                expect(sim.getSection('c0').style.getPropertyValue('contain-intrinsic-block-size')).toBe('auto 700px');
+
+                // Build HTML with Active agents tab selected.
+                expect(panel.getCompanionPanelTab()).toBe('companions');
+                panel.setCompanionPanelTab('agents');
+                expect(panel.getCompanionPanelTab()).toBe('agents');
+                const agentsTabHtml = panel.buildPanelHtml();
+                expect(agentsTabHtml).toContain('Active agents <span class="ica--tpanel-tab-count">1/2</span>');
+                expect(agentsTabHtml).toContain('Pacing Guard');
+                expect(agentsTabHtml).toContain('Prose Polish');
+                expect(agentsTabHtml).toContain('data-action="panel-toggle-agent"');
+                expect(agentsTabHtml).toContain('data-agent-id="prompt-1"');
+                expect(agentsTabHtml).toContain('data-agent-id="reply-1"');
+                expect(agentsTabHtml).toContain('id="ica--tpanel-results" role="tabpanel" hidden');
+                expect(agentsTabHtml).not.toContain('id="ica--tpanel-active-agents" role="tabpanel" hidden');
+
+                // Toggling a non-Companion agent through the delegated [data-action] handler calls the configured toggle hook.
+                const panelEl = globalThis.$('#ica--tracker-panel');
+                const actionHandler = panelEl.on.mock.calls.find(([, selector]) => selector === '[data-action]')?.[2];
+                expect(typeof actionHandler).toBe('function');
+                const toggleBtn = {
+                    getAttribute: name => ({ 'data-action': 'panel-toggle-agent', 'data-agent-id': 'reply-1' }[name] ?? null),
+                    closest: () => null,
+                };
+                const origDollar = globalThis.$;
+                globalThis.$ = jest.fn(arg => {
+                    if (arg === toggleBtn) {
+                        return {
+                            attr: name => toggleBtn.getAttribute(name),
+                            closest: () => ({ attr: () => undefined }),
+                            prop: () => false,
+                        };
+                    }
+                    return origDollar(arg);
+                });
+                try {
+                    await actionHandler({ preventDefault: jest.fn(), stopPropagation: jest.fn(), currentTarget: toggleBtn });
+                } finally {
+                    globalThis.$ = origDollar;
+                }
+                expect(toggleAgentEnabled).toHaveBeenCalledWith(replyAgent);
+                expect(replyAgent.enabled).toBe(true);
+
+                // Switching back to Companions keeps cached heights intact (PR #1000 guardrail).
+                panel.setCompanionPanelTab('companions');
+                expect(panel.getCompanionPanelTab()).toBe('companions');
+                expect(sim.getSection('c0').style.getPropertyValue('contain-intrinsic-block-size')).toBe('auto 700px');
             } finally {
                 sim.restore();
             }

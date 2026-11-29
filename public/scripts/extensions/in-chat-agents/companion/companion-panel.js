@@ -233,9 +233,24 @@ function scrollChatMessageIntoView(messageElement) {
 
 /** Behavior owned by index.js (the agent editor) arrives through this seam — no import cycle. */
 let panelHooks = null;
+/** @type {'companions'|'agents'} */
+let panelActiveTab = 'companions';
 
 export function configureCompanionPanel(hooks) {
     panelHooks = hooks;
+}
+
+export function getCompanionPanelTab() {
+    return panelActiveTab;
+}
+
+export function setCompanionPanelTab(tab) {
+    const next = tab === 'agents' ? 'agents' : 'companions';
+    if (panelActiveTab === next) return;
+    panelActiveTab = next;
+    if (panelOpen) {
+        renderPanel();
+    }
 }
 
 /** Keeps the dragged handle reachable: never closer than 8% to either end of its edge. */
@@ -1302,14 +1317,69 @@ function buildPanelRunButtonsHtml(states = []) {
     `;
 }
 
+function collectPanelActiveAgents() {
+    const visible = typeof panelHooks?.getVisibleAgents === 'function'
+        ? panelHooks.getVisibleAgents()
+        : getAgents();
+    return visible
+        .filter(agent => agent && !isCompanionAgent(agent) && !isAgentHidden(agent.id))
+        .map(agent => ({
+            agent,
+            enabled: isAgentEnabledForCurrentScope(agent),
+            order: Number.isFinite(Number(agent.order)) ? Number(agent.order) : 100,
+        }))
+        .sort((a, b) => Number(b.enabled) - Number(a.enabled)
+            || a.order - b.order
+            || String(a.agent.name || '').localeCompare(String(b.agent.name || '')));
+}
+
+function getPanelActiveAgentBadge(agent) {
+    if (agent?.category === 'tool' || agent?.execution === 'tool') return translate('Tool');
+    if (agent?.phase === 'pre' || agent?.phase === 'intercept') return translate('Before reply');
+    return translate('After reply');
+}
+
+function buildPanelActiveAgentsHtml(entries) {
+    const globalNotice = areAgentsGloballyEnabled()
+        ? ''
+        : `<div class="ica--tpanel-agents-notice"><i class="fa-solid fa-power-off" aria-hidden="true"></i> <span>${t`Agents are switched off globally. Turn them on in Agents settings to run them.`}</span></div>`;
+
+    if (entries.length === 0) {
+        return `${globalNotice}<div class="ica--cdash-empty">${t`No prompt or reply agents are set up yet. Add one from the Agents page.`}</div>`;
+    }
+
+    const rows = entries.map(({ agent, enabled }) => {
+        const name = agent.name || translate('Untitled Agent');
+        const badge = getPanelActiveAgentBadge(agent);
+        return `
+            <div class="ica--tpanel-agent-toggle-row${enabled ? ' is-enabled' : ''}" data-active-agent-id="${escapeHtml(agent.id)}">
+                <div class="ica--tpanel-agent-toggle-meta">
+                    <span class="ica--tpanel-agent-toggle-name">${escapeHtml(name)}</span>
+                    <span class="ica--tpanel-agent-toggle-badge">${escapeHtml(badge)}</span>
+                </div>
+                <button type="button" class="ica--tpanel-agent-toggle${enabled ? ' is-enabled' : ''}" data-action="panel-toggle-agent" data-agent-id="${escapeHtml(agent.id)}" aria-pressed="${enabled}" aria-label="${escapeHtml(`${enabled ? 'Disable' : 'Enable'} ${name}`)}" title="${enabled ? 'Disable agent' : 'Enable agent'}">
+                    <i class="fa-solid ${enabled ? 'fa-toggle-on' : 'fa-toggle-off'}" aria-hidden="true"></i>
+                    <span>${enabled ? translate('On') : translate('Off')}</span>
+                </button>
+            </div>
+        `;
+    }).join('');
+
+    return `${globalNotice}<div class="ica--tpanel-agents-list">${rows}</div>`;
+}
+
 export function buildPanelHtml() {
     const states = collectPanelAgentStates();
+    const activeAgents = collectPanelActiveAgents();
+    const enabledActiveCount = activeAgents.filter(entry => entry.enabled).length;
+    const isCompanionsTab = panelActiveTab !== 'agents';
     const { minWidth, maxWidth, width } = typeof getCompanionPanelWidthMetrics === 'function'
         ? getCompanionPanelWidthMetrics()
         : { minWidth: 320, maxWidth: 920, width: 420 };
     const body = states.length > 0
         ? states.map(buildPanelAgentSection).join('')
         : '<div class="ica--cdash-empty">No companion agents are enabled and no tracked state is stored in this chat yet. Convert a tracker to companion execution or enable a companion to see its state here.</div>';
+    const runButtonsHtml = buildPanelRunButtonsHtml(states);
 
     return `
         <div class="ica--tpanel-resizer" data-role="panel-resizer" role="separator" aria-orientation="vertical" aria-label="${escapeHtml(t`Resize Companions`)}" tabindex="0" aria-valuemin="${minWidth}" aria-valuemax="${maxWidth}" aria-valuenow="${width}"></div>
@@ -1321,7 +1391,11 @@ export function buildPanelHtml() {
                 <button type="button" class="ica--cdash-action" data-action="panel-close" title="Close panel" aria-label="Close panel"><i class="fa-solid fa-xmark"></i></button>
             </span>
         </div>
-        <div class="ica--tpanel-search">
+        <div class="ica--tpanel-tabs" role="tablist" aria-label="${escapeHtml(t`Companion panel views`)}">
+            <button type="button" class="ica--tpanel-tab${isCompanionsTab ? ' is-active' : ''}" role="tab" data-action="panel-tab" data-panel-tab="companions" aria-selected="${isCompanionsTab}" aria-controls="ica--tpanel-results">${t`Companions`}</button>
+            <button type="button" class="ica--tpanel-tab${!isCompanionsTab ? ' is-active' : ''}" role="tab" data-action="panel-tab" data-panel-tab="agents" aria-selected="${!isCompanionsTab}" aria-controls="ica--tpanel-active-agents">${t`Active agents`} <span class="ica--tpanel-tab-count">${enabledActiveCount}/${activeAgents.length}</span></button>
+        </div>
+        <div class="ica--tpanel-search"${isCompanionsTab ? '' : ' hidden'}>
             <label for="ica--tpanel-search">${t`Search companions and notes`}</label>
             <div class="ica--tpanel-search-row">
                 <input id="ica--tpanel-search" type="search" class="text_pole" data-role="panel-search" value="${escapeHtml(panelSearchQuery)}" placeholder="${escapeHtml(t`Name or latest note…`)}" autocomplete="off" aria-controls="ica--tpanel-results">
@@ -1329,8 +1403,9 @@ export function buildPanelHtml() {
             </div>
             <small data-role="panel-search-status" role="status" aria-live="polite"></small>
         </div>
-        ${buildPanelRunButtonsHtml(states)}
-        <div class="ica--tpanel-body" id="ica--tpanel-results">${body}</div>
+        <div class="ica--tpanel-runbar-slot"${isCompanionsTab ? '' : ' hidden'}>${runButtonsHtml}</div>
+        <div class="ica--tpanel-body" id="ica--tpanel-results" role="tabpanel"${isCompanionsTab ? '' : ' hidden'}>${body}</div>
+        <div class="ica--tpanel-agents-body" id="ica--tpanel-active-agents" role="tabpanel"${!isCompanionsTab ? '' : ' hidden'}>${buildPanelActiveAgentsHtml(activeAgents)}</div>
         <div class="ica--cdash-empty" data-role="panel-search-empty" hidden>${t`No companions match. Try another name or clear the search.`}</div>
         <div class="ica--tpanel-jump" data-role="panel-jump" role="group" aria-label="${escapeHtml(t`Jump through the panel`)}" hidden>
             <button type="button" class="ica--tpanel-jump-btn" data-action="panel-scroll-top" title="${escapeHtml(t`Jump to top`)}" aria-label="${escapeHtml(t`Jump to top`)}" aria-disabled="true"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
@@ -2409,7 +2484,7 @@ function applyPanelSearch({ rendering = false } = {}) {
     const statusText = terms.length ? t`${matches} of ${sections.length} companions` : '';
     if (status && status.textContent !== statusText) status.textContent = statusText;
     const empty = panel.querySelector('[data-role="panel-search-empty"]');
-    const emptyHidden = !terms.length || matches > 0 || sections.length === 0;
+    const emptyHidden = panelActiveTab === 'agents' || !terms.length || matches > 0 || sections.length === 0;
     if (empty && empty.hidden !== emptyHidden) empty.hidden = emptyHidden;
     const clear = panel.querySelector('[data-action="panel-search-clear"]');
     if (clear && clear.disabled !== !panelSearchQuery) clear.disabled = !panelSearchQuery;
@@ -2878,6 +2953,29 @@ async function handlePanelAction(event) {
 
     if (action === 'panel-close') {
         closeCompanionPanel();
+        return;
+    }
+
+    if (action === 'panel-tab') {
+        setCompanionPanelTab(button.attr('data-panel-tab'));
+        return;
+    }
+
+    if (action === 'panel-toggle-agent') {
+        const targetAgentId = button.attr('data-agent-id') || '';
+        const targetAgent = getAgentById(targetAgentId);
+        if (!targetAgent || typeof panelHooks?.toggleAgentEnabled !== 'function') {
+            return;
+        }
+        button.prop('disabled', true);
+        try {
+            await panelHooks.toggleAgentEnabled(targetAgent);
+        } finally {
+            button.prop('disabled', false);
+            if (panelOpen) {
+                renderPanel();
+            }
+        }
         return;
     }
 

@@ -107,6 +107,7 @@ describe('companion dashboard', () => {
                     depth: Number(agent?.companion?.feedback?.depth) || 1,
                 },
             })),
+            getAgents: jest.fn(() => agents),
             isAgentEnabledForCurrentScope: jest.fn(agent => Boolean(agent?.enabled)),
             isCompanionAgent: jest.fn(agent => agent?.execution === 'companion' || agent?.category === 'companion'),
             isToolAgent: jest.fn(agent => agent?.category === 'tool'),
@@ -510,7 +511,27 @@ describe('companion dashboard', () => {
         expect(companionRow(html, 'a')).toContain('Last run failed: Request failed: 503');
         expect(companionRow(html, 'b')).toContain('Last run failed, older note kept: Companion returned no output.');
         expect(companionRow(html, 'c')).not.toContain('Last run failed');
-        expect(companionRow(html, 'a')).toContain('data-action="toggle-history"');
+        expect(companionRow(html, 'a')).toContain('data-quick-keep');
+        expect(companionRow(html, 'a')).toContain('Keep in chat');
+        expect(companionRow(html, 'a')).toContain('data-quick-depth');
+        expect(companionRow(html, 'a')).toContain('Connections');
+    });
+
+    test('buildUnbatchDrafts only clears targeted agent links and preserves unselected batch links', async () => {
+        const dashboard = await importDashboard();
+        const companions = [
+            { id: 'a', name: 'Scene Notes', execution: 'companion', sourceTemplateId: 'shared-tpl', companion: { batch: true, batchAgentIds: ['b', 'c'] } },
+            { id: 'b', name: 'Mood Ring', execution: 'companion', sourceTemplateId: 'shared-tpl', companion: { batch: true, batchAgentIds: ['a', 'c'] } },
+            { id: 'c', name: 'Watcher', execution: 'companion', companion: { batch: true, batchAgentIds: ['a', 'b', 'shared-tpl', 'd'] } },
+            { id: 'd', name: 'Summary', execution: 'companion', companion: { batch: true, batchAgentIds: ['c'] } },
+        ];
+
+        const drafts = dashboard.buildUnbatchDrafts([companions[0]], companions);
+        expect(drafts.map(agent => agent.id).sort()).toEqual(['a', 'b', 'c']);
+        expect(drafts.find(agent => agent.id === 'a').companion).toEqual(expect.objectContaining({ batch: false, batchAgentIds: [] }));
+        expect(drafts.find(agent => agent.id === 'b').companion).toEqual(expect.objectContaining({ batch: true, batchAgentIds: ['c'] }));
+        expect(drafts.find(agent => agent.id === 'c').companion).toEqual(expect.objectContaining({ batch: true, batchAgentIds: ['b', 'shared-tpl', 'd'] }));
+        expect(drafts.find(agent => agent.id === 'd')).toBeUndefined();
     });
 
     test('select mode batches, keeps in history and unbatches only the chosen companions', async () => {

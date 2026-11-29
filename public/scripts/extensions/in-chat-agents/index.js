@@ -3142,9 +3142,9 @@ function updateBulkBar() {
     $('#ica--bulkConnect').prop('disabled', companions < 2);
     $('#ica--bulkHistory, #ica--bulkHistoryOff, #ica--bulkHistoryDepth').prop('disabled', companions === 0);
     $('#ica--bulkHistory').attr('title', formatLocaleSlots(companions === 1
-        ? translate('Keep notes from ${0} selected companion in chat history', 'scoped.ica.kept_companion_one')
-        : translate('Keep notes from ${0} selected companions in chat history', 'scoped.ica.kept_companion_many'), companions))
-        .attr('data-i18n-ignore', '').find('span').text(translate('Keep in history'));
+        ? translate('Keep notes from ${0} selected companion in chat', 'scoped.ica.kept_companion_one')
+        : translate('Keep notes from ${0} selected companions in chat', 'scoped.ica.kept_companion_many'), companions))
+        .attr('data-i18n-ignore', '').find('span').text(translate('Keep in chat'));
     $('#ica--bulkHistoryDepth + span').text(translate('notes', 'scoped.ica.kept_notes_unit', { fallbackKey: 'notes' }))
         .attr('data-i18n-ignore', '');
     $('#ica--bulkBar').toggle(selectModeActive);
@@ -7020,11 +7020,11 @@ function populatePathfinderSubmoduleToggle() {
 }
 
 function getPathfinderStatusText() {
-    if (!isPathfinderSubmoduleEnabled()) return t`Off. Pawthfinder and its tools are unloaded.`;
+    if (!isPathfinderSubmoduleEnabled()) return t`Off. Turn on Enable Pawthfinder to load its lorebook tools.`;
     const pathfinderAgent = getAgents().find(agent => isPathfinderAgent(agent));
-    if (!pathfinderAgent) return t`Add the Pawthfinder agent from Browse library to use it.`;
-    if (!areAgentsGloballyEnabled()) return t`Waiting. Agents are switched off at the top of Manage agents.`;
-    if (!isAgentEnabledForCurrentScope(pathfinderAgent)) return t`Loaded, but the Pawthfinder agent is switched off. Switch it on in the agent list or in Open Pawthfinder.`;
+    if (!pathfinderAgent) return t`Pawthfinder is missing its agent data. Turn Enable Pawthfinder off and back on to restore it.`;
+    if (!areAgentsGloballyEnabled()) return t`Waiting. Agents are switched off at the top of the Agents page.`;
+    if (!isAgentEnabledForCurrentScope(pathfinderAgent)) return t`Paused for this chat scope. Toggle Enable Pawthfinder or use Open Pawthfinder to turn it on here.`;
     return t`On. Open Pawthfinder to choose lorebooks and how it searches them.`;
 }
 
@@ -7522,6 +7522,7 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
         getVisibleAgents: getVisibleInChatAgents,
         getLastAssistantMessageIndex,
         saveCompanionAgents: saveCompanionAgentDrafts,
+        openConnections: agentId => openQuickSettings([agentId], 'connections'),
         reorderCompanionAgents,
     });
     initCompanionWandMenuItem();
@@ -7530,6 +7531,8 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
         refreshAgentList: () => renderAgentList(),
         saveCompanionDraft: draft => saveCompanionAgentDrafts([draft], 'Companion settings'),
         openConnections: agentId => openQuickSettings([agentId], 'connections'),
+        getVisibleAgents: getVisibleInChatAgents,
+        toggleAgentEnabled,
     });
     initCompanionPanel();
 
@@ -7655,14 +7658,14 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
         const depth = depthInput?.value.trim() ? Number(depthInput.value) : 'all';
         await setAgentsChatHistory([...selectedAgentIds], true, depth);
         toastr.success(depth === 'all'
-            ? 'Selected companions keep all their notes in chat history.'
+            ? 'Selected companions keep all their notes in chat.'
             : formatLocaleSlots(depth === 1
-                ? translate('Selected companions keep their last ${0} note in chat history.', 'scoped.ica.keep_selected_note_one')
-                : translate('Selected companions keep their last ${0} notes in chat history.', 'scoped.ica.keep_selected_note_many'), depth));
+                ? translate('Selected companions keep their last ${0} note in chat.', 'scoped.ica.keep_selected_note_one')
+                : translate('Selected companions keep their last ${0} notes in chat.', 'scoped.ica.keep_selected_note_many'), depth));
     }));
     $('#ica--bulkHistoryOff').on('click', agentAction(async () => {
         await setAgentsChatHistory([...selectedAgentIds], false);
-        toastr.success('Selected companions no longer keep notes in chat history.');
+        toastr.success('Selected companions no longer keep notes in chat.');
     }));
     bindCompanionQuickControls(document.getElementById('ica--agentList'), {
         scope: 'card',
@@ -7671,19 +7674,24 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
     });
     $('#ica--bulkEnable').on('click', agentAction(async () => {
         const ids = [...selectedAgentIds];
+        if (!ids.length) return;
         await saveAgentEnabledState(ids, true);
         await refreshSavedAgents(ids);
-        exitSelectMode();
+        updateBulkBar();
+        toastr.success(ids.length === 1 ? 'Enabled 1 selected agent.' : `Enabled ${ids.length} selected agents.`);
     }));
     $('#ica--bulkEnableOnCompanions').on('click', agentAction(async () => {
-        if (await openQuickSettings([...selectedAgentIds], 'companion-outputs')) exitSelectMode();
+        await openQuickSettings([...selectedAgentIds], 'companion-outputs');
+        updateBulkBar();
     }));
     $('#ica--bulkDisable').on('click', agentAction(async () => {
         const ids = [...selectedAgentIds];
+        if (!ids.length) return;
         await saveAgentEnabledState(ids, false);
         if (ids.some(id => isPathfinderAgent(getAgentById(id)))) cancelPathfinderSummary();
         await refreshSavedAgents(ids);
-        exitSelectMode();
+        updateBulkBar();
+        toastr.success(ids.length === 1 ? 'Disabled 1 selected agent.' : `Disabled ${ids.length} selected agents.`);
     }));
     $('#ica--bulkDelete').on('click', agentAction(async () => {
         const ids = [...selectedAgentIds];
@@ -7810,28 +7818,40 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
         const enabled = $(this).prop('checked');
         setPathfinderSubmoduleEnabled(enabled);
         persistExtensionState();
-        populatePathfinderSubmoduleToggle();
+
+        const pathfinderAgent = getAgents().find(agent => isPathfinderAgent(agent));
 
         if (enabled) {
             try {
+                if (pathfinderAgent && !isAgentEnabledForCurrentScope(pathfinderAgent)) {
+                    await saveAgentEnabledState([pathfinderAgent.id], true);
+                    await refreshSavedAgents([pathfinderAgent.id]);
+                }
                 const migratedPathfinderToolCount = await migratePathfinderAgentToolsFromTemplate();
                 if (migratedPathfinderToolCount > 0) {
                     toastr.success(`Updated ${migratedPathfinderToolCount} Pawthfinder agent(s) with default tool toggles.`);
                 }
                 initPathfinder(getContext());
                 syncToolAgentRegistrations();
-                toastr.info('Pawthfinder is available again.');
+                populatePathfinderSubmoduleToggle();
+                toastr.info('Pawthfinder is enabled.');
             } catch (err) {
                 console.warn('[InChatAgents] Failed to enable Pawthfinder submodule:', err);
+                populatePathfinderSubmoduleToggle();
                 toastr.error('Could not enable Pawthfinder.');
             }
             return;
         }
 
+        if (pathfinderAgent && isAgentEnabledForCurrentScope(pathfinderAgent)) {
+            await saveAgentEnabledState([pathfinderAgent.id], false);
+            await refreshSavedAgents([pathfinderAgent.id]);
+        }
         teardownPathfinder();
         deactivatePathfinderRuntime();
         closePathfinderSettings();
-        toastr.info('Pawthfinder and its tools are unloaded. Your other agents keep working.');
+        populatePathfinderSubmoduleToggle();
+        toastr.info('Pawthfinder is switched off. Your other agents keep working.');
     });
     $('#ica--appendAgentsExecutionMode').on('change', function () {
         setGlobalSettings({ appendAgentsExecutionMode: this.value });

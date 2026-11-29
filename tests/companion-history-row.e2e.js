@@ -51,7 +51,7 @@ for (const { phone, surface } of [true, false].flatMap(phone => ['Companion', 'A
             expect(label.right).toBeLessThanOrEqual(geometry.row.right + 1);
             expect(label.height).toBeGreaterThanOrEqual(phone ? 44 : 36);
         }
-        const keep = row.getByRole('checkbox', { name: 'Keep in chat history', exact: true });
+        const keep = row.getByRole('checkbox', { name: 'Keep in chat', exact: true });
         const count = row.locator('[data-quick-depth]');
         const depth = row.locator('[data-quick-insert-depth]');
         await keep.check();
