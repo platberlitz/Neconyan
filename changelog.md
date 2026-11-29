@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.6.2
+
+### Highlights
+- **Agents**, **Mewmory** and **Story Mode** can now translate whole captions and counts while keeping your character names, notes and preset names as you wrote them.
+
+### Merged Staging PRs
+- PR #1053 (2026-11-29) `fix(i18n): localise dynamic interface captions`
+
 ## v1.6.1
 
 ### Highlights
