@@ -30,7 +30,21 @@ final class StandaloneTests: XCTestCase {
         csrf = try XCTUnwrap((JSONSerialization.jsonObject(with: data) as? [String: Any])?["token"] as? String)
     }
 
+    /// While a share sheet is still presenting, its controls can exist with an empty or
+    /// off-screen frame, and asking XCTest whether one is hittable then fails the test
+    /// outright ('Activation point invalid'). Ask only once the control has settled.
+    @MainActor
+    private func isSettledAndHittable(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+        guard element.exists else {
+            return false
+        }
+        let frame = element.frame
+        return !frame.isEmpty && app.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) && element.isHittable
+    }
+
     /// iPhones show the share sheet with a Close button; iPads show it as a popover closed by tapping outside.
+    /// Returns true only once a share sheet was shown and then closed; a close tap the
+    /// settling sheet ignored is tried again until the timeout.
     @MainActor
     private func dismissShareSheet(in app: XCUIApplication, timeout: TimeInterval) -> Bool {
         let sheet = app.navigationBars["UIActivityContentView"].firstMatch
@@ -39,13 +53,21 @@ final class StandaloneTests: XCTestCase {
         let outside = app.otherElements.matching(identifier: "PopoverDismissRegion")
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            if let target = [close, legacyClose].first(where: { $0.exists && $0.isHittable }) {
+            if let target = [close, legacyClose].first(where: { isSettledAndHittable($0, in: app) }) {
                 target.tap()
-                return sheet.waitForNonExistence(timeout: 5) && close.waitForNonExistence(timeout: 5)
+                if sheet.waitForNonExistence(timeout: 5) && close.waitForNonExistence(timeout: 5) {
+                    return true
+                }
+                XCTContext.runActivity(named: "The share sheet was still settling, so tap Close again") { _ in }
+                continue
             }
-            if sheet.exists, let region = outside.allElementsBoundByIndex.first(where: { $0.isHittable }) {
+            if sheet.exists, let region = outside.allElementsBoundByIndex.first(where: { isSettledAndHittable($0, in: app) }) {
                 region.tap()
-                return sheet.waitForNonExistence(timeout: 5)
+                if sheet.waitForNonExistence(timeout: 5) {
+                    return true
+                }
+                XCTContext.runActivity(named: "The share popover was still settling, so tap outside again") { _ in }
+                continue
             }
             RunLoop.current.run(until: Date().addingTimeInterval(0.25))
         }
@@ -92,7 +114,7 @@ final class StandaloneTests: XCTestCase {
             app.activate()
             XCTAssertEqual(status.label, message, "Returning to the app must not restart a failed page.")
             app.buttons["Share startup log"].tap()
-            XCTAssertTrue(dismissShareSheet(in: app, timeout: 10))
+            XCTAssertTrue(dismissShareSheet(in: app, timeout: 20), "Share startup log must open a share sheet that closes.")
             XCTAssertEqual(status.label, message)
             let screenshot = XCTAttachment(screenshot: app.screenshot())
             screenshot.name = "startup-recovery-\(failure)"

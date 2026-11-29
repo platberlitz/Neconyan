@@ -240,3 +240,17 @@ test('iOS page feature taps are retried only after the page saw the touch cancel
     }
     assert.ok(!swift.includes('skipTour.tap()'));
 });
+
+test('iOS share sheet controls are tapped only once they have settled on screen', () => {
+    const swift = fs.readFileSync(path.join(root, 'ios/Tests/StandaloneTests.swift'), 'utf8');
+    const start = swift.indexOf('private func dismissShareSheet(');
+    const dismiss = swift.slice(start, swift.indexOf('\n    }\n', start));
+    assert.ok(start >= 0);
+    assert.match(swift, /return !frame\.isEmpty && app\.frame\.contains\(CGPoint\(x: frame\.midX, y: frame\.midY\)\) && element\.isHittable/);
+    assert.ok(dismiss.includes('[close, legacyClose].first(where: { isSettledAndHittable($0, in: app) })'));
+    assert.ok(dismiss.includes('outside.allElementsBoundByIndex.first(where: { isSettledAndHittable($0, in: app) })'));
+    assert.ok(!/\$0\.isHittable/.test(dismiss), 'A presenting sheet must not be asked for hittability before it has a frame.');
+    assert.match(dismiss, /if sheet\.waitForNonExistence\(timeout: 5\) && close\.waitForNonExistence\(timeout: 5\) \{\s*return true\s*\}/);
+    assert.match(dismiss, /\}\s*return false\s*$/);
+    assert.ok(swift.includes('XCTAssertTrue(dismissShareSheet(in: app, timeout: 20), "Share startup log must open a share sheet that closes.")'));
+});
