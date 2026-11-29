@@ -84,6 +84,7 @@
                 </button>
                 <button type="button" id="ica--editor-fullscreen" class="menu_button menu_button_icon" title="Toggle fullscreen editor" aria-pressed="false">
                     <i class="fa-solid fa-maximize"></i>
+                    <span>Fullscreen</span>
                 </button>
             </div>
         </div>
@@ -108,11 +109,11 @@
             <div class="ica--editor-section-actions">
                 <button type="button" id="ica--tracker-builder-generate" class="menu_button menu_button_icon">
                     <i class="fa-solid fa-wand-magic-sparkles"></i>
-                    <span>Generate Kit</span>
+                    <span>Build tracker</span>
                 </button>
             </div>
         </div>
-        <div class="ica--regex-note">Paste an example of the tracker you want, plus any rules or style notes. Generate Kit writes the prompt and the regex rules for you.</div>
+        <div class="ica--regex-note">Paste an example of the tracker you want, plus any rules or style notes. Build tracker writes the prompt and the regex rules for you.</div>
         <div class="ica--editor-row">
             <label>Tracker Format Example
                 <textarea id="ica--tracker-builder-format" class="text_pole textarea_compact" rows="7" placeholder="[TRACKER|Detail 1|Detail 2]&#10;note: describe what changed&#10;[/TRACKER]"></textarea>
@@ -134,21 +135,44 @@
     <section id="ica--editor-panel-instructions" class="ica--editor-view-section" role="tabpanel" aria-labelledby="ica--editor-tab-instructions" data-editor-view="instructions">
         <div class="ica--editor-view-heading">
             <span class="ica--section-kicker">Model</span>
-            <p>Leave these empty to use the connection chosen under Connections &amp; defaults.</p>
+            <p>Leave connection and model empty to use the defaults under Connections &amp; defaults.</p>
         </div>
         <div class="ica--editor-section">
         <div class="ica--editor-row">
             <label>Connection profile <small>Overrides the shared default for this agent.</small>
                 <select id="ica--editor-connectionProfile" class="text_pole">
-                    <option value="">Use the shared default</option>
+                    <option value="">Use default connection</option>
                 </select>
             </label>
         </div>
         <div class="ica--editor-row">
             <label>Model override <small>Optional model name for the chosen connection profile.</small>
-                <input type="text" id="ica--editor-modelOverride" class="text_pole" placeholder="Leave empty to use profile default" />
+                <input type="text" id="ica--editor-modelOverride" class="text_pole" placeholder="Use the connection's model" />
             </label>
         </div>
+        </div>
+        <div class="ica--editor-section" id="ica--companion-model-options" hidden>
+            <div class="ica--editor-group-title">Companion output &amp; limits</div>
+            <div class="ica--companion-core-grid">
+                <label>Format
+                    <select id="ica--editor-companion-format" class="text_pole">
+                        <option value="markdown">Markdown</option>
+                        <option value="html">Safe HTML</option>
+                        <option value="text">Plain text</option>
+                    </select>
+                </label>
+                <label>Maximum output tokens
+                    <input type="number" id="ica--editor-companion-maxTokens" class="text_pole" min="16" max="64000" value="64000" />
+                </label>
+                <label title="Only auto-run once the chat reaches roughly this many tokens. 0 runs always.">Start after chat tokens
+                    <input type="number" id="ica--editor-companion-minContextTokens" class="text_pole" min="0" max="200000" step="1000" value="0" />
+                </label>
+            </div>
+            <details class="ica--advanced-options"><summary>Prompt formatting</summary>
+            <div class="ica--companion-toggle-grid">
+                <label class="checkbox_label" title="Send the agent prompt exactly as written, without appending format instructions. Recommended for trackers that define their own output format."><input type="checkbox" id="ica--editor-companion-rawPrompt" /><span>Use agent prompt as-is (no added instructions)</span></label>
+            </div>
+            </details>
         </div>
     </section>
 
@@ -197,9 +221,11 @@
             <div class="ica--regex-note">Add one reusable style per line as Name: instructions, then pick which one this Chatroom uses.</div>
         </div>
         <div class="ica--editor-row" id="ica--chatroom-extra-characters-row" style="display:none">
-            <label>Extra Character Reactors
-                <select id="ica--editor-chatroom-extra-character-avatars" class="text_pole" multiple size="6"></select>
-            </label>
+            <div class="ica--multi-picker-field">
+                <span class="ica--multi-picker-label">Extra Character Reactors</span>
+                <select id="ica--editor-chatroom-extra-character-avatars" class="text_pole ica--multi-select-backing" multiple size="6" hidden aria-hidden="true" tabindex="-1"></select>
+                <div class="ica--multi-picker" data-ica-picker-for="ica--editor-chatroom-extra-character-avatars"></div>
+            </div>
             <div class="ica--regex-note">Select character cards outside the current chat or group. Chatroom can use them as in-world commenters, not as active scene participants.</div>
         </div>
         <div class="ica--editor-row" id="ica--director-voice-row" style="display:none">
@@ -234,9 +260,6 @@
         <div class="ica--editor-row" id="ica--plot-compass-objective-row" style="display:none"></div>
         <div class="ica--editor-group-title">How it runs</div>
         <div class="ica--companion-core-grid">
-            <label title="Lower numbers run first. Order matters most when agents run one at a time (see Connections &amp; defaults).">Order
-                <input type="number" id="ica--editor-companion-order" class="text_pole" min="0" max="999" value="100" />
-            </label>
             <label>Run companion
                 <select id="ica--editor-companion-trigger" class="text_pole">
                     <option value="auto">Automatically after replies</option>
@@ -250,39 +273,13 @@
                     <option value="hidden">Hidden</option>
                 </select>
             </label>
-            <label>Format
-                <select id="ica--editor-companion-format" class="text_pole">
-                    <option value="markdown">Markdown</option>
-                    <option value="html">Safe HTML</option>
-                    <option value="text">Plain text</option>
-                </select>
+            <label title="Lower numbers run first. Order matters most when agents run one at a time (see Connections &amp; defaults).">Order
+                <input type="number" id="ica--editor-companion-order" class="text_pole" min="0" max="999" value="100" />
             </label>
-        </div>
-        <div class="ica--editor-group-title">What it reads</div>
-        <div class="ica--companion-core-grid">
-            <label>Chat messages to read
-                <input type="number" id="ica--editor-companion-contextMessages" class="text_pole" min="1" value="10" />
-            </label>
-            <label title="Only auto-run once the chat reaches roughly this many tokens. 0 runs always.">Start after chat tokens
-                <input type="number" id="ica--editor-companion-minContextTokens" class="text_pole" min="0" max="200000" step="1000" value="0" />
-            </label>
-            <label>Previous notes to read
-                <input type="number" id="ica--editor-companion-historyDepth" class="text_pole" min="1" max="10" value="3" />
-            </label>
-        </div>
-        <div class="ica--companion-toggle-grid">
-            <label class="checkbox_label" title="Leave user messages out, so every message counted in 'Chat messages to read' is a reply."><input type="checkbox" id="ica--editor-companion-skipUserMessages" /><span>Skip user messages</span></label>
-            <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-includeCharacterCard" /><span>Include character card</span></label>
-            <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-includePersona" /><span>Include persona</span></label>
-            <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-includeWorldInfo" /><span>Include World Info</span></label>
-            <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-includeAuthorsNote" /><span>Include Author's Note</span></label>
-            <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-includeSystemPrompt" /><span>Include System Prompt</span></label>
-            <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-includeHistory" /><span>Read its previous notes</span></label>
         </div>
         <div class="ica--editor-group-title">Notes it remembers</div>
         <div class="ica--companion-toggle-grid">
             <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-includeInChatHistory" /><span>Keep in chat</span></label>
-            <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-feedbackEnabled" /><span>Feed recent notes into future generations</span></label>
         </div>
         <div class="ica--editor-row" id="ica--companion-chat-history-row">
             <label>Notes to keep when not keeping all
@@ -304,7 +301,11 @@
                 <div class="ica--regex-note">Depth Insertion counts messages up from the newest reply, so the labelled block lands there in the chat. Leave blank to use the agent's Position and Depth fields under What it changes.</div>
             </div>
             <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-includeAllChatHistory" /><span>Keep all saved notes</span></label>
+        </div>
+        <details class="ica--advanced-options"><summary>Feedback and hidden replies</summary>
+        <div class="ica--companion-toggle-grid">
             <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-keepInChatHistoryWhenHostHidden" /><span>Keep notes when the reply is hidden</span></label>
+            <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-feedbackEnabled" /><span>Feed recent notes into future generations</span></label>
         </div>
         <div class="ica--editor-row" id="ica--companion-feedback-depth-row">
             <label>Recent notes to feed back
@@ -312,14 +313,29 @@
             </label>
             <div class="ica--regex-note">Feedback notes use the agent's Position, Depth, Role, and World Info scan fields under What it changes.</div>
         </div>
-        <details class="ica--advanced-options"><summary>More companion options</summary>
+        </details>
+        <div class="ica--editor-group-title">What it reads</div>
         <div class="ica--companion-core-grid">
-            <label>Maximum output tokens
-                <input type="number" id="ica--editor-companion-maxTokens" class="text_pole" min="16" max="64000" value="64000" />
+            <label>Chat messages to read
+                <input type="number" id="ica--editor-companion-contextMessages" class="text_pole" min="1" value="10" />
             </label>
         </div>
         <div class="ica--companion-toggle-grid">
-            <label class="checkbox_label" title="Send the agent prompt exactly as written, without appending format instructions. Recommended for trackers that define their own output format."><input type="checkbox" id="ica--editor-companion-rawPrompt" /><span>Use agent prompt as-is (no added instructions)</span></label>
+            <label class="checkbox_label" title="Leave user messages out, so every message counted in 'Chat messages to read' is a reply."><input type="checkbox" id="ica--editor-companion-skipUserMessages" /><span>Skip user messages</span></label>
+        </div>
+        <details class="ica--advanced-options"><summary>Context sources and previous notes</summary>
+        <div class="ica--companion-core-grid">
+            <label>Previous notes to read
+                <input type="number" id="ica--editor-companion-historyDepth" class="text_pole" min="1" max="10" value="3" />
+            </label>
+        </div>
+        <div class="ica--companion-toggle-grid">
+            <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-includeCharacterCard" /><span>Include character card</span></label>
+            <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-includePersona" /><span>Include persona</span></label>
+            <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-includeWorldInfo" /><span>Include World Info</span></label>
+            <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-includeAuthorsNote" /><span>Include Author's Note</span></label>
+            <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-includeSystemPrompt" /><span>Include System Prompt</span></label>
+            <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-includeHistory" /><span>Read its previous notes</span></label>
         </div>
         </details>
         <details class="ica--advanced-options"><summary>Connections to other companions</summary>
@@ -328,25 +344,31 @@
             <div class="ica--regex-note">Off by default. Turn it on to list your enabled companions, then pick which ones can share this agent's request.</div>
         </div>
         <div class="ica--editor-row" id="ica--companion-batch-select-row" style="display:none">
-            <label>Companions that share this request
-                <select id="ica--editor-companion-batchAgentIds" class="text_pole" multiple size="5"></select>
-            </label>
+            <div class="ica--multi-picker-field">
+                <span class="ica--multi-picker-label">Shares one request with</span>
+                <select id="ica--editor-companion-batchAgentIds" class="text_pole ica--multi-select-backing" multiple size="5" hidden aria-hidden="true" tabindex="-1"></select>
+                <div class="ica--multi-picker" data-ica-picker-for="ica--editor-companion-batchAgentIds"></div>
+            </div>
             <div class="ica--regex-note">Only selected companions can batch together. Agents with different models, profiles, or context settings still run separately.</div>
         </div>
         <div class="ica--editor-row" id="ica--companion-context-recipient-row">
             <label class="checkbox_label" title="Send this companion's latest completed output to selected companions as extra prompt context before they generate."><input type="checkbox" id="ica--editor-companion-sendContextToCompanions" /><span>Send latest notes to other companions</span></label>
         </div>
         <div class="ica--editor-row" id="ica--companion-context-recipient-select-row" style="display:none">
-            <label>Companions that receive its notes
-                <select id="ica--editor-companion-contextRecipientAgentIds" class="text_pole" multiple size="5"></select>
-            </label>
+            <div class="ica--multi-picker-field">
+                <span class="ica--multi-picker-label">Sends notes to</span>
+                <select id="ica--editor-companion-contextRecipientAgentIds" class="text_pole ica--multi-select-backing" multiple size="5" hidden aria-hidden="true" tabindex="-1"></select>
+                <div class="ica--multi-picker" data-ica-picker-for="ica--editor-companion-contextRecipientAgentIds"></div>
+            </div>
             <div class="ica--regex-note">Selected companions receive this companion's latest available output in their prompt context before they generate.</div>
         </div>
         <div class="ica--editor-row" id="ica--companion-dependency-row">
-            <label>Runs after
-                <select id="ica--editor-companion-dependencies" class="text_pole" multiple size="5"></select>
-            </label>
-            <label class="checkbox_label" title="When selected companions are also running, wait for them to finish before this companion generates."><input type="checkbox" id="ica--editor-companion-waitForDependencies" /><span>Delay until selected companions finish</span></label>
+            <div class="ica--multi-picker-field">
+                <span class="ica--multi-picker-label">Runs after</span>
+                <select id="ica--editor-companion-dependencies" class="text_pole ica--multi-select-backing" multiple size="5" hidden aria-hidden="true" tabindex="-1"></select>
+                <div class="ica--multi-picker" data-ica-picker-for="ica--editor-companion-dependencies"></div>
+            </div>
+            <label class="checkbox_label" title="When selected companions are also running, wait for them to finish before this companion generates."><input type="checkbox" id="ica--editor-companion-waitForDependencies" /><span>Wait for linked companions</span></label>
             <div class="ica--regex-note">It reads the notes of the companions picked here, and runs again when any of them writes a new note.</div>
         </div>
         </details>
@@ -370,8 +392,8 @@
             <div class="ica--editor-row">
                 <label>Timing
                     <select id="ica--editor-pre-interceptTiming" class="text_pole">
-                        <option value="pre-generation">Pre-generation</option>
-                        <option value="post-main-generation">Post-main generation</option>
+                        <option value="pre-generation">Before main reply</option>
+                        <option value="post-main-generation">After main reply (before showing)</option>
                     </select>
                 </label>
             </div>
@@ -417,7 +439,7 @@
                     </label>
                 </div>
             </div>
-            <div class="ica--regex-note">Pre-generation timing runs before the main model receives the assembled context. Post-main timing runs after the main model finishes and before the response is shown or saved. Agents run by Order. Replace mode expects a full replacement context in pre-generation timing; for chat completion that must be a JSON array of chat messages. Wrap and patch add a new message on chat-completion APIs using the Role below.</div>
+            <div class="ica--regex-note">Before-reply timing runs before the main model receives the assembled context. After-reply timing runs after the main model finishes and before the response is shown or saved. Agents run by Order. Replace mode expects a full replacement context before the main reply; for chat completion that must be a JSON array of chat messages. Wrap and patch add a new message on chat-completion APIs using the Sent as role below.</div>
         </div>
         <div class="ica--regex-note" id="ica--pre-injection-note">Its prompt is added to the request. Position and Depth below choose where.</div>
         </details>
@@ -492,19 +514,19 @@
                 <label class="flex1">Maximum output tokens
                     <input type="number" id="ica--editor-pp-promptMaxTokens" class="text_pole" min="16" max="64000" value="8192" />
                 </label>
-                <label class="flex1" title="How many earlier chat messages this pass can read. They are context only and are never rewritten.">Recent messages
+                <label class="flex1" title="How many earlier chat messages this pass can read. They are context only and are never rewritten.">Recent messages to read
                     <input type="number" id="ica--editor-pp-promptContextMessages" class="text_pole" min="0" max="30" step="1" value="0" />
                 </label>
             </div>
-            <label class="checkbox_label" title="Leave user messages out, so every message counted in 'Recent messages' is a reply.">
+            <label class="checkbox_label" title="Leave user messages out, so every message counted in 'Recent messages to read' is a reply.">
                 <input type="checkbox" id="ica--editor-pp-promptSkipUserMessages" />
-                <span>Skip user messages in recent messages</span>
+                <span>Skip user messages</span>
             </label>
             <label class="checkbox_label">
                 <input type="checkbox" id="ica--editor-pp-promptShowNotifications" />
                 <span>Show a notification while it works</span>
             </label>
-            <div class="ica--regex-note">The prompt pass runs after the main reply using this agent's prompt and connection profile. In <b>rewrite</b> mode it replaces the message. In <b>append</b> mode it only adds newly generated text after the original reply. <b>Recent messages</b> lets the pass read that many earlier chat messages as context, which helps it spot repeats and knowledge slips; 0 sends the reply alone. Useful macros inside the prompt include <code>&#123;&#123;currentMessage&#125;&#125;</code>, <code>&#123;&#123;response&#125;&#125;</code>, and <code>&#123;&#123;original&#125;&#125;</code>.</div>
+            <div class="ica--regex-note">The prompt pass runs after the main reply using this agent's prompt and connection profile. In <b>rewrite</b> mode it replaces the message. In <b>append</b> mode it only adds newly generated text after the original reply. <b>Recent messages to read</b> lets the pass read that many earlier chat messages as context, which helps it spot repeats and knowledge slips; 0 sends the reply alone. Useful macros inside the prompt include <code>&#123;&#123;currentMessage&#125;&#125;</code>, <code>&#123;&#123;response&#125;&#125;</code>, and <code>&#123;&#123;original&#125;&#125;</code>.</div>
         </div>
         <label class="checkbox_label">
             <input type="checkbox" id="ica--editor-pp-runOnImpersonate" />
@@ -516,11 +538,13 @@
         </label>
         <div id="ica--pp-companion-target-options" style="display:none">
             <div class="ica--editor-row">
-                <label class="flex1">Companions to change <small>(none picked = all companions)</small>
-                    <select id="ica--editor-pp-companionTargets" class="text_pole" multiple size="5"></select>
-                </label>
+                <div class="ica--multi-picker-field">
+                    <span class="ica--multi-picker-label">Companions to change <small>(none picked = all companions)</small></span>
+                    <select id="ica--editor-pp-companionTargets" class="text_pole ica--multi-select-backing" multiple size="5" hidden aria-hidden="true" tabindex="-1"></select>
+                    <div class="ica--multi-picker" data-ica-picker-for="ica--editor-pp-companionTargets"></div>
+                </div>
             </div>
-            <div class="ica--regex-note">When a targeted companion finishes a note, this agent's post-generation prompt pass and Agent Regex scripts run on that note before it is stored, so the panel, message cards, feedback injection, and dependent companions all see the transformed version. Avoid targeting structured tracker companions with prose rewrites.</div>
+            <div class="ica--regex-note">When a targeted companion finishes a note, this agent's after-reply prompt pass and Agent Regex scripts run on that note before it is stored, so the panel, message cards, feedback injection, and dependent companions all see the transformed version. Avoid targeting structured tracker companions with prose rewrites.</div>
         </div>
         <details class="ica--advanced-options"><summary>Save or add text without the AI</summary>
         <label class="checkbox_label">

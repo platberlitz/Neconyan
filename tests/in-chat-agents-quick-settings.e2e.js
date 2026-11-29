@@ -191,7 +191,7 @@ for (const width of [393, 1280]) {
                 }, ids[0])).toBe(true);
                 await first.getByRole('button', { name: 'Quick settings', exact: true }).click();
                 const settings = page.getByRole('dialog', { name: 'Quick settings', exact: true });
-                await settings.getByLabel('Keep all saved notes', { exact: true }).selectOption('false');
+                await settings.getByLabel('Keep all saved notes', { exact: true }).uncheck();
                 await settings.getByLabel('Notes to keep when not keeping all').fill('3');
                 await settings.getByLabel('Order', { exact: true }).fill('42');
                 await page.route('**/api/in-chat-agents/save', async route => {
@@ -268,10 +268,10 @@ for (const width of [393, 1280]) {
                 expect((await readAgents())[0].companion.contextRecipientAgentIds).toEqual([]);
                 await openCardConnections(first);
                 await first.getByRole('button', { name: 'More connection options', exact: true }).click();
-                await connections.getByLabel('Send latest notes to other companions', { exact: true }).selectOption('false');
+                await connections.getByLabel('Send latest notes to other companions', { exact: true }).uncheck();
                 await send.getByLabel('Find a companion').fill(`${prefix} 1`);
                 await send.getByRole('button', { name: 'Select shown' }).click();
-                await expect(connections.getByLabel('Send latest notes to other companions', { exact: true })).toHaveValue('true');
+                await expect(connections.getByLabel('Send latest notes to other companions', { exact: true })).toBeChecked();
                 await page.screenshot({ path: info.outputPath('agent-connections.png') });
                 await connections.getByRole('button', { name: 'Save changes' }).click();
                 await expect(connections).toHaveCount(0);
@@ -310,7 +310,7 @@ for (const width of [393, 1280]) {
                 await first.getByRole('button', { name: 'Quick settings', exact: true }).click();
                 const geometry = await settings.evaluate(root => ({
                     document: document.documentElement.scrollWidth, width: root.clientWidth, scroll: root.scrollWidth,
-                    controls: [...root.querySelectorAll('.ica--quick-settings select, .ica--quick-settings input')].filter(el => el.getBoundingClientRect().width).map(el => ({ width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height, font: window.getComputedStyle(el).fontFamily })),
+                    controls: [...root.querySelectorAll('.ica--quick-settings select, .ica--quick-settings input:not([type="checkbox"]), .ica--quick-settings .ica--quick-checkbox')].filter(el => el.getBoundingClientRect().width).map(el => ({ width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height, font: window.getComputedStyle(el).fontFamily })),
                 }));
                 expect(geometry.document).toBeLessThanOrEqual(width + 1);
                 expect(geometry.scroll).toBeLessThanOrEqual(geometry.width + 1);

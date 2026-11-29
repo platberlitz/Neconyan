@@ -503,7 +503,7 @@ describe('companion dashboard', () => {
 
         const html = dashboard.buildDashboardHtml();
 
-        expect(companionRow(html, 'a')).toContain('batch group 1');
+        expect(companionRow(html, 'a')).toContain('shared request 1');
         expect(companionRow(html, 'a')).toContain('title="Runs in one request with Mood Ring"');
         expect(companionRow(html, 'b')).toContain('title="Runs in one request with Scene Notes"');
         expect(companionRow(html, 'c')).toContain('batch: runs alone');

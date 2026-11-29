@@ -52,7 +52,7 @@ for (const viewport of [{ width: 393, height: 852 }, { width: 1280, height: 900 
             const opener = page.getByRole('button', { name: 'Edit selected agents' });
             await opener.click();
             const dialog = page.getByRole('dialog', { name: 'Edit selected agents' });
-            const role = page.getByLabel('Injection Role');
+            const role = page.getByLabel('Sent as');
             await expect(role).toBeFocused();
             await role.selectOption('1');
             await page.getByRole('button', { name: 'Apply changes' }).click();
@@ -66,7 +66,7 @@ for (const viewport of [{ width: 393, height: 852 }, { width: 1280, height: 900 
             await expect(dialog).toHaveCount(0);
             await expect(opener).toBeFocused();
             await opener.click();
-            await page.getByLabel('Injection Role').selectOption('1');
+            await page.getByLabel('Sent as').selectOption('1');
             await page.evaluate(() => { window.acceptSave = true; });
             await page.getByRole('button', { name: 'Apply changes' }).click();
             await expect(dialog).toHaveCount(0);

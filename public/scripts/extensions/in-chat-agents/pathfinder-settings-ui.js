@@ -854,7 +854,7 @@ ${recentChat}`;
         checkCurrent();
         controller.signal.throwIfAborted();
         const summary = parseGeneratedSummary(rawSummary);
-        if (!summary.content) throw new Error('The sidecar model returned an empty summary.');
+        if (!summary.content) throw new Error('The helper model returned an empty summary.');
 
         return await createSummaryMemoryEntry({ ...summary, book: targetBook }, { signal: controller.signal, isCurrent });
     } finally {
@@ -1430,13 +1430,13 @@ function formatDetailedToolActivity(items) {
     for (const item of toolItems) {
         const toolName = item.toolName || 'Tool';
         if (item.type === 'tool_call_started') {
-            lines.push(`\n- ${formatTime(item.timestamp)} ${toolName}: started${item.isSidecar ? ' (sidecar)' : ''}`);
+            lines.push(`\n- ${formatTime(item.timestamp)} ${toolName}: started${item.isSidecar ? ' (helper)' : ''}`);
             if (item.args !== undefined) {
                 lines.push('  Arguments:');
                 lines.push(prettyJson(item.args).split('\n').map(line => `  ${line}`).join('\n'));
             }
         } else if (item.type === 'tool_call_completed') {
-            lines.push(`\n- ${formatTime(item.timestamp)} ${toolName}: completed${item.isSidecar ? ' (sidecar)' : ''}`);
+            lines.push(`\n- ${formatTime(item.timestamp)} ${toolName}: completed${item.isSidecar ? ' (helper)' : ''}`);
             if (item.result !== undefined) {
                 lines.push('  Result:');
                 lines.push(prettyJson(item.result).split('\n').map(line => `  ${line}`).join('\n'));

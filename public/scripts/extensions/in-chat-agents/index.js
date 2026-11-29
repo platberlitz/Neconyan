@@ -13,6 +13,7 @@ import { buildPlotCompassControls, readPlotCompassControls } from './companion/p
 import { planMissingPlotCompassScripts } from './companion/plot-compass-regex-migration.js';
 import { composeCatalogueRevision, markAgentLibraryStartupSettled } from './library-startup.js';
 import { prepareSavedAgentRegexDisplay } from './regex-display-ingress.js';
+import { syncEditorMultiPicker } from './editor-multi-picker.js';
 import { activateSendButtons, CLIENT_VERSION, chat, getChatGeneration, getCurrentChatId, getRequestHeaders, is_send_press, normalizeContentText, saveChatDebounced, saveSettings, saveSettingsDebounced, substituteParams } from '../../../script.js';
 import { getCurrentUserHandle } from '../../user.js';
 import { eventSource, event_types } from '../../events.js';
@@ -421,6 +422,9 @@ function refreshAgentReferenceOptions(select, options, savedIds, selection) {
     }
     if (!options.length && !selectedIds.length) {
         select.append($('<option>').val('').text('No companion agents available').prop('disabled', true));
+    }
+    if (typeof syncEditorMultiPicker === 'function') {
+        syncEditorMultiPicker(select);
     }
 }
 
@@ -2104,7 +2108,7 @@ async function previewPreGenerationPrompt(agent, promptOverride = null) {
     }));
     const previewNote = isPreGenerationInterceptAgent(agent)
         ? isPostMainGenerationInterceptAgent(agent)
-            ? 'Preview shows the agent instruction after macro substitution. At runtime, post-main intercept mode also receives the fresh assistant output and can rewrite it before it is shown or saved.'
+            ? 'Preview shows the agent instruction after macro substitution. At runtime, after-reply intercept mode also receives the fresh assistant output and can rewrite it before it is shown or saved.'
             : 'Preview shows the agent instruction after macro substitution. At runtime, intercept mode also receives the assembled outgoing context and can rewrite it before the main model sees it.'
         : 'Preview uses the current chat context with no generated assistant message yet. Random macros are evaluated now and may differ when the agent runs.';
     const previewHtml = $(
@@ -3871,7 +3875,7 @@ function renderAgentList() {
             const preInterceptEnabled = !companionExecution && isPreGenerationInterceptAgent(agent);
             const preInterceptLabel = isPostMainGenerationInterceptAgent(agent) ? 'checks reply first' : 'edits the request';
             const previewPromptButton = canPreviewPreGenerationPrompt(agent)
-                ? `<button type="button" class="ica--card-btn ica--btn-preview-prompt" title="Preview this pre-generation prompt after macro substitution" aria-label="${preInterceptEnabled ? 'Preview instruction' : 'Preview prompt'}"><i class="fa-solid fa-eye"></i><span>${preInterceptEnabled ? 'Preview instruction' : 'Preview prompt'}</span></button>`
+                ? `<button type="button" class="ica--card-btn ica--btn-preview-prompt" title="Preview this before-reply prompt after macro substitution" aria-label="${preInterceptEnabled ? 'Preview instruction' : 'Preview prompt'}"><i class="fa-solid fa-eye"></i><span>${preInterceptEnabled ? 'Preview instruction' : 'Preview prompt'}</span></button>`
                 : '';
             const previewCompanionButton = companionExecution
                 ? '<button type="button" class="ica--card-btn ica--btn-preview-companion-feedback" title="Preview companion feedback prompt" aria-label="Preview companion feedback"><i class="fa-solid fa-eye"></i><span>Preview feedback</span></button>'
@@ -4360,7 +4364,7 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
     editorEl.find('#ica--editor-favorite').prop('checked', Boolean(agent.favorite));
     editorEl.find('#ica--editor-prompt').val(agent.prompt);
     populateConnectionProfileSelect(editorEl.find('#ica--editor-connectionProfile')[0], {
-        emptyLabel: 'Default connection',
+        emptyLabel: 'Use default connection',
         selectedValue: agent.connectionProfile || '',
     });
     editorEl.find('#ica--editor-modelOverride').val(agent.modelOverride || '');
@@ -4414,6 +4418,11 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         : DEFAULT_TARGET_LANGUAGE);
     editorEl.find('#ica--target-language-row').toggle(String(agent.sourceTemplateId ?? '').trim() === TRANSLATOR_TEMPLATE_ID);
 
+    let editorDirty = false;
+    const markEditorDirty = () => {
+        editorDirty = true;
+    };
+    editorEl.on('ica:picker-change', markEditorDirty);
     let editorFullscreen = false;
     const fullscreenButton = editorEl.find('#ica--editor-fullscreen');
     const updateEditorFullscreenState = (nextEnabled) => {
@@ -4423,6 +4432,7 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         fullscreenButton.attr('aria-pressed', String(editorFullscreen));
         fullscreenButton.attr('title', editorFullscreen ? 'Exit fullscreen editor' : 'Toggle fullscreen editor');
         fullscreenButton.find('i').attr('class', `fa-solid ${editorFullscreen ? 'fa-compress' : 'fa-maximize'}`);
+        fullscreenButton.find('span').text(editorFullscreen ? 'Exit fullscreen' : 'Fullscreen');
     };
     fullscreenButton.on('click', () => updateEditorFullscreenState(!editorFullscreen));
     attachTextareaFullscreen(editorEl);
@@ -4527,6 +4537,7 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         });
         editorEl.find('#ica--editor-tab-companion').prop('hidden', !companionExecution);
         editorEl.find('#ica--editor-tab-reply').prop('hidden', !changesAvailable);
+        editorEl.find('#ica--companion-model-options').prop('hidden', !companionExecution);
         const sectionSelect = editorEl.find('#ica--editor-section-select');
         sectionSelect.val(activeEditorView);
         sectionSelect.find('option').each(function () {
@@ -4622,6 +4633,7 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         select.empty();
         if (!selectableCharacters.length && !selectedAvatars.length) {
             select.append($('<option>').val('').text('No other character cards available').prop('disabled', true));
+            syncEditorMultiPicker(select);
             return;
         }
 
@@ -4646,6 +4658,7 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
                     .prop('selected', true),
             );
         }
+        syncEditorMultiPicker(select);
     }
 
     function updateDirectorCustomVoiceOptions() {
@@ -5011,6 +5024,7 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         regexScripts = latestGeneratedKit.regexScripts.map(script => normalizeRegexScript(structuredClone(script)));
         updatePPVisibility();
         renderRegexList();
+        markEditorDirty();
 
         toastr.success(
             latestGeneratedKit.usedFallback
@@ -5118,6 +5132,7 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
             chatHistoryInsertDepth: currentCompanion.chatHistoryInsertDepth,
             keepInChatHistoryWhenHostHidden: currentCompanion.keepInChatHistoryWhenHostHidden,
         });
+        markEditorDirty();
         toastr.success('Applied generated companion. Review and save when ready.');
     }));
 
@@ -5213,6 +5228,7 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         assertEditorRequest(requestOptions);
         if (refined) {
             editorEl.find('#ica--editor-prompt').val(refined).trigger('input');
+            markEditorDirty();
         }
     }));
 
@@ -5363,12 +5379,11 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         if (this.value.trim() && error.attr('data-error-kind') === 'validation') error.prop('hidden', true).text('');
     });
     let saving = false;
-    let editorDirty = false;
     editorEl.on('input change', 'input, select, textarea', event => {
-        if (event.originalEvent?.isTrusted) editorDirty = true;
+        if (event.originalEvent?.isTrusted) markEditorDirty();
     });
     editorEl[0].addEventListener('click', event => {
-        if (event.isTrusted && event.target.closest?.('.ica--regex-up, .ica--regex-down, .ica--regex-delete, #ica--regex-add, #ica--regex-resetTemplate')) editorDirty = true;
+        if (event.isTrusted && event.target.closest?.('.ica--regex-up, .ica--regex-down, .ica--regex-delete, #ica--regex-add, #ica--regex-resetTemplate')) markEditorDirty();
     }, true);
     const popup = new Popup(editorEl, POPUP_TYPE.CONFIRM, '', {
         okButton: 'Save',
@@ -6393,7 +6408,7 @@ Requirements:
 
 function getPreGenerationInterceptModeLabel(entry) {
     const mode = String(entry?.applyMode ?? 'replace');
-    const timing = entry?.timing === 'post-main-generation' ? 'post-main' : 'pre-gen';
+    const timing = entry?.timing === 'post-main-generation' ? 'after reply' : 'before reply';
     if (mode === 'wrap') {
         return `${timing} wrap`;
     }

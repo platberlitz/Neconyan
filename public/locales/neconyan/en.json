@@ -26070,5 +26070,20 @@
   "Loaded, but switched off for this chat scope. Toggle Enable Pawthfinder or use Open Pawthfinder.": "Loaded, but switched off for this chat scope. Toggle Enable Pawthfinder or use Open Pawthfinder.",
   "Ready in this chat scope.": "Ready in this chat scope.",
   "Time before Fix trackers tries the next fallback. 0 waits forever.": "Time before Fix trackers tries the next fallback. 0 waits forever.",
-  "Choose how your agents run. Turn on Pawthfinder here to load and enable its lorebook tools.": "Choose how your agents run. Turn on Pawthfinder here to load and enable its lorebook tools."
+  "Choose how your agents run. Turn on Pawthfinder here to load and enable its lorebook tools.": "Choose how your agents run. Turn on Pawthfinder here to load and enable its lorebook tools.",
+  "Exit fullscreen": "Exit fullscreen",
+  "Build tracker": "Build tracker",
+  "Use the connection's model": "Use the connection's model",
+  "Companion output and prompt": "Companion output and prompt",
+  "Prompt formatting": "Prompt formatting",
+  "Feedback and hidden replies": "Feedback and hidden replies",
+  "Context sources and previous notes": "Context sources and previous notes",
+  "Before main reply": "Before main reply",
+  "After main reply (before showing)": "After main reply (before showing)",
+  "Save or add fixed text": "Save or add fixed text",
+  "None selected": "None selected",
+  "No options available yet.": "No options available yet.",
+  "Filter choices": "Filter choices",
+  "Filter choices...": "Filter choices...",
+  "The helper model returned an empty summary.": "The helper model returned an empty summary."
 }

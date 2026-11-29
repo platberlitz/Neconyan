@@ -129,7 +129,7 @@ describe('in-chat agents workspace redesign', () => {
         expect(when).toContain('id="ica--editor-phase-help"');
         expect(indexSource).toContain('function updateEditorChoiceHelp(companionExecution)');
         expect(indexSource).toMatch(/needsPrompt[\s\S]*?activeEditorView = 'basics';\n\s*syncEditorViewSections\(\);\n\s*editorEl\.find\('#ica--editor-prompt'\)\.trigger\('focus'\);/);
-        for (const group of ['How it runs', 'What it reads', 'Notes it remembers', 'More companion options', 'Connections to other companions']) {
+        for (const group of ['How it runs', 'What it reads', 'Notes it remembers', 'Companion output &amp; limits', 'Feedback and hidden replies', 'Context sources and previous notes', 'Connections to other companions']) {
             expect(editorSource).toContain(group);
         }
         expect(styleSource).not.toContain('#ica--editor-section-select { width: 100%; min-height: 44px; }');

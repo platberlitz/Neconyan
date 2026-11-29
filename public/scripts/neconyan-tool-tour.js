@@ -895,7 +895,7 @@ const TOOL_PAGES = Object.freeze({
                 id: 'overview', tab: '.ica--workspace-tab[data-workspace-view="manage"]',
                 targets: ['.ica--overview'],
                 title: 'The status line',
-                body: 'This line shows whether agents are running, how many you have, how many are switched on, and how many **prompt tokens** the switched-on agents add to each request. Tokens are the pieces of text models count.\n**Agents On** pauses every agent at once and keeps each agent’s own switch as it was. **Fix trackers** runs your tracker agents again on the last reply; trackers are agents that keep a running record, such as clothes, location or health. **Stop agent** appears only while an agent is running.',
+                body: 'This line shows whether agents are running, how many you have, how many are switched on, and how many **prompt tokens** the switched-on agents add to each request. Tokens are the pieces of text models count.\n**Agents On** pauses every agent at once and keeps each agent\'s own switch as it was. **Stop agent** appears only while an agent is running.',
                 hint: 'One switch to silence the lot. Use it before you start blaming the model.',
             },
             {
@@ -923,7 +923,7 @@ const TOOL_PAGES = Object.freeze({
                 id: 'more-tools', tab: '.ica--workspace-tab[data-workspace-view="manage"]', open: '#ica--moreTools > summary',
                 targets: ['#ica--moreTools'],
                 title: 'More tools',
-                body: 'Below your saved setups, **Companion activity** opens a list of your companions, where you can run companions and read their history.\n**Move trackers to companions** turns trackers that change the reply into companions, so they write notes instead. **Import agents** and **Export agents** use files. **Reset bundled agents** restores the agents that came with Neconyan and leaves your own agents alone.',
+                body: 'Below your saved setups, **Companion activity** opens a list of your companions, where you can run companions and read their history, and **Fix trackers** runs your tracker agents again on the last reply.\n**Move trackers to companions** turns trackers that change the reply into companions, so they write notes instead. **Import agents** and **Export agents** use files. **Reset bundled agents** restores the agents that came with Neconyan and leaves your own agents alone.',
                 hint: 'Reset only touches the bundled ones. Your own work is safe. Mostly from you.',
             },
             {
@@ -945,7 +945,7 @@ const TOOL_PAGES = Object.freeze({
                 id: 'card-actions', tab: '.ica--workspace-tab[data-workspace-view="manage"]',
                 targets: ['#ica--agentList .ica--agent-card .ica--card-actions', '#ica--agentList'],
                 title: 'Card buttons',
-                body: '**Run** or **Apply to reply** runs the agent now on the latest reply. **Edit** opens every setting, which we look at next.\n**More actions** holds **Quick settings** (a short form with the most common options), Preview, Apply to target, **To companion** or **To prompt or reply**, Export and Delete. Companion cards also show **Keep in chat history**, how many **notes** to keep, and **Connections** to the other companions, all saved as soon as you change them.',
+                body: '**Run** or **Apply to reply** runs the agent now on the latest reply. **Quick settings** opens a short form with the most common options, and **Edit** opens every setting, which we look at next.\n**More actions** holds Preview, Apply to target, **To companion** or **To prompt or reply**, Export and Delete. Companion cards also show **Keep in chat**, how many **notes** to keep, and **Connections** to the other companions, all saved as soon as you change them.',
                 hint: 'Run it once by hand before you trust it on autopilot.',
             },
             {
@@ -987,7 +987,7 @@ const TOOL_PAGES = Object.freeze({
                 id: 'editor-instructions', dialog: 'editor', tab: '#ica--editor-tab-instructions',
                 targets: ['#ica--editor-panel-instructions'],
                 title: 'Model',
-                body: 'Each agent can use its own **Connection profile** and **Model override**, so a cheap, fast model can do the small jobs.\nLeave both empty and the agent uses the shared connection from **Connections & defaults**.',
+                body: 'Each agent can use its own **Connection profile** and **Model override**, so a cheap, fast model can do the small jobs. Companions also keep their output format, token limits and prompt formatting here.\nLeave connection and model empty to use the shared defaults from **Connections & defaults**.',
                 hint: 'Small jobs, small model. Your wallet will thank you.',
             },
             {

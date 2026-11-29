@@ -14,7 +14,7 @@ export const refreshedKnowledgeCases = [
     ['Where are Note tools on my phone?', 'notes.phone-tools', 'Note tools reveals formatting'],
     ['How do I stop the top bar label from moving?', 'appearance.topbar-marquee', 'Turn the switch off to keep the ellipsis instead'],
     ['How do I make a companion skip user messages?', 'agents.skip-user-messages', 'counts replies only'],
-    ['Where is Skip user messages in recent messages for a reply rewriter?', 'agents.skip-user-messages', 'Skip user messages in recent messages'],
+    ['Where is Skip user messages in recent messages for a reply rewriter?', 'agents.skip-user-messages', 'Recent messages to read'],
     ['How do I skip user messages in Mewmory search cues?', 'mewmory.skip-user-cues', 'last eight non-user messages'],
     ['Does Skip user messages in search cues stop Mewmory memory updates reading my messages?', 'mewmory.skip-user-cues', 'Memory updates still read the whole chat'],
     ['How do I auto-run post-gen agents on chosen companions?', 'agents.companion-output-targets', 'Chosen companions'],

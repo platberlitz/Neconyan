@@ -222,7 +222,7 @@
                         <div><h4 id="ica--connection-group-title">Connection profiles</h4><p>Choose the model connection used by agents and companions.</p></div>
                     </div>
                     <label class="ica--profile-label"><span>Default connection profile</span><select id="ica--connectionProfile" class="text_pole" title="Which connection profile to use when an agent does not have its own editor profile override. Leave this on the selected Connection Manager profile to follow the active profile."><option value="">Current connection</option></select></label>
-                    <div id="ica--connectionFallbacks" class="ica--fallback-list" data-ica-fallback-key="connectionFallbacks" data-ica-fallback-noun="post-generation"></div>
+                    <div id="ica--connectionFallbacks" class="ica--fallback-list" data-ica-fallback-key="connectionFallbacks" data-ica-fallback-noun="reply"></div>
                     <label class="ica--profile-label"><span>Companion connection profile</span><select id="ica--companionConnectionProfile" class="text_pole" title="Which connection profile Companion agents use when they do not have their own editor profile override. Leave empty to share the default above."><option value="">Default connection</option></select><small class="ica--profile-help">Use a quick, inexpensive model for notes that run after replies.</small></label>
                     <div id="ica--companionConnectionFallbacks" class="ica--fallback-list" data-ica-fallback-key="companionConnectionFallbacks" data-ica-fallback-noun="companion"></div>
                     <label class="ica--profile-label"><span>Fix trackers connection profile</span><select id="ica--trackerRepairConnectionProfile" class="text_pole" title="Which connection profile Fix trackers uses when it re-runs tracker agents. Leave empty to use each tracker's usual connection."><option value="">Each tracker's usual connection</option></select><small class="ica--profile-help">Used only when you press Fix trackers. A chosen profile uses its own model.</small></label>
@@ -310,7 +310,7 @@
         <p data-ica-bulk-error role="alert" hidden></p>
         <p class="ica--regex-note">Choose which properties to change. Leave a field at its default to skip it.</p>
         <div class="ica--editor-row flex-container flexGap5">
-            <label class="flex1">Injection Role<select id="ica--bulkEdit-role" class="text_pole"><option value="" selected>Don't change</option><option value="0">System</option><option value="1">User</option><option value="2">Assistant</option></select></label>
+            <label class="flex1">Sent as<select id="ica--bulkEdit-role" class="text_pole"><option value="" selected>Don't change</option><option value="0">System</option><option value="1">User</option><option value="2">Assistant</option></select></label>
             <label class="flex1">Run timing<select id="ica--bulkEdit-phase" class="text_pole"><option value="" selected>Don't change</option><option value="pre">Before reply</option><option value="post">After reply</option><option value="both">Before and after</option></select></label>
         </div>
         <div class="ica--editor-row flex-container flexGap5">
@@ -318,7 +318,7 @@
             <label class="flex1">Edits the reply<select id="ica--bulkEdit-promptEnabled" class="text_pole"><option value="" selected>Don't change</option><option value="true">Enabled</option><option value="false">Disabled</option></select></label>
         </div>
         <div class="ica--editor-row flex-container flexGap5">
-            <label class="flex1">Utility Post-Process Enabled<select id="ica--bulkEdit-ppEnabled" class="text_pole"><option value="" selected>Don't change</option><option value="true">Enabled</option><option value="false">Disabled</option></select></label>
+            <label class="flex1">Save or add fixed text<select id="ica--bulkEdit-ppEnabled" class="text_pole"><option value="" selected>Don't change</option><option value="true">Enabled</option><option value="false">Disabled</option></select></label>
             <label class="flex1">Scan World Info<select id="ica--bulkEdit-scan" class="text_pole"><option value="" selected>Don't change</option><option value="true">Enabled</option><option value="false">Disabled</option></select></label>
         </div>
     </div>

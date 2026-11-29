@@ -200,13 +200,14 @@ describe('in-chat agents generation UI wiring', () => {
         expect(extensionStyleSource).toContain('.ica--companion-core-grid');
         expect(extensionStyleSource).toContain('grid-template-columns: repeat(4, minmax(0, 1fr));');
         expect(editorTemplateSource).toContain('Share one request with linked companions');
-        expect(editorTemplateSource).toContain('Companions that share this request');
+        expect(editorTemplateSource).toContain('Shares one request with');
         expect(editorTemplateSource).toContain('Turn it on to list your enabled companions');
         expect(editorTemplateSource).toContain('ica--editor-companion-sendContextToCompanions');
         expect(editorTemplateSource).toContain('Send latest notes to other companions');
+        expect(editorTemplateSource).toContain('Sends notes to');
         expect(editorTemplateSource).toContain('ica--editor-companion-contextRecipientAgentIds');
         expect(editorTemplateSource).toContain('ica--editor-companion-waitForDependencies');
-        expect(editorTemplateSource).toContain('Delay until selected companions finish');
+        expect(editorTemplateSource).toContain('Wait for linked companions');
         expect(editorTemplateSource).toContain('<span>Keep in chat</span>');
         expect(editorTemplateSource).toContain('Notes to keep');
         expect(editorTemplateSource).toContain('Keeps this agent\'s most recent notes in the AI\'s context. Only notes that finished generating are counted.');

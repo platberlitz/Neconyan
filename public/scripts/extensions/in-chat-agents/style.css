@@ -603,16 +603,17 @@ button.ica--card-pill--version-update {
 }
 
 .ica--editor-section-actions .menu_button_icon:is(#ica--editor-preview-prompt, #ica--editor-refine, #ica--editor-fullscreen) {
-    width: 34px;
-    min-width: 34px;
-    height: 34px;
-    min-height: 34px;
-    padding: 0;
+    width: auto;
+    min-width: 0;
+    min-height: 36px;
+    padding: 6px 12px;
+    gap: 6px;
     justify-content: center;
+    white-space: nowrap;
 }
 
 .ica--editor-section-actions .menu_button_icon:is(#ica--editor-preview-prompt, #ica--editor-refine, #ica--editor-fullscreen) > span {
-    display: none;
+    display: inline;
 }
 
 .ica--editor.ica--editor-fullscreen {
@@ -5326,7 +5327,7 @@ body.reduced-motion .ica--card-toggle::after {
     margin-bottom: 0;
     flex: 1 1 16rem;
 }
-#ica--settings .ica--library-panel-header .ica--subview-heading h3 {
+#ica--settings .ica--view-panel .ica--subview-heading h3 {
     margin: 0;
     padding: 0;
     border: 0;
@@ -6316,6 +6317,163 @@ body.reduced-motion .ica--card-toggle::after {
 
 .ica--tpanel-agent--dice .neco-dice {
     width: 100%;
+}
+
+/* ── Editor touch-friendly multi-select pickers & aligned Quick settings checkboxes ── */
+
+.ica--multi-select-backing {
+    display: none;
+}
+
+.ica--multi-picker-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    width: 100%;
+}
+
+.ica--multi-picker-title {
+    font-weight: 600;
+    color: var(--SmartThemeBodyColor);
+}
+
+.ica--multi-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    border-radius: var(--neconyan-control-radius, 12px);
+    border: 1px solid var(--ica-border, var(--SmartThemeBorderColor));
+    background: var(--ica-surface-soft, var(--ica-soft));
+    min-width: 0;
+}
+
+.ica--multi-picker-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.ica--multi-picker-count {
+    font-size: calc(var(--mainFontSize) * 0.84);
+    color: var(--ica-muted, var(--SmartThemeEmColor));
+    font-variant-numeric: tabular-nums;
+}
+
+.ica--multi-picker-clear {
+    min-height: 32px;
+    padding: 4px 10px;
+    margin: 0;
+    font-size: calc(var(--mainFontSize) * 0.84);
+}
+
+.ica--multi-picker-filter {
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+}
+
+.ica--multi-picker-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    max-height: 220px;
+    overflow-y: auto;
+    padding: 2px 0;
+}
+
+.ica--multi-picker-option {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 6px 10px;
+    margin: 0;
+    border-radius: var(--neconyan-control-radius, 10px);
+    border: 1px solid var(--ica-border, var(--SmartThemeBorderColor));
+    background: var(--neco-surface, var(--SmartThemeBlurTintColor));
+    color: var(--SmartThemeBodyColor);
+    cursor: pointer;
+    user-select: none;
+    max-width: 100%;
+    transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.ica--multi-picker-option.is-selected {
+    border-color: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    background: color-mix(in srgb, var(--neco-ginger, var(--SmartThemeQuoteColor)) 14%, var(--neco-surface, var(--SmartThemeBlurTintColor)));
+}
+
+.ica--multi-picker-option input[type='checkbox'] {
+    flex: 0 0 auto;
+    margin: 0;
+}
+
+.ica--multi-picker-option-label {
+    overflow-wrap: anywhere;
+    line-height: 1.3;
+}
+
+.ica--multi-picker-empty {
+    margin: 0;
+    font-size: calc(var(--mainFontSize) * 0.86);
+    color: var(--ica-muted, var(--SmartThemeEmColor));
+}
+
+.ica--quick-checkbox {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 4px 2px;
+    margin: 0;
+    cursor: pointer;
+}
+
+.ica--quick-checkbox input[type='checkbox'] {
+    flex: 0 0 auto;
+    margin: 0;
+}
+
+@media (max-width: 768px) {
+    .ica--editor-section-actions {
+        width: 100%;
+    }
+
+    .ica--editor-section-actions .menu_button_icon:is(#ica--editor-preview-prompt, #ica--editor-refine, #ica--editor-fullscreen) {
+        min-height: 44px;
+        padding: 8px 12px;
+        flex: 1 1 auto;
+    }
+
+    .ica--multi-picker-option {
+        min-height: 44px;
+        padding: 8px 12px;
+        flex: 1 1 100%;
+    }
+
+    .ica--multi-picker-clear {
+        min-height: 44px;
+        padding: 8px 14px;
+    }
+
+    .ica--quick-checkbox {
+        min-height: 44px;
+        padding: 6px 2px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ica--multi-picker-option {
+        transition: none;
+    }
+}
+
+body.reduced-motion .ica--multi-picker-option {
+    transition: none;
 }
 
 .neco-dice {

@@ -187,7 +187,7 @@ function buildBatchPillsHtml(agent, companion, batchSummary) {
     const group = batchSummary?.groupByAgent?.get(agent.id);
     if (group) {
         const partners = group.ids.filter(id => id !== agent.id).map(id => getAgentById(id)?.name || 'another companion');
-        pills.push(buildPillHtml(`batch group ${group.number}`, {
+        pills.push(buildPillHtml(`shared request ${group.number}`, {
             title: `Runs in one request with ${partners.join(', ')}`,
             modifier: 'ica--card-pill--batch',
         }));

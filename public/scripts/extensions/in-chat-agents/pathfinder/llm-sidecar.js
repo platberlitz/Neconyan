@@ -16,7 +16,7 @@ function notifySidecarIssue(message, level = 'warning') {
         return;
     }
     lastSidecarIssueToastAt = now;
-    globalThis.toastr?.[level]?.(message, 'Pawthfinder sidecar');
+    globalThis.toastr?.[level]?.(message, 'Pawthfinder');
 }
 
 /**
