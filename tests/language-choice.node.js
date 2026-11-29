@@ -20,13 +20,13 @@ const requestWith = acceptLanguage => ({ headers: acceptLanguage === undefined ?
 // C8-U1, written rows: [tag, result]. The whole-tag rows are generated from lang.json below.
 const SINGLE_ROWS = [
     // bare codes
-    ['de', 'de-de'], ['it', 'it-it'], ['fr', 'fr-fr'], ['es', 'es-es'], ['pt', 'pt-pt'], ['nl', 'nl-nl'], ['ru', 'ru-ru'],
+    ['de', 'de-de'], ['it', 'it-it'], ['fr', 'fr-fr'], ['es', 'es-es'], ['pt', 'pt-br'], ['nl', 'nl-nl'], ['ru', 'ru-ru'],
     ['ja', 'ja-jp'], ['ko', 'ko-kr'], ['ar', 'ar-sa'], ['is', 'is-is'], ['uk', 'uk-ua'], ['vi', 'vi-vn'], ['th', 'th-th'],
     ['zh', 'zh-cn'], ['tr', 'tr-tr'],
     // regions
     ['de-AT', 'de-de'], ['de-CH', 'de-de'], ['de-LI', 'de-de'], ['de-LU', 'de-de'], ['it-CH', 'it-it'], ['it-SM', 'it-it'],
     ['fr-CA', 'fr-fr'], ['fr-CH', 'fr-fr'], ['fr-BE', 'fr-fr'], ['es-419', 'es-es'], ['es-MX', 'es-es'], ['es-AR', 'es-es'],
-    ['es-US', 'es-es'], ['pt-BR', 'pt-pt'], ['pt-AO', 'pt-pt'], ['pt-MZ', 'pt-pt'], ['nl-BE', 'nl-nl'], ['ar-EG', 'ar-sa'],
+    ['es-US', 'es-es'], ['pt-BR', 'pt-br'], ['pt-AO', 'pt-br'], ['pt-MZ', 'pt-br'], ['nl-BE', 'nl-nl'], ['ar-EG', 'ar-sa'],
     ['ar-AE', 'ar-sa'], ['ar-MA', 'ar-sa'], ['ru-UA', 'ru-ru'], ['ru-BY', 'ru-ru'], ['ko-KP', 'ko-kr'],
     // English
     ['en', 'en'], ['en-US', 'en'], ['en-GB', 'en'], ['en-AU', 'en'], ['en-IN', 'en'],
@@ -52,13 +52,13 @@ const wholeTagRows = () => codes.map(code => [code, [code, code.toUpperCase(), b
 const LIST_ROWS = [
     [['nb', 'de-DE', 'en-US'], 'de-de'], [['nb', 'en-US', 'de'], 'en'], [['en-GB', 'de-DE'], 'en'], [['pl', 'it'], 'it-it'],
     [['fr-CH', 'de-DE'], 'fr-fr'], [['de-AT', 'it-IT'], 'de-de'], [['*', 'de'], 'de-de'], [['x-pirate', 'de'], 'de-de'],
-    [['', 'de'], 'de-de'], [['de', 'de-DE', 'en', 'en-GB', 'en-US'], 'de-de'], [['pt-BR', 'pt', 'en', 'en-GB', 'en-US'], 'pt-pt'],
-    [['xx', 'pt-PT'], 'pt-pt'], [['de-DE', 'de', 'en'], 'de-de'], [[], 'en'],
+    [['', 'de'], 'de-de'], [['de', 'de-DE', 'en', 'en-GB', 'en-US'], 'de-de'], [['pt-BR', 'pt', 'en', 'en-GB', 'en-US'], 'pt-br'],
+    [['xx', 'pt-PT'], 'pt-br'], [['de-DE', 'de', 'en'], 'de-de'], [[], 'en'],
     // how an English preference stays English (plan 4.3): an English tag ends the search wherever it stands
     [['en-US', 'de-DE'], 'en'], [['en-GB', 'de'], 'en'], [['nb', 'de', 'en'], 'de-de'],
     // measured navigator.languages (Chromium 148 and Edge 155, profile Preferences, no flags)
     [['de', 'en-US', 'en'], 'de-de'], [['it', 'en-US', 'en'], 'it-it'], [['ar', 'en-US', 'en'], 'ar-sa'],
-    [['pt-BR', 'en'], 'pt-pt'], [['zh-HK', 'en'], 'zh-tw'], [['de-CH', 'en-US', 'en'], 'de-de'], [['en-US', 'en'], 'en'],
+    [['pt-BR', 'en'], 'pt-br'], [['zh-HK', 'en'], 'zh-tw'], [['de-CH', 'en-US', 'en'], 'de-de'], [['en-US', 'en'], 'en'],
 ];
 
 // C8-U5: [stored value, browser languages, result].
@@ -82,8 +82,8 @@ const HEADER_ROWS = [
     ['de,de-DE;q=0.9,en;q=0.8,en-GB;q=0.7,en-US;q=0.6', 'de-de'], // measured: Edge 155, German interface (--lang=de-DE, plan check)
     ['it,en-US;q=0.9,en;q=0.8', 'it-it'], // measured: Chromium 148 and Edge 155, list it,en-US,en
     ['it-IT,it;q=0.9,en-US;q=0.8,en;q=0.7', 'it-it'], // constructed: Italian (Italy)
-    ['pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7', 'pt-pt'], // constructed: Portuguese (Brazil), then American English
-    ['pt-BR,pt;q=0.9,en;q=0.8', 'pt-pt'], // measured: Chromium 148 and Edge 155, list pt-BR,en
+    ['pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7', 'pt-br'], // constructed: Portuguese (Brazil), then American English
+    ['pt-BR,pt;q=0.9,en;q=0.8', 'pt-br'], // measured: Chromium 148 and Edge 155, list pt-BR,en
     ['fr-CA,fr;q=0.9,en-CA;q=0.8,en;q=0.7', 'fr-fr'], // constructed: French (Canada)
     ['es-419,es;q=0.9', 'es-es'], // measured: Chromium 148 full binary, Spanish (Latin America) interface (plan check)
     ['es-419,es;q=0.9,en;q=0.8', 'es-es'], // measured: Chromium 148, list es-419,en (plan check)
@@ -135,9 +135,10 @@ test('C8-U3 a language with two dictionaries needs a variant rule, and none is g
         assert.equal(typeof VARIANT_RULES[primary], 'function', `lang.json has several ${primary} dictionaries and page-locale.js has no VARIANT_RULES entry for ${primary}`);
     }
     // A made-up second Portuguese dictionary with no rule: nothing is guessed for the bare language, and the whole tag still wins.
-    const withSecondPortuguese = [...codes, 'pt-br'];
+    const withSecondPortuguese = [...codes, 'pt-ao'];
     assert.equal(pickLocale(['pt'], withSecondPortuguese), 'en');
     assert.equal(pickLocale(['pt-BR'], withSecondPortuguese), 'pt-br');
+    assert.equal(pickLocale(['pt-AO'], withSecondPortuguese), 'pt-ao');
 });
 
 test('C8-U4 the rule only ever returns a lang.json code or English, whatever it is given', async () => {
@@ -174,8 +175,9 @@ test('C8-U5 a stored choice is matched as a whole tag; with nothing stored the b
     for (const [stored, browser, expected] of STORED_ROWS) {
         assert.equal(chooseBrowserLocale(stored, browser, codes), expected, `stored ${JSON.stringify(stored)}, browser ${JSON.stringify(browser)}`);
     }
-    // The stored rule alone: a supported code in any case, anything else (English, old or unknown values) is English.
-    assert.equal(pickStoredLocale('Pt-PT', codes), 'pt-pt');
+    assert.equal(pickStoredLocale('Pt-PT', codes), 'pt-br');
+    assert.equal(pickStoredLocale('PT-BR', codes), 'pt-br');
+    assert.equal(pickStoredLocale('pt-AO', codes), 'en');
     assert.equal(pickStoredLocale('en', codes), 'en');
     assert.equal(pickStoredLocale('de', codes), 'en');
 });
@@ -220,6 +222,10 @@ test('C8-U6 the browser helpers read navigator and storage, and fall back the wa
         assert.equal(storedLanguage(), 'DE-DE');
         assert.equal(requestedLocale(), 'de-de');
     });
+    await withGlobals({ navigator: { languages: ['it'], language: 'it' }, localStorage: storage('Pt-pT') }, () => {
+        assert.equal(storedLanguage(), 'pt-br');
+        assert.equal(requestedLocale(), 'pt-br');
+    });
     await withGlobals({ navigator: { languages: ['it'], language: 'it' }, localStorage: brokenStorage }, () => {
         assert.equal(storedLanguage(), null);
         assert.equal(requestedLocale(), 'it');
@@ -234,9 +240,10 @@ test('C8-U7 the server pages choose their language from Accept-Language as brows
     }
 });
 
-test('C8-U8 the Portuguese entry of lang.json is labelled Português (Brasil) and keeps its code', () => {
-    const entries = languages.filter(language => language.lang === 'pt-pt');
+test('C8-U8 the sole Portuguese entry of lang.json is Brazilian Portuguese', () => {
+    const entries = languages.filter(language => language.lang.startsWith('pt-'));
     assert.equal(entries.length, 1);
+    assert.equal(entries[0].lang, 'pt-br');
     assert.equal(entries[0].display, 'Português (Brasil)');
     for (const language of languages) assert.equal(language.display.includes('Portuguese brazil'), false, language.lang);
 });

@@ -57,10 +57,15 @@ const LOGIN_LOCALE_ROUTES = (() => {
         const languages = JSON.parse(fs.readFileSync(path.join(localesRoot, 'lang.json'), 'utf8'));
         routes.add('/locales/lang.json');
         for (const { lang } of languages) {
-            if (typeof lang === 'string' && /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/.test(lang)) {
+            if (typeof lang === 'string' && lang !== 'pt-pt' && /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/.test(lang)) {
                 routes.add(`/locales/${lang}.json`);
                 routes.add(`/locales/neconyan/${lang}.json`);
             }
+        }
+        // The compatibility redirects are useful only when their target is in the registry.
+        if (routes.has('/locales/pt-br.json')) {
+            routes.add('/locales/pt-pt.json');
+            routes.add('/locales/neconyan/pt-pt.json');
         }
     } catch (error) {
         console.warn('Could not read the language list for the sign-in page:', error.message);

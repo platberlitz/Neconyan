@@ -1249,35 +1249,33 @@ function addExtensionScript(name, manifest) {
  * @param {string} name Extension name
  * @param {object} manifest Manifest object
  */
-function addExtensionLocale(name, manifest) {
+async function addExtensionLocale(name, manifest) {
     // No i18n data in the manifest
     if (!manifest.i18n || typeof manifest.i18n !== 'object') {
-        return Promise.resolve();
+        return;
     }
 
     const currentLocale = getCurrentLocale();
-    const localeFile = manifest.i18n[currentLocale];
+    const localeFiles = [manifest.i18n[currentLocale]];
+    if (currentLocale === 'pt-br') localeFiles.push(manifest.i18n['pt-pt']);
 
-    // Manifest doesn't provide a locale file for the current locale
-    if (!localeFile) {
-        return Promise.resolve();
-    }
-
-    return fetch(getExtensionAssetUrl(name, localeFile))
-        .then(async response => {
+    for (const localeFile of localeFiles) {
+        if (!localeFile) continue;
+        try {
+            const response = await fetch(getExtensionAssetUrl(name, localeFile));
             if (!response.ok) {
                 throw new Error(`HTTP ${response.status}: ${response.statusText}`);
             }
 
             const data = await response.json();
-
-            if (data && typeof data === 'object') {
+            if (data && typeof data === 'object' && (currentLocale !== 'pt-br' || !Array.isArray(data))) {
                 addLocaleData(currentLocale, data);
+                return;
             }
-        })
-        .catch(err => {
+        } catch (err) {
             console.log('Could not load extension locale data for ' + name, err);
-        });
+        }
+    }
 }
 
 /**

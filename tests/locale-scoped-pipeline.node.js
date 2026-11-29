@@ -164,22 +164,22 @@ test('after a catalogue write and a simulated machine fill, no scoped string rea
             assert.equal(committedCatalogue[key], catalogue[key], `registered English differs from the builder for ${key}`);
         }
 
-        // 2b. The scratch copies of the pt-pt files may already hold translated scoped entries (the real ones, once they are translated).
+        // 2b. The scratch copies of the pt-br files may already hold translated scoped entries (the real ones, once they are translated).
         //     Remove them from the scratch copies only, so the fill below makes them and the exact XX: checks stay; keep what else the
         //     supplement held, to check the fill leaves it alone.
         const scratchLocale = file => join(scratch, 'public', 'locales', file);
-        for (const file of ['pt-pt.json', 'neconyan/pt-pt.json']) {
+        for (const file of ['pt-br.json', 'neconyan/pt-br.json']) {
             const table = JSON.parse(readFileSync(scratchLocale(file), 'utf8'));
             writeFileSync(scratchLocale(file), `${JSON.stringify(Object.fromEntries(Object.entries(table).filter(([key]) => !key.startsWith('scoped.'))), null, 2)}\n`);
         }
-        const supplementBeforeFill = JSON.parse(readFileSync(scratchLocale('neconyan/pt-pt.json'), 'utf8'));
+        const supplementBeforeFill = JSON.parse(readFileSync(scratchLocale('neconyan/pt-br.json'), 'utf8'));
         const { dictionary: dictionaryBeforeFill } = assembleLocaleData({
-            base: JSON.parse(readFileSync(scratchLocale('pt-pt.json'), 'utf8')),
+            base: JSON.parse(readFileSync(scratchLocale('pt-br.json'), 'utf8')),
             supplement: supplementBeforeFill,
             catalogue: JSON.parse(readFileSync(join(worktreeLocales, 'neconyan', 'en-aliases.json'), 'utf8')),
         });
 
-        // 3. Fill pt-pt with a stand-in translator. The command is set for that child process only.
+        // 3. Fill pt-br with a stand-in translator. The command is set for that child process only.
         const translator = join(scratch, 'fake-translator.cjs');
         writeFileSync(translator, [
             'let input = \'\';',
@@ -189,16 +189,16 @@ test('after a catalogue write and a simulated machine fill, no scoped string rea
             '});',
         ].join('\n'));
         const fill = spawnSync(process.execPath, [script], { cwd: scratch, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: {
-            ...process.env, NECONYAN_TRANSLATION_COMMAND: `"${process.execPath}" "${translator}"`, NECONYAN_TRANSLATION_LANGS: 'pt-pt',
+            ...process.env, NECONYAN_TRANSLATION_COMMAND: `"${process.execPath}" "${translator}"`, NECONYAN_TRANSLATION_LANGS: 'pt-br',
         } });
         assert.equal(fill.status, 0, fill.stderr + fill.stdout);
         assert.equal(process.env.NECONYAN_TRANSLATION_COMMAND, environmentBefore, 'the variable was set for the child process only');
 
-        // 4. Assemble the filled pt-pt files exactly as the page does.
+        // 4. Assemble the filled pt-br files exactly as the page does.
         const read = file => JSON.parse(readFileSync(join(scratch, 'public', 'locales', file), 'utf8'));
         const filledCatalogue = read('neconyan/en.json');
-        const supplement = read('neconyan/pt-pt.json');
-        const base = read('pt-pt.json');
+        const supplement = read('neconyan/pt-br.json');
+        const base = read('pt-br.json');
         const { dictionary, scoped } = assembleLocaleData({ base, supplement, catalogue: filledCatalogue });
         const scopedEntries = Object.entries(filledCatalogue).filter(([key]) => key.startsWith('scoped.'));
         assert.equal(scopedEntries.length, expectedScopedCount);

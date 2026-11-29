@@ -1,4 +1,4 @@
-import { addLanguageOptions, browserLanguages, initialLanguageChoice, isNewLanguageInstallation, readLanguageChoice, saveLanguagePreference, storedLanguage, writeLanguageChoice, BROWSER_LANGUAGE } from './page-locale.js';
+import { addLanguageOptions, browserLanguages, initialLanguageChoice, isNewLanguageInstallation, normalizeLanguageList, normalizeLocaleId, readLanguageChoice, saveLanguagePreference, storedLanguage, writeLanguageChoice, BROWSER_LANGUAGE } from './page-locale.js';
 import { registerDebugFunction } from './power-user.js';
 import { updateSecretDisplay } from './secrets.js';
 import { assembleLocaleData, isScopedKey, tableForKey } from './locale-assembly.js';
@@ -62,7 +62,7 @@ export function addLocaleData(localeId, data) {
         return;
     }
 
-    if (localeId !== localeFile) {
+    if (normalizeLocaleId(localeId) !== localeFile) {
         console.debug('Ignoring addLocaleData call for different locale', localeId);
         return;
     }
@@ -385,7 +385,7 @@ export function applyLocale(root = document, { retainProvenance = true } = {}) {
     }
 }
 
-function addLanguagesToDropdown() {
+function addLanguagesToDropdown(stored) {
     const selects = document.querySelectorAll('#ui_language_select');
     for (const select of selects) {
         addLanguageOptions(select, langs);
@@ -394,8 +394,7 @@ function addLanguagesToDropdown() {
             browserOption.dataset.i18n = 'Follow browser';
             browserOption.textContent = translate('Follow browser');
         }
-        const stored = storedLanguage();
-        select.value = stored === BROWSER_LANGUAGE || initialChoice.record?.mode === 'browser' ? '' : (stored || localeFile);
+        select.value = stored === BROWSER_LANGUAGE || initialChoice.record?.mode === 'browser' ? '' : initialChoice.locale;
     }
 }
 
@@ -403,13 +402,14 @@ export async function initLocales(installationData) {
     try {
         const response = await fetch('/locales/lang.json');
         if (!response.ok) throw new Error('Language list unavailable');
-        langs = await response.json();
-        if (!Array.isArray(langs) || langs.some(language => typeof language.lang !== 'string' || typeof language.display !== 'string')) throw new Error('Invalid language list');
+        langs = normalizeLanguageList(await response.json());
+        if (langs.some(language => typeof language.display !== 'string')) throw new Error('Invalid language list');
     } catch (error) {
         console.warn('Language list unavailable; using English.', error);
         langs = [];
     }
-    initialChoice = initialLanguageChoice(storedLanguage(), browserLanguages(), langs.map(language => language.lang), {
+    const stored = storedLanguage();
+    initialChoice = initialLanguageChoice(stored, browserLanguages(), langs.map(language => language.lang), {
         record: readLanguageChoice(), newInstallation: isNewLanguageInstallation(installationData),
     });
     if (langs.length && initialChoice.record) writeLanguageChoice(initialChoice.record);
@@ -423,7 +423,7 @@ export async function initLocales(installationData) {
     if (localeFile !== 'en' && !hasLocaleData) localeFile = 'en';
     document.documentElement.lang = localeFile;
     applyLocale();
-    addLanguagesToDropdown();
+    addLanguagesToDropdown(stored);
     updateSecretDisplay();
 
     $('#ui_language_select').on('change', function () {

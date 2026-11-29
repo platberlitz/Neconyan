@@ -233,35 +233,42 @@ test('the catalogue can be written and listed without a translator, and one lang
         assert.deepEqual(calls(), [], 'the translator was invoked by a catalogue-only run');
 
         // A bad language selection fails before any work, and without a command the builder only reports.
-        const unknown = spawnSync(process.execPath, [script], { cwd: scratch, encoding: 'utf8', env: { ...env, NECONYAN_TRANSLATION_LANGS: 'pt-br' } });
+        const unknown = spawnSync(process.execPath, [script], { cwd: scratch, encoding: 'utf8', env: { ...env, NECONYAN_TRANSLATION_LANGS: 'xx-yy' } });
         assert.notEqual(unknown.status, 0);
-        assert.match(unknown.stderr, /Unknown language pt-br/);
+        assert.match(unknown.stderr, /Unknown language xx-yy/);
         const empty = spawnSync(process.execPath, [script], { cwd: scratch, encoding: 'utf8', env: { ...env, NECONYAN_TRANSLATION_LANGS: ' , ' } });
         assert.notEqual(empty.status, 0);
         assert.match(empty.stderr, /names no language/);
-        const report = spawnSync(process.execPath, [script], { cwd: scratch, encoding: 'utf8', env: { ...env, NECONYAN_TRANSLATION_COMMAND: '', NECONYAN_TRANSLATION_LANGS: 'pt-pt' } });
+        const report = spawnSync(process.execPath, [script], { cwd: scratch, encoding: 'utf8', env: { ...env, NECONYAN_TRANSLATION_COMMAND: '', NECONYAN_TRANSLATION_LANGS: 'pt-br' } });
         assert.equal(report.status, 0, report.stderr);
-        assert.deepEqual(JSON.parse(report.stdout).locales, ['pt-pt']);
+        assert.deepEqual(JSON.parse(report.stdout).locales, ['pt-br']);
         assert.deepEqual(calls(), [], 'the translator was invoked by a report-only run');
 
         // Selecting one language translates that supplement's missing keys and touches no other file.
         // Leave Portuguese exactly five keys short of the catalogue so a single batch covers them; a key
         // the base dictionary already translates does not count as missing, so take keys it lacks.
-        const base = JSON.parse(readFileSync(join(scratch, 'public', 'locales', 'pt-pt.json'), 'utf8'));
+        const basePath = join(scratch, 'public', 'locales', 'pt-br.json');
+        const baseText = readFileSync(basePath, 'utf8');
+        const base = JSON.parse(baseText);
         const missing = Object.keys(catalogue).filter(key => !Object.hasOwn(base, key)).slice(0, 5);
         assert.equal(missing.length, 5);
         const portuguese = Object.fromEntries(Object.entries(catalogue).filter(([key]) => !missing.includes(key)));
-        writeFileSync(join(supplements, 'pt-pt.json'), JSON.stringify(portuguese, null, 2) + '\n');
-        const before = Object.fromEntries(readdirSync(supplements).map(name => [name, readFileSync(join(supplements, name), 'utf8')]));
-        const translated = spawnSync(process.execPath, [script], { cwd: scratch, encoding: 'utf8', env: { ...env, NECONYAN_TRANSLATION_LANGS: 'pt-pt' } });
-        assert.equal(translated.status, 0, translated.stderr);
-        assert.deepEqual(calls(), ['Português (Brasil)'], `expected exactly one translator call, for Portuguese\n${translated.stdout}${translated.stderr}`);
-        const after = readSupplement('pt-pt');
-        for (const key of missing) assert.equal(after[key], `${catalogue[key]} [Português (Brasil)]`, `untranslated: ${key}`);
-        assert.equal(Object.keys(after).length, Object.keys(catalogue).length);
-        for (const name of Object.keys(before)) {
-            if (name === 'pt-pt.json') continue;
-            assert.equal(readFileSync(join(supplements, name), 'utf8'), before[name], `${name} changed by a Portuguese-only run`);
+        const snapshot = () => Object.fromEntries(readdirSync(supplements).sort().map(name => [name, readFileSync(join(supplements, name), 'utf8')]));
+        const expected = { ...portuguese };
+        for (const key of missing) expected[key] = `${catalogue[key]} [Português (Brasil)]`;
+        for (const selection of ['pt-br', 'pt-pt', 'pt-pt, pt-br']) {
+            writeFileSync(join(supplements, 'pt-br.json'), JSON.stringify(portuguese, null, 2) + '\n');
+            rmSync(trace, { force: true });
+            const before = snapshot();
+            assert.ok(!Object.hasOwn(before, 'pt-pt.json'), 'a legacy supplement already exists');
+            const translated = spawnSync(process.execPath, [script], { cwd: scratch, encoding: 'utf8', env: { ...env, NECONYAN_TRANSLATION_LANGS: selection } });
+            assert.equal(translated.status, 0, translated.stderr);
+            assert.deepEqual(calls(), ['Português (Brasil)'], `expected one translator call for ${selection}\n${translated.stdout}${translated.stderr}`);
+            const after = snapshot();
+            assert.deepEqual(Object.keys(after), Object.keys(before), `supplement filenames changed for ${selection}`);
+            assert.deepEqual(Object.keys(after).filter(name => after[name] !== before[name]), ['pt-br.json'], selection);
+            assert.deepEqual(JSON.parse(after['pt-br.json']), expected, selection);
+            assert.equal(readFileSync(basePath, 'utf8'), baseText, selection);
         }
     } finally {
         rmSync(scratch, { recursive: true, force: true });

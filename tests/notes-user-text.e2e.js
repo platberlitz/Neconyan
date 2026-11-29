@@ -211,7 +211,7 @@ test('an interface sentence holding the user\'s words is translated whole, in it
 
 test('the reader keeps a heading named like an interface word in its fold label, before and after folding', async ({ page }) => {
     await openNotes(page);
-    // 'Home' as in pt-pt.json; the fold wording is hypothetical, no language has it yet.
+    // 'Home' as in pt-br.json; the fold wording is hypothetical, no language has it yet.
     await renderNote(page, { Home: 'Início', 'Close ${0}': 'Fechar ${0}', 'Fold ${0}': 'Recolher ${0}', 'Show ${0}': 'Mostrar ${0}',
         'Fold section': 'Recolher secção', 'Show section': 'Mostrar secção' }, '# Home\n\nSome text.\n\n# Close the door\n\nMore text.');
     const result = await page.evaluate(async () => {
@@ -240,7 +240,7 @@ test('an embedded note inside an element the note gave a title keeps its control
     await openNotes(page);
     const text = '<div title="Home">![[Home]]</div>\n\n![[Home]]';
     const embed = start => ({ start, end: start + 9, status: 'rendered', noteId: 'n_0000000000000002', path: 'Home.md', title: 'Home', text: 'Close the door', fragment: '' });
-    // 'Home' and 'Close ${0}' as in pt-pt.json; complete translations of the embed's own wording, which no language has yet.
+    // 'Home' and 'Close ${0}' as in pt-br.json; complete translations of the embed's own wording, which no language has yet.
     await renderNote(page, { Home: 'Início', 'Close ${0}': 'Fechar ${0}', 'Open ${0}': 'Abrir ${0}', 'Open note': 'Abrir nota',
         'Fold embed': 'Recolher incorporação', 'Show embed': 'Mostrar incorporação' }, text, [embed(text.indexOf('![[')), embed(text.lastIndexOf('![['))]);
     const result = await page.evaluate(async () => {
@@ -299,7 +299,7 @@ test('the Codex review\'s mixed captions translate their wording and keep a name
     const result = await page.evaluate(async sources => {
         const { h, button, field, headingOutline, userPhrase, localizeControls } = window.notesModules;
         const { parsePropertyValue, propertyInput } = await import('/public/scripts/notebooks/property-values.js');
-        // Hypothetical entries for the three instructions (German word order for one of them); 'Home' and 'Close ${0}' as in pt-pt.json.
+        // Hypothetical entries for the three instructions (German word order for one of them); 'Home' and 'Close ${0}' as in pt-br.json.
         const dictionary = { Home: 'Início', 'Close ${0}': 'Fechar ${0}', 'Edit ${0}': '${0} bearbeiten',
             'Choose an entry in ${0}.': 'Escolha uma entrada em ${0}.', 'Web link: ${0}': 'Ligação web: ${0}' };
         window.notesDictionary = dictionary;
@@ -331,7 +331,7 @@ test('a property cell with no value translates Not set and its instruction and k
         const { clear, setButtonPressed } = await import('/public/scripts/notebooks/dom.js');
         const { parsePropertyValue } = await import('/public/scripts/notebooks/property-values.js');
         const { t, translate } = await import('/public/scripts/i18n.js');
-        // 'Home' and 'Not set' as in pt-pt.json; the instruction entry is hypothetical, with the names in another order.
+        // 'Home' and 'Not set' as in pt-br.json; the instruction entry is hypothetical, with the names in another order.
         const dictionary = { Home: 'Início', 'Not set': 'Não definido', 'Close ${0}': 'Fechar ${0}', 'Edit ${0} for ${1}': 'Editar ${0} de ${1}' };
         window.notesDictionary = dictionary;
         window.observeNotes(dictionary);
@@ -373,7 +373,7 @@ test('a canvas card the user labelled translates its label through Select card a
     const result = await page.evaluate(async source => {
         const { localizeControls } = window.notesModules;
         const { t } = await import('/public/scripts/i18n.js');
-        // 'Home' as in pt-pt.json; the 'Select card: ${0}' and 'Text card' entries are hypothetical.
+        // 'Home' as in pt-br.json; the 'Select card: ${0}' and 'Text card' entries are hypothetical.
         const dictionary = { Home: 'Início', 'Select card: ${0}': 'Selecionar cartão: ${0}', 'Text card': 'Cartão de texto' };
         window.notesDictionary = dictionary;
         window.observeNotes(dictionary);
@@ -393,7 +393,7 @@ test('Whole note translates only for a whole-note selection; a heading the user 
     const result = await page.evaluate(async source => {
         const { h, button, localizeControls, userPhrase, regionLabel, proposalLabel } = window.notesModules;
         const { formatTime } = await import('/public/scripts/notebooks/dom.js');
-        // A hypothetical 'Whole note' entry (no language has one), and 'Home' as in pt-pt.json.
+        // A hypothetical 'Whole note' entry (no language has one), and 'Home' as in pt-br.json.
         const dictionary = { 'Whole note': 'Nota inteira', Home: 'Início', 'Close ${0}': 'Fechar ${0}' };
         window.notesDictionary = dictionary;
         window.observeNotes(dictionary);
@@ -464,7 +464,7 @@ test('a Notes toast carrying a name translates its message whole and shows the n
                 messageMarked: toast.querySelector('.toast-message').hasAttribute('data-i18n-ignore'),
                 toastMarked: toast.hasAttribute('data-i18n-ignore'), kind: toast.className };
         };
-        // pt-pt as shipped: 'Home' is 'Início' and has 'Close ${0}'; no language has the toast's own key yet.
+        // pt-br as shipped: 'Home' is 'Início' and has 'Close ${0}'; no language has the toast's own key yet.
         const shipped = { Home: 'Início', 'Close ${0}': 'Fechar ${0}' };
         window.observeNotes(shipped);
         const missing = await show(shipped);
@@ -481,7 +481,7 @@ test('the assistant\'s proposal review, from Notes and from both chat routes, tr
     const sources = await openNotes(page);
     const result = await page.evaluate(async sources => {
         const { localizeControls } = window.notesModules;
-        // 'Home' as in pt-pt.json; the other entries are hypothetical.
+        // 'Home' as in pt-br.json; the other entries are hypothetical.
         const dictionary = { Home: 'Início', 'Allow this change? ${0}': 'Permitir esta alteração? ${0}', 'Create note: ${0}': 'Criar nota: ${0}',
             'Sections: ${0}': 'Secções: ${0}', 'Whole note': 'Nota inteira' };
         window.notesDictionary = dictionary;

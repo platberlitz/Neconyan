@@ -6,14 +6,15 @@
  */
 let activeTranslation = message => message;
 const pageTranslation = import('./page-locale.js')
-    .then(async ({ translateText, rememberPageCaptions, addLanguageOptions, effectiveLanguagePreference, saveLanguagePreference, loadPageDictionary, localisePage }) => {
+    .then(async ({ translateText, rememberPageCaptions, addLanguageOptions, effectiveLanguagePreference, saveLanguagePreference, loadPageDictionary, localisePage, normalizeLanguageList }) => {
         const restoreEnglish = rememberPageCaptions(document);
         const selector = document.getElementById('loginLanguage');
         let generation = 0;
         let requestedPreference = effectiveLanguagePreference() || 'browser';
         // One request serves the selector and every dictionary lookup.
         const languageList = fetch('/locales/lang.json', { credentials: 'same-origin' })
-            .then(response => response.ok ? response.json() : []);
+            .then(response => response.ok ? response.json() : [])
+            .then(normalizeLanguageList);
         async function changeLanguage(preference) {
             const current = ++generation;
             const result = await loadPageDictionary(preference, languageList);

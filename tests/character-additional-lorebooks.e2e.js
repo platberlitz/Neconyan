@@ -25,7 +25,7 @@ async function openPicker(page, avatar, editLabel = 'Edit Durable Nova') {
 
 async function openPortuguesePicker(app, device) {
     const account = await app.account({ phone: device === 'phone' });
-    await account.context.addInitScript(() => window.localStorage.setItem('language', 'pt-pt'));
+    await account.context.addInitScript(() => window.localStorage.setItem('language', 'pt-br'));
     for (const name of ['Aster harbour', 'Default']) await account.post('/api/worldinfo/edit', { name, data: { entries: {} } });
     const page = await account.open({ workspace: false });
     await openPicker(page, account.avatar, 'Editar Durable Nova');
@@ -36,7 +36,7 @@ for (const device of ['phone', 'desktop']) {
     test(`primary lorebook keeps its chosen name in Portuguese on ${device}`, async ({ app }) => {
         test.setTimeout(120000);
         const { account, page } = await openPortuguesePicker(app, device);
-        await expect(page.locator('html')).toHaveAttribute('lang', 'pt-pt');
+        await expect(page.locator('html')).toHaveAttribute('lang', 'pt-br');
         const dialog = page.locator('dialog[open]');
         const select = dialog.locator('.character_world_info_selector');
         const empty = select.locator('option[value=""]');
@@ -64,7 +64,7 @@ for (const device of ['phone', 'desktop']) {
     test(`additional lorebook keeps its chosen name in Portuguese on ${device}`, async ({ app }) => {
         test.setTimeout(120000);
         const { account, page } = await openPortuguesePicker(app, device);
-        await expect(page.locator('html')).toHaveAttribute('lang', 'pt-pt');
+        await expect(page.locator('html')).toHaveAttribute('lang', 'pt-br');
         const dialog = page.locator('dialog[open]');
         const select = dialog.locator('.character_extra_world_info_selector');
         const option = select.locator('option[value="1"]');

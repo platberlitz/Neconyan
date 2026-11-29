@@ -18,6 +18,24 @@ const ATTRIBUTE_NAMES = new Set(['alt', 'title', 'aria-label']);
 const FORM_CONTROL_SELECTOR = 'input,textarea,select,option';
 const TEMPLATE_KEY_PATTERN = /\{\{\s*t\s+"([^"]+)"/g;
 
+/** The Brazilian Portuguese interface used to ship under the Portugal code. */
+export function normalizeLocaleId(locale) {
+    return typeof locale === 'string' && /^pt-(?:br|pt)$/i.test(locale) ? 'pt-br' : locale;
+}
+
+/** Accept cached indexes and prefer the canonical entry when both Portuguese IDs are present. */
+export function normalizeLanguageList(languages) {
+    if (!Array.isArray(languages) || languages.some(language => typeof language?.lang !== 'string')) {
+        throw new Error('Invalid language list');
+    }
+    const canonical = languages.findIndex(language => language.lang.toLowerCase() === 'pt-br');
+    const portuguese = canonical >= 0 ? canonical : languages.findIndex(language => normalizeLocaleId(language.lang) === 'pt-br');
+    return languages.flatMap((language, index) => {
+        if (normalizeLocaleId(language.lang) !== 'pt-br') return [language];
+        return index === portuguese ? [{ ...language, lang: 'pt-br' }] : [];
+    });
+}
+
 function isEnglish(locale) {
     return locale === 'en' || locale.startsWith('en-');
 }
@@ -90,13 +108,13 @@ export function pickLocale(candidates, supportedCodes) {
 
 /**
  * The choice saved by the app's language picker, matched as a whole tag as the app always has: a supported code is
- * used, anything else (English, an old or unknown value) means English. Never mapped to another code.
+ * used after resolving the Portuguese alias. An English or unsupported value means English.
  * @param {string} stored Stored value
  * @param {string[]} supportedCodes Language codes of public/locales/lang.json
  * @returns {string} A supported code, or 'en'
  */
 export function pickStoredLocale(stored, supportedCodes) {
-    const locale = String(stored).toLowerCase();
+    const locale = normalizeLocaleId(String(stored).toLowerCase());
     return supportedCodes.includes(locale) ? locale : 'en';
 }
 
@@ -168,7 +186,7 @@ export function templateKeys(source) {
  */
 export function storedLanguage() {
     try {
-        return localStorage.getItem(STORAGE_KEY);
+        return normalizeLocaleId(localStorage.getItem(STORAGE_KEY));
     } catch {
         // Storage can be blocked (private modes); the browser languages are used then.
         return null;
@@ -212,7 +230,7 @@ async function fetchLanguageList() {
 /**
  * Loads the dictionary for this browser's language: the same two files the app reads. The language is the stored
  * choice, else the browser's languages in order, by the shared rule above.
- * English needs no file. Any failure leaves English and logs one warning.
+ * English needs no file. If either dictionary is unavailable, the other can still supply translations.
  * @param {string|null} [preference] Stored or chosen language
  * @param {Promise<{lang: string}[]>|{lang: string}[]|null} [languageList] The language list when the page already
  * fetched it, so lang.json is requested once
@@ -224,7 +242,7 @@ export async function loadPageDictionary(preference = effectiveLanguagePreferenc
     if ((!preference || preference === BROWSER_LANGUAGE) && isEnglish(String(browserLanguages()[0]).toLowerCase())) return english;
     const failures = [];
     try {
-        const languages = await (languageList ?? fetchLanguageList());
+        const languages = normalizeLanguageList(await (languageList ?? fetchLanguageList()));
         const codes = languages.map(language => language.lang);
         const locale = chooseBrowserLocale(preference, browserLanguages(), codes);
         if (locale === 'en') return english;
@@ -360,19 +378,22 @@ export const NEW_LANGUAGE_POLICY_KEY = 'NeconyanLanguagePolicy.v1';
 export function readLanguageChoice() {
     try {
         const record = JSON.parse(localStorage.getItem(LANGUAGE_CHOICE_KEY));
-        return record && ['legacy', 'browser', 'fixed'].includes(record.mode)
-            && typeof record.locale === 'string' && typeof record.handled === 'boolean' ? record : null;
+        if (!record || !['legacy', 'browser', 'fixed'].includes(record.mode)
+            || typeof record.locale !== 'string' || typeof record.handled !== 'boolean') return null;
+        return { ...record, locale: normalizeLocaleId(record.locale) };
     } catch {
         return null;
     }
 }
 
 export function writeLanguageChoice(record) {
-    try { localStorage.setItem(LANGUAGE_CHOICE_KEY, JSON.stringify(record)); } catch { /* Keep this visit usable. */ }
+    try {
+        localStorage.setItem(LANGUAGE_CHOICE_KEY, JSON.stringify({ ...record, locale: normalizeLocaleId(record.locale) }));
+    } catch { /* Keep this visit usable. */ }
 }
 
 export function saveLanguagePreference(language) {
-    const value = language || BROWSER_LANGUAGE;
+    const value = normalizeLocaleId(language || BROWSER_LANGUAGE);
     // Each write is independent: an acknowledgement can survive when the preference write fails.
     try { localStorage.setItem(STORAGE_KEY, value); } catch { /* Storage must never block sign-in. */ }
     writeLanguageChoice({ mode: value === BROWSER_LANGUAGE ? 'browser' : 'fixed', locale: value, handled: true });
@@ -399,13 +420,16 @@ export function isNewLanguageInstallation(data) {
 export function initialLanguageChoice(stored, languages, codes, { record = null, newInstallation = false } = {}) {
     const suggested = pickLocale(languages, codes);
     if (stored) return { locale: chooseBrowserLocale(stored, languages, codes), suggested, prompt: false, record: null };
+    if (record) record = { ...record, locale: normalizeLocaleId(record.locale) };
     if (record?.mode === 'browser') return { locale: suggested, suggested, prompt: false, record };
     if (record && ['fixed', 'legacy'].includes(record.mode)) {
         const locale = pickStoredLocale(record.locale, codes);
         return { locale, suggested, prompt: !record.handled && locale === 'en' && suggested !== 'en', record };
     }
     if (newInstallation) return { locale: suggested, suggested, prompt: false, record: { mode: 'browser', locale: suggested, handled: true } };
-    const locale = pickStoredLocale(languages[0] || 'en', codes);
+    const first = String(languages[0] || 'en').toLowerCase();
+    // The old exact-match registry contained pt-pt. An unmarked pt-BR browser used English until the user chose.
+    const locale = first === 'pt-br' ? 'en' : pickStoredLocale(first, codes);
     return { locale, suggested, prompt: locale === 'en' && suggested !== 'en', record: { mode: 'legacy', locale, handled: locale !== 'en' } };
 }
 

@@ -29,7 +29,7 @@ async function showReader(page, fixture) {
 
 // A real note saved on the server embeds another real note twice: once inside a block the note gave a title, once on its own.
 test('a saved note embedded inside an element with its own title keeps its words and shows supplied translations of its controls', async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem('language', 'pt-pt'));
+    await page.addInitScript(() => localStorage.setItem('language', 'pt-br'));
     await openNotes(page, { width: 1280, height: 900 });
     const created = await notesApi(page, '/create', { operationId: `browser:${randomUUID()}`, name: `User text ${randomUUID()}` });
     expect(created.status).toBe('success');
@@ -40,7 +40,7 @@ test('a saved note embedded inside an element with its own title keeps its words
     expect(plan.status).toBe('success');
     created.plan = { notebookId, noteId: plan.noteId };
 
-    // pt-pt as shipped: 'Home' is 'Início', yet the note's own title and words stay as written while its controls are translated.
+    // pt-br as shipped: 'Home' is 'Início', yet the note's own title and words stay as written while its controls are translated.
     await showReader(page, created.plan);
     const shipped = await cards(page);
     expect(shipped.map(card => [card.inside, card.title, card.body])).toEqual([[true, 'Home', 'Close the door.'], [false, 'Home', 'Close the door.']]);
@@ -48,7 +48,7 @@ test('a saved note embedded inside an element with its own title keeps its words
     await expect(page.locator('.notes-reader div[title]')).toHaveAttribute('title', 'Home');
 
     // Complete translations supplied for the embed's own wording: both cards show them, inside the titled block as well.
-    await page.evaluate(async () => (await import('/scripts/i18n.js')).addLocaleData('pt-pt',
+    await page.evaluate(async () => (await import('/scripts/i18n.js')).addLocaleData('pt-br',
         { 'Open note': 'Abrir nota', 'Fold embed': 'Recolher incorporação', 'Show embed': 'Mostrar incorporação' }));
     await showReader(page, created.plan);
     const supplied = await cards(page);

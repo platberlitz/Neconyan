@@ -2,7 +2,7 @@
 // No chats, cards, settings or credentials are read by this build.
 //   --list             print every collected key and exit; nothing is written or translated
 //   --write-catalogue  rewrite public/locales/neconyan/en.json and exit; nothing is translated
-//   NECONYAN_TRANSLATION_LANGS=pt-pt,it-it   translate only these supplements (default: all)
+//   NECONYAN_TRANSLATION_LANGS=pt-br,it-it   translate only these supplements (default: all)
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -30,7 +30,10 @@ for (const locale of locales) {
     for (const [key, value] of Object.entries(data)) if (typeof value === 'string' && !isSymbolicBaseKey(key)) add(key);
 }
 // NECONYAN_TRANSLATION_LANGS narrows which supplements are translated, never the catalogue.
-const requested = process.env.NECONYAN_TRANSLATION_LANGS?.split(',').map(code => code.trim()).filter(Boolean);
+const requested = process.env.NECONYAN_TRANSLATION_LANGS?.split(',')
+    .map(code => code.trim())
+    .filter(Boolean)
+    .map(code => code === 'pt-pt' ? 'pt-br' : code);
 if (requested?.length === 0) {
     console.error('NECONYAN_TRANSLATION_LANGS is set but names no language.');
     process.exit(1);

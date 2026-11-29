@@ -4,17 +4,18 @@ import fs from 'node:fs';
 import { load } from 'cheerio';
 import { assembleLocaleData } from '../public/scripts/locale-assembly.js';
 import { formatLocaleSlots } from '../public/scripts/localization-format.js';
+import { normalizeLanguageList, normalizeLocaleId } from '../public/scripts/page-locale.js';
 
 // The real public/scripts/i18n.js, run in Node with its imports mocked and the few browser objects it touches replaced
 // by small stand-ins. These tests cover how the two tables are loaded and read: a 'scoped.' key is looked up in the
 // scoped table only, every other key in the matching dictionary, and each table alone is enough to count as loaded.
 // The assembly itself is covered by tests/locale-scoped-keys.node.js. The in-app check happens in stage 4.
 
-const PORTUGUESE = [{ lang: 'pt-pt', display: 'Português' }];
+const PORTUGUESE = [{ lang: 'pt-br', display: 'Português (Brasil)' }];
 const FILES = {
-    'pt-pt.json': { Open: 'Abrir', Close: 'Fechar' },
+    'pt-br.json': { Open: 'Abrir', Close: 'Fechar' },
     'neconyan/en-aliases.json': { 'old.symbolic': 'Plain English', 'scoped.x.short': 'Completed', 'scoped.x.template': 'Message ${0}, image ${1}' },
-    'neconyan/pt-pt.json': {
+    'neconyan/pt-br.json': {
         'old.symbolic': 'Inglês simples',
         'scoped.x.short': 'Concluído',
         'scoped.x.template': 'Mensagem ${0}, imagem ${1}',
@@ -22,8 +23,8 @@ const FILES = {
         'scoped.x.empty': '',
     },
 };
-const SCOPED_ONLY = { 'pt-pt.json': {}, 'neconyan/pt-pt.json': { 'scoped.x.short': 'Concluído', 'scoped.x.title': 'Título' } };
-const DICTIONARY_ONLY = { 'pt-pt.json': { Open: 'Abrir' }, 'neconyan/pt-pt.json': {} };
+const SCOPED_ONLY = { 'pt-br.json': {}, 'neconyan/pt-br.json': { 'scoped.x.short': 'Concluído', 'scoped.x.title': 'Título' } };
+const DICTIONARY_ONLY = { 'pt-br.json': { Open: 'Abrir' }, 'neconyan/pt-br.json': {} };
 
 class FakeElement {
     constructor(attributes = {}, text = '') {
@@ -102,6 +103,8 @@ function registerMocks(locale) {
         browserLanguages: jest.fn(() => []),
         initialLanguageChoice: jest.fn(() => ({ locale, suggested: locale, prompt: false, record: null })),
         isNewLanguageInstallation: jest.fn(() => false),
+        normalizeLanguageList,
+        normalizeLocaleId,
         readLanguageChoice: jest.fn(() => null),
         saveLanguagePreference: jest.fn(),
         storedLanguage: jest.fn(() => null),
@@ -120,7 +123,7 @@ function registerMocks(locale) {
 }
 
 // Imports a fresh i18n.js. It does not call initLocales(), so a test can look things up before loading.
-async function importI18n({ locale = 'pt-pt', languages = PORTUGUESE, files = FILES, failing = [], tracking = false } = {}) {
+async function importI18n({ locale = 'pt-br', languages = PORTUGUESE, files = FILES, failing = [], tracking = false } = {}) {
     const page = installPage({ tracking });
     installFetch({ languages, files, failing });
     const mocks = registerMocks(locale);
@@ -150,7 +153,7 @@ describe('scoped key lookups', () => {
     describe('translate', () => {
         test('a scoped route can opt into an approved exact fallback only when its scoped entry is absent', async () => {
             const { i18n } = await loadI18n();
-            i18n.addLocaleData('pt-pt', {
+            i18n.addLocaleData('pt-br', {
                 'Shared English': 'Ordinary value',
                 'scoped.test.distinct': 'Scoped value',
                 'scoped.test.identity': 'Shared English',
@@ -206,7 +209,7 @@ describe('scoped key lookups', () => {
         test('a scoped key reads the scoped table, and a plain key reads the matching dictionary', async () => {
             const { i18n } = await loadI18n();
 
-            expect(i18n.getCurrentLocale()).toBe('pt-pt');
+            expect(i18n.getCurrentLocale()).toBe('pt-br');
             expect(i18n.translate('Open')).toBe('Abrir');
             expect(i18n.translate('Completed', 'scoped.x.short')).toBe('Concluído');
             expect(i18n.translate('Message ${0}, image ${1}', 'scoped.x.template')).toBe('Mensagem ${0}, imagem ${1}');
@@ -228,7 +231,7 @@ describe('scoped key lookups', () => {
         });
 
         test('the t tag keeps reading the matching dictionary only', async () => {
-            const { i18n } = await loadI18n({ files: { ...FILES, 'pt-pt.json': { 'Open ${0}': 'Abrir ${0}' } } });
+            const { i18n } = await loadI18n({ files: { ...FILES, 'pt-br.json': { 'Open ${0}': 'Abrir ${0}' } } });
 
             const name = 'chat';
             expect(i18n.t`Open ${name}`).toBe('Abrir chat');
@@ -245,8 +248,8 @@ describe('scoped key lookups', () => {
         test('data in the scoped table alone is enough: scoped keys translate and plain keys stay English', async () => {
             const { i18n } = await loadI18n({ files: SCOPED_ONLY });
 
-            expect(i18n.getCurrentLocale()).toBe('pt-pt');
-            expect(globalThis.document.documentElement.lang).toBe('pt-pt');
+            expect(i18n.getCurrentLocale()).toBe('pt-br');
+            expect(globalThis.document.documentElement.lang).toBe('pt-br');
             expect(i18n.translate('Completed', 'scoped.x.short')).toBe('Concluído');
             expect(i18n.translate('Open')).toBe('Open');
         });
@@ -254,7 +257,7 @@ describe('scoped key lookups', () => {
         test('data in the matching dictionary alone is enough: plain keys translate and scoped keys stay English', async () => {
             const { i18n } = await loadI18n({ files: DICTIONARY_ONLY });
 
-            expect(i18n.getCurrentLocale()).toBe('pt-pt');
+            expect(i18n.getCurrentLocale()).toBe('pt-br');
             expect(i18n.translate('Open')).toBe('Abrir');
             expect(i18n.translate('Completed', 'scoped.x.short')).toBe('Completed');
         });
@@ -268,9 +271,9 @@ describe('scoped key lookups', () => {
         });
 
         test.each([
-            ['the dictionary', 'pt-pt.json'],
+            ['the dictionary', 'pt-br.json'],
             ['the catalogue', 'neconyan/en-aliases.json'],
-            ['the supplement', 'neconyan/pt-pt.json'],
+            ['the supplement', 'neconyan/pt-br.json'],
         ])('a failed fetch of %s clears both tables and shows English everywhere, scoped lookups included', async (_name, failing) => {
             const { i18n, mocks, page } = await loadI18n({ failing: [failing] });
 
@@ -438,7 +441,7 @@ describe('scoped key lookups', () => {
     describe('addLocaleData', () => {
         test('a scoped key goes to the scoped table and a plain key to the dictionary, and nothing is overridden', async () => {
             const { i18n, mocks } = await loadI18n();
-            i18n.addLocaleData('pt-pt', {
+            i18n.addLocaleData('pt-br', {
                 'scoped.x.new': 'Novo', 'scoped.x.short': 'Override?', Extra: 'Extra pt', Open: 'Override?',
             });
 
@@ -456,7 +459,7 @@ describe('scoped key lookups', () => {
 
         test('data for another language, or added before loading, is ignored', async () => {
             const before = await importI18n();
-            before.i18n.addLocaleData('pt-pt', { 'scoped.x.new': 'Novo' });
+            before.i18n.addLocaleData('pt-br', { 'scoped.x.new': 'Novo' });
             expect(console.warn).toHaveBeenCalledWith('Localization data not loaded yet. Additional data will not be added.');
             expect(before.i18n.translate('New', 'scoped.x.new')).toBe('New');
 
@@ -464,6 +467,38 @@ describe('scoped key lookups', () => {
             const { i18n } = await loadI18n();
             i18n.addLocaleData('de-de', { 'scoped.x.new': 'Neu' });
             expect(i18n.translate('New', 'scoped.x.new')).toBe('New');
+        });
+
+        test.each([['PT-pt', 'pt-br'], ['pt-br', 'PT-pt']])('first registration wins for %s followed by %s', async (first, second) => {
+            const { i18n } = await loadI18n();
+            i18n.addLocaleData(first, {
+                Extra: 'Primeiro', 'scoped.x.extra': 'Primeiro escopo', First: 'Um', 'scoped.x.first': 'Um escopo',
+                Open: 'Override?', 'scoped.x.short': 'Override?',
+            });
+            i18n.addLocaleData(second, {
+                Extra: 'Segundo', 'scoped.x.extra': 'Segundo escopo', Second: 'Dois', 'scoped.x.second': 'Dois escopos',
+                Open: 'Override?', 'scoped.x.short': 'Override?',
+            });
+
+            expect(i18n.translate('Extra')).toBe('Primeiro');
+            expect(i18n.translate('Extra scope', 'scoped.x.extra')).toBe('Primeiro escopo');
+            expect(i18n.translate('First')).toBe('Um');
+            expect(i18n.translate('First scope', 'scoped.x.first')).toBe('Um escopo');
+            expect(i18n.translate('Second')).toBe('Dois');
+            expect(i18n.translate('Second scope', 'scoped.x.second')).toBe('Dois escopos');
+            expect(i18n.translate('Open')).toBe('Abrir');
+            expect(i18n.translate('Completed', 'scoped.x.short')).toBe('Concluído');
+        });
+
+        test('a non-Portuguese interface ignores both Portuguese IDs', async () => {
+            const { i18n } = await loadI18n({ locale: 'en', files: {} });
+            for (const code of ['pt-pt', 'pt-br']) {
+                i18n.addLocaleData(code, { Extra: 'Um', 'scoped.x.extra': 'Um escopo' });
+            }
+
+            expect(i18n.getCurrentLocale()).toBe('en');
+            expect(i18n.translate('Extra')).toBe('Extra');
+            expect(i18n.translate('Extra scope', 'scoped.x.extra')).toBe('Extra scope');
         });
 
         test('a scoped entry added to an English interface counts as data, so the observer starts working', async () => {
@@ -512,9 +547,9 @@ describe('scoped key lookups', () => {
             await registeredReport(mocks)();
 
             expect(console.table.mock.calls.at(-1)[0]).toEqual([
-                { key: 'Absent plain', language: 'pt-pt', value: 'Absent plain' },
-                { key: '[title]scoped.x.absent', language: 'pt-pt', value: 'Absent title' },
-                { key: 'scoped.x.unknown', language: 'pt-pt', value: 'Unknown' },
+                { key: 'Absent plain', language: 'pt-br', value: 'Absent plain' },
+                { key: '[title]scoped.x.absent', language: 'pt-br', value: 'Absent title' },
+                { key: 'scoped.x.unknown', language: 'pt-br', value: 'Unknown' },
             ].sort((a, b) => a.language.localeCompare(b.language) || a.key.localeCompare(b.key)));
             expect(globalThis.toastr.success).toHaveBeenCalledTimes(1);
         });
@@ -634,7 +669,7 @@ describe('a data-i18n caption is one key', () => {
     // delete this control and the guard together.
     test('a semicolon in a key cuts it', async () => {
         const key = 'Alpha one; Beta two';
-        const files = { ...FILES, 'neconyan/pt-pt.json': { ...FILES['neconyan/pt-pt.json'], [key]: 'Alfa um e Beta dois' } };
+        const files = { ...FILES, 'neconyan/pt-br.json': { ...FILES['neconyan/pt-br.json'], [key]: 'Alfa um e Beta dois' } };
         const { i18n, page } = await loadI18n({ files });
         const caption = element(key, key);
         page.elements.push(caption);

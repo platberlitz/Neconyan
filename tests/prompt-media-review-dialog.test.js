@@ -10,9 +10,9 @@ import { buttonsNamed, byTag, elements, marked, settle, shielded, textPieces, wa
 // happens in stage 4. The Conversation dialog is in prompt-media-conversation-dialog.test.js, and the status and stage maps are in
 // prompt-media-label-maps.test.js.
 
-// What the real pt-pt files show for a string once translated, read straight from the assembled files and never through the lookup under test:
+// What the real pt-br files show for a string once translated, read straight from the assembled files and never through the lookup under test:
 // a scoped key reads the scoped table, an exact text reads the dictionary, and the English stays only when neither holds an entry.
-const realPt = assembled('pt-pt');
+const realPt = assembled('pt-br');
 const shown = (english, key = null) => (key ? realPt.scoped[key] : realPt.dictionary[english]) ?? english;
 const filled = (text, ...values) => text.replace(/\$\{(\d+)\}/g, (_, index) => values[index]);
 
@@ -36,8 +36,8 @@ const unreached = (root, label) => {
 
 describe('authored values', () => {
     test('a chat named Review, a character named Group and a description reading Show only each sit in their own translate="no" element, in every view', async () => {
-        env.use('pt-pt');
-        // The real pt-pt dictionary translates these words, so a value that leaked into a phrase would show as 'Revisar' or 'Grupo'.
+        env.use('pt-br');
+        // The real pt-br dictionary translates these words, so a value that leaked into a phrase would show as 'Revisar' or 'Grupo'.
         expect(env.dictionary.Review).toBe('Revisar');
         expect(env.dictionary.Group).toBe('Grupo');
         env.routes.scan = () => scanResult([scanIssue({ title: 'Show only' })], target);
@@ -73,7 +73,7 @@ describe('authored values', () => {
     });
 
     test('nothing the dialog says is reachable by the run-time localiser, with a status shown, in either language', async () => {
-        for (const language of [null, 'pt-pt']) {
+        for (const language of [null, 'pt-br']) {
             env.reset(); env.use(language);
             env.routes.scan = () => scanResult([scanIssue({ title: 'A note', status: 'embedded-image', hasPromptCopy: true, proposedSource: 'http://localhost/user/images/a.png' }),
                 scanIssue({ index: 1, mediaIndex: -1, status: 'empty-attachment-list', actions: ['detach'] }), scanIssue({ index: 2, status: 'other-media', actions: [] })], target);
@@ -255,8 +255,8 @@ describe('failures shown in the status line', () => {
         expect(status.textContent).toBe('That did not finish. Try again.');
     });
 
-    test('server text goes through the exact lookup only and is shown final: with the real pt-pt dictionary an untranslated message is unchanged', async () => {
-        env.use('pt-pt');
+    test('server text goes through the exact lookup only and is shown final: with the real pt-br dictionary an untranslated message is unchanged', async () => {
+        env.use('pt-br');
         const message = 'Could not open the image again.';
         // The control: left to the run-time localiser, the pattern 'Could not open ${0}.' would translate half of it.
         expect(localizeString(message, env.dictionary)).toContain('Não foi possível abrir');
@@ -337,7 +337,7 @@ describe('the list of attachments', () => {
         expect(env.lookups).toContainEqual(['Attachments found: ${0}', 'scoped.prompt_media.RVW-31']);
     });
 
-    test('the count and its sentence stay apart in pt-pt too, and a translation of either reaches only its own element', async () => {
+    test('the count and its sentence stay apart in pt-br too, and a translation of either reaches only its own element', async () => {
         env.dictionary['Listing does not download anything from websites.'] = 'A lista não descarrega nada de sites.';
         env.scoped['scoped.prompt_media.RVW-31'] = 'Anexos encontrados: ${0}';
         env.routes.scan = () => scanResult([scanIssue(), scanIssue({ index: 1, identity: 'id-1' })], target);
@@ -374,7 +374,7 @@ describe('removing an image, and using the compatible copy', () => {
     });
 
     test('every option of the choice and source selects is final after its lookup, the removal name included, so the localiser cannot capture a word of it', async () => {
-        env.use('pt-pt');
+        env.use('pt-br');
         env.routes.scan = () => scanResult([scanIssue({ sources: { 'media-title': true, 'message-title': true } })], target);
         const { content } = await env.open(target);
         const options = byTag(rowsOf(content)[0], 'option');
@@ -502,7 +502,7 @@ describe('choose chats and the results of a batch change (BAT-09)', () => {
     });
 
     test('one row per chat: its name in a translate="no" element, then what happened, with errors through the exact lookup', async () => {
-        env.use('pt-pt');
+        env.use('pt-br');
         env.routes.scan = body => scanResult([], body.locator);
         env.routes.apply = body => body.observation.locator.chat === 'Main' ? { failure: { status: 409, body: { error: 'The chat changed while you were reviewing it. List its images again, then choose.' } } }
             : body.observation.locator.chat === 'Third' ? { failure: { status: 500, body: { error: 'Hash <b>mismatch</b>.', integrity: true } } } : {};
@@ -584,11 +584,11 @@ describe('change history (HIS)', () => {
     };
 
     test('every change shows its date in the interface language and its stage as a label, never the stage code', async () => {
-        const { content } = await history('pt-pt');
+        const { content } = await history('pt-br');
         const rows = byTag(content, 'fieldset');
         expect(rows).toHaveLength(6);
         const lines = rows.map(row => row.children[1]);
-        const when = iso => new Intl.DateTimeFormat('pt-pt', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso));
+        const when = iso => new Intl.DateTimeFormat('pt-br', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso));
         expect(lines.map(line => line.textContent)).toEqual([
             `${when(operations[0].createdAt)} · Completed`, `${when(operations[1].createdAt)} · Completed, backup deleted`,
             `${when(operations[2].createdAt)} · Prepared, not applied yet`, `${when(operations[3].createdAt)} · Interrupted while saving the chat`,
@@ -596,7 +596,7 @@ describe('change history (HIS)', () => {
         // The date is in an element of its own that nothing translates; a change with no date shows no date element.
         expect(lines[0].children[0].getAttribute('translate')).toBe('no');
         expect(lines[4].children).toHaveLength(1);
-        expect(new Intl.DateTimeFormat('de-de', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(operations[0].createdAt))).not.toBe(when(operations[0].createdAt));
+        expect(new Intl.DateTimeFormat('pt-PT', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(operations[0].createdAt))).not.toBe(when(operations[0].createdAt));
         expect(content.textContent).not.toMatch(/staging-incomplete|backup-verified|native-write-pending/);
         // The existing key 'Delete backup' and the scoped labels are looked up; the heading is the history heading.
         expect(byTag(content, 'h4')[0].textContent).toBe('Change history');

@@ -1,3 +1,4 @@
+/* global globalThis */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -6,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { load } from 'cheerio';
 
 import { assembleLocaleData } from '../public/scripts/locale-assembly.js';
-import { mergePageDictionary, pickLocale, templateKeys, translationFor } from '../public/scripts/page-locale.js';
+import { loadPageDictionary, mergePageDictionary, normalizeLanguageList, pickLocale, templateKeys, translationFor } from '../public/scripts/page-locale.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
@@ -59,7 +60,7 @@ test('P1 pickLocale follows the browser and server rows of the language table', 
     assert.equal(pickLocale(['en'], codes), 'en');
     assert.equal(pickLocale(['xx-yy'], codes), 'en');
     assert.equal(pickLocale(['de'], codes), 'de-de');
-    assert.equal(pickLocale(['pt-BR'], codes), 'pt-pt');
+    assert.equal(pickLocale(['pt-BR'], codes), 'pt-br');
     assert.equal(pickLocale(['en-GB'], codes), 'en');
     assert.equal(pickLocale(['*'], codes), 'en');
     assert.equal(pickLocale([''], codes), 'en');
@@ -73,7 +74,44 @@ test('P1 pickLocale follows the browser and server rows of the language table', 
     assert.equal(pickLocale(['zh-TW'], codes), 'zh-tw');
     assert.equal(pickLocale(['zh-Hant-TW'], codes), 'zh-tw');
     assert.equal(pickLocale(['*', 'it-IT'], codes), 'it-it');
-    assert.equal(pickLocale(['xx', 'pt-PT'], codes), 'pt-pt');
+    assert.equal(pickLocale(['xx', 'pt-PT'], codes), 'pt-br');
+});
+
+const legacyPortuguese = { lang: 'PT-pt', display: 'Português (Brasil)', detail: 'legacy' };
+const brazilianPortuguese = { lang: 'pt-br', display: 'Português (Brasil)', detail: 'canonical' };
+
+test('Portuguese index entries resolve to a single canonical code with canonical metadata', () => {
+    const another = { lang: 'ja-jp', display: '日本語' };
+    assert.deepEqual(normalizeLanguageList([another, legacyPortuguese]), [another, { ...legacyPortuguese, lang: 'pt-br' }]);
+    for (const list of [[legacyPortuguese, brazilianPortuguese], [brazilianPortuguese, legacyPortuguese]]) {
+        assert.deepEqual(normalizeLanguageList([another, ...list]), [another, brazilianPortuguese]);
+    }
+    assert.equal(legacyPortuguese.lang, 'PT-pt');
+});
+
+test('page dictionaries use canonical URLs with fetched and supplied stale or mixed indexes', async t => {
+    const indexUrl = '/locales/lang.json';
+    const baseUrl = '/locales/pt-br.json';
+    const supplementUrl = '/locales/neconyan/pt-br.json';
+    const dictionary = { Language: 'Idioma' };
+    for (const list of [[legacyPortuguese], [legacyPortuguese, brazilianPortuguese], [brazilianPortuguese, legacyPortuguese]]) {
+        for (const source of ['fetched', 'array', 'promise']) {
+            const requests = [];
+            const fetch = t.mock.method(globalThis, 'fetch', async url => {
+                requests.push(url);
+                if (url === indexUrl) return { ok: true, json: async () => list };
+                if (url === baseUrl) return { ok: true, json: async () => dictionary };
+                return { ok: false };
+            });
+            const supplied = { fetched: null, array: list, promise: Promise.resolve(list) }[source];
+            try {
+                assert.deepEqual(await loadPageDictionary('Pt-PT', supplied), { locale: 'pt-br', dictionary });
+                assert.deepEqual(requests, source === 'fetched' ? [indexUrl, baseUrl, supplementUrl] : [baseUrl, supplementUrl]);
+            } finally {
+                fetch.mock.restore();
+            }
+        }
+    }
 });
 
 /** A top-level function as written in the file, as tests/label-name-captions.e2e.js cuts them. */

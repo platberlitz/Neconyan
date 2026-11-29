@@ -11,7 +11,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ORIGIN = 'http://c5-pages.test';
 const pageKeys = JSON.parse(fs.readFileSync(path.join(root, 'tests', 'fixtures', 'page-text-keys.json'), 'utf8'));
 const MARK = '«de» ';
-const LANGUAGES = [{ lang: 'de-de', display: 'Deutsch' }, { lang: 'pt-pt', display: 'Português' }, { lang: 'it-it', display: 'Italiano' }];
+const PORTUGUESE = { lang: 'pt-br', display: 'Português (Brasil)' };
+const LANGUAGES = [{ lang: 'de-de', display: 'Deutsch' }, PORTUGUESE, { lang: 'it-it', display: 'Italiano' }];
 
 const marker = keys => Object.fromEntries(keys.map(key => [key, MARK + key]));
 const json = (body, status = 200) => ({ status, contentType: 'application/json; charset=utf-8', body: JSON.stringify(body) });
@@ -280,13 +281,35 @@ test.describe('E3 the loader follows ordinary browser language settings', () => 
         await expect(austrian.page.locator('html')).toHaveAttribute('lang', 'de-de');
         await austrian.close();
 
-        const brazilian = await openE1(browser, { locale: 'pt-BR', dictionaryLocale: 'pt-pt', dictionary: markedWith(PORTUGUESE_MARK) });
+        const brazilian = await openE1(browser, { locale: 'pt-BR', dictionaryLocale: 'pt-br', dictionary: markedWith(PORTUGUESE_MARK) });
         await expect(brazilian.page.locator('#heading')).toHaveText(PORTUGUESE_MARK + 'Heading');
-        await expect(brazilian.page.locator('html')).toHaveAttribute('lang', 'pt-pt');
-        expect(brazilian.state.requests.filter(request => request.startsWith('/locales/')).sort()).toEqual(['/locales/lang.json', '/locales/neconyan/pt-pt.json', '/locales/pt-pt.json']);
+        await expect(brazilian.page.locator('html')).toHaveAttribute('lang', 'pt-br');
+        expect(brazilian.state.requests.filter(request => request.startsWith('/locales/')).sort()).toEqual(['/locales/lang.json', '/locales/neconyan/pt-br.json', '/locales/pt-br.json']);
         expect(brazilian.state.errors).toEqual([]);
         await brazilian.close();
     });
+
+    const legacy = { lang: 'pt-pt', display: 'Português (Brasil)' };
+    for (const [name, list] of [
+        ['an old index', [legacy]],
+        ['a mixed index with the old entry first', [{ ...legacy, display: 'Old caption' }, PORTUGUESE]],
+        ['a mixed index with the canonical entry first', [PORTUGUESE, { ...legacy, display: 'Old caption' }]],
+    ]) {
+        test(`M132 the page loader uses the canonical dictionary with ${name}`, async ({ browser }) => {
+            const { page, state, close } = await openE1(browser, {
+                stored: 'PT-pT', dictionaryLocale: 'pt-br', dictionary: markedWith(PORTUGUESE_MARK),
+                handlers: { '/locales/lang.json': () => json(list) },
+            });
+            try {
+                await expect(page.locator('html')).toHaveAttribute('lang', 'pt-br');
+                await expect(page.locator('#heading')).toHaveText(PORTUGUESE_MARK + 'Heading');
+                expect(state.requests.filter(request => request.startsWith('/locales/')).sort()).toEqual(['/locales/lang.json', '/locales/neconyan/pt-br.json', '/locales/pt-br.json']);
+                expect(state.errors).toEqual([]);
+            } finally {
+                await close();
+            }
+        });
+    }
 
     test('C8-E3b a browser whose language list is de, en-US, en (plain German at the top of the Languages settings) shows German', async ({ browser }) => {
         // Allow for the two real browser profiles after the one-time channel probe,

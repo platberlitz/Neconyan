@@ -1,4 +1,4 @@
-/* global window, document, MutationObserver, HTMLInputElement, requestAnimationFrame, getComputedStyle */
+/* global window, document, navigator, MutationObserver, HTMLInputElement, requestAnimationFrame, getComputedStyle */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +10,7 @@ import { expect, test } from '@playwright/test';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ORIGIN = 'http://c5-login.test';
 const MARK = '«de» ';
+const LANGUAGE_CHOICE_KEY = 'NeconyanLanguageChoice.v1';
 const pageKeys = JSON.parse(fs.readFileSync(path.join(root, 'tests', 'fixtures', 'page-text-keys.json'), 'utf8'));
 const CAPTIONS = pageKeys['public/login.html'];
 const MESSAGES = ['That name or password did not match.', 'Type your username first.', 'Type your password first.', 'Could not reach the server. Refresh to try again.'];
@@ -99,9 +100,79 @@ async function openLogin(browser, { variant = 'basic', locale = 'de-DE', phone, 
 }
 
 const formVisible = page => expect(page.locator('#workspaceLoginBlock')).toBeVisible();
+const portuguese = { lang: 'pt-br', display: 'Português (Brasil)' };
+const oldPortuguese = { ...portuguese, lang: 'pt-pt' };
+const stalePortuguese = { ...oldPortuguese, display: 'Old caption' };
+const portugueseLogin = { 'Meowlcome back': 'Bem-vindo de volta' };
+
+async function seedLocaleProfile(page, { stored, record }) {
+    await page.addInitScript(({ origin, key, stored, record }) => {
+        if (window.location.origin !== origin || window.sessionStorage.getItem('locale-profile-seeded')) return;
+        if (stored !== undefined) window.localStorage.setItem('language', stored);
+        if (record) window.localStorage.setItem(key, JSON.stringify(record));
+        window.sessionStorage.setItem('locale-profile-seeded', '1');
+    }, { origin: ORIGIN, key: LANGUAGE_CHOICE_KEY, stored, record });
+}
 
 for (const { name, phone } of VIEWPORTS) {
     test.describe(`sign-in page on ${name}`, () => {
+        for (const [title, index] of [
+            ['an old index', [oldPortuguese]],
+            ['a mixed index with the old entry first', [stalePortuguese, portuguese]],
+            ['a mixed index with the canonical entry first', [portuguese, stalePortuguese]],
+        ]) {
+            test(`M132 sign-in selects one Brazilian Portuguese option with ${title}`, async ({ browser }) => {
+                const { page, state, context } = await openLogin(browser, { phone, locale: 'en-US', files: {
+                    '/locales/lang.json': { body: index }, '/locales/pt-br.json': { body: portugueseLogin },
+                } });
+                try {
+                    await seedLocaleProfile(page, { stored: 'Pt-pT', record: { mode: 'fixed', locale: 'en', handled: true } });
+                    await page.goto(`${ORIGIN}/login`);
+                    await formVisible(page);
+                    const select = page.locator('#loginLanguage');
+                    await expect(select.locator('option[value^="pt-"]')).toHaveCount(1);
+                    await expect(select.locator('option[value="pt-br"]')).toHaveText('Português (Brasil)');
+                    await expect(select).toHaveValue('pt-br');
+                    await expect(page.locator('html')).toHaveAttribute('lang', 'pt-br');
+                    await expect(page.locator('h1')).toHaveText(portugueseLogin['Meowlcome back']);
+                    expect(state.requests.filter(request => request.includes('/locales/')).sort()).toEqual([
+                        'GET /locales/lang.json', 'GET /locales/neconyan/pt-br.json', 'GET /locales/pt-br.json',
+                    ]);
+                    expect(state.errors).toEqual([]);
+                } finally {
+                    await context.close();
+                }
+            });
+        }
+
+        for (const [title, profile] of [
+            ['a browser acknowledgement', { record: { mode: 'browser', locale: 'pt-pt', handled: true } }],
+            ['a browser key and conflicting fixed record', { stored: 'browser', record: { mode: 'fixed', locale: 'en', handled: true } }],
+        ]) {
+            test(`M132 sign-in keeps Follow browser selected with ${title}`, async ({ browser }) => {
+                const { page, context } = await openLogin(browser, { phone, locale: 'pt-PT', files: {
+                    '/locales/lang.json': { body: [oldPortuguese, { lang: 'de-de', display: 'Deutsch' }] },
+                    '/locales/pt-br.json': { body: portugueseLogin },
+                } });
+                try {
+                    await seedLocaleProfile(page, profile);
+                    await page.goto(`${ORIGIN}/login`);
+                    const select = page.locator('#loginLanguage');
+                    await expect(select).toHaveValue('browser');
+                    await expect(page.locator('html')).toHaveAttribute('lang', 'pt-br');
+                    await page.addInitScript(() => {
+                        Object.defineProperty(navigator, 'languages', { get: () => ['de-DE'] });
+                    });
+                    await page.reload();
+                    await expect(select).toHaveValue('browser');
+                    await expect(page.locator('html')).toHaveAttribute('lang', 'de-de');
+                    await expect(page.locator('h1')).toHaveText(MARK + 'Meowlcome back');
+                } finally {
+                    await context.close();
+                }
+            });
+        }
+
         test('L1 the form is usable at once while the dictionary is held', async ({ browser }) => {
             const hold = gate();
             const { page, state, context } = await openLogin(browser, { phone, hold });
