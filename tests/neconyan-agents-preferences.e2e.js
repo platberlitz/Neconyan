@@ -50,7 +50,6 @@ for (const width of [393, 1280]) {
                 await expect(page.locator('#ica--workspaceSelect')).toHaveValue('connections');
                 await page.locator('[data-workspace-view="manage"]').click();
                 await expect(pinned).toHaveAttribute('aria-selected', 'true');
-                await expect(page.locator('#ica--agentViewSelect')).toHaveValue('quick');
                 await expect(category).toHaveAttribute('aria-expanded', 'false');
                 await expect(page.locator(`[data-agent-id="${id}"]`)).toBeHidden();
                 const collapsedItems = category.locator('..').locator('.ica--category-items');

@@ -135,12 +135,22 @@ export async function openAgentQuickSettings(ids, { view = 'settings', lockAgent
         section.append($('<label>').text(label).append(input));
         fields.push({ input: input[0], key, companion, initial: input.val(), number: true });
     };
+    const addCheckbox = (section, key, label, value, companion = false) => {
+        const input = $('<input type="checkbox">').prop('checked', Boolean(value));
+        const row = $('<label class="checkbox_label ica--quick-checkbox"></label>').append(input, $('<span>').text(label));
+        section.append(row);
+        fields.push({ input: input[0], key, companion, checkbox: true, initial: Boolean(value) });
+        return input;
+    };
     const addSection = label => {
         const section = $('<fieldset class="ica--quick-fields"></fieldset>').append($('<legend>').text(label));
         root.append(section);
         return section;
     };
     const yesNo = [[true, 'Yes'], [false, 'No']];
+    const addToggle = (section, key, label, value, companion = false) => (bulk
+        ? addSelect(section, key, label, yesNo, value, companion)
+        : addCheckbox(section, key, label, value, companion));
     let outputTargets;
     if (companionOutputs) {
         root.find('[data-selection]').text(bulk ? `${agents.length} after-reply agents selected` : first.name);
@@ -170,7 +180,7 @@ export async function openAgentQuickSettings(ids, { view = 'settings', lockAgent
         populateConnectionProfileSelect(profile[0], { selectedValue: first.connectionProfile, emptyLabel: 'Use default connection' });
         if (bulk) profile.prepend($('<option>').val(KEEP).text('Leave unchanged')).val(KEEP);
         fields.at(-1).initial = profile.val();
-        const model = $('<input class="text_pole" type="text" placeholder="Use the connection’s model">').val(bulk ? '' : first.modelOverride);
+        const model = $('<input class="text_pole" type="text" placeholder="Use the connection\'s model">').val(bulk ? '' : first.modelOverride);
         connection.append($('<label>').text('Model override').append(model));
         const modelField = { input: model[0], key: 'modelOverride', initial: model.val() };
         if (bulk) {
@@ -201,27 +211,27 @@ export async function openAgentQuickSettings(ids, { view = 'settings', lockAgent
             }
             addNumber(rewrite, 'promptTransformContextMessages', 'Recent messages to read', normalizePromptTransformContextMessages(first.postProcess.promptTransformContextMessages), 0, MAX_PROMPT_TRANSFORM_CONTEXT_MESSAGES);
             fields.at(-1).postProcess = true;
-            addSelect(rewrite, 'promptTransformSkipUserMessages', 'Skip user messages', yesNo, Boolean(first.postProcess.promptTransformSkipUserMessages));
+            addToggle(rewrite, 'promptTransformSkipUserMessages', 'Skip user messages', Boolean(first.postProcess.promptTransformSkipUserMessages));
             fields.at(-1).postProcess = true;
             rewrite.append('<p class="ica--profile-help">Earlier chat messages this rewrite can read, so it can catch repeats and slips. They are never changed. 0 sends the reply alone.</p>');
             rewrite.append('<p class="ica--profile-help">Skip user messages counts replies only.</p>');
         }
         if (companions.length) {
-            const history = addSection('Chat history');
-            addSelect(history, 'includeInChatHistory', 'Keep in chat history', yesNo, config.includeInChatHistory, true);
-            addSelect(history, 'includeAllChatHistory', 'Keep all saved notes', yesNo, config.includeAllChatHistory, true);
+            const history = addSection('Notes it remembers');
+            addToggle(history, 'includeInChatHistory', 'Keep in chat', config.includeInChatHistory, true);
+            addToggle(history, 'includeAllChatHistory', 'Keep all saved notes', config.includeAllChatHistory, true);
             addNumber(history, 'chatHistoryDepth', 'Notes to keep when not keeping all', config.chatHistoryDepth, 1, null, true);
             addSelect(history, 'chatHistoryPlacement', 'Where kept notes go', [['latest', 'Newest reply'], ['source', 'Each note\'s own reply'], ['block', 'One labelled block']], config.chatHistoryPlacement ?? 'latest', true);
             addNumber(history, 'chatHistoryInsertDepth', 'Insert the block at depth', config.chatHistoryInsertDepth ?? '', 0, 99, true);
             fields.at(-1).nullable = true;
             history.append('<p class="ica--profile-help">Depth Insertion only applies to one labelled block. It counts messages up from the newest reply; setting it also switches kept notes to a block. Blank follows the agent\'s Position and Depth fields.</p>');
-            addSelect(history, 'keepInChatHistoryWhenHostHidden', 'Keep notes when the reply is hidden', yesNo, config.keepInChatHistoryWhenHostHidden, true);
+            addToggle(history, 'keepInChatHistoryWhenHostHidden', 'Keep notes when the reply is hidden', config.keepInChatHistoryWhenHostHidden, true);
             history.append('<p class="ica--profile-help">Saved companion notes become context for future replies. These settings also update notes in the open chat.</p>');
-            const behaviour = addSection('Companion settings');
+            const behaviour = addSection('How it runs');
             addSelect(behaviour, 'trigger', 'Run companion', [['auto', 'Automatically after replies'], ['manual', 'Only when I run it']], config.trigger, true);
             addSelect(behaviour, 'displayMode', 'Show notes', [['panel', 'Companion panel'], ['card', 'Under replies'], ['hidden', 'Hidden']], config.displayMode, true);
             addNumber(behaviour, 'contextMessages', 'Chat messages to read', config.contextMessages, 1, null, true);
-            addSelect(behaviour, 'skipUserMessages', 'Skip user messages', yesNo, Boolean(config.skipUserMessages), true);
+            addToggle(behaviour, 'skipUserMessages', 'Skip user messages', Boolean(config.skipUserMessages), true);
             addNumber(behaviour, 'historyDepth', 'Previous notes to read', config.historyDepth, 1, 10, true);
             addNumber(behaviour, 'maxTokens', 'Maximum output tokens', config.maxTokens, 16, 64000, true);
         }
@@ -232,12 +242,12 @@ export async function openAgentQuickSettings(ids, { view = 'settings', lockAgent
         links.append('<p class="ica--profile-help">Connections are added in both directions. Other connections stay as they are. Sharing uses the latest completed notes; it does not wait for a new note.</p>');
     } else if (companions.length) {
         const switches = addSection('Companion connections');
-        const batch = addSelect(switches, 'batch', 'Share one request with linked companions', yesNo, config.batch, true);
-        const send = addSelect(switches, 'sendContextToCompanions', 'Send latest notes to other companions', yesNo, config.sendContextToCompanions, true);
-        addSelect(switches, 'waitForDependencies', 'Wait for linked companions', yesNo, config.waitForDependencies, true);
-        addReferenceChecklist(root, first, 'batchAgentIds', 'Shares one request with', 'Choosing companions turns batching on. You can pause it above without clearing this list.', () => batch.val('true'));
-        addReferenceChecklist(root, first, 'contextRecipientAgentIds', 'Sends notes to', 'Choosing companions turns note sharing on. Each receives this agent’s latest completed note.', () => send.val('true'));
-        addReferenceChecklist(root, first, 'dependencies', 'Runs after', 'Read these companions’ notes and re-run when they update. Turn on waiting to let scheduled companions finish first.');
+        const batch = addToggle(switches, 'batch', 'Share one request with linked companions', config.batch, true);
+        const send = addToggle(switches, 'sendContextToCompanions', 'Send latest notes to other companions', config.sendContextToCompanions, true);
+        addToggle(switches, 'waitForDependencies', 'Wait for linked companions', config.waitForDependencies, true);
+        addReferenceChecklist(root, first, 'batchAgentIds', 'Shares one request with', 'Choosing companions turns batching on. You can pause it above without clearing this list.', () => batch.prop('checked', true));
+        addReferenceChecklist(root, first, 'contextRecipientAgentIds', 'Sends notes to', 'Choosing companions turns note sharing on. Each receives this agent\'s latest completed note.', () => send.prop('checked', true));
+        addReferenceChecklist(root, first, 'dependencies', 'Runs after', 'Read these companions\' notes and re-run when they update. Turn on waiting to let scheduled companions finish first.');
     }
     if (view === 'connections') root.append('<p class="ica--profile-help">Only companions with matching connections, models and context can share a request. Others run separately. Companions must be enabled and scheduled to run.</p>');
     let saving = false;
@@ -290,7 +300,7 @@ export async function openAgentQuickSettings(ids, { view = 'settings', lockAgent
                     }
                 }
                 for (const field of fields) {
-                    let value = field.input.value;
+                    let value = field.checkbox ? Boolean(field.input.checked) : field.input.value;
                     if (field.apply ? !field.apply.checked : value === field.initial || value === KEEP || (field.number && value === '' && (!field.nullable || bulk))) continue;
                     if (field.number) value = value === '' ? null : Number(value);
                     if (field.companion && ['batchAgentIds', 'contextRecipientAgentIds'].includes(field.key)) {
@@ -301,13 +311,13 @@ export async function openAgentQuickSettings(ids, { view = 'settings', lockAgent
                         if (field.companion) {
                             if (!isCompanionAgent(draft)) continue;
                             draft.companion = getCompanionConfig(draft);
-                            draft.companion[field.key] = ['true', 'false'].includes(value) ? value === 'true' : value;
+                            draft.companion[field.key] = field.checkbox ? value : (['true', 'false'].includes(value) ? value === 'true' : value);
                             if (field.key === 'chatHistoryInsertDepth' && value !== null) {
                                 draft.companion.chatHistoryPlacement = 'block';
                                 draft.companion.includeInChatHistory = true;
                             }
                         } else if (field.key === 'order') draft.injection = { ...draft.injection, order: value };
-                        else if (field.postProcess) draft.postProcess = { ...draft.postProcess, [field.key]: field.number ? normalizePromptTransformContextMessages(value) : value === 'true' };
+                        else if (field.postProcess) draft.postProcess = { ...draft.postProcess, [field.key]: field.number ? normalizePromptTransformContextMessages(value) : (field.checkbox ? value : value === 'true') };
                         else if (field.setting) draft.settings = { ...draft.settings, [field.key]: String(value).trim() || field.fallback };
                         else draft[field.key] = value;
                     }

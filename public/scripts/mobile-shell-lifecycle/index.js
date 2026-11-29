@@ -985,6 +985,7 @@ export const MOBILE_SWIPE_RAIL_SELECTOR = [
     '#sb-persona-picker',
     '.group_speaker_list',
     '.ica--agent-tabs',
+    '.ica--workspace-tabs',
     '.me-tabs',
     '#bg-header-fixed .bg-header-row-1',
     '.mewmory-tabs',

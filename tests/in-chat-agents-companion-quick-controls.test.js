@@ -94,13 +94,33 @@ describe('companion quick controls', () => {
         expect(html).toContain('More connection options');
     });
 
-    test('the depth insertion control shows the saved depth and stays blank otherwise', () => {
-        const saved = quick.buildCompanionQuickControlsHtml(companion('a', 'Alpha', { chatHistoryInsertDepth: 5 }));
+    test('the depth insertion control only renders when Keep in chat is enabled', () => {
+        const disabled = quick.buildCompanionQuickControlsHtml(companion('a', 'Alpha', { includeInChatHistory: false, chatHistoryInsertDepth: 5 }));
+        expect(disabled).not.toContain('data-quick-insert-depth');
+        const saved = quick.buildCompanionQuickControlsHtml(companion('a', 'Alpha', { includeInChatHistory: true, chatHistoryInsertDepth: 5 }));
         expect(saved).toContain('data-quick-insert-depth');
         expect(saved).toContain('value="5"');
-        const blank = quick.buildCompanionQuickControlsHtml(companion('a', 'Alpha'));
+        const blank = quick.buildCompanionQuickControlsHtml(companion('a', 'Alpha', { includeInChatHistory: true }));
         expect(blank).toContain('data-quick-insert-depth aria-label="Depth to insert kept notes for Alpha (blank uses the agent\'s fields)"');
         expect(blank).toContain('placeholder="Auto"');
+    });
+
+    test('folds paused companion cards into a quiet 1-line summary and expands them when enabled', () => {
+        agents = [
+            companion('a', 'Alpha', { includeInChatHistory: true, includeAllChatHistory: false, chatHistoryDepth: 3, dependencies: ['b'] }),
+            companion('b', 'Beta'),
+        ];
+        const paused = quick.buildCompanionQuickControlsHtml(agents[0], { scope: 'card', enabled: false });
+        expect(paused).toContain('ica--companion-quick--paused');
+        expect(paused).toContain('data-companion-quick-paused="true"');
+        expect(paused).toContain('Keep in chat: 3 notes · Runs after Beta');
+        expect(paused).not.toContain('data-quick-keep');
+        expect(paused).not.toContain('ica--companion-quick-links');
+
+        const active = quick.buildCompanionQuickControlsHtml(agents[0], { scope: 'card', enabled: true });
+        expect(active).not.toContain('ica--companion-quick--paused');
+        expect(active).toContain('data-quick-keep');
+        expect(active).toContain('ica--companion-quick-links');
     });
 
     test('a closed Connections panel leaves its checkbox groups out until it opens', () => {

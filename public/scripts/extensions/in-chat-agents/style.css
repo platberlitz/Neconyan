@@ -89,13 +89,14 @@
 
 .ica--card-toggle {
     position: relative;
-    width: 28px;
-    height: 14px;
+    width: 2.5rem;
+    min-width: 2.5rem;
+    height: 1.45rem;
     border-radius: 999px;
-    border: none;
-    background: color-mix(in srgb, var(--SmartThemeBorderColor) 80%, transparent);
+    border: 1px solid color-mix(in srgb, var(--neco-ink, var(--SmartThemeBodyColor)) 18%, transparent);
+    background: color-mix(in srgb, var(--neco-ink, var(--SmartThemeBodyColor)) 16%, var(--neco-surface, var(--SmartThemeBlurTintColor)));
     cursor: pointer;
-    transition: background 0.2s;
+    transition: background-color 160ms ease, border-color 160ms ease;
     flex-shrink: 0;
     padding: 0;
 }
@@ -103,21 +104,33 @@
 .ica--card-toggle::after {
     content: '';
     position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    background: var(--SmartThemeBodyColor, #ccc);
-    transition: transform 0.2s;
+    top: 50%;
+    left: 0.17rem;
+    width: 1.05rem;
+    height: 1.05rem;
+    border-radius: 999px;
+    background: var(--neco-ink, var(--SmartThemeBodyColor));
+    translate: 0 -50%;
+    transition: translate 160ms ease, background-color 160ms ease;
 }
 
-.ica--card-toggle.is-on {
-    background: var(--SmartThemeQuoteColor, #8b8);
+.ica--card-toggle:hover,
+.ica--card-toggle:focus-visible {
+    border-color: var(--neco-ginger-hover, var(--neco-ginger, var(--SmartThemeQuoteColor)));
 }
 
-.ica--card-toggle.is-on::after {
-    transform: translateX(14px);
+.ica--card-toggle.is-on,
+#ica--settings .ica--card-toggle.is-on,
+#ica--settings .ica--card-toggle[aria-pressed='true'] {
+    background: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    border-color: var(--neco-ginger, var(--SmartThemeQuoteColor));
+}
+
+.ica--card-toggle.is-on::after,
+#ica--settings .ica--card-toggle.is-on::after,
+#ica--settings .ica--card-toggle[aria-pressed='true']::after {
+    background: var(--neco-on-accent, var(--SmartThemeBlurTintColor));
+    translate: 1.02rem -50%;
 }
 
 .ica--card-favorite {
@@ -590,16 +603,17 @@ button.ica--card-pill--version-update {
 }
 
 .ica--editor-section-actions .menu_button_icon:is(#ica--editor-preview-prompt, #ica--editor-refine, #ica--editor-fullscreen) {
-    width: 34px;
-    min-width: 34px;
-    height: 34px;
-    min-height: 34px;
-    padding: 0;
+    width: auto;
+    min-width: 0;
+    min-height: 36px;
+    padding: 6px 12px;
+    gap: 6px;
     justify-content: center;
+    white-space: nowrap;
 }
 
 .ica--editor-section-actions .menu_button_icon:is(#ica--editor-preview-prompt, #ica--editor-refine, #ica--editor-fullscreen) > span {
-    display: none;
+    display: inline;
 }
 
 .ica--editor.ica--editor-fullscreen {
@@ -3044,12 +3058,6 @@ body .ica--cwin .ica--cwin-action.ica--cwin-action--primary:focus-visible:not(:d
         touch-action: pan-y;
     }
 
-    .ica--card-toggle::before {
-        content: '';
-        position: absolute;
-        inset: -14px -10px;
-    }
-
     .ica--card-favorite {
         position: relative;
     }
@@ -3670,15 +3678,17 @@ body.neconyan .ica--standalone-title { display: none; }
 }
 
 #ica--settings .ica--action-primary {
-    border-color: color-mix(in srgb, var(--SmartThemeQuoteColor, #c9c6a8) 64%, transparent);
-    background: var(--SmartThemeQuoteColor, #c9c6a8);
-    color: var(--neco-on-accent, var(--SmartThemeShadowColor, #181a1f));
+    border-color: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    background: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    color: var(--neco-on-accent, var(--SmartThemeBlurTintColor));
 }
 
 #ica--settings .ica--action-primary:hover,
 #ica--settings .ica--action-primary:focus-visible {
-    background: color-mix(in srgb, var(--SmartThemeQuoteColor, #c9c6a8) 84%, var(--SmartThemeBodyColor, #d6d2c8) 16%);
-    color: var(--neco-on-accent, var(--SmartThemeShadowColor, #181a1f));
+    background: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    border-color: var(--neco-ginger-hover, var(--neco-ginger, var(--SmartThemeQuoteColor)));
+    color: var(--neco-on-accent, var(--SmartThemeBlurTintColor));
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--neco-ginger-hover, var(--neco-ginger, var(--SmartThemeQuoteColor))) 32%, transparent);
 }
 
 .ica--more-tools {
@@ -3915,7 +3925,11 @@ body.neconyan .ica--standalone-title { display: none; }
 }
 
 .ica--card-desc {
-    display: block;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
     max-width: 72ch;
     color: var(--ica-muted);
     font-size: calc(var(--mainFontSize) * 0.76);
@@ -3943,30 +3957,10 @@ body.neconyan .ica--standalone-title { display: none; }
     text-transform: none;
 }
 
-.ica--card-toggle {
-    width: 32px;
-    min-width: 32px;
-    height: 18px;
-    background: color-mix(in srgb, var(--SmartThemeBorderColor, #555b66) 82%, transparent);
-}
-
-.ica--card-toggle::after {
-    width: 14px;
-    height: 14px;
-}
-
-.ica--card-toggle.is-on {
-    background: var(--SmartThemeQuoteColor, #c9c6a8);
-}
-
-.ica--card-toggle.is-on::after {
-    transform: translateX(14px);
-}
-
 .ica--card-meta {
     min-height: 24px;
     gap: 5px;
-    padding-left: 42px;
+    padding-left: calc(2.5rem + 10px);
 }
 
 .ica--card-meta:not(:has(> *)) {
@@ -3980,6 +3974,21 @@ body.neconyan .ica--standalone-title { display: none; }
     padding: 8px 0 0;
     border-top: 1px solid var(--ica-border-subtle, var(--SmartThemeBorderColor));
     font-size: 0.9em;
+}
+
+.ica--companion-quick--paused {
+    padding: 6px 0 0;
+    gap: 0;
+}
+
+.ica--companion-quick-paused-summary {
+    display: block;
+    color: var(--ica-muted);
+    font-size: calc(var(--mainFontSize) * 0.78);
+    line-height: 1.35;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .ica--tpanel-agent .ica--companion-quick {
@@ -5022,20 +5031,32 @@ body.neconyan .ica--standalone-title { display: none; }
     .ica--cdash button {
         min-width: 44px; min-height: 44px;
     }
-    #ica--settings .ica--card-toggle {
+    #ica--settings .ica--card-toggle,
+    #ica--settings .ica--card-toggle.is-on,
+    #ica--settings .ica--card-toggle[aria-pressed='true'] {
         position: relative; width: 44px; height: 44px; min-width: 44px; min-height: 44px;
         border: 0; background: transparent; border-radius: 6px; flex: 0 0 44px;
     }
     #ica--settings .ica--card-toggle::before {
-        content: ''; position: absolute; width: 34px; height: 20px; left: 5px; top: 12px;
-        border-radius: 12px; background: var(--ica-border);
+        content: ''; position: absolute; width: 40px; height: 24px; left: 2px; top: 10px;
+        border-radius: 999px;
+        border: 1px solid color-mix(in srgb, var(--neco-ink, var(--SmartThemeBodyColor)) 18%, transparent);
+        background: color-mix(in srgb, var(--neco-ink, var(--SmartThemeBodyColor)) 16%, var(--neco-surface, var(--SmartThemeBlurTintColor)));
+        transition: background-color 160ms ease, border-color 160ms ease;
     }
     #ica--settings .ica--card-toggle::after {
-        width: 14px; height: 14px; left: 8px; top: 15px; transform: none;
-        background: var(--SmartThemeBodyColor);
+        width: 18px; height: 18px; left: 5px; top: 50%; translate: 0 -50%;
+        background: var(--neco-ink, var(--SmartThemeBodyColor));
     }
-    #ica--settings .ica--card-toggle.is-on::before { background: var(--SmartThemeQuoteColor); }
-    #ica--settings .ica--card-toggle.is-on::after { left: 22px; background: var(--neco-on-accent, var(--SmartThemeBlurTintColor)); }
+    #ica--settings .ica--card-toggle.is-on::before {
+        background: var(--neco-ginger, var(--SmartThemeQuoteColor));
+        border-color: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    }
+    #ica--settings .ica--card-toggle.is-on::after,
+    #ica--settings .ica--card-toggle[aria-pressed='true']::after {
+        translate: 16px -50%;
+        background: var(--neco-on-accent, var(--SmartThemeBlurTintColor));
+    }
 }
 
 #ica--editor, #ica--editor label { text-align: left; }
@@ -5074,15 +5095,40 @@ body.neconyan .ica--standalone-title { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
     .ica--workspace-tab,
+    #ica--settings .ica--workspace-tab,
     .ica--agent-tab,
-    .ica--editor-tab {
+    .ica--editor-tab,
+    .ica--card-toggle,
+    .ica--card-toggle::before,
+    #ica--settings .ica--card-toggle::before,
+    .ica--card-toggle::after {
         transition: none;
         animation: none;
     }
 }
+body.reduced-motion .ica--workspace-tab,
+body.reduced-motion #ica--settings .ica--workspace-tab,
+body.reduced-motion .ica--agent-tab,
+body.reduced-motion .ica--editor-tab,
+body.reduced-motion .ica--card-toggle,
+body.reduced-motion .ica--card-toggle::before,
+body.reduced-motion #ica--settings .ica--card-toggle::before,
+body.reduced-motion .ica--card-toggle::after {
+    transition: none;
+    animation: none;
+}
 
-/* Neconyan keeps long agent navigation beside the working area. */
-.ica--workspace-layout,
+.ica--overview[hidden] {
+    display: none;
+}
+
+/* Phase 1 workspace shell: sticky horizontal segmented tabs across desktop and phone. */
+.ica--workspace-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    align-items: start;
+}
 .ica--library-layout,
 .ica--editor-layout {
     display: grid;
@@ -5090,7 +5136,103 @@ body.neconyan .ica--standalone-title { display: none; }
     gap: 20px;
     align-items: start;
 }
-#ica--settings .ica--workspace-nav,
+#ica--settings .ica--workspace-nav {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    overflow: visible;
+    position: -webkit-sticky;
+    position: sticky;
+    top: 0;
+    z-index: calc(var(--sb-z-raised, 10) + 2);
+    padding: 0;
+    margin: 0;
+    border: 0;
+    min-width: 0;
+}
+#ica--settings .ica--workspace-nav-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 5px;
+    border: 1px solid color-mix(in srgb, var(--ica-border) 85%, transparent);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--neco-ink, var(--SmartThemeBodyColor)) 5%, var(--neco-raised, var(--SmartThemeBlurTintColor)));
+    box-shadow: 0 8px 18px -14px var(--SmartThemeShadowColor, transparent);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    min-width: 0;
+}
+#ica--settings .ica--workspace-tabs {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 4px;
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    touch-action: pan-x;
+    overscroll-behavior-x: contain;
+    padding: 0;
+    margin: 0;
+    border: 0;
+}
+#ica--settings .ica--workspace-tabs::-webkit-scrollbar { display: none; }
+#ica--settings .ica--workspace-tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    width: auto;
+    min-width: 0;
+    min-height: 40px;
+    flex: 0 0 auto;
+    padding: 8px 14px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--neco-muted, var(--SmartThemeEmColor));
+    font-weight: 600;
+    white-space: nowrap;
+    text-align: center;
+    transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+#ica--settings .ica--workspace-tab:hover {
+    color: var(--neco-ink, var(--SmartThemeBodyColor));
+    background: color-mix(in srgb, var(--neco-ink, var(--SmartThemeBodyColor)) 7%, transparent);
+}
+#ica--settings .ica--workspace-tab.is-active,
+#ica--settings .ica--workspace-tab[aria-selected="true"] {
+    background: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    border-color: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    color: var(--neco-on-accent, var(--SmartThemeBlurTintColor));
+}
+#ica--settings .ica--workspace-docs-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 8px 12px;
+    margin: 0;
+    border-radius: 8px;
+    font-size: calc(var(--mainFontSize) * 0.86);
+    font-weight: 600;
+    white-space: nowrap;
+    flex: 0 0 auto;
+    text-decoration: none;
+}
+#ica--settings :is(button, a, input, select, summary, .ica--agent-card, .ica--category-header, .ica--settings-group) {
+    scroll-margin-top: 84px;
+}
 .ica--template-browser .ica--template-filter-bar,
 #ica--editor .ica--editor-tabs {
     display: flex;
@@ -5106,7 +5248,6 @@ body.neconyan .ica--standalone-title { display: none; }
     border: 0;
     min-width: 0;
 }
-#ica--settings .ica--workspace-tabs,
 #ica--settings .ica--agent-tabs,
 .ica--template-browser .ica--template-pill-row {
     display: flex;
@@ -5120,7 +5261,6 @@ body.neconyan .ica--standalone-title { display: none; }
     margin: 0;
     border: 0;
 }
-#ica--settings .ica--workspace-tab,
 #ica--settings .ica--agent-tab,
 .ica--template-browser .ica--template-pill,
 #ica--editor .ica--editor-tab {
@@ -5164,15 +5304,61 @@ body.neconyan .ica--standalone-title { display: none; }
         text-transform: uppercase;
     }
 }
+#ica--settings .ica--toolbar-actions > .ica--filter {
+    flex: 1 0 100%;
+    margin: 2px 0 0;
+}
 .ica--manage-content .ica--filter { margin-bottom: 16px; }
 .ica--empty-state { padding: 20px 12px; text-align: left; }
 .ica--empty-illustration { display: block; width: min(180px, 100%); max-height: 150px; object-fit: contain; object-position: left center; margin-bottom: 12px; }
 .ica--empty-state h3 { margin-top: 0; }
 .ica--empty-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .ica--workspace-select,
-.ica--agent-view-select-label,
-.ica--editor-section-select-label,
-.ica--template-category-select { display: none; }
+.ica--editor-section-select-label { display: none; }
+.ica--library-panel-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+}
+.ica--library-panel-header .ica--subview-heading {
+    margin-bottom: 0;
+    flex: 1 1 16rem;
+}
+#ica--settings .ica--view-panel .ica--subview-heading h3 {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+}
+.ica--library-panel-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+.ica--library-mount { min-width: 0; }
+.ica--switched-on-jump {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 12px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    border: 1px solid var(--ica-border);
+    background: var(--ica-surface-soft, var(--ica-soft));
+    color: var(--ica-muted);
+    font-size: calc(var(--mainFontSize) * 0.86);
+}
+.ica--switched-on-jump .ica--show-all-agents {
+    min-height: 36px;
+    padding: 6px 12px;
+}
 .ica--template-browser .ica--template-search { width: 100%; min-width: 0; flex: none; }
 .ica--template-browser .ica--template-pill-count { margin-left: auto; }
 .ica--editor-save-error { padding: 12px; margin-block: 10px; border: 1px solid var(--ica-focus); border-radius: 10px; color: var(--SmartThemeBodyColor); }
@@ -5189,73 +5375,169 @@ body.neconyan .ica--standalone-title { display: none; }
     color: var(--neco-ginger, var(--SmartThemeQuoteColor));
 }
 #ica--cancel-agents[hidden] { display: none !important; }
-#ica--settings .ica--toolbar-actions { flex-wrap: wrap; gap: 12px; }
+#ica--settings .ica--toolbar-actions { flex-wrap: wrap; gap: 10px; align-items: center; }
 #ica--settings .ica--action-primary {
-    --sb-button-bg: var(--neco-action-gradient, var(--SmartThemeQuoteColor));
-    --sb-button-hover: var(--sb-button-bg);
+    --sb-button-bg: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    --sb-button-hover: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    border-color: var(--neco-ginger, var(--SmartThemeQuoteColor));
     background: var(--sb-button-bg);
-    color: var(--neco-charcoal, var(--SmartThemeBlurTintColor));
+    color: var(--neco-on-accent, var(--SmartThemeBlurTintColor));
 }
-#ica--settings .ica--action-primary:hover { background: var(--sb-button-bg); }
+#ica--settings .ica--action-primary:hover,
+#ica--settings .ica--action-primary:focus-visible {
+    background: var(--sb-button-bg);
+    border-color: var(--neco-ginger-hover, var(--neco-ginger, var(--SmartThemeQuoteColor)));
+    color: var(--neco-on-accent, var(--SmartThemeBlurTintColor));
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--neco-ginger-hover, var(--neco-ginger, var(--SmartThemeQuoteColor))) 32%, transparent);
+}
 .ica--template-browser .ica--template-empty button { min-height: 44px; }
 
 @media (max-width: 1100px) {
-    /* Tablets keep the app rail, so the agent workspace must yield its second
-       column before the overview text becomes a one-word column. */
-    .ica--workspace-layout,
+    /* Tablets keep the app rail, so the library and editor yield their side
+       column, while Manage agents keeps a horizontal scrolling pill strip. */
     .ica--library-layout,
     .ica--editor-layout {
         grid-template-columns: minmax(0, 1fr);
         gap: 14px;
     }
-    #ica--settings .ica--workspace-nav,
     .ica--template-browser .ica--template-filter-bar,
     #ica--editor .ica--editor-tabs {
         position: static;
     }
-    #ica--settings .ica--workspace-tabs,
     #ica--editor .ica--editor-tabs,
     .ica--template-browser .ica--template-pill-row {
         flex-direction: row;
         flex-wrap: wrap;
         align-items: stretch;
     }
-    #ica--settings .ica--workspace-tab,
-    #ica--settings .ica--agent-tab,
     #ica--editor .ica--editor-tab,
     .ica--template-browser .ica--template-pill {
         width: auto;
         flex: 1 1 11rem;
     }
-    .ica--manage-layout { grid-template-columns: minmax(0, 1fr); }
-    #ica--settings .ica--manage-nav .ica--agent-tabs { display: none; }
-    .ica--agent-view-select-label { display: block; }
-    #ica--agentViewSelect { width: 100%; min-height: 44px; }
+    .ica--manage-layout { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+    #ica--settings .ica--manage-nav .ica--agent-tabs {
+        display: flex;
+        flex-direction: row;
+        flex-wrap: nowrap;
+        align-items: center;
+        gap: 6px;
+        width: 100%;
+        padding: 2px 0 4px;
+        overflow-x: auto;
+        overflow-y: hidden;
+        scrollbar-width: none;
+        touch-action: pan-x;
+        overscroll-behavior-x: contain;
+    }
+    #ica--settings .ica--manage-nav .ica--agent-tabs::-webkit-scrollbar { display: none; }
+    #ica--settings .ica--manage-nav .ica--agent-tab-kinds { display: contents; }
+    #ica--settings .ica--manage-nav .ica--agent-tab-heading { display: none; }
+    #ica--settings .ica--manage-nav .ica--agent-tab {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex: 0 0 auto;
+        width: auto;
+        min-height: 40px;
+        padding: 0 12px;
+        white-space: nowrap;
+    }
 }
 @media (max-width: 768px) {
     .ica--workspace-layout,
     .ica--library-layout,
-    .ica--editor-layout { grid-template-columns: minmax(0, 1fr); gap: 14px; }
-    #ica--settings .ica--workspace-nav,
+    .ica--editor-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
     .ica--template-browser .ica--template-filter-bar { position: static; }
-    .ica--template-browser .ica--template-pill-row { display: none; }
-    #ica--settings .ica--workspace-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
-    #ica--settings .ica--workspace-tab { justify-content: center; white-space: normal; min-height: 48px; padding: 8px; font-size: 12px; line-height: 1.25; }
-    .ica--template-category-select { display: block; width: 100%; min-height: 44px; }
+    .ica--template-browser .ica--template-pill-row {
+        display: flex;
+        flex-direction: row;
+        flex-wrap: nowrap;
+        align-items: center;
+        gap: 6px;
+        width: 100%;
+        padding: 2px 0 4px;
+        overflow-x: auto;
+        overflow-y: hidden;
+        scrollbar-width: none;
+        touch-action: pan-x;
+        overscroll-behavior-x: contain;
+    }
+    .ica--template-browser .ica--template-pill-row::-webkit-scrollbar { display: none; }
+    .ica--template-browser .ica--template-pill {
+        flex: 0 0 auto;
+        width: auto;
+        min-height: 44px;
+        padding: 0 12px;
+        white-space: nowrap;
+    }
+    #ica--settings .ica--workspace-nav-bar { padding: 4px; gap: 6px; }
+    #ica--settings .ica--workspace-tabs {
+        display: flex;
+        flex-wrap: nowrap;
+        gap: 4px;
+        flex: 1 1 100%;
+        width: 100%;
+        overflow-x: auto;
+        overflow-y: hidden;
+        scrollbar-width: none;
+        touch-action: pan-x;
+        overscroll-behavior-x: contain;
+    }
+    #ica--settings .ica--workspace-tab { flex: 0 0 auto; justify-content: center; white-space: nowrap; min-height: 44px; padding: 8px 12px; font-size: calc(var(--mainFontSize) * 0.84); line-height: 1.2; }
+    #ica--settings .ica--workspace-docs-link { flex: 1 1 100%; width: 100%; min-height: 44px; padding: 8px 12px; }
+    #ica--settings :is(button, a, input, select, summary, .ica--agent-card, .ica--category-header, .ica--settings-group) { scroll-margin-top: 120px; }
     .ica--workspace-main,
     .ica--editor-content { padding: 14px; }
-    #ica--settings .ica--filter { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 132px); gap: 8px; }
-    #ica--settings .ica--timing-field,
-    #ica--settings .ica--search-field { width: 100%; min-width: 0; flex: auto; }
-    #ica--settings .ica--toolbar-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-    #ica--settings .ica--toolbar-actions > button { justify-content: center; width: 100%; min-width: 0; margin: 0; white-space: normal; }
-    #ica--settings .ica--toolbar-actions > #ica--addAgent,
-    #ica--settings .ica--toolbar-actions > #ica--templates,
-    #ica--settings .ica--toolbar-actions > #ica--askTaro { grid-column: 1 / -1; }
-    #ica--settings .ica--toolbar-actions > button { min-height: 44px; }
-    #ica--settings .ica--more-tools { width: 100%; margin: 0; }
-    #ica--settings .ica--more-tools > summary { justify-content: center; }
-    #ica--settings .ica--more-tools[open] { grid-column: 1 / -1; }
+    .ica--library-panel-actions,
+    .ica--library-panel-actions > #ica--askTaro { width: 100%; justify-content: center; min-height: 44px; }
+    .ica--switched-on-jump .ica--show-all-agents { min-height: 44px; }
+    /* Compact 2-row phone toolbar: Row 1 = search + primary create, Row 2 = timing + secondary actions */
+    #ica--settings .ica--toolbar-actions {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto 44px 44px;
+        align-items: center;
+        gap: 6px;
+    }
+    #ica--settings .ica--toolbar-actions > .ica--filter { display: contents; }
+    #ica--settings .ica--toolbar-actions .ica--search-field { grid-column: 1 / 2; grid-row: 1; min-width: 0; width: 100%; }
+    #ica--settings .ica--toolbar-actions > #ica--addAgent {
+        grid-column: 2 / -1;
+        grid-row: 1;
+        width: 100%;
+        min-height: 44px;
+        padding: 0 12px;
+        margin: 0;
+        white-space: nowrap;
+        justify-content: center;
+    }
+    #ica--settings .ica--toolbar-actions > #ica--addAgent .neconyan-whiskers {
+        display: none;
+    }
+    body.neconyan #ica--settings .ica--toolbar-actions > #ica--addAgent.neconyan-cat-control {
+        --neconyan-cat-padding-inline: 12px 12px;
+        --neconyan-cat-radius: var(--neconyan-control-radius, 12px);
+        min-height: 44px;
+    }
+    #ica--settings .ica--toolbar-actions .ica--timing-field { grid-column: 1 / 3; grid-row: 2; min-width: 0; width: 100%; }
+    #ica--settings .ica--toolbar-actions > #ica--selectMode {
+        grid-column: 3 / 4;
+        grid-row: 2;
+        width: 44px;
+        min-width: 44px;
+        min-height: 44px;
+        padding: 0;
+        margin: 0;
+        justify-content: center;
+    }
+    #ica--settings .ica--toolbar-actions > #ica--selectMode > span { display: none; }
+    #ica--settings .ica--toolbar-actions > #ica--moreTools { grid-column: 4 / 5; grid-row: 2; width: 44px; margin: 0; }
+    #ica--settings .ica--toolbar-actions > #ica--moreTools > summary { width: 44px; min-width: 44px; min-height: 44px; padding: 0; justify-content: center; }
+    #ica--settings .ica--toolbar-actions > #ica--moreTools > summary > span { display: none; }
+    #ica--settings .ica--toolbar-actions > #ica--moreTools[open] { grid-column: 1 / -1; grid-row: 3; width: 100%; }
+    #ica--settings .ica--toolbar-actions > #ica--moreTools[open] > summary { width: 100%; padding: 0 12px; }
+    #ica--settings .ica--toolbar-actions > #ica--moreTools[open] > summary > span { display: inline; }
+    #ica--settings .ica--manage-nav .ica--agent-tab { min-height: 44px; }
     #ica--settings select,
     #ica--settings input:not([type='checkbox']):not([type='radio']),
     #ica--editor select,
@@ -6035,6 +6317,163 @@ body.neconyan .ica--standalone-title { display: none; }
 
 .ica--tpanel-agent--dice .neco-dice {
     width: 100%;
+}
+
+/* ── Editor touch-friendly multi-select pickers & aligned Quick settings checkboxes ── */
+
+.ica--multi-select-backing {
+    display: none;
+}
+
+.ica--multi-picker-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    width: 100%;
+}
+
+.ica--multi-picker-title {
+    font-weight: 600;
+    color: var(--SmartThemeBodyColor);
+}
+
+.ica--multi-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    border-radius: var(--neconyan-control-radius, 12px);
+    border: 1px solid var(--ica-border, var(--SmartThemeBorderColor));
+    background: var(--ica-surface-soft, var(--ica-soft));
+    min-width: 0;
+}
+
+.ica--multi-picker-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.ica--multi-picker-count {
+    font-size: calc(var(--mainFontSize) * 0.84);
+    color: var(--ica-muted, var(--SmartThemeEmColor));
+    font-variant-numeric: tabular-nums;
+}
+
+.ica--multi-picker-clear {
+    min-height: 32px;
+    padding: 4px 10px;
+    margin: 0;
+    font-size: calc(var(--mainFontSize) * 0.84);
+}
+
+.ica--multi-picker-filter {
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+}
+
+.ica--multi-picker-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    max-height: 220px;
+    overflow-y: auto;
+    padding: 2px 0;
+}
+
+.ica--multi-picker-option {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 6px 10px;
+    margin: 0;
+    border-radius: var(--neconyan-control-radius, 10px);
+    border: 1px solid var(--ica-border, var(--SmartThemeBorderColor));
+    background: var(--neco-surface, var(--SmartThemeBlurTintColor));
+    color: var(--SmartThemeBodyColor);
+    cursor: pointer;
+    user-select: none;
+    max-width: 100%;
+    transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.ica--multi-picker-option.is-selected {
+    border-color: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    background: color-mix(in srgb, var(--neco-ginger, var(--SmartThemeQuoteColor)) 14%, var(--neco-surface, var(--SmartThemeBlurTintColor)));
+}
+
+.ica--multi-picker-option input[type='checkbox'] {
+    flex: 0 0 auto;
+    margin: 0;
+}
+
+.ica--multi-picker-option-label {
+    overflow-wrap: anywhere;
+    line-height: 1.3;
+}
+
+.ica--multi-picker-empty {
+    margin: 0;
+    font-size: calc(var(--mainFontSize) * 0.86);
+    color: var(--ica-muted, var(--SmartThemeEmColor));
+}
+
+.ica--quick-checkbox {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 4px 2px;
+    margin: 0;
+    cursor: pointer;
+}
+
+.ica--quick-checkbox input[type='checkbox'] {
+    flex: 0 0 auto;
+    margin: 0;
+}
+
+@media (max-width: 768px) {
+    .ica--editor-section-actions {
+        width: 100%;
+    }
+
+    .ica--editor-section-actions .menu_button_icon:is(#ica--editor-preview-prompt, #ica--editor-refine, #ica--editor-fullscreen) {
+        min-height: 44px;
+        padding: 8px 12px;
+        flex: 1 1 auto;
+    }
+
+    .ica--multi-picker-option {
+        min-height: 44px;
+        padding: 8px 12px;
+        flex: 1 1 100%;
+    }
+
+    .ica--multi-picker-clear {
+        min-height: 44px;
+        padding: 8px 14px;
+    }
+
+    .ica--quick-checkbox {
+        min-height: 44px;
+        padding: 6px 2px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ica--multi-picker-option {
+        transition: none;
+    }
+}
+
+body.reduced-motion .ica--multi-picker-option {
+    transition: none;
 }
 
 .neco-dice {
@@ -7005,6 +7444,255 @@ body.reduced-motion .ica--ms-editor-card-chevron {
 @media (prefers-reduced-motion: reduce) {
     .ica--companion-edit-popup-shard .ica--ms-editor .ica--ms-editor-mode-btn,
     .ica--ms-editor-card-chevron {
+        transition: none;
+    }
+}
+
+/* Connections & defaults folded secondary cards */
+#ica--settings #ica--connection-group {
+    grid-column: 1 / -1;
+}
+
+#ica--settings #ica--connection-group .ica--settings-group-heading {
+    min-height: 0;
+}
+
+#ica--settings .ica--settings-fold {
+    padding: 0;
+    gap: 0;
+    overflow: hidden;
+}
+
+#ica--settings .ica--settings-fold-summary {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 14px;
+    min-height: 44px;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+}
+
+#ica--settings .ica--settings-fold-summary::-webkit-details-marker {
+    display: none;
+}
+
+#ica--settings .ica--settings-fold-summary::after {
+    content: '';
+    display: inline-block;
+    width: 1em;
+    height: 1em;
+    flex: 0 0 1em;
+    font-size: 0.78em;
+    color: var(--ica-muted);
+    background-color: currentColor;
+    -webkit-mask: var(--neco-svg-chevron-down) center / contain no-repeat;
+    mask: var(--neco-svg-chevron-down) center / contain no-repeat;
+    margin-left: auto;
+    margin-top: 4px;
+    transition: transform 0.16s ease;
+}
+
+#ica--settings .ica--settings-fold[open] > .ica--settings-fold-summary::after {
+    transform: rotate(180deg);
+}
+
+#ica--settings .ica--settings-fold-heading {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+#ica--settings .ica--settings-fold-heading h4 {
+    margin: 0 0 2px;
+    font-size: calc(var(--mainFontSize) * 0.94);
+}
+
+#ica--settings .ica--settings-fold-heading p {
+    margin: 0;
+    color: var(--ica-muted);
+    font-size: calc(var(--mainFontSize) * 0.78);
+    line-height: 1.35;
+}
+
+#ica--settings .ica--settings-fold-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 12px 14px 14px;
+    border-top: 1px solid var(--ica-border);
+}
+
+/* Companion dashboard embedded quick controls */
+.ica--cdash-row .ica--companion-quick {
+    margin-top: 6px;
+}
+
+/* In-chat Companion panel segmented tabs and Active agents tab */
+.ica--tpanel-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    margin: 0 12px 8px;
+    padding: 3px;
+    border: 1px solid var(--ica-border);
+    border-radius: 10px;
+    background: var(--ica-surface);
+}
+
+.ica--tpanel-tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 34px;
+    padding: 5px 10px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--ica-muted);
+    font-size: calc(var(--mainFontSize) * 0.82);
+    font-weight: 600;
+    cursor: pointer;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.ica--tpanel-tab:hover {
+    color: var(--SmartThemeBodyColor, #e5e2dc);
+}
+
+.ica--tpanel-tab.is-active {
+    background: var(--neco-ginger, var(--SmartThemeQuoteColor, #c97b3e));
+    color: var(--neco-on-accent, #1b1714);
+    border-color: transparent;
+}
+
+.ica--tpanel-tab-count {
+    font-size: 0.86em;
+    opacity: 0.85;
+    font-variant-numeric: tabular-nums;
+}
+
+.ica--tpanel-runbar-slot[hidden],
+.ica--tpanel-search[hidden],
+.ica--tpanel-body[hidden],
+.ica--tpanel-agents-body[hidden] {
+    display: none;
+}
+
+.ica--tpanel-agents-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 4px 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.ica--tpanel-agents-notice {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 9px;
+    border: 1px solid var(--ica-border);
+    background: var(--ica-soft);
+    color: var(--ica-muted);
+    font-size: calc(var(--mainFontSize) * 0.78);
+    line-height: 1.35;
+}
+
+.ica--tpanel-agents-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.ica--tpanel-agent-toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--ica-border);
+    background: var(--ica-surface);
+    min-width: 0;
+}
+
+.ica--tpanel-agent-toggle-row.is-enabled {
+    border-color: color-mix(in srgb, var(--neco-ginger, var(--SmartThemeQuoteColor, #c97b3e)) 45%, var(--ica-border));
+}
+
+.ica--tpanel-agent-toggle-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.ica--tpanel-agent-toggle-name {
+    font-weight: 600;
+    font-size: calc(var(--mainFontSize) * 0.86);
+    color: var(--SmartThemeBodyColor, #e5e2dc);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ica--tpanel-agent-toggle-badge {
+    font-size: calc(var(--mainFontSize) * 0.72);
+    color: var(--ica-muted);
+}
+
+.ica--tpanel-agent-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: 34px;
+    min-width: 62px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--ica-border);
+    background: transparent;
+    color: var(--ica-muted);
+    font-size: calc(var(--mainFontSize) * 0.78);
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.ica--tpanel-agent-toggle.is-enabled {
+    background: var(--neco-ginger, var(--SmartThemeQuoteColor, #c97b3e));
+    color: var(--neco-on-accent, #1b1714);
+    border-color: transparent;
+}
+
+@media (max-width: 768px) {
+    .ica--tpanel-tab,
+    .ica--tpanel-agent-toggle {
+        min-height: 44px;
+    }
+}
+
+body.reduced-motion #ica--settings .ica--settings-fold-summary::after,
+body.reduced-motion .ica--tpanel-tab,
+body.reduced-motion .ica--tpanel-agent-toggle {
+    transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #ica--settings .ica--settings-fold-summary::after,
+    .ica--tpanel-tab,
+    .ica--tpanel-agent-toggle {
         transition: none;
     }
 }

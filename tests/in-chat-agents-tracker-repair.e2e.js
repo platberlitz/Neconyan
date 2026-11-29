@@ -383,6 +383,7 @@ for (const phone of [false, true]) {
         await expect(fallback.locator('.ica--fallback-row')).toHaveAttribute('data-profile-id', 'repair-backup');
         await expect(timeout).toHaveValue('1');
         await expect(page.locator('#ica--moreTools')).not.toHaveAttribute('open');
+        await page.locator('#ica--settings .ica--workspace-tab[data-workspace-view="manage"]').click();
         const fix = page.locator('#ica--fixTrackers');
         await expect(fix).toBeVisible();
         await page.screenshot({ path: info.outputPath('repair-connections.png') });

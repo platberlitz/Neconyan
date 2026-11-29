@@ -185,7 +185,7 @@ describe('dice roller companion wiring', () => {
         expect(groups.find(group => group.id === 'grp-companions').agentTemplateIds).toContain(template.id);
 
         const indexSource = readRepoFile('public/scripts/extensions/in-chat-agents/index.js');
-        expect(indexSource).toMatch(/const DEFAULT_BUNDLED_TEMPLATE_IDS = new Set\(\[[\s\S]*?'tpl-dice-roller-companion',[\s\S]*?\]\);/);
+        expect(indexSource).not.toMatch(/const HIDDEN_TEMPLATE_BROWSER_IDS = new Set\(\[[\s\S]*?'tpl-dice-roller-companion',[\s\S]*?\]\);/);
         expect(indexSource).toMatch(/const BUNDLED_REGEX_POST_DEFAULT_EXCLUDED_TEMPLATE_IDS = new Set\(\[[\s\S]*?DICE_ROLLER_TEMPLATE_ID,[\s\S]*?\]\);/);
         expect(indexSource).toContain('diceRollerStart = import(\'./companion/dice-roller.js\')');
         expect(existsSync(fileURLToPath(new URL('../public/scripts/extensions/dice-roller', import.meta.url)))).toBe(false);

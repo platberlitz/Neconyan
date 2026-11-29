@@ -30,9 +30,11 @@ async function openAgents(page, withChat = false, navigate = action => action(),
         await assistant.locator('input[value="miso-male"]').check();
         await assistant.locator('[data-assistant-open]').click();
         await page.waitForFunction(() => document.querySelector('[data-assistant-picker]')?.dataset.assistantBusy !== 'true');
-        const skipTour = page.getByRole('region', { name: 'Neconyan interactive tutorial' }).getByRole('button', { name: 'Skip', exact: true });
-        if (await skipTour.isVisible()) await skipTour.click();
     }
+    const qigPopup = page.locator('dialog.popup:visible', { hasText: 'Quick Image Gen' });
+    if (await qigPopup.isVisible()) await qigPopup.locator('.popup-button-cancel').click();
+    const skipTour = page.getByRole('region', { name: 'Neconyan interactive tutorial' }).getByRole('button', { name: 'Skip', exact: true });
+    if (await skipTour.isVisible()) await skipTour.click();
     await beforeOpen();
     await page.evaluate(() => window.NeconyanShell.openTab('left', 'agents'));
     await expect(page.locator('#ica--settings')).toBeVisible({ timeout: 45000 });
@@ -175,17 +177,22 @@ for (const width of [1280, 393]) {
                 for (const agent of agents) {
                     const card = page.locator(`[data-agent-id="${agent.id}"]`);
                     const badge = card.locator('.ica--card-name .ica--card-pill--version');
-                    await expect(badge).toHaveText(`v${agent.version ?? 1}`);
-                    await badge.scrollIntoViewIfNeeded();
-                    const geometry = await badge.evaluate(element => ({
-                        badge: element.getBoundingClientRect().toJSON(), parent: element.closest('.ica--card-name').getBoundingClientRect().toJSON(),
-                        visibility: window.getComputedStyle(element).visibility,
-                    }));
-                    expect(geometry.visibility).toBe('visible');
-                    expect(geometry.badge.x).toBeGreaterThanOrEqual(geometry.parent.x);
-                    expect(geometry.badge.right).toBeLessThanOrEqual(geometry.parent.right + 1);
-                    expect(geometry.badge.bottom).toBeLessThanOrEqual(geometry.parent.bottom + 1);
-                    await expect(card.locator('.ica--card-pill--version-update')).toHaveCount(agent === agents[0] ? 1 : 0);
+                    if (agent === agents[0]) {
+                        await expect(badge).toHaveText(`v${agent.version ?? 1}`);
+                        await badge.scrollIntoViewIfNeeded();
+                        const geometry = await badge.evaluate(element => ({
+                            badge: element.getBoundingClientRect().toJSON(), parent: element.closest('.ica--card-name').getBoundingClientRect().toJSON(),
+                            visibility: window.getComputedStyle(element).visibility,
+                        }));
+                        expect(geometry.visibility).toBe('visible');
+                        expect(geometry.badge.x).toBeGreaterThanOrEqual(geometry.parent.x);
+                        expect(geometry.badge.right).toBeLessThanOrEqual(geometry.parent.right + 1);
+                        expect(geometry.badge.bottom).toBeLessThanOrEqual(geometry.parent.bottom + 1);
+                        await expect(card.locator('.ica--card-pill--version-update')).toHaveCount(1);
+                    } else {
+                        await expect(badge).toHaveCount(0);
+                        await expect(card.locator('.ica--card-pill--version-update')).toHaveCount(0);
+                    }
                 }
                 const outdated = page.locator(`[data-agent-id="${agents[0].id}"]`);
                 expect(catalogueRequests).toBe(1);
@@ -195,9 +202,9 @@ for (const width of [1280, 393]) {
                 await page.locator('dialog.popup:visible .popup-button-ok').click();
                 await expect(page.locator('.toast-success')).toContainText(`Updated "${template.name}" to v${template.version}.`);
                 await page.locator('#ica--search').fill('Knowledge Guard');
-                await expect(outdated.locator('.ica--card-name .ica--card-pill--version')).toHaveText(`v${template.version}`);
+                await expect(outdated.locator('.ica--card-name .ica--card-pill--version')).toHaveCount(0);
                 await expect(outdated.locator('.ica--card-pill--version-update')).toHaveCount(0);
-                await page.locator('#ica--templates').click();
+                await page.locator('#ica--workspaceNav .ica--workspace-tab[data-workspace-view="library"]').click();
                 await page.locator('.ica--template-search').fill('Knowledge Guard');
                 const templateCard = page.locator(`[data-id="${template.id}"]`);
                 await expect(templateCard.locator('.ica--template-card-name .ica--card-pill--version')).toHaveText(`v${template.version}`);
@@ -458,6 +465,8 @@ for (const width of [1280, 393]) {
                 await page.evaluate(() => window.NeconyanShell.openTab('left', 'agents'));
             }
             await page.locator('.ica--workspace-tab[data-workspace-view="connections"]').click();
+            await expect(page.locator('#ica--prefill-group')).not.toHaveAttribute('open', '');
+            await page.locator('#ica--prefill-group > summary').click();
             const ordinary = page.getByLabel('Extra messages', { exact: true });
             const partial = page.getByLabel('Kimi K3 / K3.1 partial prefill', { exact: true });
             await ordinary.scrollIntoViewIfNeeded();
@@ -490,6 +499,8 @@ for (const width of [1280, 393]) {
                 await expect(page.locator('#ica--settings')).toBeVisible();
             }
             await page.locator('.ica--workspace-tab[data-workspace-view="connections"]').click();
+            await expect(page.locator('#ica--cleanup-group')).not.toHaveAttribute('open', '');
+            await page.locator('#ica--cleanup-group > summary').click();
             const enabled = page.locator('#ica--companionAutoCleanupEnabled');
             const count = page.locator('#ica--companionAutoCleanupOlderNotes');
             await expect(enabled).not.toBeChecked();
@@ -523,6 +534,7 @@ for (const width of [1280, 393]) {
             await savedSetting;
             await openAgents(page);
             await page.locator('.ica--workspace-tab[data-workspace-view="connections"]').click();
+            await page.locator('#ica--cleanup-group > summary').click();
             await expect(enabled).toBeChecked();
             await expect(count).toHaveValue('0');
             await enabled.uncheck();
@@ -560,26 +572,34 @@ test.describe('Agents navigation with an open chat', () => {
                         await expect(page.locator('#ica--workspaceSelect')).toBeHidden();
                         await page.locator('.ica--workspace-tab[data-workspace-view="connections"]').click();
                         await expect(page.locator('[data-ica-view="connections"]')).toBeVisible();
+                        await expect(page.locator('#ica--settings .ica--overview')).toBeHidden();
                         await page.locator('.ica--workspace-tab[data-workspace-view="manage"]').click();
+                        await expect(page.locator('#ica--settings .ica--overview')).toBeVisible();
                         await expect(page.locator('#ica--agentTabs')).toBeVisible();
                         await page.locator('#ica--agentTabs .ica--agent-tab[data-tab="quick"]').click();
                         await page.locator('#ica--agentTabs .ica--agent-tab[data-tab="all"]').click();
                     } else {
                         const tabs = page.locator('.ica--workspace-tab');
-                        const top = await tabs.nth(0).boundingBox();
-                        const bottom = await tabs.nth(1).boundingBox();
-                        if (width <= 1100) {
-                            expect(Math.abs(bottom.y - top.y)).toBeLessThanOrEqual(top.height + 8);
-                        } else {
-                            expect(bottom.y).toBeGreaterThan(top.y + top.height);
-                        }
+                        const firstTab = await tabs.nth(0).boundingBox();
+                        const secondTab = await tabs.nth(1).boundingBox();
+                        expect(Math.abs(secondTab.y - firstTab.y)).toBeLessThanOrEqual(8);
+                        expect(secondTab.x).toBeGreaterThan(firstTab.x + firstTab.width - 1);
                         await tabs.nth(0).focus();
-                        await page.keyboard.press('ArrowDown');
+                        await page.keyboard.press('ArrowRight');
+                        await expect(page.locator('[data-ica-view="library"]')).toBeVisible();
+                        await expect(page.locator('#ica--settings .ica--overview')).toBeHidden();
+                        await page.keyboard.press('ArrowRight');
                         await expect(page.locator('[data-ica-view="connections"]')).toBeVisible();
+                        await expect(page.locator('#ica--settings .ica--overview')).toBeHidden();
                         await page.keyboard.press('Home');
                         await expect(page.locator('[data-ica-view="manage"]')).toBeVisible();
+                        await expect(page.locator('#ica--settings .ica--overview')).toBeVisible();
+                        await expect(page.locator('#ica--agentTabs')).toBeVisible();
                         if (width <= 1100) {
-                            await expect(page.locator('#ica--agentViewSelect')).toBeVisible();
+                            const filters = page.locator('.ica--agent-tab');
+                            const first = await filters.first().boundingBox();
+                            const second = await filters.nth(1).boundingBox();
+                            expect(Math.abs(second.y - first.y)).toBeLessThanOrEqual(8);
                         } else {
                             const filters = page.locator('.ica--agent-tab');
                             const first = await filters.first().boundingBox();
@@ -614,14 +634,13 @@ test.describe('Agents navigation with an open chat', () => {
                     await page.locator('#ica--moreTools > summary').click();
                     await capture(page, info, 'manage');
 
-                    await page.locator('#ica--templates').click();
+                    await page.locator('#ica--workspaceNav .ica--workspace-tab[data-workspace-view="library"]').click();
                     const library = page.locator('.ica--template-browser');
                     await expect(library).toBeVisible();
                     await library.locator('.ica--template-search').fill('no-template-with-this-name');
                     await expect(library.locator('.ica--template-empty button')).toBeVisible();
                     await library.locator('.ica--template-empty button').click();
-                    if (width < 769) await library.locator('.ica--template-category-select').selectOption('content');
-                    else await library.locator('.ica--template-pill[data-category="content"]').click();
+                    await library.locator('.ica--template-pill[data-category="content"]').click();
                     await expect(library.locator('.ica--library-kits')).toBeHidden();
                     await searchAgentTemplates(page, 'Grounded Prose', { count: 2 });
                     const groundedProseCard = library.locator('.ica--template-card[data-id="tpl-grounded-prose"]');
@@ -649,7 +668,7 @@ test.describe('Agents navigation with an open chat', () => {
                     createdIds.add(addedResponse.request().postDataJSON().id);
                     await page.unroute('**/api/in-chat-agents/save');
                     await expect(library.locator('.ica--template-pill.is-active')).toHaveAttribute('data-category', 'content');
-                    await page.locator('dialog.popup:visible .popup-button-ok').click();
+                    await page.locator('#ica--workspaceNav .ica--workspace-tab[data-workspace-view="manage"]').click();
                     await expect(library).toBeHidden();
 
                     await page.locator('#ica--addAgent').click();
@@ -770,10 +789,10 @@ for (const width of WIDTHS) {
             }
             await page.evaluate(() => window.NeconyanShell.openTab('left', 'agents'));
             await capture(page, info, 'manage-light');
-            await page.locator('#ica--templates').click();
+            await page.locator('#ica--workspaceNav .ica--workspace-tab[data-workspace-view="library"]').click();
             await expect(page.locator('.ica--template-browser')).toBeVisible();
             await capture(page, info, 'library-light');
-            await page.locator('dialog.popup:visible .popup-button-ok').click();
+            await page.locator('#ica--workspaceNav .ica--workspace-tab[data-workspace-view="manage"]').click();
             await page.locator('#ica--addAgent').click();
             await expect(page.locator('#ica--editor')).toBeVisible();
             await capture(page, info, 'editor-light');
@@ -796,13 +815,12 @@ test('empty workspace and failed library load can be recovered without losing th
     try {
         await openAgents(page);
         await expect(page.locator('.ica--empty-state')).toContainText('No agents yet');
-        await page.locator('#ica--templates').click();
+        await page.locator('#ica--workspaceNav .ica--workspace-tab[data-workspace-view="library"]').click();
         await expect(page.locator('.toast-error')).toContainText('Could not load the library');
-        await expect(page.locator('#ica--templates')).toBeEnabled();
+        await expect(page.locator('.ica--library-retry')).toBeVisible();
         mode = 'delay';
-        await page.locator('#ica--templates').click();
-        await expect(page.locator('#ica--templates')).toHaveAttribute('aria-busy', 'true');
-        await expect(page.locator('#ica--templates')).toBeDisabled();
+        await page.locator('.ica--library-retry').click();
+        await expect(page.locator('#ica--libraryMount')).toHaveAttribute('aria-busy', 'true');
         release();
         await expect(page.locator('.ica--template-browser')).toBeVisible();
         await expect(page.locator('.ica--template-card').first()).toBeVisible();
@@ -912,8 +930,8 @@ test('saved agent setups survive reload and recover from a failed load without d
         for (const original of initialAgents) await api.post('/api/in-chat-agents/save', { headers: requestHeaders, data: original });
         const response = await api.post('/api/settings/get', { headers: requestHeaders, data: {} });
         const settings = JSON.parse((await response.json()).settings);
-        if (originalGlobals === undefined) delete settings.extension_settings.inChatAgents.globalSettings;
-        else settings.extension_settings.inChatAgents.globalSettings = originalGlobals;
+        if (originalGlobals === undefined) delete settings.extension_settings.inChatAgents?.globalSettings;
+        else (settings.extension_settings.inChatAgents ??= {}).globalSettings = originalGlobals;
         if (originalSelection === undefined) delete settings.accountStorage['ica--selected-setup'];
         else settings.accountStorage['ica--selected-setup'] = originalSelection;
         expect((await api.post('/api/settings/save', { headers: requestHeaders, data: settings })).ok()).toBe(true);

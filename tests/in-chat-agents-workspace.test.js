@@ -38,17 +38,20 @@ describe('in-chat agents workspace redesign', () => {
         expect(settingsSource).toContain('id="ica--globalEnabled"');
         expect(settingsSource).toContain('id="ica--moreTools"');
         const moreTools = settingsSource.slice(settingsSource.indexOf('id="ica--moreTools"'), settingsSource.indexOf('</details>', settingsSource.indexOf('id="ica--moreTools"')));
-        for (const id of ['ica--setupSelect', 'ica--setupSave', 'ica--setupLoad', 'ica--setupDelete', 'ica--setupStatus']) {
+        for (const id of ['ica--setupSelect', 'ica--setupSave', 'ica--setupLoad', 'ica--setupDelete', 'ica--setupStatus', 'ica--fixTrackers']) {
             expect(moreTools).toContain(`id="${id}"`);
         }
         expect(settingsSource).toContain('id="ica--workspaceSelect"');
-        expect(settingsSource).toContain('id="ica--agentViewSelect"');
+        expect(settingsSource).not.toContain('id="ica--agentViewSelect"');
         expect(editorSource).toContain('id="ica--editor-section-select"');
-        expect(settingsSource).toContain('aria-orientation="vertical"');
+        expect(settingsSource).toContain('class="ica--workspace-tabs" role="tablist" aria-orientation="horizontal" aria-label="Agent workspace views"');
         expect(indexSource).toContain('settingsRoot.addEventListener(\'sb:reveal-search-target\'');
         expect(indexSource).toContain('setAgentWorkspaceView(viewPanel.dataset.icaView, { focus: false })');
+        expect(indexSource).toContain('overviewBar.hidden = nextView !== \'manage\';');
+        expect(indexSource).toContain('hasBrokenTrackersInCurrentChat()');
         expect(indexSource).toContain('tab.setAttribute(\'tabindex\', active ? \'0\' : \'-1\');');
-        expect(indexSource).toContain('event.key === \'ArrowDown\'');
+        expect(indexSource).toContain('event.key === \'ArrowRight\'');
+        expect(indexSource).toContain('event.key === \'ArrowLeft\'');
         expect(indexSource).toContain('event.key === \'Home\'');
     });
 
@@ -126,7 +129,7 @@ describe('in-chat agents workspace redesign', () => {
         expect(when).toContain('id="ica--editor-phase-help"');
         expect(indexSource).toContain('function updateEditorChoiceHelp(companionExecution)');
         expect(indexSource).toMatch(/needsPrompt[\s\S]*?activeEditorView = 'basics';\n\s*syncEditorViewSections\(\);\n\s*editorEl\.find\('#ica--editor-prompt'\)\.trigger\('focus'\);/);
-        for (const group of ['How it runs', 'What it reads', 'Notes it remembers', 'More companion options', 'Connections to other companions']) {
+        for (const group of ['How it runs', 'What it reads', 'Notes it remembers', 'Companion output &amp; limits', 'Feedback and hidden replies', 'Context sources and previous notes', 'Connections to other companions']) {
             expect(editorSource).toContain(group);
         }
         expect(styleSource).not.toContain('#ica--editor-section-select { width: 100%; min-height: 44px; }');
@@ -177,7 +180,7 @@ describe('in-chat agents workspace redesign', () => {
     });
 
     test('puts kept notes and companion connections on cards, the bulk bar and the Companion panel', () => {
-        expect(indexSource).toContain('${companionExecution ? buildCompanionQuickControlsHtml(agent) : \'\'}');
+        expect(indexSource).toContain('${companionExecution ? buildCompanionQuickControlsHtml(agent, { enabled: agentEnabled }) : \'\'}');
         expect(indexSource).toContain('bindCompanionQuickControls(document.getElementById(\'ica--agentList\'), {');
         const panelSource = readRepoFile('public/scripts/extensions/in-chat-agents/companion/companion-panel.js');
         expect(panelSource).toContain('buildCompanionQuickControlsHtml(state.agent, { scope: \'panel\' })');
@@ -239,13 +242,42 @@ describe('in-chat agents workspace redesign', () => {
     });
 
     test('renders starter-kit agent counts through scoped keys with data-i18n-ignore', () => {
-        const start = indexSource.indexOf('async function openTemplateBrowser()');
+        const start = indexSource.indexOf('async function renderTemplateLibraryPanel(');
         const end = indexSource.indexOf('function buildTemplateCard(', start);
         const browserSource = indexSource.slice(start, end);
         expect(browserSource).toContain('translate(\'${0} agent\', \'scoped.ica.kit_agent_one\')');
         expect(browserSource).toContain('translate(\'${0} agents\', \'scoped.ica.kit_agent_many\')');
         expect(browserSource).toContain('<span class="ica--card-pill" data-i18n-ignore>${escapeHtml(countLabel)}</span>');
         expect(browserSource).not.toContain('<span class="ica--card-pill">${count} agents</span>');
+    });
+
+    test('promotes Library to a top-level workspace tab with horizontal phone category pills and Switched on default', () => {
+        expect(indexSource).toContain('const AGENT_WORKSPACE_VIEWS = [\'manage\', \'library\', \'connections\'];');
+        expect(settingsSource).toContain('data-workspace-view="manage"');
+        expect(settingsSource).toContain('data-workspace-view="library"');
+        expect(settingsSource).toContain('data-workspace-view="connections"');
+        expect(settingsSource).toContain('id="ica--panel-library"');
+        expect(settingsSource).toContain('id="ica--libraryMount"');
+        expect(settingsSource).not.toContain('id="ica--templates"');
+        expect(settingsSource).toMatch(/id="ica--panel-library"[\s\S]*id="ica--askTaro"[\s\S]*id="ica--taroGuide"/);
+        expect(indexSource).not.toContain('ica--template-category-select');
+        expect(indexSource).toContain('return candidates.some(agent => isAgentEnabledForCurrentScope(agent)) ? \'on\' : \'all\';');
+        expect(indexSource).toContain('const isFreshProfile = autoSeededTemplateIds.size === 0;');
+        expect(styleSource).toContain('.ica--template-browser .ica--template-pill-row');
+        expect(styleSource).toContain('touch-action: pan-x;');
+        expect(styleSource).not.toContain('.ica--template-category-select');
+    });
+
+    test('keeps cards calm with 2-line description clamp, accent-aware primary buttons, Mewmory pill switches, and update-only version badges', () => {
+        expect(indexSource).toContain('const versionBadgeHtml = hasTemplateUpdate(agent)');
+        expect(styleSource).toMatch(/\.ica--card-desc\s*\{[^}]*display:\s*-webkit-box;[^}]*-webkit-line-clamp:\s*2;/);
+        expect(styleSource).not.toMatch(/\.ica--card-desc\s*\{[^}]*display:\s*block;/);
+        expect(styleSource).not.toContain('--neco-charcoal');
+        expect(styleSource).not.toContain('--neco-action-gradient');
+        expect(styleSource).toMatch(/#ica--settings \.ica--action-primary\s*\{[^}]*--neco-ginger[^}]*--neco-on-accent/s);
+        expect(styleSource).toMatch(/\.ica--card-toggle\s*\{[^}]*width:\s*2\.5rem;[^}]*height:\s*1\.45rem;/);
+        expect(styleSource).toMatch(/\.ica--card-toggle\.is-on::after[\s\S]*?\{[^}]*translate:\s*1\.02rem -50%;/);
+        expect(styleSource).toContain('body.reduced-motion .ica--card-toggle,');
     });
 });
 
@@ -433,18 +465,32 @@ test('new generation clears the previous manual result', () => {
     expect(runtime.lastManualRunFeedback).toBeNull();
 });
 
-test('Pawthfinder opens its own panel and the settings cards do not stretch', () => {
+test('Pawthfinder opens its own panel, folds secondary settings, and uses stable tour targets', () => {
     expect(settingsSource).toContain('Open Pawthfinder');
     expect(settingsSource).toContain('id="ica--pathfinderStatus"');
-    expect(settingsSource).toContain('Keep Pawthfinder available');
+    expect(settingsSource).toContain('Enable Pawthfinder');
     expect(indexSource).toContain('function getPathfinderStatusText()');
-    expect(indexSource).toContain('Loaded, but the Pawthfinder agent is switched off.');
+    expect(indexSource).not.toContain('Add the Pawthfinder agent from Browse library to use it.');
+    expect(indexSource).not.toContain('Switch it on in the agent list or in Open Pawthfinder.');
     expect(settingsSource).not.toContain('Detailed Pawthfinder controls are in Extensions.');
     expect(indexSource).not.toContain('PATHFINDER_EXTENSIONS_HOST_ID');
     expect(indexSource).not.toContain('openPathfinderExtensionsDrawer');
     expect(indexSource).not.toContain('schedulePathfinderExtensionsMount');
     expect(indexSource).toContain('openPathfinder: (...args)');
     expect(indexSource).toContain('mountPathfinderSettings: (...args)');
+    expect(settingsSource).toContain('<section id="ica--connection-group" class="ica--settings-group"');
+    for (const foldId of ['ica--execution-group', 'ica--cleanup-group', 'ica--prefill-group', 'ica--context-group', 'ica--pathfinder-group']) {
+        expect(settingsSource).toContain(`<details id="${foldId}" class="ica--settings-group ica--settings-fold`);
+        expect(settingsSource).not.toContain(`<details id="${foldId}" open`);
+    }
+    const tourSource = readRepoFile('public/scripts/neconyan-tool-tour.js');
+    expect(tourSource).not.toContain('#ica--panel-connections .ica--settings-group:nth-of-type(');
+    expect(tourSource).toContain('#ica--connection-group');
+    expect(tourSource).toContain('open: \'#ica--execution-group > summary\'');
+    expect(tourSource).toContain('open: \'#ica--context-group > summary\'');
+    expect(tourSource).toContain('open: \'#ica--pathfinder-group > summary\'');
+    const pathfinderSettingsHtml = readRepoFile('public/scripts/extensions/in-chat-agents/pathfinder-settings.html');
+    expect(pathfinderSettingsHtml).not.toContain('same switch as the Pawthfinder card in the Agents list');
     expect(styleSource).toContain('.ica--settings-groups {\n    display: grid;\n    grid-template-columns: repeat(2, minmax(0, 1fr));\n    gap: 10px;\n    align-items: start;\n}');
     expect(styleSource).toContain('#ica--settings .ica--settings-group > * { flex: 0 0 auto; }');
 });

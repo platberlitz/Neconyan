@@ -32,6 +32,7 @@ import {
 } from './companion-runner.js';
 import { resolveCompanionContentMacros } from './companion-macros.js';
 import { isConversationModeActive, openCompanionPanel } from './companion-panel.js';
+import { bindCompanionQuickControls, buildCompanionQuickControlsHtml } from './companion-quick-controls.js';
 import { openCompanionWindow } from './companion-windows.js';
 import {
     MEMORY_SHARD_TEMPLATE_ID,
@@ -186,7 +187,7 @@ function buildBatchPillsHtml(agent, companion, batchSummary) {
     const group = batchSummary?.groupByAgent?.get(agent.id);
     if (group) {
         const partners = group.ids.filter(id => id !== agent.id).map(id => getAgentById(id)?.name || 'another companion');
-        pills.push(buildPillHtml(`batch group ${group.number}`, {
+        pills.push(buildPillHtml(`shared request ${group.number}`, {
             title: `Runs in one request with ${partners.join(', ')}`,
             modifier: 'ica--card-pill--batch',
         }));
@@ -255,16 +256,24 @@ export function buildCompanionAgentRowHtml(agent, { mode = 'normal', batchSummar
         ['panel', 'hidden'].includes(companion.displayMode) ? companion.displayMode : 'card',
         companion.format,
         companion.feedback.enabled ? `feedback ×${companion.feedback.depth}` : '',
-        mode !== 'normal' && keptInHistory ? 'in history' : '',
+        mode !== 'normal' && keptInHistory ? 'kept in chat' : '',
         mode !== 'normal' && !enabled ? 'off' : '',
     ].filter(Boolean).map(label => buildPillHtml(label)).join('');
     const pills = `${configPills}${buildBatchPillsHtml(agent, companion, batchSummary)}${buildCompanionTokenUsagePillsHtml(latestResult)}`;
     const rowClass = `ica--cdash-row${enabled ? ' is-enabled' : ''}`;
     const agentIdAttribute = escapeHtml(agent.id);
+    const quickControlsHtml = mode === 'normal'
+        ? buildCompanionQuickControlsHtml(agent, {
+            scope: 'dashboard',
+            includeConnections: true,
+            openMore: Boolean(dashboardHooks?.openConnections),
+        })
+        : '';
     const mainHtml = `
             <div class="ica--cdash-row-main">
                 <div class="ica--cdash-row-name">${escapeHtml(name)}</div>
                 <div class="ica--cdash-row-pills">${pills}</div>
+                ${quickControlsHtml}
                 ${buildFailureNoticeHtml(latestResult)}
             </div>`;
 
@@ -300,7 +309,6 @@ export function buildCompanionAgentRowHtml(agent, { mode = 'normal', batchSummar
             </button>
             ${mainHtml}
             <div class="ica--cdash-row-actions">
-                ${buildRowActionHtml('toggle-history', 'fa-clock-rotate-left', 'Keep in history', { title: keptInHistory ? 'Its notes are sent with later prompts. Press to stop.' : 'Send its notes with later prompts', pressed: keptInHistory })}
                 ${buildRowActionHtml('run', 'fa-play', 'Run', { title: 'Run this companion on the last assistant reply', ariaLabel: 'Run companion', disabled: runDisabled })}
                 ${buildRowActionHtml('window', 'fa-window-restore', translate('Window', 'scoped.ica.dashboard_window', { fallbackKey: 'Window' }), { localized: true, title: 'Open a floating window that stays beside the chat', ariaLabel: 'Open floating window' })}
                 ${buildRowActionHtml('edit', 'fa-pen-to-square', 'Edit', { title: 'Edit companion', ariaLabel: 'Edit companion' })}
@@ -437,11 +445,11 @@ function buildBulkBarHtml(companions, noteCounts) {
                 ${buildRowActionHtml('select-none', 'fa-xmark', 'None', { title: 'Clear the selection' })}
                 ${buildRowActionHtml('bulk-batch', 'fa-layer-group', 'Batch together', { title: 'Run the selected companions in one request', disabled: count < 2 })}
                 ${buildRowActionHtml('bulk-unbatch', 'fa-link-slash', 'Stop batching', { title: 'Run each selected companion in its own request', disabled: count === 0 })}
-                ${buildRowActionHtml('bulk-history-on', 'fa-clock-rotate-left', 'Keep in history', { title: 'Send the selected companions\' notes with later prompts', disabled: count === 0 })}
+                ${buildRowActionHtml('bulk-history-on', 'fa-clock-rotate-left', 'Keep in chat', { title: 'Send the selected companions\' notes with later prompts', disabled: count === 0 })}
                 ${buildRowActionHtml('bulk-history-off', 'fa-eye-slash', 'Stop keeping', { title: 'Stop sending the selected companions\' notes with later prompts', disabled: count === 0 })}
                 ${buildRowActionHtml('bulk-clean', 'fa-broom', 'Clean up notes', { title: 'Remove saved notes from the selected companions', disabled: selectedNotes === 0 })}
             </div>
-            <p class="ica--cdash-hint">Batched companions share one request when their connection, model and context settings match. Notes kept in history are sent with later prompts.</p>`;
+            <p class="ica--cdash-hint">Batched companions share one request when their connection, model and context settings match. Notes kept in chat are sent with later prompts.</p>`;
 }
 
 export function buildDashboardHtml() {
@@ -539,12 +547,21 @@ function reportRetryOutcome(results = []) {
  * @param {object[]} selected
  * @returns {object[]}
  */
-function buildUnbatchDrafts(selected) {
+export function buildUnbatchDrafts(selected, companions = getDashboardCompanions()) {
     const selectedIds = new Set(selected.map(agent => agent.id));
-    const selectedReferences = new Set(selected.flatMap(agent => getCompanionReferenceIds(agent)));
+    const unselectedSharedRefs = new Set(
+        companions
+            .filter(agent => !selectedIds.has(agent.id))
+            .flatMap(agent => getCompanionReferenceIds(agent)),
+    );
+    const selectedReferences = new Set(
+        selected
+            .flatMap(agent => getCompanionReferenceIds(agent))
+            .filter(ref => selectedIds.has(ref) || !unselectedSharedRefs.has(ref)),
+    );
     const drafts = [];
 
-    for (const agent of getDashboardCompanions()) {
+    for (const agent of companions) {
         const companion = getCompanionConfig(agent);
         const links = Array.isArray(companion.batchAgentIds) ? companion.batchAgentIds : [];
         if (selectedIds.has(agent.id)) {
@@ -588,8 +605,8 @@ async function handleBulkAction(action) {
             .map(agent => withCompanionConfig(agent, { includeInChatHistory: enabled }));
         await saveCompanionDrafts(drafts, 'Chat history');
         toastr.success(enabled
-            ? `${countLabel(selected.length, 'companion')} now keep their notes in chat history.`
-            : `${countLabel(selected.length, 'companion')} no longer keep their notes in chat history.`);
+            ? `${countLabel(selected.length, 'companion')} now keep their notes in chat.`
+            : `${countLabel(selected.length, 'companion')} no longer keep their notes in chat.`);
         return;
     }
 
@@ -1100,6 +1117,25 @@ export async function openCompanionDashboard() {
     };
 
     rerender();
+    bindCompanionQuickControls(root[0], {
+        scope: 'dashboard',
+        save: async (_agentId, draft) => {
+            if (dashboardSaving) {
+                toastr.info('Still saving the last change. Try again in a moment.');
+                return;
+            }
+            dashboardSaving = true;
+            try {
+                await saveCompanionDrafts([draft], 'Companion settings');
+            } finally {
+                dashboardSaving = false;
+                if (activeDashboardPopup && root[0]?.isConnected) {
+                    rerender();
+                }
+            }
+        },
+        openMore: dashboardHooks?.openConnections ? id => dashboardHooks.openConnections(id) : null,
+    });
     root.on('click', '[data-action]', async event => {
         event.preventDefault();
         event.stopPropagation();

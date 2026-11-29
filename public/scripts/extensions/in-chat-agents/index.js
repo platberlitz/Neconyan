@@ -13,6 +13,7 @@ import { buildPlotCompassControls, readPlotCompassControls } from './companion/p
 import { planMissingPlotCompassScripts } from './companion/plot-compass-regex-migration.js';
 import { composeCatalogueRevision, markAgentLibraryStartupSettled } from './library-startup.js';
 import { prepareSavedAgentRegexDisplay } from './regex-display-ingress.js';
+import { syncEditorMultiPicker } from './editor-multi-picker.js';
 import { activateSendButtons, CLIENT_VERSION, chat, getChatGeneration, getCurrentChatId, getRequestHeaders, is_send_press, normalizeContentText, saveChatDebounced, saveSettings, saveSettingsDebounced, substituteParams } from '../../../script.js';
 import { getCurrentUserHandle } from '../../user.js';
 import { eventSource, event_types } from '../../events.js';
@@ -127,6 +128,7 @@ import {
     createDefaultRegexScript,
     normalizeRegexScript,
 } from './regex-scripts.js';
+import { inspectTrackerRepairState } from './tracker-state.js';
 import { updateRetiredFindPatterns, updateRetiredReplacements } from './retired-regex-patterns.js';
 import { isRetiredBundledPrompt } from './retired-prompts.js';
 import { initPathfinder, teardownPathfinder } from './pathfinder-init.js';
@@ -166,8 +168,10 @@ const AGENT_COLLAPSED_CATEGORIES_STORAGE_KEY = 'ica--collapsed-categories';
 const agentUiPreferences = createAgentUiPreferences({ accountStorage, getAccount: getCurrentUserHandle });
 let lastManualRunFeedback = null;
 let templateBrowserSearchValue = '';
+let templateBrowserSelectedCategory = '';
 let templateBrowserOpening = false;
-const AGENT_WORKSPACE_VIEWS = ['manage', 'connections'];
+let templateLibraryRefresh = null;
+const AGENT_WORKSPACE_VIEWS = ['manage', 'library', 'connections'];
 const AGENT_WORKSPACE_VIEW_STORAGE_KEY = 'ica--workspace-view';
 const TARO_GUIDE_STORAGE_KEY = 'ica--taro-guide';
 let taroGuide = null;
@@ -324,7 +328,13 @@ async function switchOnTaroRecommendations(templateIds, { scope = getActiveAgent
 }
 
 async function openTaroGuide() {
+    const settingsRoot = document.getElementById('ica--settings');
+    const onLibraryView = settingsRoot?.dataset?.workspaceView === 'library';
+    if (!onLibraryView) {
+        setAgentWorkspaceView('library');
+    }
     if (taroGuide?.isOpen) {
+        if (!onLibraryView) return;
         if (taroGuide.isBusy) return;
         taroGuide.close();
         return;
@@ -413,6 +423,9 @@ function refreshAgentReferenceOptions(select, options, savedIds, selection) {
     if (!options.length && !selectedIds.length) {
         select.append($('<option>').val('').text('No companion agents available').prop('disabled', true));
     }
+    if (typeof syncEditorMultiPicker === 'function') {
+        syncEditorMultiPicker(select);
+    }
 }
 
 async function decorateAgentControls(root) {
@@ -440,6 +453,14 @@ function setAgentWorkspaceView(view = 'manage', { focus = false } = {}) {
     settingsRoot.querySelectorAll('[data-ica-view]').forEach(panel => {
         panel.hidden = panel.dataset.icaView !== nextView;
     });
+    const overviewBar = settingsRoot.querySelector('.ica--overview');
+    if (overviewBar instanceof HTMLElement) {
+        overviewBar.hidden = nextView !== 'manage';
+    }
+
+    if (nextView === 'library') {
+        void renderTemplateLibraryPanel();
+    }
 
     try {
         agentUiPreferences.setItem(AGENT_WORKSPACE_VIEW_STORAGE_KEY, nextView);
@@ -794,59 +815,16 @@ let templateLoad = null;
 const BUNDLED_CATALOGUE_REVISION_KEY = 'ica--catalogue-revision';
 let autoSeededTemplateIds = new Set();
 
-// Seeded once per account, disabled. The trackers and randomisers mirror the
-// "Pura's Trackers Only" and "Pura's Randomisers Only" kits in templates/groups.json;
-// the Ethereality kit stays library-only.
-// The scene cards, Vitals and the local Dice Roller are the companions seeded by default.
+// Light starter set seeded once for brand-new accounts, all switched off by default.
+// Existing accounts keep their already-installed agents; all bundled templates remain in the Library tab.
 const DEFAULT_BUNDLED_TEMPLATE_IDS = new Set([
-    'tpl-proofreader',
-    'tpl-dialogue-humaniser',
-    'tpl-continuity-corrector',
-    'tpl-thinking-reply-recovery',
-    'tpl-character-authenticity',
-    'tpl-prompt-adherence-checker',
-    'tpl-format-fixer',
-    'tpl-user-agency-guard',
-    'tpl-knowledge-guard',
-    'tpl-friction-keeper',
-    'tpl-nsfw-enhancer',
-    'tpl-repetition-breaker',
-    'tpl-length-trimmer',
-    'tpl-translator',
-    'tpl-intent-reader',
-    'tpl-continuity-pins',
-    'tpl-beat-planner',
-    'tpl-pace-setter',
-    'tpl-repeat-spotter',
-    'tpl-achievements-tracker',
-    'tpl-cyoa-choices',
-    'tpl-cyoa-choices-skill-checks',
-    'tpl-direction-menu',
-    'tpl-event-tracker',
-    'tpl-item-tracker',
-    'tpl-npc-profiles',
-    'tpl-parallel-tracker',
-    'tpl-parallel-tracker-extended',
-    'tpl-relationship-tracker',
-    'tpl-reputation-tracker',
-    'tpl-scene-tracker',
-    'tpl-secrets-tracker',
-    'tpl-status-tracker',
-    'tpl-time-tracker',
-    'tpl-world-detail',
-    'tpl-chaos-mode',
-    'tpl-grounded-complication',
-    'tpl-genre-randomiser',
-    'tpl-scene-driving-force',
-    'tpl-scene-pressure',
-    'tpl-combined-directors-cut',
-    'tpl-dead-dove-escalation',
-    'tpl-intimacy-kink-randomiser',
+    'tpl-plot-compass-companion',
     'tpl-position-tracker-companion',
-    'tpl-clothing-tracker-companion',
-    'tpl-visual-map-companion',
-    'tpl-vitals-companion',
-    'tpl-dice-roller-companion',
+    'tpl-proofreader',
+    'tpl-beat-planner',
+    'tpl-scene-tracker',
+    'tpl-status-tracker',
+    'tpl-grounded-complication',
 ]);
 
 // Internal bundled templates stay available for migrations/settings even when
@@ -2130,7 +2108,7 @@ async function previewPreGenerationPrompt(agent, promptOverride = null) {
     }));
     const previewNote = isPreGenerationInterceptAgent(agent)
         ? isPostMainGenerationInterceptAgent(agent)
-            ? 'Preview shows the agent instruction after macro substitution. At runtime, post-main intercept mode also receives the fresh assistant output and can rewrite it before it is shown or saved.'
+            ? 'Preview shows the agent instruction after macro substitution. At runtime, after-reply intercept mode also receives the fresh assistant output and can rewrite it before it is shown or saved.'
             : 'Preview shows the agent instruction after macro substitution. At runtime, intercept mode also receives the assembled outgoing context and can rewrite it before the main model sees it.'
         : 'Preview uses the current chat context with no generated assistant message yet. Random macros are evaluated now and may differ when the agent runs.';
     const previewHtml = $(
@@ -2986,6 +2964,7 @@ async function loadCustomGroupsFromServer() {
 
 async function ensureDefaultBundledAgents() {
     let touchedSeedState = false;
+    const isFreshProfile = autoSeededTemplateIds.size === 0;
 
     for (const template of getDefaultBundledTemplates()) {
         const templateId = String(template?.id ?? '').trim();
@@ -2993,7 +2972,8 @@ async function ensureDefaultBundledAgents() {
             continue;
         }
 
-        const shouldEnsureTemplate = INTERNAL_BUNDLED_TEMPLATE_IDS.has(templateId) || !autoSeededTemplateIds.has(templateId);
+        const isInternal = INTERNAL_BUNDLED_TEMPLATE_IDS.has(templateId);
+        const shouldEnsureTemplate = isInternal || (isFreshProfile && !autoSeededTemplateIds.has(templateId));
         if (shouldEnsureTemplate) {
             const seededAgent = buildAgentFromTemplate(template);
             // A new account gets Pawthfinder's tools straight away, rather than an 'Agents updated' notice.
@@ -3003,7 +2983,7 @@ async function ensureDefaultBundledAgents() {
             }
         }
 
-        if (!autoSeededTemplateIds.has(templateId)) {
+        if ((isInternal || isFreshProfile) && !autoSeededTemplateIds.has(templateId)) {
             autoSeededTemplateIds.add(templateId);
             touchedSeedState = true;
         }
@@ -3166,9 +3146,9 @@ function updateBulkBar() {
     $('#ica--bulkConnect').prop('disabled', companions < 2);
     $('#ica--bulkHistory, #ica--bulkHistoryOff, #ica--bulkHistoryDepth').prop('disabled', companions === 0);
     $('#ica--bulkHistory').attr('title', formatLocaleSlots(companions === 1
-        ? translate('Keep notes from ${0} selected companion in chat history', 'scoped.ica.kept_companion_one')
-        : translate('Keep notes from ${0} selected companions in chat history', 'scoped.ica.kept_companion_many'), companions))
-        .attr('data-i18n-ignore', '').find('span').text(translate('Keep in history'));
+        ? translate('Keep notes from ${0} selected companion in chat', 'scoped.ica.kept_companion_one')
+        : translate('Keep notes from ${0} selected companions in chat', 'scoped.ica.kept_companion_many'), companions))
+        .attr('data-i18n-ignore', '').find('span').text(translate('Keep in chat'));
     $('#ica--bulkHistoryDepth + span').text(translate('notes', 'scoped.ica.kept_notes_unit', { fallbackKey: 'notes' }))
         .attr('data-i18n-ignore', '');
     $('#ica--bulkBar').toggle(selectModeActive);
@@ -3388,6 +3368,22 @@ async function applyBulkEdit(root, ids) {
     return true;
 }
 
+function hasBrokenTrackersInCurrentChat() {
+    if (!areAgentsGloballyEnabled()) return false;
+    const inlineMessageIndex = getLastAssistantMessageIndex();
+    if (inlineMessageIndex < 0) return false;
+    const messageText = normalizeContentText(chat[inlineMessageIndex]?.mes);
+    const enabledTrackers = getEnabledAgents().filter(agent => !isCompanionAgent(agent) && isTrackerFixAgent(agent));
+    if (enabledTrackers.length === 0) return false;
+    return enabledTrackers.some(agent => {
+        const scripts = getAgentRegexScripts(agent);
+        const inspection = inspectTrackerRepairState(agent, messageText, { scripts });
+        return inspection.status === 'malformed'
+            || inspection.status === 'invalid-pattern'
+            || inspection.status === 'unrenderable';
+    });
+}
+
 function updateFixTrackersButtonVisibility() {
     const hasInlineCandidates = getAgents().some(agent => !isCompanionAgent(agent) && isTrackerFixAgent(agent));
     const hasCompanionCandidates = getAgents().some(agent => isCompanionAgent(agent) && isTrackerFixAgent(agent));
@@ -3407,6 +3403,21 @@ function updateFixTrackersButtonVisibility() {
     }
 
     const $agentsButton = $('#ica--fixTrackers');
+    const agentsButton = $agentsButton[0];
+    if (agentsButton instanceof HTMLElement) {
+        const surfaceInOverview = fixTrackersRunning || hasBrokenTrackersInCurrentChat();
+        const overviewActions = document.querySelector('#ica--settings .ica--overview-actions');
+        const moreToolsMenu = document.querySelector('#ica--moreTools .ica--more-tools-menu');
+        if (surfaceInOverview && overviewActions instanceof HTMLElement) {
+            if (agentsButton.parentElement !== overviewActions) {
+                const cancelBtn = document.getElementById('ica--cancelGeneration');
+                overviewActions.insertBefore(agentsButton, cancelBtn?.parentElement === overviewActions ? cancelBtn : null);
+            }
+        } else if (moreToolsMenu instanceof HTMLElement && agentsButton.parentElement !== moreToolsMenu) {
+            const convertBtn = document.getElementById('ica--convertAllTrackers');
+            moreToolsMenu.insertBefore(agentsButton, convertBtn?.parentElement === moreToolsMenu ? convertBtn : null);
+        }
+    }
     const canRun = hasAnyFixableAgents();
     const unavailableMessage = getFixTrackersUnavailableMessage();
     // Not .show(): it reads the computed style to check, and nothing but this inline style hides the button.
@@ -3526,13 +3537,18 @@ const AGENT_LIST_TAB_STORAGE_KEY = 'ica--agent-list-tab';
 const AGENT_LIST_VIEW_TABS = ['all', 'on', 'quick'];
 const AGENT_LIST_TABS = [...AGENT_LIST_VIEW_TABS, ...Object.keys(AGENT_CATEGORIES)];
 
-function getActiveAgentListTab() {
+function getActiveAgentListTab(allAgents = null) {
     try {
         const stored = agentUiPreferences.getItem(AGENT_LIST_TAB_STORAGE_KEY);
-        return AGENT_LIST_TABS.includes(stored) ? stored : 'all';
+        if (AGENT_LIST_TABS.includes(stored)) {
+            return stored;
+        }
     } catch {
-        return 'all';
+        // Fall through to default tab selection.
     }
+
+    const candidates = Array.isArray(allAgents) ? allAgents : getVisibleInChatAgents();
+    return candidates.some(agent => isAgentEnabledForCurrentScope(agent)) ? 'on' : 'all';
 }
 
 /**
@@ -3557,11 +3573,10 @@ function buildAgentListTabMarkup(tab, icon, label, count) {
 
 /**
  * Builds the type tabs (Trackers, Writing, Companions...) for the kinds the user
- * actually has, and refreshes the counts on every tab and the phone/tablet select.
+ * actually has, and refreshes the counts on every tab.
  */
 function syncAgentListKindTabs(agents, activeTab) {
     const strip = document.getElementById('ica--agentTabs');
-    const select = document.getElementById('ica--agentViewSelect');
     const kindCounts = new Map();
     for (const agent of agents) {
         const kind = getAgentListKind(agent);
@@ -3573,7 +3588,6 @@ function syncAgentListKindTabs(agents, activeTab) {
         on: agents.filter(agent => isAgentEnabledForCurrentScope(agent)).length,
         quick: agents.filter(agent => agent.favorite).length,
     };
-    const viewLabels = { all: 'All agents', on: 'Switched on', quick: 'Pinned' };
 
     if (strip instanceof HTMLElement) {
         for (const tab of AGENT_LIST_VIEW_TABS) {
@@ -3594,23 +3608,6 @@ function syncAgentListKindTabs(agents, activeTab) {
             }
         }
     }
-
-    if (select instanceof HTMLSelectElement) {
-        const options = [
-            ...AGENT_LIST_VIEW_TABS.map(tab => [tab, `${viewLabels[tab]} (${viewCounts[tab]})`]),
-            ...kinds.map(kind => [kind, `${AGENT_CATEGORIES[kind].label} (${kindCounts.get(kind) ?? 0})`]),
-        ];
-        const signature = options.map(([value, label]) => `${value}\u0000${label}`).join('\u0001');
-        if (select.dataset.signature !== signature) {
-            select.dataset.signature = signature;
-            select.replaceChildren(...options.map(([value, label]) => {
-                const option = document.createElement('option');
-                option.value = value;
-                option.textContent = label;
-                return option;
-            }));
-        }
-    }
 }
 
 function setActiveAgentListTab(tab) {
@@ -3628,8 +3625,6 @@ function syncAgentTabStrip(activeTab) {
         $(this).attr('aria-selected', String(isActive));
         $(this).attr('tabindex', isActive ? '0' : '-1');
     });
-    const select = document.getElementById('ica--agentViewSelect');
-    if (select && 'value' in select) select.value = activeTab;
 }
 
 /**
@@ -3743,7 +3738,7 @@ function updateAgentOverview(agentList = getVisibleInChatAgents()) {
 }
 
 function getFilteredAgentList(allAgents = sortAgentsByOrder(getVisibleInChatAgents())) {
-    const activeTab = getActiveAgentListTab();
+    const activeTab = getActiveAgentListTab(allAgents);
     const searchTerm = foldSearchText($('#ica--search').val() || '');
     const timingFilter = ($('#ica--timingFilter').val() || '').toString();
     let agents = [...allAgents];
@@ -3792,7 +3787,7 @@ function renderAgentList() {
     const profileNames = buildConnectionProfileNameMap();
     const allAgents = sortAgentsByOrder(getVisibleInChatAgents());
     updateAgentOverview(allAgents);
-    const activeTab = getActiveAgentListTab();
+    const activeTab = getActiveAgentListTab(allAgents);
     syncAgentListKindTabs(allAgents, activeTab);
     syncAgentTabStrip(activeTab);
 
@@ -3880,7 +3875,7 @@ function renderAgentList() {
             const preInterceptEnabled = !companionExecution && isPreGenerationInterceptAgent(agent);
             const preInterceptLabel = isPostMainGenerationInterceptAgent(agent) ? 'checks reply first' : 'edits the request';
             const previewPromptButton = canPreviewPreGenerationPrompt(agent)
-                ? `<button type="button" class="ica--card-btn ica--btn-preview-prompt" title="Preview this pre-generation prompt after macro substitution" aria-label="${preInterceptEnabled ? 'Preview instruction' : 'Preview prompt'}"><i class="fa-solid fa-eye"></i><span>${preInterceptEnabled ? 'Preview instruction' : 'Preview prompt'}</span></button>`
+                ? `<button type="button" class="ica--card-btn ica--btn-preview-prompt" title="Preview this before-reply prompt after macro substitution" aria-label="${preInterceptEnabled ? 'Preview instruction' : 'Preview prompt'}"><i class="fa-solid fa-eye"></i><span>${preInterceptEnabled ? 'Preview instruction' : 'Preview prompt'}</span></button>`
                 : '';
             const previewCompanionButton = companionExecution
                 ? '<button type="button" class="ica--card-btn ica--btn-preview-companion-feedback" title="Preview companion feedback prompt" aria-label="Preview companion feedback"><i class="fa-solid fa-eye"></i><span>Preview feedback</span></button>'
@@ -3901,12 +3896,16 @@ function renderAgentList() {
                     ? '<button type="button" class="ica--card-btn ica--btn-convert-execution" title="Make this a prompt or reply agent again (it works on the main reply instead of writing a separate note)" aria-label="Make prompt or reply agent"><i class="fa-solid fa-right-left"></i><span>To prompt or reply</span></button>'
                     : '<button type="button" class="ica--card-btn ica--btn-convert-execution" title="Make this a companion (it writes a separate note beside replies and never edits the reply)" aria-label="Make companion"><i class="fa-solid fa-user-astronaut"></i><span>To companion</span></button>');
 
+            const versionBadgeHtml = hasTemplateUpdate(agent)
+                ? ` <span class="ica--card-pill ica--card-pill--version">v${escapeHtml(getAgentVersionValue(agent))}</span>`
+                : '';
+
             const card = $(`
                 <div class="ica--agent-card ${enabledClass}${selectModeActive ? ' ica--selectable' : ''}${selectedAgentIds.has(agent.id) ? ' ica--selected' : ''}" data-agent-id="${escapeHtml(agent.id)}">
                     <div class="ica--card-header">
                         ${selectModeActive ? `<input type="checkbox" class="ica--card-select" title="Select agent" ${selectedAgentIds.has(agent.id) ? 'checked' : ''} />` : `<button type="button" class="ica--card-toggle ${toggleClass}" aria-pressed="${agentEnabled}" data-i18n-ignore aria-label="${escapeHtml(agentEnabled ? t`Disable ${agent.name}` : t`Enable ${agent.name}`)}" title="${escapeHtml(agentEnabled ? translate('Disable') : translate('Enable'))}"></button>`}
                         <div class="ica--card-identity">
-                            <span class="ica--card-name" data-i18n-ignore>${escapeHtml(displayAgentName(agent))} <span class="ica--card-pill ica--card-pill--version">v${escapeHtml(getAgentVersionValue(agent))}</span></span>
+                            <span class="ica--card-name" data-i18n-ignore>${escapeHtml(displayAgentName(agent))}${versionBadgeHtml}</span>
                             <span class="ica--card-mobile-phase">${escapeHtml(getAgentCardPhaseLabel(agent))}${companionExecution ? ' · Companion' : ''}</span>
                             <span class="ica--card-desc" data-i18n-ignore>${escapeHtml(isBundledAgentDescription(agent) ? translate(desc) : desc)}</span>
                         </div>
@@ -3929,7 +3928,7 @@ function renderAgentList() {
                         ${modelOverrideLabel ? `<span class="ica--card-pill"><i class="fa-solid fa-microchip fa-xs"></i> ${escapeHtml(modelOverrideLabel)}</span>` : ''}
                         ${buildAgentVersionPill(agent)}
                     </div>
-                    ${companionExecution ? buildCompanionQuickControlsHtml(agent) : ''}
+                    ${companionExecution ? buildCompanionQuickControlsHtml(agent, { enabled: agentEnabled }) : ''}
                     <div class="ica--card-actions">
                         <div class="ica--card-primary-actions">
                             ${isPathfinderAgent(agent) ? '' : `<button type="button" class="ica--card-btn ica--btn-run ica--quick-chip-apply" title="${escapeHtml(applyTitle)}" aria-label="${escapeHtml(applyAria)}"><i class="fa-solid ${applyIcon}"></i><span>${applyLabel}</span></button>`}
@@ -4126,12 +4125,27 @@ function renderAgentList() {
         container.append(group);
     }
 
+    if (activeTab === 'on' && !searchTerm && !timingFilter && allAgents.length > agents.length) {
+        const jumpStrip = $(`
+            <div class="ica--switched-on-jump">
+                <span>Only switched-on agents are shown here.</span>
+                <button type="button" class="menu_button ica--show-all-agents">See all agents</button>
+            </div>
+        `);
+        jumpStrip.find('.ica--show-all-agents').on('click', () => {
+            setActiveAgentListTab('all');
+            renderAgentList();
+        });
+        container.append(jumpStrip);
+    }
+
     updateAgentOverview(allAgents);
     restoreAgentListScrollState(scrollState);
     updateFixTrackersButtonVisibility();
     updateRerunAgentsButtonVisibility();
     updateCompanionButtonVisibility();
     updateCompanionPanelHandleVisibility();
+    templateLibraryRefresh?.();
 }
 
 // ===================== Editor Modal =====================
@@ -4350,7 +4364,7 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
     editorEl.find('#ica--editor-favorite').prop('checked', Boolean(agent.favorite));
     editorEl.find('#ica--editor-prompt').val(agent.prompt);
     populateConnectionProfileSelect(editorEl.find('#ica--editor-connectionProfile')[0], {
-        emptyLabel: 'Default connection',
+        emptyLabel: 'Use default connection',
         selectedValue: agent.connectionProfile || '',
     });
     editorEl.find('#ica--editor-modelOverride').val(agent.modelOverride || '');
@@ -4404,6 +4418,11 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         : DEFAULT_TARGET_LANGUAGE);
     editorEl.find('#ica--target-language-row').toggle(String(agent.sourceTemplateId ?? '').trim() === TRANSLATOR_TEMPLATE_ID);
 
+    let editorDirty = false;
+    const markEditorDirty = () => {
+        editorDirty = true;
+    };
+    editorEl.on('ica:picker-change', markEditorDirty);
     let editorFullscreen = false;
     const fullscreenButton = editorEl.find('#ica--editor-fullscreen');
     const updateEditorFullscreenState = (nextEnabled) => {
@@ -4413,6 +4432,7 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         fullscreenButton.attr('aria-pressed', String(editorFullscreen));
         fullscreenButton.attr('title', editorFullscreen ? 'Exit fullscreen editor' : 'Toggle fullscreen editor');
         fullscreenButton.find('i').attr('class', `fa-solid ${editorFullscreen ? 'fa-compress' : 'fa-maximize'}`);
+        fullscreenButton.find('span').text(editorFullscreen ? 'Exit fullscreen' : 'Fullscreen');
     };
     fullscreenButton.on('click', () => updateEditorFullscreenState(!editorFullscreen));
     attachTextareaFullscreen(editorEl);
@@ -4517,6 +4537,7 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         });
         editorEl.find('#ica--editor-tab-companion').prop('hidden', !companionExecution);
         editorEl.find('#ica--editor-tab-reply').prop('hidden', !changesAvailable);
+        editorEl.find('#ica--companion-model-options').prop('hidden', !companionExecution);
         const sectionSelect = editorEl.find('#ica--editor-section-select');
         sectionSelect.val(activeEditorView);
         sectionSelect.find('option').each(function () {
@@ -4612,6 +4633,7 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         select.empty();
         if (!selectableCharacters.length && !selectedAvatars.length) {
             select.append($('<option>').val('').text('No other character cards available').prop('disabled', true));
+            syncEditorMultiPicker(select);
             return;
         }
 
@@ -4636,6 +4658,7 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
                     .prop('selected', true),
             );
         }
+        syncEditorMultiPicker(select);
     }
 
     function updateDirectorCustomVoiceOptions() {
@@ -5001,6 +5024,7 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         regexScripts = latestGeneratedKit.regexScripts.map(script => normalizeRegexScript(structuredClone(script)));
         updatePPVisibility();
         renderRegexList();
+        markEditorDirty();
 
         toastr.success(
             latestGeneratedKit.usedFallback
@@ -5108,6 +5132,7 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
             chatHistoryInsertDepth: currentCompanion.chatHistoryInsertDepth,
             keepInChatHistoryWhenHostHidden: currentCompanion.keepInChatHistoryWhenHostHidden,
         });
+        markEditorDirty();
         toastr.success('Applied generated companion. Review and save when ready.');
     }));
 
@@ -5203,6 +5228,7 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         assertEditorRequest(requestOptions);
         if (refined) {
             editorEl.find('#ica--editor-prompt').val(refined).trigger('input');
+            markEditorDirty();
         }
     }));
 
@@ -5353,12 +5379,11 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         if (this.value.trim() && error.attr('data-error-kind') === 'validation') error.prop('hidden', true).text('');
     });
     let saving = false;
-    let editorDirty = false;
     editorEl.on('input change', 'input, select, textarea', event => {
-        if (event.originalEvent?.isTrusted) editorDirty = true;
+        if (event.originalEvent?.isTrusted) markEditorDirty();
     });
     editorEl[0].addEventListener('click', event => {
-        if (event.isTrusted && event.target.closest?.('.ica--regex-up, .ica--regex-down, .ica--regex-delete, #ica--regex-add, #ica--regex-resetTemplate')) editorDirty = true;
+        if (event.isTrusted && event.target.closest?.('.ica--regex-up, .ica--regex-down, .ica--regex-delete, #ica--regex-add, #ica--regex-resetTemplate')) markEditorDirty();
     }, true);
     const popup = new Popup(editorEl, POPUP_TYPE.CONFIRM, '', {
         okButton: 'Save',
@@ -5489,38 +5514,44 @@ async function fetchTemplates() {
 }
 
 /**
- * Opens the template browser modal.
+ * Renders the template library inline inside the Library workspace tab.
  */
-async function openTemplateBrowser() {
+async function renderTemplateLibraryPanel({ force = false } = {}) {
+    const mount = document.getElementById('ica--libraryMount');
+    if (!(mount instanceof HTMLElement)) return;
+    if (!force && mount.querySelector('.ica--template-browser')) {
+        templateLibraryRefresh?.();
+        return;
+    }
     if (templateBrowserOpening) return;
     templateBrowserOpening = true;
-    const browseControls = [...document.querySelectorAll('#ica--templates, .ica--empty-library')].map(button => {
-        const label = button.querySelector('span') || button;
-        return { button, label, text: label.textContent };
-    });
-    browseControls.forEach(({ button, label }) => {
-        button.disabled = true;
-        button.setAttribute('aria-busy', 'true');
-        label.textContent = 'Loading library';
-    });
+    mount.setAttribute('aria-busy', 'true');
+    if (!mount.querySelector('.ica--template-browser')) {
+        mount.innerHTML = '<div class="ica--empty-state ica--library-loading" role="status"><p>Loading library...</p></div>';
+    }
     try {
         await loadTemplates();
     } finally {
         templateBrowserOpening = false;
-        browseControls.forEach(({ button, label, text }) => {
-            button.disabled = false;
-            button.removeAttribute('aria-busy');
-            label.textContent = text;
-        });
+        mount.removeAttribute('aria-busy');
     }
+
     const visibleTemplates = getVisibleTemplateBrowserTemplates();
     if (visibleTemplates.length === 0) {
-        toastr[templateLoadError ? 'error' : 'info'](templateLoadError ? 'Could not load the library. Try again.' : 'No templates available.');
+        const message = templateLoadError ? 'Could not load the library. Try again.' : 'No templates available.';
+        if (templateLoadError) {
+            toastr.error(message);
+        }
+        const empty = $(`<div class="ica--template-empty" role="status"><p>${escapeHtml(message)}</p>${templateLoadError ? '<button type="button" class="menu_button ica--library-retry">Retry</button>' : ''}</div>`);
+        empty.find('.ica--library-retry').on('click', () => {
+            void renderTemplateLibraryPanel({ force: true });
+        });
+        $(mount).empty().append(empty);
+        templateLibraryRefresh = null;
         return;
     }
 
     const wrapper = $('<div class="ica--template-browser"></div>');
-    wrapper.append('<header class="ica--library-header"><h2>Agent library</h2><p>Add a single agent, or choose a starter kit.</p></header>');
 
     // Groups section
     const allGroups = getGroups();
@@ -5553,6 +5584,7 @@ async function openTemplateBrowser() {
             card.find('.ica--grp-apply').on('click', async event => {
                 stopEvent(event);
                 await applyGroup(group);
+                renderTemplateResults();
             });
 
             card.find('.ica--grp-delete').on('click', async event => {
@@ -5577,6 +5609,7 @@ async function openTemplateBrowser() {
         `);
         createCard.on('click', async () => {
             await createCustomGroup();
+            void renderTemplateLibraryPanel({ force: true });
         });
         groupGrid.append(createCard);
 
@@ -5587,19 +5620,15 @@ async function openTemplateBrowser() {
     // Individual templates section
     const tplSection = $('<div class="ica--template-section"></div>');
 
-    let selectedCategory = '';
     const categoryOrder = getTemplateBrowserCategoryOrder(visibleTemplates);
+    let selectedCategory = categoryOrder.includes(templateBrowserSelectedCategory) ? templateBrowserSelectedCategory : '';
     const filterBar = $(`
         <aside class="ica--template-filter-bar" aria-label="Template filters">
             <input type="text" class="text_pole ica--template-search" aria-label="Search templates" placeholder="Search templates…" value="${escapeHtml(templateBrowserSearchValue)}" />
-            <select class="text_pole ica--template-category-select" aria-label="Template category"></select>
             <div class="ica--template-pill-row" aria-label="Template categories"></div>
         </aside>
     `);
     const pillRow = filterBar.find('.ica--template-pill-row');
-    const categorySelect = filterBar.find('.ica--template-category-select');
-    categorySelect.append($('<option>').val('').text('All types'));
-    for (const category of categoryOrder) categorySelect.append($('<option>').val(category).text(getTemplateCategoryLabel(category)));
     const templateResults = $('<div class="ica--template-results"></div>');
     const allPill = $(`
         <button type="button" class="ica--template-pill is-active" data-category="">
@@ -5743,6 +5772,7 @@ async function openTemplateBrowser() {
         wrapper.attr('data-rendered-search', String(filterBar.find('.ica--template-search').val() ?? ''));
         const searchTerm = filterBar.find('.ica--template-search').val()?.toString() ?? '';
         templateBrowserSearchValue = searchTerm;
+        templateBrowserSelectedCategory = selectedCategory;
         const filteredTemplates = filterTemplates(visibleTemplates, {
             searchTerm,
             category: selectedCategory,
@@ -5750,7 +5780,6 @@ async function openTemplateBrowser() {
         const searchActive = Boolean(searchTerm.trim());
         wrapper.find('.ica--library-kits').prop('hidden', searchActive || Boolean(selectedCategory));
 
-        categorySelect.val(selectedCategory);
         updateTemplatePills(searchTerm);
         templateResults.empty();
 
@@ -5776,10 +5805,6 @@ async function openTemplateBrowser() {
     }
 
     const renderTemplateResultsDebounced = debounce(renderTemplateResults, debounce_timeout.short);
-    categorySelect.on('change', function () {
-        selectedCategory = this.value;
-        renderTemplateResults();
-    });
     filterBar.find('.ica--template-search').on('input', renderTemplateResultsDebounced);
     pillRow.on('click', '.ica--template-pill', function () {
         selectedCategory = $(this).attr('data-category') || '';
@@ -5793,9 +5818,21 @@ async function openTemplateBrowser() {
     content.append(tplSection);
     layout.append(filterBar, content);
     wrapper.append(layout);
+    $(mount).empty().append(wrapper);
+    templateLibraryRefresh = () => {
+        if (wrapper[0]?.isConnected) {
+            renderTemplateResults();
+        }
+    };
     renderTemplateResults();
+}
 
-    await new Popup(wrapper, POPUP_TYPE.TEXT, '', { wide: true, large: true, okButton: 'Close library' }).show();
+/**
+ * Switches to the Library workspace tab and ensures its templates are loaded.
+ */
+async function openTemplateBrowser() {
+    setAgentWorkspaceView('library');
+    await renderTemplateLibraryPanel();
 }
 
 /**
@@ -6371,7 +6408,7 @@ Requirements:
 
 function getPreGenerationInterceptModeLabel(entry) {
     const mode = String(entry?.applyMode ?? 'replace');
-    const timing = entry?.timing === 'post-main-generation' ? 'post-main' : 'pre-gen';
+    const timing = entry?.timing === 'post-main-generation' ? 'after reply' : 'before reply';
     if (mode === 'wrap') {
         return `${timing} wrap`;
     }
@@ -6998,11 +7035,11 @@ function populatePathfinderSubmoduleToggle() {
 }
 
 function getPathfinderStatusText() {
-    if (!isPathfinderSubmoduleEnabled()) return t`Off. Pawthfinder and its tools are unloaded.`;
+    if (!isPathfinderSubmoduleEnabled()) return t`Off. Turn on Enable Pawthfinder to load its lorebook tools.`;
     const pathfinderAgent = getAgents().find(agent => isPathfinderAgent(agent));
-    if (!pathfinderAgent) return t`Add the Pawthfinder agent from Browse library to use it.`;
-    if (!areAgentsGloballyEnabled()) return t`Waiting. Agents are switched off at the top of Manage agents.`;
-    if (!isAgentEnabledForCurrentScope(pathfinderAgent)) return t`Loaded, but the Pawthfinder agent is switched off. Switch it on in the agent list or in Open Pawthfinder.`;
+    if (!pathfinderAgent) return t`Pawthfinder is missing its agent data. Turn Enable Pawthfinder off and back on to restore it.`;
+    if (!areAgentsGloballyEnabled()) return t`Waiting. Agents are switched off at the top of the Agents page.`;
+    if (!isAgentEnabledForCurrentScope(pathfinderAgent)) return t`Paused for this chat scope. Toggle Enable Pawthfinder or use Open Pawthfinder to turn it on here.`;
     return t`On. Open Pawthfinder to choose lorebooks and how it searches them.`;
 }
 
@@ -7354,9 +7391,9 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
             const tabs = [...settingsRoot.querySelectorAll('.ica--workspace-tab')];
             const currentIndex = tabs.indexOf(tab);
             let nextIndex = currentIndex;
-            if (event.key === 'ArrowDown') {
+            if (event.key === 'ArrowRight') {
                 nextIndex = (currentIndex + 1) % tabs.length;
-            } else if (event.key === 'ArrowUp') {
+            } else if (event.key === 'ArrowLeft') {
                 nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
             } else if (event.key === 'Home') {
                 nextIndex = 0;
@@ -7500,6 +7537,7 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
         getVisibleAgents: getVisibleInChatAgents,
         getLastAssistantMessageIndex,
         saveCompanionAgents: saveCompanionAgentDrafts,
+        openConnections: agentId => openQuickSettings([agentId], 'connections'),
         reorderCompanionAgents,
     });
     initCompanionWandMenuItem();
@@ -7508,6 +7546,8 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
         refreshAgentList: () => renderAgentList(),
         saveCompanionDraft: draft => saveCompanionAgentDrafts([draft], 'Companion settings'),
         openConnections: agentId => openQuickSettings([agentId], 'connections'),
+        getVisibleAgents: getVisibleInChatAgents,
+        toggleAgentEnabled,
     });
     initCompanionPanel();
 
@@ -7557,11 +7597,14 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
     $('#ica--importAgent').on('click', () => $('#ica--importFile').trigger('click'));
     $('#ica--importFile').on('change', agentAction(handleImport));
     $('#ica--exportAll').on('click', handleExportAll);
-    $('#ica--templates').on('click', agentAction(openTemplateBrowser));
     $('#ica--askTaro').on('click', () => {
         void openTaroGuide();
     });
     $('#ica--fixTrackers').on('click', async function () {
+        const moreTools = this.closest('#ica--moreTools');
+        if (moreTools instanceof HTMLDetailsElement) {
+            moreTools.open = false;
+        }
         if (showFixTrackersUnavailableToast()) {
             updateFixTrackersButtonVisibility();
             return;
@@ -7630,14 +7673,14 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
         const depth = depthInput?.value.trim() ? Number(depthInput.value) : 'all';
         await setAgentsChatHistory([...selectedAgentIds], true, depth);
         toastr.success(depth === 'all'
-            ? 'Selected companions keep all their notes in chat history.'
+            ? 'Selected companions keep all their notes in chat.'
             : formatLocaleSlots(depth === 1
-                ? translate('Selected companions keep their last ${0} note in chat history.', 'scoped.ica.keep_selected_note_one')
-                : translate('Selected companions keep their last ${0} notes in chat history.', 'scoped.ica.keep_selected_note_many'), depth));
+                ? translate('Selected companions keep their last ${0} note in chat.', 'scoped.ica.keep_selected_note_one')
+                : translate('Selected companions keep their last ${0} notes in chat.', 'scoped.ica.keep_selected_note_many'), depth));
     }));
     $('#ica--bulkHistoryOff').on('click', agentAction(async () => {
         await setAgentsChatHistory([...selectedAgentIds], false);
-        toastr.success('Selected companions no longer keep notes in chat history.');
+        toastr.success('Selected companions no longer keep notes in chat.');
     }));
     bindCompanionQuickControls(document.getElementById('ica--agentList'), {
         scope: 'card',
@@ -7646,19 +7689,24 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
     });
     $('#ica--bulkEnable').on('click', agentAction(async () => {
         const ids = [...selectedAgentIds];
+        if (!ids.length) return;
         await saveAgentEnabledState(ids, true);
         await refreshSavedAgents(ids);
-        exitSelectMode();
+        updateBulkBar();
+        toastr.success(ids.length === 1 ? 'Enabled 1 selected agent.' : `Enabled ${ids.length} selected agents.`);
     }));
     $('#ica--bulkEnableOnCompanions').on('click', agentAction(async () => {
-        if (await openQuickSettings([...selectedAgentIds], 'companion-outputs')) exitSelectMode();
+        await openQuickSettings([...selectedAgentIds], 'companion-outputs');
+        updateBulkBar();
     }));
     $('#ica--bulkDisable').on('click', agentAction(async () => {
         const ids = [...selectedAgentIds];
+        if (!ids.length) return;
         await saveAgentEnabledState(ids, false);
         if (ids.some(id => isPathfinderAgent(getAgentById(id)))) cancelPathfinderSummary();
         await refreshSavedAgents(ids);
-        exitSelectMode();
+        updateBulkBar();
+        toastr.success(ids.length === 1 ? 'Disabled 1 selected agent.' : `Disabled ${ids.length} selected agents.`);
     }));
     $('#ica--bulkDelete').on('click', agentAction(async () => {
         const ids = [...selectedAgentIds];
@@ -7696,10 +7744,6 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
     $('#ica--bulkEditProps').on('click', agentAction(openBulkEditPopup));
 
     // Wire up filter
-    $('#ica--agentViewSelect').on('change', function () {
-        setActiveAgentListTab(this.value);
-        renderAgentList();
-    });
     $('#ica--agentTabs').on('click', '.ica--agent-tab', function () {
         setActiveAgentListTab($(this).attr('data-tab') || 'all');
         renderAgentList();
@@ -7789,28 +7833,40 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
         const enabled = $(this).prop('checked');
         setPathfinderSubmoduleEnabled(enabled);
         persistExtensionState();
-        populatePathfinderSubmoduleToggle();
+
+        const pathfinderAgent = getAgents().find(agent => isPathfinderAgent(agent));
 
         if (enabled) {
             try {
+                if (pathfinderAgent && !isAgentEnabledForCurrentScope(pathfinderAgent)) {
+                    await saveAgentEnabledState([pathfinderAgent.id], true);
+                    await refreshSavedAgents([pathfinderAgent.id]);
+                }
                 const migratedPathfinderToolCount = await migratePathfinderAgentToolsFromTemplate();
                 if (migratedPathfinderToolCount > 0) {
                     toastr.success(`Updated ${migratedPathfinderToolCount} Pawthfinder agent(s) with default tool toggles.`);
                 }
                 initPathfinder(getContext());
                 syncToolAgentRegistrations();
-                toastr.info('Pawthfinder is available again.');
+                populatePathfinderSubmoduleToggle();
+                toastr.info('Pawthfinder is enabled.');
             } catch (err) {
                 console.warn('[InChatAgents] Failed to enable Pawthfinder submodule:', err);
+                populatePathfinderSubmoduleToggle();
                 toastr.error('Could not enable Pawthfinder.');
             }
             return;
         }
 
+        if (pathfinderAgent && isAgentEnabledForCurrentScope(pathfinderAgent)) {
+            await saveAgentEnabledState([pathfinderAgent.id], false);
+            await refreshSavedAgents([pathfinderAgent.id]);
+        }
         teardownPathfinder();
         deactivatePathfinderRuntime();
         closePathfinderSettings();
-        toastr.info('Pawthfinder and its tools are unloaded. Your other agents keep working.');
+        populatePathfinderSubmoduleToggle();
+        toastr.info('Pawthfinder is switched off. Your other agents keep working.');
     });
     $('#ica--appendAgentsExecutionMode').on('change', function () {
         setGlobalSettings({ appendAgentsExecutionMode: this.value });
