@@ -858,7 +858,7 @@ export async function openThinkingDialog(message, opener = document.activeElemen
         stepCopy.dataset.i18nIgnore = '';
         stepCopy.title = t`Copy this thought`;
         const copyLabel = reasonings.length === 1 ? t`Copy thoughts`
-            : i === 0 ? t`Copy passage 1` : t`Copy continuation ${i}`;
+            : i === 0 ? t`Copy thoughts for passage 1` : t`Copy thoughts for continuation ${i}`;
         stepCopy.setAttribute('aria-label', copyLabel);
         stepCopy.addEventListener('click', async (e) => {
             e.preventDefault();

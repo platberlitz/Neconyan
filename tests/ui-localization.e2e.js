@@ -1540,10 +1540,9 @@ test('Dialogue Colors showUndoToast renders escaped message and undo prompt in s
     });
 });
 
-async function openRoutedM104App(page, lang, { stubModules = {}, documents = {}, extraDictionary = {} } = {}) {
+async function openRoutedM104App(page, lang, { stubModules = {}, documents = {}, extraDictionary = {}, origin = 'http://m104.test' } = {}) {
     const localeData = await assembledLocale(lang);
     Object.assign(localeData.dictionary, extraDictionary);
-    const origin = 'http://m104.test';
     const publicDir = path.join(repoRoot, 'public');
     const contentType = p => p.endsWith('.html') ? 'text/html; charset=utf-8'
         : p.endsWith('.json') ? 'application/json; charset=utf-8'
@@ -1587,13 +1586,14 @@ async function openRoutedM104App(page, lang, { stubModules = {}, documents = {},
     return localeData;
 }
 
+const toolTourStubModules = {
+    '/scripts/neconyan-assistant-art.js': 'export const getAssistantIconSrc = a => `/img/${a}.png`;',
+    '/scripts/neconyan-page-intro.js': 'export function createPageIntro(key, kicker, description, launch) { const d = document.createElement("div"); d.className = "neconyan-tool-page-intro"; d.dataset.key = key; d.append(kicker, " ", description, launch); return d; }',
+    '/scripts/neconyan-tour-invitations.js': 'export const TOOL_TOUR_INVITE_PREFIX = "tool_"; export const LOREBOOK_TOUR_INVITE_KEY = "lb"; export function addTourInvitationDismiss() {} export function dismissTourInvitation() {}',
+};
+
 test('L10N-48 & L10N-52: tool and lorebook tours translate macro paragraphs and dynamic speaker headings (tr-tr)', async ({ page }) => {
-    const stubModules = {
-        '/scripts/neconyan-assistant-art.js': 'export const getAssistantIconSrc = a => `/img/${a}.png`;',
-        '/scripts/neconyan-page-intro.js': 'export function createPageIntro(key, kicker, description, launch) { const d = document.createElement("div"); d.className = "neconyan-tool-page-intro"; d.dataset.key = key; d.append(kicker, " ", description, launch); return d; }',
-        '/scripts/neconyan-tour-invitations.js': 'export const TOOL_TOUR_INVITE_PREFIX = "tool_"; export const LOREBOOK_TOUR_INVITE_KEY = "lb"; export function addTourInvitationDismiss() {} export function dismissTourInvitation() {}',
-    };
-    await openRoutedM104App(page, 'tr-tr', { stubModules });
+    await openRoutedM104App(page, 'tr-tr', { stubModules: toolTourStubModules });
     const result = await page.evaluate(async () => {
         const toolTour = await import('/scripts/neconyan-tool-tour.js');
         const loreTour = await import('/scripts/neconyan-lorebook-tour.js');
@@ -1788,55 +1788,119 @@ test('L10N-SCOPED-COUNT-PLURALS: Story Mode selects Arabic one, few and neutral 
     expect(result.unavailable).toEqual(counts.map(count => count === 1 ? '1\u00a0كلمة' : `Word count:\u00a0${count}`));
 });
 
-test('M125: Story Mode labels reasoning-copy buttons by the full action', async ({ page }) => {
-    const { dictionary } = await openRoutedM104App(page, 'tr-tr', {
-        extraDictionary: {
-            'Copy thoughts': 'Fixture: copy thoughts',
-            'Copy passage 1': 'Fixture: copy first passage',
-            'Copy continuation ${0}': 'Fixture: copy continuation ${0}',
-            'Copy ${0}': 'Unexpected generic ${0}',
-        },
-        stubModules: {
-            '/scripts/extensions/third-party/Neconyan-Story-Mode/src/api.js': `
-                export const getMessageReasonings = message => message;
-                export const ctx = () => ({
-                    POPUP_TYPE: { DISPLAY: 0 },
-                    Popup: class {
-                        constructor(content) {
-                            this.dlg = document.createElement('dialog');
-                            this.closeButton = document.createElement('button');
-                            this.dlg.append(content, this.closeButton);
-                        }
-                        show() { document.getElementById('root').replaceChildren(this.dlg); this.dlg.showModal(); }
-                    },
-                });
-            `,
-        },
-    });
-    const result = await page.evaluate(async dictionary => {
-        const { openThinkingDialog } = await import('/scripts/extensions/third-party/Neconyan-Story-Mode/src/ui.js');
-        const { localizeControls } = await import('/scripts/ui-localization.js');
-        const root = document.getElementById('root');
-        const read = async reasonings => {
+for (const [lang, single, first, continuation, tooltip] of [
+    ['en', 'Copy thoughts', 'Copy thoughts for passage 1', 'Copy thoughts for continuation 1', 'Copy this thought'],
+    ['tr-tr', 'Fixture: copy thoughts', 'Fixture: copy thoughts for first passage', 'Fixture: copy thoughts for continuation 1', 'Bu düşünceyi kopyala'],
+]) {
+    test(`Story Mode labels reasoning-copy buttons by the full action (${lang})`, async ({ page, context }) => {
+        const origin = 'https://m104.test';
+        await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+        const { dictionary } = await openRoutedM104App(page, lang, {
+            origin,
+            extraDictionary: {
+                'Copy ${0}': 'Unexpected generic ${0}',
+                ...(lang === 'tr-tr' ? {
+                    'Copy thoughts': 'Fixture: copy thoughts',
+                    'Copy thoughts for passage 1': 'Fixture: copy thoughts for first passage',
+                    'Copy thoughts for continuation ${0}': 'Fixture: copy thoughts for continuation ${0}',
+                } : {}),
+            },
+            stubModules: {
+                '/scripts/extensions/third-party/Neconyan-Story-Mode/src/api.js': `
+                    export const getMessageReasonings = message => message;
+                    export const toast = () => {};
+                    export const ctx = () => ({
+                        copyText: text => navigator.clipboard.writeText(text),
+                        POPUP_TYPE: { DISPLAY: 0 },
+                        Popup: class {
+                            constructor(content) {
+                                this.dlg = document.createElement('dialog');
+                                this.closeButton = document.createElement('button');
+                                this.dlg.append(content, this.closeButton);
+                            }
+                            show() { document.getElementById('root').replaceChildren(this.dlg); this.dlg.showModal(); }
+                        },
+                    });
+                `,
+            },
+        });
+        const showThoughts = reasonings => page.evaluate(async ({ dictionary, reasonings }) => {
+            const { openThinkingDialog } = await import('/scripts/extensions/third-party/Neconyan-Story-Mode/src/ui.js');
+            const { localizeControls } = await import('/scripts/ui-localization.js');
             await openThinkingDialog(reasonings.map(text => ({ text })));
-            localizeControls(root, dictionary);
-            return [...root.querySelectorAll('.sbstory-thought-copy')].map(button => ({
-                label: button.getAttribute('aria-label'),
-                reasoning: button.closest('details').querySelector('.sbstory-thought-text').textContent,
-            }));
-        };
-        const single = await read(['Notes']);
-        root.querySelector('dialog').close();
-        return { single, multiple: await read(['Notes', 'Default']) };
-    }, dictionary);
-    expect(result).toEqual({
-        single: [{ label: 'Fixture: copy thoughts', reasoning: 'Notes' }],
-        multiple: [
-            { label: 'Fixture: copy first passage', reasoning: 'Notes' },
-            { label: 'Fixture: copy continuation 1', reasoning: 'Default' },
-        ],
+            localizeControls(document.getElementById('root'), dictionary);
+        }, { dictionary, reasonings });
+        const dialog = page.getByRole('dialog');
+        const copy = name => dialog.getByRole('button', { name, exact: true });
+        const reasoning = dialog.locator('.sbstory-thought-text');
+        await showThoughts(['Notes']);
+        await expect(copy(single)).toBeVisible();
+        await expect(reasoning).toHaveText('Notes');
+        await dialog.evaluate(element => element.close());
+
+        await showThoughts(['Notes', 'Default']);
+        await expect(copy(first)).toBeVisible();
+        await expect(copy(continuation)).toBeVisible();
+        await expect(copy(continuation)).toHaveAttribute('title', tooltip);
+        await expect(reasoning).toHaveText(['Notes', 'Default']);
+        await page.evaluate(() => window.navigator.clipboard.writeText('Before copying the continuation'));
+        await copy(continuation).click();
+        await expect.poll(() => page.evaluate(() => window.navigator.clipboard.readText())).toBe('Default');
     });
-});
+}
+
+for (const { lang, draft, draftBold, done, doneBold } of [
+    {
+        lang: 'en',
+        draft: [
+            'Describe the change in plain words, such as hide anything between asterisks. Pick where to save it and which Connection writes it: your current connection, or any profile you saved on the Connections page.',
+            'Draft rule opens the editor and shows what the model’s rule does. Press Save to keep it.',
+        ],
+        draftBold: ['hide anything between asterisks', 'Connection', 'Connections', 'Draft rule', 'Save'],
+        done: 'Describe a rule at the top of the page or start with a recipe in the editor. Try it on the latest chat message or an example before saving. Press Tour to see these steps again.',
+        doneBold: 'Tour',
+    },
+    {
+        lang: 'tr-tr',
+        draft: [
+            'Değişikliği düz sözcüklerle anlatın, örneğin yıldızlar arasındaki her şeyi gizle. Nereye kaydedileceğini ve hangi Bağlantının yazacağını seçin: geçerli bağlantınız veya Bağlantılar sayfasında kaydettiğiniz herhangi bir profil.',
+            'Kural taslağı düzenleyiciyi açar, modele sorar, kuralı doldurur ve son yanıtınızda çalıştırır. Kaydet düğmesine basana kadar hiçbir şey kaydedilmez.',
+        ],
+        draftBold: ['yıldızlar arasındaki her şeyi gizle', 'Bağlantı', 'Bağlantılar', 'Kural taslağı', 'Kaydet'],
+        done: 'Bunu yeniden görmek için istediğiniz zaman Tur düğmesine basın. Üstte bir kural anlatın veya düzenleyicide bir tariften başlayın ve kaydetmeden önce son yanıtınızda deneyin.',
+        doneBold: 'Tur',
+    },
+]) {
+    test(`Regex tour preview paragraphs render with their bold controls (${lang})`, async ({ page }) => {
+        await openRoutedM104App(page, lang, { stubModules: toolTourStubModules });
+        await page.evaluate(async () => {
+            const { mountToolPage } = await import('/scripts/neconyan-tool-tour.js');
+            const root = document.getElementById('root');
+            root.innerHTML = '<div id="heading"></div><div class="regex_ai_page">Draft rule</div>';
+            mountToolPage('regex', root.querySelector('#heading'), root);
+        });
+        await page.locator('#heading .neconyan-tool-tour-button').click();
+
+        const card = page.locator('#neconyan-tool-tour');
+        const paragraphs = card.locator('.neconyan-tool-tour-body p');
+        const bold = paragraphs.locator('strong');
+        const next = card.locator('[data-tool-tour-next]');
+        await expect(card).toHaveAttribute('data-step', 'welcome');
+        await next.click();
+        await expect(card).toHaveAttribute('data-step', 'draft');
+        await expect(paragraphs.first()).toBeVisible();
+        await expect(paragraphs.last()).toBeVisible();
+        await expect(paragraphs).toHaveText(draft);
+        await expect(bold).toHaveText(draftBold);
+        for (const step of ['new', 'editor', 'filter', 'bulk', 'global', 'preset', 'scoped', 'presets', 'done']) {
+            await next.click();
+            await expect(card).toHaveAttribute('data-step', step);
+        }
+        await expect(paragraphs).toBeVisible();
+        await expect(paragraphs).toHaveText(done);
+        await expect(bold).toHaveText(doneBold);
+    });
+}
 
 test('L10N-IS-LISTFORMAT-OR: Icelandic list literals handle native, English ICU and missing Intl', async ({ page }) => {
     await openRoutedM104App(page, 'is-is');

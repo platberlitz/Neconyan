@@ -20850,7 +20850,7 @@
   "Also offer original chat passages to recall": "회상에 원본 채팅 구절도 제공",
   "Off by default: recall picks saved memory entries only, which keeps each request small. Switch this on to let recall paste raw message, card and lorebook text into replies as well. It costs more tokens and Embeddings calls.": "기본적으로 꺼져 있어요. 회상은 저장된 기억 항목만 고르므로 요청이 작게 유지돼요. 이 옵션을 켜면 회상이 원본 메시지, 카드, 로어북 텍스트도 답변에 붙여 넣을 수 있어요. 토큰과 임베딩 호출이 더 들어요.",
   "Each role has a different job. These connections are separate from the model that writes replies and are shared across chats.": "역할마다 맡은 일이 달라요. 이 연결은 답변을 쓰는 모델과 별개이며 모든 채팅에서 공유돼요.",
-  "Every role set to ‘Use the profile for all roles’ follows this one, so changing it here switches them together. Embeddings choose their own connection.": "‘모든 역할용 프로필 사용’으로 설정된 모든 역할은 이 설정을 따르므로 여기서 바꾸면 함께 바뀌어요. 임베딩은 자체 연결을 선택해요.",
+  "Changing this profile updates every role set to ‘${0}’. Choose the connection for embeddings separately.": "‘${0}’으로 설정된 모든 역할은 이 설정을 따르므로 여기서 바꾸면 함께 바뀌어요. 임베딩은 자체 연결을 선택해요.",
   "Model override for all roles, optional": "모든 역할용 모델 재정의 (선택 사항)",
   "Choose a connection profile for all roles above, or pick a connection for this role.": "위에서 모든 역할용 연결 프로필을 선택하거나, 이 역할에 쓸 연결을 고르세요.",
   "Quick-fill Jev, another System One model, or a custom decision endpoint for fast memory selection.": "Jev, 다른 System One 모델 또는 사용자 지정 결정 엔드포인트를 빠르게 채워 신속한 기억 선택에 사용해요.",

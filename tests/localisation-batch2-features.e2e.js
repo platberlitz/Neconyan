@@ -112,17 +112,117 @@ async function pushRecall(page, retrieval) {
     }, retrieval);
 }
 
-test('M114: Mewmory Recall uses both complete diagnostics captions', async ({ app }) => {
-    const page = await openApp(app, 'tr-tr', { translations: {
-        'scoped.mewmory.recall_already_present': 'Test: ${0} passages already present.',
-        'scoped.mewmory.recall_proposes_skipping': 'Test: proposed skips = ${0}.',
-    } });
+for (const [lang, skipped, proposed] of [
+    ['en', 'Original chat passages already in the model’s input: 3 skipped.',
+        'Original chat passages this selection would skip because they’re already in the model’s input: 4. If the chat text changes before sending, Recall may use a backup memory block.'],
+    ['tr-tr', 'Test: 3 passages already present.', 'Test: proposed skips = 4.'],
+]) {
+    test(`Mewmory Recall uses both complete diagnostics captions (${lang})`, async ({ app }) => {
+        const page = await openApp(app, lang, { translations: lang === 'tr-tr' ? {
+            'scoped.mewmory.recall_already_present': 'Test: ${0} passages already present.',
+            'scoped.mewmory.recall_proposes_skipping': 'Test: proposed skips = ${0}.',
+        } : {} });
+        await openMewmory(page);
+        const recallTab = page.locator('#mewmory-tab-recall');
+        await recallTab.click();
+        await expect(recallTab).toBeEnabled();
+        const pane = page.locator('#mewmory-pane-recall');
+        await pushRecall(page, { alreadyPresentSkipped: 3 });
+        await expect(pane.getByText(skipped, { exact: true })).toBeVisible();
+        await pushRecall(page, { proposedPassagesSkipped: 4 });
+        await expect(pane.getByText(proposed, { exact: true })).toBeVisible();
+    });
+}
+
+test('Mewmory share captions reflect Archive results and clear after a rejected retry', async ({ app }) => {
+    const events = ['event:share-one', 'event:share-two'];
+    const entity = 'entity:share-fixture';
+    const shareRoute = /\/api\/mewmory\/share$/;
+    const page = await openApp(app, 'en');
     await openMewmory(page);
-    await page.locator('#mewmory-tab-recall').click();
-    await pushRecall(page, { alreadyPresentSkipped: 3 });
-    await expect(page.locator('#mewmory-pane-recall')).toContainText('Test: 3 passages already present.');
-    await pushRecall(page, { proposedPassagesSkipped: 4 });
-    await expect(page.locator('#mewmory-pane-recall')).toContainText('Test: proposed skips = 4.');
+    await page.evaluate(async ({ events, entity }) => {
+        const { changeMewmory, mewmory, refreshMewmory } = await import('/scripts/mewmory/index.js');
+        await refreshMewmory(undefined, { force: true });
+        if (!mewmory.view.enabled) await changeMewmory('enabled', { enabled: true });
+        const source = mewmory.view.sources.find(source => source.type === 'chat');
+        const refs = [{ id: source.id, revision: source.revision }];
+        for (const [index, id] of events.entries()) {
+            await changeMewmory('record/save', { record: { id, kind: 'event', text: `Share example ${index + 1}`, refs, evidenceStatus: 'established' } });
+        }
+        await changeMewmory('record/save', { record: {
+            id: entity, entityId: 'npc:share-fixture', kind: 'entity', name: 'Share fixture NPC', text: 'A witness to the example events.', refs,
+        } });
+    }, { events, entity });
+
+    const archive = page.locator('#mewmory-tab-archive');
+    const story = page.locator('#mewmory-tab-story');
+    const shared = page.locator('#mewmory-shared');
+    const notice = shared.locator(':scope > p.mewmory-caption[data-i18n-ignore]');
+    const shareAction = page.locator('#mewmory-field-archive-bulk');
+    const openStory = async () => {
+        await story.click();
+        await expect(shared).toBeVisible();
+    };
+    const tick = async selectedIds => {
+        await archive.click();
+        await expect(archive).toBeEnabled();
+        for (const id of [...events, entity]) {
+            await page.locator(`[id="mewmory-tick-${id}"]`).setChecked(selectedIds.includes(id));
+        }
+    };
+    const share = async (selectedIds, expected) => {
+        await tick(selectedIds);
+        const [response] = await Promise.all([page.waitForResponse(shareRoute), shareAction.selectOption('share')]);
+        expect(response.request().postDataJSON().ids).toEqual(selectedIds);
+        expect(response.status()).toBe(200);
+        expect(await response.json()).toEqual(expected);
+        await openStory();
+        await expect(notice).toBeVisible();
+    };
+
+    await openStory();
+    await expect(notice).toHaveCount(0);
+    await share(events.slice(0, 1), { shared: 1, skipped: 0 });
+    const previousNotice = await notice.textContent();
+
+    await tick([entity]);
+    const pending = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const holdRejection = async route => {
+        pending.resolve(route.request().postDataJSON().ids);
+        await release.promise;
+        await route.continue();
+    };
+    await page.route(shareRoute, holdRejection);
+    try {
+        await shareAction.selectOption('share');
+        expect(await pending.promise).toEqual([entity]);
+        await expect(story).toBeDisabled();
+        const archivePane = page.locator('#mewmory-pane-archive');
+        await expect(archivePane).toBeVisible();
+        await expect(archivePane.getByText(previousNotice, { exact: true })).toHaveCount(0);
+        const rejected = page.waitForResponse(shareRoute);
+        release.resolve();
+        expect((await rejected).status()).toBe(400);
+        await expect(page.locator('.mewmory-heading .mewmory-status[data-error="true"]'))
+            .toHaveText('Only facts, events, relationships, knowledge and promises can be shared.');
+    } finally {
+        release.resolve();
+        await page.unroute(shareRoute, holdRejection);
+    }
+    await openStory();
+    // Check the retry before pinning its wording so the same assertion can reproduce the stale notice on the preview.
+    await expect(notice, 'Story clears the previous success after the rejected share').toHaveCount(0);
+
+    const singular = 'Memory shared. You can now bring it into any other chat that shares a character with this one.';
+    const plural = '2 memories shared. You can now bring them into any other chat that shares a character with this one.';
+    const skipped = 'Skipped 1 of the selected memories. Only facts, events, relationships, knowledge and promises can be shared. In a group, every character must have heard the lines the memory came from.';
+    await share(events.slice(0, 1), { shared: 1, skipped: 0 });
+    await expect(notice).toHaveJSProperty('textContent', singular);
+    await share(events, { shared: 2, skipped: 0 });
+    await expect(notice).toHaveJSProperty('textContent', plural);
+    await share([...events, entity], { shared: 2, skipped: 1 });
+    await expect(notice).toHaveJSProperty('textContent', `${plural} ${skipped}`);
 });
 
 test('M114: Mewmory Thai settings search opens another model role', async ({ app }) => {
@@ -247,37 +347,75 @@ test('M114: a generated fallback names the card through reload and a same-spelli
     }
 });
 
-test('M114: both Mewmory profile pickers preserve Turkish fallback and raw profile names', async ({ app }) => {
-    const name = 'Main  ${0} "A&B"';
-    const page = await openApp(app, 'tr-tr', {
-        prepare: context => context.route(/\/api\/mewmory\/config\/get$/, async route => {
-            const response = await route.fetch();
-            const body = await response.json();
-            body.config.sharedProfileId = 'l10n-main-fixture';
-            body.config.profiles = [{ id: 'l10n-main-fixture', name, model: 'fixture-model' }];
-            Object.assign(body.config.roles.selector, { useShared: true, enabled: true });
-            await route.fulfill({ response, json: body });
-        }),
+for (const [lang, label, missingName] of [
+    ['en', 'Use the shared profile', 'Saved profile'],
+    ['tr-tr', 'Tüm roller için profili kullanın', 'Kayıtlı profil'],
+]) {
+    test(`both Mewmory profile pickers preserve raw names and localized fallbacks (${lang})`, async ({ app }) => {
+        const fixtureId = 'l10n-main-fixture';
+        let name = 'Main  ${0} "A&B"';
+        let sharedProfileId = fixtureId;
+        let revisionOffset = 0;
+        const page = await openApp(app, lang, {
+            prepare: context => context.route(/\/api\/mewmory\/config\/get$/, async route => {
+                const response = await route.fetch();
+                const body = await response.json();
+                body.config.revision += revisionOffset;
+                body.config.sharedProfileId = sharedProfileId;
+                body.config.profiles = [{ id: fixtureId, name, model: 'fixture-model' }];
+                Object.assign(body.config.roles.selector, { useShared: true, enabled: true });
+                await route.fulfill({ response, json: body });
+            }),
+        });
+        await openMewmory(page);
+        const expectOption = async (tab, selectId, expected) => {
+            const tabButton = page.locator(`#mewmory-tab-${tab}`);
+            await tabButton.click();
+            await expect(tabButton).toBeEnabled();
+            if (tab === 'settings') {
+                const models = page.locator('#mewmory-settings-models');
+                if (!await models.evaluate(element => element.open)) await models.locator('summary').click();
+            }
+            const select = page.locator(`#mewmory-field-${selectId}`);
+            await expect(select).toBeVisible();
+            await expect(select.locator('option[value="mewmory:shared-profile"]')).toHaveJSProperty('textContent', expected);
+        };
+        const expectNow = expected => expectOption('now', 'now-selector-profile', expected);
+        const expectSettings = expected => expectOption('settings', 'profile-extractor', expected);
+        const refreshConfig = async () => {
+            revisionOffset++;
+            await page.evaluate(async () => {
+                const { refreshMewmory } = await import('/scripts/mewmory/index.js');
+                await refreshMewmory(undefined, { force: true });
+            });
+        };
+
+        await expectNow(`${label} (${name})`);
+        await expectSettings(`${label} (${name})`);
+        name = 'Updated  "B&A" ${0}';
+        await refreshConfig();
+        await expectNow(`${label} (${name})`);
+        await expectSettings(`${label} (${name})`);
+
+        sharedProfileId = 'l10n-missing-fixture';
+        await refreshConfig();
+        await expectNow(`${label} (${missingName})`);
+        await expectSettings(label);
+
+        if (lang === 'tr-tr') {
+            await page.evaluate(async () => {
+                const { addLocaleData, translate } = await import('/scripts/i18n.js');
+                const key = 'scoped.mewmory.shared_profile';
+                if (translate(null, key) !== null) throw new Error('Locale fixture cannot replace a shipped key: ' + key);
+                addLocaleData('tr-tr', { [key]: 'Test: {${0}} is shared' });
+            });
+            sharedProfileId = fixtureId;
+            await refreshConfig();
+            await expectNow(`Test: {${name}} is shared`);
+            await expectSettings(`Test: {${name}} is shared`);
+        }
     });
-    await openMewmory(page);
-    await page.locator('#mewmory-tab-now').click();
-    const quickOption = page.locator('#mewmory-field-now-selector-profile option[value="mewmory:shared-profile"]');
-    const fallback = 'Tüm roller için profili kullanın (' + name + ')';
-    await expect(quickOption).toHaveJSProperty('textContent', fallback);
-    await page.locator('#mewmory-tab-settings').click();
-    const settingsOption = page.locator('#mewmory-field-profile-extractor option[value="mewmory:shared-profile"]');
-    await expect(settingsOption).toHaveJSProperty('textContent', fallback);
-    await page.evaluate(async () => {
-        const { addLocaleData, translate } = await import('/scripts/i18n.js');
-        const key = 'scoped.mewmory.shared_profile';
-        if (translate(null, key) !== null) throw new Error('Locale fixture cannot replace a shipped key: ' + key);
-        addLocaleData('tr-tr', { [key]: 'Test: {${0}} is shared' });
-    });
-    await page.locator('#mewmory-tab-now').click();
-    await expect(quickOption).toHaveJSProperty('textContent', 'Test: {' + name + '} is shared');
-    await page.locator('#mewmory-tab-settings').click();
-    await expect(settingsOption).toHaveJSProperty('textContent', 'Test: {' + name + '} is shared');
-});
+}
 
 test('M114: Memory Shard localises only new starter text and keeps protocol tags', async ({ app }) => {
     const page = await openApp(app, 'tr-tr', { translations: {

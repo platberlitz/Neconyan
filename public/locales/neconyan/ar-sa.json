@@ -21061,7 +21061,7 @@
   "Also offer original chat passages to recall": "عرض مقاطع الدردشة الأصلية للاسترجاع أيضًا",
   "Off by default: recall picks saved memory entries only, which keeps each request small. Switch this on to let recall paste raw message, card and lorebook text into replies as well. It costs more tokens and Embeddings calls.": "متوقف افتراضيًا: يختار الاسترجاع مدخلات الذاكرة المحفوظة فقط، مما يبقي كل طلب صغيرًا. فعّل هذا ليتمكن الاسترجاع من لصق نص الرسائل والبطاقات وكتب المعرفة الخام في الردود أيضًا. يكلّف ذلك مزيدًا من الرموز واستدعاءات التضمينات.",
   "Each role has a different job. These connections are separate from the model that writes replies and are shared across chats.": "لكل دور مهمة مختلفة. هذه الاتصالات منفصلة عن النموذج الذي يكتب الردود ومشتركة بين الدردشات.",
-  "Every role set to ‘Use the profile for all roles’ follows this one, so changing it here switches them together. Embeddings choose their own connection.": "كل دور مضبوط على «استخدام ملف التعريف لكل الأدوار» يتبع هذا الإعداد، لذا يؤدي تغييره هنا إلى تبديل تلك الأدوار معًا. تختار التضمينات اتصالها الخاص.",
+  "Changing this profile updates every role set to ‘${0}’. Choose the connection for embeddings separately.": "كل دور مضبوط على «${0}» يتبع هذا الإعداد، لذا يؤدي تغييره هنا إلى تبديل تلك الأدوار معًا. تختار التضمينات اتصالها الخاص.",
   "Model override for all roles, optional": "تجاوز النموذج لكل الأدوار، اختياري",
   "Choose a connection profile for all roles above, or pick a connection for this role.": "اختر ملف تعريف اتصال لكل الأدوار أعلاه، أو اختر اتصالًا لهذا الدور.",
   "Quick-fill Jev, another System One model, or a custom decision endpoint for fast memory selection.": "تعبئة سريعة لـ Jev أو نموذج System One آخر أو نقطة نهاية قرار مخصصة لاختيار الذاكرة بسرعة.",

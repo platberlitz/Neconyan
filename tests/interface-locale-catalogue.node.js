@@ -46,6 +46,41 @@ test('the interface catalogue collects captions from helpers, fallbacks, templat
         assert.ok(!keys.has(deadKey), `retired dead symbolic key still listed: ${deadKey}`);
     }
     const english = JSON.parse(readFileSync(new URL('../public/locales/neconyan/en.json', import.meta.url), 'utf8'));
+    const captionMoves = [
+        ['Copy thoughts for passage 1', 'Copy passage 1'],
+        ['Copy thoughts for continuation ${0}', 'Copy continuation ${0}'],
+        ['**Draft rule** opens the editor and shows what the model’s rule does. Press **Save** to keep it.',
+            '**Draft rule** opens the editor, asks the model, fills in the rule and runs it on your last reply. Nothing is saved until you press **Save**.',
+            '**Draft rule** opens the editor, asks the model, fills in the rule and shows a preview. Nothing is saved until you press **Save**.'],
+        ['Describe a rule at the top of the page or start with a recipe in the editor. Try it on the latest chat message or an example before saving. Press **Tour** to see these steps again.',
+            'Press **Tour** at any time to see this again. Describe a rule at the top, or start from a recipe in the editor, and test it on your last reply before you save.',
+            'Press **Tour** at any time to see this again. Describe a rule at the top, or start from a recipe in the editor, and preview it on the latest chat message or an example before you save.'],
+        ['Use the shared profile', 'Use the profile for all roles'],
+        ['Changing this profile updates every role set to ‘${0}’. Choose the connection for embeddings separately.',
+            'Every role set to ‘Use the profile for all roles’ follows this one, so changing it here switches them together. Embeddings choose their own connection.',
+            'Every role set to ‘${0}’ follows this one, so changing it here switches them together. Embeddings choose their own connection.'],
+    ];
+    for (const [caption, ...retiredKeys] of captionMoves) {
+        assert.ok(keys.has(caption), `missing ${caption}`);
+        assert.equal(english[caption], caption, `missing English caption: ${caption}`);
+        for (const retired of retiredKeys) {
+            assert.ok(!keys.has(retired), `retired caption still collected: ${retired}`);
+            assert.ok(!Object.hasOwn(english, retired), `retired caption still in en.json: ${retired}`);
+        }
+    }
+    const aliases = JSON.parse(readFileSync(new URL('../public/locales/neconyan/en-aliases.json', import.meta.url), 'utf8'));
+    for (const [key, caption] of Object.entries({
+        'scoped.mewmory.recall_already_present': 'Original chat passages already in the model’s input: ${0} skipped.',
+        'scoped.mewmory.recall_proposes_skipping': 'Original chat passages this selection would skip because they’re already in the model’s input: ${0}. If the chat text changes before sending, Recall may use a backup memory block.',
+        'scoped.mewmory.shared_memory_one': 'Memory shared. You can now bring it into any other chat that shares a character with this one.',
+        'scoped.mewmory.shared_memory_many': '${0} memories shared. You can now bring them into any other chat that shares a character with this one.',
+        'scoped.mewmory.sharing_skipped': 'Skipped ${0} of the selected memories. Only facts, events, relationships, knowledge and promises can be shared. In a group, every character must have heard the lines the memory came from.',
+        'scoped.mewmory.shared_profile': 'Use the shared profile (${0})',
+    })) {
+        assert.ok(keys.has(key), `missing ${key}`);
+        assert.equal(english[key], caption, key);
+        assert.equal(aliases[key], caption, key);
+    }
     for (const caption of ['Vectorize all', 'Mark entries in this lorebook for Vectorization', 'Entries in \'${0}\' will also match by meaning with Vectorization. Their keywords are kept and still work.', 'Keyword entries to change: ${0}', 'Include constant entries (${0})', 'Turn on lorebook retrieval in replies', 'Changes the Vectorization setting for every active lorebook, not just this one.', 'Entries marked for Vectorization: ${0}', 'Could not save the lorebook, so no entries were changed. Reload it and try again.']) {
         assert.ok(keys.has(caption), `missing ${caption}`);
         assert.equal(english[caption], caption, `missing English caption: ${caption}`);

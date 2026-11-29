@@ -18874,7 +18874,7 @@
   "Also offer original chat passages to recall": "同时让召回可以使用原始聊天片段",
   "Off by default: recall picks saved memory entries only, which keeps each request small. Switch this on to let recall paste raw message, card and lorebook text into replies as well. It costs more tokens and Embeddings calls.": "默认关闭：召回只会选取已保存的记忆条目，这样每次请求都能保持精简。开启后，召回还可以把原始消息、角色卡和世界书文本一并粘贴进回复。这会消耗更多 Token 和嵌入调用。",
   "Each role has a different job. These connections are separate from the model that writes replies and are shared across chats.": "每个用途承担不同的任务。这些连接独立于撰写回复的模型，并在所有聊天之间共享。",
-  "Every role set to ‘Use the profile for all roles’ follows this one, so changing it here switches them together. Embeddings choose their own connection.": "每个设置为“使用适用于所有用途的连接配置”的用途都会跟随此项，因此在这里更改会让它们一起切换。嵌入会自行选择连接。",
+  "Changing this profile updates every role set to ‘${0}’. Choose the connection for embeddings separately.": "每个设置为“${0}”的用途都会跟随此项，因此在这里更改会让它们一起切换。嵌入会自行选择连接。",
   "Model override for all roles, optional": "适用于所有用途的模型覆盖（可选）",
   "Choose a connection profile for all roles above, or pick a connection for this role.": "在上方为所有用途选择一个连接配置，或为此用途单独选择连接。",
   "Quick-fill Jev, another System One model, or a custom decision endpoint for fast memory selection.": "快速填入 Jev、其他 System One 模型或自定义决策端点，用于快速选择记忆。",

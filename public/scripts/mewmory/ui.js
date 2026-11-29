@@ -278,8 +278,8 @@ function messageLabel(number, speaker = '') {
 }
 
 function sharedProfileOption(name = '') {
-    if (!name) return translate('Use the profile for all roles');
-    const pattern = translate('Use the profile for all roles (${0})', 'scoped.mewmory.shared_profile', { fallbackKey: 'Use the profile for all roles' });
+    if (!name) return translate('Use the shared profile');
+    const pattern = translate('Use the shared profile (${0})', 'scoped.mewmory.shared_profile', { fallbackKey: 'Use the shared profile' });
     return pattern.includes('${0}') ? formatLocaleSlots(pattern, name) : `${pattern} (${name})`;
 }
 
@@ -1430,12 +1430,19 @@ function renderArchive(root) {
     const change = field('Change ticked memories', '', action => {
         if (action === 'share' && ui.selected.size) {
             void act(async () => {
+                ui.shareNote = '';
                 const result = await requestMewmory('share', { ids: [...ui.selected] });
                 delete loads.shared;
-                ui.shareNote = [formatLocaleSlots(result.shared === 1
-                    ? translate('Shared ${0} memory with this character’s other chats.', 'scoped.mewmory.shared_memory_one')
-                    : translate('Shared ${0} memories with this character’s other chats.', 'scoped.mewmory.shared_memory_many'), result.shared),
-                result.skipped ? formatLocaleSlots(translate('${0} could not be shared: only facts, events, relationships, knowledge and promises can.', 'scoped.mewmory.sharing_skipped'), result.skipped) : ''].filter(Boolean).join(' ');
+                const notices = [];
+                if (result.shared === 1) {
+                    notices.push(translate('Memory shared. You can now bring it into any other chat that shares a character with this one.', 'scoped.mewmory.shared_memory_one'));
+                } else if (result.shared > 1) {
+                    notices.push(formatLocaleSlots(translate('${0} memories shared. You can now bring them into any other chat that shares a character with this one.', 'scoped.mewmory.shared_memory_many'), result.shared));
+                }
+                if (result.skipped > 0) {
+                    notices.push(formatLocaleSlots(translate('Skipped ${0} of the selected memories. Only facts, events, relationships, knowledge and promises can be shared. In a group, every character must have heard the lines the memory came from.', 'scoped.mewmory.sharing_skipped'), result.skipped));
+                }
+                ui.shareNote = notices.join(' ');
             });
         } else if (action && ui.selected.size) void act(() => changeMewmory('record/action', { ids: [...ui.selected], action, filters: filters() }));
     }, { key: 'archive-bulk', hideLabel: true, options: [['', 'Change ticked memories…'], ['pin_on', 'Pin for this scene'], ['pin_off', 'Unpin'],
@@ -1515,8 +1522,8 @@ function renderRecall(root) {
     }
     if (run.forcedIds?.length) root.append(node('p', 'mewmory-caption', run.forcedIds.length + ' pinned memories or promises that this scene brings up were included automatically.'));
     if (run.omitted?.length) root.append(node('p', 'mewmory-caption', run.omitted.length + ' memories did not fit in Space for recalled memories, tokens.'));
-    if (Number.isInteger(run.retrieval?.alreadyPresentSkipped)) root.append(localizedNode('p', 'mewmory-caption', formatLocaleSlots(translate('Original chat passages already present in this reply: ${0} skipped.', 'scoped.mewmory.recall_already_present'), run.retrieval.alreadyPresentSkipped)));
-    else if (Number.isInteger(run.retrieval?.proposedPassagesSkipped)) root.append(localizedNode('p', 'mewmory-caption', formatLocaleSlots(translate('This prepared selection proposes skipping ${0} original chat passages already present. The final reply can use a fallback if the text changes.', 'scoped.mewmory.recall_proposes_skipping'), run.retrieval.proposedPassagesSkipped)));
+    if (Number.isInteger(run.retrieval?.alreadyPresentSkipped)) root.append(localizedNode('p', 'mewmory-caption', formatLocaleSlots(translate('Original chat passages already in the model’s input: ${0} skipped.', 'scoped.mewmory.recall_already_present'), run.retrieval.alreadyPresentSkipped)));
+    else if (Number.isInteger(run.retrieval?.proposedPassagesSkipped)) root.append(localizedNode('p', 'mewmory-caption', formatLocaleSlots(translate('Original chat passages this selection would skip because they’re already in the model’s input: ${0}. If the chat text changes before sending, Recall may use a backup memory block.', 'scoped.mewmory.recall_proposes_skipping'), run.retrieval.proposedPassagesSkipped)));
     if (run.retrieval?.selected.length) {
         const included = section('Included passages and memories');
         for (const id of run.retrieval.selected) {
@@ -2328,7 +2335,7 @@ function renderSettings(root) {
         render();
     }, { options: [['', allProfiles.length ? 'None, choose for each role' : 'Save a connection profile first'], ...allProfiles.map(profile => [profile.id, profile.name, true]),
         ...(draft.sharedProfileId && !sharedProfile ? [[draft.sharedProfileId, 'Unavailable saved profile']] : [])], key: 'shared-profile',
-    hint: 'Every role set to ‘Use the profile for all roles’ follows this one, so changing it here switches them together. Embeddings choose their own connection.' }));
+    localizedHint: true, hint: formatLocaleSlots(translate('Changing this profile updates every role set to ‘${0}’. Choose the connection for embeddings separately.'), sharedProfileOption()) }));
     if (draft.sharedProfileId) shared.append(configField(sharedProfile?.model ? 'Model override for all roles, optional' : 'Model for all roles', draft.sharedModelOverride || '', value => {
         draft.sharedModelOverride = value;
         render();
