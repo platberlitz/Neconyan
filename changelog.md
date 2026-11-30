@@ -25,6 +25,7 @@
 - PR #1064 (2026-11-29) `fix(l10n): localise interface captions and count story words`
 - PR #1065 (2026-11-29) `fix(agents): localise companion controls and retrieval counts`
 - PR #1066 (2026-11-29) `fix(agents): credit the randomiser kit to Director Preset v16`
+- PR #1067 (2026-11-30) `fix(l10n): use the right word forms for interface counts`
 
 ## v1.6.1
 
