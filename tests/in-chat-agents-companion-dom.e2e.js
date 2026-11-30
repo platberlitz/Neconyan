@@ -179,6 +179,7 @@ for (const viewport of [{ width: 393, height: 852 }, { width: 1280, height: 900 
             await page.addScriptTag({ content: [
                 'let panelLocked = false, livePreview = null, panelSearchQuery = "", panelActiveTab = "companions"; const panelOpen = true, panelLauncher = "handle";',
                 'const panelHooks = { toggleAgentEnabled: async agent => { window.enabledAgents.has(agent.id) ? window.enabledAgents.delete(agent.id) : window.enabledAgents.add(agent.id); renderPanel(); } };',
+                declarations('../public/scripts/localization-format.js', ['formatLocaleSlots']),
                 declarations(`${companionPath}companion-panel.js`, [
                     'buildPanelRunButtonHtml', 'buildPanelRunButtonsHtml', 'buildPanelActiveAgentsHtml', 'buildPanelHtml',
                     'setCompanionPanelTab', 'handlePanelAction',

@@ -119,7 +119,7 @@ test('Recovery notice without an activity sample translates the stock cause and 
 });
 
 test('Template legend translates the five descriptions and retains all ten literal code examples', async ({ page }) => {
-    const keys = ['words', 'choices', 'regex', 'free_text', 'chat_name'];
+    const keys = ['words', 'choices', 'regex', 'free_text', 'participant_name'];
     await fixtureLocale(page, Object.fromEntries(keys.map(key => [`scoped.template_legend.${key}`, 'Fixture ' + key])));
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     const legend = page.locator('p').filter({ has: page.locator('[data-i18n="scoped.template_legend.words"]') });

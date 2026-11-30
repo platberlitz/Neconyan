@@ -476,6 +476,9 @@ test.describe('mobile shell smoke at iPhone 390x844', () => {
         const agentView = page.locator('#ica--workspaceSelect');
         if (await agentView.isVisible()) await agentView.selectOption('connections');
         else await page.locator('.ica--workspace-tab[data-workspace-view="connections"]').click();
+        // The prefill boxes sit in the folded Agent prefills section.
+        await page.locator('#ica--prefill-group > summary').click();
+        await expect(page.locator('#ica--prefill-group')).toHaveAttribute('open', '');
         const textareaFullscreenToggle = page.locator('#ica--panel-connections .ica--textarea-fullscreen-toggle').first();
         await expect(textareaFullscreenToggle).toBeVisible();
         await textareaFullscreenToggle.click();
