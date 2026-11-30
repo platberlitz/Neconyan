@@ -64,6 +64,10 @@ import {
 import { getConversationTimelineMessages } from './timeline-search.js';
 import {
     buildConversationTimelineWindowIdentity,
+    CONVERSATION_TIMELINE_NEAR_BOTTOM_PX,
+    CONVERSATION_TIMELINE_SCROLL_QUIET_MS,
+    CONVERSATION_TIMELINE_SCROLL_SETTLE_MAX_WAIT_MS,
+    createConversationTimelineScrollMotion,
     moveConversationTimelineWindowToLatest as resetTimelineWindowToLatest,
     pageConversationTimelineWindow,
     selectConversationTimelineWindow,
@@ -677,25 +681,94 @@ function clearTimelineAnchorPadding(timeline) {
 
 function scrollConversationTimelineToBottom(timeline) {
     clearTimelineAnchorPadding(timeline);
-    timeline.scrollTop = Math.max(0, timeline.scrollHeight - timeline.clientHeight);
+    setTimelineScrollTop(timeline, Math.max(0, timeline.scrollHeight - timeline.clientHeight));
 }
 
-function anchorConversationTimelineToBottom(timeline, renderThreadKey) {
-    if (!timeline.dataset.sbConversationScrollBound) {
-        timeline.dataset.sbConversationScrollBound = 'true';
-        for (const event of ['touchstart', 'wheel', 'pointerdown', 'keydown']) {
-            timeline.addEventListener?.(event, cancelConversationTimelineBottomScroll, { passive: true });
-        }
+function setTimelineScrollTop(timeline, scrollTop) {
+    if (Math.abs((Number(timeline.scrollTop) || 0) - scrollTop) < 0.5) {
+        return;
     }
+    timeline.scrollTop = scrollTop;
+    timelineScrollMotion.noteProgrammaticScroll(timeline.scrollTop);
+}
+
+const timelineScrollMotion = createConversationTimelineScrollMotion();
+
+function bindConversationTimelineScrollTracking(timeline) {
+    if (!timeline?.dataset || timeline.dataset.sbConversationScrollBound) {
+        return;
+    }
+    timeline.dataset.sbConversationScrollBound = 'true';
+    for (const event of ['touchstart', 'wheel', 'pointerdown', 'keydown']) {
+        timeline.addEventListener?.(event, cancelConversationTimelineBottomScroll, { passive: true });
+    }
+    const noteInput = event => timelineScrollMotion.noteInput(event.type, { touches: event.touches?.length || 0 });
+    for (const event of ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'wheel', 'pointerdown', 'keydown']) {
+        timeline.addEventListener?.(event, noteInput, { passive: true, capture: true });
+    }
+    timeline.addEventListener?.('scroll', () => timelineScrollMotion.noteScroll(readTimelineScrollPosition(timeline)), { passive: true });
+}
+
+function readTimelineScrollPosition(timeline) {
+    return { scrollTop: timeline.scrollTop, scrollHeight: timeline.scrollHeight, clientHeight: timeline.clientHeight };
+}
+
+function getTimelineDistanceFromBottom(timeline) {
+    return timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight;
+}
+
+/**
+ * Pins the timeline to its newest message. Pins wait while the reader is
+ * scrolling (finger down or momentum), then resume only if they are still
+ * near the bottom and have not scrolled up; `force` is for explicit requests
+ * such as opening a thread or choosing Latest.
+ */
+function anchorConversationTimelineToBottom(timeline, renderThreadKey, { force = false } = {}) {
+    bindConversationTimelineScrollTracking(timeline);
 
     const token = ++timelineBottomScrollToken;
+    const startedAt = Date.now();
+    let settleQueued = false;
+    const canFollow = () => token === timelineBottomScrollToken
+        && timeline.isConnected
+        && conversationState.lastRenderedThreadKey === renderThreadKey
+        && conversationState.timelineWindowDescriptor?.followingLatest !== false;
+    const resumeWhenSettled = () => {
+        if (settleQueued) {
+            return;
+        }
+        settleQueued = true;
+        const attempt = () => {
+            if (!canFollow()) {
+                return;
+            }
+            timelineScrollMotion.samplePosition(readTimelineScrollPosition(timeline));
+            if (timelineScrollMotion.isInMotion()) {
+                if (Date.now() - startedAt < CONVERSATION_TIMELINE_SCROLL_SETTLE_MAX_WAIT_MS) {
+                    setTimeout(attempt, CONVERSATION_TIMELINE_SCROLL_QUIET_MS);
+                }
+                return;
+            }
+            if (force || (!timelineScrollMotion.isDetached() && getTimelineDistanceFromBottom(timeline) <= CONVERSATION_TIMELINE_NEAR_BOTTOM_PX)) {
+                scrollConversationTimelineToBottom(timeline);
+                requestConversationFrame(() => {
+                    if (canFollow() && !timelineScrollMotion.isInMotion()) scrollConversationTimelineToBottom(timeline);
+                });
+            }
+        };
+        setTimeout(attempt, CONVERSATION_TIMELINE_SCROLL_QUIET_MS);
+    };
     const applyScroll = () => {
-        if (
-            token !== timelineBottomScrollToken
-            || !timeline.isConnected
-            || conversationState.lastRenderedThreadKey !== renderThreadKey
-            || conversationState.timelineWindowDescriptor?.followingLatest === false
-        ) {
+        if (!canFollow()) {
+            return false;
+        }
+        timelineScrollMotion.samplePosition(readTimelineScrollPosition(timeline));
+        // A forced scroll (the reader opened the thread or pressed Latest) goes now.
+        if (!force && timelineScrollMotion.isInMotion()) {
+            resumeWhenSettled();
+            return false;
+        }
+        if (!force && timelineScrollMotion.isDetached()) {
             return false;
         }
 
@@ -703,7 +776,9 @@ function anchorConversationTimelineToBottom(timeline, renderThreadKey) {
         return true;
     };
 
-    applyScroll();
+    if (!applyScroll() && (settleQueued || (!force && timelineScrollMotion.isDetached()))) {
+        return;
+    }
     requestConversationFrame(() => {
         if (!applyScroll()) {
             return;
@@ -713,6 +788,59 @@ function anchorConversationTimelineToBottom(timeline, renderThreadKey) {
     });
     setTimeout(applyScroll, 75);
     setTimeout(applyScroll, 250);
+}
+
+/** The first message rows on screen, so a redraw can put the reader's place back. */
+function captureTimelineReaderAnchor(timeline) {
+    if (!(timeline instanceof HTMLElement)) {
+        return null;
+    }
+    const nodes = getPersistedConversationMessageNodes(timeline);
+    const bottomOf = (node, offset) => {
+        const height = typeof node.getBoundingClientRect === 'function'
+            ? node.getBoundingClientRect().height
+            : node.offsetHeight;
+        return offset + (Number.isFinite(height) ? height : 0);
+    };
+    let low = 0;
+    let high = nodes.length - 1;
+    let first = nodes.length;
+    while (low <= high) {
+        const middle = (low + high) >> 1;
+        const offset = getTimelineNodeViewportOffset(timeline, nodes[middle]);
+        if (Number.isFinite(offset) && bottomOf(nodes[middle], offset) > 0) {
+            first = middle;
+            high = middle - 1;
+        } else {
+            low = middle + 1;
+        }
+    }
+    const candidates = [];
+    for (const node of nodes.slice(first, first + 3)) {
+        const messageId = String(node.dataset.messageId || '');
+        const viewportOffset = getTimelineNodeViewportOffset(timeline, node);
+        if (messageId && Number.isFinite(viewportOffset)) {
+            candidates.push({ messageId, viewportOffset });
+        }
+    }
+    return candidates.length ? { candidates } : null;
+}
+
+function restoreTimelineReaderAnchor(timeline, anchor) {
+    if (!anchor?.candidates?.length || !(timeline instanceof HTMLElement)) {
+        return false;
+    }
+    const nodesById = new Map(getPersistedConversationMessageNodes(timeline).map(node => [String(node.dataset.messageId || ''), node]));
+    for (const candidate of anchor.candidates) {
+        const node = nodesById.get(candidate.messageId);
+        const offset = node ? getTimelineNodeViewportOffset(timeline, node) : null;
+        if (!Number.isFinite(offset)) {
+            continue;
+        }
+        setTimelineScrollTop(timeline, Math.max(0, (Number(timeline.scrollTop) || 0) + offset - candidate.viewportOffset));
+        return true;
+    }
+    return false;
 }
 
 function isPersistedConversationMessageNode(node) {
@@ -1067,6 +1195,8 @@ export function renderConversationTimeline() {
         return;
     }
 
+    bindConversationTimelineScrollTracking(timeline);
+    timelineScrollMotion.samplePosition(readTimelineScrollPosition(timeline));
     const pagingAnchor = pendingTimelinePagingAnchor;
     pendingTimelinePagingAnchor = null;
     const previousScrollTop = timeline.scrollTop;
@@ -1122,6 +1252,12 @@ export function renderConversationTimeline() {
         channel: conversationState.conversationTimelineChannel,
         query: conversationState.conversationTimelineSearchQuery,
     });
+    const contextChanged = previousThreadKey !== renderThreadKey;
+    const needsBottomScroll = Boolean(conversationState.timelineBottomScrollPending);
+    if (contextChanged || needsBottomScroll) {
+        timelineScrollMotion.reattach();
+    }
+    const isNearBottom = previousScrollBottom <= CONVERSATION_TIMELINE_NEAR_BOTTOM_PX && !timelineScrollMotion.isDetached();
     const {
         messages: windowMessages,
         descriptor: windowDescriptor,
@@ -1131,13 +1267,11 @@ export function renderConversationTimeline() {
         {
             identityKey: windowIdentityKey,
             lowMemoryActive: isLowMemoryModeActive(),
+            preserveStart: !contextChanged && !needsBottomScroll && (!isNearBottom || timelineScrollMotion.isInMotion()),
         },
     );
     conversationState.timelineWindowDescriptor = windowDescriptor;
 
-    const contextChanged = previousThreadKey !== renderThreadKey;
-    const isNearBottom = previousScrollBottom <= 150;
-    const needsBottomScroll = Boolean(conversationState.timelineBottomScrollPending);
     const { stableFingerprint, typingFingerprint } = buildTimelineFingerprint({
         avatar,
         groupId,
@@ -1163,7 +1297,7 @@ export function renderConversationTimeline() {
             restoreTimelinePagingAnchor(timeline, pagingAnchor);
         } else if (windowDescriptor.followingLatest && (isNearBottom || needsBottomScroll)) {
             conversationState.timelineBottomScrollPending = false;
-            anchorConversationTimelineToBottom(timeline, renderThreadKey);
+            anchorConversationTimelineToBottom(timeline, renderThreadKey, { force: needsBottomScroll });
         } else if (needsBottomScroll) {
             conversationState.timelineBottomScrollPending = false;
         }
@@ -1176,13 +1310,15 @@ export function renderConversationTimeline() {
             restoreTimelinePagingAnchor(timeline, pagingAnchor);
         } else if (needsBottomScroll && windowDescriptor.followingLatest) {
             conversationState.timelineBottomScrollPending = false;
-            anchorConversationTimelineToBottom(timeline, renderThreadKey);
+            anchorConversationTimelineToBottom(timeline, renderThreadKey, { force: true });
         } else if (needsBottomScroll) {
             conversationState.timelineBottomScrollPending = false;
         }
         return;
     }
 
+    const followBottom = windowDescriptor.followingLatest && (contextChanged || isNearBottom || needsBottomScroll);
+    const readerAnchor = !pagingAnchor && !followBottom && !contextChanged ? captureTimelineReaderAnchor(timeline) : null;
     conversationState.lastTimelineFingerprint = stableFingerprint;
     conversationState.lastTimelineTypingFingerprint = typingFingerprint;
     timeline.dataset.sbConversationFingerprint = stableFingerprint;
@@ -1211,11 +1347,8 @@ export function renderConversationTimeline() {
         conversationState.lastRenderedMessageCount = allMessages.length;
         conversationState.timelineBottomScrollPending = false;
         updateConversationToolsState();
-        if (contextChanged || isNearBottom || needsBottomScroll) {
-            anchorConversationTimelineToBottom(timeline, renderThreadKey);
-        } else {
-            timeline.scrollTop = previousScrollTop;
-        }
+        // Only the empty panel is left, so there is no reading place to keep.
+        anchorConversationTimelineToBottom(timeline, renderThreadKey, { force: true });
         return;
     }
 
@@ -1260,9 +1393,9 @@ export function renderConversationTimeline() {
         if (!restoreTimelinePagingAnchor(timeline, pagingAnchor)) {
             timeline.scrollTop = previousScrollTop;
         }
-    } else if (windowDescriptor.followingLatest && (contextChanged || isNearBottom || needsBottomScroll)) {
-        anchorConversationTimelineToBottom(timeline, renderThreadKey);
-    } else {
+    } else if (followBottom) {
+        anchorConversationTimelineToBottom(timeline, renderThreadKey, { force: contextChanged || needsBottomScroll });
+    } else if (!restoreTimelineReaderAnchor(timeline, readerAnchor)) {
         timeline.scrollTop = previousScrollTop;
     }
 }

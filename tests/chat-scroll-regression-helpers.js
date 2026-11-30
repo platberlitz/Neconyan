@@ -184,9 +184,18 @@ async function waitForChatRenderIdle(page, { idleMs = 750, timeoutMs = 30000, wa
                 const streamingProcessor = context.streamingProcessor;
                 const isStreamActive = Boolean(streamingProcessor && streamingProcessor.isFinished !== true);
                 const isGenerationActive = document.body.dataset.generating === 'true';
+                const chatRect = chat.getBoundingClientRect();
+                // Lazy images outside the chat viewport are never fetched, so they never complete.
+                const isOffscreenLazyImage = image => {
+                    if (image.loading !== 'lazy') {
+                        return false;
+                    }
+                    const rect = image.getBoundingClientRect();
+                    return rect.bottom < chatRect.top || rect.top > chatRect.bottom;
+                };
                 const pendingImageCount = shouldWaitForImages
                     ? Array.from(chat.querySelectorAll('img'))
-                        .filter(image => !image.complete)
+                        .filter(image => !image.complete && !isOffscreenLazyImage(image))
                         .length
                     : 0;
 
@@ -592,6 +601,45 @@ export async function markManualMobileScroll(page, scrollTop) {
         chat.dispatchEvent(new Event('scroll', { bubbles: true }));
     }, scrollTop);
     await waitForAnimationFrames(page, 2);
+}
+
+/**
+ * Scrolls the chat by one wheel notch at the current mouse position. Mobile
+ * WebKit has no mouse wheel in Playwright, so there the same wheel event and
+ * scroll are dispatched in the page.
+ * @param {import('@playwright/test').Page} page
+ * @param {number} deltaY
+ */
+export async function wheelChat(page, deltaY) {
+    try {
+        await page.mouse.wheel(0, deltaY);
+    } catch (error) {
+        if (!/not supported in mobile WebKit/i.test(String(error?.message))) throw error;
+        await page.evaluate((delta) => {
+            const chat = document.querySelector('#chat');
+            chat.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: delta }));
+            const before = chat.scrollTop;
+            chat.scrollTop += delta;
+            // Slow WebKit runners paint several notches in one frame; let frame samplers allow for them.
+            window.chatWheelTravel = (window.chatWheelTravel || 0) + Math.abs(chat.scrollTop - before);
+        }, deltaY);
+    }
+}
+
+/**
+ * Line movement on each frame beyond the wheel scrolling dispatched during
+ * that frame, so a slow runner that paints many notches at once does not
+ * read as a leap.
+ * @param {number[]} frames Line position on each frame
+ * @param {number[]} travel Wheel travel recorded on the same frames
+ * @returns {number[]}
+ */
+export function frameStepsBeyondWheel(frames, travel) {
+    return frames.slice(1).map((top, index) => {
+        const wheel = Math.max(0, (travel[index + 1] ?? 0) - (travel[index] ?? 0));
+        const move = top - frames[index];
+        return move > 0 ? Math.max(0, move - wheel) : move;
+    });
 }
 
 export async function growMessageBlockAboveViewport(page, messageId, { height = 420 } = {}) {

@@ -1,5 +1,72 @@
 export const CONVERSATION_TIMELINE_WINDOW_NORMAL = 200;
 export const CONVERSATION_TIMELINE_WINDOW_LOW_MEMORY = 25;
+export const CONVERSATION_TIMELINE_NEAR_BOTTOM_PX = 150;
+export const CONVERSATION_TIMELINE_REATTACH_PX = 24;
+export const CONVERSATION_TIMELINE_SCROLL_QUIET_MS = 180;
+export const CONVERSATION_TIMELINE_SCROLL_INPUT_WINDOW_MS = 3000;
+export const CONVERSATION_TIMELINE_SCROLL_SETTLE_MAX_WAIT_MS = 6000;
+
+/**
+ * Tracks the reader's own scrolling on the timeline. A finger on it, or a
+ * scroll still running within a few seconds of touch or wheel input
+ * (momentum), counts as moving; iOS drops scrollTop writes made then. A
+ * reader who scrolls up by hand stays detached from the bottom until they
+ * scroll back down to it or ask for the latest messages.
+ */
+export function createConversationTimelineScrollMotion() {
+    let touchActive = false;
+    let lastInputAt = 0;
+    let lastScrollAt = 0;
+    let lastScrollTop = null;
+    let programmaticScrollTop = null;
+    let detached = false;
+
+    return {
+        noteInput(type, { touches = 0, now = Date.now() } = {}) {
+            lastInputAt = now;
+            if (type === 'touchstart') touchActive = true;
+            if (type === 'touchend' || type === 'touchcancel') touchActive = touches > 0;
+        },
+        /** The app's own scrollTop write; its scroll event is not the reader's. */
+        noteProgrammaticScroll(scrollTop) {
+            programmaticScrollTop = Number(scrollTop);
+            lastScrollTop = programmaticScrollTop;
+        },
+        noteScroll({ scrollTop = 0, scrollHeight = 0, clientHeight = 0, now = Date.now() } = {}) {
+            if (programmaticScrollTop !== null && Math.abs(scrollTop - programmaticScrollTop) < 1) {
+                programmaticScrollTop = null;
+                lastScrollTop = scrollTop;
+                return;
+            }
+            programmaticScrollTop = null;
+            const gap = scrollHeight - scrollTop - clientHeight;
+            const manual = touchActive || now - lastInputAt < CONVERSATION_TIMELINE_SCROLL_INPUT_WINDOW_MS;
+            if (gap <= CONVERSATION_TIMELINE_REATTACH_PX) {
+                detached = false;
+            } else if (manual && lastScrollTop !== null && scrollTop < lastScrollTop - 0.5) {
+                detached = true;
+            }
+            lastScrollTop = scrollTop;
+            lastScrollAt = now;
+        },
+        /** Reads the position directly: a scroll the reader started may not have fired its event yet. */
+        samplePosition(position = {}) {
+            if (lastScrollTop !== null && Math.abs((position.scrollTop ?? 0) - lastScrollTop) < 0.5) return;
+            this.noteScroll(position);
+        },
+        isInMotion(now = Date.now()) {
+            if (touchActive || now - lastInputAt < CONVERSATION_TIMELINE_SCROLL_QUIET_MS) return true;
+            return now - lastInputAt < CONVERSATION_TIMELINE_SCROLL_INPUT_WINDOW_MS
+                && now - lastScrollAt < CONVERSATION_TIMELINE_SCROLL_QUIET_MS;
+        },
+        isDetached() {
+            return detached;
+        },
+        reattach() {
+            detached = false;
+        },
+    };
+}
 
 export function buildConversationTimelineWindowIdentity({
     account = '',
@@ -102,6 +169,7 @@ export function selectConversationTimelineWindow(
         identityKey = '',
         lowMemoryActive = false,
         windowSize,
+        preserveStart = false,
     } = {},
 ) {
     const list = Array.isArray(filteredMessages) ? filteredMessages : [];
@@ -132,7 +200,15 @@ export function selectConversationTimelineWindow(
 
     if (!sameIdentity || previousDescriptor.followingLatest !== false) {
         const endIndex = total;
-        const startIndex = Math.max(0, endIndex - cap);
+        let startIndex = Math.max(0, endIndex - cap);
+        // A reader away from the bottom keeps the messages above them: sliding the window
+        // would remove rows over their place. The window may grow to twice its size meanwhile.
+        if (sameIdentity && preserveStart && previousDescriptor.startMessageId !== null && previousDescriptor.startMessageId !== undefined) {
+            const keptStart = list.findIndex((item, idx) => getMessageId(item, idx) === previousDescriptor.startMessageId);
+            if (keptStart >= 0 && keptStart < startIndex && endIndex - keptStart <= cap * 2) {
+                startIndex = keptStart;
+            }
+        }
         const descriptor = createWindowDescriptor({
             identityKey: normalizedIdentity,
             followingLatest: true,
@@ -219,6 +295,7 @@ export function pageConversationTimelineWindow(
         identityKey: normalizedIdentity,
         lowMemoryActive,
         windowSize: cap,
+        preserveStart: true,
     }).descriptor;
 
     const step = Math.max(1, cap - 1);

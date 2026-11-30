@@ -27,7 +27,7 @@ import { t } from '../i18n.js';
 import { getCurrentCharAvatar } from './context.js';
 import { getRoleplaySourceMessageRevision } from './roleplay-source.js';
 import { beginRoleplayReplacement } from './roleplay-replacement.js';
-import { captureContentAnchor } from '../chat-render-lifecycle/anchor.js';
+import { captureContentAnchor, captureVisibleMessageAnchor } from '../chat-render-lifecycle/anchor.js';
 import { withAbortSignal } from '../abort.js';
 import { imageInputIssueDetail, isImageInputIssue, markImageRefusalShown, roleplayImageOrigin } from '../prompt-media-policy.js';
 import { callGenericPopup, POPUP_RESULT, POPUP_TYPE } from '../popup.js';
@@ -1343,6 +1343,12 @@ function messageReadingAnchor(messageIndex) {
     return { messageId: messageIndex, offsetTop: node.getBoundingClientRect().top - chatNode.getBoundingClientRect().top, part: null, fallback: null };
 }
 
+function readerReadingAnchor() {
+    const chatNode = globalThis.document?.querySelector?.('#chat');
+    const anchor = chatNode ? captureVisibleMessageAnchor(chatNode, { inner: true }) : null;
+    return anchor ? { ...anchor, part: null, fallback: null } : null;
+}
+
 async function adoptSavedAgentResult(locator, account, messageIndex) {
     for (let attempt = 1; attempt <= 12; attempt += 1) {
         if (account !== getCurrentUserHandle() || !matchesCurrentWorkflowLocator(locator)) return false;
@@ -1353,7 +1359,9 @@ async function adoptSavedAgentResult(locator, account, messageIndex) {
             }
             activeReload = Promise.resolve()
                 .then(() => {
-                    keepChatReadingPositionOnNextLoad(messageReadingAnchor(messageIndex));
+                    // Hold the row and words the reader is looking at, not the
+                    // message the note belongs to, which can sit far above them.
+                    keepChatReadingPositionOnNextLoad(readerReadingAnchor() ?? messageReadingAnchor(messageIndex));
                     return refreshCurrentChatFromSaved();
                 })
                 .finally(() => {

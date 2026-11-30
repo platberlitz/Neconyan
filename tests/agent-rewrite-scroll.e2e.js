@@ -1,6 +1,6 @@
 /* global document, window, requestAnimationFrame */
 import { expect, test } from '@playwright/test';
-import { installSyntheticLongChat, openReadyChat, waitForAnimationFrames } from './chat-scroll-regression-helpers.js';
+import { frameStepsBeyondWheel, installSyntheticLongChat, openReadyChat, waitForAnimationFrames, wheelChat } from './chat-scroll-regression-helpers.js';
 import { applyIOSOnlyCss, IPHONE_SAFARI_CONTEXT, installIPhoneSafari } from './ios-safari-emulation.js';
 
 test.setTimeout(120_000);
@@ -46,11 +46,13 @@ async function recordLine(page, line) {
     await page.evaluate(text => {
         const chat = document.querySelector('#chat');
         window.agentRewriteFrames = [];
+        window.agentRewriteWheel = [];
         window.agentRewriteRecording = true;
         const sample = () => {
             if (!window.agentRewriteRecording) return;
             const p = [...chat.querySelectorAll('.mes:last-child .mes_text p')].find(el => el.textContent.startsWith(text));
             window.agentRewriteFrames.push(p ? Math.round(p.getBoundingClientRect().top - chat.getBoundingClientRect().top) : null);
+            window.agentRewriteWheel.push(window.chatWheelTravel || 0);
             requestAnimationFrame(sample);
         };
         requestAnimationFrame(sample);
@@ -67,6 +69,8 @@ const firstParagraph = page => page.evaluate(() => document.querySelector('#chat
 async function expectLineHeld(page) {
     // eslint-disable-next-line playwright/no-wait-for-timeout
     await page.waitForTimeout(1200);
+    // Linux WebKit can paint only a few frames a second; keep observing until enough frames were sampled.
+    await expect.poll(() => page.evaluate(() => window.agentRewriteFrames.length), { timeout: 15000 }).toBeGreaterThan(20);
     const frames = await stopRecording(page);
     expect(frames.length).toBeGreaterThan(20);
     expect(frames).not.toContain(null);
@@ -126,7 +130,7 @@ for (const phone of [false, true]) {
             await recordLine(page, para(40));
             const wheel = (async () => {
                 for (let i = 0; i < 60; i++) {
-                    await page.mouse.wheel(0, -12);
+                    await wheelChat(page, -12);
                     // eslint-disable-next-line playwright/no-wait-for-timeout
                     await page.waitForTimeout(16);
                 }
@@ -140,10 +144,11 @@ for (const phone of [false, true]) {
             // eslint-disable-next-line playwright/no-wait-for-timeout
             await page.waitForTimeout(600);
             const frames = await stopRecording(page);
+            const wheelTravel = await page.evaluate(() => window.agentRewriteWheel);
             expect(frames).not.toContain(null);
-            const steps = frames.slice(1).map((top, index) => top - frames[index]);
-            // Scrolling up moves the line down the screen a few wheel steps per frame at most;
-            // it never moves back up and never leaps.
+            const steps = frameStepsBeyondWheel(frames, wheelTravel);
+            // Scrolling up moves the line down the screen a few wheel steps per frame at most
+            // (beyond the notches a slow runner painted in that frame); it never moves back up and never leaps.
             expect(Math.min(...steps)).toBeGreaterThanOrEqual(-2);
             expect(Math.max(...steps)).toBeLessThanOrEqual(60);
             expect(frames.at(-1) - frames[0]).toBeGreaterThan(300);

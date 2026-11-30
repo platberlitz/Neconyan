@@ -7,6 +7,7 @@ import {
     sendTextareaMessage,
     setExtensionPrompt,
 } from '../../../../script.js';
+import { changeRowsForReader } from '../../../chat-render-lifecycle/anchor.js';
 import { translate } from '../../../i18n.js';
 import { formatLocaleSlots } from '../../../localization-format.js';
 import { extension_settings } from '../../../extensions.js';
@@ -957,6 +958,7 @@ function decorateChat() {
     if (!chatRoot) {
         return;
     }
+    const nodes = [];
     for (const messageText of chatRoot.querySelectorAll('.mes[is_user="true"] .mes_text')) {
         if (!messageText.textContent?.includes('\u{1F3B2}')) {
             continue;
@@ -964,12 +966,16 @@ function decorateChat() {
         const walker = document.createTreeWalker(messageText, NodeFilter.SHOW_TEXT, {
             acceptNode: node => (node.parentElement?.closest(`.${CHIP_CLASS}`) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
         });
-        const nodes = [];
         while (walker.nextNode()) {
             nodes.push(walker.currentNode);
         }
-        nodes.forEach(decorateTextNode);
     }
+    if (!nodes.length) {
+        return;
+    }
+    // Chips can rewrap an older message above the reader; keep the line being read in place.
+    const rows = [...new Set(nodes.map(node => node.parentElement?.closest('.mes')).filter(Boolean))];
+    changeRowsForReader(chatRoot, rows, () => nodes.forEach(decorateTextNode));
 }
 
 function scheduleDecorate() {

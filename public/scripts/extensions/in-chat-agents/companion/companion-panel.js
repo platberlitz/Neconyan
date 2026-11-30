@@ -122,6 +122,10 @@ const PANEL_HYDRATION_MAX_CARDS_PER_FRAME = 2;
 const PANEL_HYDRATION_BELOW_CARDS_PER_FRAME = 1;
 const PANEL_HYDRATION_OPEN_DELAY_MS = 450;
 const PANEL_HYDRATION_SCROLL_IDLE_MS = 160;
+// After a finger lifts from a scrolling panel, momentum keeps it moving; scroll events then extend the hold.
+const PANEL_TOUCH_MOMENTUM_MS = 350;
+// A redraw or correction held for a scrolling reader runs after this long even if the scroll never seems to end.
+const PANEL_SCROLL_SETTLE_MAX_MS = 6000;
 const PANEL_REOPEN_SETTLE_PASSES = 4;
 const PANEL_REOPEN_SETTLE_MIN_FRAMES = 3;
 const PANEL_REOPEN_SETTLE_POST_ANIM_FRAMES = 2;
@@ -150,6 +154,17 @@ let panelHydrationScheduledAt = 0;
 let panelOpenHydrationEarliestAt = 0;
 let panelUserScrollUntil = 0;
 let panelPointerActive = false;
+// Pointers and touches that began in the panel; a page-wide pointerup or pointercancel ends only these.
+const panelActivePointers = new Set();
+const panelActiveTouches = new Set();
+let panelGestureScrolled = false;
+let panelGestureTouch = false;
+let panelRenderAfterScroll = false;
+let panelScrollSettleTimer = 0;
+let panelScrollSettleDeadline = 0;
+// A layout correction the browser did not apply while the reader was scrolling, applied once they stop.
+let panelPendingScrollShift = null;
+let panelScrollWriteCheck = null;
 let panelProgrammaticScrollTop = null;
 let panelScrollTrackAnchor = null;
 let panelHydrationMutating = false;
@@ -1647,8 +1662,10 @@ function setPanelOverflowAnchorDisabled(panel, disabled) {
     }
 }
 
+// WebKit's own anchoring also misses growth above the viewport once every card is drawn (late images,
+// the dice widget), so the manual correction stays on for as long as the panel is open.
 function capturePanelScrollTrackAnchor(panel) {
-    if (!needsManualOverflowAnchor() || !panelOpen || !panel || !hasUnhydratedPanelCards(panel)) {
+    if (!needsManualOverflowAnchor() || !panelOpen || !panel) {
         panelScrollTrackAnchor = null;
         setPanelOverflowAnchorDisabled(panel, false);
         return null;
@@ -1707,11 +1724,7 @@ function compensateManualScrollAnchor(panel) {
         panelScrollTrackAnchor = null;
         return false;
     }
-    if (!hasUnhydratedPanelCards(panel)) {
-        panelScrollTrackAnchor = null;
-        setPanelOverflowAnchorDisabled(panel, false);
-        return false;
-    }
+    verifyPanelScrollWrite(panel);
     const scrollTop = Number(panel.scrollTop) || 0;
     if (scrollTop <= 1) {
         capturePanelScrollTrackAnchor(panel);
@@ -1746,17 +1759,95 @@ function compensateManualScrollAnchor(panel) {
     const currentContentPos = edgeOffset + scrollTop;
     const delta = currentContentPos - tracked.contentPos;
     if (Math.abs(delta) >= 1) {
+        // Already owing a correction the browser refused mid-gesture: add to it rather than fight the finger again.
+        if (panelPendingScrollShift && isPanelReaderScrolling()) {
+            holdPanelScrollShift(delta, scrollTop);
+            capturePanelScrollTrackAnchor(panel);
+            return false;
+        }
         const maxScroll = Math.max(0, (Number(panel.scrollHeight) || 0) - (Number(panel.clientHeight) || 0));
         const nextScrollTop = Math.max(0, Math.min(maxScroll, scrollTop + delta));
         if (Math.abs(nextScrollTop - scrollTop) >= 0.5) {
-            panel.scrollTop = nextScrollTop;
-            panelProgrammaticScrollTop = Number(panel.scrollTop) || 0;
+            writePanelScrollCorrection(panel, scrollTop, nextScrollTop);
             capturePanelScrollTrackAnchor(panel);
             return true;
         }
     }
     capturePanelScrollTrackAnchor(panel);
     return false;
+}
+
+/**
+ * Writes a layout correction. iOS can ignore a programmatic scroll while the finger owns the scroll,
+ * either at once or by overriding it on the next frame; the refused part is held, not lost, and lands
+ * when the reader stops. The tracked point is recaptured from the layout either way, so it never treats
+ * an uncorrected position as already corrected.
+ */
+function writePanelScrollCorrection(panel, scrollTop, nextScrollTop) {
+    panel.scrollTop = nextScrollTop;
+    const applied = Number(panel.scrollTop) || 0;
+    const wanted = nextScrollTop - scrollTop;
+    const missed = nextScrollTop - applied;
+    if (Math.abs(missed) > 1) {
+        holdPanelScrollShift(missed, applied);
+    }
+    if (Math.abs(applied - scrollTop) >= 0.5) {
+        panelProgrammaticScrollTop = applied;
+    }
+    panelScrollWriteCheck = isPanelTouchScrolling() && Math.abs(missed) <= 1
+        ? { previous: scrollTop, expected: applied, delta: wanted }
+        : null;
+    if (panelScrollWriteCheck && typeof globalThis.requestAnimationFrame === 'function') {
+        globalThis.requestAnimationFrame(() => verifyPanelScrollWrite(panel));
+    }
+}
+
+/** On the frame or scroll after a write during a touch, checks whether the browser undid it. */
+function verifyPanelScrollWrite(panel) {
+    const check = panelScrollWriteCheck;
+    if (!check || !panel) {
+        return;
+    }
+    panelScrollWriteCheck = null;
+    const current = Number(panel.scrollTop) || 0;
+    if (Math.abs(current - check.expected) <= 1) {
+        return;
+    }
+    if (Math.abs(current - check.previous) < Math.abs(current - check.expected)) {
+        holdPanelScrollShift(check.delta, current);
+    }
+}
+
+function holdPanelScrollShift(delta, scrollTop) {
+    panelPendingScrollShift = {
+        delta: (panelPendingScrollShift?.delta || 0) + delta,
+        scrollTop,
+    };
+    schedulePanelScrollSettled();
+}
+
+function applyPendingPanelScrollShift(panel) {
+    const pending = panelPendingScrollShift;
+    panelPendingScrollShift = null;
+    panelScrollWriteCheck = null;
+    if (!pending || !panel || !panelOpen || !(Math.abs(pending.delta) >= 0.5)) {
+        return false;
+    }
+    const scrollTop = Number(panel.scrollTop) || 0;
+    const panelHeight = Number(panel.clientHeight) || 0;
+    // After a long fling the shifted cards are far away; moving the reader for them would be the jump.
+    if (Math.abs(scrollTop - pending.scrollTop) > Math.max(panelHeight * 2.5, 1600)) {
+        capturePanelScrollTrackAnchor(panel);
+        return false;
+    }
+    const maxScroll = Math.max(0, (Number(panel.scrollHeight) || 0) - panelHeight);
+    const nextScrollTop = Math.max(0, Math.min(maxScroll, scrollTop + pending.delta));
+    if (Math.abs(nextScrollTop - scrollTop) >= 0.5) {
+        panel.scrollTop = nextScrollTop;
+        panelProgrammaticScrollTop = Number(panel.scrollTop) || 0;
+    }
+    capturePanelScrollTrackAnchor(panel);
+    return true;
 }
 
 function snapshotRenderedPanelCardHeights(panel, { applyIntrinsic = true, unhydrate = false } = {}) {
@@ -2246,10 +2337,7 @@ function runPanelHydrationSlice(generation) {
         panelHydrationMutating = false;
     }
 
-    if (below.length === 0 && above.length === 0) {
-        panelScrollTrackAnchor = null;
-        setPanelOverflowAnchorDisabled(panel, false);
-    } else if (promoted > 0) {
+    if (promoted > 0 || (below.length === 0 && above.length === 0)) {
         capturePanelScrollTrackAnchor(panel);
     }
 
@@ -2318,26 +2406,180 @@ function handlePanelScroll() {
         }
         cancelPanelAnchorSettle();
     }
+    if (panelPointerActive) {
+        panelGestureScrolled = true;
+    }
     compensateManualScrollAnchor(panel);
-    panelUserScrollUntil = Date.now() + PANEL_HYDRATION_SCROLL_IDLE_MS;
+    panelUserScrollUntil = Math.max(panelUserScrollUntil, Date.now() + PANEL_HYDRATION_SCROLL_IDLE_MS);
     if (panelOpen && (hasUnhydratedPanelCards(panel) || panelPendingMeasuredCards.size > 0)) {
         schedulePanelHydration({ delayMs: PANEL_HYDRATION_SCROLL_IDLE_MS });
     }
 }
 
-function handlePanelPointerStart() {
+/** A finger, pen or mouse is down in the panel, or it is still scrolling or coasting from one. */
+function isPanelReaderScrolling() {
+    return panelPointerActive || Date.now() < panelUserScrollUntil;
+}
+
+function isPanelTouchScrolling() {
+    return panelActiveTouches.size > 0 || (panelGestureTouch && panelGestureScrolled && Date.now() < panelUserScrollUntil);
+}
+
+function resetPanelReaderGesture() {
+    panelPointerActive = false;
+    panelActivePointers.clear();
+    panelActiveTouches.clear();
+    panelGestureScrolled = false;
+    panelGestureTouch = false;
+    panelUserScrollUntil = 0;
+    panelRenderAfterScroll = false;
+    panelPendingScrollShift = null;
+    panelScrollWriteCheck = null;
+    if (panelScrollSettleTimer) {
+        globalThis.clearTimeout?.(panelScrollSettleTimer);
+        panelScrollSettleTimer = 0;
+    }
+    panelScrollSettleDeadline = 0;
+}
+
+function getTouchKeys(event) {
+    const list = event?.changedTouches;
+    if (!list || !(list.length > 0)) {
+        return ['touch'];
+    }
+    return Array.from(list, touch => `touch:${touch?.identifier ?? ''}`);
+}
+
+function handlePanelPointerStart(event) {
+    if (event?.type === 'touchstart') {
+        const live = event.touches?.length > 0 ? new Set(Array.from(event.touches, touch => `touch:${touch?.identifier ?? ''}`)) : null;
+        // A touch whose end never reached us is not still down if the browser no longer lists it.
+        if (live) {
+            for (const key of panelActiveTouches) {
+                if (!live.has(key)) panelActiveTouches.delete(key);
+            }
+        }
+        for (const key of getTouchKeys(event)) {
+            panelActiveTouches.add(key);
+        }
+        // Touch events keep going to their first target even if a redraw detaches it, where the page never hears them.
+        const target = event.target;
+        if (typeof target?.addEventListener === 'function' && target !== globalThis) {
+            target.addEventListener('touchend', handlePanelPointerEnd, { passive: true, once: true });
+            target.addEventListener('touchcancel', handlePanelPointerEnd, { passive: true, once: true });
+        }
+    } else {
+        panelActivePointers.add(`pointer:${event?.pointerId ?? ''}`);
+    }
+    if (!panelPointerActive) {
+        panelGestureScrolled = false;
+        panelGestureTouch = false;
+    }
+    if (event?.type === 'touchstart' || event?.pointerType === 'touch') {
+        panelGestureTouch = true;
+    }
     panelPointerActive = true;
+    if (panelScrollSettleTimer) {
+        globalThis.clearTimeout?.(panelScrollSettleTimer);
+        panelScrollSettleTimer = 0;
+    }
+    panelScrollSettleDeadline = 0;
     cancelPanelAnchorSettle();
     pausePanelHydrationFrame();
 }
 
-function handlePanelPointerEnd() {
+/**
+ * iOS sends pointercancel as soon as a touch turns into a scroll, while the finger is still down,
+ * and pointerup or pointercancel from anywhere on the page reaches this listener. Only the end of a
+ * pointer or touch that began in the panel counts; a touch stays down until its touchend or touchcancel.
+ */
+function handlePanelPointerEnd(event) {
     if (!panelPointerActive) {
         return;
     }
+    const type = event?.type;
+    if (type === 'pointerup' || type === 'pointercancel') {
+        if (!panelActivePointers.delete(`pointer:${event?.pointerId ?? ''}`)) {
+            return;
+        }
+    } else if (type === 'touchend' || type === 'touchcancel') {
+        const before = panelActiveTouches.size;
+        for (const key of getTouchKeys(event)) {
+            panelActiveTouches.delete(key);
+        }
+        if (event?.touches && event.touches.length === 0) {
+            panelActiveTouches.clear();
+        }
+        if (panelActiveTouches.size === before && before > 0) {
+            return;
+        }
+        // The pointer side of a touch can end after its touchend, or not at all after a cancel.
+        panelActivePointers.clear();
+    } else {
+        panelActivePointers.clear();
+        panelActiveTouches.clear();
+    }
+    if (panelActivePointers.size > 0 || panelActiveTouches.size > 0) {
+        return;
+    }
     panelPointerActive = false;
+    if (panelGestureTouch && panelGestureScrolled) {
+        panelUserScrollUntil = Math.max(panelUserScrollUntil, Date.now() + PANEL_TOUCH_MOMENTUM_MS);
+    }
     if (panelOpen) {
         schedulePanelHydration();
+        schedulePanelScrollSettled();
+    }
+}
+
+/** Runs the redraw or correction held back for a scrolling reader once the panel stops moving. */
+function schedulePanelScrollSettled() {
+    if (!panelRenderAfterScroll && !panelPendingScrollShift) {
+        return;
+    }
+    // A finger can rest on the panel for as long as the reader likes; lifting it schedules this again.
+    if (panelPointerActive) {
+        return;
+    }
+    if (typeof globalThis.setTimeout !== 'function') {
+        runPanelScrollSettled();
+        return;
+    }
+    const now = Date.now();
+    panelScrollSettleDeadline ||= now + PANEL_SCROLL_SETTLE_MAX_MS;
+    if (panelScrollSettleTimer) {
+        return;
+    }
+    const wait = Math.max(16, panelUserScrollUntil - now);
+    panelScrollSettleTimer = globalThis.setTimeout(() => {
+        panelScrollSettleTimer = 0;
+        runPanelScrollSettled();
+    }, Math.min(wait, Math.max(16, panelScrollSettleDeadline - now)));
+}
+
+function runPanelScrollSettled() {
+    if (!panelOpen) {
+        panelRenderAfterScroll = false;
+        panelPendingScrollShift = null;
+        panelScrollSettleDeadline = 0;
+        return;
+    }
+    if (panelPointerActive) {
+        return;
+    }
+    if (Date.now() < panelUserScrollUntil && Date.now() < panelScrollSettleDeadline) {
+        schedulePanelScrollSettled();
+        return;
+    }
+    panelScrollSettleDeadline = 0;
+    const panel = getCompanionPanelNode();
+    if (panelPendingScrollShift) {
+        applyPendingPanelScrollShift(panel);
+    }
+    if (panelRenderAfterScroll) {
+        panelRenderAfterScroll = false;
+        // The redraw captures where the reader is now, so it never puts them back where the scroll began.
+        renderPanel({ afterScroll: true });
     }
 }
 
@@ -2509,7 +2751,7 @@ function applyPanelSearch({ rendering = false } = {}) {
 // whole seconds with large themed companions. renderPanel therefore does all of its writes first,
 // reads layout once (the anchor restore), leaves the jump buttons to the next frame and creates
 // the drag sortable only when a grip is pressed.
-function renderPanel({ applyOpenState } = {}) {
+function renderPanel({ applyOpenState, afterScroll = false } = {}) {
     // Replacing the sortable DOM cancels a live drag. Until its saves finish, the
     // store also still contains the previous order, so keep the dropped rows visible.
     if (panelDragActive || pendingPanelReorders > 0 || panelResizeActive) {
@@ -2519,6 +2761,14 @@ function renderPanel({ applyOpenState } = {}) {
         applyOpenState?.();
         return;
     }
+    // A redraw keeps the reading place by writing the scroll position, which fights a finger or a
+    // momentum scroll on iOS. Wait until the panel stops, then capture the new place and redraw.
+    if (!applyOpenState && panelOpen && !afterScroll && isPanelReaderScrolling()) {
+        panelRenderAfterScroll = true;
+        schedulePanelScrollSettled();
+        return;
+    }
+    panelRenderAfterScroll = false;
 
     const panelElement = $('#ica--tracker-panel');
     const panel = panelElement[0];
@@ -2878,7 +3128,7 @@ export function openCompanionPanel() {
             panelProgrammaticScrollTop = 0;
         }
         if (needsManualOverflowAnchor()) {
-            setPanelOverflowAnchorDisabled(panelNode, hasUnhydratedPanelCards(panelNode));
+            setPanelOverflowAnchorDisabled(panelNode, true);
         }
     }
     notifyDiceCompanionHostsChanged();
@@ -2894,8 +3144,7 @@ export function closeCompanionPanel() {
     const panelNode = panel[0];
     stopPanelHydration();
     panelOpenHydrationEarliestAt = 0;
-    panelPointerActive = false;
-    panelUserScrollUntil = 0;
+    resetPanelReaderGesture();
     panelScrollTrackAnchor = null;
     setPanelOverflowAnchorDisabled(panelNode, false);
     if (panelOpen) {
@@ -3588,8 +3837,7 @@ export function initCompanionPanel() {
                 panelSavedAnchor = null;
                 // A hidden panel keeps its scroll offset, so the next open starts at the top itself.
                 panelScrollResetPending = !panelOpen;
-                panelPointerActive = false;
-                panelUserScrollUntil = 0;
+                resetPanelReaderGesture();
                 panelProgrammaticScrollTop = null;
                 clearPanelCardHeightCache(getCompanionPanelNode());
             }

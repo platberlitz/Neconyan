@@ -5,7 +5,7 @@ import { getCurrentUserHandle } from './user.js';
 import { getTagKeyForEntity } from './tags.js';
 import { getRoleplaySourceId } from './roleplay-save-chain.js';
 import { chatNavigationLaunchUrl, hasChatNavigationDraft, isChatNavigationBlocked, setChatNavigationBlocked } from './chat-navigation-flight.js';
-import { chatHistoryAction, chatNavigationUrl, parseChatNavigation, sameChatDestination } from './chat-navigation-policy.js';
+import { chatHistoryAction, chatNavigationUrl, isOpenChatDestination, parseChatNavigation, sameChatDestination } from './chat-navigation-policy.js';
 import { consumeNeconyanRoute, getActualNeconyanMode, isNeconyanModeBusy, prepareSavedChatMode, presentSavedRoleplay, presentSavedStory } from './neconyan-tabs.js';
 import { hideWelcomeHome, openWelcomeScreen } from './welcome-screen.js';
 import { conversationState } from './neconyan-conversation/state.js';
@@ -356,6 +356,17 @@ async function navigate(intent, options, ticket) {
             if (!guard()) throw cancelled();
             if (!await waitForConversationEdits(owner) || !guard()) throw cancelled();
             if (!await flushPendingChatSavesForNavigation() || !guard()) throw new Error('The current edits could not be saved.');
+            // A page restored from the back/forward cache that still shows this exact saved
+            // chat keeps its messages and the reader's place instead of reopening it.
+            if (options.reason === 'restore' && isOpenChatDestination(captureVisibleTarget(), resolved)) {
+                visible = { kind: 'chat', id: resolved.id, mode: resolved.mode };
+                preparedLink = chatNavigationUrl(location.href, visible, { minimal: true }).href;
+                if (power_user.chat_links) writeHistory(visible, options.reason);
+                visibleUrl = location.href;
+                dialog().close();
+                setChatNavigationBlocked(false);
+                return;
+            }
             if (!await prepareSavedChatMode(intent.mode, guard)) throw Object.assign(new Error('This mode is unavailable or busy.'), { status: 404 });
             if (!guard()) throw cancelled();
             hideWelcomeHome();

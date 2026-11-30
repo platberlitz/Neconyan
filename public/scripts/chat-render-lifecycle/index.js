@@ -1,11 +1,19 @@
 import {
     captureContentAnchor,
     captureVisibleMessageAnchor,
+    measureContentAnchorShift,
     measureVisibleMessageAnchorShift,
+    noteAnchorCorrection,
     restoreContentAnchor,
     restoreVisibleMessageAnchor,
+    setAnchorCorrectionListener,
+    setReaderChangeRunner,
     settleVisibleMessageAnchor,
 } from './anchor.js';
+import {
+    createChatReaderChangeQueue,
+    getResizeShiftAboveReader,
+} from './reader-change-queue.js';
 import {
     resolveChatBottomScrollAction,
     shouldApplyChatBottomScrollAction,
@@ -73,8 +81,14 @@ export {
     CHAT_SCROLL_STATE,
     captureContentAnchor,
     captureVisibleMessageAnchor,
+    measureContentAnchorShift,
     measureVisibleMessageAnchorShift,
+    noteAnchorCorrection,
     restoreContentAnchor,
+    setAnchorCorrectionListener,
+    setReaderChangeRunner,
+    createChatReaderChangeQueue,
+    getResizeShiftAboveReader,
     createMessageUpdateQueue,
     createDelegatedResizeObserver,
     createFrameWriteScheduler,

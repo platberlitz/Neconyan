@@ -35,6 +35,28 @@ export function sameChatDestination(a, b) {
     return a?.kind === b?.kind && (a?.kind !== 'chat' || (a.id === b.id && a.mode === b.mode));
 }
 
+/**
+ * True when the foreground already shows exactly the resolved saved chat, so
+ * restoring the page from the back/forward cache can keep it as it is.
+ * @param {object} captured What the page shows (no `kind` for an open chat).
+ * @param {object} resolved The server's resolution of the requested destination.
+ * @returns {boolean}
+ */
+export function isOpenChatDestination(captured, resolved) {
+    if (!captured || captured.kind || !resolved || !CHAT_LINK_MODES.includes(resolved.mode) || captured.mode !== resolved.mode) return false;
+    const knownId = captured.sourceId || captured.expectedBranch?.navigationId;
+    if (knownId && knownId !== resolved.id) return false;
+    if (resolved.target) {
+        return Boolean(captured.target) && ['avatar', 'groupId', 'personaId', 'branchId']
+            .every(key => String(captured.target[key] ?? '') === String(resolved.target[key] ?? ''));
+    }
+    const open = captured.locator;
+    const saved = resolved.locator;
+    if (!open || !saved || Boolean(open.group) !== Boolean(saved.group) || String(open.chat) !== String(saved.chat)) return false;
+    return saved.group ? String(captured.groupId ?? '') === String(resolved.groupId ?? '') && Boolean(resolved.groupId)
+        : open.avatar === saved.avatar;
+}
+
 export function chatHistoryAction({ current, next, linksEnabled, reason = 'foreground' }) {
     if (sameChatDestination(current, next)) return 'none';
     if (reason !== 'foreground') return 'replace';

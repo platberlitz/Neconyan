@@ -458,7 +458,7 @@ describe('chat render lifecycle script wiring', () => {
         expect(source).toContain('if (shouldReduceIntermediateStreamingWork && shouldUseMobileStreamingPin)');
         expect(source).toContain('if (shouldPinMobileBottom && shouldPinMobileChatToBottom())');
         expect(source).toContain('scheduleMobileStreamingBottomPin({ isFinal });');
-        expect(source).toContain('isNearBottom: shouldUseMobileStreamingPin ? shouldPinMobileBottom || (isFinal && shouldReduceStreamingWork) : true');
+        expect(source).toContain('isNearBottom: shouldUseMobileStreamingPin ? shouldPinMobileBottom : true');
         expect(source).not.toContain('pinMobileChatToBottom({ waitForFrame: true, settle: isFinal });');
 
         const shouldPinMobileChatToBottom = findFunctionDeclaration('shouldPinMobileChatToBottom');
@@ -636,7 +636,7 @@ describe('chat render lifecycle script wiring', () => {
         expect(batchSource).toContain('restoreVisibleChatMessageAnchor(anchor);');
         expect(batchSource).toContain('markReaderPreservingResizeBlock(messageBlock);');
         expect(batchSource).toContain('messageBlock?.isConnected');
-        expect(batchSource).toContain('if (grew) refreshObservedChatMessageResizeViewportStates();');
+        expect(batchSource).toContain('if (changed) refreshObservedChatMessageResizeViewportStates();');
         const markSource = getSource(findFunctionDeclaration('markReaderPreservingResizeBlock'));
         expect(markSource).toContain('readerPreservingResizeBlocks.add(messageBlock);');
         expect(markSource).toContain('metadata.growthBelowReader = true;');
@@ -717,7 +717,7 @@ describe('chat render lifecycle script wiring', () => {
 
         const readerSource = sourceOf('changeMessageTextForReader');
         expect(readerSource).toContain('captureContentAnchor(');
-        expect(readerSource).toContain('restoreContentAnchor(');
+        expect(readerSource).toContain('measureContentAnchorShift(');
         expect(readerSource).toContain('markReaderPreservingResizeBlock(');
 
         expect(sourceOf('setRoleplayJobControls')).toContain('changeMessageTextForReader(');
@@ -911,5 +911,15 @@ describe('chat render lifecycle script wiring', () => {
 
         const pruneSource = getSource(findFunctionDeclaration('pruneRenderedChatMessagesToWindow'));
         expect(pruneSource).toContain('selectPrunableChatMessages(renderedMessages, excessMessageCount, pruneFrom)');
+    });
+
+    test('chat chrome changes record corrected heights above the reader on both the anchored and the at-bottom path', () => {
+        const chromeSource = getSource(findFunctionDeclaration('changeChatChromeForReader'));
+        expect(chromeSource).toContain('restoreVisibleChatMessageAnchor(anchor);');
+        const bottomBranch = chromeSource.slice(chromeSource.indexOf('} else if (distanceFromBottom !== null) {'));
+        expect(bottomBranch).toContain('shiftChatForChangeAboveReader(');
+        expect(bottomBranch).toContain('syncChatBlockHeightsAboveViewport();');
+        // restoreVisibleChatMessageAnchor already syncs after its own correction.
+        expect(getSource(findFunctionDeclaration('restoreVisibleChatMessageAnchor'))).toContain('syncChatBlockHeightsAboveViewport();');
     });
 });

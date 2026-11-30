@@ -658,7 +658,8 @@ body.neconyan .sbca-root :is(input, select, .sbca-owner-summary) {
     cursor: pointer;
     /* Keep filtering cheap with many characters: skip offscreen rendering. */
     content-visibility: auto;
-    contain-intrinsic-size: auto 56px;
+    /* Content box only (padding and border come on top): the 30px avatar row. */
+    contain-intrinsic-size: auto 30px;
 }
 
 .sbca-owner-option:hover {

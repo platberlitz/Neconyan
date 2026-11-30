@@ -1767,7 +1767,14 @@ describe('companion tracker panel', () => {
 
             panelNode.scrollHeight = 402;
             scrollTop = 0;
-            panel.refreshCompanionPanel();
+            // A redraw waits for the reader's scroll to go idle, so step past that window.
+            const realNow = Date.now;
+            Date.now = () => realNow() + 1000;
+            try {
+                panel.refreshCompanionPanel();
+            } finally {
+                Date.now = realNow;
+            }
             expect(group.hidden).toBe(true);
 
             // Closing the panel hides it with display:none, which resets scrollTop in real browsers.
@@ -3168,7 +3175,8 @@ describe('companion tracker panel', () => {
                 sim.advanceTime(200);
                 sim.drainAll();
                 expect(sim.getSections().every(s => s.classList.contains('is-hydrated'))).toBe(true);
-                expect(sim.panelNode.style.getPropertyValue('overflow-anchor')).toBe('');
+                // WebKit keeps the manual correction (and native anchoring off) after every card is drawn.
+                expect(sim.panelNode.style.getPropertyValue('overflow-anchor')).toBe('none');
             } finally {
                 sim.restore();
             }
@@ -3210,12 +3218,188 @@ describe('companion tracker panel', () => {
                 // Because c3's in-viewport top edge was tracked instead of peeking c2's off-screen top edge, c3 shifts cleanly by +100px (0px jump).
                 expect(sim.getSection('c3').getBoundingClientRect().top).toBeCloseTo(c3TopBefore + 100, 1);
 
-                // Completing hydration clears the temporary overflow-anchor override.
+                // Completing hydration keeps the override: late growth above the viewport still needs the manual correction.
                 sim.advanceTime(500);
                 sim.drainAll();
+                expect(sim.panelNode.style.getPropertyValue('overflow-anchor')).toBe('none');
+                // Closing hands anchoring back to the browser.
+                panel.closeCompanionPanel();
                 expect(sim.panelNode.style.getPropertyValue('overflow-anchor')).toBe('');
             } finally {
                 globalThis.document.body.classList = prevBodyClassList;
+                sim.restore();
+            }
+        });
+
+        const touchEvent = (type, id, remaining = []) => ({
+            type,
+            changedTouches: [{ identifier: id }],
+            touches: remaining.map(identifier => ({ identifier })),
+            target: { addEventListener: jest.fn() },
+        });
+
+        test('keeps a panel touch down through pointercancel and unrelated pointers, then holds for momentum after a scrolled touch', async () => {
+            const cardSpecs = Array.from({ length: 8 }, (_, i) => ({ id: `c${i}`, realHeight: 522 }));
+            agents = cardSpecs.map(spec => ({ id: spec.id, name: spec.id, execution: 'companion', enabled: true, companion: { displayMode: 'panel' } }));
+            const sim = createScrollSimulation({ cardSpecs, viewportHeight: 400, overflowAnchorSupported: false });
+            try {
+                const panel = await importPanel();
+                panel.initCompanionPanel();
+                panel.openCompanionPanel();
+                const hydrated = () => sim.getSections().filter(s => s.classList.contains('is-hydrated')).length;
+
+                sim.emitPanel('pointerdown', { type: 'pointerdown', pointerId: 5 });
+                sim.emitPanel('touchstart', touchEvent('touchstart', 1, [1]));
+                sim.panelNode.scrollTop = 120;
+                sim.emitPanel('scroll');
+                // iOS cancels the pointer once the touch scrolls; another pointer lifts elsewhere on the page.
+                sim.emitWindow('pointercancel', { type: 'pointercancel', pointerId: 5 });
+                sim.emitWindow('pointerup', { type: 'pointerup', pointerId: 9 });
+                sim.advanceTime(2000);
+                sim.drainAll();
+                expect(hydrated()).toBe(0);
+
+                // Lifting the finger after a scroll leaves a momentum window before background drawing resumes.
+                sim.emitWindow('touchend', touchEvent('touchend', 1));
+                sim.advanceTime(200);
+                sim.flushOneFrame();
+                expect(hydrated()).toBe(0);
+                sim.advanceTime(400);
+                sim.drainAll();
+                expect(hydrated()).toBe(cardSpecs.length);
+            } finally {
+                sim.restore();
+            }
+        });
+
+        test('holds a live update while the reader touches the panel and redraws from their new place once it settles', async () => {
+            const cardSpecs = Array.from({ length: 8 }, (_, i) => ({ id: `c${i}`, realHeight: 522 }));
+            agents = cardSpecs.map(spec => ({ id: spec.id, name: spec.id, execution: 'companion', enabled: true, companion: { displayMode: 'panel' } }));
+            const sim = createScrollSimulation({ cardSpecs, viewportHeight: 400, overflowAnchorSupported: false });
+            try {
+                const panel = await importPanel();
+                panel.initCompanionPanel();
+                panel.openCompanionPanel();
+                sim.advanceTime(500);
+                sim.drainAll();
+                sim.panelNode.scrollTop = 1500;
+                sim.advanceTime(500);
+                sim.drainAll();
+                const panelElement = globalThis.$('#ica--tracker-panel');
+
+                sim.emitPanel('touchstart', touchEvent('touchstart', 1, [1]));
+                sim.panelNode.scrollTop = 1560;
+                sim.emitPanel('scroll');
+                // A note above the reader grows; its redraw must not write the scroll position under the finger.
+                const html = panelElement.html;
+                let redraws = 0;
+                panelElement.html = jest.fn((...args) => {
+                    redraws += 1;
+                    sim.replaceSection('c1', { id: 'c1', realHeight: 922 });
+                    return html(...args);
+                });
+                await eventSource.emit('companion_results_updated');
+                expect(redraws).toBe(0);
+                expect(sim.getScrollTop()).toBe(1560);
+                // However long the finger rests there.
+                sim.advanceTime(7000);
+                sim.drainAll();
+                expect(redraws).toBe(0);
+                expect(sim.getScrollTop()).toBe(1560);
+
+                // The finger keeps moving, lifts, and momentum carries it a little further.
+                sim.panelNode.scrollTop = 1620;
+                sim.emitPanel('scroll');
+                sim.emitWindow('touchend', touchEvent('touchend', 1));
+                sim.advanceTime(100);
+                sim.panelNode.scrollTop = 1640;
+                sim.emitPanel('scroll');
+                expect(redraws).toBe(0);
+                const c3TopAtRest = sim.getSection('c3').getBoundingClientRect().top;
+
+                sim.advanceTime(600);
+                sim.drainAll();
+                expect(redraws).toBe(1);
+                // Redrawn from where the reader stopped, not from where the gesture began.
+                expect(sim.getSection('c3').getBoundingClientRect().top).toBeCloseTo(c3TopAtRest, 1);
+            } finally {
+                sim.restore();
+            }
+        });
+
+        test('keeps correcting late growth above the viewport on WebKit after every card is drawn', async () => {
+            const cardSpecs = Array.from({ length: 6 }, (_, i) => ({ id: `c${i}`, realHeight: 522 }));
+            agents = cardSpecs.map(spec => ({ id: spec.id, name: spec.id, execution: 'companion', enabled: true, companion: { displayMode: 'panel' } }));
+            const sim = createScrollSimulation({ cardSpecs, viewportHeight: 400, overflowAnchorSupported: false });
+            try {
+                const panel = await importPanel();
+                panel.initCompanionPanel();
+                panel.openCompanionPanel();
+                sim.advanceTime(500);
+                sim.drainAll();
+                expect(sim.getSections().every(s => s.classList.contains('is-hydrated'))).toBe(true);
+                sim.panelNode.scrollTop = 4 * 522 - 30;
+                sim.emitPanel('scroll');
+                sim.advanceTime(500);
+                const c4Top = sim.getSection('c4').getBoundingClientRect().top;
+
+                // An image in c1 finishes loading.
+                sim.getSection('c1').spec.realHeight = 842;
+                sim.triggerResizeObserver();
+                expect(sim.getSection('c4').getBoundingClientRect().top).toBeCloseTo(c4Top, 1);
+                expect(sim.panelNode.style.getPropertyValue('overflow-anchor')).toBe('none');
+            } finally {
+                sim.restore();
+            }
+        });
+
+        test('holds a correction the browser refuses mid-touch, at once or on the next frame, and applies it when the touch settles', async () => {
+            const cardSpecs = Array.from({ length: 6 }, (_, i) => ({ id: `c${i}`, realHeight: 522 }));
+            agents = cardSpecs.map(spec => ({ id: spec.id, name: spec.id, execution: 'companion', enabled: true, companion: { displayMode: 'panel' } }));
+            const sim = createScrollSimulation({ cardSpecs, viewportHeight: 400, overflowAnchorSupported: false });
+            const native = Object.getOwnPropertyDescriptor(sim.panelNode, 'scrollTop');
+            let mode = 'accept';
+            Object.defineProperty(sim.panelNode, 'scrollTop', {
+                configurable: true,
+                get: native.get,
+                set(value) {
+                    if (mode === 'drop') return;
+                    const before = native.get.call(this);
+                    native.set.call(this, value);
+                    // iOS can take the write and then put the finger's position back on the next frame.
+                    if (mode === 'revert') globalThis.requestAnimationFrame(() => sim.setScrollTop(before));
+                },
+            });
+            try {
+                const panel = await importPanel();
+                panel.initCompanionPanel();
+                panel.openCompanionPanel();
+                sim.advanceTime(500);
+                sim.drainAll();
+                sim.panelNode.scrollTop = 4 * 522 - 30;
+                sim.emitPanel('scroll');
+                sim.advanceTime(500);
+                const c4Top = sim.getSection('c4').getBoundingClientRect().top;
+
+                for (const [index, refusal] of ['drop', 'revert'].entries()) {
+                    sim.emitPanel('touchstart', touchEvent('touchstart', index + 1, [index + 1]));
+                    mode = refusal;
+                    sim.getSection('c1').spec.realHeight += 300;
+                    sim.triggerResizeObserver();
+                    sim.flushOneFrame();
+                    sim.flushOneFrame();
+                    // The finger's position wins while it is down: the card has moved by the growth.
+                    expect(sim.getSection('c4').getBoundingClientRect().top).toBeCloseTo(c4Top + 300, 1);
+                    sim.emitPanel('scroll');
+                    expect(sim.getSection('c4').getBoundingClientRect().top).toBeCloseTo(c4Top + 300, 1);
+
+                    mode = 'accept';
+                    sim.emitWindow('touchend', touchEvent('touchend', index + 1));
+                    sim.advanceTime(1000);
+                    sim.drainAll();
+                    expect(sim.getSection('c4').getBoundingClientRect().top).toBeCloseTo(c4Top, 1);
+                }
+            } finally {
                 sim.restore();
             }
         });

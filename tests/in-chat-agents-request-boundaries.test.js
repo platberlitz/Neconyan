@@ -215,7 +215,7 @@ describe('message visibility save ownership', () => {
             chat: [{ mes: 'Original story', is_system: false }], chat_metadata: {}, chatId: 'original',
             getCurrentChatId: () => ctx.chatId,
             $: () => ({ length: 1, attr: jest.fn() }),
-            refreshSwipeButtons: jest.fn(), saveChatConditional: jest.fn(async () => true),
+            refreshSwipeButtons: jest.fn(), changeMessageVisibilityForReader: (messageIds, mutate) => mutate(), saveChatConditional: jest.fn(async () => true),
             event_types: { MESSAGE_UPDATED: 'updated' }, eventSource: { emit: jest.fn() },
             toastr: { error: jest.fn() }, t: strings => strings.join(''),
         });
