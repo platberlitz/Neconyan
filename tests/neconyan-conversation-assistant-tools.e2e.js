@@ -1,6 +1,7 @@
 /* global document, window, getComputedStyle, innerWidth, innerHeight */
 import { expect } from '@playwright/test';
 import { test, send } from './neconyan-conversation-durable-fixture.js';
+import { searchAgentList, showAllAgents } from './in-chat-agents-e2e-helpers.js';
 
 test.setTimeout(180000);
 test.skip(process.env.NECONYAN_CONVERSATION_TEST_DISPOSABLE !== '1', 'Requires a disposable server.');
@@ -48,9 +49,10 @@ for (const phone of [false, true]) {
         await expect.poll(() => reopened.evaluate(async id => (await import('/scripts/extensions/in-chat-agents/agent-store.js')).getAgentById(id)?.name, saved[0].id)).toBe(agent.name);
         await reopened.evaluate(() => window.NeconyanShell.openTab('left', 'agents'));
         await expect(reopened.locator('#ica--settings')).toBeVisible();
-        await reopened.locator('#ica--search').fill(agent.name);
+        // The new Companion is switched off, so it only shows on the All agents tab.
+        await showAllAgents(reopened);
+        await searchAgentList(reopened, agent.name, { count: 1, agentId: saved[0].id });
         const card = reopened.locator('#ica--agentList .ica--agent-card');
-        await expect(card).toHaveCount(1);
         await expect(card.locator('.ica--card-toggle')).toHaveAttribute('aria-pressed', 'false');
         await card.locator('.ica--card-toggle').click();
         await expect(card.locator('.ica--card-toggle')).toHaveAttribute('aria-pressed', 'true');

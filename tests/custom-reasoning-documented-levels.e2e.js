@@ -152,7 +152,7 @@ test('L10N-40 and L10N-IS-LISTFORMAT-OR: full Icelandic title and reasoning hint
     const select = await openEffortSelect(page);
     const rowTitle = page.locator('#chat_reasoning_effort_row > div[title]');
     const hint = page.locator('#native_reasoning_effort_hint');
-    await expect(rowTitle).toHaveAttribute('title', 'Takmarkar áreynslu við röksemdafærslu fyrir röksemdafærslulíkön.\nAð draga úr röksemdafærsluáreynslu getur leitt til hraðari svara og færri tákna notuð í röksemdafærslu í svari.');
+    await expect(rowTitle).toHaveAttribute('title', 'Takmarkar rökhugsunarstig fyrir rökhugsunarlíkön.\nAð lækka rökhugsunarstig getur leitt til hraðari svara og færri tákna sem notuð eru í rökhugsun í svari.');
     await expect(hint).toHaveText('Hátt virkar eins og Mjög hátt á þessu líkani. Veldu Ekkert, Lágt, Miðlungs eða Mjög hátt.');
     await page.evaluate(() => {
         const Native = Intl.ListFormat;

@@ -37,7 +37,7 @@ async function open(page, side, tab) {
     const root = side === 'left' ? '#left-nav-panel' : '#user-settings-block';
     await expect(page.locator(root)).toHaveAttribute('data-sb-active-tab', tab);
     await expect(page.locator(root + '.openDrawer')).toBeVisible();
-    if (!['settings', 'extensions'].includes(tab)) await expect(page.locator(root + ' .sb-shell-header .neconyan-page-intro-header')).toBeVisible();
+    if (!['settings', 'extensions', 'agents'].includes(tab)) await expect(page.locator(root + ' .sb-shell-header .neconyan-page-intro-header')).toBeVisible();
     await page.evaluate(() => new Promise(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve))));
     return root + ' .sb-shell-header';
 }
@@ -93,10 +93,15 @@ test('generic geometry covers native routes, included tool, styles and ordinary 
     test.setTimeout(360000);
     const { page } = await setup(app);
     await style(page, 'windows-xp');
-    for (const [side, tab] of [['right', 'server'], ['left', 'api'], ['left', 'presets'], ['left', 'sampling'], ['left', 'advanced-formatting'], ['left', 'mewmory'], ['left', 'agents'], ['right', 'background'], ['right', 'console-logs'], ['right', 'included-tool']]) {
+    for (const [side, tab] of [['right', 'server'], ['left', 'api'], ['left', 'presets'], ['left', 'sampling'], ['left', 'advanced-formatting'], ['left', 'mewmory'], ['right', 'background'], ['right', 'console-logs'], ['right', 'included-tool']]) {
         const selector = await open(page, side, tab);
         aligned(await geometry(page, selector), sizes['windows-xp'], tab);
     }
+    // Agents uses the compact intro, so its Tour and description sit in the page body.
+    const agents = await geometry(page, await open(page, 'left', 'agents'));
+    expect(agents.intro, 'agents header intro').toBe(false);
+    expect(agents.hit, 'agents centre hit').toBe(true);
+    await expect(page.locator('#left-nav-panel .neconyan-tool-page-intro .neconyan-tool-tour-button')).toBeVisible();
     expect(styles).toHaveLength(12);
     for (const id of styles) {
         await style(page, id);

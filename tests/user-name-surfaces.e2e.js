@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
+import { showAllAgents } from './in-chat-agents-e2e-helpers.js';
 
 // The token sweep. Every kind of named thing the interface lets a person choose is seeded with a token name that is not a dictionary
 // key ('NmLorebookQ'). The page's supplement dictionary is served with one extra entry per token, token -> '⟦token⟧'. The real
@@ -397,6 +398,11 @@ const dismiss = async page => {
         for (const button of document.querySelectorAll('.sb-select-picker-button[aria-expanded="true"]')) button.click();
     }).catch(() => {});
 };
+/** Shows the All agents tab. Clicks in script, like the other screens, because an earlier screen's prompt form can still cover the phone page. */
+const showAllAgentsInSweep = async page => {
+    await page.evaluate(() => document.querySelector('#ica--agentTabs .ica--agent-tab[data-tab="all"]').click());
+    await expect(page.locator('#ica--agentTabs .ica--agent-tab[data-tab="all"]')).toHaveAttribute('aria-selected', 'true');
+};
 
 /** Opens every closed drawer and details around an element, so it is displayed. */
 const reveal = async (page, selector) => {
@@ -570,6 +576,8 @@ const SCREENS = [
         async run({ page }) {
             await shell(page, 'left', 'agents');
             await page.waitForSelector('#ica--agentList', { state: 'visible' });
+            // The list opens on switched-on agents, and the seeded agent is off.
+            await showAllAgentsInSweep(page);
             await reveal(page, '#ica--setupSelect').catch(() => {});
         },
     },
@@ -578,6 +586,7 @@ const SCREENS = [
         async run({ page }) {
             await shell(page, 'left', 'agents');
             await page.waitForSelector('#ica--agentList', { state: 'visible' });
+            await showAllAgentsInSweep(page);
             await page.evaluate(name => {
                 // On base the card's label reads 'Editar ⟦token⟧', so match on the token being contained.
                 const button = [...document.querySelectorAll('#ica--agentList .ica--btn-edit')].find(candidate => (candidate.getAttribute('aria-label') || '').includes(name));
@@ -1136,6 +1145,8 @@ for (const phone of [false, true]) {
                 'No results found': 'Fixture: no keywords',
                 'Remove item': 'Fixture: remove keyword',
                 'Searching…': 'Fixture: finding keywords',
+                'Remove all items': 'Fixture: remove all keywords',
+                'Please enter ${0} more characters': 'Fixture: ${0} more letters',
                 'Used as a key ${0} time in this lorebook': 'Fixture use once: ${0}',
                 'Used as a key ${0} times in this lorebook': 'Fixture uses: ${0}',
             } });
@@ -1175,7 +1186,7 @@ for (const phone of [false, true]) {
                 strings.get('inputTooShort')({ input: 'a', minimum: 3 }),
             ];
         });
-        expect(callbacks).toEqual(['Fixture: finding keywords', 'Remove all items', 'Please enter 2 more characters']);
+        expect(callbacks).toEqual(['Fixture: finding keywords', 'Fixture: remove all keywords', 'Fixture: 2 more letters']);
 
         await openEditor('Saved keyword test');
         const choice = widget.locator('.select2-selection__choice[title="Default"]');
@@ -1489,6 +1500,8 @@ test('changed select options the sweep does not reach keep a chosen name and sti
 
     // The chatroom companion's editor (openEditor): chatroom styles, chatroom extra characters and the companion references.
     await shell(page, 'left', 'agents');
+    // The seeded companions are switched off, so they only show on the All agents tab.
+    await showAllAgents(page);
     await page.waitForSelector('#ica--agentList [data-agent-id="nm-agent-summary"] .ica--btn-edit', { state: 'attached' });
     await page.evaluate(() => document.querySelector('#ica--agentList [data-agent-id="nm-agent-summary"] .ica--btn-edit').click());
     await page.waitForSelector('#ica--editor-companion-dependencies option[value="nm-agent-default"]', { state: 'attached' });
