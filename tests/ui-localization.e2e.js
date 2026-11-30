@@ -1197,6 +1197,7 @@ test('Meower real renderers protect user and model content while keeping UI fall
         };
         currentPersona = deriveSpeaker('', ' ', 'Someone else', 'different-avatar');
         const rawFallback = JSON.stringify(currentPersona);
+        delete window.renderHarness.scoped['scoped.hopper.reply_self_placeholder'];
         const noScope = scope.replyComposer(mainPost).querySelector('textarea').placeholder;
         Object.assign(window.renderHarness.scoped, {
             'scoped.hopper.reply_self_placeholder': 'SelfPlaceholder',

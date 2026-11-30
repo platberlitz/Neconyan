@@ -235,7 +235,7 @@ test('pre-Wave-2 Companion cards, bulk actions and dashboard retain the named no
     await card.locator('[data-quick-depth]').press('Tab');
     await expect.poll(async () => (await readAgent('notes-host')).companion.chatHistoryDepth).toBe(5);
     await card.locator('.ica--card-toggle').click();
-    await expect(card.locator('.ica--companion-quick-paused-summary')).toContainText('Notes kept in chat: 5');
+    await expect(card.locator('.ica--companion-quick-paused-summary')).toContainText('Sohbette tutulan notlar: 5');
     await card.locator('.ica--card-toggle').click();
     await card.locator('[data-quick-depth]').fill('');
     await card.locator('[data-quick-depth]').press('Tab');
