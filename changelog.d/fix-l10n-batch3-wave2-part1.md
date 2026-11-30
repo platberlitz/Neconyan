@@ -1,0 +1,1 @@
+In all 17 languages, more of **Agents**, **Conversation Games**, group roleplay and **Purrks** now appears translated, group slash command help reads in your language, and puzzle hints tell you which cell to try next.

@@ -411,17 +411,16 @@ test('M136-B a group game names both Pals in the selected language on the board 
     await page.evaluate(async ({ avatar, groupId }) => {
         await window.SillyTavern.getContext().getCharacters();
         const { addLocaleData, getCurrentLocale } = await import('/scripts/i18n.js');
-        addLocaleData(getCurrentLocale(), { 'Durable Nova': 'wrong first Pal', 'Recap $&': 'wrong second Pal',
-            'scoped.games.with_pal': '[${0}] parceiros', 'scoped.games.result_you_won': '[${1}] ganhou ${0}' });
+        addLocaleData(getCurrentLocale(), { 'Durable Nova': 'wrong first Pal', 'Recap $&': 'wrong second Pal' });
         const { openConversationWorkspaceForAvatar } = await import('/scripts/neconyan-conversation/chrome.js');
         await openConversationWorkspaceForAvatar(avatar, { groupId });
     }, { avatar, groupId: group.id });
     await expect(page.locator('html')).toHaveAttribute('lang', 'pt-br');
     const board = await openPanel(page);
-    await expect(board.locator('.neco-games-game-meta')).toContainText('[Durable Nova e Recap $&] parceiros');
+    await expect(board.locator('.neco-games-game-meta')).toContainText('Com Durable Nova e Recap $&');
     await board.locator('.neco-games-cf-column[data-column="3"]').click();
     const notes = async () => (await account.store()).characters[groupKey].branches.main.messages.filter(message => message.extra?.conversation_mode_ooc).map(message => message.mes);
-    await expect.poll(notes).toContain('[Durable Nova e Recap $&] ganhou Connect Four');
+    await expect.poll(notes).toContain('Connect Four com Durable Nova e Recap $&: você venceu.');
 });
 
 async function checkPuzzleMarker(panel, cells, hint, cols) {
