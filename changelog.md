@@ -9,6 +9,7 @@
 - Switching between **Companions** and **Active agents** in the Companions panel no longer makes the other tab vanish.
 - When a reply runs on the server, the **View agent changes** icon now shows up the moment your post-reply Agents finish, instead of a few seconds later once Companions, translation and the save are done, and you can open it to read the changes straight away.
 - The **Pura's Randomisers Only** starter kit now says its agents come from Director Preset v16, not v12.
+- Group member names stay as you wrote them, and group slash command help uses your selected language when translations are available.
 
 ### Merged Staging PRs
 - PR #1053 (2026-11-29) `fix(i18n): localise dynamic interface captions`
@@ -26,6 +27,7 @@
 - PR #1065 (2026-11-29) `fix(agents): localise companion controls and retrieval counts`
 - PR #1066 (2026-11-29) `fix(agents): credit the randomiser kit to Director Preset v16`
 - PR #1067 (2026-11-30) `fix(l10n): use the right word forms for interface counts`
+- PR #1068 (2026-11-30) `fix(l10n): preserve group names and translate command help`
 
 ## v1.6.1
 
