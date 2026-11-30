@@ -1,1 +1,0 @@
-On iPhone and Safari, the chat, **Conversation**, the **Companion** panel and **Scratchpad** now stay where you are reading while replies stream, **Companion** notes finish, swipe controls appear or earlier messages change, and no longer pull you back to the bottom after you scroll up.
