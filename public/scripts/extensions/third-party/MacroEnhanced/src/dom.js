@@ -53,14 +53,16 @@ export function helpButton(topicTitle, onActivate) {
 /**
  * Announces polite status text through the app's single live region.
  * @param {string} text
+ * @param {{ localized?: boolean }} [options]
  */
-export function announce(text) {
+export function announce(text, { localized = false } = {}) {
     const live = document.querySelector('[data-me-live]');
     if (!live) {
         return;
     }
     live.textContent = '';
     requestAnimationFrame(() => {
+        live.toggleAttribute('data-i18n-ignore', localized);
         live.textContent = String(text ?? '');
     });
 }

@@ -18,7 +18,8 @@ import { commonEnumProviders } from '../../slash-commands/SlashCommandCommonEnum
 import { slashCommandReturnHelper } from '../../slash-commands/SlashCommandReturnHelper.js';
 import { generateWebLlmChatPrompt, isWebLlmSupported } from '../shared.js';
 import { Popup, POPUP_RESULT } from '../../popup.js';
-import { t } from '../../i18n.js';
+import * as i18n from '../../i18n.js';
+import { formatInterfaceSlots } from '../../localization-format.js';
 import { removeReasoningFromString } from '../../reasoning.js';
 import { isExpressionLabel, isExpressionSpriteName, parseExpressionLabels, expressionLabelFromFilename, nextExpressionSpriteName } from './expression-labels.js';
 import { splitSpriteBitmap } from './sprite-pixels.js';
@@ -41,6 +42,18 @@ import {
     stopExpressionSpriteGeneration,
     cleanupExpressionAgentSpinner,
 } from './expressions-agent.js';
+const { t, translate } = i18n;
+
+function showSpriteWarning(pattern, failedCount) {
+    const message = formatInterfaceSlots(pattern, i18n, failedCount);
+    toastr.warning(message, t`Sprite Generation`)?.find?.('.toast-message').attr('data-i18n-ignore', '');
+}
+
+// The earlier Italian and Turkish frames work with any numeral.
+function spriteWarningFallback() {
+    return ['it-it', 'tr-tr'].includes(i18n.getCurrentLocale?.());
+}
+
 export { MODULE_NAME };
 
 /**
@@ -1611,7 +1624,9 @@ async function onClickRemoveAllSprites(event) {
         }
 
         if (failedCount > 0) {
-            toastr.warning(t`${failedCount} expression sprite(s) could not be removed. Try again in a moment.`, t`Sprite Generation`);
+            showSpriteWarning(translate('Expression sprites that could not be removed: ${0}. Try again in a moment.', 'scoped.expressions.remove_failed', {
+                fallbackKey: spriteWarningFallback() ? '${0} expression sprite(s) could not be removed. Try again in a moment.' : undefined,
+            }), failedCount);
         }
     });
 }
@@ -1675,7 +1690,9 @@ async function onClickRedoSpriteCleanup(event) {
         }
 
         if (failedCount > 0) {
-            toastr.warning(t`${failedCount} expression sprite(s) could not be cleaned up. Try again in a moment.`, t`Sprite Generation`);
+            showSpriteWarning(translate('Expression sprites that could not be cleaned up: ${0}. Try again in a moment.', 'scoped.expressions.cleanup_failed', {
+                fallbackKey: spriteWarningFallback() ? '${0} expression sprite(s) could not be cleaned up. Try again in a moment.' : undefined,
+            }), failedCount);
         }
     });
 }
@@ -1738,7 +1755,9 @@ async function onClickUploadSpriteSheet(event) {
                 }
 
                 if (failedCount > 0) {
-                    toastr.warning(t`${failedCount} expression sprite(s) could not be uploaded from the sheet. Check that the image grid is laid out as expected, then try again.`, t`Sprite Generation`);
+                    showSpriteWarning(translate('Expression sprites that could not be uploaded from the sheet: ${0}. Check that the image grid is laid out as expected, then try again.', 'scoped.expressions.sheet_upload_failed', {
+                        fallbackKey: spriteWarningFallback() ? '${0} expression sprite(s) could not be uploaded from the sheet. Check that the image grid is laid out as expected, then try again.' : undefined,
+                    }), failedCount);
                 }
             });
         } finally {
@@ -1805,7 +1824,9 @@ async function onClickGenerateMissingSprites(event) {
         }
 
         if (failedCount > 0) {
-            toastr.warning(t`${failedCount} expression sprite(s) could not be generated. Check your Quick Image Gen settings, then try again.`, t`Sprite Generation`);
+            showSpriteWarning(translate('Expression sprites that could not be generated: ${0}. Check your Quick Image Gen settings, then try again.', 'scoped.expressions.generate_failed', {
+                fallbackKey: spriteWarningFallback() ? '${0} expression sprite(s) could not be generated. Check your Quick Image Gen settings, then try again.' : undefined,
+            }), failedCount);
         }
     });
 }
@@ -2211,7 +2232,10 @@ async function drawSpritesList(spriteFolderName, labels, sprites, isCurrent = ()
 function updateExpressionProgress(ready, total) {
     const missing = Math.max(0, total - ready);
     const fraction = total > 0 ? Math.min(1, ready / total) : 0;
-    $('#expression_progress_label').text(t`${ready} of ${total} expressions have an image`);
+    $('#expression_progress_label').attr('data-i18n-ignore', '').text(formatInterfaceSlots(
+        translate('Expressions with an image: ${0} / ${1}', 'scoped.expressions.image_progress', { fallbackKey: '${0} of ${1} expressions have an image' }),
+        i18n, ready, total,
+    ));
     $('#expression_progress_hint').text(missing > 0 ? t`${missing} still missing` : t`Every expression has an image`);
     $('#expression_progress_bar')
         .attr({ 'aria-valuemax': total, 'aria-valuenow': ready })

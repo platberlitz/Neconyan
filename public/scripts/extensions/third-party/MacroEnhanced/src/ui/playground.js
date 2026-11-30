@@ -3,6 +3,7 @@
  * old Workbench's Playground, Trace and pending-change ledger, with the sandbox
  * opening no live state and the read-only host guard around every evaluation.
  */
+import { formatInterfaceSlots } from '../../../../../localization-format.js';
 import { announce as defaultAnnounce, announceError, button, copyToClipboard, el, flashButtonText } from '../dom.js';
 import { peekChatState } from '../chat-state.js';
 import { describeChecked, findUnusedGlobals, removeGlobals } from '../unused-globals.js';
@@ -167,12 +168,15 @@ export function createPlaygroundPanel({ initialText = '', announce = defaultAnno
         const rows = ledgerRows(sandbox.pendingChanges());
         ledgerRowsHost.replaceChildren();
         if (!rows.length) {
+            ledgerSummary.removeAttribute('data-i18n-ignore');
             ledgerSummary.textContent = 'Nothing would change.';
             return;
         }
-        ledgerSummary.textContent = rows.length === 1
-            ? 'Would change 1 value. Nothing is saved.'
-            : `Would change ${rows.length} values. Nothing is saved.`;
+        const i18n = currentContext();
+        const { translate = text => text } = i18n;
+        ledgerSummary.setAttribute('data-i18n-ignore', '');
+        ledgerSummary.textContent = formatInterfaceSlots(translate('Values that would change: ${0}. Nothing is saved.', 'scoped.macro_enhanced.dry_run_values',
+            { fallbackKey: rows.length === 1 ? 'Would change 1 value. Nothing is saved.' : 'Would change ${0} values. Nothing is saved.' }), i18n, rows.length);
         for (const row of rows) {
             const item = el('div', 'me-ledger-row');
             item.appendChild(el('span', 'me-ledger-scope', row.scope));

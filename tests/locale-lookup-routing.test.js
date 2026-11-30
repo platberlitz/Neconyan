@@ -534,6 +534,17 @@ describe('scoped key lookups', () => {
             expect([...reportedKeys()].sort()).toEqual(['Unknown plain', 'scoped.x.unknown']);
         });
 
+        test('repeated reports exclude their own missing caption from the list, dynamic map and toast count', async () => {
+            const { i18n, mocks } = await loadI18n({ tracking: true });
+            i18n.translate('Unknown plain');
+            for (let pass = 0; pass < 2; pass++) {
+                await registeredReport(mocks)();
+                expect(reportedKeys()).toEqual(['Unknown plain']);
+                expect(console.log.mock.calls.at(-1)[0]).toEqual({ 'Unknown plain': 'Unknown plain' });
+                expect(globalThis.toastr.success).toHaveBeenLastCalledWith('Missing translations: 1. Their full list is in the developer console (press F12 to open it).');
+            }
+        });
+
         test('the debug report uses the same lookup, so a present scoped key is not reported missing', async () => {
             const { mocks, page } = await loadI18n({ tracking: true });
             page.elements.push(

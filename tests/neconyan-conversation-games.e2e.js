@@ -335,7 +335,7 @@ test('M136-B games show a checked king, scoped hint and persisted result with li
             Chess: 'wrong game', 'Durable Nova': 'wrong Pal', 'With ${0}': 'wrong frame',
             'scoped.games.with_pal': '[${0}] partner', 'scoped.games.chess_your_check': '#${0} checked',
             'scoped.games.hint': '[${0}] hint', 'scoped.games.picross_paint': 'c${1} r${0}',
-            'scoped.games.result_solved': '[${0}] solved fixture', 'scoped.games.picross_solved': '${0} taps fixture',
+            'scoped.games.result_solved': '[${0}] solved fixture', 'scoped.count.games_picross_solved_other': '${0} taps fixture',
             'Drop in column ${0}': '[${0}] drop', 'Column ${0}, full': '[${0}] full', 'Column ${0}': 'wrong column',
         });
     });

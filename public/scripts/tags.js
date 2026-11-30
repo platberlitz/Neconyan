@@ -31,7 +31,7 @@ import { INTERACTABLE_CONTROL_CLASS } from './keyboard.js';
 import { commonEnumProviders } from './slash-commands/SlashCommandCommonEnumsProvider.js';
 import { renderTemplateAsync } from './templates.js';
 import * as i18n from './i18n.js';
-import { formatInterfaceCount, formatLocaleSlots } from './localization-format.js';
+import { formatInterfaceCount, formatInterfaceSlots, formatLocaleSlots } from './localization-format.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { foldSearchText } from './util/fuzzy-search.js';
 import { enumTypes, SlashCommandEnumValue } from './slash-commands/SlashCommandEnumValue.js';
@@ -2369,8 +2369,12 @@ async function onTagsPruneClick() {
         return;
     }
 
+    const heading = formatInterfaceSlots(
+        translate('Prune unused items? Tags: ${0} · References: ${1} · Notes: ${2}', 'scoped.tags.prune_confirm', { fallbackKey: 'Prune ${0} tags, ${1} references and ${2} notes' }),
+        i18n, tagsToPrune.length, tagMapsToPrune.length, notesToPrune.length,
+    );
     const confirm = await Popup.show.confirm(
-        t`Prune ${tagsToPrune.length} tags, ${tagMapsToPrune.length} references and ${notesToPrune.length} notes`,
+        `<span data-i18n-ignore>${escapeHtml(heading)}</span>`,
         buildTagManagerConfirmBody(t`Are you sure you want to remove all unused tags and references to missing or deleted characters and groups?`),
     );
 
@@ -2405,7 +2409,10 @@ async function onTagsPruneClick() {
     const prunedNotes = pruneEntityOrganizerNotes(power_user, allEntityKeys);
 
     tagManagerState.lastTagDeletionSnapshot = snapshot;
-    tagManagerState.lastTagDeletionMessage = t`Pruned ${tagsToPrune.length} tags, ${tagMapsToPrune.length} references and ${prunedNotes} notes.`;
+    tagManagerState.lastTagDeletionMessage = formatInterfaceSlots(
+        translate('Pruned items · Tags: ${0} · References: ${1} · Notes: ${2}', 'scoped.tags.pruned_items', { fallbackKey: 'Pruned ${0} tags, ${1} references and ${2} notes.' }),
+        i18n, tagsToPrune.length, tagMapsToPrune.length, prunedNotes,
+    );
     renderTagManagerUndoBar();
 
     refreshTagManagerConsumers();
@@ -3062,7 +3069,7 @@ function renderTagManagerUndoBar() {
     const hasSnapshot = Boolean(tagManagerState.lastTagDeletionSnapshot);
 
     bar.prop('hidden', !hasSnapshot);
-    bar.find('.neconyan-tag-undo-text').text(hasSnapshot ? tagManagerState.lastTagDeletionMessage : '');
+    bar.find('.neconyan-tag-undo-text').attr('data-i18n-ignore', '').text(hasSnapshot ? tagManagerState.lastTagDeletionMessage : '');
 }
 
 function renderTagManagerMergePrimaryOptions() {
@@ -3609,7 +3616,10 @@ async function onTagMergeConfirmClick() {
     }
 
     tagManagerState.lastTagDeletionSnapshot = result.snapshot;
-    tagManagerState.lastTagDeletionMessage = t`Merged ${result.mergedCount} tags into '${primaryTag.name}'.`;
+    tagManagerState.lastTagDeletionMessage = formatInterfaceSlots(
+        translate('Tags merged: ${0}. Destination: ‘${1}’.', 'scoped.tags.merged_items', { fallbackKey: 'Merged ${0} tags into \'${1}\'.' }),
+        i18n, result.mergedCount, primaryTag.name,
+    );
     tagManagerState.mode = 'normal';
     tagManagerState.selectedTagIds.clear();
     tagManagerState.mergePrimaryTagId = null;
@@ -3633,7 +3643,7 @@ async function onTagBulkDeleteConfirmClick() {
         .join(', ');
     const confirmed = await Popup.show.confirm(
         'Delete Tags',
-        buildTagManagerConfirmBody(t`Delete ${tagIds.length} tags (${names})? Their assignments are removed too, and Undo stays available in this window.`),
+        buildTagManagerConfirmBody(formatInterfaceCount('tags_confirm_delete', tagIds.length, i18n, names)).attr('data-i18n-ignore', ''),
         { okButton: 'Delete', cancelButton: 'Cancel' },
     );
 
@@ -3663,7 +3673,10 @@ async function onTagBulkDeleteConfirmClick() {
     }
 
     tagManagerState.lastTagDeletionSnapshot = snapshot;
-    tagManagerState.lastTagDeletionMessage = t`Deleted ${tagIds.length} tags.`;
+    tagManagerState.lastTagDeletionMessage = formatInterfaceSlots(
+        translate('Tags deleted: ${0}.', 'scoped.tags.deleted_items', { fallbackKey: 'Deleted ${0} tags.' }),
+        i18n, tagIds.length,
+    );
     tagManagerState.mode = 'normal';
 
     refreshTagManagerConsumers();
@@ -3686,7 +3699,11 @@ function onTagManagerUndoClick() {
     reprintTagManager();
     renderTagManagerUndoBar();
 
-    toastr.success(`Restored ${result.restoredTags} tags and ${result.restoredAssignments} assignments.`, 'Undo');
+    const restored = formatInterfaceSlots(
+        translate('Restored · Tags: ${0} · Assignments: ${1}', 'scoped.tags.restored_items', { fallbackKey: 'Restored ${0} tags and ${1} assignments.' }),
+        i18n, result.restoredTags, result.restoredAssignments,
+    );
+    toastr.success(restored, 'Undo')?.find?.('.toast-message').attr('data-i18n-ignore', '');
 }
 
 function removeMissingTagFilters() {

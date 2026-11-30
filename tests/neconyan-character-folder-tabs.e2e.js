@@ -184,7 +184,7 @@ test.describe('Sort with AI', () => {
                 });
                 await expect(organiser.getByText('Model: gemini-4-neon')).toBeVisible();
                 await organiser.getByRole('button', { name: 'Suggest folders' }).click();
-                await expect(organiser.getByText('1 suggestion for 1 folder')).toBeVisible();
+                await expect(organiser.getByText('Suggestions: 1 · Folders: 1')).toBeVisible();
                 expect(requests).toHaveLength(2);
                 expect(requests.map(request => request.body.kind)).toEqual(['raw-generation', 'raw-generation']);
                 const [first, retry] = requests;
@@ -209,7 +209,7 @@ test.describe('Sort with AI', () => {
                     rejectNextSave();
                     return rejectStaleAcknowledgement(route);
                 });
-                await expect(organiser.getByText('500 characters in 20 batches')).toBeVisible();
+                await expect(organiser.getByText('Characters: 500 · Batches: 20')).toBeVisible();
                 await organiser.getByRole('button', { name: 'Suggest folders' }).click();
                 const conflict = page.locator('dialog[open]').filter({ hasText: 'Settings changed on another device' });
                 await expect(conflict.getByRole('button', { name: 'Reload now' })).toBeVisible();
@@ -234,13 +234,13 @@ test.describe('Sort with AI', () => {
                 const heading = organiser.getByRole('heading', { name: 'Sort with AI' });
                 const suggest = organiser.getByRole('button', { name: 'Suggest folders' });
                 const scope = organiser.getByLabel('Characters to sort');
-                await expect(organiser.getByText('63 characters in 3 batches')).toBeVisible();
+                await expect(organiser.getByText('Characters: 63 · Batches: 3')).toBeVisible();
                 await screenshot(page, `after-${device}-ai-sort`, heading);
                 await scope.selectOption('all');
-                await expect(organiser.getByText('64 characters in 3 batches')).toBeVisible();
+                await expect(organiser.getByText('Characters: 64 · Batches: 3')).toBeVisible();
                 await scope.selectOption('unsorted');
                 await organiser.getByLabel('Characters per request').fill('40');
-                await expect(organiser.getByText('63 characters in 2 batches')).toBeVisible();
+                await expect(organiser.getByText('Characters: 63 · Batches: 2')).toBeVisible();
                 let submissions = 0;
                 await page.route('**/api/operations/submit', async route => {
                     if (++submissions === 1) return completeBatch(route, Array.from({ length: 40 }, (_, index) => ({ id: index + 1, folder: index < 32 ? 'Coastal Towns' : 'Observatories' })));
@@ -248,11 +248,11 @@ test.describe('Sort with AI', () => {
                     return completeBatch(route, []).catch(() => {});
                 });
                 await suggest.click();
-                await expect(organiser.getByText('Checking batch 2 of 2 · 40 suggestions so far...')).toBeVisible();
+                await expect(organiser.getByText('Checking batch 2 of 2 · Suggestions so far: 40…')).toBeVisible();
                 await expect.poll(() => submissions).toBe(2);
                 await organiser.getByRole('button', { name: 'Stop', exact: true }).click();
                 gate.resolve();
-                await expect(organiser.getByText('40 suggestions across 2 folders')).toBeVisible();
+                await expect(organiser.getByText('Suggestions: 40 · Folders: 2')).toBeVisible();
                 expect(submissions).toBe(2);
                 const status = organiser.locator('.neconyan-folder-organiser-status');
                 const next = 'Review and apply these suggestions, then run again with \'Only characters not in a folder yet\'.';
@@ -260,7 +260,7 @@ test.describe('Sort with AI', () => {
                 await expect(status).toHaveAttribute('data-tone', 'info');
                 await expect(page.locator('#toast-container .toast-info')).toContainText(next);
                 const results = organiser.locator('.neconyan-folder-organiser-results');
-                await expect(results.locator('.neconyan-folder-results-summary')).toHaveText(/40 suggestions across 2 folders.*40 of 40 selected/);
+                await expect(results.locator('.neconyan-folder-results-summary')).toHaveText(/Suggestions: 40 · Folders: 2.*40 of 40 selected/);
                 const coastal = results.getByRole('button', { name: /Coastal Towns/ });
                 const check = results.getByRole('checkbox', { name: 'Select suggestions for Coastal Towns' });
                 const apply = results.getByRole('button', { name: 'Apply', exact: true });
@@ -291,8 +291,8 @@ test.describe('Sort with AI', () => {
                 expect(group.all).toMatchObject({ checked: true, text: expect.stringContaining('40 of 40 selected') });
                 expect(group.none).toMatchObject({ checked: false, text: expect.stringContaining('8 of 40 selected') });
                 await apply.click();
-                await expect(organiser.getByText('Moved 8 characters into folders.')).toBeVisible();
-                await expect(organiser.getByText('55 characters in 2 batches')).toBeVisible();
+                await expect(organiser.getByText('Characters moved into folders: 8.')).toBeVisible();
+                await expect(organiser.getByText('Characters: 55 · Batches: 2')).toBeVisible();
                 const placements = await page.evaluate(async () => {
                     const { tags, tag_map } = await import('/scripts/tags.js');
                     const folder = tags.find(tag => tag.name === 'Observatories');
@@ -315,14 +315,14 @@ test.describe('Sort with AI', () => {
                 if (submissions === 2) return completeBatch(route, [{ id: 1, folder: 'Coastal Towns' }]);
                 return completeBatchWithText(route, submissions === 4 ? '' : 'not JSON');
             });
-            await expect(organiser.getByText('500 characters in 20 batches')).toBeVisible();
+            await expect(organiser.getByText('Characters: 500 · Batches: 20')).toBeVisible();
             await organiser.getByRole('button', { name: 'Suggest folders' }).click();
             const message = 'Stopped after 2 unreadable replies in a row. Try another prompt, another model or fewer characters per request.';
             const status = organiser.locator('.neconyan-folder-organiser-status');
             await expect(status).toContainText(message);
             await expect(status).toHaveAttribute('data-tone', 'error');
             await expect(page.locator('#toast-container .toast-error')).toContainText(message);
-            await expect(organiser.getByText('1 suggestion for 1 folder')).toBeVisible();
+            await expect(organiser.getByText('Suggestions: 1 · Folders: 1')).toBeVisible();
             expect(submissions).toBe(4);
         } finally {
             await context.close();
@@ -337,7 +337,7 @@ test.describe('Sort with AI', () => {
                 submissions++;
                 return completeBatchWithText(route, '');
             });
-            await expect(organiser.getByText('500 characters in 20 batches')).toBeVisible();
+            await expect(organiser.getByText('Characters: 500 · Batches: 20')).toBeVisible();
             await organiser.getByRole('button', { name: 'Suggest folders' }).click();
             const message = 'Stopped after 2 empty replies in a row. Choose another model in Connections, then try again.';
             await expect(organiser.locator('.neconyan-folder-organiser-status')).toContainText(message);
@@ -357,7 +357,7 @@ test.describe('Sort with AI', () => {
                 if (submissions === 1) return completeBatchWithText(route, '{"assignments": [{"id": 1, "folder": ');
                 return rejectStaleAcknowledgement(route);
             });
-            await expect(organiser.getByText('50 characters in 2 batches')).toBeVisible();
+            await expect(organiser.getByText('Characters: 50 · Batches: 2')).toBeVisible();
             await organiser.getByRole('button', { name: 'Suggest folders' }).click();
             const message = 'The model sent a reply that could not be read. Try another prompt or fewer characters per request.';
             const status = organiser.locator('.neconyan-folder-organiser-status');
@@ -382,9 +382,9 @@ test.describe('Sort with AI', () => {
                 if (submissions <= 2) return rejectStaleAcknowledgement(route);
                 return completeBatch(route, [{ id: 1, folder: 'Coastal Towns' }]);
             });
-            await expect(organiser.getByText('25 characters in 1 batch')).toBeVisible();
+            await expect(organiser.getByText('Characters: 25 · Batches: 1')).toBeVisible();
             await organiser.getByRole('button', { name: 'Suggest folders' }).click();
-            await expect(organiser.getByText('1 suggestion for 1 folder')).toBeVisible({ timeout: 10_000 });
+            await expect(organiser.getByText('Suggestions: 1 · Folders: 1')).toBeVisible({ timeout: 10_000 });
             await expect(organiser.locator('.neconyan-folder-organiser-status')).not.toHaveAttribute('data-tone', 'error');
             expect(submissions).toBe(3);
         } finally {
@@ -426,7 +426,7 @@ test.describe('Sort with AI', () => {
                     });
                 }
                 await suggest.click();
-                await expect(organiser.getByText('1 suggestion for 1 folder')).toBeVisible();
+                await expect(organiser.getByText('Suggestions: 1 · Folders: 1')).toBeVisible();
                 expect(submissions).toHaveLength(2);
                 expect(submissions[1]).not.toBe(submissions[0]);
                 await expect(status).not.toContainText('failed');
@@ -449,7 +449,7 @@ test.describe('Sort with AI', () => {
                 oai_settings.openai_max_tokens = Number(oai_settings.openai_max_tokens) + 1;
             });
             await organiser.getByRole('button', { name: 'Suggest folders' }).click();
-            await expect(organiser.getByText('1 suggestion for 1 folder')).toBeVisible();
+            await expect(organiser.getByText('Suggestions: 1 · Folders: 1')).toBeVisible();
             expect(requests.length).toBeGreaterThan(0);
             await expect(page.locator('#toast-container .toast-error')).toHaveCount(0);
         } finally {

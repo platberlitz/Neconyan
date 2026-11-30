@@ -1,3 +1,4 @@
+import { formatLocaleNumber, formatLocaleSlots } from './localization-format.js';
 import { addLanguageOptions, browserLanguages, initialLanguageChoice, isNewLanguageInstallation, normalizeLanguageList, normalizeLocaleId, readLanguageChoice, saveLanguagePreference, storedLanguage, writeLanguageChoice, BROWSER_LANGUAGE } from './page-locale.js';
 import { registerDebugFunction } from './power-user.js';
 import { updateSecretDisplay } from './secrets.js';
@@ -159,17 +160,17 @@ export function t(strings, ...values) {
  *
  * @param {string} text - The text to translate
  * @param {string?} key - The key to use for translation. If not provided, text is used as the key.
- * @param {{ fallbackKey?: string }} [options] Allows a scoped caller to retain an approved same-sense ordinary translation.
+ * @param {{ fallbackKey?: string, trackMissing?: boolean }} [options] Allows a scoped caller to retain an approved same-sense ordinary translation.
  * @returns {string} - The translated text
  */
-export function translate(text, key = null, { fallbackKey } = {}) {
+export function translate(text, key = null, { fallbackKey, trackMissing = true } = {}) {
     const translationKey = key || text;
     if (translationKey === null || translationKey === undefined) {
         console.trace('WARN: No translation key provided');
         return '';
     }
     const table = lookupTable(translationKey);
-    if (trackMissingDynamicTranslate && table && !Object.hasOwn(table, translationKey)) {
+    if (trackMissing && trackMissingDynamicTranslate && table && !Object.hasOwn(table, translationKey)) {
         trackMissingDynamicTranslate.add(translationKey);
     }
     if (table && Object.hasOwn(table, translationKey)) return table[translationKey] || text;
@@ -355,7 +356,14 @@ async function getMissingTranslations() {
         console.log(trackMissingDynamicTranslateMap);
     }
 
-    toastr.success(t`Found ${uniqueMissingData.length} missing translations. Their full list is in the developer console (press F12 to open it).`);
+    const count = uniqueMissingData.length;
+    // The German, Italian and Portuguese legacy translations use plural agreement.
+    const legacyMatches = count !== 1 || localeFile === 'tr-tr';
+    const frame = translate('Missing translations: ${0}. Their full list is in the developer console (press F12 to open it).', 'scoped.i18n.missing_translations', {
+        fallbackKey: legacyMatches ? 'Found ${0} missing translations. Their full list is in the developer console (press F12 to open it).' : undefined,
+        trackMissing: false,
+    });
+    toastr.success(formatLocaleSlots(frame, formatLocaleNumber(count, localeFile)))?.find?.('.toast-message').attr('data-i18n-ignore', '');
 }
 
 /**

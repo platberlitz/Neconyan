@@ -1,4 +1,4 @@
-import { formatLocaleSlots } from '../../localization-format.js';
+import { formatInterfaceCount, formatLocaleSlots } from '../../localization-format.js';
 
 function movingPiece(type, translate) {
     switch (type) {
@@ -98,12 +98,12 @@ export function gameStatusCaption(rules, state, status, translate, locale = 'en'
             : translate('Four in a row. They lined up four.', 'scoped.games.four_pal_wins');
     }
     if (rules.id === 'picross') {
-        if (status.over) return formatLocaleSlots(translate('Puzzle solved. Every clue reads correctly after ${0} taps.', 'scoped.games.picross_solved'), state.moves);
+        if (status.over) return formatInterfaceCount('games_picross_solved', state.moves, { translate, getCurrentLocale: () => locale });
         const progress = rules.progress(state);
         return formatLocaleSlots(translate('${0} of ${1} rows and ${2} of ${3} columns read correctly.', 'scoped.games.picross_progress'), progress.rowsDone, progress.rowsTotal, progress.colsDone, progress.colsTotal);
     }
     if (status.over) return state.won
-        ? formatLocaleSlots(translate('Field cleared. Every safe cell uncovered in ${0} moves.', 'scoped.games.mines_won'), state.moves)
+        ? formatInterfaceCount('games_mines_won', state.moves, { translate, getCurrentLocale: () => locale })
         : translate('Mine hit. A mine went up and the field is lost.', 'scoped.games.mines_lost');
     const progress = rules.progress(state);
     return formatLocaleSlots(translate('${0} of ${1} safe cells uncovered, ${2} mines left to find.', 'scoped.games.mines_progress'), progress.revealed, progress.safe, progress.mines - progress.flags);

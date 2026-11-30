@@ -2,7 +2,8 @@ import { characters, entitiesFilter, generateRaw, getGeneratingModel, online_sta
 import { eventSource, event_types } from './events.js';
 import { FILTER_TYPES } from './filters.js';
 import { groups } from './group-chats.js';
-import { t, translate } from './i18n.js';
+import * as i18n from './i18n.js';
+import { formatInterfaceCount, formatInterfaceSlots, formatLocaleNumber } from './localization-format.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
 import { power_user } from './power-user.js';
 import { escapeHtml } from './utils.js';
@@ -42,6 +43,7 @@ import {
     summarizeCharacterForSort,
 } from './neconyan-character-folders-policy.js';
 
+const { t, translate } = i18n;
 const ROOT_ID = 'neconyan-folder-tabs';
 const RAIL_ID = 'neconyan-folder-tabs-rail';
 const ALL_TAB_ID = '';
@@ -211,7 +213,7 @@ function scheduleRender() {
 }
 
 function tabLabel(name, count) {
-    return [name, count === 1 ? t`1 character` : t`${count} characters`].join(', ');
+    return [name, formatInterfaceCount('folder_character_count', count, i18n)].join(', ');
 }
 
 /**
@@ -221,6 +223,7 @@ function updateTab(button, { id, name, count, selected, closed, empty }) {
     button.dataset.folderId = id;
     button.setAttribute('aria-pressed', String(selected));
     button.setAttribute('aria-disabled', String(empty && !selected));
+    button.setAttribute('data-i18n-ignore', '');
     button.title = empty ? t`${name} is empty` : tabLabel(name, count);
     button.classList.toggle('is-closed', closed);
 
@@ -245,7 +248,7 @@ function updateTab(button, { id, name, count, selected, closed, empty }) {
         countNode.setAttribute('aria-hidden', 'true');
         button.append(countNode);
     }
-    const countText = String(count);
+    const countText = formatLocaleNumber(count, i18n.getCurrentLocale?.() || 'en');
     if (countNode.textContent !== countText) countNode.textContent = countText;
 }
 
@@ -513,12 +516,11 @@ export async function sortImportedCharacters(payload) {
         saveSettingsDebounced();
         scheduleRender();
         const folders = [...new Set(placed.map(item => item.folder))];
-        toastr.info(
-            placed.length === 1
-                ? t`Put 1 imported character into ${folders.join(', ')}.`
-                : t`Put ${placed.length} imported characters into ${folders.join(', ')}.`,
-            t`Sorted by site`,
+        const message = formatInterfaceSlots(
+            translate('Imported characters sorted: ${0}. Destination: ${1}.', 'scoped.character_folders.import_sorted'),
+            i18n, placed.length, folders.join(', '),
         );
+        toastr.info(message, t`Sorted by site`)?.find?.('.toast-message').attr('data-i18n-ignore', '');
     }
     return placed;
 }
@@ -620,6 +622,7 @@ function renderTabsSection(container) {
             saveSettings();
             scheduleRender();
         });
+        row.label.setAttribute('data-i18n-ignore', '');
         list.append(row.label);
     }
     container.append(list);
@@ -815,6 +818,7 @@ function renderAiSection(container, run) {
     const plan = el('div', 'neconyan-folder-ai-plan');
     const modelLine = el('strong');
     const planLine = el('span');
+    planLine.setAttribute('data-i18n-ignore', '');
     plan.setAttribute('role', 'status');
     plan.append(modelLine, planLine);
     const runButton = button(t`Suggest folders`, 'fa-wand-magic-sparkles', () => {
@@ -856,8 +860,12 @@ function renderAiSection(container, run) {
                 ? t`Make a folder first, or choose a different way to sort.`
                 : t`Make a folder first, or let the AI make new folders.`;
         } else {
-            planLine.textContent = characterCount === 1 ? t`1 character in 1 batch`
-                : batchCount === 1 ? t`${characterCount} characters in 1 batch` : t`${characterCount} characters in ${batchCount} batches`;
+            planLine.textContent = formatInterfaceSlots(
+                translate('Characters: ${0} · Batches: ${1}', 'scoped.character_folders.sort_plan', {
+                    fallbackKey: characterCount === 1 ? '1 character in 1 batch'
+                        : batchCount === 1 ? '${0} characters in 1 batch' : '${0} characters in ${1} batches',
+                }), i18n, characterCount, batchCount,
+            );
         }
         runButton.disabled = !run.controller && (disconnected || Boolean(blockedReason));
     }
@@ -913,7 +921,11 @@ async function runAiSort({ prompt, job, status, results, runButton, run, setCont
         for (let index = 0; index < batches.length; index++) {
             if (controller.signal.aborted) break;
             const batchItems = batches[index];
-            status.textContent = t`Checking batch ${index + 1} of ${batches.length} · ${suggestions.length} suggestions so far...`;
+            status.setAttribute('data-i18n-ignore', '');
+            status.textContent = formatInterfaceSlots(
+                translate('Checking batch ${0} of ${1} · Suggestions so far: ${2}…', 'scoped.character_folders.batch_progress', { fallbackKey: 'Checking batch ${0} of ${1} · ${2} suggestions so far...' }),
+                i18n, index + 1, batches.length, suggestions.length,
+            );
             const knownFolders = [...new Set([...folders, ...suggestions.filter(item => item.isNew).map(item => item.folder)])];
             const request = buildAiSortPrompt({
                 instructions: prompt.prompt,
@@ -981,6 +993,7 @@ async function runAiSort({ prompt, job, status, results, runButton, run, setCont
     }
 
     if (run.closed) return;
+    status.removeAttribute('data-i18n-ignore');
     const merged = mergeNewFolderSpellings(suggestions);
     const stopped = controller.signal.aborted;
     if (stopReason || stopped || batchError) {
@@ -1007,8 +1020,12 @@ function renderSuggestions(container, suggestions, status, refreshPlan) {
 
     const folderCount = byFolder.size;
     const total = suggestions.length;
-    const summary = total === 1 ? t`1 suggestion for 1 folder`
-        : folderCount === 1 ? t`${total} suggestions for 1 folder` : t`${total} suggestions across ${folderCount} folders`;
+    const summary = formatInterfaceSlots(
+        translate('Suggestions: ${0} · Folders: ${1}', 'scoped.character_folders.suggestion_summary', {
+            fallbackKey: total === 1 ? '1 suggestion for 1 folder'
+                : folderCount === 1 ? '${0} suggestions for 1 folder' : '${0} suggestions across ${1} folders',
+        }), i18n, total, folderCount,
+    );
     const selection = el('span', 'neconyan-folder-selection');
     selection.setAttribute('role', 'status');
     const checks = [];
@@ -1019,7 +1036,11 @@ function renderSuggestions(container, suggestions, status, refreshPlan) {
         const count = applySuggestions(chosen);
         container.replaceChildren();
         delete status.dataset.tone;
-        status.textContent = count === 1 ? t`Moved 1 character into a folder.` : t`Moved ${count} characters into folders.`;
+        status.setAttribute('data-i18n-ignore', '');
+        status.textContent = formatInterfaceSlots(
+            translate('Characters moved into folders: ${0}.', 'scoped.character_folders.applied_suggestions', { fallbackKey: count === 1 ? 'Moved 1 character into a folder.' : undefined }),
+            i18n, count,
+        );
         refreshPlan();
     }, true);
     const discard = button(t`Discard`, 'fa-xmark', () => {
@@ -1030,7 +1051,9 @@ function renderSuggestions(container, suggestions, status, refreshPlan) {
     const selectAll = button(t`Select all`, '', () => setChecked(checks, true));
     const selectNone = button(t`Select none`, '', () => setChecked(checks, false));
     const caption = el('div', 'neconyan-folder-results-summary');
-    caption.append(el('strong', '', summary), selection);
+    const summaryText = el('strong', '', summary);
+    summaryText.setAttribute('data-i18n-ignore', '');
+    caption.append(summaryText, selection);
     actions.append(apply, selectAll, selectNone, discard);
     container.append(caption, actions);
 

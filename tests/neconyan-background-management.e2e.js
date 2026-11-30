@@ -124,6 +124,7 @@ for (const width of [393, 1280]) {
             await page.unroute('**/api/backgrounds/delete');
             await page.locator('#bg_group_delete_button').click();
             await page.locator('dialog[open] .popup-button-ok').click();
+            await expect(page.locator('#toast-container')).toContainText('Backgrounds deleted: 1.');
             await expect(tile(page, files[1])).toHaveCount(0);
             await expect(page.locator('#bg_selection_mode_button')).toHaveAttribute('aria-pressed', 'false');
 
@@ -133,6 +134,7 @@ for (const width of [393, 1280]) {
             const activeBeforeRestore = await page.locator('#bg1').evaluate(element => getComputedStyle(element).backgroundImage);
             await page.locator('#bg_restore_defaults_button').click();
             for (const file of files) await expect(tile(page, file)).toBeVisible({ timeout: 30000 });
+            await expect(page.locator('#toast-container')).toContainText(`Default backgrounds restored: ${files.length}.`);
             expect(await page.locator('#bg1').evaluate(element => getComputedStyle(element).backgroundImage)).toBe(activeBeforeRestore);
 
             await tile(page, files[0]).click();
@@ -144,6 +146,7 @@ for (const width of [393, 1280]) {
             await expect.poll(() => page.locator('#bg1').evaluate(element => getComputedStyle(element).backgroundImage.replaceAll('%20', ' '))).toContain(files[0]);
             await page.locator('#bg_restore_defaults_button').click();
             await expect(tile(page, files[1])).toBeVisible({ timeout: 30000 });
+            await expect(page.locator('#toast-container')).toContainText('Default backgrounds restored: 1.');
             deletingDefaults = false;
             expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
         } finally {

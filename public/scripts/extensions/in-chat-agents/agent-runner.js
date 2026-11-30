@@ -22,7 +22,8 @@ import {
 } from '../../../script.js';
 import { extension_settings, getContext } from '../../extensions.js';
 import { resolveActiveAuthorsNote } from '../../authors-note-profiles.js';
-import { t } from '../../i18n.js';
+import { getCurrentLocale, t, translate } from '../../i18n.js';
+import { formatLocaleNumber, formatLocaleSlots } from '../../localization-format.js';
 import { eventSource, event_types } from '../../events.js';
 import { is_group_generating } from '../../group-chats.js';
 import { canGroupTargetSee, filterGroupPromptMessages, filterGroupTargetMessages, getGroupPromptViewers, groupTargetViewers, readGroupSceneRules, sameGroupViewers, withGroupTargetPrompt } from '../../group-chat-visibility.js';
@@ -3150,10 +3151,12 @@ function showAgentFailureSummaryToast(failures) {
         : String(result?.error ?? '').trim())));
     const [reason] = reasons;
     const detail = reasons.size === 1 && reason ? reason : t`Check the connection each one uses, then try again.`;
-    toastr.error(`${t`${failures.length} Agents failed: ${names}.`} ${detail}`, 'In-Chat Agents', {
+    const summary = formatLocaleSlots(translate('Agents that failed (${0}): ${1}.', 'scoped.ica.failed_agents'), formatLocaleNumber(failures.length, getCurrentLocale()), names);
+    const shown = toastr.error(`${summary} ${detail}`, 'In-Chat Agents', {
         timeOut: 10000,
         extendedTimeOut: 12000,
     });
+    shown?.find?.('.toast-message').attr('data-i18n-ignore', '');
 }
 
 /**

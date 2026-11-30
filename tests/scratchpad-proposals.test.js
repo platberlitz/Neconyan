@@ -120,6 +120,24 @@ describe('Scratchpad reply parsing', () => {
         expect(parts[2].text).toContain('After');
     });
 
+    test.each([
+        ['keys', 'ok,' + 'x'.repeat(501), { kind: 'keyword-length', field: 'keys', limit: 500 }, 'Each keyword in Lorebook keys must be 500 characters or fewer.'],
+        ['keysecondary', ['x'.repeat(501)], { kind: 'keyword-length', field: 'keysecondary', limit: 500 }, 'Each keyword in Lorebook keysecondary must be 500 characters or fewer.'],
+        ['outletName', 4, { kind: 'outletName-length', limit: 120 }, 'Lorebook outletName must be text up to 120 characters.'],
+        ['group', 5, { kind: 'group-length', limit: 300 }, 'Lorebook group must be text up to 300 characters.'],
+    ])('retains canonical validation and raw %s input when a display formatter is supplied', (field, value, expected, error) => {
+        const input = { type: 'lorebook', action: 'edit', book: 'Sample', uid: 0, [field]: value };
+        const raw = JSON.stringify(input);
+        const part = { type: 'change', index: 0, change: null, error, raw };
+        expect(() => normaliseChange(input)).toThrow(error);
+        expect(splitReply(fence(input))).toEqual([part]);
+        const display = splitReply(fence(input), caption => {
+            expect(caption).toEqual(expected);
+            return 'Display only';
+        });
+        expect(display).toEqual([{ ...part, error: 'Display only', localizedError: true }]);
+    });
+
     test('a reply without changes stays one text part', () => {
         expect(splitReply('Just talk.')).toEqual([{ type: 'text', text: 'Just talk.' }]);
         expect(splitReply('')).toEqual([]);

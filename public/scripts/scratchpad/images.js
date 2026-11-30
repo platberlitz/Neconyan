@@ -1,6 +1,7 @@
 import { characters, getOneCharacter, getRequestHeaders, printCharactersDebounced, refreshCharacterAvatar, select_selected_character, this_chid } from '../../script.js';
 import { event_types, eventSource } from '../events.js';
-import { t } from '../i18n.js';
+import * as i18n from '../i18n.js';
+import { formatInterfaceSlots } from '../localization-format.js';
 import { cancelJob, getJobApproval, decideJobApproval, retryJob } from '../jobs.js';
 import { getExtensionCapability } from '../neconyan-conversation/extension-capabilities.js';
 import { h } from '../notebooks/dom.js';
@@ -10,7 +11,24 @@ import { normalizeScenarioAvatar } from '../persona-appendix-avatar.js';
 import * as api from './api.js';
 import { resolveScenarioNoteId } from './scenario-note-references.js';
 
+const { t, translate } = i18n;
+
 const safeImage = url => /^\/?user\/images\/Scratchpad\/scratchpad-[a-z0-9-]+\.(?:png|jpe?g|webp|gif)$/.test(url || '');
+
+function savedImageCaption(image, applied, avatarTarget, count) {
+    if (applied) return t`Avatar saved`;
+    if (count > 1) {
+        const frame = avatarTarget
+            ? translate('Images saved to your user images: ${0}. Choose one to review as the avatar.', 'scoped.scratchpad.images_saved_review_avatar',
+                { fallbackKey: '${0} images saved to your user images. Choose one to review as the avatar.' })
+            : translate('Images saved to your user images: ${0}.', 'scoped.scratchpad.images_saved', { fallbackKey: '${0} images saved to your user images.' });
+        return formatInterfaceSlots(frame, i18n, count);
+    }
+    if (image.target === 'persona-note-avatar') return t`Image saved. The Scenario Note is unchanged.`;
+    if (image.target === 'persona-avatar') return t`Image saved. The persona is unchanged.`;
+    if (image.target === 'avatar') return t`Image saved. The character card is unchanged.`;
+    return t`Image saved to your user images.`;
+}
 
 export async function imageAvailability() {
     const server = await api.readImageAvailability();
@@ -81,7 +99,7 @@ export function renderImageCard({ session, message, part, button, availability, 
     if (settled) {
         if (avatarTarget && !dismissed && pictures.length === 1) actions.append(button(applied ? t`Avatar saved` : t`Review avatar`, () => onReview(0), { primary: true, disabled: applied }));
         if (safeImage(image.previousAvatarUrl)) actions.append(h('a', { class: 'scratchpad-button scratchpad-image-link', href: image.previousAvatarUrl, target: '_blank', rel: 'noopener', text: t`Previous avatar` }));
-        card.append(h('p', { class: 'scratchpad-change-state', text: applied ? t`Avatar saved` : avatarTarget && pictures.length > 1 ? t`${pictures.length} images saved to your user images. Choose one to review as the avatar.` : image.target === 'persona-note-avatar' ? t`Image saved. The Scenario Note is unchanged.` : image.target === 'persona-avatar' ? t`Image saved. The persona is unchanged.` : image.target === 'avatar' ? t`Image saved. The character card is unchanged.` : pictures.length > 1 ? t`${pictures.length} images saved to your user images.` : t`Image saved to your user images.` }));
+        card.append(h('p', { class: 'scratchpad-change-state', 'data-i18n-ignore': '', text: savedImageCaption(image, applied, avatarTarget, pictures.length) }));
     } else if (image?.state === 'pending') {
         const approval = Boolean(job?.result?.approval);
         const reviewing = approval || (Boolean(image.review) && job?.stage !== 'approved');

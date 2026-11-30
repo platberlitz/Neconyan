@@ -1,6 +1,6 @@
 /** Application adapter. Only scalar counts and fixed states leave the application. */
 import { fetchWithCsrfRetry } from './csrf-token-refresh.js';
-import { formatLocalizedList } from './localization-format.js';
+import { formatLocaleNumber, formatLocalizedList } from './localization-format.js';
 
 export function createServerCrashObserver({ isAdmin, getAccount, getRequestHeaders, refreshCsrfToken, fetchFn = fetch, showNotice = options => globalThis.NeconyanCrashDiagnostics?.showNotice?.(options), localizeMessage = text => text, translate }) {
     let active = false, timer = null, inFlight = null, lastRequest = -Infinity, runId = null, disconnected = false, currentNotice = null;
@@ -70,7 +70,7 @@ export function initialiseCrashActivity({ eventSource, event_types, getChat, get
     if (!api) return;
     const safe = callback => (...args) => { try { callback(...args); } catch { /* Optional diagnostics. */ } };
     const update = patch => api.updateActivity?.(patch);
-    api.setNoticeLocale?.({ translate, localizeMessage, formatList: labels => {
+    api.setNoticeLocale?.({ translate, localizeMessage, formatNumber: value => formatLocaleNumber(value, document.documentElement.lang || 'en'), formatList: labels => {
         const locale = document.documentElement.lang || 'en';
         return formatLocalizedList(labels, locale, 'conjunction', () => {
             const and = translate('and');

@@ -154,8 +154,28 @@ function collectUiText(node) {
 const isScopedTranslate = node => node.type === 'CallExpression' && node.callee.name === 'translate' && node.arguments[0]?.type === 'Literal'
     && node.arguments[1]?.type === 'Literal' && typeof node.arguments[1].value === 'string' && node.arguments[1].value.startsWith(scopedPrefix);
 
-function walkAst(node, quiet = false, parent = null, grand = null) {
+function regexThemeStyleSource(filename) {
+    const relative = path.relative(root, filename).split(path.sep).join('/');
+    const prefix = 'scripts/extensions/third-party/Neconyan-Regex-Agent-Themes/src/';
+    if (!relative.startsWith(prefix)) return null;
+    const source = relative.slice(prefix.length);
+    if (/^themes\/[^/]+\.js$/.test(source)) return 'theme';
+    return source === 'render/chatroom.js' ? 'chatroom' : null;
+}
+
+function isRegexStyleValue(source, node, grand) {
+    if (source === 'chatroom' && node.type === 'VariableDeclarator') return ['GEORGIA', 'IMPACT'].includes(node.id.name);
+    if (!source || node.type !== 'Property') return false;
+    const key = node.key.name ?? node.key.value;
+    if (source === 'chatroom') return key === 'font-family';
+    if (grand?.type !== 'Property') return false;
+    const group = grand.key.name ?? grand.key.value;
+    return (key === 'label' && group === 'ink') || (key === 'body' && ['ink', 'line', 'shadow', 'radius'].includes(group));
+}
+
+function walkAst(node, source, quiet = false, parent = null, grand = null) {
     if (!node || typeof node !== 'object') return;
+    const styleValue = isRegexStyleValue(source, node, grand);
     collectUiText(node);
     if (!quiet && node.type === 'Literal' && sentenceText(node.value)) addCaption(node.value);
     if (!quiet && node.type === 'BinaryExpression' && sentenceText(literalText(node))) addCaption(literalText(node));
@@ -170,7 +190,7 @@ function walkAst(node, quiet = false, parent = null, grand = null) {
     } else if (node.type === 'Literal' && typeof node.value === 'string') {
         collectHtmlString(node.value);
     }
-    if (node.type === 'Property' && captionProperties.includes(node.key.name || node.key.value)) {
+    if (!styleValue && node.type === 'Property' && captionProperties.includes(node.key.name || node.key.value)) {
         const propertyName = node.key.name || node.key.value;
         const value = literalText(node.value);
         const isSortablePlaceholder = propertyName === 'placeholder'
@@ -179,7 +199,7 @@ function walkAst(node, quiet = false, parent = null, grand = null) {
             && calleeName(grand.callee) === 'sortable';
         if (!isSortablePlaceholder && !(propertyName === 'placeholder' && isCssClassToken(value))) addCaption(value);
     }
-    if (node.type === 'Property' && /^(body|\w+Body)$/.test(node.key.name || node.key.value)) literalText(node.value)?.split('\n').forEach(line => addCaption(line, { allowMacros: true }));
+    if (!styleValue && node.type === 'Property' && /^(body|\w+Body)$/.test(node.key.name || node.key.value)) literalText(node.value)?.split('\n').forEach(line => addCaption(line, { allowMacros: true }));
     if (node.type === 'AssignmentExpression' && [...captionProperties, 'ariaLabel'].includes(node.left.property?.name)) addCaption(literalText(node.right));
     if (node.type === 'CallExpression' && ['translate'].includes(node.callee.name) && node.arguments[0]?.type === 'Literal') add(node.arguments[1]?.value || node.arguments[0].value, node.arguments[0].value);
     if (node.type === 'CallExpression' && node.callee.object?.name === 'toastr' && ['success', 'info', 'warning', 'error'].includes(node.callee.property?.name)) {
@@ -195,13 +215,13 @@ function walkAst(node, quiet = false, parent = null, grand = null) {
         || ['ImportDeclaration', 'ExportAllDeclaration', 'ImportExpression', 'ThrowStatement'].includes(node.type)
         || isKeyboardKeyList(node);
     for (const [field, value] of Object.entries(node)) {
-        const childQuiet = quiet || codeOnly
+        const childQuiet = quiet || codeOnly || styleValue
             || (node.type === 'ExportNamedDeclaration' && field !== 'declaration')
             || (node.type === 'SwitchCase' && field === 'test')
             || (node.type === 'Property' && (field === 'key' || codeOnlyKeys.has(node.key?.name || node.key?.value)))
             || (node.type === 'MemberExpression' && field === 'property');
-        if (Array.isArray(value)) value.forEach((child, index) => walkAst(child, childQuiet || (field === 'arguments' && index === 0 && isScopedTranslate(node)), node, parent));
-        else if (value && typeof value === 'object') walkAst(value, childQuiet, node, parent);
+        if (Array.isArray(value)) value.forEach((child, index) => walkAst(child, source, childQuiet || (field === 'arguments' && index === 0 && isScopedTranslate(node)), node, parent));
+        else if (value && typeof value === 'object') walkAst(value, source, childQuiet, node, parent);
     }
 }
 
@@ -214,7 +234,7 @@ function visit(directory) {
         if (modelOnlyFiles.test(filename)) continue;
         const text = fs.readFileSync(filename, 'utf8');
         if (filename.endsWith('.js')) {
-            try { walkAst(parse(text, { ecmaVersion: 'latest', sourceType: 'module' })); } catch { /* Vendor scripts may not be modules. */ }
+            try { walkAst(parse(text, { ecmaVersion: 'latest', sourceType: 'module' }), regexThemeStyleSource(filename)); } catch { /* Vendor scripts may not be modules. */ }
             continue;
         }
         collectHtml(load(text));

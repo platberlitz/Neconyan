@@ -12,7 +12,8 @@ import {
     this_chid,
 } from '../script.js';
 import { selected_group } from './group-chats.js';
-import { t, translate } from './i18n.js';
+import * as i18n from './i18n.js';
+import { formatInterfaceSlots } from './localization-format.js';
 import { clearLorebookNotice } from './lorebook-links.js';
 import {
     linkPointsAt,
@@ -29,6 +30,7 @@ import { beginRoleplaySave, finishRoleplaySave } from './roleplay-save-chain.js'
 import { escapeHtml, uuidv4 } from './utils.js';
 import { world_info } from './world-info.js';
 
+const { t, translate } = i18n;
 const METADATA_KEY = 'world_info';
 
 /** The chat that is open, as the chat list names it, so the sweep of closed chats leaves it to the page. */
@@ -287,7 +289,11 @@ export async function rewriteLorebookLinks(from, to = null, { notebooks = null }
         for (const item of failed) console.error('[WI] Could not update a lorebook link', item.label, item.reason);
         reportFailures(from, to, failed);
     } else if (moved) {
-        toastr.success(to === null ? t`Removed ${moved} link(s) to the deleted lorebook.` : t`Moved ${moved} link(s) to '${to}'.`);
+        const frame = to === null
+            ? translate('Links to the deleted lorebook removed: ${0}.', 'scoped.lorebook_cleanup.removed_links', { fallbackKey: 'Removed ${0} link(s) to the deleted lorebook.' })
+            : translate('Links moved: ${0}. Destination: ‘${1}’.', 'scoped.lorebook_cleanup.moved_links', { fallbackKey: 'Moved ${0} link(s) to \'${1}\'.' });
+        const message = formatInterfaceSlots(frame, i18n, moved, to);
+        toastr.success(message)?.find?.('.toast-message').attr('data-i18n-ignore', '');
     }
     return { moved, failed };
 }

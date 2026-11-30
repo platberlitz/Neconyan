@@ -328,6 +328,7 @@ import {
     getInstructStoppingSequences,
 } from './scripts/instruct-mode.js';
 import { initLocales, localizeMessage, showLanguageChoicePrompt, t, translate } from './scripts/i18n.js';
+import { formatInterfaceSlots } from './scripts/localization-format.js';
 import { describeServedCodeChange, hasServedCodeChanged, isPlaceholderPackageVersion } from './scripts/server-restart-monitor.js';
 import { getFriendlyTokenizerName, getTokenCount, getTokenCountAsync, initTokenizers, saveTokenCache } from './scripts/tokenizers.js';
 import {
@@ -22748,7 +22749,10 @@ jQuery(async function () {
                 formData.set('user_name', name1);
                 formData.set('character_name', characterName);
                 const names = await importCharacterChat(formData, { target, importAsNewInstance: true, refresh: false });
-                toastr.success(t`Imported ${names.length} chat(s) as a separate character instance.`);
+                const frame = translate('Chats imported into a separate character instance: ${0}.', 'scoped.chats.imported_separate_instance', {
+                    fallbackKey: 'Imported ${0} chat(s) as a separate character instance.',
+                });
+                toastr.success(formatInterfaceSlots(frame, getContext(), names.length))?.find?.('.toast-message').attr('data-i18n-ignore', '');
             } catch (error) {
                 toastr.error(String(error?.message || error));
             } finally { targetElement.value = ''; }

@@ -18,7 +18,7 @@ import { activateSendButtons, CLIENT_VERSION, chat, getChatGeneration, getCurren
 import { getCurrentUserHandle } from '../../user.js';
 import { eventSource, event_types } from '../../events.js';
 import { getCurrentLocale, t, translate } from '../../i18n.js';
-import { formatLocaleSlots, formatLocalizedCount } from '../../localization-format.js';
+import { agentUpdateSuccessFallbackKey, formatInterfaceCount, formatLocaleNumber, formatLocaleSlots, formatLocalizedCount } from '../../localization-format.js';
 import { is_group_generating } from '../../group-chats.js';
 import {
     areAgentsGloballyEnabled,
@@ -2188,18 +2188,19 @@ async function updateAllAgentsFromSourceTemplates() {
     const names = outdatedAgents
         .map(agent => {
             const template = findSourceTemplateForAgent(agent);
-            const editedNote = agent.phaseLocked ? ' <em class="ica--update-all-edited">(edited by you)</em>' : '';
-            return `<li>${escapeHtml(agent.name || template.name)}: v${escapeHtml(getAgentVersionValue(agent))} &rarr; v${escapeHtml(getTemplateVersionValue(template))}${editedNote}</li>`;
+            const editedNote = agent.phaseLocked ? ` <em class="ica--update-all-edited">${escapeHtml(translate('(edited by you)'))}</em>` : '';
+            return `<li data-i18n-ignore>${escapeHtml(agent.name || template.name)}: v${escapeHtml(getAgentVersionValue(agent))} &rarr; v${escapeHtml(getTemplateVersionValue(template))}${editedNote}</li>`;
         })
         .join('');
     const editedCount = outdatedAgents.filter(agent => agent.phaseLocked).length;
     const editedWarning = editedCount > 0
         ? `<p class="ica--update-all-warning" data-i18n-ignore>${escapeHtml(editedCount === 1
             ? translate('One of these agents has your own edits. Updating replaces its prompt and settings with the new version.', 'scoped.ica.update_overwrite_one')
-            : formatLocaleSlots(translate('${0} of these agents have your own edits. Updating replaces their prompt and settings with the new version.', 'scoped.ica.update_overwrite_many'), editedCount))}</p>`
+            : formatLocaleSlots(translate('${0} of these agents have your own edits. Updating replaces their prompt and settings with the new version.', 'scoped.ica.update_overwrite_many'), formatLocaleNumber(editedCount, getCurrentLocale())))}</p>`
         : '';
+    const confirmation = formatInterfaceCount('ica_update_all_confirm', outdatedAgents.length, { translate, getCurrentLocale });
     const result = await new Popup(
-        `Update ${outdatedAgents.length} agent(s) to their latest templates? Your companion settings, context choices, enabled state, pin, order and profile overrides will be kept.${editedWarning}<ul class="ica--update-all-list">${names}</ul>`,
+        `<span data-i18n-ignore>${escapeHtml(confirmation)}</span>${editedWarning}<ul class="ica--update-all-list">${names}</ul>`,
         POPUP_TYPE.CONFIRM,
     ).show();
 
@@ -2221,7 +2222,11 @@ async function updateAllAgentsFromSourceTemplates() {
 
     syncToolAgentRegistrations();
     renderAgentList();
-    toastr.success(`Updated ${changes.length} agent(s) to their latest templates.`);
+    const locale = getCurrentLocale();
+    const success = translate('Agents updated to their latest templates: ${0}.', 'scoped.ica.agents_updated', {
+        fallbackKey: agentUpdateSuccessFallbackKey(changes.length, locale),
+    });
+    toastr.success(formatLocaleSlots(success, formatLocaleNumber(changes.length, locale)))?.find?.('.toast-message').attr('data-i18n-ignore', '');
 }
 
 const DISMISSED_AGENT_UPDATES_STORAGE_KEY = 'ica--dismissed-template-updates';
@@ -2247,11 +2252,16 @@ function updateUpdateAllButtonVisibility() {
     const outdatedCount = updates.length;
     const banner = $('#ica--updateBanner');
     banner.prop('hidden', !updates.some(key => !dismissed.includes(key)));
-    banner.find('.ica--update-banner-title').text(outdatedCount === 1 ? '1 agent update ready' : `${outdatedCount} agent updates ready`);
+    banner.find('.ica--update-banner-title').attr('data-i18n-ignore', '').text(
+        `${translate('Agent updates ready')} (${formatLocaleNumber(outdatedCount, getCurrentLocale())})`,
+    );
     banner.find('.ica--update-banner-help').text(outdatedCount === 1
         ? 'A newer version of one of your built-in agents is available.'
         : 'Newer versions of your built-in agents are available.');
-    $('#ica--updateAllAgents').attr('title', `Update ${outdatedCount} agent(s) that have a newer version`);
+    $('#ica--updateAllAgents').text(translate('Update all')).attr({
+        'data-i18n-ignore': '',
+        title: formatInterfaceCount('ica_update_all_title', outdatedCount, { translate, getCurrentLocale }),
+    });
 }
 
 const neconyanAgents = Object.assign(globalThis.NeconyanAgents || {}, {
@@ -7712,7 +7722,8 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
         await saveAgentEnabledState(ids, true);
         await refreshSavedAgents(ids);
         updateBulkBar();
-        toastr.success(ids.length === 1 ? 'Enabled 1 selected agent.' : `Enabled ${ids.length} selected agents.`);
+        const frame = translate('Selected agents enabled: ${0}.', 'scoped.ica.selected_agents_enabled');
+        toastr.success(formatLocaleSlots(frame, formatLocaleNumber(ids.length, getCurrentLocale())))?.find?.('.toast-message').attr('data-i18n-ignore', '');
     }));
     $('#ica--bulkEnableOnCompanions').on('click', agentAction(async () => {
         await openQuickSettings([...selectedAgentIds], 'companion-outputs');
@@ -7725,7 +7736,8 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
         if (ids.some(id => isPathfinderAgent(getAgentById(id)))) cancelPathfinderSummary();
         await refreshSavedAgents(ids);
         updateBulkBar();
-        toastr.success(ids.length === 1 ? 'Disabled 1 selected agent.' : `Disabled ${ids.length} selected agents.`);
+        const frame = translate('Selected agents disabled: ${0}.', 'scoped.ica.selected_agents_disabled');
+        toastr.success(formatLocaleSlots(frame, formatLocaleNumber(ids.length, getCurrentLocale())))?.find?.('.toast-message').attr('data-i18n-ignore', '');
     }));
     $('#ica--bulkDelete').on('click', agentAction(async () => {
         const ids = [...selectedAgentIds];

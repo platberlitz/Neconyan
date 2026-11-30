@@ -74,12 +74,16 @@ test('Shorthand and frozen previews produce real results without leaving saved s
         }
     });
     const before = await savedMacroState(page);
+    // The initial character greeting can advance its counter after the Playground opens.
+    // Start this preview from the settled chat so its ledger measures the input below.
+    await workbench.getByRole('button', { name: 'Start fresh', exact: true }).click();
+    await expect(workbench.locator('.me-ledger .me-section-note')).toHaveText('Nothing would change.');
+    await expect.poll(() => savedMacroState(page)).toBe(before);
     const input = workbench.getByLabel('Macro text', { exact: true });
     await input.fill('{{.hp = 5}}{{.hp}} / {{$score = 7}}{{$score}} / {{freeze::trial::hello}}');
     await expect(workbench.locator('.me-result-output')).toHaveText('5 / 7 / hello');
-    await expect(workbench.locator('.me-ledger')).toContainText('hp');
-    await expect(workbench.locator('.me-ledger')).toContainText('score');
-    await expect(workbench.locator('.me-ledger')).toContainText('trial');
+    await expect(workbench.locator('.me-ledger-name')).toHaveText(['hp', 'score', 'frozen:trial']);
+    await expect(workbench.locator('.me-ledger .me-section-note')).toHaveText('Values that would change: 3. Nothing is saved.');
     await expect.poll(() => savedMacroState(page)).toBe(before);
     await input.press('Control+Enter');
     await expect(workbench.locator('.me-result-output')).toHaveText('5 / 7 / hello');

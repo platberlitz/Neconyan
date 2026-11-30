@@ -208,6 +208,59 @@ test('model-only assistant knowledge files are excluded while quiet-context UI s
     }
 });
 
+test('Regex Agent Themes style tokens are excluded at their source while visible captions remain', () => {
+    // Frozen from the f6027086 inventory: 88 theme tokens and three renderer font stacks.
+    const measured = [
+        '#1f4fa8', '#3cf0dc', '#50ff8c', '#6a3fb8', '#8fd3ff', '#9cc3e6', '#9eff8a', '#c4ff4d', '#cfe8d6',
+        '#cfe9ea', '#d2e8ee', '#d4e3ec', '#d5dde4', '#d6dccb', '#d9ebe8', '#dde6d5', '#e2ddd3', '#ead9c6',
+        '#eadcc5', '#eadccb', '#ecdcd2', '#ece2ff', '#f0dfe0', '#f3dde6', '#f5e0dc', '#f7dfe5', '#ff5a4f',
+        '#ff6fae', '#ff8a3d', '#ff944d', '#ff9a4d', '#ff9ce0', '#ff9fbd', '#ffae57', '0 0 16px 16px',
+        '0 2px 6px rgba(80,70,0,0.10)', '0 3px 0 rgba(170,130,0,0.12)', '0 4px 0 rgba(20,2,8,0.35)',
+        '0 6px 16px rgba(180,79,42,0.08)', '14px 0 14px 0', '18px 18px 40px 40px', '22px', '24px',
+        '4px 4px 14px 14px', '4px 4px 16px 16px', '5px 5px 0 #ffd600', '6px 20px 6px 20px',
+        '6px 6px 18px 18px', '8px 22px 8px 22px', 'Georgia,\'Times New Roman\',serif',
+        'Impact,\'Arial Black\',sans-serif', 'Tahoma,sans-serif', 'rgba(0,0,0,0.14)', 'rgba(0,0,0,0.18)',
+        'rgba(0,115,158,0.16)', 'rgba(10,122,154,0.18)', 'rgba(110,70,10,0.18)', 'rgba(124,196,255,0.24)',
+        'rgba(124,214,200,0.22)', 'rgba(143,211,255,0.18)', 'rgba(154,95,0,0.16)', 'rgba(156,195,230,0.16)',
+        'rgba(160,100,210,0.20)', 'rgba(169,214,140,0.20)', 'rgba(170,130,0,0.22)', 'rgba(176,102,255,0.30)',
+        'rgba(178,66,14,0.16)', 'rgba(178,79,44,0.20)', 'rgba(180,79,42,0.16)', 'rgba(182,214,102,0.18)',
+        'rgba(184,51,106,0.16)', 'rgba(190,132,255,0.24)', 'rgba(214,180,106,0.22)', 'rgba(217,162,115,0.20)',
+        'rgba(217,169,95,0.22)', 'rgba(232,193,120,0.24)', 'rgba(255,111,174,0.22)', 'rgba(255,122,176,0.22)',
+        'rgba(255,138,61,0.20)', 'rgba(255,159,189,0.22)', 'rgba(255,174,87,0.18)', 'rgba(255,255,255,0.10)',
+        'rgba(31,111,176,0.16)', 'rgba(31,122,90,0.22)', 'rgba(31,79,168,0.22)', 'rgba(47,74,38,0.20)',
+        'rgba(60,110,200,0.28)', 'rgba(60,160,255,0.20)', 'rgba(63,122,36,0.16)', 'rgba(72,226,196,0.20)',
+        'rgba(80,255,140,0.18)',
+    ];
+    const keys = new Set(collectedKeys());
+    assert.equal(new Set(measured).size, 91);
+    assert.deepEqual(measured.filter(key => keys.has(key)), []);
+    for (const caption of ['Cute & Soft', 'Marshmallow', 'Strawberry Milk']) assert.ok(keys.has(caption), caption);
+
+    const source = 'public/scripts/extensions/third-party/Neconyan-Regex-Agent-Themes/src';
+    const scratch = makeFixtureTree({
+        [source + '/themes/sample.js']: [
+            'const tokens = { ink: { label: \'Ink sample\', body: \'Shared caption\' }, line: { body: \'Line sample\' },',
+            '    shadow: { body: \'Shadow sample\' }, radius: { body: \'22px\' } };',
+            'const dialog = { body: \'Dialog body\', label: \'Visible tooltip\' };',
+            'const family = { label: \'Cute & Soft\' };',
+            'const explicit = { ink: { body: translate(\'English with ${0}\', \'scoped.fixture.kept\') }, line: { body: t`Tagged caption` } };',
+        ].join('\n'),
+        [source + '/render/chatroom.js']: 'const GEORGIA = \'Font stack one\', IMPACT = \'Font stack two\'; const css = { \'font-family\': \'Font stack three\' };',
+        'public/scripts/dialog.js': 'const dialog = { body: \'Shared caption\' };',
+    });
+    try {
+        const fixture = listFixture(scratch);
+        for (const key of ['Ink sample', 'Line sample', 'Shadow sample', '22px', 'Font stack one', 'Font stack two', 'Font stack three', 'English with ${0}']) {
+            assert.ok(!fixture.has(key), key);
+        }
+        for (const key of ['Dialog body', 'Visible tooltip', 'Cute & Soft', 'Shared caption', 'scoped.fixture.kept', 'Tagged caption']) {
+            assert.ok(fixture.has(key), key);
+        }
+    } finally {
+        rmSync(scratch, { recursive: true, force: true });
+    }
+});
+
 test('sortable and CSS-class placeholders are excluded while hyphenated UI placeholders and sortable error messages remain', () => {
     const keys = new Set(collectedKeys());
     const en = JSON.parse(readFileSync(new URL('../public/locales/neconyan/en.json', import.meta.url), 'utf8'));

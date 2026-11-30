@@ -217,7 +217,7 @@ describe('the changed lines are in the source as planned', () => {
         // Narration queue.
         ['public/scripts/extensions/tts/index.js', 'import { applyLocale, localizeMessage, t } from \'/scripts/i18n.js\';'],
         // Missing translations count.
-        ['public/scripts/i18n.js', 'toastr.success(t`Found ${uniqueMissingData.length} missing translations. Their full list is in the developer console (press F12 to open it).`);'],
+        ['public/scripts/i18n.js', 'translate(\'Missing translations: ${0}. Their full list is in the developer console (press F12 to open it).\', \'scoped.i18n.missing_translations\''],
         // Labs: the compatibility reason is built with the host t where it is made.
         [`${THIRD_PARTY}/Neconyan-Prompting-Lab/src/host.js`, 'reason: hostT`${EXTENSION_LABEL} does not work with this version of Neconyan. Missing parts: ${required.join(\', \')}. Update Neconyan to use it.`,'],
         [`${THIRD_PARTY}/Neconyan-Prompting-Lab/src/host.js`, 'reason: hostT`${EXTENSION_LABEL} could not load the Neconyan prompt tools it needs. Reload Neconyan and try again.`,'],
@@ -281,7 +281,7 @@ describe('the changed lines are in the source as planned', () => {
         ['public/scripts/account-data.js', 'import { t } from \'./i18n.js\';'],
         ['public/scripts/account-data.js', 'resetStatus.textContent = record.result.reset ? t`The account reset is complete.` : t`The account reset is not complete. Contact the server owner for help.`;'],
         // Tracker repair summary (one text per part, error count and advice together).
-        [`${AGENTS}/agent-runner.js`, 'import { t } from \'../../i18n.js\';'],
+        [`${AGENTS}/agent-runner.js`, 'import { getCurrentLocale, t, translate } from \'../../i18n.js\';'],
         [`${AGENTS}/agent-runner.js`, 'parts.push(trackerRepairs > 1 ? t`${trackerRepairs} trackers repaired` : t`1 tracker repaired`);'],
         [`${AGENTS}/agent-runner.js`, 'parts.push(changedRuns.length > 1 ? t`${changedRuns.length} prompt transforms applied` : t`1 prompt transform applied`);'],
         [`${AGENTS}/agent-runner.js`, 'parts.push(postProcessRuns > 1 ? t`${postProcessRuns} post-processes run` : t`1 post-process run`);'],

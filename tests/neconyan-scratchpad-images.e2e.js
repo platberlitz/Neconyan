@@ -334,7 +334,7 @@ for (const phone of [true, false]) {
         await page.evaluate(() => window.toastr.remove());
         await page.screenshot({ path: `../screenshots/scratchpad-batch-${size}-${before ? 'before' : 'after'}.png` });
         if (before) return;
-        await expect(card.getByText('3 images saved to your user images.', { exact: true })).toBeVisible();
+        await expect(card.getByText('Images saved to your user images: 3.', { exact: true })).toBeVisible();
         for (const number of [1, 2, 3]) {
             await expect(card.getByRole('link', { name: `Open image ${number}`, exact: true })).toBeVisible();
             await expect(card.getByRole('link', { name: `Download image ${number}`, exact: true })).toBeVisible();
@@ -395,7 +395,7 @@ for (const phone of [true, false]) {
         };
         await shoot(before ? 'before' : 'after');
         if (before) return;
-        await expect(card.getByText('2 images saved to your user images. Choose one to review as the avatar.', { exact: true })).toBeVisible();
+        await expect(card.getByText('Images saved to your user images: 2. Choose one to review as the avatar.', { exact: true })).toBeVisible();
         await expect(card.getByRole('button', { name: 'Review avatar', exact: true })).toHaveCount(0);
         await expect(card.getByRole('button', { name: /^Review image \d as the avatar$/ })).toHaveCount(2);
         await checkImageControlContrast(page, ['.scratchpad-generated-actions button.menu_button_primary'], phone);

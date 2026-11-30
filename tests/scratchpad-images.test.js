@@ -18,7 +18,7 @@ jest.unstable_mockModule('../public/scripts/personas.js', () => ({ getUserAvatar
 jest.unstable_mockModule('../public/script.js', () => ({ characters, getOneCharacter, refreshCharacterAvatar, printCharactersDebounced,
     select_selected_character: jest.fn(), this_chid: 0, getRequestHeaders: () => ({}) }));
 jest.unstable_mockModule('../public/scripts/events.js', () => ({ event_types: { CHARACTER_EDITED: 'edited' }, eventSource: { emit } }));
-jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ t: (parts, ...values) => parts.reduce((text, part, index) => text + part + (values[index] ?? ''), '') }));
+jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ translate: text => text, t: (parts, ...values) => parts.reduce((text, part, index) => text + part + (values[index] ?? ''), '') }));
 jest.unstable_mockModule('../public/scripts/user.js', () => ({ getCurrentUserHandle: () => owner }));
 jest.unstable_mockModule('../public/scripts/jobs.js', () => ({ cancelJob: jest.fn(), retryJob: jest.fn(), getJobApproval: jest.fn(), decideJobApproval: jest.fn() }));
 jest.unstable_mockModule('../public/scripts/neconyan-conversation/extension-capabilities.js', () => ({ getExtensionCapability: () => capability }));
