@@ -10,6 +10,7 @@
 - When a reply runs on the server, the **View agent changes** icon now shows up the moment your post-reply Agents finish, instead of a few seconds later once Companions, translation and the save are done, and you can open it to read the changes straight away.
 - The **Pura's Randomisers Only** starter kit now says its agents come from Director Preset v16, not v12.
 - Group member names stay as you wrote them, and group slash command help uses your selected language when translations are available.
+- In all 17 languages, more of **Agents**, **Conversation Games**, group roleplay and **Purrks** now appears translated, group slash command help reads in your language, and puzzle hints tell you which cell to try next.
 
 ### Merged Staging PRs
 - PR #1053 (2026-11-29) `fix(i18n): localise dynamic interface captions`
@@ -28,6 +29,7 @@
 - PR #1066 (2026-11-29) `fix(agents): credit the randomiser kit to Director Preset v16`
 - PR #1067 (2026-11-30) `fix(l10n): use the right word forms for interface counts`
 - PR #1068 (2026-11-30) `fix(l10n): preserve group names and translate command help`
+- PR #1069 (2026-11-30) `fix(l10n): translate agents, games and group captions in 17 locales`
 
 ## v1.6.1
 
