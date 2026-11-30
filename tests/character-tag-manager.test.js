@@ -740,7 +740,7 @@ describe('Character Tag Manager template, wiring and styling contracts', () => {
     test('escapes confirmation bodies and styles the confirmation dialog', () => {
         expect(tagsJs).toMatch(/function buildTagManagerConfirmBody\(message\)[\s\S]*?\.text\(message\)/);
         expect(tagsJs).toMatch(/buildTagManagerConfirmBody\(t`Merge/);
-        expect(tagsJs).toMatch(/buildTagManagerConfirmBody\(t`Delete/);
+        expect(tagsJs).toMatch(/buildTagManagerConfirmBody\(formatInterfaceCount\('tags_confirm_delete', tagIds\.length, i18n, names\)\)\.attr\('data-i18n-ignore', ''\)/);
         expect(tagsCss).toMatch(/dialog\.popup:has\(#neconyan_tag_manager_confirm\)/);
     });
 

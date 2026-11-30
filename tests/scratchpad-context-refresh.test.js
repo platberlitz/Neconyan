@@ -1,11 +1,11 @@
 import fs from 'node:fs';
-import { formatInterfaceCount } from '../public/scripts/localization-format.js';
+import { formatInterfaceCount, formatLocaleNumber, formatLocaleSlots } from '../public/scripts/localization-format.js';
 import vm from 'node:vm';
 import { describe, expect, jest, test } from '@jest/globals';
 import { sameSourceBucket, sameSourceContext } from '../public/scripts/scratchpad/source.js';
 
 const source = fs.readFileSync(new URL('../public/scripts/scratchpad/index.js', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
-const contextHelpers = ['liveContextSettings', 'refreshContextLive', 'patchContext', 'contextToolNames', 'countLabel', 'contextPillLabels', 'renderContextPills',
+const contextHelpers = ['liveContextSettings', 'refreshContextLive', 'patchContext', 'contextToolNames', 'contextPillLabels', 'renderContextPills',
     'contextDrawer', 'untitled', 'chipToggle', 'presetChoice', 'contextSubTabLabel', 'selectContextSubTab', 'onContextTabKey', 'renderContextTabs', 'contextPane',
     'webSearchBadge', 'renderContextSetupPane'];
 const functions = ['activeSession', 'allAssistants', 'currentSettings', 'applyBucket', 'render', 'contextKey', 'renderContext', 'renderNotes', 'checkSource', 'shareGeneralLorebooks', 'renderGeneralLorebooks', ...contextHelpers];
@@ -77,7 +77,7 @@ function fixture(kind = 'roleplay') {
     const writePrefs = jest.fn();
     const h = (tag, attributes, ...children) => new Element(tag, attributes, children);
     const runtime = vm.createContext({ markFollowUpsAway() {}, endTalk() {}, checkTalkSession() {}, reconcileFollowUps() {}, app, structuredClone, DEFAULT_SETTINGS: defaults, ASSISTANTS: [],
-        formatInterfaceCount, i18n: {},
+        formatInterfaceCount, formatLocaleNumber, formatLocaleSlots, translate: text => text, i18n: {},
         h, append: (element, children) => element.append(children), clear: element => element.replaceChildren(), document: {},
         t: (strings, ...values) => strings.reduce((text, part, index) => text + part + (values[index] ?? ''), ''),
         renderHeader() {}, renderChat() {}, renderSessions() {}, renderHistoryView() {}, syncDraft() {}, syncWatchers() {}, announceReplyChange() {},
@@ -500,8 +500,9 @@ describe('Scratchpad Context refresh lifecycle', () => {
         expect(badge(f, 'picks')).toBe('context_picked_few[2]');
         const general = fixture('general');
         diagnostic(general);
-        withSettings(general, { lorebooks: ['Recap', 'Notes'] });
-        expect(pills(general)).toEqual(['context_lorebooks_few[2]']);
+        withSettings(general, { lorebooks: ['Recap', 'Notes'], notes: [ref('one'), ref('two')] });
+        expect(pills(general)).toEqual(['context_lorebooks_few[2]', 'scratchpad_notes_few[2]']);
+        expect(badge(general, 'notes')).toBe('scratchpad_notes_few[2]');
     });
 
     test('the summary pills follow a toggle at once, before and after its save settles', async () => {

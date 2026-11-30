@@ -809,7 +809,11 @@
             && cause === recoveryCause;
         const parts = [isRecoveryCause ? translate(cause) : cause || translate('Your browser did not provide a definite cause.')];
         if (sample?.chat?.messageCount != null) {
-            parts.push(translate('Last known activity: ${0} messages.').replace(/\$\{0\}/g, () => sample.chat.messageCount));
+            const count = sample.chat.messageCount;
+            const frame = translate('Last known activity. Message count: ${0}.', 'scoped.crash_notice.activity_count', {
+                fallbackKey: 'Last known activity: ${0} messages.',
+            });
+            parts.push(frame.replace(/\$\{0\}/g, () => noticeLocale?.formatNumber?.(count) ?? count.toLocaleString('en')));
         }
         if (names.length) {
             const labels = noticeLocale?.formatList?.(names) ?? names.join(' and ');

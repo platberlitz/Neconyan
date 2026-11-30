@@ -1,6 +1,7 @@
 import { getCurrentChatId, getRequestHeaders, pauseSettingsForAccountImport, saveChatConditional } from '../script.js';
 import { getCurrentUserHandle } from './user.js';
-import { t, translate } from './i18n.js';
+import { getCurrentLocale, t, translate } from './i18n.js';
+import { formatInterfaceSlots } from './localization-format.js';
 import { callGenericPopup, Popup, POPUP_TYPE } from './popup.js';
 
 const categoryLabels = { characters: 'Character cards and solo chats', lorebooks: 'Lorebooks', presets: 'Prompt templates', personas: 'Personas and avatars', backgrounds: 'Backgrounds', appearance: 'Text size, chat width and blur' };
@@ -70,13 +71,21 @@ export async function mountDeviceSync(root) {
         if (busy) return;
         busy = true; root.setAttribute('aria-busy', 'true');
         root.querySelectorAll('button,input').forEach(control => { control.disabled = true; });
+        status.removeAttribute('data-i18n-ignore');
         status.textContent = t`Working… Keep this page open.`;
         status.removeAttribute('data-error');
         try {
             const result = await action();
             if (!result?.keepForm) await refresh();
-            status.textContent = result?.imported !== undefined ? t`${result.imported} imported · ${result.conflicts || 0} conflicts · ${result.unchanged || 0} unchanged`
-                : t`Saved. Nothing runs in the background.`;
+            if (result?.imported !== undefined) {
+                const frame = translate('Imported: ${0} · Conflicts: ${1} · Unchanged: ${2}', 'scoped.device_sync.transfer_result', {
+                    fallbackKey: '${0} imported · ${1} conflicts · ${2} unchanged',
+                });
+                status.setAttribute('data-i18n-ignore', '');
+                status.textContent = formatInterfaceSlots(frame, { getCurrentLocale }, result.imported, result.conflicts || 0, result.unchanged || 0);
+            } else {
+                status.textContent = t`Saved. Nothing runs in the background.`;
+            }
         } catch (error) {
             status.textContent = error.message; status.dataset.error = 'true';
             for (const section of root.querySelectorAll('.nn-sync-method')) {
@@ -186,7 +195,18 @@ export async function mountDeviceSync(root) {
 
         const history = element('section', '', 'nn-sync-history'); history.append(element('h4', 'Last transfer'));
         const last = state.lastResult;
-        history.append(element('p', !last ? 'No transfers yet.' : `${translate(methodLabels[last.method])} · ${new Date(last.at).toLocaleString()} · ${!last.ok ? translate(last.error) : last.exported ? t`Encrypted package exported` : t`${last.imported || 0} imported, ${last.conflicts || 0} conflicts`}`));
+        if (last) {
+            const detail = !last.ok ? translate(last.error) : last.exported ? t`Encrypted package exported`
+                : formatInterfaceSlots(translate('Imported: ${0} · Conflicts: ${1}', 'scoped.device_sync.history_imported', {
+                    fallbackKey: '${0} imported, ${1} conflicts',
+                }), { getCurrentLocale }, last.imported || 0, last.conflicts || 0);
+            const entry = element('p');
+            entry.setAttribute('data-i18n-ignore', '');
+            entry.textContent = `${translate(methodLabels[last.method])} · ${new Date(last.at).toLocaleString()} · ${detail}`;
+            history.append(entry);
+        } else {
+            history.append(element('p', 'No transfers yet.'));
+        }
         if (state.recoveryPending) {
             history.append(element('p', 'An interrupted transfer has saved recovery data. Enable its original method, then finish it before starting another.'));
             for (const method of Object.keys(methodLabels).filter(name => state.methods[name].enabled)) history.append(button(t`Recover ${translate(methodLabels[method])}`, () => api('recover', { method })));

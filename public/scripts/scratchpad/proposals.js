@@ -26,14 +26,15 @@ export const LIST_FIELDS = Object.freeze(Object.fromEntries(Object.entries(CHARA
 export const GREETING_SEPARATOR = '\n\n---\n\n';
 
 export class ScratchpadChangeError extends Error {
-    constructor(message) {
+    constructor(message, caption) {
         super(message);
+        if (caption) this.caption = caption;
         this.name = 'ScratchpadChangeError';
     }
 }
 
-export function fail(message) {
-    throw new ScratchpadChangeError(message);
+export function fail(message, caption) {
+    throw new ScratchpadChangeError(message, caption);
 }
 
 function text(value, limit = 200_000) {
@@ -286,7 +287,7 @@ export function normaliseChange(value) {
 /**
  * Splits a finished reply into plain text and proposed changes, in order.
  */
-export function splitReply(reply) {
+export function splitReply(reply, formatValidationError) {
     const source = String(reply ?? '');
     const parts = [];
     let last = 0;
@@ -301,12 +302,17 @@ export function splitReply(reply) {
         const raw = match[1].trim();
         let change = null;
         let error = '';
+        let localizedError = false;
         try {
             change = normaliseChange(JSON.parse(raw));
         } catch (caught) {
             error = caught instanceof ScratchpadChangeError ? caught.message : 'This change could not be read.';
+            if (caught.caption && formatValidationError) {
+                error = formatValidationError(caught.caption);
+                localizedError = true;
+            }
         }
-        parts.push({ type: 'change', index, change, error, raw });
+        parts.push({ type: 'change', index, change, error, raw, ...(localizedError ? { localizedError } : {}) });
         index += 1;
     }
     if (last < source.length) parts.push({ type: 'text', text: source.slice(last) });

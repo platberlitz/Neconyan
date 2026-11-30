@@ -1,4 +1,4 @@
-/* global globalThis, document, sessionStorage, localStorage */
+/* global globalThis, document, sessionStorage, localStorage, navigator */
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -85,7 +85,7 @@ test('same-tab unexpected stop offers the old activity and dismisses once', asyn
     });
     await page.reload();
     await expect(page.getByRole('button', { name: 'Read report', exact: true })).toBeVisible();
-    await expect(page.getByText(/Last known activity: 58 messages/)).toBeVisible();
+    await expect(page.getByText(/Last known activity\. Message count: 58\./)).toBeVisible();
     await page.getByRole('button', { name: 'Read report', exact: true }).click();
     const report = page.getByRole('textbox', { name: 'Saved crash reports' });
     await expect(report).toBeVisible();
@@ -182,6 +182,17 @@ test('server report reloads deduplicate the picker', async ({ page }) => {
 });
 
 test('a server out-of-memory report shows its heap figures and the server\'s last memory reading', async ({ page }) => {
+    const turkish = JSON.parse(await fs.readFile(path.join(publicRoot, 'locales/neconyan/tr-tr.json'), 'utf8'));
+    const entries = {
+        'scoped.crash_report.server_memory_readings': 'Available ${4}; heap ${2} / ${3}; readings ${0} at ${1}.',
+        'Time unavailable': turkish['Time unavailable'],
+        unknown: turkish.unknown,
+    };
+    await page.route('**/scripts/i18n.js', route => route.fulfill({
+        contentType: 'text/javascript',
+        body: `const entries = ${JSON.stringify(entries)}; export const localizeMessage = text => text; export const translate = (text, key) => entries[key || text] ?? text;`,
+    }));
+    await page.evaluate(() => { document.documentElement.lang = 'tr-TR'; });
     const MIB = 1024 * 1024;
     const report = {
         schema: 1, id: 'server-oom', runtime: 'server', kind: 'server-out-of-memory', at: '2026-11-23T10:05:00.000Z',
@@ -192,12 +203,34 @@ test('a server out-of-memory report shows its heap figures and the server\'s las
             memory: { samples: [{ at: '2026-11-23T10:04:55.000Z', heapUsed: 990 * MIB, heapLimit: 1014 * MIB, deviceAvailable: 3000 * MIB }] },
         },
     };
-    await page.route('**/api/server-admin/crash-reports', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ reports: [report] }) }));
+    const partial = {
+        id: 'incomplete-server-reading', runtime: 'server', kind: 'memory', at: report.at,
+        child: { memory: { samples: [{ at: 'invalid', heapLimit: -1, deviceAvailable: 0 }] } },
+    };
+    await page.route('**/api/server-admin/crash-reports', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ reports: [report, partial] }) }));
     await openReader(page);
     await page.getByRole('button', { name: 'Load server reports' }).click();
     await expect(page.getByText('Node reported an out-of-memory stop with the JavaScript heap at 1010 MB of a 1014 MB limit.')).toBeVisible();
-    await expect(page.getByText('heap 990 MB of 1014 MB, device memory 3000 MB available.')).toBeVisible();
+    const dates = await page.evaluate(timestamp => {
+        const at = new Date(timestamp);
+        return { app: at.toLocaleString(document.documentElement.lang), host: at.toLocaleString() };
+    }, report.child.memory.samples[0].at);
+    expect(dates.app).not.toBe(dates.host);
+    await expect(page.getByText(`Available 3000 MB; heap 990 MB / 1014 MB; readings 1 at ${dates.app}.`)).toBeVisible();
+    const raw = await page.getByRole('textbox', { name: 'Saved crash reports' }).inputValue();
+    expect(JSON.parse(raw)).toEqual(report);
+    await page.evaluate(() => {
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText(text) { globalThis.copiedReport = text; } } });
+    });
+    await page.getByRole('button', { name: 'Copy report' }).click();
+    expect(await page.evaluate(() => globalThis.copiedReport)).toBe(raw);
+    const downloadReady = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download report' }).click();
+    expect(await fs.readFile(await (await downloadReady).path(), 'utf8')).toBe(raw);
     await expect(page.getByRole('status').filter({ hasText: 'The server ran out of JavaScript memory and stopped. It was using 1010 MB of its 1014 MB limit' })).toBeVisible();
+    await page.getByRole('combobox', { name: 'Select a crash report' }).selectOption('1');
+    await expect(page.getByText(`Available 0 MB; heap ${turkish.unknown} / ${turkish.unknown}; readings 1 at ${turkish['Time unavailable']}.`)).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Saved crash reports' })).toHaveValue(JSON.stringify(partial, null, 2));
 });
 
 test('recovery wording reflects a before-reply Agent phase', async ({ page }) => {

@@ -369,6 +369,7 @@ describe('in-chat agent post-processing runner', () => {
 
         // The real i18n.js needs more of power-user.js than this suite provides. This one records each key and returns the English text.
         await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+            getCurrentLocale: () => 'en',
             translate: text => text === 'Current companion agent note' ? 'Test localized note heading' : text,
             t: (strings, ...values) => {
                 translatedKeys.push(strings.reduce((key, part, index) => key + part + (index < values.length ? `\${${index}}` : ''), ''));
@@ -8717,11 +8718,12 @@ describe('in-chat agent post-processing runner', () => {
     });
 
     test('several failed parallel Agents share one toast and each failure is still logged', async () => {
-        useParallelAppendAgents(4, { notify: true });
+        const [first] = useParallelAppendAgents(4, { notify: true });
+        first.name = 'Append A <b>$&</b>';
         const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
         generateQuietPrompt.mockImplementation(request => (request.quietPrompt.includes('Append as B')
             ? Promise.resolve('Block B')
-            : Promise.reject(new Error('Provider is busy'))));
+            : Promise.reject(new Error('Provider is busy <b>$&</b>'))));
         const message = { mes: 'Original reply', is_user: false, is_system: false, extra: {} };
         chat.push(message);
         const { initAgentRunner } = await import('../public/scripts/extensions/in-chat-agents/agent-runner.js');
@@ -8730,10 +8732,11 @@ describe('in-chat agent post-processing runner', () => {
         expect(globalThis.toastr.error).toHaveBeenCalledTimes(1);
         const [text, title] = globalThis.toastr.error.mock.calls[0];
         expect(title).toBe('In-Chat Agents');
-        expect(text).toContain('3 Agents failed: Append A, Append C, Append D.');
-        expect(text).toContain('Provider is busy');
-        const failureLogs = warn.mock.calls.filter(([line]) => /failed in agent "Append [ACD]"/.test(String(line)));
-        expect(failureLogs).toHaveLength(3);
+        expect(text).toContain('Agents that failed (3): Append A <b>$&</b>, Append C, Append D.');
+        expect(text).toContain('Provider is busy <b>$&</b>');
+        for (const name of [first.name, 'Append C', 'Append D']) {
+            expect(warn.mock.calls.filter(([line]) => String(line).includes(`failed in agent "${name}"`))).toHaveLength(1);
+        }
         expect(message.mes).toContain('Block B');
         warn.mockRestore();
         await new Promise(resolve => setTimeout(resolve, 5));

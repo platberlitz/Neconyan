@@ -25,7 +25,8 @@ import { callGenericPopup, Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
 import { StructuredCloneMap } from './util/StructuredCloneMap.js';
 import { foldSearchText } from './util/fuzzy-search.js';
 import { renderTemplateAsync } from './templates.js';
-import { t } from './i18n.js';
+import * as i18n from './i18n.js';
+import { formatInterfaceSlots } from './localization-format.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { setPersonaDescription, updatePersonaLorebookActions } from './personas.js';
 import { getFreeCharacterBookEntryId, serializeCharacterBookKeys, serializeWorldInfoEntry } from './world-info-character-book.js';
@@ -50,6 +51,8 @@ import { clearLorebookNotice, filterUntoldLorebookLinks, findMissingLorebookLink
 import { linkPointsAt } from './lorebook-link-rewrite.js';
 
 // Neconyan divergence: World Info is integrated with the fork shell and auxiliary lorebook sources while retaining upstream scan helpers.
+const { t, translate } = i18n;
+
 export const world_info_insertion_strategy = {
     evenly: 0,
     character_first: 1,
@@ -6179,7 +6182,12 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
                     console.debug('[WI] --- BUDGET OVERFLOW CHECK ---');
                     if (world_info_overflow_alert) {
                         console.warn(`[WI] budget of ${budget} reached, stopping after ${allActivatedEntries.size} entries`);
-                        toastr.warning(`Lorebook size limit reached after ${allActivatedEntries.size} entries.`, 'World Info');
+                        const included = allActivatedEntries.size;
+                        const message = formatInterfaceSlots(
+                            translate('Lorebook size limit reached. Entries included so far: ${0}.', 'scoped.world_info.budget_reached', { fallbackKey: included !== 1 || i18n.getCurrentLocale?.() === 'tr-tr' ? 'Lorebook size limit reached after ${0} entries.' : undefined }),
+                            i18n, included,
+                        );
+                        toastr.warning(message, 'World Info')?.find?.('.toast-message').attr('data-i18n-ignore', '');
                     } else {
                         console.debug(`[WI] budget of ${budget} reached, stopping after ${allActivatedEntries.size} entries`);
                     }

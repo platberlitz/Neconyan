@@ -36,7 +36,7 @@ for (const viewport of [{ width: 393, height: 852, name: 'phone' }, { width: 128
                 skip?.click();
             });
             await expect(page.locator('#send_but')).toBeVisible();
-            await expect(page.getByText(/Last known activity: 58 messages/)).toBeVisible();
+            await expect(page.getByText(/Last known activity\. Message count: 58\./)).toBeVisible();
             const overlap = await page.evaluate(() => {
                 const notice = document.querySelector('#neconyan-crash-notice')?.getBoundingClientRect();
                 const send = document.querySelector('#send_but')?.getBoundingClientRect();

@@ -5,7 +5,8 @@ import { SlashCommand } from './slash-commands/SlashCommand.js';
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { createThumbnail, flashHighlight, getBase64Async, stringFormat, debounce, setupScrollToTop, saveBase64AsFile, getFileExtension, sortIgnoreCaseAndAccents } from './utils.js';
 import { debounce_timeout } from './constants.js';
-import { t } from './i18n.js';
+import { getCurrentLocale, t, translate } from './i18n.js';
+import { formatInterfaceSlots } from './localization-format.js';
 import { callGenericPopup, Popup, POPUP_TYPE } from './popup.js';
 import { groups, selected_group } from './group-chats.js';
 import { humanizedDateTime } from './RossAscends-mods.js';
@@ -727,7 +728,8 @@ async function onDeleteSelectedBackgrounds() {
         if (failed.length) {
             toastr.error(t`${deleted.length} deleted; ${failed.length} could not be deleted.`);
         } else {
-            toastr.success(t`${deleted.length} backgrounds deleted.`);
+            const frame = translate('Backgrounds deleted: ${0}.', 'scoped.backgrounds.deleted', { fallbackKey: '${0} backgrounds deleted.' });
+            toastr.success(formatInterfaceSlots(frame, { getCurrentLocale }, deleted.length))?.find?.('.toast-message').attr('data-i18n-ignore', '');
             setBackgroundSelectionMode(false);
         }
     } finally {
@@ -757,7 +759,8 @@ async function onRestoreDefaultBackgrounds() {
         if (failed.length) {
             toastr.error(t`${restored.length} restored; ${failed.length} could not be restored.`);
         } else if (restored.length) {
-            toastr.success(t`${restored.length} default backgrounds restored.`);
+            const frame = translate('Default backgrounds restored: ${0}.', 'scoped.backgrounds.defaults_restored', { fallbackKey: '${0} default backgrounds restored.' });
+            toastr.success(formatInterfaceSlots(frame, { getCurrentLocale }, restored.length))?.find?.('.toast-message').attr('data-i18n-ignore', '');
         } else {
             toastr.info(t`All default backgrounds are already present.`);
         }

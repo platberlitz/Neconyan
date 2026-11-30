@@ -263,9 +263,11 @@ import {
 // Neconyan divergence: Conversation capability registry bridge.
 import { registerExtensionCapability } from "../../neconyan-conversation/extension-capabilities.js";
 // Neconyan divergence: translated captions keep names exact.
-import { t, translate } from "../../i18n.js";
-import { formatLocaleSlots } from "../../localization-format.js";
+import * as i18n from "../../i18n.js";
+import { formatInterfaceCount, formatInterfaceSlots, formatLocaleSlots } from "../../localization-format.js";
 import { bindImageInputRefreshEvents, bindImageInputRefreshPage } from "./lib/image-input-refresh.js";
+
+const { t, translate } = i18n;
 
 function getRandomArtist() {
     return QIG_ARTISTS[Math.floor(Math.random() * QIG_ARTISTS.length)];
@@ -13599,7 +13601,12 @@ async function genPixAI(prompt, negative, s, signal) {
     if (!apiKey) throw new Error("PixAI API key required");
     const seed = resolveRandomSeed(s.seed, s);
     const { body, effectiveParameters } = buildPixaiImageRequestFromSettings(s, prompt, negative, seed);
-    if (body.prompt.length < String(prompt || "").length) log(`PixAI: prompt shortened to ${body.prompt.length} characters`);
+    if (body.prompt.length < String(prompt || "").length) {
+        log(formatInterfaceSlots(
+            translate('PixAI: prompt shortened. Character count: ${0}', 'scoped.qig.pixai_prompt_shortened', { fallbackKey: 'PixAI: prompt shortened to ${0} characters' }),
+            i18n, body.prompt.length,
+        ));
+    }
     const taskId = await createPixaiTask({ body, apiKey, fetchImpl: fetch, signal });
     log(`PixAI: task ${taskId} submitted`);
     // PixAI has no cancel endpoint: a cancelled run stops polling, and the task still finishes on PixAI.
@@ -15380,7 +15387,7 @@ function renderContextualFiltersSummary(container, viewState = getContextualFilt
         : (viewState.currentCharId != null
             ? (viewState.charName || t`Current character`)
             : (viewState.activeCharacterCount > 0
-                ? (viewState.activeCharacterCount === 1 ? t`1 active character in group context` : t`${viewState.activeCharacterCount} active characters in group context`)
+                ? formatInterfaceCount("qig_active_group_characters", viewState.activeCharacterCount, i18n)
                 : t`Global-only context`));
     const scopeParts = [];
     if (viewState.cardFilters.length) scopeParts.push(plural(viewState.cardFilters.length, "card-only filter"));

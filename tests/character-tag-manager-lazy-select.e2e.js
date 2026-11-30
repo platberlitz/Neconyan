@@ -1,5 +1,6 @@
-/* global window */
+/* global localStorage, window */
 import { expect, test } from '@playwright/test';
+import { isolateSettingsSaves } from './chat-scroll-regression-helpers.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -90,6 +91,63 @@ async function removeTestTag(request, page, tagName, tagId) {
 
     throw new Error(`Could not clean up test tag '${tagName}'.`);
 }
+
+test.describe('scoped tag captions', () => {
+    test.use({ serviceWorkers: 'block' });
+
+    test('tag deletion confirmation and Undo preserve the name and both assignments', async ({ page }) => {
+        test.setTimeout(120000);
+        const id = 'wave2-tag';
+        const name = 'Tiny <b>cat</b> $& ${0}';
+        const owners = ['wave2-a.png', 'wave2-b.png'];
+        const locale = 'ar-sa';
+        const numeral = count => new Intl.NumberFormat(locale).format(count);
+        const expected = `Confirm '${name}' / ${numeral(1)}`;
+        await page.addInitScript(lang => localStorage.setItem('language', lang), locale);
+        await page.route('**/locales/ar-sa.json', route => route.fulfill({ json: {} }));
+        await page.route('**/locales/neconyan/ar-sa.json', route => route.fulfill({ json: {
+            'scoped.count.tags_confirm_delete_one': 'Confirm ${1} / ${0}',
+            'scoped.tags.deleted_items': 'Deleted count = ${0}',
+            'scoped.tags.restored_items': 'Assignments = ${1} / Tags = ${0}',
+            [expected]: 'Unexpected second translation',
+        } }));
+        await isolateSettingsSaves(page, settings => {
+            settings.tags = [{ id, name }];
+            settings.tag_map = Object.fromEntries(owners.map(owner => [owner, [id]]));
+        });
+
+        await openTagManager(page);
+        const root = page.locator('#tag_view_list:visible');
+        const tools = root.locator('#neconyan_tag_maintenance');
+        if (!await tools.evaluate(details => details.open)) await tools.locator('summary').click();
+        await root.locator('.tag_view_bulk_delete_toggle').click();
+        const row = root.locator('.tag_view_item[id="wave2-tag"]');
+        await row.locator('.neconyan-tag-select').check();
+        await root.locator('#tag_bulk_delete_confirm').click();
+        const body = page.locator('#neconyan_tag_manager_confirm:visible');
+        await expect(body).toHaveText(expected);
+        await expect(body.locator('b')).toHaveCount(0);
+        await expect(body).toHaveAttribute('data-i18n-ignore', '');
+
+        const saved = present => page.waitForRequest(request => {
+            if (!request.url().endsWith('/api/settings/save') || request.method() !== 'POST') return false;
+            const settings = request.postDataJSON();
+            return settings.tags.some(tag => tag.id === id && tag.name === name) === present
+                && owners.every(owner => settings.tag_map[owner]?.includes(id) === present);
+        });
+        await Promise.all([
+            saved(false),
+            body.locator('xpath=ancestor::dialog').locator('.popup-button-ok').click(),
+        ]);
+        await expect(row).toHaveCount(0);
+        await expect(root.locator('.neconyan-tag-undo-text')).toHaveText(`Deleted count = ${numeral(1)}`);
+        await Promise.all([saved(true), root.locator('.tag_view_undo').click()]);
+        await expect(row).toBeVisible();
+        await expect(page.locator('.toast-success .toast-message').filter({
+            hasText: `Assignments = ${numeral(2)} / Tags = ${numeral(1)}`,
+        })).toBeVisible();
+    });
+});
 
 test('lazy entity tag select keeps its empty placeholder and assigns the created tag', async ({ page, request }) => {
     test.setTimeout(120000);

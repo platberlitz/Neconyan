@@ -1,4 +1,5 @@
-import { t } from './i18n.js';
+import { getCurrentLocale, t, translate } from './i18n.js';
+import { formatInterfaceCount, formatInterfaceSlots } from './localization-format.js';
 import { getAssistantIconSrc } from './neconyan-assistant-art.js';
 import {
     MISO_GUIDE_ANSWERS_VERSION,
@@ -12,6 +13,7 @@ import {
     sortMisoTargetsForApply,
 } from './miso-settings-recommendations.js';
 
+const guideI18n = { translate, getCurrentLocale };
 const GUIDE_ROOT_ID = 'nn-settings-miso-guide';
 const GUIDE_TRIGGER_ID = 'nn-settings-ask-miso';
 const SHELL_APPEARANCE_CONTROL_IDS = new Set([
@@ -34,7 +36,9 @@ function button(label, className = 'menu_button') {
 }
 
 function appliedMessage(count) {
-    return count === 1 ? t`Applied 1 setting.` : t`Applied ${count} settings.`;
+    return formatInterfaceSlots(translate('Settings applied: ${0}.', 'scoped.miso.settings_applied', {
+        fallbackKey: getCurrentLocale() === 'tr-tr' ? (count === 1 ? 'Applied 1 setting.' : 'Applied ${0} settings.') : undefined,
+    }), guideI18n, count);
 }
 
 function readSavedAnswers(deps) {
@@ -127,7 +131,8 @@ export function createMisoSettingsGuide({ root, deps = {} }) {
         if (portrait.getAttribute('src') !== next) portrait.src = next;
     }
 
-    function setStatus(text = '', tone = '') {
+    function setStatus(text = '', tone = '', localized = false) {
+        statusRegion.toggleAttribute('data-i18n-ignore', localized);
         status = { text: String(text ?? ''), tone };
         statusRegion.textContent = status.text;
         statusRegion.dataset.tone = tone;
@@ -422,8 +427,9 @@ export function createMisoSettingsGuide({ root, deps = {} }) {
     function updatePrimaryButton() {
         if (!primaryButton) return;
         const count = selectedPickCount();
+        primaryButton.toggleAttribute('data-i18n-ignore', Boolean(count));
         primaryButton.textContent = count
-            ? (count === 1 ? t`Apply 1 setting` : t`Apply ${count} settings`)
+            ? formatInterfaceCount('miso_apply_settings', count, guideI18n)
             : t`Tick at least one setting`;
         primaryButton.disabled = busy || Boolean(blockedReason()) || count === 0;
         primaryButton.setAttribute('aria-busy', String(busy));
@@ -522,7 +528,9 @@ export function createMisoSettingsGuide({ root, deps = {} }) {
 
         const applied = undoState ? element('div', 'nn-miso-guide-applied') : null;
         if (applied) {
-            applied.append(element('span', '', appliedMessage(undoState.settings.length)));
+            const countLabel = element('span', '', appliedMessage(undoState.settings.length));
+            countLabel.setAttribute('data-i18n-ignore', '');
+            applied.append(countLabel);
             const undo = button(t`Undo`);
             undo.id = 'nn-miso-guide-undo';
             undo.disabled = busy || Boolean(undoBlockedReason);
@@ -578,7 +586,7 @@ export function createMisoSettingsGuide({ root, deps = {} }) {
         }
 
         busy = true;
-        setStatus(selected.length === 1 ? t`Applying 1 setting…` : t`Applying ${selected.length} settings…`, 'working');
+        setStatus(formatInterfaceCount('miso_applying_settings', selected.length, guideI18n), 'working', true);
         render();
         let snapshot = null;
         let rolledBack = false;
@@ -608,7 +616,7 @@ export function createMisoSettingsGuide({ root, deps = {} }) {
                 preferences,
             };
             undoBlockedReason = '';
-            setStatus(appliedMessage(selected.length), 'saved');
+            setStatus(appliedMessage(selected.length), 'saved', true);
             deps.onApplied?.();
             computeResults();
             view = 'results';
@@ -646,7 +654,7 @@ export function createMisoSettingsGuide({ root, deps = {} }) {
         }
         const current = undoState;
         busy = true;
-        setStatus(current.settings.length === 1 ? t`Putting 1 setting back…` : t`Putting ${current.settings.length} settings back…`, 'working');
+        setStatus(formatInterfaceCount('miso_restoring_settings', current.settings.length, guideI18n), 'working', true);
         render();
         try {
             if (typeof deps.restoreSnapshot !== 'function') throw new Error(t`That change cannot be undone from here.`);
@@ -660,7 +668,11 @@ export function createMisoSettingsGuide({ root, deps = {} }) {
             if (failed) throw new Error(t`${failed.title} did not return to its earlier value. Check it in Settings.`);
             undoState = null;
             undoBlockedReason = '';
-            setStatus(current.settings.length === 1 ? t`Put 1 setting back.` : t`Put ${current.settings.length} settings back.`, 'saved');
+            const restored = current.settings.length;
+            const frame = translate('Settings put back: ${0}.', 'scoped.miso.settings_restored', {
+                fallbackKey: getCurrentLocale() === 'tr-tr' ? (restored === 1 ? 'Put 1 setting back.' : 'Put ${0} settings back.') : undefined,
+            });
+            setStatus(formatInterfaceSlots(frame, guideI18n, restored), 'saved', true);
             deps.onApplied?.();
             computeResults();
         } catch (error) {

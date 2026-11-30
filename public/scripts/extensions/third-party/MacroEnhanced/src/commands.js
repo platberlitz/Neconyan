@@ -1,3 +1,4 @@
+import { formatLocaleSlots } from '../../../../localization-format.js';
 import { isEngineAvailable } from './engine-gate.js';
 import { getRegisteredNames } from './registration.js';
 import { getChatState, peekChatState, touchChatState } from './chat-state.js';
@@ -150,9 +151,16 @@ export function registerCommands() {
                 const bookName = named?.book ? String(named.book) : undefined;
                 const { entry, missing } = findEntry(liveCtx, entryName, bookName);
                 if (!entry) {
-                    return missing.length
-                        ? `Lorebook(s) still loading: ${missing.join(', ')}. Try again.`
-                        : `No entry named "${entryName}" found.`;
+                    if (!missing.length) return `No entry named "${entryName}" found.`;
+                    const { translate = text => text } = liveCtx;
+                    const language = liveCtx.getCurrentLocale?.()?.split('-')[0];
+                    // These shipped captions use a neutral noun, or a verb that agrees with this list.
+                    // Other older translations show both noun endings (for example, "Lorebook(s)").
+                    const compatible = ['it', 'ja', 'ko', 'th', 'vi', 'zh'].includes(language)
+                        || (language === 'ru' && missing.length > 1)
+                        || (language === 'uk' && missing.length === 1);
+                    return formatLocaleSlots(translate('Still loading: ${0}. Try again when the lorebooks have loaded.',
+                        'scoped.macro_enhanced.lore_loading', { fallbackKey: compatible ? 'Lorebook(s) still loading: ${0}. try again.' : undefined }), missing.join(', '));
                 }
                 return String(entry.content ?? '');
             },

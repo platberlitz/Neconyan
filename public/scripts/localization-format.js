@@ -52,6 +52,190 @@ export function formatLocalizedList(items, locale, type, getJoiner) {
 
 // Keep the literal registrations with their grammatical sense so the catalogue can extract each category.
 const interfaceCounts = {
+    games_mines_won: {
+        zero: translate => translate('Field cleared. Every safe cell uncovered in ${0} moves.', 'scoped.count.games_mines_won_zero'),
+        one: translate => translate('Field cleared. Every safe cell uncovered in ${0} move.', 'scoped.count.games_mines_won_one'),
+        two: translate => translate('Field cleared. Every safe cell uncovered in ${0} moves.', 'scoped.count.games_mines_won_two'),
+        few: translate => translate('Field cleared. Every safe cell uncovered in ${0} moves.', 'scoped.count.games_mines_won_few'),
+        many: translate => translate('Field cleared. Every safe cell uncovered in ${0} moves.', 'scoped.count.games_mines_won_many'),
+        other: translate => translate('Field cleared. Every safe cell uncovered in ${0} moves.', 'scoped.count.games_mines_won_other'),
+    },
+    games_picross_solved: {
+        zero: translate => translate('Puzzle solved. Every clue reads correctly after ${0} taps.', 'scoped.count.games_picross_solved_zero'),
+        one: translate => translate('Puzzle solved. Every clue reads correctly after ${0} tap.', 'scoped.count.games_picross_solved_one'),
+        two: translate => translate('Puzzle solved. Every clue reads correctly after ${0} taps.', 'scoped.count.games_picross_solved_two'),
+        few: translate => translate('Puzzle solved. Every clue reads correctly after ${0} taps.', 'scoped.count.games_picross_solved_few'),
+        many: translate => translate('Puzzle solved. Every clue reads correctly after ${0} taps.', 'scoped.count.games_picross_solved_many'),
+        other: translate => translate('Puzzle solved. Every clue reads correctly after ${0} taps.', 'scoped.count.games_picross_solved_other'),
+    },
+    purrk_resting: {
+        zero: translate => translate('Resting for ${0} turns', 'scoped.count.purrk_resting_zero'),
+        one: translate => translate('Resting for ${0} turn', 'scoped.count.purrk_resting_one'),
+        two: translate => translate('Resting for ${0} turns', 'scoped.count.purrk_resting_two'),
+        few: translate => translate('Resting for ${0} turns', 'scoped.count.purrk_resting_few'),
+        many: translate => translate('Resting for ${0} turns', 'scoped.count.purrk_resting_many'),
+        other: translate => translate('Resting for ${0} turns', 'scoped.count.purrk_resting_other'),
+    },
+    scene_director_timeout: {
+        zero: translate => translate('The Scene Director took longer than ${0} seconds, so the usual order picked who speaks. A faster connection profile for the director, in the group\'s settings, helps.', 'scoped.count.scene_director_timeout_zero'),
+        one: translate => translate('The Scene Director took longer than ${0} second, so the usual order picked who speaks. A faster connection profile for the director, in the group\'s settings, helps.', 'scoped.count.scene_director_timeout_one'),
+        two: translate => translate('The Scene Director took longer than ${0} seconds, so the usual order picked who speaks. A faster connection profile for the director, in the group\'s settings, helps.', 'scoped.count.scene_director_timeout_two'),
+        few: translate => translate('The Scene Director took longer than ${0} seconds, so the usual order picked who speaks. A faster connection profile for the director, in the group\'s settings, helps.', 'scoped.count.scene_director_timeout_few'),
+        many: translate => translate('The Scene Director took longer than ${0} seconds, so the usual order picked who speaks. A faster connection profile for the director, in the group\'s settings, helps.', 'scoped.count.scene_director_timeout_many'),
+        other: translate => translate('The Scene Director took longer than ${0} seconds, so the usual order picked who speaks. A faster connection profile for the director, in the group\'s settings, helps.', 'scoped.count.scene_director_timeout_other'),
+    },
+    scene_director_last_timeout: {
+        zero: translate => translate('Last turn: the Scene Director took longer than ${0} seconds, so the usual order picked the speaker.', 'scoped.count.scene_director_last_timeout_zero'),
+        one: translate => translate('Last turn: the Scene Director took longer than ${0} second, so the usual order picked the speaker.', 'scoped.count.scene_director_last_timeout_one'),
+        two: translate => translate('Last turn: the Scene Director took longer than ${0} seconds, so the usual order picked the speaker.', 'scoped.count.scene_director_last_timeout_two'),
+        few: translate => translate('Last turn: the Scene Director took longer than ${0} seconds, so the usual order picked the speaker.', 'scoped.count.scene_director_last_timeout_few'),
+        many: translate => translate('Last turn: the Scene Director took longer than ${0} seconds, so the usual order picked the speaker.', 'scoped.count.scene_director_last_timeout_many'),
+        other: translate => translate('Last turn: the Scene Director took longer than ${0} seconds, so the usual order picked the speaker.', 'scoped.count.scene_director_last_timeout_other'),
+    },
+    ica_update_all_confirm: {
+        zero: translate => translate('Update ${0} agents to their latest templates? Your companion settings, context choices, enabled state, pin, order and profile overrides will be kept.', 'scoped.count.ica_update_all_confirm_zero'),
+        one: translate => translate('Update ${0} agent to its latest template? Your companion settings, context choices, enabled state, pin, order and profile overrides will be kept.', 'scoped.count.ica_update_all_confirm_one'),
+        two: translate => translate('Update ${0} agents to their latest templates? Your companion settings, context choices, enabled state, pin, order and profile overrides will be kept.', 'scoped.count.ica_update_all_confirm_two'),
+        few: translate => translate('Update ${0} agents to their latest templates? Your companion settings, context choices, enabled state, pin, order and profile overrides will be kept.', 'scoped.count.ica_update_all_confirm_few'),
+        many: translate => translate('Update ${0} agents to their latest templates? Your companion settings, context choices, enabled state, pin, order and profile overrides will be kept.', 'scoped.count.ica_update_all_confirm_many'),
+        other: translate => translate('Update ${0} agents to their latest templates? Your companion settings, context choices, enabled state, pin, order and profile overrides will be kept.', 'scoped.count.ica_update_all_confirm_other'),
+    },
+    ica_update_all_title: {
+        zero: translate => translate('Update ${0} agents that have a newer version', 'scoped.count.ica_update_all_title_zero'),
+        one: translate => translate('Update ${0} agent that has a newer version', 'scoped.count.ica_update_all_title_one'),
+        two: translate => translate('Update ${0} agents that have a newer version', 'scoped.count.ica_update_all_title_two'),
+        few: translate => translate('Update ${0} agents that have a newer version', 'scoped.count.ica_update_all_title_few'),
+        many: translate => translate('Update ${0} agents that have a newer version', 'scoped.count.ica_update_all_title_many'),
+        other: translate => translate('Update ${0} agents that have a newer version', 'scoped.count.ica_update_all_title_other'),
+    },
+    scratchpad_review_all: {
+        zero: translate => translate('Review all ${0} changes', 'scoped.count.scratchpad_review_all_zero'),
+        one: translate => translate('Review ${0} open change', 'scoped.count.scratchpad_review_all_one'),
+        two: translate => translate('Review all ${0} changes', 'scoped.count.scratchpad_review_all_two'),
+        few: translate => translate('Review all ${0} changes', 'scoped.count.scratchpad_review_all_few'),
+        many: translate => translate('Review all ${0} changes', 'scoped.count.scratchpad_review_all_many'),
+        other: translate => translate('Review all ${0} changes', 'scoped.count.scratchpad_review_all_other'),
+    },
+    scratchpad_review: {
+        zero: translate => translate('Review ${0} changes', 'scoped.count.scratchpad_review_zero'),
+        one: translate => translate('Review ${0} change', 'scoped.count.scratchpad_review_one'),
+        two: translate => translate('Review ${0} changes', 'scoped.count.scratchpad_review_two'),
+        few: translate => translate('Review ${0} changes', 'scoped.count.scratchpad_review_few'),
+        many: translate => translate('Review ${0} changes', 'scoped.count.scratchpad_review_many'),
+        other: translate => translate('Review ${0} changes', 'scoped.count.scratchpad_review_other'),
+    },
+    scratchpad_summary_coverage: {
+        zero: translate => translate('Covers ${0} earlier messages. Checked against the conversation before each use; rebuilt if those messages change.', 'scoped.count.scratchpad_summary_coverage_zero'),
+        one: translate => translate('Covers ${0} earlier message. Checked against the conversation before each use; rebuilt if that message changes.', 'scoped.count.scratchpad_summary_coverage_one'),
+        two: translate => translate('Covers ${0} earlier messages. Checked against the conversation before each use; rebuilt if those messages change.', 'scoped.count.scratchpad_summary_coverage_two'),
+        few: translate => translate('Covers ${0} earlier messages. Checked against the conversation before each use; rebuilt if those messages change.', 'scoped.count.scratchpad_summary_coverage_few'),
+        many: translate => translate('Covers ${0} earlier messages. Checked against the conversation before each use; rebuilt if those messages change.', 'scoped.count.scratchpad_summary_coverage_many'),
+        other: translate => translate('Covers ${0} earlier messages. Checked against the conversation before each use; rebuilt if those messages change.', 'scoped.count.scratchpad_summary_coverage_other'),
+    },
+    scratchpad_other_matches_truncated: {
+        zero: translate => translate('Showing the ${0} most recent matches in your other lists. Narrow the search to see the rest.', 'scoped.count.scratchpad_other_matches_truncated_zero'),
+        one: translate => translate('Showing ${0} match from your other lists, starting with the most recent. Narrow the search to see the rest.', 'scoped.count.scratchpad_other_matches_truncated_one'),
+        two: translate => translate('Showing the ${0} most recent matches in your other lists. Narrow the search to see the rest.', 'scoped.count.scratchpad_other_matches_truncated_two'),
+        few: translate => translate('Showing the ${0} most recent matches in your other lists. Narrow the search to see the rest.', 'scoped.count.scratchpad_other_matches_truncated_few'),
+        many: translate => translate('Showing the ${0} most recent matches in your other lists. Narrow the search to see the rest.', 'scoped.count.scratchpad_other_matches_truncated_many'),
+        other: translate => translate('Showing the ${0} most recent matches in your other lists. Narrow the search to see the rest.', 'scoped.count.scratchpad_other_matches_truncated_other'),
+    },
+    scratchpad_share_depth: {
+        zero: translate => translate('Reads ${0} recent messages instead of ${1}.', 'scoped.count.scratchpad_share_depth_zero'),
+        one: translate => translate('Reads ${0} recent message instead of ${1}.', 'scoped.count.scratchpad_share_depth_one'),
+        two: translate => translate('Reads ${0} recent messages instead of ${1}.', 'scoped.count.scratchpad_share_depth_two'),
+        few: translate => translate('Reads ${0} recent messages instead of ${1}.', 'scoped.count.scratchpad_share_depth_few'),
+        many: translate => translate('Reads ${0} recent messages instead of ${1}.', 'scoped.count.scratchpad_share_depth_many'),
+        other: translate => translate('Reads ${0} recent messages instead of ${1}.', 'scoped.count.scratchpad_share_depth_other'),
+    },
+    scratchpad_unsaved_changes: {
+        zero: translate => translate('${0} changes were not saved', 'scoped.count.scratchpad_unsaved_changes_zero'),
+        one: translate => translate('${0} change was not saved', 'scoped.count.scratchpad_unsaved_changes_one'),
+        two: translate => translate('${0} changes were not saved', 'scoped.count.scratchpad_unsaved_changes_two'),
+        few: translate => translate('${0} changes were not saved', 'scoped.count.scratchpad_unsaved_changes_few'),
+        many: translate => translate('${0} changes were not saved', 'scoped.count.scratchpad_unsaved_changes_many'),
+        other: translate => translate('${0} changes were not saved', 'scoped.count.scratchpad_unsaved_changes_other'),
+    },
+    scratchpad_notes: {
+        zero: translate => translate('${0} notes', 'scoped.count.scratchpad_notes_zero'),
+        one: translate => translate('${0} note', 'scoped.count.scratchpad_notes_one'),
+        two: translate => translate('${0} notes', 'scoped.count.scratchpad_notes_two'),
+        few: translate => translate('${0} notes', 'scoped.count.scratchpad_notes_few'),
+        many: translate => translate('${0} notes', 'scoped.count.scratchpad_notes_many'),
+        other: translate => translate('${0} notes', 'scoped.count.scratchpad_notes_other'),
+    },
+    scratchpad_other_matches: {
+        zero: translate => translate('${0} matches in your other lists.', 'scoped.count.scratchpad_other_matches_zero'),
+        one: translate => translate('${0} match in your other lists.', 'scoped.count.scratchpad_other_matches_one'),
+        two: translate => translate('${0} matches in your other lists.', 'scoped.count.scratchpad_other_matches_two'),
+        few: translate => translate('${0} matches in your other lists.', 'scoped.count.scratchpad_other_matches_few'),
+        many: translate => translate('${0} matches in your other lists.', 'scoped.count.scratchpad_other_matches_many'),
+        other: translate => translate('${0} matches in your other lists.', 'scoped.count.scratchpad_other_matches_other'),
+    },
+    catelier_remove_greetings: {
+        zero: translate => translate('Removes all ${0} alternate greetings.', 'scoped.count.catelier_remove_greetings_zero'),
+        one: translate => translate('Removes ${0} alternate greeting.', 'scoped.count.catelier_remove_greetings_one'),
+        two: translate => translate('Removes all ${0} alternate greetings.', 'scoped.count.catelier_remove_greetings_two'),
+        few: translate => translate('Removes all ${0} alternate greetings.', 'scoped.count.catelier_remove_greetings_few'),
+        many: translate => translate('Removes all ${0} alternate greetings.', 'scoped.count.catelier_remove_greetings_many'),
+        other: translate => translate('Removes all ${0} alternate greetings.', 'scoped.count.catelier_remove_greetings_other'),
+    },
+    qig_active_group_characters: {
+        zero: translate => translate('${0} active characters in group context', 'scoped.count.qig_active_group_characters_zero'),
+        one: translate => translate('${0} active character in group context', 'scoped.count.qig_active_group_characters_one'),
+        two: translate => translate('${0} active characters in group context', 'scoped.count.qig_active_group_characters_two'),
+        few: translate => translate('${0} active characters in group context', 'scoped.count.qig_active_group_characters_few'),
+        many: translate => translate('${0} active characters in group context', 'scoped.count.qig_active_group_characters_many'),
+        other: translate => translate('${0} active characters in group context', 'scoped.count.qig_active_group_characters_other'),
+    },
+    tags_confirm_delete: {
+        zero: translate => translate('Delete ${0} tags (${1})? Their assignments are removed too, and Undo stays available in this window.', 'scoped.count.tags_confirm_delete_zero'),
+        one: translate => translate('Delete ${0} tag (${1})? Its assignments are removed too, and Undo stays available in this window.', 'scoped.count.tags_confirm_delete_one'),
+        two: translate => translate('Delete ${0} tags (${1})? Their assignments are removed too, and Undo stays available in this window.', 'scoped.count.tags_confirm_delete_two'),
+        few: translate => translate('Delete ${0} tags (${1})? Their assignments are removed too, and Undo stays available in this window.', 'scoped.count.tags_confirm_delete_few'),
+        many: translate => translate('Delete ${0} tags (${1})? Their assignments are removed too, and Undo stays available in this window.', 'scoped.count.tags_confirm_delete_many'),
+        other: translate => translate('Delete ${0} tags (${1})? Their assignments are removed too, and Undo stays available in this window.', 'scoped.count.tags_confirm_delete_other'),
+    },
+    folder_character_count: {
+        zero: translate => translate('${0} characters', 'scoped.count.folder_character_count_zero'),
+        one: translate => translate('${0} character', 'scoped.count.folder_character_count_one'),
+        two: translate => translate('${0} characters', 'scoped.count.folder_character_count_two'),
+        few: translate => translate('${0} characters', 'scoped.count.folder_character_count_few'),
+        many: translate => translate('${0} characters', 'scoped.count.folder_character_count_many'),
+        other: translate => translate('${0} characters', 'scoped.count.folder_character_count_other'),
+    },
+    macro_forget_chat_values: {
+        zero: translate => translate('Forget all ${0} saved values in this chat?', 'scoped.count.macro_forget_chat_values_zero'),
+        one: translate => translate('Forget ${0} saved value in this chat?', 'scoped.count.macro_forget_chat_values_one'),
+        two: translate => translate('Forget all ${0} saved values in this chat?', 'scoped.count.macro_forget_chat_values_two'),
+        few: translate => translate('Forget all ${0} saved values in this chat?', 'scoped.count.macro_forget_chat_values_few'),
+        many: translate => translate('Forget all ${0} saved values in this chat?', 'scoped.count.macro_forget_chat_values_many'),
+        other: translate => translate('Forget all ${0} saved values in this chat?', 'scoped.count.macro_forget_chat_values_other'),
+    },
+    miso_apply_settings: {
+        zero: translate => translate('Apply ${0} settings', 'scoped.count.miso_apply_settings_zero'),
+        one: translate => translate('Apply ${0} setting', 'scoped.count.miso_apply_settings_one'),
+        two: translate => translate('Apply ${0} settings', 'scoped.count.miso_apply_settings_two'),
+        few: translate => translate('Apply ${0} settings', 'scoped.count.miso_apply_settings_few'),
+        many: translate => translate('Apply ${0} settings', 'scoped.count.miso_apply_settings_many'),
+        other: translate => translate('Apply ${0} settings', 'scoped.count.miso_apply_settings_other'),
+    },
+    miso_applying_settings: {
+        zero: translate => translate('Applying ${0} settings…', 'scoped.count.miso_applying_settings_zero'),
+        one: translate => translate('Applying ${0} setting…', 'scoped.count.miso_applying_settings_one'),
+        two: translate => translate('Applying ${0} settings…', 'scoped.count.miso_applying_settings_two'),
+        few: translate => translate('Applying ${0} settings…', 'scoped.count.miso_applying_settings_few'),
+        many: translate => translate('Applying ${0} settings…', 'scoped.count.miso_applying_settings_many'),
+        other: translate => translate('Applying ${0} settings…', 'scoped.count.miso_applying_settings_other'),
+    },
+    miso_restoring_settings: {
+        zero: translate => translate('Putting ${0} settings back…', 'scoped.count.miso_restoring_settings_zero'),
+        one: translate => translate('Putting ${0} setting back…', 'scoped.count.miso_restoring_settings_one'),
+        two: translate => translate('Putting ${0} settings back…', 'scoped.count.miso_restoring_settings_two'),
+        few: translate => translate('Putting ${0} settings back…', 'scoped.count.miso_restoring_settings_few'),
+        many: translate => translate('Putting ${0} settings back…', 'scoped.count.miso_restoring_settings_many'),
+        other: translate => translate('Putting ${0} settings back…', 'scoped.count.miso_restoring_settings_other'),
+    },
     creator_characters: {
         zero: translate => translate('${0} characters', 'scoped.count.creator_characters_zero'),
         one: translate => translate('${0} character', 'scoped.count.creator_characters_one'),
@@ -217,9 +401,50 @@ const interfaceCounts = {
 // These Turkish count frames predate scoped keys. Each supplied noun or adjective
 // already follows every numeral unchanged. No other locale inherits these short keys.
 const turkishCountFrames = {
+    purrk_resting: 'Resting for ${0} turn(s)',
     commands: '${0} commands', tags: '${0} tags', folders: '${0} folders', matches: '${0} matches',
     tags_selected: '${0} selected', characters_selected: '${0} selected', swipes: '${0} swipes', tokens: '${0} tokens',
 };
+
+// The other shipped bulk-update success frames refer to multiple agents, owners or templates.
+export function agentUpdateSuccessFallbackKey(count, locale) {
+    const language = languageOf(locale);
+    if (language === 'en') return;
+    if (count === 1 && !['ja', 'ko', 'th', 'zh'].includes(language)) return;
+    return 'Updated ${0} agent(s) to their latest templates.';
+}
+
+// These previously shipped Turkish frames keep the same meaning in this specific UI.
+function legacyCountKey(sense, count, language, forms) {
+    if (language === 'en') return;
+    if (sense === 'ica_update_all_title') return 'Update ${0} agent(s) that have a newer version';
+    if (language !== 'tr') return;
+    if (turkishCountFrames[sense]) return turkishCountFrames[sense];
+    const english = text => text;
+    switch (sense) {
+        case 'scene_director_timeout':
+        case 'scene_director_last_timeout':
+        case 'scratchpad_unsaved_changes':
+        case 'scratchpad_notes':
+        case 'scratchpad_other_matches':
+        case 'miso_apply_settings':
+        case 'miso_applying_settings':
+        case 'miso_restoring_settings':
+            return count === 1 ? forms.one(english).replace('${0}', '1') : forms.other(english);
+        case 'folder_character_count':
+            return count === 1 ? '1 character' : undefined;
+        case 'scratchpad_summary_coverage':
+            // The old second sentence refers to several messages.
+            return count === 1 ? undefined : forms.other(english);
+        case 'scratchpad_review_all':
+        case 'scratchpad_review':
+        case 'scratchpad_other_matches_truncated':
+        case 'catelier_remove_greetings':
+        case 'tags_confirm_delete':
+        case 'macro_forget_chat_values':
+            return forms.other(english);
+    }
+}
 
 let pluralLocale;
 let pluralRules;
@@ -238,17 +463,39 @@ function countCategory(count, locale) {
 }
 
 /** Pluralise using the raw count. A missing scoped category falls back to the English category for this number. */
-export function formatInterfaceCount(sense, count, i18n) {
+export function formatInterfaceCount(sense, count, i18n, ...additionalValues) {
     const locale = i18n?.getCurrentLocale?.() || 'en';
     const lookup = i18n?.translate;
     const forms = interfaceCounts[sense];
     const category = countCategory(count, locale);
     let frame = category && lookup && forms[category]((_english, key) => lookup('', key));
-    if (!frame && languageOf(locale) === 'tr' && turkishCountFrames[sense] && lookup) {
-        frame = lookup('', turkishCountFrames[sense]);
+    if (!frame && lookup) {
+        const legacy = legacyCountKey(sense, count, languageOf(locale), forms);
+        if (legacy) frame = lookup('', legacy);
     }
     if (!frame) frame = forms[count === 1 ? 'one' : 'other'](english => english);
-    let number = String(count);
-    try { number = count.toLocaleString(locale); } catch { /* Keep raw digits if the locale is unsupported. */ }
-    return formatLocaleSlots(frame, number);
+    return formatLocaleSlots(frame, formatLocaleNumber(count, locale), ...additionalValues);
+}
+
+let numberLocale;
+let numberFormat;
+/** Formats a numeric display slot without changing the value used by the caller. */
+export function formatLocaleNumber(value, locale) {
+    if (locale !== numberLocale) {
+        numberLocale = locale;
+        numberFormat = undefined;
+        try {
+            const candidate = new Intl.NumberFormat(locale);
+            if (languageOf(candidate.resolvedOptions().locale) === languageOf(locale)) numberFormat = candidate;
+        } catch {
+            // Keep raw digits if Intl or the selected language is unavailable.
+        }
+    }
+    return numberFormat ? numberFormat.format(value) : String(value);
+}
+
+/** Localises numeric operands while preserving names, identifiers and values supplied as text. */
+export function formatInterfaceSlots(pattern, i18n, ...values) {
+    const locale = i18n?.getCurrentLocale?.() || 'en';
+    return formatLocaleSlots(pattern, ...values.map(value => typeof value === 'number' ? formatLocaleNumber(value, locale) : value));
 }

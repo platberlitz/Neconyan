@@ -20,7 +20,7 @@ import { creatorUsesServer, continueCreatorServerWriting, renderCreatorServerReq
 import { foldSearchText } from '../util/fuzzy-search.js';
 import { isSafeCreatorImageDataUrl } from './media-url.js';
 import { translate } from '../i18n.js';
-import { formatLocaleSlots } from '../localization-format.js';
+import { formatInterfaceCount, formatLocaleSlots } from '../localization-format.js';
 
 const sections = [['dossier', 'Dossier'], ['notebooks', 'Notebook sources'], ['identity', 'Identity'], ['facts', 'Guided facts'], ['greetings', 'Greetings & examples'], ['interview', 'Interview'], ['prompts', 'Prompts'], ['lore', 'Lorebooks'], ['macros', 'Macros & pronouns'], ['regex', 'Pretty HTML'], ['game', 'Gamify'], ['portrait', 'Portrait'], ['helper', 'Writing partner'], ['agents', 'Post-process with agents'], ['instructions', 'Writing instructions'], ['metadata', 'Details'], ['preview', 'Preview & export']];
 const labels = { name: 'Display name', description: 'Description', personality: 'Personality', scenario: 'Scenario', first_mes: 'First greeting', mes_example: 'Interviewer examples', creator_notes: 'Public creator notes', system_prompt: 'Main prompt', post_history_instructions: 'Post-history instructions', creator: 'Creator', character_version: 'Card version' };
@@ -731,7 +731,12 @@ class CreatorWorkspace {
             group.append(element('h4', '', change.field === 'depth_prompt' ? 'Character’s Note' : change.field === 'alternate_greetings' ? 'Alternate greetings' : labels[change.field] || change.field));
             if (!showDiff) group.append(element('pre', 'creator-before', before || '(empty)'));
             if (change.field === 'alternate_greetings') {
-                if (!change.after.length) group.append(element('p', 'creator-muted', change.before.length ? `Removes all ${change.before.length} alternate greetings.` : 'No alternate greetings proposed.'));
+                if (!change.after.length) {
+                    const message = change.before.length
+                        ? rendered(element('p', 'creator-muted', formatInterfaceCount('catelier_remove_greetings', change.before.length, globalThis.SillyTavern?.getContext?.())))
+                        : element('p', 'creator-muted', 'No alternate greetings proposed.');
+                    group.append(message);
+                }
                 change.after.forEach((text, index) => {
                     if (change.acceptedGreetings?.includes(index)) return;
                     const diff = showDiff ? creatorProposalDiff((change.greetingBase ?? change.before)?.[index] ?? '', text) : null;

@@ -179,11 +179,14 @@ function isStrictInteger(value) {
     return typeof value === 'number' && Number.isInteger(value);
 }
 
-function validateKeywordArray(value, label, { allowCommaString = false } = {}, fail) {
+function validateKeywordArray(value, field, { allowCommaString = false } = {}, fail) {
+    const label = field === 'keys' ? 'Lorebook keys' : 'Lorebook keysecondary';
+    const tooLong = () => fail(`Each keyword in ${label} must be ${MAX_KEY_LENGTH} characters or fewer.`,
+        { kind: 'keyword-length', field, limit: MAX_KEY_LENGTH });
     if (allowCommaString && typeof value === 'string') {
         const list = value.split(',').map(item => item.trim()).filter(Boolean);
         if (list.length > MAX_LIST_ITEMS) fail(`${label} cannot have more than ${MAX_LIST_ITEMS} items.`);
-        if (list.some(item => item.length > MAX_KEY_LENGTH)) fail(`Each keyword in ${label} must be ${MAX_KEY_LENGTH} characters or fewer.`);
+        if (list.some(item => item.length > MAX_KEY_LENGTH)) tooLong();
         return list;
     }
     if (!Array.isArray(value)) fail(`${label} must be a list of strings.`);
@@ -192,7 +195,7 @@ function validateKeywordArray(value, label, { allowCommaString = false } = {}, f
     for (const item of value) {
         if (typeof item !== 'string') fail(`${label} must contain only strings.`);
         const trimmed = item.trim();
-        if (trimmed.length > MAX_KEY_LENGTH) fail(`Each keyword in ${label} must be ${MAX_KEY_LENGTH} characters or fewer.`);
+        if (trimmed.length > MAX_KEY_LENGTH) tooLong();
         if (trimmed) clean.push(trimmed);
     }
     return clean;
@@ -232,9 +235,9 @@ function validateNullableIntegerRange(value, name, min, max, defaultLabel, fail)
 export function validateLorebookField(field, value, fail) {
     switch (field) {
         case 'keys':
-            return validateKeywordArray(value, 'Lorebook keys', { allowCommaString: true }, fail);
+            return validateKeywordArray(value, 'keys', { allowCommaString: true }, fail);
         case 'keysecondary':
-            return validateKeywordArray(value, 'Lorebook keysecondary', { allowCommaString: false }, fail);
+            return validateKeywordArray(value, 'keysecondary', { allowCommaString: false }, fail);
         case 'selective':
         case 'constant':
         case 'useProbability':
@@ -270,7 +273,7 @@ export function validateLorebookField(field, value, fail) {
             return value;
         case 'outletName':
             if (typeof value !== 'string' || value.length > MAX_OUTLET_LENGTH) {
-                fail(`Lorebook outletName must be text up to ${MAX_OUTLET_LENGTH} characters.`);
+                fail(`Lorebook outletName must be text up to ${MAX_OUTLET_LENGTH} characters.`, { kind: 'outletName-length', limit: MAX_OUTLET_LENGTH });
             }
             return value.trim();
         case 'depth':
@@ -284,7 +287,7 @@ export function validateLorebookField(field, value, fail) {
             return false;
         case 'group':
             if (typeof value !== 'string' || value.length > MAX_GROUP_LENGTH) {
-                fail(`Lorebook group must be text up to ${MAX_GROUP_LENGTH} characters.`);
+                fail(`Lorebook group must be text up to ${MAX_GROUP_LENGTH} characters.`, { kind: 'group-length', limit: MAX_GROUP_LENGTH });
             }
             return value.trim();
         case 'groupWeight':

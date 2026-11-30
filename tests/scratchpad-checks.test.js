@@ -132,9 +132,13 @@ describe('Scratchpad card checks', () => {
         }));
     });
 
-    test('warns when permanent card text takes over half the context', async () => {
-        const result = await checkCharacterCard(card(), { contextSize: 10, countTokens: () => 6 });
-        expect(result.findings).toContainEqual(expect.objectContaining({ rule: 'card-permanent-tokens', severity: 'warning' }));
+    test.each([
+        [6, 'warning', 'Permanent text uses about 6 of 10 context tokens, over half the context.'],
+        [5, 'info', 'Permanent text uses about 5 of 10 context tokens.'],
+    ])('preserves the permanent-token finding in shared context at %i tokens', async (tokens, severity, message) => {
+        const result = await checkCharacterCard(card(), { contextSize: 10, countTokens: () => tokens });
+        expect(result.findings).toContainEqual(expect.objectContaining({ rule: 'card-permanent-tokens', severity, message }));
+        expect(formatChecks([result])).toContain(message);
     });
 
     test('does not mistake a mention of {{user}} for writing their actions', async () => {
@@ -206,6 +210,8 @@ describe('Scratchpad preset checks', () => {
             connection: { source: 'openai', sourceLabel: 'OpenAI', modelContext: 50 },
         };
         const result = checkPreset(preset, { knownMacros: ['char'], modelContext: 50 });
+        expect(formatChecks([{ ...result, findings: result.findings.filter(item => item.rule === 'preset-context-over-model') }]))
+            .toContain('Context size (100) is above the 50 tokens the selected model reports.');
         expect(rules(result)).toEqual(expect.arrayContaining([
             'preset-slot-missing', 'preset-slot-off', 'preset-duplicate-id', 'preset-module-empty',
             'macro-unknown', 'preset-reply-length', 'preset-context-over-model', 'preset-temperature-extreme', 'preset-prefill-unsupported',

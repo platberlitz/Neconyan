@@ -3,9 +3,12 @@
  * for more context. Every string goes in through text nodes; the card only
  * calls back into Scratchpad, which saves the switches and sends the reply.
  */
-import { t } from '../i18n.js';
+import * as i18n from '../i18n.js';
+import { formatInterfaceCount, formatLocaleNumber } from '../localization-format.js';
 import { h } from '../notebooks/dom.js';
 import { planShareRequest, SHARE_ITEM_KEYS } from './share-request.js';
+
+const { t } = i18n;
 
 function shareLabel(key) {
     switch (key) {
@@ -78,7 +81,7 @@ function sharedRow(label) {
 function checkRow(key, label, hint, checked) {
     return h('label', { class: 'scratchpad-check scratchpad-share-item' }, h('input', { type: 'checkbox', checked, 'data-share-item': key }),
         h('span', { class: 'scratchpad-share-name', text: label }),
-        hint ? h('small', { text: hint }) : null);
+        hint ? h('small', { 'data-i18n-ignore': '', text: hint }) : null);
 }
 
 /**
@@ -103,7 +106,8 @@ export function renderShareRequestCard(part, { source, settings, busy = false, d
     const depthActionable = plan.depth?.state === 'actionable';
     const rows = [
         ...plan.actionable.map(key => checkRow(key, shareLabel(key), shareHint(key, source), !unticked.has(key))),
-        depthActionable ? checkRow('depth', shareLabel('depth'), t`Reads the last ${plan.depth.requested} messages instead of ${plan.depth.current}.`, !unticked.has('depth')) : null,
+        depthActionable ? checkRow('depth', shareLabel('depth'), formatInterfaceCount('scratchpad_share_depth', plan.depth.requested, i18n,
+            formatLocaleNumber(plan.depth.current, i18n.getCurrentLocale?.())), !unticked.has('depth')) : null,
         ...plan.shared.map(key => sharedRow(shareLabel(key))),
         plan.depth?.state === 'shared' ? sharedRow(shareLabel('depth')) : null,
     ].filter(Boolean);

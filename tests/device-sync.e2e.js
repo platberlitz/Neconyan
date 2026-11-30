@@ -170,8 +170,12 @@ for (const phone of [false, true]) test(`settings ${phone ? 'phone' : 'desktop'}
         const download = await downloadReady; const downloaded = await download.path();
         const envelope = JSON.parse(await fs.readFile(downloaded, 'utf8')); expect(envelope.format).toBe('neconyan-encrypted-sync');
         await expect(sync).not.toHaveAttribute('aria-busy', 'true');
-        await file.locator('input[type="file"]').setInputFiles(downloaded); await file.getByRole('button', { name: 'Import encrypted file', exact: true }).click();
-        await expect(sync.locator('[role="status"]')).toContainText('imported');
+        await file.locator('input[type="file"]').setInputFiles(downloaded);
+        const importResponse = page.waitForResponse(response => response.url().endsWith('/api/device-sync/import') && response.request().method() === 'POST');
+        await file.getByRole('button', { name: 'Import encrypted file', exact: true }).click();
+        const { imported, conflicts, unchanged } = await (await importResponse).json();
+        await expect(sync.locator('[role="status"]')).toHaveText(`Imported: ${imported} · Conflicts: ${conflicts || 0} · Unchanged: ${unchanged || 0}`);
+        await expect(sync.locator('.nn-sync-history')).toContainText(`Imported: ${imported} · Conflicts: ${conflicts || 0}`);
         expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
         for (const button of await sync.locator('button:visible').all()) expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(44);
         const other = await account(browser, apps[1]);

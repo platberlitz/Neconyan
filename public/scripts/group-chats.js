@@ -112,7 +112,8 @@ import { printTagList, createTagMapFromList, applyTagsOnCharacterSelect, tag_map
 import { FILTER_TYPES, FilterHelper } from './filters.js';
 import { isExternalMediaAllowed } from './chats.js';
 import { POPUP_TYPE, Popup, callGenericPopup } from './popup.js';
-import { t } from './i18n.js';
+import { getCurrentLocale, t, translate } from './i18n.js';
+import { formatInterfaceCount } from './localization-format.js';
 import { isImageInputIssue } from './prompt-media-policy.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { fetchWithCsrfRetry } from './csrf-token-refresh.js';
@@ -1096,13 +1097,11 @@ function notifyGroupDirectorFallback(failure, group = null) {
     }
     groupDirectorFallbackNoticeChat = chatId;
     const seconds = getGroupDirectorTimeoutSeconds(group);
-    const timeoutMessage = seconds === 1
-        ? t`The Scene Director took longer than 1 second, so the usual order picked who speaks. A faster connection profile for the director, in the group's settings, helps.`
-        : t`The Scene Director took longer than ${seconds} seconds, so the usual order picked who speaks. A faster connection profile for the director, in the group's settings, helps.`;
     const message = failure === 'timeout'
-        ? timeoutMessage
+        ? formatInterfaceCount('scene_director_timeout', seconds, { translate, getCurrentLocale })
         : t`The Scene Director's answer could not be used, so the usual order picked who speaks. Check the director's connection profile in the group's settings.`;
-    toastr.warning(message, t`Scene Director`);
+    const shown = toastr.warning(message, t`Scene Director`);
+    if (failure === 'timeout') shown?.find?.('.toast-message').attr('data-i18n-ignore', '');
 }
 
 function describeGroupDirectorStatus(preview, names, group = null) {
@@ -1113,9 +1112,7 @@ function describeGroupDirectorStatus(preview, names, group = null) {
         const seconds = Number.isFinite(Number(preview.timeoutSeconds))
             ? Number(preview.timeoutSeconds)
             : getGroupDirectorTimeoutSeconds(group);
-        return seconds === 1
-            ? t`Last turn: the Scene Director took longer than 1 second, so the usual order picked the speaker.`
-            : t`Last turn: the Scene Director took longer than ${seconds} seconds, so the usual order picked the speaker.`;
+        return formatInterfaceCount('scene_director_last_timeout', seconds, { translate, getCurrentLocale });
     }
     if (preview.fallback) {
         return t`Last turn: the Scene Director's answer could not be used, so the usual order picked the speaker.`;
@@ -1165,6 +1162,7 @@ function updateGroupNextUp(directed = null) {
     $('#group_next_up').text(text).toggleClass('displayNone', !text);
     // The scene panel says what the director did last, so its work is visible without reading the console.
     const isDirector = strategy === group_activation_strategy.DIRECTOR;
+    directorStatus[0]?.toggleAttribute('data-i18n-ignore', isDirector && currentPreview?.fallback === 'timeout');
     directorStatus.text(isDirector ? describeGroupDirectorStatus(currentPreview, names, group) : '').toggleClass('displayNone', !isDirector);
     // Ring the avatars instead of spending a row of the composer on the preview.
     avatarButtons.each(function () {

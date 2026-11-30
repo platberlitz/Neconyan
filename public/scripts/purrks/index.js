@@ -37,8 +37,8 @@ import { eventSource, event_types } from '../events.js';
 import { ConnectionManagerRequestService } from '../extensions/shared.js';
 import { extractProfileResponseText } from '../extensions/in-chat-agents/llm-utils.js';
 import { callGenericPopup, POPUP_TYPE, POPUP_RESULT } from '../popup.js';
-import { t, translate } from '../i18n.js';
-import { formatLocaleSlots } from '../localization-format.js';
+import { getCurrentLocale, t, translate } from '../i18n.js';
+import { formatInterfaceCount, formatLocaleSlots } from '../localization-format.js';
 import { purrkDepthCaption, purrkDisplayLabel } from './captions.js';
 import { escapeHtml } from '../utils.js';
 
@@ -1151,7 +1151,9 @@ export function renderChatPurrksPopover() {
                 el('span', 'neconyan-purrk-badge', item.placement === 'depth' ? t`@ Depth ${item.depth}` : placementLabel(item.placement)),
             );
             if (reason === 'cooldown' && entry.cooldownRemaining > 0) {
-                metaRow.append(el('span', 'neconyan-purrk-badge', t`Resting for ${entry.cooldownRemaining} turn(s)`));
+                const badge = el('span', 'neconyan-purrk-badge', formatInterfaceCount('purrk_resting', entry.cooldownRemaining, { translate, getCurrentLocale }));
+                badge.setAttribute('data-i18n-ignore', '');
+                metaRow.append(badge);
             }
             card.append(metaRow);
 

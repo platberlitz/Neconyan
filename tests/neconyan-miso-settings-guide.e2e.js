@@ -133,7 +133,7 @@ test('desktop: four questions apply real settings, undo guards an outside change
 
         await page.locator('#nn-miso-guide-apply').click();
         const applied = page.locator(`${GUIDE} .nn-miso-guide-applied`);
-        await expect(applied).toContainText(/Applied \d+ settings?\./);
+        await expect(applied).toContainText(/Settings applied: \d+\./);
         await expect(page.locator('#nn-miso-guide-undo')).toBeEnabled();
         const afterApply = await readSettings(page);
         expect(afterApply).toEqual({
@@ -165,7 +165,7 @@ test('desktop: four questions apply real settings, undo guards an outside change
         await openGuide(page);
         await expect(page.locator('#nn-miso-guide-undo')).toBeEnabled();
         await page.locator('#nn-miso-guide-undo').click();
-        await expect(page.locator(`${GUIDE} .nn-miso-guide-status`)).toContainText(/Put \d+ settings? back\./);
+        await expect(page.locator(`${GUIDE} .nn-miso-guide-status`)).toContainText(/Settings put back: \d+\./);
         await expect(page.locator(`${GUIDE} .nn-miso-guide-applied`)).toHaveCount(0);
         expect(await readSettings(page)).toEqual(before);
 
@@ -227,7 +227,7 @@ test('low-memory undo restores the raw window and leaves the explicit choices un
         await expect(page.locator('#chat_truncation')).toHaveValue('150');
 
         await page.locator('#nn-miso-guide-undo').click();
-        await expect(page.locator(`${GUIDE} .nn-miso-guide-status`)).toContainText('Put 2 settings back.');
+        await expect(page.locator(`${GUIDE} .nn-miso-guide-status`)).toContainText('Settings put back: 2.');
         await expect(page.locator('#low_memory_mode')).toHaveValue('on');
         await expect(page.locator('#chat_truncation')).toHaveValue('100');
         await expect(page.locator('#low_memory_mode_status')).toContainText('up to 25 rendered Roleplay messages');
@@ -281,7 +281,7 @@ test('calmer motion turns blur off even though its control listens for change, a
         expect(await page.evaluate(() => document.body.classList.contains('no-blur'))).toBe(true);
 
         await page.locator('#nn-miso-guide-undo').click();
-        await expect(page.locator(`${GUIDE} .nn-miso-guide-status`)).toContainText(/Put \d+ settings? back\./);
+        await expect(page.locator(`${GUIDE} .nn-miso-guide-status`)).toContainText(/Settings put back: \d+\./);
         await expect(page.locator('#fast_ui_mode')).not.toBeChecked();
         expect(await page.evaluate(() => document.body.classList.contains('no-blur'))).toBe(false);
     } finally {
@@ -373,7 +373,7 @@ test('aggressive unloading skips the impossible messages-to-load suggestion', as
         await expect(page.locator('#chat_truncation')).toHaveValue('100');
 
         await page.locator('#nn-miso-guide-undo').click();
-        await expect(page.locator(`${GUIDE} .nn-miso-guide-status`)).toContainText('Put 1 setting back.');
+        await expect(page.locator(`${GUIDE} .nn-miso-guide-status`)).toContainText('Settings put back: 1.');
         await expect(page.locator('#low_memory_mode')).toHaveValue('on');
         await expect(page.locator('#chat_truncation')).toHaveValue('100');
     } finally {
@@ -460,10 +460,10 @@ test('phone: guide opens, closes with Escape, fits the viewport and applies a se
 
         await expect(page.locator('#nn-miso-guide-pick-compactMode')).toBeChecked();
         await page.locator('#nn-miso-guide-apply').click();
-        await expect(page.locator(`${GUIDE} .nn-miso-guide-applied`)).toContainText(/Applied 1 setting\./);
+        await expect(page.locator(`${GUIDE} .nn-miso-guide-applied`)).toContainText(/Settings applied: 1\./);
         expect((await readSettings(page)).compact).toBe(true);
         await page.locator('#nn-miso-guide-undo').click();
-        await expect(page.locator(`${GUIDE} .nn-miso-guide-status`)).toContainText('Put 1 setting back.');
+        await expect(page.locator(`${GUIDE} .nn-miso-guide-status`)).toContainText('Settings put back: 1.');
         expect((await readSettings(page)).compact).toBe(false);
     } finally {
         await context.close();

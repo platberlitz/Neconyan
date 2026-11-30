@@ -2,6 +2,7 @@
  * This chat: what macros remember here. Saved values, chat variables, pronoun
  * overrides, counters and the Cache Audit card.
  */
+import { formatInterfaceCount, formatInterfaceSlots } from '../../../../../localization-format.js';
 import { announce, button, el } from '../dom.js';
 import { peekChatState, touchChatState } from '../chat-state.js';
 import { SUBJECTS, clearOverride } from '../pronoun-macros.js';
@@ -100,7 +101,9 @@ export function createThisChatPanel({ openTopic } = {}) {
         const ctx = SillyTavern.getContext();
         const confirmFn = ctx.Popup?.show?.confirm;
         if (confirmFn) {
-            return Promise.resolve(confirmFn(text, detail)).then(Boolean);
+            const caption = el('span', '', detail);
+            caption.setAttribute('data-i18n-ignore', '');
+            return Promise.resolve(confirmFn(text, caption)).then(Boolean);
         }
         return Promise.resolve(globalThis.confirm(detail));
     }
@@ -126,14 +129,17 @@ export function createThisChatPanel({ openTopic } = {}) {
         if (!total) {
             return;
         }
-        if (!(await confirm('Forget saved values', `Forget all ${total} saved values in this chat?`))) {
+        const i18n = SillyTavern.getContext();
+        const { translate = text => text } = i18n;
+        if (!(await confirm('Forget saved values', formatInterfaceCount('macro_forget_chat_values', total, i18n)))) {
             return;
         }
         for (const [, prop] of VALUE_KINDS) {
             state[prop] = {};
         }
         touchChatState('values');
-        announce(`Forgot ${total} saved values.`);
+        announce(formatInterfaceSlots(translate('Saved values forgotten: ${0}.', 'scoped.macro_enhanced.values_forgotten',
+            { fallbackKey: 'Forgot ${0} saved values.' }), i18n, total), { localized: true });
         renderChat();
         focusHeading(valuesHeading);
     }

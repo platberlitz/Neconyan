@@ -1,3 +1,4 @@
+import { formatInterfaceCount } from '../../../../../localization-format.js';
 import { copyPrompt, onClipboardChange, readClipboard } from '../clipboard.js';
 import { debounce } from './debounce.js';
 import { button, confirmButton, element, emptyState, errorMessage, field, promptField, replace, statusRegion } from '../dom.js';
@@ -535,7 +536,9 @@ export function createPresetsTab({ onChanged = null, onPromptSaved = null } = {}
         label.append(element('span', { className: 'sbpl-module-name', text: prompt.name || prompt.identifier }), tokens);
         if (canEditPrompt(prompt) && typeof prompt.content === 'string') {
             void countTokens(prompt.content).then((count) => {
-                tokens.textContent = `${count.toLocaleString()} tokens`;
+                if (!Number.isFinite(count)) return;
+                tokens.setAttribute('data-i18n-ignore', '');
+                tokens.textContent = formatInterfaceCount('tokens', count, getContext());
             }).catch(() => {});
         }
 

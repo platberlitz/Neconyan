@@ -33,7 +33,7 @@ async function openAgents(page, withChat = false, navigate = action => action(),
     }
     const qigPopup = page.locator('dialog.popup:visible', { hasText: 'Quick Image Gen' });
     if (await qigPopup.isVisible()) await qigPopup.locator('.popup-button-cancel').click();
-    const skipTour = page.getByRole('region', { name: 'Neconyan interactive tutorial' }).getByRole('button', { name: 'Skip', exact: true });
+    const skipTour = page.locator('#neconyan-tour-coachmark [data-tour-coach-skip]');
     if (await skipTour.isVisible()) await skipTour.click();
     await beforeOpen();
     await page.evaluate(() => window.NeconyanShell.openTab('left', 'agents'));
@@ -215,55 +215,88 @@ for (const width of [1280, 393]) {
             }
         });
 
-        test('the update banner sits at the top and updates every outdated agent, including edited ones', async ({ page }, info) => {
-            await openAgents(page);
-            const skipTour = page.getByRole('region', { name: 'Neconyan interactive tutorial' }).getByRole('button', { name: 'Skip', exact: true });
-            if (await skipTour.isVisible()) await skipTour.click();
-            const template = JSON.parse(readFileSync(new URL('../public/scripts/extensions/in-chat-agents/templates/knowledge-guard.json', import.meta.url)));
-            const agents = ['first', 'second'].map((label, index) => ({
-                ...template, version: 1, phaseLocked: true, sourceTemplateId: template.id,
-                name: `Update banner: ${label} Knowledge Guard`, id: `update-banner-${width}-${Date.now()}-${index}`,
-            }));
-            const requestHeaders = await headers(page);
-            try {
-                for (const agent of agents) expect((await page.request.post('/api/in-chat-agents/save', { headers: requestHeaders, data: agent })).ok()).toBe(true);
+        for (const mode of ['English', 'shipped Turkish', 'scoped Turkish']) {
+            test(`the update banner sits at the top and updates every outdated agent, including edited ones (${mode})`, async ({ page }, info) => {
                 await openAgents(page);
+                const skipTour = page.locator('#neconyan-tour-coachmark [data-tour-coach-skip]');
                 if (await skipTour.isVisible()) await skipTour.click();
-                // Updates are for all installed agents, even when the current search matches none.
-                await searchAgentList(page, 'no matching agent for this search');
-                await expect(page.locator('#ica--agentList .ica--empty-state')).toBeVisible();
-                const banner = page.locator('#ica--updateBanner');
-                await expect(banner).toBeVisible();
-                await expect(banner.locator('.ica--update-banner-title')).toHaveText(/^\d+ agent updates? ready$/);
-                await expect(banner).toContainText('Update all');
-                const geometry = await banner.evaluate(element => ({
-                    banner: element.getBoundingClientRect().toJSON(),
-                    nav: document.querySelector('#ica--workspaceNav').getBoundingClientRect().toJSON(),
-                    main: document.querySelector('#ica--settings .ica--workspace-main').getBoundingClientRect().toJSON(),
-                    page: document.querySelector('#ica--settings .ica--inner').getBoundingClientRect().toJSON(),
+                const template = JSON.parse(readFileSync(new URL('../public/scripts/extensions/in-chat-agents/templates/knowledge-guard.json', import.meta.url)));
+                const agents = ['first', 'second'].map((label, index) => ({
+                    ...template, version: 1, phaseLocked: true, sourceTemplateId: template.id,
+                    name: `Update banner: ${label} <mark> $&`, id: `update-banner-${width}-${Date.now()}-${index}`,
                 }));
-                expect(geometry.banner.bottom).toBeLessThanOrEqual(Math.min(geometry.nav.top, geometry.main.top) + 1);
-                expect(geometry.banner.x).toBeGreaterThanOrEqual(geometry.page.x - 1);
-                expect(geometry.banner.right).toBeLessThanOrEqual(geometry.page.right + 1);
-                await capture(page, info, 'agent-update-banner');
-                await page.locator('#ica--updateAllAgents').click();
-                const popup = page.locator('dialog.popup:visible');
-                await expect(popup.locator('.ica--update-all-warning')).toContainText('your own edits');
-                for (const agent of agents) await expect(popup.locator('.ica--update-all-list')).toContainText(`${agent.name}: v1`);
-                await expect(popup.locator('.ica--update-all-edited')).not.toHaveCount(0);
-                await popup.locator('.popup-button-ok').click();
-                await expect(page.locator('.toast-success')).toContainText(/Updated \d+ agent\(s\) to their latest templates\./);
-                await expect(banner).toBeHidden();
-                const saved = await (await page.request.post('/api/in-chat-agents/list', { headers: requestHeaders, data: {} })).json();
-                for (const agent of agents) {
-                    const updated = saved.find(item => item.id === agent.id);
-                    expect(updated?.version).toBe(template.version);
-                    expect(updated?.phaseLocked).toBe(false);
+                const requestHeaders = await headers(page);
+                try {
+                    for (const agent of agents) expect((await page.request.post('/api/in-chat-agents/save', { headers: requestHeaders, data: agent })).ok()).toBe(true);
+                    const turkish = mode !== 'English';
+                    if (turkish) {
+                        await page.addInitScript(() => window.localStorage.setItem('language', 'tr-tr'));
+                        await page.route('**/locales/neconyan/tr-tr.json', async route => {
+                            const response = await route.fetch();
+                            const dictionary = await response.json();
+                            // Keep testing the shipped ordinary translations after the scoped packet lands.
+                            for (const category of ['zero', 'one', 'two', 'few', 'many', 'other']) {
+                                delete dictionary[`scoped.count.ica_update_all_title_${category}`];
+                            }
+                            delete dictionary['scoped.ica.agents_updated'];
+                            dictionary['scoped.count.ica_update_all_confirm_other'] = 'Fixture <strong> $& [${0}]';
+                            if (mode === 'scoped Turkish') {
+                                dictionary['scoped.count.ica_update_all_title_other'] = 'Scoped title [${0}]';
+                                dictionary['scoped.ica.agents_updated'] = 'Scoped success [${0}]';
+                            }
+                            await route.fulfill({ response, json: dictionary });
+                        });
+                    }
+                    await openAgents(page);
+                    await expect(page.locator('html')).toHaveAttribute('lang', turkish ? 'tr-tr' : /^en/);
+                    if (await skipTour.isVisible()) await skipTour.click();
+                    // Updates are for all installed agents, even when the current search matches none.
+                    await searchAgentList(page, 'no matching agent for this search');
+                    await expect(page.locator('#ica--agentList .ica--empty-state')).toBeVisible();
+                    const banner = page.locator('#ica--updateBanner');
+                    await expect(banner).toBeVisible();
+                    const heading = banner.locator('.ica--update-banner-title');
+                    await expect(heading).toHaveText(turkish ? /^Ajan güncellemeleri hazır \(\d+\)$/u : /^Agent updates ready \(\d+\)$/);
+                    const count = Number((await heading.textContent()).match(/\((\d+)\)$/)[1]);
+                    expect(count).toBeGreaterThanOrEqual(agents.length);
+                    const update = banner.locator('#ica--updateAllAgents');
+                    await expect(update).toHaveAccessibleName(turkish ? 'Tümünü güncelle' : 'Update all');
+                    await expect(update).toHaveAttribute('title', mode === 'scoped Turkish' ? `Scoped title [${count}]`
+                        : turkish ? `Daha yeni sürümü olan ${count} ajanı güncelle` : `Update ${count} agents that have a newer version`);
+                    const geometry = await banner.evaluate(element => ({
+                        banner: element.getBoundingClientRect().toJSON(),
+                        nav: document.querySelector('#ica--workspaceNav').getBoundingClientRect().toJSON(),
+                        main: document.querySelector('#ica--settings .ica--workspace-main').getBoundingClientRect().toJSON(),
+                        page: document.querySelector('#ica--settings .ica--inner').getBoundingClientRect().toJSON(),
+                    }));
+                    expect(geometry.banner.bottom).toBeLessThanOrEqual(Math.min(geometry.nav.top, geometry.main.top) + 1);
+                    expect(geometry.banner.x).toBeGreaterThanOrEqual(geometry.page.x - 1);
+                    expect(geometry.banner.right).toBeLessThanOrEqual(geometry.page.right + 1);
+                    await capture(page, info, 'agent-update-banner');
+                    await update.click();
+                    const popup = page.locator('dialog.popup:visible');
+                    await expect(popup).toContainText(turkish ? `Fixture <strong> $& [${count}]` : `Update ${count} agents to their latest templates?`);
+                    await expect(popup.locator('.ica--update-all-warning')).toContainText(turkish ? 'kendi düzenlemeleriniz' : 'your own edits');
+                    await expect(popup.locator('.ica--update-all-list > li')).toHaveCount(count);
+                    await expect(popup.locator('.ica--update-all-list mark')).toHaveCount(0);
+                    for (const agent of agents) await expect(popup.locator('.ica--update-all-list')).toContainText(`${agent.name}: v1`);
+                    await expect(popup.locator('.ica--update-all-edited')).not.toHaveCount(0);
+                    await capture(page, info, 'agent-update-confirmation');
+                    await popup.locator('.popup-button-ok').click();
+                    await expect(page.locator('.toast-success')).toContainText(mode === 'scoped Turkish' ? `Scoped success [${count}]`
+                        : turkish ? `${count} ajan en son şablonlarına güncellendi.` : `Agents updated to their latest templates: ${count}.`);
+                    await expect(banner).toBeHidden();
+                    const saved = await (await page.request.post('/api/in-chat-agents/list', { headers: requestHeaders, data: {} })).json();
+                    for (const agent of agents) {
+                        const updated = saved.find(item => item.id === agent.id);
+                        expect(updated?.version).toBe(template.version);
+                        expect(updated?.phaseLocked).toBe(false);
+                    }
+                } finally {
+                    for (const agent of agents) await page.request.post('/api/in-chat-agents/delete', { headers: requestHeaders, data: { id: agent.id } });
                 }
-            } finally {
-                for (const agent of agents) await page.request.post('/api/in-chat-agents/delete', { headers: requestHeaders, data: { id: agent.id } });
-            }
-        });
+            });
+        }
 
         test('dismissing agent updates survives reloads and only new updates restore the banner', async ({ page }, info) => {
             await openAgents(page);

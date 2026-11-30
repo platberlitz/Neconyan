@@ -10,7 +10,7 @@ import { loadStylesheetAsync } from '../dynamic-styles.js';
 import { event_types, eventSource } from '../events.js';
 import { extension_settings } from '../extensions.js';
 import * as i18n from '../i18n.js';
-import { formatInterfaceCount, formatLocaleSlots } from '../localization-format.js';
+import { formatInterfaceCount, formatLocaleNumber, formatLocaleSlots } from '../localization-format.js';
 import { updateMessageTokenCounts } from '../message-token-counts.js';
 import { getAssistantGender, getAssistantIconSrc } from '../neconyan-assistant-art.js';
 import { append, clear, h, formatBytes } from '../notebooks/dom.js';
@@ -590,7 +590,7 @@ function queueFollowUp() {
             }
         } catch (error) {
             if (!(error instanceof TypedToolError)) throw error;
-            toastr.warning(typedToolProblem(error), t`Nothing was queued`);
+            toastr.warning(typedToolProblem(error), t`Nothing was queued`)?.find('.toast-message').attr('data-i18n-ignore', '');
             app.el.composer.focus();
             return true;
         }
@@ -1431,7 +1431,10 @@ function typedToolProblem(error) {
     const line = error.line.trim();
     switch (error.code) {
         case 'roll': return t`'${line}' is not a dice roll. Try /roll 2d6+1.`;
-        case 'roll-limit': return t`'${line}' asks for too much. Roll up to ${MAX_ROLL_DICE} dice with 2 to ${MAX_ROLL_SIDES} sides.`;
+        case 'roll-limit': return formatLocaleSlots(
+            translate('‘${0}’ asks for too much. Dice limit: ${1}. Sides per die: 2 to ${2}.', 'scoped.scratchpad.dice_limit',
+                { fallbackKey: '\'${0}\' asks for too much. Roll up to ${1} dice with 2 to ${2} sides.' }),
+            line, formatLocaleNumber(MAX_ROLL_DICE, i18n.getCurrentLocale?.()), formatLocaleNumber(MAX_ROLL_SIDES, i18n.getCurrentLocale?.()));
         case 'calc-result': return t`'${line}' has no usable answer, such as a division by zero.`;
         case 'pick': return t`'${line}' needs at least two choices. Try /pick tea | coffee | cocoa.`;
         default: return t`'${line}' is not a sum Scratchpad can work out. Use numbers with + - * / % ^ and brackets.`;
@@ -1558,7 +1561,7 @@ async function sendMessage({ regenerate = '', discuss = false, rehearsal = false
             typed = expanded.text;
         } catch (error) {
             if (!(error instanceof TypedToolError)) throw error;
-            toastr.warning(typedToolProblem(error), t`Nothing was sent`);
+            toastr.warning(typedToolProblem(error), t`Nothing was sent`)?.find('.toast-message').attr('data-i18n-ignore', '');
             app.el.composer.focus();
             return false;
         }
@@ -1943,8 +1946,19 @@ async function chooseAssistant(id) {
 
 function contextSummary(settings) {
     const notes = settings.notes?.length || 0;
-    if (app.source?.kind === 'general') return notes ? t`No chat messages shared; ${notes} saved notes or sections shared` : t`No chat messages shared`;
-    if (notes) return t`${notes} saved notes or sections shared`;
+    if (app.source?.kind === 'general') return notes ? formatLocaleSlots(
+        translate('No chat messages shared. Saved notes or sections shared: ${0}', 'scoped.scratchpad.general_shared_notes',
+            { fallbackKey: 'No chat messages shared; ${0} saved notes or sections shared' }), formatLocaleNumber(notes, i18n.getCurrentLocale?.())) : t`No chat messages shared`;
+    if (notes) {
+        const locale = i18n.getCurrentLocale?.() || 'en';
+        // The shipped ordinary caption uses plural nouns in several languages.
+        const language = locale.split('-')[0];
+        const neutral = ['ar', 'ja', 'ko', 'ru', 'th', 'tr', 'vi', 'zh'].includes(language);
+        const compatible = neutral || (language === 'uk' ? notes >= 5 && notes <= 20
+            : language === 'is' ? notes % 10 !== 1 || notes % 100 === 11 : notes !== 1);
+        return formatLocaleSlots(translate('Saved notes or sections shared: ${0}', 'scoped.scratchpad.shared_notes',
+            { fallbackKey: compatible ? '${0} saved notes or sections shared' : undefined }), formatLocaleNumber(notes, locale));
+    }
     if (settings.picked?.length) return picksMatchSource(settings, app.source)
         ? t`Reading ${settings.picked.length} picked messages` : t`Not reading any chat messages`;
     if (!settings.depth) return t`Not reading any chat messages`;
@@ -1970,7 +1984,7 @@ function renderOverview() {
         app.source ? compareBadge(session) : null,
         sharedFeedbackTone() === DEFAULT_FEEDBACK_TONE ? null : h('span', { class: 'scratchpad-badge scratchpad-tone-badge', text: feedbackToneLabel(sharedFeedbackTone()) }),
         session?.temporary ? h('span', { class: 'scratchpad-badge', text: t`Temporary` }) : null,
-        app.source ? h('span', { class: 'scratchpad-overview-context', text: contextSummary(currentSettings()) }) : null,
+        app.source ? h('span', { class: 'scratchpad-overview-context', 'data-i18n-ignore': '', text: contextSummary(currentSettings()) }) : null,
     ]);
 }
 
@@ -2001,7 +2015,7 @@ function renderChat() {
             compareBadge(session, settings),
             randomReplyEnabled() ? h('span', { class: 'scratchpad-summary-context', text: t`One random assistant replies per message` }) : null,
             session?.temporary ? h('span', { class: 'scratchpad-badge', text: t`Temporary` }) : null,
-            h('span', { class: 'scratchpad-summary-context', text: contextSummary(settings) }),
+            h('span', { class: 'scratchpad-summary-context', 'data-i18n-ignore': '', text: contextSummary(settings) }),
             iconButton(translate('Change', 'scoped.action.change'), () => {
                 app.contextSubTab = 'sharing';
                 writePrefs();
@@ -2422,7 +2436,7 @@ function renderReply(session, message) {
     const body = h('div', { class: 'scratchpad-reply' });
     // A share request becomes a card only once the reply is complete, so nothing can be pressed while it streams.
     const shareCards = message.role === 'assistant' && (message.state ?? 'done') === 'done';
-    for (const part of message.rehearsal ? [{ type: 'text', text: message.text }] : splitReply(message.text)) {
+    for (const part of message.rehearsal ? [{ type: 'text', text: message.text }] : splitReply(message.text, formatLorebookValidationError)) {
         if (part.type === 'text') {
             for (const piece of message.rehearsal ? [part] : splitBugReports(part.text).flatMap(item => item.type === 'text' && shareCards ? splitShareRequests(item.text) : [item])) {
                 if (piece.type === 'bug-report') {
@@ -2445,8 +2459,8 @@ function renderReply(session, message) {
     }
     const open = batchParts(message);
     if (open.length > 1) {
-        body.append(h('div', { class: 'scratchpad-change-batch' },
-            iconButton(t`Review all ${open.length} changes`, () => void reviewAllChanges(session, message), {
+        body.append(h('div', { class: 'scratchpad-change-batch', 'data-i18n-ignore': '' },
+            iconButton(formatInterfaceCount('scratchpad_review_all', open.length, i18n), () => void reviewAllChanges(session, message), {
                 icon: 'fa-list-check', primary: true, className: 'scratchpad-review-all',
             })));
     }
@@ -2469,11 +2483,20 @@ function renderReply(session, message) {
     return body;
 }
 
+function formatLorebookValidationError({ kind, field, limit }) {
+    const number = formatLocaleNumber(limit, i18n.getCurrentLocale?.());
+    if (kind === 'keyword-length') return formatLocaleSlots(
+        translate('Lorebook keyword length limit for ${0} (characters): ${1}.', 'scoped.scratchpad.lorebook_keyword_limit'), field, number);
+    if (kind === 'outletName-length') return formatLocaleSlots(
+        translate('Lorebook outletName must be text. Length limit (characters): ${0}.', 'scoped.scratchpad.lorebook_outlet_limit'), number);
+    return formatLocaleSlots(translate('Lorebook group must be text. Length limit (characters): ${0}.', 'scoped.scratchpad.lorebook_group_limit'), number);
+}
+
 function renderChangeCard(session, message, part) {
     if (!part.change) {
         return h('div', { class: 'scratchpad-change is-invalid' },
             h('p', { class: 'scratchpad-change-title', text: t`A suggested change could not be read` }),
-            h('p', { class: 'scratchpad-change-reason', text: part.error }));
+            h('p', { class: 'scratchpad-change-reason', 'data-i18n-ignore': part.localizedError ? '' : null, text: part.error }));
     }
     if (part.change.type === 'image') return images.renderImageCard({ session, message, part, button: iconButton,
         availability: app.imageAvailability, job: app.imageJobs.get(message.images?.[part.index]?.jobId), error: app.imageErrors.get(changeKey(session, message, part)),
@@ -2992,7 +3015,7 @@ async function reviewAllChanges(session, message) {
         }
         const ready = items.filter(item => item.plan || item.committed);
         const content = h('div', { class: 'neconyan-assistant-review scratchpad-review scratchpad-batch' },
-            h('h3', { text: t`Review ${parts.length} changes` }),
+            h('h3', { 'data-i18n-ignore': '', text: formatInterfaceCount('scratchpad_review', parts.length, i18n) }),
             h('p', { text: t`Untick anything you do not want. Each ticked change is checked against what is saved now before it is written, so one that no longer fits is left alone.` }),
             items.map((item, index) => {
                 const heading = h('span', { text: item.title });
@@ -3045,11 +3068,13 @@ async function reviewAllChanges(session, message) {
                 failed.push({ title: item.title, reason: error?.message || t`That change could not be saved.` });
             }
         }
-        if (saved) toastr.success(saved === 1 ? t`1 change saved.` : t`${saved} changes saved.`);
+        if (saved) toastr.success(formatLocaleSlots(
+            translate('Changes saved: ${0}.', 'scoped.scratchpad.changes_saved',
+                { fallbackKey: saved === 1 ? '1 change saved.' : '${0} changes saved.' }), formatLocaleNumber(saved, i18n.getCurrentLocale?.())));
         if (failed.length) {
             for (const key of keys) setChangeBusy(key, false);
             await callGenericPopup(h('div', { class: 'scratchpad-review scratchpad-batch' },
-                h('h3', { text: failed.length === 1 ? t`1 change was not saved` : t`${failed.length} changes were not saved` }),
+                h('h3', { 'data-i18n-ignore': '', text: formatInterfaceCount('scratchpad_unsaved_changes', failed.length, i18n) }),
                 h('p', { text: t`Their cards are still open, so you can review each one again.` }),
                 h('ul', {}, failed.map(item => h('li', {}, h('strong', { text: item.title }), h('br'), h('span', { text: item.reason }))))),
             POPUP_TYPE.TEXT, '', { okButton: t`Close` });
@@ -3347,7 +3372,10 @@ async function toggleDictation() {
     app.el.dictate.disabled = true;
     try {
         const recorder = await startRecording({ onLimit: () => {
-            toastr.info(t`Dictation stops after ${MAX_DICTATION_SECONDS / 60} minutes, so this recording is being transcribed now.`, t`Dictation`);
+            toastr.info(formatLocaleSlots(
+                translate('Dictation time limit (minutes): ${0}. This recording is being transcribed now.', 'scoped.scratchpad.dictation_limit',
+                    { fallbackKey: 'Dictation stops after ${0} minutes, so this recording is being transcribed now.' }),
+                formatLocaleNumber(MAX_DICTATION_SECONDS / 60, i18n.getCurrentLocale?.())), t`Dictation`);
             void finishDictation(dictating);
         } });
         if (app.dictating !== dictating) return recorder.cancel();
@@ -3864,10 +3892,6 @@ function contextToolNames(kind) {
     return [kind === 'roleplay' ? 'companionNotes' : '', 'agents', 'regex', 'cssSnippets', 'dialogueColors'].filter(Boolean);
 }
 
-function countLabel(count, one, many) {
-    return count === 1 ? one : many;
-}
-
 function contextPillLabels(settings, source = app.source) {
     if (!source) return [];
     const kind = source.kind;
@@ -3899,7 +3923,7 @@ function contextPillLabels(settings, source = app.source) {
         if (tools) pills.push(formatInterfaceCount('context_tools', tools, i18n));
     }
     const notes = settings.notes?.length ?? 0;
-    if (notes) pills.push(countLabel(notes, t`1 note`, t`${notes} notes`));
+    if (notes) pills.push(formatInterfaceCount('scratchpad_notes', notes, i18n));
     if (sessionCompareConnection(settings)) pills.push(t`Compare: 2 connections`);
     return pills;
 }
@@ -4178,7 +4202,7 @@ function renderContext({ force = true } = {}) {
     const notes = contextDrawer('notes', t`Saved notes`, {
         badge: live => {
             const count = live.notes?.length ?? 0;
-            return count ? countLabel(count, t`1 note`, t`${count} notes`) : t`None`;
+            return count ? formatInterfaceCount('scratchpad_notes', count, i18n) : t`None`;
         },
         open: (settings.notes?.length ?? 0) > 0,
     }, untitled(renderNotes(settings)));
@@ -4247,7 +4271,7 @@ function renderContext({ force = true } = {}) {
             t`Summarise older discussion when it exceeds 50 messages or the history size limit. Uses the first replying assistant's connection and may make extra model calls. All saved messages and the 400-message limit stay.`),
         session?.summary ? h('details', {},
             h('summary', { text: t`Last saved summary` }),
-            h('p', { class: 'scratchpad-muted', text: t`Covers ${session.summary.count} earlier messages. Checked against the conversation before each use; rebuilt if those messages change.` }),
+            h('p', { class: 'scratchpad-muted', 'data-i18n-ignore': '', text: formatInterfaceCount('scratchpad_summary_coverage', session.summary.count, i18n) }),
             h('pre', { class: 'scratchpad-preview-text', text: session.summary.text, 'data-i18n-ignore': '' }))
             : h('p', { class: 'scratchpad-muted', text: t`No summary saved yet. Recent messages are kept in full alongside the summary.` })),
         contextDrawer('prefills', t`Reply prefills`, { badge: prefillText, open: Boolean(settings.prefill || settings.partialPrefill) },
@@ -4291,7 +4315,8 @@ function renderGeneralLorebooks(settings) {
     const known = new Set(world_names || []);
     const available = [...known].filter(name => name && !shared.includes(name));
     const full = shared.length >= MAX_GENERAL_LOREBOOKS;
-    const hint = full ? t`${MAX_GENERAL_LOREBOOKS} lorebooks is the most one session can share. Remove one to add another.`
+    const hint = full ? formatLocaleSlots(
+        translate('Lorebook limit per session: ${0}. Remove one to add another.', 'scoped.scratchpad.lorebook_limit'), formatLocaleNumber(MAX_GENERAL_LOREBOOKS, i18n.getCurrentLocale?.()))
         : available.length ? '' : known.size ? t`Every lorebook is shared.` : t`No lorebooks to share yet.`;
     const picker = h('select', {
         id: 'scratchpad-lorebook',
@@ -4315,7 +4340,9 @@ function renderGeneralLorebooks(settings) {
     };
     return h('section', { class: 'scratchpad-section scratchpad-general-lorebooks' },
         h('h3', { class: 'scratchpad-section-title', text: t`General Scratchpad` }),
-        h('p', { class: 'scratchpad-muted', text: t`No story chat is open. You can share up to ${MAX_GENERAL_LOREBOOKS} lorebooks here, or tick what else to share below.` }),
+        h('p', { class: 'scratchpad-muted', 'data-i18n-ignore': '', text: formatLocaleSlots(
+            translate('No story chat is open. Lorebook limit: ${0}. You can also tick what else to share below.', 'scoped.scratchpad.general_lorebook_limit'),
+            formatLocaleNumber(MAX_GENERAL_LOREBOOKS, i18n.getCurrentLocale?.())) }),
         shared.length ? h('ul', { class: 'scratchpad-shared-lorebooks', 'aria-label': t`Shared lorebooks` },
             ...shared.map(name => h('li', { class: 'scratchpad-shared-lorebook' },
                 h('span', { class: 'scratchpad-shared-lorebook-text' },
@@ -4916,7 +4943,7 @@ function renderEveryList() {
     const here = new Set((app.bucket?.sessions ?? []).map(session => session.id));
     const results = state.results.filter(result => !here.has(result.sessionId));
     section.append(h('p', { class: 'scratchpad-muted', role: 'status', text: results.length
-        ? (state.more ? t`Showing the ${results.length} most recent matches in your other lists. Narrow the search to see the rest.` : results.length === 1 ? t`1 match in your other lists.` : t`${results.length} matches in your other lists.`)
+        ? formatInterfaceCount(state.more ? 'scratchpad_other_matches_truncated' : 'scratchpad_other_matches', results.length, i18n)
         : t`Nothing in your other lists matches that search.` }));
     if (!results.length) return section;
     const list = h('ul', { class: 'scratchpad-sessions scratchpad-found' });

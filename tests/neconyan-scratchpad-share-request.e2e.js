@@ -254,7 +254,7 @@ for (const phone of [false, true]) {
         // 'Turn on only' saves the switches and the message count without sending anything.
         const second = page.locator('.scratchpad-message.is-assistant').last().locator('.scratchpad-share-request');
         await expect(second.locator('input[data-share-item]')).toHaveCount(2);
-        await expect(second.locator('label.scratchpad-share-item').last()).toContainText('Reads the last 60 messages instead of 15.');
+        await expect(second.locator('label.scratchpad-share-item').last()).toContainText('Reads 60 recent messages instead of 15.');
         await expect(second.locator('.scratchpad-share-note')).toHaveText('Some of what the assistant asked for is not available in this Scratchpad mode.');
         start = provider.calls.length;
         await second.locator('.scratchpad-share-only').click();

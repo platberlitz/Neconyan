@@ -1,5 +1,5 @@
 /** Retained reports are readable without application startup, Debugger or a server. */
-import { formatLocaleSlots, formatLocalizedList } from './localization-format.js';
+import { formatLocaleNumber, formatLocaleSlots, formatLocalizedList } from './localization-format.js';
 
 const redact = text => globalThis.NeconyanCrashDiagnostics?.redact?.(text, 60000) ?? text.slice(0, 60000);
 // Theme tokens are black until the saved theme loads. A reader opened from the
@@ -88,17 +88,18 @@ async function openAndroidCrashReports() {
     const { showAndroidCrashReports } = await import('./android-native-bridge.js');
     if (showAndroidCrashReports() !== true) globalThis.toastr?.warning?.('Android controls are not ready. Reload this page and try again.');
 }
-const megabytes = value => Number.isFinite(value) && value >= 0 ? `${Math.round(value / 1048576)} MB` : 'unknown';
 // A server report has no page activity. It may carry Node's own account of an out-of-memory stop and the server's last readings.
-function serverMemoryLine(report) {
+function serverMemoryLine(report, translate, locale) {
+    const megabytes = value => Number.isFinite(value) && value >= 0 ? `${Math.round(value / 1048576)} MB` : translate('unknown');
     const fatal = report?.child?.fatal ?? report?.fatal;
     const samples = report?.child?.memory?.samples;
     const parts = [];
     if (fatal?.outOfMemory) parts.push(`Node reported an out-of-memory stop with the JavaScript heap at ${megabytes(fatal.heap?.used)} of a ${megabytes(fatal.heap?.limit)} limit.`);
     if (Array.isArray(samples) && samples.length) {
         const last = samples.at(-1);
-        const when = Number.isFinite(Date.parse(last?.at)) ? new Date(last.at).toLocaleString() : 'time unavailable';
-        parts.push(`The server's newest of ${samples.length} memory readings (${when}): heap ${megabytes(last?.heapUsed)} of ${megabytes(last?.heapLimit)}, device memory ${megabytes(last?.deviceAvailable)} available.`);
+        const when = Number.isFinite(Date.parse(last?.at)) ? new Date(last.at).toLocaleString(locale) : translate('Time unavailable');
+        const frame = translate('Server memory readings: ${0}. Latest reading (${1}): heap ${2} of ${3}, device memory available: ${4}.', 'scoped.crash_report.server_memory_readings');
+        parts.push(formatLocaleSlots(frame, formatLocaleNumber(samples.length, locale), when, megabytes(last?.heapUsed), megabytes(last?.heapLimit), megabytes(last?.deviceAvailable)));
     }
     return parts.join(' ');
 }
@@ -136,14 +137,16 @@ export function openCrashReportReader({ browserReports = globalThis.NeconyanCras
         const safe = sample && globalThis.NeconyanCrashDiagnostics?.validateActivity?.(sample);
         activity.textContent = safe ? [
             safe.chat.messageCount !== null
-                ? formatLocaleSlots(translate('Last known activity: ${0}, ${1} messages.'), safe.mode, safe.chat.messageCount)
+                ? formatLocaleSlots(translate('Last known activity: ${0}. Message count: ${1}.', 'scoped.crash_report.activity_count', {
+                    fallbackKey: 'Last known activity: ${0}, ${1} messages.',
+                }), safe.mode, formatLocaleNumber(safe.chat.messageCount, locale))
                 : formatLocaleSlots(translate('Last known activity: ${0}.'), safe.mode),
             safe.agents.running.length
                 ? formatLocaleSlots(translate('Running ${0}.'), formatLocalizedList(safe.agents.running.map(agent => agent.label), locale, 'conjunction', conjunction)) : '',
             safe.chat.agentHistoryEntries !== null
                 ? formatLocaleSlots(translate('Agent history: ${0} entries.'), safe.chat.agentHistoryEntries) : '',
             safe.at ? formatLocaleSlots(translate('Last activity recorded at ${0}.'), new Date(safe.at).toLocaleString()) : '',
-        ].filter(Boolean).join(' ') : redact(serverMemoryLine(selected)) || translate('No earlier activity sample was available.');
+        ].filter(Boolean).join(' ') : redact(serverMemoryLine(selected, translate, locale)) || translate('No earlier activity sample was available.');
     };
     const populate = () => {
         const previous = selected;

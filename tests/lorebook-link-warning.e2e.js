@@ -174,7 +174,7 @@ for (const device of ['desktop', 'phone']) {
             await notices(again).getByRole('button', { name: 'Review links', exact: true }).click();
             await dialogText(again);
             await again.locator('dialog[open] .popup-button-ok').click();
-            await expect(again.locator('.toast-success').filter({ hasText: 'Removed 3 missing lorebook link(s).' })).toBeVisible();
+            await expect(again.locator('.toast-success').filter({ hasText: 'Missing lorebook links removed: 3.' })).toBeVisible();
             await expect.poll(() => onDisk(account, pip, id)).toEqual({ main: '', extras: ['Real Book'], chatBook: '' });
             await shot(again, 'removed', device);
         });
@@ -210,7 +210,7 @@ for (const device of ['desktop', 'phone']) {
             await notices(again).getByRole('button', { name: 'Review links', exact: true }).click();
             await dialogText(again);
             await again.locator('dialog[open] .popup-button-ok').click();
-            await expect(again.locator('.toast-success').filter({ hasText: 'Removed 1 missing lorebook link(s).' })).toBeVisible();
+            await expect(again.locator('.toast-success').filter({ hasText: 'Missing lorebook links removed: 1.' })).toBeVisible();
             await expect.poll(async () => (await account.store()).characters[account.threadKey].settings.lorebook_override ?? '').toBe('');
         });
 
@@ -348,7 +348,7 @@ for (const device of ['desktop', 'phone']) {
             expect(asked).not.toContain('no longer exist');
             await shot(page, 'embedded-review', device);
             await page.locator('dialog[open] .popup-button-ok').click();
-            await expect(page.locator('.toast-success').filter({ hasText: 'Removed 2 missing lorebook link(s).' })).toBeVisible();
+            await expect(page.locator('.toast-success').filter({ hasText: 'Missing lorebook links removed: 2.' })).toBeVisible();
             await expect.poll(async () => (await onDisk(account, eve)).main).toBe('');
             const kept = await account.post('/api/characters/get', { avatar_url: eve });
             expect(kept.data.character_book.name).toBe('Embedded Lore');

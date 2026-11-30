@@ -30,7 +30,8 @@ for (const [phase, timing, key] of [
             'scoped.crash_report.server_option': '${1} / S / ${0}',
             'Format Fixer': 'WrongAgent',
             [recoveryCause]: 'RecoveryFixture.',
-            'Last known activity: ${0} messages.': 'ChatFixture ${0}.',
+            'scoped.crash_notice.activity_count': 'ChatFixture ${0}.',
+            'scoped.crash_report.activity_count': 'CountFixture [${1}] / ModeFixture [${0}].',
             'Last activity recorded at ${0}.': 'ClockFixture ${0}.',
         }, pause);
         await page.addInitScript(phase => {
@@ -51,7 +52,7 @@ for (const [phase, timing, key] of [
             await page.goto('/', { waitUntil: 'commit' });
             await expect(notice).toContainText(`Running Format Fixer and Proofreader ${timing}.`);
             const clock = await page.evaluate(() => new Date(Number(sessionStorage.getItem('fixture-sample-time'))).toLocaleTimeString(document.documentElement.lang || undefined));
-            await expect(message).toHaveText(`${recoveryCause} Last known activity: 4 messages. Running Format Fixer and Proofreader ${timing}. Last activity recorded at ${clock}.`);
+            await expect(message).toHaveText(`${recoveryCause} Last known activity. Message count: 4. Running Format Fixer and Proofreader ${timing}. Last activity recorded at ${clock}.`);
             await notice.evaluate(node => { node.dataset.original = 'yes'; });
         } finally { resume(); }
         const clock = await page.evaluate(() => new Date(Number(sessionStorage.getItem('fixture-sample-time'))).toLocaleTimeString('fr-fr'));
@@ -60,6 +61,7 @@ for (const [phase, timing, key] of [
         await notice.locator('[data-crash-action="read"]').click();
         const reader = page.locator('.neconyan-crash-report');
         await expect(reader.locator('select option:checked')).toContainText('unclean-previous-page / B /');
+        await expect(reader).toContainText('CountFixture [4] / ModeFixture [roleplay].');
         await expect(reader.locator('textarea')).toHaveValue(/"label": "Format Fixer"/);
         expect(JSON.parse(await reader.locator('textarea').inputValue()).error.message).toBe(recoveryCause);
         await page.keyboard.press('Escape');

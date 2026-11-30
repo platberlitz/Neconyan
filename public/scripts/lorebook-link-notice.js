@@ -1,5 +1,6 @@
 import { characters, chat_metadata, getOneCharacter, getRequestHeaders, saveMetadata, saveSettingsDebounced, select_selected_character, this_chid } from '../script.js';
-import { t } from './i18n.js';
+import * as i18n from './i18n.js';
+import { formatInterfaceSlots } from './localization-format.js';
 import { Popup, POPUP_RESULT } from './popup.js';
 import { escapeHtml } from './utils.js';
 import { setWorldInfoButtonClass, world_info } from './world-info.js';
@@ -13,6 +14,7 @@ import {
     takeUntoldLorebookLinks,
 } from './lorebook-links.js';
 
+const { t, translate } = i18n;
 const METADATA_KEY = 'world_info';
 
 /** The lorebook names the server has right now, or null when it could not say. Changes nothing in the page. */
@@ -153,7 +155,13 @@ async function askAndRemove(links, chatKey) {
             toastr.error(t`Could not remove the link to '${link.name}'.`);
         }
     }
-    if (removed) toastr.success(t`Removed ${removed} missing lorebook link(s).`);
+    if (removed) {
+        const message = formatInterfaceSlots(
+            translate('Missing lorebook links removed: ${0}.', 'scoped.lorebook_notice.removed_missing_links', { fallbackKey: 'Removed ${0} missing lorebook link(s).' }),
+            i18n, removed,
+        );
+        toastr.success(message)?.find?.('.toast-message').attr('data-i18n-ignore', '');
+    }
 }
 
 function showNotice(links, chatKey) {
