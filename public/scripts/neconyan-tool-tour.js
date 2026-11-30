@@ -895,7 +895,7 @@ const TOOL_PAGES = Object.freeze({
                 id: 'overview', tab: '.ica--workspace-tab[data-workspace-view="manage"]',
                 targets: ['.ica--overview'],
                 title: 'The status line',
-                body: 'This line shows whether agents are running, how many you have, how many are switched on, and how many **prompt tokens** the switched-on agents add to each request. Tokens are the pieces of text models count.\n**Agents On** pauses every agent at once and keeps each agent\'s own switch as it was. **Stop agent** appears only while an agent is running.',
+                body: 'This line shows whether agents are running, how many you have, how many are switched on, and how many **prompt tokens** the switched-on agents add to each request. Tokens are the pieces of text models count.\nTurn off **Agents On** to pause future runs. Each agent keeps its own switch. To cancel a run in progress, use **Stop agent**, which appears only while an agent is running.',
                 hint: 'One switch to silence the lot. Use it before you start blaming the model.',
             },
             {

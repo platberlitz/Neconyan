@@ -314,14 +314,32 @@ describe('Guided Generations steering commands', () => {
 
         const content = context.callGenericPopup.mock.calls[0][0];
         expect(content.textContent).toBe('Select member to respond as');
-        expect(content.children[0].children.map(button => ({ text: button.textContent, result: button.dataset.result }))).toEqual([
-            { text: '2B | "Alias"', result: '3' },
-            { text: '2B | "Alias"', result: '4' },
+        expect(content.children[0].children.map(button => ({ text: button.textContent, ...button.dataset }))).toEqual([
+            { text: '2B | "Alias"', result: '3', i18nIgnore: '' },
+            { text: '2B | "Alias"', result: '4', i18nIgnore: '' },
         ]);
         const command = context.executeSlashCommandsWithOptions.mock.calls[0][0];
         expect(command).toContain('/trigger await=true 2|');
         expect(command).not.toContain('setglobalvar');
         expect(command).not.toContain('2B');
+    });
+
+    test('the guided response picker protects the avatar fallback and leaves its captions available to localisation', async () => {
+        const avatar = 'Work in progress.png';
+        context.groupId = 'group';
+        context.groups = [{ id: 'group', members: [avatar] }];
+        context.characters = [{ name: '', avatar }];
+        const { guidedResponse } = await import('../public/scripts/extensions/guided-generations/scripts/guidedResponse.js');
+
+        await guidedResponse();
+
+        const [[content, , , options]] = context.callGenericPopup.mock.calls;
+        const [button] = content.children[0].children;
+        expect(button.textContent).toBe(avatar);
+        expect(button.dataset.i18nIgnore).toBe('');
+        expect(content.textContent).toBe('Select member to respond as');
+        expect(content.dataset.i18nIgnore).toBeUndefined();
+        expect(options.okButton).toBe('Cancel');
     });
 
     test('guided response does not fall back to automatic generation for an empty group', async () => {

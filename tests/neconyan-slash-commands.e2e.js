@@ -1,11 +1,220 @@
 /* global document, window, getComputedStyle */
 import { expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { IPHONE_SAFARI_CONTEXT, installIPhoneSafari, applyIOSOnlyCss } from './ios-safari-emulation.js';
 
 test.skip(process.env.NECONYAN_CONVERSATION_TEST_DISPOSABLE !== '1', 'Requires an owned disposable server.');
 test.setTimeout(180000);
+
+const changedMessages = 'how many messages changed';
+const messageRange = 'message number (starts with 0) or range; the whole chat if none';
+const namedMember = 'group member; the unnamed argument is then the message number or range';
+const unnamedMember = 'group member name, optionally followed by a message number or range; the whole chat if none';
+
+// The English keys in display order: help, returns, named arguments, unnamed arguments.
+const groupCommandKeys = {
+    'heard-forget': [
+        'A group member forgets the messages in a range, or the whole chat. Example: /heard-forget Kit 4-9',
+        changedMessages, namedMember, unnamedMember,
+    ],
+    'heard-remember': [
+        'A group member remembers the messages in a range, or the whole chat. Whispers to someone else stay private. Example: /heard-remember Kit 4-9',
+        changedMessages, namedMember, unnamedMember,
+    ],
+    'heard-all': ['Every group member heard the messages in a range, or the whole chat. Whispers stay private.', changedMessages, messageRange],
+    'heard-none': ['No group member heard the messages in a range, or the whole chat.', changedMessages, messageRange],
+    'heard-everyone': [
+        'Every member hears the messages in a range, or the whole chat, including members who are away now or join the group later. Whispers stay private.',
+        changedMessages, messageRange,
+    ],
+    'heard-copy': [
+        'Everyone who heard one message also hears another. Example: /heard-copy from=3 to=8',
+        '1 if the second message changed, otherwise 0',
+        'message whose listeners are copied', 'message that gains them', 'same as from', 'same as to',
+    ],
+    'heard-transfer': [
+        'Moves one member\'s memory to another: wherever the first heard a message, the second now has. Example: /heard-transfer name=Kit to=Mira keep=true',
+        changedMessages,
+        'member whose memory moves', 'member who gains it', 'same as to', 'the first member also keeps their memory',
+        'false keeps the first member\'s memory too', messageRange,
+    ],
+    'heard-get': [
+        'Lists who heard a message in the open group chat.',
+        'names of the members who heard the message', 'message number (starts with 0); the last message if none',
+    ],
+    away: ['Marks a group member away. They miss what is said until they are back.', 'the member\'s name', 'group member name'],
+    back: ['Brings an away group member back into the scene.', 'the member\'s name', 'group member name'],
+    'scene-location': ['Sets or reads where the open group scene takes place.', 'the scene location', 'clears the location', 'where the scene is; leave out to read it'],
+    'heard-from': [
+        'Group members remember this chat only from a message on. They forget every message before it, even ones they were there for. Example: /heard-from 12',
+        'the message members remember from', 'message number (starts with 0); 0 keeps the whole chat; leave out to read it',
+    ],
+};
+
+const groupCommandExamples = {
+    'heard-forget': '/heard-forget Kit 4-9',
+    'heard-remember': '/heard-remember Kit 4-9',
+    'heard-copy': '/heard-copy from=3 to=8',
+    'heard-transfer': '/heard-transfer name=Kit to=Mira keep=true',
+    'heard-from': '/heard-from 12',
+};
+const argumentLiterals = {
+    'same as from': /\bfrom\b/u,
+    'same as to': /\bto\b/u,
+    'false keeps the first member\'s memory too': /\bfalse\b/u,
+};
+
+const readJson = path => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
+// Held German values from the independent comparison. /heard-from help is already shipped.
+const germanCommandOverlay = readJson('./fixtures/group-command-help-de-de.json');
+
+function localizedGroupCommandFields(locale, overlay) {
+    const dictionary = { ...readJson(`../public/locales/${locale}.json`), ...readJson(`../public/locales/neconyan/${locale}.json`), ...overlay };
+    return Object.fromEntries(Object.entries(groupCommandKeys).map(([name, keys]) => [name, keys.map(key => {
+        expect(dictionary[key], `${locale} dictionary entry for ${key}`).toEqual(expect.any(String));
+        return dictionary[key];
+    })]));
+}
+
+async function watchGroupCommandsAtReady(context, locale, overlay) {
+    const path = locale === 'en' ? '/locales/lang.json' : `/locales/neconyan/${locale}.json`;
+    // Leave the locale response pending until the first APP_READY listener is installed.
+    await context.route(`**${path}`, async route => {
+        await route.request().frame().page().evaluate(names => {
+            const { eventSource, eventTypes, SlashCommandParser, getCurrentLocale } = window.SillyTavern.getContext();
+            eventSource.makeFirst(eventTypes.APP_READY, () => {
+                const commands = Object.fromEntries(names.map(name => {
+                    const command = SlashCommandParser.commands[name];
+                    return [name, command ? [command.helpString, command.returns,
+                        ...command.namedArgumentList.map(arg => arg.description),
+                        ...command.unnamedArgumentList.map(arg => arg.description)] : null];
+                }));
+                window.groupCommandsAtReady = { locale: getCurrentLocale(), commands };
+            });
+        }, Object.keys(groupCommandKeys));
+        if (overlay) {
+            const response = await route.fetch();
+            await route.fulfill({ response, json: { ...await response.json(), ...overlay } });
+        } else {
+            await route.continue();
+        }
+    }, { times: 1 });
+}
+
+async function expectGroupCommandsAtReady(page, locale, expected) {
+    const snapshot = await page.waitForFunction(() => window.groupCommandsAtReady, undefined, { timeout: 60000 });
+    expect(await snapshot.jsonValue()).toEqual({ locale, commands: expected });
+}
+
+async function expectGroupCommandCard(card, name, expected) {
+    await expect(card).toBeVisible();
+    await expect(card.locator('.head .name')).toHaveText(`/${name}`);
+    const help = card.locator('.help');
+    const args = card.locator('.argument-description');
+    const [expectedHelp, expectedReturns, ...expectedArgs] = expected;
+    await expect(help).toHaveText(expectedHelp);
+    await expect(card.locator('.returns')).toHaveText(expectedReturns);
+    if (expectedArgs.length) await expect(args).toHaveText(expectedArgs);
+    else await expect(args).toHaveCount(0);
+    if (groupCommandExamples[name]) await expect(help).toContainText(groupCommandExamples[name]);
+    for (const [index, key] of groupCommandKeys[name].slice(2).entries()) {
+        if (argumentLiterals[key]) await expect(args.nth(index)).toHaveText(argumentLiterals[key]);
+    }
+}
+
+for (const [locale, phone, overlay] of [['de-de', false, germanCommandOverlay], ['tr-tr', true]]) {
+    test(`${locale} group slash command help at APP_READY and in both views`, async ({ app }) => {
+        const allKeys = Object.values(groupCommandKeys).flat();
+        expect(allKeys).toHaveLength(47);
+        expect(new Set(allKeys).size).toBe(34);
+        const expected = localizedGroupCommandFields(locale, overlay);
+        const account = await app.account({
+            phone, activeConnection: true, contextOptions: phone ? IPHONE_SAFARI_CONTEXT : {},
+            configureSettings: saved => { saved.power_user.stscript = { ...saved.power_user.stscript, matching: 'strict' }; },
+        });
+        if (phone) await installIPhoneSafari(account.context);
+        await account.context.addInitScript(language => {
+            if (!window.localStorage.getItem('language')) window.localStorage.setItem('language', language);
+        }, locale);
+        await watchGroupCommandsAtReady(account.context, locale, overlay);
+        const page = await account.open({ workspace: false });
+        await expectGroupCommandsAtReady(page, locale, expected);
+        await expect(page.locator('html')).toHaveAttribute('lang', locale);
+        await page.evaluate(async avatar => {
+            const core = await import('/script.js');
+            await core.getCharacters();
+            await core.selectCharacterById(core.characters.findIndex(character => character.avatar === avatar), { switchMenu: false });
+        }, account.avatar);
+        if (phone) await applyIOSOnlyCss(page);
+        const wizard = page.locator('#qig-setup-wizard');
+        await page.addLocatorHandler(wizard, async () => wizard.locator('.popup-button-cancel, .popup-button-ok').first().click());
+
+        const input = page.locator('#send_textarea');
+        const screenshotDirectory = process.env.NECONYAN_SLASH_SCREENSHOTS;
+
+        await test.step('Composer autocomplete', async () => {
+            const suggestions = page.locator('body > .autoComplete-wrap');
+            const toggle = suggestions.locator('.nn-ac-details-toggle');
+            const card = page.locator('body > .autoComplete-detailsWrap .autoComplete-details');
+            for (const [name, fields] of Object.entries(expected)) {
+                // An exact command can share its prefix with another result, as /back does with /background.
+                await input.fill(`/${name.slice(0, -1)}`);
+                const row = suggestions.locator(`li[data-name="${name}"]`);
+                await expect(row).toBeVisible();
+                const steps = await row.evaluate(element => {
+                    const rows = [...element.parentElement.children];
+                    const selected = rows.findIndex(item => item.classList.contains('selected'));
+                    return (rows.indexOf(element) - selected + rows.length) % rows.length;
+                });
+                for (let step = 0; step < steps; step++) await input.press('ArrowDown');
+                await expect(row).toHaveClass(/\bselected\b/);
+                if (phone) await toggle.tap();
+                else await toggle.click();
+                await expectGroupCommandCard(card, name, fields);
+                if (screenshotDirectory && name === 'heard-transfer') {
+                    await page.screenshot({ path: `${screenshotDirectory}/slash-group-${locale}-autocomplete.png`, scale: 'css' });
+                }
+                await input.press('Escape');
+                await expect(card).toBeHidden();
+            }
+        });
+
+        await test.step('Chat command browser', async () => {
+            await input.fill('/help slash');
+            await input.blur();
+            const send = page.locator('#send_but');
+            if (phone) await send.tap();
+            else await send.click();
+            const browser = page.locator('#chat .slashCommandBrowser').last();
+            await expect(browser).toBeVisible();
+            const card = browser.locator('.autoComplete-detailsWrap .autoComplete-details');
+            for (const [name, fields] of Object.entries(expected)) {
+                const row = browser.locator(`.autoComplete > li.item[data-name="${name}"]`);
+                await row.click();
+                await expectGroupCommandCard(card, name, fields);
+                if (screenshotDirectory && name === 'heard-transfer') {
+                    await page.screenshot({ path: `${screenshotDirectory}/slash-group-${locale}-browser.png`, scale: 'css' });
+                }
+                if (phone) await browser.locator('.nn-scb-details-back').tap();
+            }
+        });
+
+        if (locale === 'de-de') {
+            await watchGroupCommandsAtReady(account.context, 'en');
+            await Promise.all([
+                page.waitForEvent('domcontentloaded'),
+                page.locator('#ui_language_select').evaluate(select => {
+                    select.value = 'en';
+                    select.dispatchEvent(new window.Event('change', { bubbles: true }));
+                }),
+            ]);
+            await expectGroupCommandsAtReady(page, 'en', groupCommandKeys);
+            await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+        }
+    });
+}
 
 for (const phone of [false, true]) {
     test(`${phone ? 'phone' : 'desktop'} slash command workflow`, async ({ app }) => {

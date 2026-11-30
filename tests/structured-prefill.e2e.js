@@ -12,6 +12,7 @@ import { decodePrefillStream } from '../src/structured-prefill.js';
 
 test.setTimeout(180000);
 const screenshots = process.env.NECONYAN_PREFILL_SCREENSHOTS;
+const captionScreenshots = process.env.NECONYAN_M140_SCREENSHOTS;
 const prefix = 'Private starter. ';
 const prose = 'Nova opens the window. The rain has stopped.';
 
@@ -24,12 +25,104 @@ async function openControls(page) {
     await expect(page.locator('#structured-prefill-settings')).toBeVisible();
 }
 
-async function capture(page, filename) {
+async function capture(page, filename, directory = screenshots) {
     const dismiss = page.locator('#neconyan-crash-notice [data-crash-action="dismiss"]');
     if (await dismiss.isVisible()) await dismiss.click();
     await settleCssTransitions(page);
-    await page.screenshot({ path: path.join(screenshots, filename) });
+    await page.screenshot({ path: path.join(directory, filename) });
 }
+
+const statusIntroduction = 'This line shows whether agents are running, how many you have, how many are switched on, and how many **prompt tokens** the switched-on agents add to each request. Tokens are the pieces of text models count.';
+const statusInstructions = 'Turn off **Agents On** to pause future runs. Each agent keeps its own switch. To cancel a run in progress, use **Stop agent**, which appears only while an agent is running.';
+const oldStatusInstructions = '**Agents On** pauses every agent at once and keeps each agent\'s own switch as it was. **Stop agent** appears only while an agent is running.';
+const localizedStatusInstructions = 'Künftige Läufe pausierst du über **Agenten an**. Jeder Agent behält seinen Schalter. Einen laufenden Agenten hältst du mit **Agent stoppen** an. Die Schaltfläche erscheint während eines Laufs.';
+
+async function openCaptionFixture(app, phone = false) {
+    return app.account({ phone, configureSettings: saved => {
+        saved.accountStorage['neconyanToolTourInvite.formatting'] = 'seen';
+        saved.accountStorage['neconyanToolTourInvite.agents'] = 'seen';
+    } });
+}
+
+async function checkTemplateLegend(page, expected) {
+    await openControls(page);
+    const details = page.locator('#structured-prefill-settings > div > details').first();
+    if (!await details.evaluate(node => node.open)) await details.locator('summary').click();
+    const legend = details.locator('p[data-i18n-ignore]');
+    await expect(legend).toBeVisible();
+    await expect(legend.locator('[data-i18n="scoped.template_legend.participant_name"]')).toHaveText(expected);
+    await expect(legend.locator('code')).toHaveText([
+        '[[w:2-5]]', '[[opt:yes|no]]', '[[re:[A-Z]+]]', '[[free]]', '[[name]]', '[[emotion]]', '[[action]]',
+        '[[thought]]', '[[line:2]]', '[[num:1-10]]',
+    ]);
+    await expect(legend).toContainText(`[[name]] ${expected}, [[emotion]]`);
+    await legend.scrollIntoViewIfNeeded();
+}
+
+async function checkAgentsStatusTour(page, introduction, instructions, screenshot) {
+    await page.evaluate(() => window.NeconyanShell.openTab('left', 'agents'));
+    await expect(page.locator('#ica--settings')).toBeVisible();
+    await page.locator('.neconyan-native-page-heading[data-tool-page="agents"] .neconyan-tool-tour-button').click();
+    const tour = page.locator('#neconyan-tool-tour');
+    await expect(tour).toHaveAttribute('data-step', 'welcome');
+    await tour.locator('[data-tool-tour-next]').click();
+    await expect(tour).toHaveAttribute('data-step', 'overview');
+    const paragraphs = tour.locator('.neconyan-tool-tour-body p');
+    await expect(paragraphs).toHaveText([introduction, instructions].map(line => line.replaceAll('**', '')));
+    await expect(paragraphs.nth(1).locator('strong')).toHaveText(instructions.split('**').filter((_, index) => index % 2 === 1));
+    if (captionScreenshots && screenshot) await capture(page, screenshot, captionScreenshots);
+    await tour.locator('.neconyan-tool-tour-close').click();
+}
+
+for (const phone of [true, false]) {
+    test(`M140 participant legend and Agents status tour in English on ${phone ? 'phone' : 'desktop'}`, async ({ app }) => {
+        const account = await openCaptionFixture(app, phone);
+        const page = await account.open({ workspace: false });
+        const viewport = phone ? 'phone' : 'desktop';
+        await checkTemplateLegend(page, 'participant name');
+        if (captionScreenshots) await capture(page, `prefill-legend-en-${viewport}.png`, captionScreenshots);
+        await checkAgentsStatusTour(page, statusIntroduction, statusInstructions, `agents-status-tour-en-${viewport}.png`);
+        await page.close();
+    });
+}
+
+test('M140 participant legend and Agents status tour use the new keys with translated captions and English fallback', async ({ app }) => {
+    const account = await openCaptionFixture(app);
+    await account.context.addInitScript(() => window.localStorage.setItem('language', 'de-de'));
+    const localizedCaptions = {
+        [statusInstructions]: localizedStatusInstructions,
+        'scoped.template_legend.participant_name': 'Name eines Teilnehmers',
+    };
+    await account.context.route(/\/locales\/(?:neconyan\/)?de-de\.json(?:\?|$)/, async route => {
+        const response = await route.fetch();
+        const dictionary = { ...await response.json() };
+        for (const key of Object.keys(localizedCaptions)) delete dictionary[key];
+        if (new URL(route.request().url()).pathname.endsWith('/neconyan/de-de.json')) {
+            Object.assign(dictionary, {
+                [oldStatusInstructions]: 'Veralteter Abschnitt über Agenten.',
+                'scoped.template_legend.chat_name': 'Veralteter Chatname',
+                'chat name,': 'Veralteter Chatname,',
+                'participant name': 'Falsche gewöhnliche Übersetzung',
+                '[[name]]': 'Falscher Platzhalter',
+            });
+        }
+        await route.fulfill({ response, json: dictionary });
+    });
+    const page = await account.open({ workspace: false });
+    await expect(page.locator('html')).toHaveAttribute('lang', 'de-de');
+    const dictionary = JSON.parse(await readFile(new URL('../public/locales/neconyan/de-de.json', import.meta.url), 'utf8'));
+    await checkTemplateLegend(page, 'participant name');
+    await checkAgentsStatusTour(page, dictionary[statusIntroduction], statusInstructions);
+
+    await page.evaluate(async overlay => {
+        const { addLocaleData, applyLocale } = await import('/scripts/i18n.js');
+        addLocaleData('de-de', overlay);
+        applyLocale(document);
+    }, localizedCaptions);
+    await checkTemplateLegend(page, 'Name eines Teilnehmers');
+    await checkAgentsStatusTour(page, dictionary[statusIntroduction], localizedStatusInstructions);
+    await page.close();
+});
 
 test('L10N-36: bundled descriptions and reply checks localise without rewriting starter data', async ({ app }) => {
     const account = await app.account({ activeConnection: true });

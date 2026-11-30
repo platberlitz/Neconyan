@@ -48,7 +48,7 @@ export function renderGroupScene() {
     const whisper = $('#group_scene_whisper').empty().append($('<option value=""></option>').text(t`To everyone`));
     for (const avatar of group.members) {
         const name = characters.find(item => item.avatar === avatar)?.name || avatar;
-        whisper.append($('<option></option>').val(avatar).text(t`Whisper to ${name}`)
+        whisper.append($('<option data-i18n-ignore></option>').val(avatar).text(t`Whisper to ${name}`)
             .prop('disabled', scene.away.includes(avatar) || group.disabled_members?.includes(avatar)));
     }
     whisper.val(scene.whisper_to[0] || '');
@@ -60,7 +60,7 @@ export function renderGroupScene() {
         const button = $('<button type="button" class="menu_button group_scene_member"></button>')
             .attr({ 'data-avatar': avatar, 'aria-pressed': String(present), title: present ? t`Mark away` : t`Bring into the scene` });
         button.append($('<img alt="">').attr('src', getThumbnailUrlForViewport('avatar', avatar)));
-        button.append($('<span class="group_scene_member_name"></span>').text(character.name));
+        button.append($('<span class="group_scene_member_name" data-i18n-ignore></span>').text(character.name));
         if (getGroupMemberRole(group, character) === 'narrator') {
             button.append($('<small class="group_scene_member_tag"></small>').text(t`Narrator / GM`));
         }

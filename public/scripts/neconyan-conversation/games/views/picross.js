@@ -47,6 +47,7 @@ export function createPicrossView({ onMove } = {}) {
 
     let state = null;
     let interactive = false;
+    let hint = null;
     let tool = 'paint';
     let cursor = 0;
 
@@ -111,6 +112,9 @@ export function createPicrossView({ onMove } = {}) {
                 classes.push('is-painted');
             } else if (value === MARKED) {
                 classes.push('is-marked');
+            }
+            if (hint && row === hint.row && col === hint.col) {
+                classes.push('is-hint');
             }
             if ((col + 1) % 5 === 0) {
                 classes.push('is-fifth-col');
@@ -181,12 +185,13 @@ export function createPicrossView({ onMove } = {}) {
         paint({ focusCell: next });
     });
 
-    function setState(next, { interactive: nextInteractive = false } = {}) {
+    function setState(next, { interactive: nextInteractive = false, hint: nextHint = null } = {}) {
         if (next !== state && next) {
             cursor = 0;
         }
         state = next;
         interactive = Boolean(nextInteractive);
+        hint = nextHint;
         paint();
     }
 

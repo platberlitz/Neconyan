@@ -50,12 +50,12 @@ export function gridMoveCaption(game, action, row, column, translate) {
     let frame;
     if (game === 'picross') {
         frame = action === 'mark' ? translate('Marked row ${0}, column ${1}', 'scoped.games.picross_mark')
-            : action === 'clear' ? translate('Cleared row ${0}, column ${1}', 'scoped.games.picross_clear')
-                : translate('Painted row ${0}, column ${1}', 'scoped.games.picross_paint');
+            : action === 'clear' ? translate('Clear row ${0}, column ${1}', 'scoped.games.picross_hint_clear')
+                : translate('Paint row ${0}, column ${1}', 'scoped.games.picross_hint_paint');
     } else {
         frame = action === 'flag' ? translate('Flagged row ${0}, column ${1}', 'scoped.games.mines_flag')
             : action === 'chord' ? translate('Opened around row ${0}, column ${1}', 'scoped.games.mines_chord')
-                : translate('Uncovered row ${0}, column ${1}', 'scoped.games.mines_reveal');
+                : translate('Uncover row ${0}, column ${1}', 'scoped.games.mines_hint_reveal');
     }
     return formatLocaleSlots(frame, row, column);
 }
@@ -106,7 +106,7 @@ export function gameStatusCaption(rules, state, status, translate, locale = 'en'
         ? formatInterfaceCount('games_mines_won', state.moves, { translate, getCurrentLocale: () => locale })
         : translate('Mine hit. A mine went up and the field is lost.', 'scoped.games.mines_lost');
     const progress = rules.progress(state);
-    return formatLocaleSlots(translate('${0} of ${1} safe cells uncovered, ${2} mines left to find.', 'scoped.games.mines_progress'), progress.revealed, progress.safe, progress.mines - progress.flags);
+    return formatLocaleSlots(translate('${0} of ${1} safe cells uncovered. Flags placed: ${2}. Total mines: ${3}.', 'scoped.games.mines_progress_flags'), progress.revealed, progress.safe, progress.flags, progress.mines);
 }
 
 export function gameResultCaption(rules, status, owner, lookup) {

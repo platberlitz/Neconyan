@@ -14,7 +14,7 @@ import { RULES as mines } from '../public/scripts/neconyan-conversation/games/ru
 import { describeGameMove, gameResultCaption, gameStatusCaption } from '../public/scripts/neconyan-conversation/games/captions.js';
 
 const literal = 'Recap $& <b>keep</b>';
-const fixture = data => (text, key = text) => data[key] ?? text;
+const fixture = data => (text, key = text, { fallbackKey } = {}) => data[key] ?? data[fallbackKey] ?? text;
 
 test('ordinary and recovered interview exchanges persist speaker identity outside the next model payload', () => {
     const draft = createCreatorDraft({ id: 'interview-test' });
@@ -94,7 +94,7 @@ test('generated Purrk origins survive import and re-import without changing cano
     assert.deepEqual(convertOrbFragmentsToPurrks(fragments), imported.items);
 });
 
-test('game move captions keep the canonical rule descriptions and enable reordered captures and coordinates', () => {
+test('chess move captions keep the canonical rule descriptions and enable reordered captures', () => {
     const translate = fixture({ 'scoped.games.chess_capture_promotion': '${4} ⇐ ${3} on ${2} from ${1} (${0})',
         'scoped.games.captured_rook': 'captured-R', 'scoped.games.moving_pawn': 'mover-P', 'scoped.games.promotion_knight': 'new-N',
         'scoped.games.chess_your_move': 'turn ${0}', 'scoped.games.castle_queenside': 'castle-Q',
@@ -112,7 +112,50 @@ test('game move captions keep the canonical rule descriptions and enable reorder
     assert.equal(gameStatusCaption(chess, state, draw, lookup({ Draw: 'sketch' }), 'fr-fr'), 'Draw.');
     assert.equal(gameStatusCaption(chess, state, draw, lookup({ Draw: 'Berabere' }), 'tr-tr'), 'Berabere.');
     assert.equal(gameResultCaption(chess, { winner: 'pal' }, literal, translate), `${literal} beats you at Chess`);
-    for (const [rules, action, key] of [[picross, 'paint', 'picross_paint'], [picross, 'mark', 'picross_mark'], [picross, 'clear', 'picross_clear'], [mines, 'reveal', 'mines_reveal'], [mines, 'chord', 'mines_chord'], [mines, 'flag', 'mines_flag']]) {
+});
+
+test('puzzle hints give instructions with reorderable coordinates and preserve rule descriptions', () => {
+    let draw = 0;
+    const puzzle = picross.createState({ options: { size: 'easy' }, random: () => draw++ % 2 ? 0 : 1 });
+    const wrongPaint = { ...puzzle, cells: puzzle.answer.map((value, index) => index === 0 ? 1 : value) };
+    const field = mines.applyMove(mines.createState({ options: { size: 'easy' }, random: () => 0.25 }), { row: 3, col: 3, value: 'reveal' });
+    for (const [rules, state, action, verb, description, newKey, oldKey] of [
+        [picross, puzzle, 'paint', 'Paint', 'Painted', 'picross_hint_paint', 'picross_paint'],
+        [picross, wrongPaint, 'clear', 'Clear', 'Cleared', 'picross_hint_clear', 'picross_clear'],
+        [mines, field, 'reveal', 'Uncover', 'Uncovered', 'mines_hint_reveal', 'mines_reveal'],
+    ]) {
+        const before = structuredClone(state);
+        const hint = rules.hintCell(state);
+        assert.equal(hint.value, action);
+        const row = hint.row + 1;
+        const col = hint.col + 1;
+        const oldOnly = fixture({ ['scoped.games.' + oldKey]: 'obsolete r${0} c${1}' });
+        const overlay = fixture({ ['scoped.games.' + newKey]: 'c${1} before r${0}' });
+        assert.equal(rules.describeMove(state, hint), `${description} row ${row}, column ${col}`);
+        assert.equal(describeGameMove(rules, state, hint, oldOnly), `${verb} row ${row}, column ${col}`);
+        assert.equal(describeGameMove(rules, state, hint, overlay), `c${col} before r${row}`);
+        assert.deepEqual(state, before);
+    }
+
+    // These actions can be described by the helper but are never suggested by Hint.
+    for (const [rules, action, key] of [[picross, 'mark', 'picross_mark'], [mines, 'chord', 'mines_chord'], [mines, 'flag', 'mines_flag']]) {
         assert.equal(describeGameMove(rules, {}, { row: 2, col: 5, value: action }, fixture({ ['scoped.games.' + key]: action + ' c${1}:r${0}' })), `${action} c6:r3`);
     }
+});
+
+test('Minesweeper captions expose all flags and configured mines as independent counts', () => {
+    let state = mines.applyMove(mines.createState({ options: { size: 'easy' }, random: () => 0.25 }), { row: 3, col: 3, value: 'reveal' });
+    const covered = state.revealed.flatMap((revealed, index) => revealed ? [] : [index]);
+    for (const index of covered.slice(0, 11)) {
+        state = mines.applyMove(state, { row: Math.floor(index / state.cols), col: index % state.cols, value: 'flag' });
+    }
+    const status = mines.status(state);
+    const { revealed } = mines.progress(state);
+    assert.equal(mines.progress(state).flags, 11);
+    assert.equal(mines.progress(state).mines, 10);
+    assert.match(status.detail, /-1 mines left to find\.$/);
+    const oldOnly = fixture({ 'scoped.games.mines_progress': 'obsolete ${2}' });
+    assert.equal(gameStatusCaption(mines, state, status, oldOnly), `${revealed} of 54 safe cells uncovered. Flags placed: 11. Total mines: 10.`);
+    const overlay = fixture({ 'scoped.games.mines_progress_flags': 'mines ${3}; uncovered ${0}/${1}; flags ${2}' });
+    assert.equal(gameStatusCaption(mines, state, status, overlay), `mines 10; uncovered ${revealed}/54; flags 11`);
 });

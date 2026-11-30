@@ -1,0 +1,18 @@
+{
+    "${0} in progress": "${0} läuft",
+    "Adventure": "Abenteuer",
+    "Director picked: ${0}": "Regisseur hat gewählt: ${0}",
+    "Last turn: the Scene Director picked ${0}": "Letzte Runde: Der Szenenregisseur hat ${0} gewählt",
+    "Left the group": "Hat die Gruppe verlassen",
+    "Next up: ${0}": "Als Nächstes: ${0}",
+    "No one": "Niemand",
+    "Prose": "Prosa",
+    "Regenerate last reply as ${0}": "Letzte Antwort als ${0} neu generieren",
+    "Sees everything": "Sieht alles",
+    "Waiting for you": "Wartet auf dich",
+    "What they heard": "Was gehört wurde",
+    "With the group": "Bei der Gruppe",
+    "your pal": "Spielpartner",
+    "Your pal": "Dein Freund",
+    "scoped.count.scene_director_last_timeout_other": "Letzte Runde: Der Szenenregisseur hat länger als ${0} Sekunden gebraucht, daher hat die übliche Reihenfolge den Sprecher gewählt."
+}

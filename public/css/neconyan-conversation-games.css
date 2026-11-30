@@ -608,6 +608,23 @@ body.neconyan.neconyan-games-beside #sheld {
     outline-offset: -4px;
 }
 
+:is(.neco-games-picross-cell, .neco-games-mines-cell).is-hint {
+    position: relative;
+}
+
+:is(.neco-games-picross-cell, .neco-games-mines-cell).is-hint::after {
+    content: "";
+    position: absolute;
+    inset: 4px;
+    border: 2px dashed var(--neco-ink);
+    border-radius: inherit;
+    pointer-events: none;
+}
+
+.neco-games-picross-cell.is-painted.is-hint::after {
+    border-color: var(--neco-surface);
+}
+
 .neco-games-chess-glyph {
     font-size: clamp(18px, 7cqw, 40px);
     line-height: 1;

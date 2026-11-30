@@ -1610,6 +1610,9 @@ async function firstLoadInit() {
         globalThis.NeconyanShell?.refreshTopBarLabel?.();
         initChatUtilities();
         initDefaultSlashCommands();
+        await import('./scripts/group-chat-scene-commands.js')
+            .then(module => module.registerGroupSceneSlashCommands())
+            .catch(error => console.error('Group scene commands could not load', error));
         initTextGenModels();
         initOpenAI();
         initTextGenSettings();

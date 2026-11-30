@@ -66,12 +66,12 @@ export async function openGroupSpeakerMenu(avatar) {
     const start = scene?.heard_from || 0;
     const missed = chat.some((message, index) => index >= start && !message?.is_system && !canGroupMemberSee(message, avatar, rules));
     const heardAny = chat.some(message => !message?.is_system && canGroupMemberSee(message, avatar, rules));
-    const content = $('<div class="group-speaker-menu"></div>').append($('<h3></h3>').text(name), memoryChoice(avatar));
+    const content = $('<div class="group-speaker-menu"></div>').append($('<h3 data-i18n-ignore></h3>').text(name), memoryChoice(avatar));
     const buttons = [];
     if (!away && !muted) {
         buttons.push({ text: t`Speak now`, result: 5, icon: 'fa-comment-dots', classes: ['menu_button_primary', 'group-speaker-menu-primary'] });
         if (chat.at(-1) && !chat.at(-1).is_user && !chat.at(-1).is_system && canGroupMemberSee(chat.at(-1), avatar, rules)) {
-            buttons.push({ text: t`Regenerate last reply as ${name}`, result: 6, icon: 'fa-rotate' });
+            buttons.push({ text: t`Regenerate last reply as ${name}`, result: 6, icon: 'fa-rotate', classes: ['group-speaker-menu-regenerate'] });
         }
     }
     buttons.push(
