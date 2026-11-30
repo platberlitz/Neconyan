@@ -822,7 +822,7 @@ function renderCompanionResultsForRow(message, messageElement, messageIndex, pre
     if (!preview && prune && diceState) {
         // Keep the card on the newest assistant reply while other rows redraw.
         // With no card-mode Dice Roller, remove every stale host.
-        pruneDiceCardsExcept(diceState.keepMessageIndex);
+        pruneDiceCardsForReader(diceState.keepMessageIndex);
     }
     let ledger = messageElement.find('.ica--companion-ledger');
 
@@ -881,8 +881,23 @@ export function renderCompanionResultsForMessage(messageIndex, preview = null, {
     // message instead of letting the resize observer pin the chat to the
     // bottom; the preview keeps its own streaming scroll policy. Prepared rows
     // are detached, so they cannot move the live viewport and need no scan.
+    // A connected row waits for a scroll in progress to stop (iOS Safari drops
+    // the anchor restore mid-scroll); it runs at once while the chat is still.
     if (preview || !messageElement[0]?.isConnected) applyResults();
-    else changeMessageBelowReader(messageElement, applyResults);
+    else runWhenChatScrollSettles(() => {
+        const liveElement = messageElement[0]?.isConnected ? messageElement : $(`.mes[mesid="${messageIndex}"]`);
+        if (!liveElement.length || chat[messageIndex] !== message) return;
+        changeMessageBelowReader(liveElement,
+            () => renderCompanionResultsForRow(message, liveElement, messageIndex, preview));
+    });
+}
+
+// Removing a dice card from another reply can sit above the reader.
+function pruneDiceCardsForReader(keepMessageIndex) {
+    const rows = [...document.querySelectorAll('#chat > .mes[mesid]')]
+        .filter(row => Number(row.getAttribute('mesid')) !== keepMessageIndex && row.querySelector('.ica--companion-card--dice'));
+    if (rows.length === 0) return;
+    changeMessagesBelowReader(rows, () => pruneDiceCardsExcept(keepMessageIndex));
 }
 
 function renderAllCompanionResults() {
@@ -898,8 +913,8 @@ function renderAllCompanionResults() {
     // One prune and one anchor read for the whole chat, not a full document scan
     // for every row in it.
     const diceCardState = getDiceCardState();
-    pruneDiceCardsExcept(diceCardState.keepMessageIndex);
     changeMessagesBelowReader(rows.map(row => row.element), () => {
+        pruneDiceCardsExcept(diceCardState.keepMessageIndex);
         for (const { messageIndex } of rows) {
             renderCompanionResultsForRow(chat[messageIndex], $(`.mes[mesid="${messageIndex}"]`), messageIndex, null,
                 { prune: false, diceCardState });
@@ -1436,7 +1451,8 @@ export function initCompanionCardUi() {
             if (Number.isInteger(messageIndex)) {
                 renderCompanionResultsForMessage(messageIndex);
             } else {
-                renderAllCompanionResults();
+                // At once while the chat is still; after a scroll in progress otherwise.
+                runWhenChatScrollSettles(renderAllCompanionResults);
             }
             updateCompanionButtonVisibility();
         });

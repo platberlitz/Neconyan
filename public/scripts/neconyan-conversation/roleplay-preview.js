@@ -1,4 +1,4 @@
-import { changeMessageTextForReader, chat as messages, formatGenerationTimer, getRequestHeaders, getThumbnailUrl, isChatScrollInMotion, refreshChatViewportBaseline, scrollChatToBottom, updateMessageElement, updatePreviewMessageText } from '../../script.js';
+import { changeMessageTextForReader, chat as messages, formatGenerationTimer, getRequestHeaders, getThumbnailUrl, isChatScrollInMotion, isChatScrollLockedAboveBottom, refreshChatViewportBaseline, scrollChatToBottom, updateMessageElement, updatePreviewMessageText } from '../../script.js';
 import { beginRoleplayReplacement, commitRoleplayReplacement, releaseRoleplayReplacementReserve } from './roleplay-replacement.js';
 import { withAbortSignal } from '../abort.js';
 import { power_user } from '../power-user.js';
@@ -163,7 +163,12 @@ export function observeRoleplayPreview(jobId, { account, isCurrent, onTerminal, 
         // rewrite waits for the scroll to stop; text that only grows draws at once.
         const rewrites = node?.isConnected && rendered && childId === latest.childId
             && !(latest.text || '').startsWith(rendered.text || '');
-        if (rewrites && !force && isChatScrollInMotion()) {
+        // A stage, Agent or Companion change above the viewport rebuilds the row;
+        // it waits for the scroll to stop for the same reason.
+        const restructuresAbove = node?.isConnected && rendered && !hasSamePreviewStructure(rendered, latest)
+            && typeof node.getBoundingClientRect === 'function' && typeof chat.getBoundingClientRect === 'function'
+            && node.getBoundingClientRect().top < chat.getBoundingClientRect().top - 0.5;
+        if ((rewrites || restructuresAbove) && !force && isChatScrollInMotion()) {
             const waitNow = performance.now();
             rewriteWaitingSince ||= waitNow;
             if (waitNow - rewriteWaitingSince < REWRITE_SCROLL_WAIT_MS) return;
@@ -179,6 +184,7 @@ export function observeRoleplayPreview(jobId, { account, isCurrent, onTerminal, 
         const nearBottom = !isReplacementPreview
             && !hasCompanionResults
             && !isChatScrollInMotion()
+            && !isChatScrollLockedAboveBottom()
             && FOLLOWED_STAGES.has(latest.stage || 'preparing')
             && chat.scrollHeight - chat.scrollTop - chat.clientHeight < 120;
         if (childId !== latest.childId) {

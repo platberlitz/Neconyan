@@ -72,6 +72,7 @@ import { canReadAloud, isReadingAloud, speakReplies, spokenText, stopReadAloud, 
 import { createAudioContext, createTalkMode, monitorStream, TALK_PAUSES, talkPause } from './talk-mode.js';
 import { editQuickPrompts } from './quick-prompts.js';
 import { createQuickBarState, quickBarExpanded, toggleQuickBar, wheelScrollDelta } from './quick-bar.js';
+import { captureScrollAnchor, isScrollInMotion, restoreScrollAnchor, SCROLL_QUIET_MS, SCROLL_SETTLE_MAX_WAIT_MS, setOwnScrollTop, trackScrollMotion } from './scroll-steady.js';
 import { findShortcuts, parseShortcut, replaceShortcut } from './check-shortcuts.js';
 import { MAX_PINNED_NOTE_BYTES, pinnedNoteContext } from './pinned-note.js';
 import { canRehearse, normaliseRehearsalLabel } from './rehearsal.js';
@@ -85,7 +86,7 @@ import {
 
 const { t, translate } = i18n;
 
-const STYLESHEET = 'css/neconyan-scratchpad.css?v=20261215-l10n-part1-source-fixes';
+const STYLESHEET = 'css/neconyan-scratchpad.css?v=20261216-webkit-viewport-steady';
 const PHONE_QUERY = '(max-width: 768px)';
 const PREFS_KEY = 'neconyanScratchpad';
 const DEFAULT_WIDTH = 420;
@@ -591,7 +592,7 @@ function queueFollowUp() {
         } catch (error) {
             if (!(error instanceof TypedToolError)) throw error;
             toastr.warning(typedToolProblem(error), t`Nothing was queued`)?.find('.toast-message').attr('data-i18n-ignore', '');
-            app.el.composer.focus();
+            app.el.composer.focus({ preventScroll: true });
             return true;
         }
     }
@@ -604,7 +605,7 @@ function queueFollowUp() {
     attachments.splice(0, attachments.length);
     app.el.composer.value = '';
     renderComposer();
-    app.el.composer.focus();
+    app.el.composer.focus({ preventScroll: true });
     return true;
 }
 
@@ -852,6 +853,7 @@ function buildChatPanel() {
     el.toneOverrides = h('span', { class: 'scratchpad-tone-overrides', 'data-i18n-ignore': '' });
     el.summary = h('div', { class: 'scratchpad-summary' });
     el.messages = h('div', { class: 'scratchpad-messages' });
+    trackScrollMotion(el.messages);
     el.replyStatus = h('div', { class: 'sr-only', role: 'status' });
     el.quick = h('div', { class: 'scratchpad-quick', role: 'group', 'aria-label': t`Quick prompts` },
         quickPromptChips());
@@ -1454,7 +1456,7 @@ function showToolsHelp() {
         h('strong', { text: t`Shortcuts that run a check` }),
         h('p', { text: t`Start a line with /check card, /check preset, /check lorebook, /check app, /check source, /check prompt, or /why and the name or key of an entry. Scratchpad turns on the sharing that check needs and sends it. Send /check on its own to see which are ready now.` }));
     toastr.info(body, t`Typed tools`, { timeOut: 12000, escapeHtml: false });
-    app.el.composer.focus();
+    app.el.composer.focus({ preventScroll: true });
 }
 
 /** The notice for a bare /check: what can be checked right now, then what cannot and why. */
@@ -1467,7 +1469,7 @@ function showCheckList() {
     for (const item of checks.filter(check => check.problem)) blocked.set(item.problem, [...blocked.get(item.problem) ?? [], item.command]);
     if (blocked.size) sections.push(noticeSection(t`Not available right now`, [...blocked].map(([problem, commands]) => [h('code', { text: commands.join(', ') }), ` - ${problem}`])));
     toastr.info(h('div', {}, ...sections), t`Checks`, { timeOut: 15000, escapeHtml: false });
-    app.el.composer.focus();
+    app.el.composer.focus({ preventScroll: true });
 }
 
 /**
@@ -1479,7 +1481,7 @@ async function resolveShortcut(typed, source, sessionId) {
     const { lines, shortcuts } = findShortcuts(typed);
     const stop = message => {
         toastr.warning(message, t`Nothing was sent`);
-        app.el.composer.focus();
+        app.el.composer.focus({ preventScroll: true });
         return null;
     };
     if (shortcuts.length > 1) return stop(t`Use one /check or /why shortcut per message, because each one turns on its own sharing. Keep one and send again.`);
@@ -1562,7 +1564,7 @@ async function sendMessage({ regenerate = '', discuss = false, rehearsal = false
         } catch (error) {
             if (!(error instanceof TypedToolError)) throw error;
             toastr.warning(typedToolProblem(error), t`Nothing was sent`)?.find('.toast-message').attr('data-i18n-ignore', '');
-            app.el.composer.focus();
+            app.el.composer.focus({ preventScroll: true });
             return false;
         }
         if (findShortcuts(typed).shortcuts.length) {
@@ -2095,14 +2097,55 @@ function scrollMessages(force = false) {
     const list = app.el.messages;
     if (!list || (!force && !nearBottom(list))) return;
     requestAnimationFrame(() => {
-        list.scrollTop = list.scrollHeight;
+        setOwnScrollTop(list, list.scrollHeight);
     });
+}
+
+let followTimer = 0;
+let followSessionId = '';
+
+/** Drops a follow still waiting for a scroll to stop (the panel closed or another session opened). */
+function cancelFollowMessages() {
+    clearTimeout(followTimer);
+    followTimer = 0;
+}
+
+/**
+ * Keeps a reader at the bottom following new text, but never while their finger is on the list or it is still
+ * gliding from a flick: pinning then fights the scroll (iOS drops or snaps it). Once the list settles it follows
+ * again only if the reader is still near the bottom they were following, measured against `followedHeight`
+ * (the list's height before the new text arrived), so text that landed meanwhile does not count as moving away.
+ */
+function followMessages(followedHeight = app.el.messages?.scrollHeight) {
+    const list = app.el.messages;
+    if (!list) return;
+    if (!isScrollInMotion(list)) {
+        scrollMessages(true);
+        return;
+    }
+    const sessionId = activeSession()?.id ?? '';
+    if (followTimer && followSessionId === sessionId) return;
+    cancelFollowMessages();
+    followSessionId = sessionId;
+    const startedAt = Date.now();
+    const attempt = () => {
+        followTimer = 0;
+        if (!app.open || !list.isConnected || list !== app.el.messages || (activeSession()?.id ?? '') !== sessionId) return;
+        if (isScrollInMotion(list) && Date.now() - startedAt < SCROLL_SETTLE_MAX_WAIT_MS) {
+            followTimer = setTimeout(attempt, SCROLL_QUIET_MS);
+            return;
+        }
+        if (nearBottom(list) || followedHeight - list.scrollTop - list.clientHeight < 80) scrollMessages(true);
+    };
+    followTimer = setTimeout(attempt, SCROLL_QUIET_MS);
 }
 
 function renderMessages() {
     const list = app.el.messages;
     const scrollTop = list.scrollTop;
     const stick = nearBottom(list);
+    const height = list.scrollHeight;
+    const anchor = captureScrollAnchor(list);
     const session = app.source ? activeSession() : null;
     if (session?.id && app.openMenusSessionId === session.id) {
         for (const menu of list.querySelectorAll?.('.scratchpad-message-menu') ?? []) {
@@ -2151,10 +2194,14 @@ function renderMessages() {
                 disabled: app.sending || app.swiping || Boolean(app.editing),
             })));
     }
-    if (stick) scrollMessages(true);
-    // Rebuilding the list can reset its scroll offset while it is empty.
-    // Reviews and saved changes must also keep readers who are above the bottom in place.
-    else list.scrollTop = scrollTop;
+    if (stick && !isScrollInMotion(list)) {
+        scrollMessages(true);
+        return;
+    }
+    // Rebuilding the list can reset its scroll offset while it is empty, and rows above the reader can come back
+    // taller or shorter, so put the first message they could see back where it was rather than the old offset.
+    if (!restoreScrollAnchor(list, anchor) && list.scrollTop !== scrollTop) setOwnScrollTop(list, scrollTop);
+    if (stick) followMessages(height);
 }
 
 function stageLabel(preview) {
@@ -2192,7 +2239,11 @@ function announceReplyChange(before, session) {
 function updateStream(jobId) {
     const nodes = app.el.messages?.querySelectorAll(`.scratchpad-message.is-pending[data-job-id="${CSS.escape(jobId)}"]`);
     if (!nodes?.length) return;
-    const stick = nearBottom(app.el.messages);
+    const list = app.el.messages;
+    const stick = nearBottom(list);
+    const height = list.scrollHeight;
+    // Round-table replies stream side by side, so one can grow above a reader who is reading another.
+    const anchor = stick ? null : captureScrollAnchor(list);
     const stages = new Set();
     for (const node of nodes) {
         const preview = replyPreview({ jobId, id: node.dataset.messageId });
@@ -2206,7 +2257,8 @@ function updateStream(jobId) {
         reasoning.querySelector('.scratchpad-plain').textContent = preview?.reasoning ?? '';
     }
     if (stages.size) announceReply([...stages].join(' '));
-    if (stick) scrollMessages(true);
+    if (stick) followMessages(height);
+    else if (anchor && !isScrollInMotion(list)) restoreScrollAnchor(list, anchor);
 }
 
 function replyPreview(message) {
@@ -3349,7 +3401,7 @@ async function finishDictation(dictating) {
         const before = composer.value;
         composer.value = before && !/\s$/.test(before) ? `${before} ${text}` : `${before}${text}`;
         composer.dispatchEvent(new Event('input', { bubbles: true }));
-        composer.focus();
+        composer.focus({ preventScroll: true });
         composer.setSelectionRange(composer.value.length, composer.value.length);
     } catch (error) {
         if (app.dictating !== dictating) return;
@@ -5148,6 +5200,7 @@ export function hideScratchpad() {
     app.openMenusSessionId = '';
     clearInterval(app.timer);
     app.timer = 0;
+    cancelFollowMessages();
     stopWatchers();
     setNotebookSource(null);
     app.el.root.hidden = true;

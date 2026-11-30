@@ -1550,7 +1550,8 @@ body > #sheld[data-sbtw-mode='on'] ~ :where(*) :is(#ica--tracker-panel, #ica--tr
     border-radius: var(--sbtw-radius-sm);
     transition: background var(--sbtw-transition), border-color var(--sbtw-transition);
     content-visibility: auto;
-    contain-intrinsic-size: auto 3rem;
+    /* Content box only (padding and border come on top): the 2rem avatar row. */
+    contain-intrinsic-size: auto 2rem;
 }
 
 .sbtw-invite:hover {

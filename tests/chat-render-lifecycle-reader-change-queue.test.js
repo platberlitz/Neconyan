@@ -1,0 +1,102 @@
+import { describe, expect, test } from '@jest/globals';
+
+import { createChatReaderChangeQueue, getResizeShiftAboveReader } from '../public/scripts/chat-render-lifecycle/reader-change-queue.js';
+
+describe('resizes above the reader during a scroll', () => {
+    test('a block wholly above the chat top moves the chat by its change', () => {
+        expect(getResizeShiftAboveReader({ bottom: -100, height: 300 }, 200, 0)).toBe(100);
+        expect(getResizeShiftAboveReader({ bottom: -100, height: 150 }, 200, 0)).toBe(-50);
+    });
+
+    test('a block above the chat top that grows past it is still compensated', () => {
+        // It ended 40px above the top edge and grew by 300px.
+        expect(getResizeShiftAboveReader({ bottom: 260, height: 500 }, 200, 0)).toBe(300);
+    });
+
+    test('a block the reader can see is left alone', () => {
+        expect(getResizeShiftAboveReader({ bottom: 260, height: 300 }, 200, 0)).toBe(0);
+        expect(getResizeShiftAboveReader({ bottom: 40, height: 150 }, 200, 0)).toBe(0);
+        expect(getResizeShiftAboveReader({ bottom: -10, height: 200.2 }, 200, 0)).toBe(0);
+    });
+});
+
+function setup() {
+    const state = { moving: true, generation: 1, waiting: [], applied: 0 };
+    const chat = { scrollTop: 1000 };
+    const queue = createChatReaderChangeQueue({
+        isTouchScrollInMotion: () => state.moving,
+        runWhenTouchScrollStops: callback => state.waiting.push(callback),
+        getScrollElement: () => chat,
+        getGeneration: () => state.generation,
+        onShiftApplied: () => state.applied++,
+    });
+    const stop = () => {
+        state.moving = false;
+        state.waiting.splice(0).forEach(callback => callback());
+    };
+    return { state, chat, queue, stop };
+}
+
+describe('held chat reader changes', () => {
+    test('a still reader is corrected at once', () => {
+        const { state, chat, queue } = setup();
+        state.moving = false;
+        queue.shift(40);
+        expect(chat.scrollTop).toBe(1040);
+        expect(state.waiting).toHaveLength(0);
+    });
+
+    test('corrections during a touch scroll add up and land once it stops', () => {
+        const { state, chat, queue, stop } = setup();
+        queue.shift(40);
+        queue.shift(-40);
+        queue.shift(25);
+        expect(chat.scrollTop).toBe(1000);
+        expect(state.waiting).toHaveLength(1);
+        stop();
+        expect(chat.scrollTop).toBe(1025);
+        expect(state.applied).toBe(1);
+    });
+
+    test('corrections that cancel out still keep one wait queued', () => {
+        const { state, chat, queue, stop } = setup();
+        queue.shift(40);
+        queue.shift(-40);
+        queue.shift(30);
+        expect(state.waiting).toHaveLength(1);
+        stop();
+        expect(chat.scrollTop).toBe(1030);
+    });
+
+    test('switching chats drops a held correction and a held prune', () => {
+        const { chat, queue, stop } = setup();
+        let pruned = 0;
+        queue.shift(300);
+        queue.deferPrune(() => pruned++);
+        queue.cancel();
+        stop();
+        expect(chat.scrollTop).toBe(1000);
+        expect(pruned).toBe(0);
+        expect(queue.pendingShift).toBe(0);
+    });
+
+    test('a new chat generation drops held work even without a cancel', () => {
+        const { state, chat, queue, stop } = setup();
+        let pruned = 0;
+        queue.shift(300);
+        queue.deferPrune(() => pruned++);
+        state.generation = 2;
+        stop();
+        expect(chat.scrollTop).toBe(1000);
+        expect(pruned).toBe(0);
+    });
+
+    test('a held prune runs once after the scroll stops', () => {
+        const { queue, stop } = setup();
+        let pruned = 0;
+        queue.deferPrune(() => pruned++);
+        queue.deferPrune(() => pruned++);
+        stop();
+        expect(pruned).toBe(1);
+    });
+});

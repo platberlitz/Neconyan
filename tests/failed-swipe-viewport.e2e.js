@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { expect } from '@playwright/test';
 import { MODEL, test } from './neconyan-conversation-durable-fixture.js';
 import { applyIOSOnlyCss, installIPhoneSafari, IPHONE_SAFARI_CONTEXT } from './ios-safari-emulation.js';
+import { wheelChat } from './chat-scroll-regression-helpers.js';
 
 test.setTimeout(180000);
 
@@ -122,7 +123,7 @@ for (const phone of [true, false]) {
                 await expect.poll(() => app.provider.calls.length).toBe(calls + 1);
                 await page.evaluate(() => { document.querySelector('#chat').scrollTop = 400; });
                 await page.locator('#chat').hover();
-                await page.mouse.wheel(0, -100);
+                await wheelChat(page, -100);
                 await page.waitForTimeout(300);
                 const before = await geometry(page);
                 await app.release();

@@ -429,9 +429,12 @@ import {
     resolveChatRenderWindowPolicy,
     resolveChatScrollAction,
     resolvePagedChatRenderWindowSize,
+    measureContentAnchorShift,
     measureVisibleMessageAnchorShift,
-    restoreContentAnchor,
-    restoreVisibleMessageAnchor,
+    setAnchorCorrectionListener,
+    setReaderChangeRunner,
+    createChatReaderChangeQueue,
+    getResizeShiftAboveReader,
     settleVisibleMessageAnchor,
     shouldApplyChatBottomScrollAction,
 } from './scripts/chat-render-lifecycle/index.js';
@@ -886,12 +889,19 @@ const CHAT_SCROLL_SETTLE_MAX_WAIT_MS = 6000;
 let chatScrollTouchActive = false;
 let lastChatScrollInputAt = 0;
 let lastChatScrollEventAt = 0;
+let chatChromeChangeDepth = 0;
+let lastChatScrollInputWasTouch = false;
 
 // A finger on the chat, or momentum still running from one, counts as moving.
 export function isChatScrollInMotion(now = Date.now()) {
     if (chatScrollTouchActive) return true;
     return now - lastChatScrollInputAt < CHAT_SCROLL_SETTLE_INPUT_WINDOW_MS
         && now - lastChatScrollEventAt < CHAT_SCROLL_SETTLE_QUIET_MS;
+}
+
+// True once the reader has scrolled away from the newest message and is still away from it.
+export function isChatScrollLockedAboveBottom() {
+    return scrollLock && !isChatScrolledNearBottom();
 }
 
 /**
@@ -914,6 +924,49 @@ export function runWhenChatScrollSettles(callback) {
     };
     attempt();
 }
+
+// A touch drag or its momentum that is moving the chat right now; a finger resting still does not count.
+function isChatTouchScrollInMotion(now = Date.now()) {
+    return (chatScrollTouchActive || lastChatScrollInputWasTouch)
+        && now - lastChatScrollInputAt < CHAT_SCROLL_SETTLE_INPUT_WINDOW_MS
+        && now - lastChatScrollEventAt < CHAT_SCROLL_SETTLE_QUIET_MS;
+}
+
+/**
+ * Run a callback once a touch scroll stops moving the chat, or after a few seconds.
+ * @param {() => void} callback Work that writes scrollTop.
+ */
+function runWhenChatTouchScrollStops(callback) {
+    const startedAt = Date.now();
+    const attempt = () => {
+        const now = Date.now();
+        if (isChatTouchScrollInMotion(now) && now - startedAt < CHAT_SCROLL_SETTLE_MAX_WAIT_MS) {
+            setTimeout(attempt, CHAT_SCROLL_SETTLE_QUIET_MS);
+            return;
+        }
+        callback();
+    };
+    attempt();
+}
+
+/**
+ * Move the chat by a height change that happened wholly above the reader while
+ * they scroll, keeping their scroll travel. Wheel and trackpad scrolls take the
+ * correction at once; iOS drops scrollTop writes during a drag or momentum, so
+ * touch scrolls collect the change and apply it once the scroll stops.
+ * @param {number} shift Pixels the content moved down (negative: up).
+ */
+function shiftChatForChangeAboveReader(shift) {
+    chatReaderChangeQueue.shift(shift);
+}
+
+const chatReaderChangeQueue = createChatReaderChangeQueue({
+    isTouchScrollInMotion: () => isChatTouchScrollInMotion(),
+    runWhenTouchScrollStops: runWhenChatTouchScrollStops,
+    getScrollElement: () => chatElement?.[0],
+    getGeneration: () => `${getChatGeneration()}\0${getCurrentChatId() ?? ''}`,
+    onShiftApplied: () => refreshObservedChatMessageResizeViewportStates(),
+});
 export let abortStatusCheck = new AbortController();
 export let charDragDropHandler = null;
 export let chatDragDropHandler = null;
@@ -3015,11 +3068,18 @@ function isChatRenderLifecycleRolloutEnabled(route = null) {
 }
 
 function captureVisibleChatMessageAnchor() {
-    return captureVisibleMessageAnchor(chatElement[0]);
+    return captureVisibleMessageAnchor(chatElement[0], { inner: true });
 }
 
+// Measured straight after the change, so the shift is the change alone; a touch
+// scroll in progress takes it once it stops rather than losing it.
 function restoreVisibleChatMessageAnchor(anchor) {
-    return restoreVisibleMessageAnchor(chatElement[0], anchor);
+    const scrollElement = chatElement[0];
+    const shift = measureVisibleMessageAnchorShift(scrollElement, anchor);
+    if (shift === null) return false;
+    shiftChatForChangeAboveReader(shift);
+    syncChatBlockHeightsAboveViewport();
+    return true;
 }
 
 let chatReloadReadingAnchor = null;
@@ -3040,6 +3100,7 @@ function normalizeChatReloadReadingAnchor(anchor) {
         offsetTop: anchor.offsetTop,
         ...(typeof anchor.part === 'string' && anchor.part ? { part: anchor.part } : {}),
         ...(Array.isArray(anchor.content?.candidates) && anchor.content.candidates.length ? { content: anchor.content } : {}),
+        ...(anchor.inner && Number.isFinite(anchor.inner.offsetTop) ? { inner: anchor.inner } : {}),
         fallback,
         chatId: getCurrentChatId(),
     };
@@ -3228,17 +3289,19 @@ export function changeMessagesBelowReader(elements, mutate) {
         return mutate();
     } finally {
         restoreVisibleChatMessageAnchor(anchor);
-        let grew = false;
+        let changed = false;
         blocks.forEach((messageBlock, index) => {
-            if (getObservedElementHeight(messageBlock) > heights[index] + 0.5) {
+            // The anchor restore already paid for this change, growing or shrinking;
+            // its resize callback must not move the page again.
+            if (Math.abs(getObservedElementHeight(messageBlock) - heights[index]) > 0.5) {
                 markReaderPreservingResizeBlock(messageBlock);
-                grew = true;
+                changed = true;
             }
         });
         // Every observed block shared the old near-bottom baseline. A later late
         // media growth on an older row must judge against the restored viewport,
         // not pin to the bottom from stale per-block state.
-        if (grew) refreshObservedChatMessageResizeViewportStates();
+        if (changed) refreshObservedChatMessageResizeViewportStates();
     }
 }
 
@@ -3278,8 +3341,14 @@ export function changeMessageTextForReader(getTextElement, mutate) {
     try {
         result = mutate();
     } finally {
-        kept = restoreContentAnchor(scrollElement, getTextElement(), contentAnchor);
-        if (!kept) restoreVisibleChatMessageAnchor(rowAnchor);
+        const contentShift = measureContentAnchorShift(scrollElement, getTextElement(), contentAnchor);
+        kept = contentShift !== null;
+        if (kept) {
+            shiftChatForChangeAboveReader(contentShift);
+            syncChatBlockHeightsAboveViewport();
+        } else {
+            restoreVisibleChatMessageAnchor(rowAnchor);
+        }
         if (messageBlock?.isConnected && Math.abs(getObservedElementHeight(messageBlock) - height) > 0.5) {
             markReaderPreservingResizeBlock(messageBlock);
             refreshObservedChatMessageResizeViewportStates();
@@ -3341,6 +3410,10 @@ function applyStreamingVisibleWrite(messageId, write, { isFinal = false } = {}) 
     if (messageTextDom instanceof HTMLElement) {
         if (shouldUseStreamFadeIn) {
             applyStreamFadeIn(messageTextDom, formattedText, { bypassFadeIn });
+        } else if (isFinal && scrollLock && messageTextDom.isConnected) {
+            // The final frame swaps the quick plain-text preview for full formatting;
+            // a reader above the end keeps the words they were reading.
+            changeMessageTextForReader(() => messageTextDom, () => { messageTextDom.innerHTML = formattedText; });
         } else if (isFinal) {
             messageTextDom.innerHTML = formattedText;
         } else {
@@ -3384,8 +3457,37 @@ function captureChatMessageResizeState(element, entry = null) {
     return {
         ...captureChatMessageResizeViewportState(),
         blockHeight: getObservedElementHeight(element, entry),
+        rectHeight: element?.getBoundingClientRect?.().height,
     };
 }
+
+/**
+ * After the reader's place was corrected for a change, adopt the new heights of
+ * blocks wholly above the viewport, so a resize arriving later during a scroll
+ * does not pay for the same change a second time.
+ */
+function syncChatBlockHeightsAboveViewport() {
+    const chatTop = chatElement[0]?.getBoundingClientRect().top;
+    if (!Number.isFinite(chatTop) || chatMessageResizeStates.size === 0) return;
+    for (const [element, metadata] of chatMessageResizeStates) {
+        if (!element.isConnected) continue;
+        const rect = element.getBoundingClientRect();
+        if (!Number.isFinite(metadata.rectHeight)) continue;
+        if (rect.bottom > chatTop + 0.5 && getResizeShiftAboveReader(rect, metadata.rectHeight, chatTop) === 0) continue;
+        if (Number.isFinite(metadata.blockHeight)) metadata.blockHeight += rect.height - metadata.rectHeight;
+        metadata.rectHeight = rect.height;
+    }
+}
+
+setAnchorCorrectionListener(scrollElement => {
+    if (scrollElement === chatElement[0]) syncChatBlockHeightsAboveViewport();
+});
+
+// Modules that cannot import this file (chats.js, Companion dice chips) change
+// chat rows through the same reader-preserving path as the core.
+setReaderChangeRunner((scrollElement, rows, mutate) => (
+    scrollElement === chatElement[0] ? { result: changeMessagesBelowReader(rows, mutate) } : undefined
+));
 
 function refreshChatMessageResizeState(element, metadata, entry = null) {
     if (!metadata) {
@@ -3454,7 +3556,14 @@ async function applyChatMessageResizeAction(element, entry, metadata) {
     }
     // A queued resize can still carry the position from before the latest wheel
     // step. Do not start a new correction against a reader already in motion.
+    // A block wholly above the viewport still moves everything below it, so
+    // the height difference alone (never the stale anchor) keeps the reader's place.
     if (readerPreserved || isChatScrollInMotion()) {
+        if (!readerPreserved && metadata && element.isConnected && !isActiveStreamingMessageResizeBlock(element)) {
+            const rect = element.getBoundingClientRect();
+            const chatTop = chatElement[0]?.getBoundingClientRect().top;
+            shiftChatForChangeAboveReader(getResizeShiftAboveReader(rect, metadata.rectHeight, chatTop));
+        }
         refreshChatMessageResizeState(element, metadata, entry);
         return;
     }
@@ -3922,6 +4031,13 @@ function pruneRenderedChatMessagesToWindow({ windowSize, pruneFrom, keepView = t
     const excessMessageCount = renderedMessages.length - windowSize;
 
     if (excessMessageCount <= 0) {
+        return;
+    }
+
+    // iOS drops the correction below during a drag or momentum, so a top prune
+    // waits for the scroll to stop and then reads a fresh place.
+    if (pruneFrom === 'start' && keepView && isChatTouchScrollInMotion()) {
+        chatReaderChangeQueue.deferPrune(() => pruneRenderedChatMessagesToWindow({ windowSize, pruneFrom, keepView }));
         return;
     }
 
@@ -4549,6 +4665,7 @@ export function cancelDebouncedChatSave() {
 
 export function incrementChatGeneration() {
     chatGeneration++;
+    chatReaderChangeQueue.cancel();
     dismissUndo();
 }
 
@@ -4607,6 +4724,7 @@ export async function clearChat({ clearData = false, navigationGuard = () => tru
     cancelDebouncedMetadataSave();
     closeMessageEditor();
     clearChatLoadBottomLock();
+    chatReaderChangeQueue.cancel();
     releaseRoleplayReplacementReserve();
     disposeChatMessageResizeObserver();
     resetMobileChatViewportLifecycle();
@@ -5473,6 +5591,12 @@ export async function refreshCurrentChatFromSaved({ signal } = {}) {
 const SAME_CHAT_REFRESH = Object.freeze({ sameChat: true });
 
 async function adoptSavedChatTail(signal) {
+    // A finger still dragging or flinging the chat drops scroll corrections on
+    // iPhones. Swap the rows once it stops moving (bounded by runWhenChatTouchScrollStops).
+    if (isChatTouchScrollInMotion()) {
+        await new Promise(resolve => runWhenChatTouchScrollStops(resolve));
+        signal?.throwIfAborted();
+    }
     const characterId = this_chid;
     const chatId = getCurrentChatId();
     if ((!selected_group && characterId === undefined) || !chatId || is_delete_mode) return false;
@@ -5517,6 +5641,10 @@ async function adoptSavedChatTail(signal) {
 
     let readingAnchor = takeChatReloadReadingAnchor();
     const wasNearBottom = isChatScrolledNearBottom();
+    // A reader higher up keeps the words they were reading even when the caller
+    // named no place (a group's next speaker, a stopped reply being kept).
+    const namedReadingAnchor = Boolean(readingAnchor);
+    if (!readingAnchor && !wasNearBottom) readingAnchor = normalizeChatReloadReadingAnchor(captureVisibleChatMessageAnchor());
     const scrollVersion = chatScrollVersion;
     const { renderedMessageCount, firstMessageId, lastMessageId } = getRenderedChatMessageWindow();
     const windowSize = getChatRenderWindowSize();
@@ -5608,7 +5736,7 @@ async function adoptSavedChatTail(signal) {
     const readerMoved = chatScrollVersion !== scrollVersion;
     if (redraw) {
         // The scroll is placed below anyway when holding the reader's place or following the bottom.
-        const keepView = readerMoved || !readingAnchor && !wasNearBottom;
+        const keepView = readerMoved || !namedReadingAnchor && !wasNearBottom;
         pruneRenderedChatMessagesToWindow({ windowSize: getChatRenderWindowSize(), pruneFrom: 'start', keepView });
     }
     syncRenderedChatLastMessageClass();
@@ -7604,8 +7732,8 @@ export function scrollChatToBottom({ waitForFrame, force = false, isNearBottom =
 function keepSendScrollAnchored({ settle = false } = {}) {
     const shouldApplyMobileScrollGuards = shouldBatchMobileChatRendering();
 
+    scrollLock = false;
     if (shouldApplyMobileScrollGuards) {
-        scrollLock = false;
         scrollLockImmunityUntil = Math.max(scrollLockImmunityUntil, Date.now() + MOBILE_SEND_SCROLL_IMMUNITY_MS);
     }
 
@@ -8757,8 +8885,12 @@ class StreamingProcessor {
             this.thinkingIndicator.update(this.messageDom, !/\S/.test(this.reasoningHandler.reasoning));
         }
         hideSwipeButtons({ hideCounters: true });
-        scrollLock = false;
-        scrollLockImmunityUntil = Date.now() + 500;
+        // Neconyan: a reader who scrolled up before the reply started (Agents running first, a group's next speaker,
+        // auto-continue) keeps their place; Send already re-arms following.
+        if (!scrollLock || isChatScrolledNearBottom()) {
+            scrollLock = false;
+            scrollLockImmunityUntil = Date.now() + 500;
+        }
         scrollStartedStreamingMessageThroughLifecycle();
         return messageId;
     }
@@ -8957,7 +9089,7 @@ class StreamingProcessor {
         } else if (!scrollLock && (!shouldUseMobileStreamingPin || !isMobileChatManualScrollSuppressionActive())) {
             scrollChatToBottom({
                 waitForFrame: true,
-                isNearBottom: shouldUseMobileStreamingPin ? shouldPinMobileBottom || (isFinal && shouldReduceStreamingWork) : true,
+                isNearBottom: shouldUseMobileStreamingPin ? shouldPinMobileBottom : true,
             });
         }
     }
@@ -13805,47 +13937,52 @@ export function getGeneratingModel(mes) {
  * A function mainly used to switch 'generating' state - setting it to false and activating the buttons again
  */
 export function activateSendButtons({ emitGenerationEnded = true } = {}) {
-    if (activeRoleplayJob) {
-        is_send_press = true;
-        deactivateSendButtons();
-        return;
-    }
-    const lockState = resolveGenerationUiLockState({ isGenerating: false });
-    is_send_press = false;
-    if (lockState.bodyGeneratingValue === null) {
-        delete document.body.dataset.generating;
-    } else {
-        document.body.dataset.generating = lockState.bodyGeneratingValue;
-    }
-    if (!lockState.shouldShowStopButton) {
-        hideStopButton({ emitGenerationEnded });
-    }
-    if (!lockState.shouldHideSwipeButtons) {
-        showSwipeButtons();
-    }
+    // The last reply's actions return with the generating flag, before the swipe controls.
+    changeChatChromeForReader(() => {
+        if (activeRoleplayJob) {
+            is_send_press = true;
+            deactivateSendButtons();
+            return;
+        }
+        const lockState = resolveGenerationUiLockState({ isGenerating: false });
+        is_send_press = false;
+        if (lockState.bodyGeneratingValue === null) {
+            delete document.body.dataset.generating;
+        } else {
+            document.body.dataset.generating = lockState.bodyGeneratingValue;
+        }
+        if (!lockState.shouldShowStopButton) {
+            hideStopButton({ emitGenerationEnded });
+        }
+        if (!lockState.shouldHideSwipeButtons) {
+            showSwipeButtons();
+        }
+    });
 }
 
 /**
  * A function mainly used to switch 'generating' state - setting it to true and deactivating the buttons
  */
 export function deactivateSendButtons({ markBodyGenerating = true } = {}) {
-    // A new generation starts only from idle; repeated locks keep the same start.
-    if (!is_send_press && markBodyGenerating) chatSendStartRevision += 1;
-    const lockState = resolveGenerationUiLockState({ isGenerating: true, markBodyGenerating });
-    const backgroundStop = activeRoleplayJob ? syncRoleplayBackgroundControls() : false;
-    if (backgroundStop) {
-        hideStopButton({ emitGenerationEnded: false });
-    } else if (lockState.shouldShowStopButton) {
-        showStopButton();
-    }
-    if (lockState.shouldHideSwipeButtons) {
-        hideSwipeButtons();
-    }
-    if (lockState.bodyGeneratingValue === null) {
-        delete document.body.dataset.generating;
-    } else {
-        document.body.dataset.generating = lockState.bodyGeneratingValue;
-    }
+    changeChatChromeForReader(() => {
+        // A new generation starts only from idle; repeated locks keep the same start.
+        if (!is_send_press && markBodyGenerating) chatSendStartRevision += 1;
+        const lockState = resolveGenerationUiLockState({ isGenerating: true, markBodyGenerating });
+        const backgroundStop = activeRoleplayJob ? syncRoleplayBackgroundControls() : false;
+        if (backgroundStop) {
+            hideStopButton({ emitGenerationEnded: false });
+        } else if (lockState.shouldShowStopButton) {
+            showStopButton();
+        }
+        if (lockState.shouldHideSwipeButtons) {
+            hideSwipeButtons();
+        }
+        if (lockState.bodyGeneratingValue === null) {
+            delete document.body.dataset.generating;
+        } else {
+            document.body.dataset.generating = lockState.bodyGeneratingValue;
+        }
+    });
 }
 
 /**
@@ -15058,7 +15195,9 @@ export async function getChat({ allowMissingPersisted = false, switchMenu = true
                 || document.getElementById('sb-reasoning-effort-picker')) {
                 return;
             }
-            $('#send_textarea').trigger('click').trigger('focus');
+            const sendTextarea = document.getElementById('send_textarea');
+            $(sendTextarea).trigger('click');
+            sendTextarea?.focus({ preventScroll: true });
         });
         return true;
     } catch (error) {
@@ -19077,7 +19216,40 @@ export function getOverswipeBehavior(messageId, message = undefined) {
 export function refreshSwipeButtons(updateCounters = false, fade = true) {
     //Never show swipe buttons on an empty chat.
     if (chat?.length === 0) return false;
+    // Chat styles that leave room for swipe chevrons change row heights when
+    // generation hides them.
+    return changeChatChromeForReader(() => refreshSwipeButtonsInPlace(updateCounters, fade));
+}
 
+/**
+ * Runs a change to message chrome (swipe controls, action buttons) that can
+ * resize many rows: a reader above the end keeps their line, and a reader at
+ * the end stays at the end. Nested changes are settled once by the outermost.
+ * @template T
+ * @param {() => T} mutate Change to make
+ * @returns {T}
+ */
+function changeChatChromeForReader(mutate) {
+    const element = chatElement?.[0];
+    if (!element || chatChromeChangeDepth > 0) return mutate();
+    const atBottom = isChatScrolledNearBottom();
+    const anchor = atBottom ? null : captureVisibleChatMessageAnchor();
+    const distanceFromBottom = atBottom ? element.scrollHeight - element.clientHeight - element.scrollTop : null;
+    chatChromeChangeDepth += 1;
+    try {
+        return mutate();
+    } finally {
+        chatChromeChangeDepth -= 1;
+        if (anchor) {
+            restoreVisibleChatMessageAnchor(anchor);
+        } else if (distanceFromBottom !== null) {
+            shiftChatForChangeAboveReader(element.scrollHeight - element.clientHeight - element.scrollTop - distanceFromBottom);
+            syncChatBlockHeightsAboveViewport();
+        }
+    }
+}
+
+function refreshSwipeButtonsInPlace(updateCounters, fade) {
     const swipingAllowed = isSwipingAllowed();
     chatElement.children('.mes[mesid]').each((_, div) => {
         const messageId = Number(div.getAttribute('mesid'));
@@ -21690,6 +21862,7 @@ jQuery(async function () {
     chatElementScroll.addEventListener('pointerup', () => { lastChatPointerUpAt = Date.now(); }, { passive: true, capture: true });
     const markChatScrollInput = (event) => {
         lastChatScrollInputAt = Date.now();
+        lastChatScrollInputWasTouch = event.type.startsWith('touch');
         if (event.type === 'touchstart') chatScrollTouchActive = true;
         if (event.type === 'touchend' || event.type === 'touchcancel') chatScrollTouchActive = event.touches?.length > 0;
     };

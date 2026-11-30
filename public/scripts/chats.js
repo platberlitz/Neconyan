@@ -62,6 +62,14 @@ import { t, translate } from './i18n.js';
 import { humanizedDateTime } from './RossAscends-mods.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { MEDIA_DISPLAY, MEDIA_SOURCE, MEDIA_TYPE, SCROLL_BEHAVIOR, SWIPE_DIRECTION, debounce_timeout } from './constants.js';
+import { changeRowsForReader } from './chat-render-lifecycle/anchor.js';
+
+/** Hidden rows restyle; keep the row the reader is looking at where it was. */
+function changeMessageVisibilityForReader(messageIds, mutate) {
+    const chatElement = document.getElementById('chat');
+    const rows = chatElement ? messageIds.map(messageId => chatElement.querySelector(`.mes[mesid="${messageId}"]`)).filter(Boolean) : [];
+    return changeRowsForReader(chatElement, rows, mutate);
+}
 
 /**
  * @typedef {Object} FileAttachment
@@ -168,28 +176,32 @@ export async function hideChatMessageRanges(ranges, { unhide = false, nameFitler
     const isCurrent = () => getCurrentChatId() === originId && chat_metadata === originMetadata
         && [...changed.values()].every(({ messageId, message }) => chat[messageId] === message);
 
-    for (const [start, end] of normalized) {
-        for (let messageId = start; messageId <= end; messageId++) {
-            const message = chat[messageId];
-            if (!message) continue;
-            if (nameFitler && message.name !== nameFitler) continue;
-            if (!changed.has(messageId)) {
-                changed.set(messageId, { messageId, message, previous: message.is_system, previousKeep: message.extra?.mewmoryKeepHidden });
+    const touchedIds = normalized.flatMap(([start, end]) => Array.from({ length: end - start + 1 }, (_, index) => start + index))
+        .filter(messageId => chat[messageId] && (!nameFitler || chat[messageId].name === nameFitler));
+    changeMessageVisibilityForReader(touchedIds, () => {
+        for (const [start, end] of normalized) {
+            for (let messageId = start; messageId <= end; messageId++) {
+                const message = chat[messageId];
+                if (!message) continue;
+                if (nameFitler && message.name !== nameFitler) continue;
+                if (!changed.has(messageId)) {
+                    changed.set(messageId, { messageId, message, previous: message.is_system, previousKeep: message.extra?.mewmoryKeepHidden });
+                }
+                messageVisibilityOperations.set(message, operation);
+                message.is_system = hide;
+                if (hide && keepInMewmory) (message.extra ??= {}).mewmoryKeepHidden = true;
+                else if (message.extra) delete message.extra.mewmoryKeepHidden;
+
+                // Also toggle "hidden" state for all visible messages
+                const messageBlock = $(`.mes[mesid="${messageId}"]`);
+                if (!messageBlock.length) continue;
+                messageBlock.attr('is_system', String(hide));
             }
-            messageVisibilityOperations.set(message, operation);
-            message.is_system = hide;
-            if (hide && keepInMewmory) (message.extra ??= {}).mewmoryKeepHidden = true;
-            else if (message.extra) delete message.extra.mewmoryKeepHidden;
-
-            // Also toggle "hidden" state for all visible messages
-            const messageBlock = $(`.mes[mesid="${messageId}"]`);
-            if (!messageBlock.length) continue;
-            messageBlock.attr('is_system', String(hide));
         }
-    }
 
-    // Reload swipes. Useful when a last message is hidden.
-    refreshSwipeButtons();
+        // Reload swipes. Useful when a last message is hidden.
+        refreshSwipeButtons();
+    });
 
     let saved = false;
     try {
@@ -208,7 +220,7 @@ export async function hideChatMessageRanges(ranges, { unhide = false, nameFitler
                 delete message.extra.mewmoryKeepHidden;
                 if (!Object.keys(message.extra).length) delete message.extra;
             }
-            if (sameChat) $(`.mes[mesid="${messageId}"]`).attr('is_system', String(Boolean(previous)));
+            if (sameChat) changeMessageVisibilityForReader([messageId], () => $(`.mes[mesid="${messageId}"]`).attr('is_system', String(Boolean(previous))));
         }
     }
     if (!sameChat) return false;

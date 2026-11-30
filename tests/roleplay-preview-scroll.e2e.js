@@ -381,7 +381,8 @@ async function finishSavedReply(page, messageId, { clearJob = true, deferredNavi
         expect(finished.navigation.firstRowAboveViewport).toBe(true);
         // The hold owns the original preview offset, not an intermediate position
         // produced by another readback decoration that has not settled yet.
-        expect(Math.abs(finished.navigation.after - finished.previewTextTop)).toBeLessThanOrEqual(0.5);
+        // WebKit snaps scroll offsets to whole device pixels, so allow under one CSS pixel.
+        expect(Math.abs(finished.navigation.after - finished.previewTextTop)).toBeLessThan(1);
     }
     // Outlast every chat-load settle pin and the reading-anchor hold.
     // eslint-disable-next-line playwright/no-wait-for-timeout

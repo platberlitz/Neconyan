@@ -10,6 +10,7 @@ const updateMessageElement = jest.fn();
 const updatePreviewMessageText = jest.fn(() => true);
 const scrollChatToBottom = jest.fn();
 const isChatScrollInMotion = jest.fn(() => false);
+const isChatScrollLockedAboveBottom = jest.fn(() => false);
 const refreshChatViewportBaseline = jest.fn();
 const changeMessageTextForReader = jest.fn((getTextElement, mutate) => ({ result: mutate(), kept: true }));
 const renderedEvents = [];
@@ -32,6 +33,7 @@ jest.unstable_mockModule('../public/script.js', () => ({
     getThumbnailUrl: () => '/thumbnails/nova.png',
     changeMessageTextForReader,
     isChatScrollInMotion,
+    isChatScrollLockedAboveBottom,
     refreshChatViewportBaseline,
     scrollChatToBottom,
     updateMessageElement,

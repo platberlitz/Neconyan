@@ -175,7 +175,7 @@ function openingFixture({ delayedLibrary = false } = {}) {
         build() {}, readPrefs() {}, setNotebookSource() {}, applyLayout() {}, selectTab() {}, currentSource: () => scope,
         warnMissingPersona() {}, render() {}, applyBucket: jest.fn(), wireSource: value => value,
         STYLESHEET: 'scratchpad.css', SOURCE_POLL_MS: 800, checkSource() {}, setInterval: jest.fn(() => 1), clearInterval() {}, closeComposeMenu() {},
-        stopWatchers() {}, stopReadAloud() {}, cancelDictation() {}, refreshImageAvailability() {}, refreshWebSearchConfig() {},
+        stopWatchers() {}, cancelFollowMessages() {}, stopReadAloud() {}, cancelDictation() {}, refreshImageAvailability() {}, refreshWebSearchConfig() {},
     });
     const code = ['openScratchpad', 'hideScratchpad', 'onWorkspaceRoute', 'reload'].map(name =>
         source.match(new RegExp(`(?:async )?function ${name}\\([\\s\\S]*?^}`, 'm'))[0]).join('\n');
@@ -720,7 +720,7 @@ describe('Scratchpad Context refresh lifecycle', () => {
             historyCount: () => 0,
             syncWatchers() {},
             announceReplyChange() {},
-            stopWatchers() {},
+            stopWatchers() {}, cancelFollowMessages() {},
             stopReadAloud() {},
             cancelDictation() {},
             renderDictate() {},
@@ -731,6 +731,11 @@ describe('Scratchpad Context refresh lifecycle', () => {
             applyLayout() {},
             clearInterval() {},
             scrollMessages() {},
+            followMessages() {},
+            captureScrollAnchor: () => null,
+            restoreScrollAnchor: () => false,
+            isScrollInMotion: () => false,
+            setOwnScrollTop(element, top) { element.scrollTop = top; },
             iconButton: (text, onclick, options = {}) => node('button', { text, onclick, title: options.title }),
             reportError: error => { throw error; },
             api: {

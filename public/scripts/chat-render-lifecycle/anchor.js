@@ -230,15 +230,149 @@ function findFirstVisibleMessage(messages, scrollRect, messageSelector, keyAttri
     return findFirstVisibleMessageByScan(messages, scrollRect);
 }
 
+const INNER_ANCHOR_MAX_DEPTH = 12;
+const INNER_ANCHOR_KEY_LENGTH = 80;
+const INNER_ANCHOR_SLIVER_PX = 32;
+
+function getInnerAnchorKey(element) {
+    const text = String(element?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, INNER_ANCHOR_KEY_LENGTH);
+    return `${String(element?.tagName || '').toLowerCase()}\n${text}`;
+}
+
+function isPositionedOutOfFlow(element) {
+    if (typeof globalThis.getComputedStyle !== 'function') return false;
+    try {
+        const position = globalThis.getComputedStyle(element).position;
+        return position === 'absolute' || position === 'fixed' || position === 'sticky';
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Walks down from a row whose top sits above the viewport and returns the
+ * block the reader sees at the viewport's top edge: the innermost block
+ * crossing that edge when it fills a good part of the screen (a tall paragraph
+ * being read), otherwise the first block that starts inside the viewport.
+ * Text, reasoning and note cards all qualify.
+ */
+function findInnerAnchorElement(row, scrollRect) {
+    let straddler = null;
+    const search = (container, depth) => {
+        const children = container?.children;
+        if (depth >= INNER_ANCHOR_MAX_DEPTH || !children || typeof children.length !== 'number') return null;
+        for (let index = 0; index < children.length; index++) {
+            const child = children[index];
+            if (!canReadElementRect(child)) continue;
+            const rect = child.getBoundingClientRect();
+            if (rect.height <= 0 || rect.bottom <= scrollRect.top) continue;
+            // Positioned chrome (phone swipe arrows) can sit anywhere in DOM order.
+            if (isPositionedOutOfFlow(child)) continue;
+            if (rect.top >= scrollRect.bottom) return null;
+            if (rect.top >= scrollRect.top) return { element: child, rect, starts: true };
+            straddler = { element: child, rect, starts: false };
+            const inside = search(child, depth + 1);
+            if (inside) return inside;
+            if (rect.bottom - scrollRect.top > Math.max(INNER_ANCHOR_SLIVER_PX, (scrollRect.bottom - scrollRect.top) / 4)) return straddler;
+        }
+        return null;
+    };
+    return search(row, 0) ?? straddler;
+}
+
+function captureInnerAnchor(row, scrollRect, found = findInnerAnchorElement(row, scrollRect)) {
+    if (!found || found.element === row || typeof row.querySelectorAll !== 'function') return null;
+    const tag = String(found.element.tagName || '').toLowerCase();
+    if (!tag) return null;
+    const key = getInnerAnchorKey(found.element);
+    let occurrence = 0;
+    for (const candidate of row.querySelectorAll(tag)) {
+        if (candidate === found.element) break;
+        if (getInnerAnchorKey(candidate) === key) occurrence++;
+    }
+    return { element: found.element, tag, key, occurrence, offsetTop: found.rect.top - scrollRect.top };
+}
+
+function resolveInnerAnchorElement(row, inner) {
+    if (!inner || typeof row?.querySelectorAll !== 'function') return null;
+    const element = inner.element;
+    if (element?.isConnected && typeof row.contains === 'function' && row.contains(element) && canReadElementRect(element)) {
+        return element;
+    }
+    if (!inner.tag || typeof inner.key !== 'string') return null;
+    let occurrence = 0;
+    for (const candidate of row.querySelectorAll(inner.tag)) {
+        if (getInnerAnchorKey(candidate) !== inner.key) continue;
+        if (occurrence++ === inner.occurrence) return canReadElementRect(candidate) ? candidate : null;
+    }
+    return null;
+}
+
+let anchorCorrectionListener = null;
+
+/**
+ * Register the one callback told when a reading-anchor correction has already
+ * paid for height changes above the reader, so a later resize callback does
+ * not move the page for the same change again.
+ * @param {((scrollElement: Element) => void)|null} listener Callback, or null to clear it.
+ */
+export function setAnchorCorrectionListener(listener) {
+    anchorCorrectionListener = typeof listener === 'function' ? listener : null;
+}
+
+/**
+ * Report that changes above the reader in `scrollElement` were just corrected.
+ * @param {Element} scrollElement Scroll container that was corrected.
+ */
+export function noteAnchorCorrection(scrollElement) {
+    anchorCorrectionListener?.(scrollElement);
+}
+
+let readerChangeRunner = null;
+
+/**
+ * Register the chat core's reader-preserving change runner, so modules that
+ * cannot import the core still route their row changes through it.
+ * @param {((scrollElement: Element, rows: Element[], mutate: () => any) => ({ result: any }|undefined))|null} runner
+ * Returns `{ result }` when it handled the change, or undefined to fall back.
+ */
+export function setReaderChangeRunner(runner) {
+    readerChangeRunner = typeof runner === 'function' ? runner : null;
+}
+
+/**
+ * Change rows above or around the reader without moving what they are reading.
+ * @param {Element|null} scrollElement Scroll container that owns the rows.
+ * @param {Element[]} rows Message rows the change touches.
+ * @param {() => any} mutate The change.
+ * @returns {any} Whatever `mutate` returns.
+ */
+export function changeRowsForReader(scrollElement, rows, mutate) {
+    if (!scrollElement) return mutate();
+    const handled = readerChangeRunner?.(scrollElement, rows, mutate);
+    if (handled) return handled.result;
+    const anchor = captureVisibleMessageAnchor(scrollElement, { inner: true });
+    try {
+        return mutate();
+    } finally {
+        const shift = anchor ? measureVisibleMessageAnchorShift(scrollElement, anchor) : null;
+        if (shift !== null && Math.abs(shift) >= 0.5) scrollElement.scrollTop += shift;
+        if (shift !== null) noteAnchorCorrection(scrollElement);
+    }
+}
+
 /**
  * Captures the first visible message's viewport-relative offset before DOM mutation.
+ * With `inner`, a row whose top sits above the viewport also records the block
+ * the reader is looking at, so changes higher up inside that row stay compensated.
  * @param {Element} scrollElement Scroll container that owns message elements.
  * @param {object} [options] Options.
  * @param {string} [options.messageSelector] Message selector to anchor against.
  * @param {string} [options.keyAttribute] Attribute that identifies the anchor element.
- * @returns {{messageId: string, offsetTop: number}|null}
+ * @param {boolean} [options.inner] Whether to record the visible block inside a tall row.
+ * @returns {{messageId: string, offsetTop: number, inner?: object}|null}
  */
-export function captureVisibleMessageAnchor(scrollElement, { messageSelector = DEFAULT_MESSAGE_SELECTOR, keyAttribute = DEFAULT_KEY_ATTRIBUTE } = {}) {
+export function captureVisibleMessageAnchor(scrollElement, { messageSelector = DEFAULT_MESSAGE_SELECTOR, keyAttribute = DEFAULT_KEY_ATTRIBUTE, inner = false } = {}) {
     if (!canReadElementRect(scrollElement)) {
         return null;
     }
@@ -257,10 +391,25 @@ export function captureVisibleMessageAnchor(scrollElement, { messageSelector = D
         return null;
     }
 
-    return {
+    const anchor = {
         messageId,
         offsetTop: visible.rect.top - scrollRect.top,
     };
+    if (inner && visible.rect.top < scrollRect.top) {
+        const found = findInnerAnchorElement(visible.element, scrollRect);
+        if (!found || (!found.starts && visible.rect.bottom - scrollRect.top <= INNER_ANCHOR_SLIVER_PX)) {
+            // Only a sliver of this row is on screen: the next row is what the reader sees.
+            const next = messages[messages.indexOf(visible.element) + 1];
+            const nextId = canReadElementRect(next) && typeof next.getAttribute === 'function' ? next.getAttribute(keyAttribute) : null;
+            const nextRect = nextId ? next.getBoundingClientRect() : null;
+            if (nextRect && nextRect.height > 0 && nextRect.top >= scrollRect.top && nextRect.top < scrollRect.bottom) {
+                return { messageId: nextId, offsetTop: nextRect.top - scrollRect.top };
+            }
+        }
+        const innerAnchor = captureInnerAnchor(visible.element, scrollRect, found);
+        if (innerAnchor) anchor.inner = innerAnchor;
+    }
+    return anchor;
 }
 
 /**
@@ -278,7 +427,7 @@ function resolveVisibleMessageAnchor(scrollElement, anchor, messageSelector, key
         && message.getAttribute(keyAttribute) === String(messageId));
     const element = findMessage(anchor.messageId);
     if (canReadElementRect(element)) {
-        return { element, offsetTop: anchor.offsetTop, part: typeof anchor.part === 'string' ? anchor.part : null };
+        return { element, offsetTop: anchor.offsetTop, part: typeof anchor.part === 'string' ? anchor.part : null, primary: true };
     }
 
     const fallback = anchor.fallback;
@@ -338,8 +487,13 @@ export function measureVisibleMessageAnchorShift(scrollElement, anchor, { messag
         const contentShift = measureContentAnchorShift(scrollElement, partElement, anchor.content);
         if (contentShift !== null) return contentShift;
     }
-    const measuredElement = canReadElementRect(partElement) ? partElement : resolved.element;
     const scrollRect = scrollElement.getBoundingClientRect();
+    if (!partElement && resolved.primary && anchor.inner && Number.isFinite(anchor.inner.offsetTop)) {
+        const innerElement = resolveInnerAnchorElement(resolved.element, anchor.inner);
+        const innerRect = innerElement?.getBoundingClientRect();
+        if (innerRect && innerRect.height > 0) return innerRect.top - scrollRect.top - anchor.inner.offsetTop;
+    }
+    const measuredElement = canReadElementRect(partElement) ? partElement : resolved.element;
     const nextOffsetTop = measuredElement.getBoundingClientRect().top - scrollRect.top;
     return nextOffsetTop - resolved.offsetTop;
 }
@@ -454,7 +608,14 @@ export function restoreContentAnchor(scrollElement, container, anchor) {
     return true;
 }
 
-function measureContentAnchorShift(scrollElement, container, anchor) {
+/**
+ * Measures how far the captured words moved, without moving anything.
+ * @param {Element} scrollElement Scroll container that owns the content.
+ * @param {Element|null} container Element whose child blocks were replaced.
+ * @param {{candidates: {key: string, occurrence: number, offsetTop: number, index?: number}[], count?: number}|null} anchor Anchor captured before the change.
+ * @returns {number|null} Pixels to add to scrollTop, or null when nothing matched.
+ */
+export function measureContentAnchorShift(scrollElement, container, anchor) {
     if (!canReadElementRect(scrollElement) || !container || !anchor?.candidates?.length) {
         return null;
     }

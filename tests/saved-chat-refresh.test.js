@@ -32,6 +32,8 @@ function fixture() {
         cancelDebouncedMetadataSave: no, ensureMessageMediaIsArray: no,
         saveItemizedPrompts: async () => {}, loadItemizedPrompts: async () => {},
         takeChatReloadReadingAnchor: () => null, isChatScrolledNearBottom: () => true,
+        isChatTouchScrollInMotion: () => false, runWhenChatScrollSettles: callback => callback(), runWhenChatTouchScrollStops: callback => callback(),
+        captureVisibleChatMessageAnchor: () => null, normalizeChatReloadReadingAnchor: anchor => anchor,
         redisplayChat: redraw, pruneRenderedChatMessagesToWindow: no, syncRenderedChatLastMessageClass: no,
         syncChatHistoryWindowControls: no, refreshSwipeButtons: no, scrollLoadedChatToBottomThroughLifecycle: no,
         holdChatReloadReadingAnchor: no, stopChatReloadReadingAnchorHold: no,

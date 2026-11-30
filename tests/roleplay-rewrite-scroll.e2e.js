@@ -1,6 +1,6 @@
 /* global document, window, requestAnimationFrame */
 import { expect, test } from '@playwright/test';
-import { installSyntheticLongChat, openReadyChat, waitForAnimationFrames } from './chat-scroll-regression-helpers.js';
+import { frameStepsBeyondWheel, installSyntheticLongChat, openReadyChat, waitForAnimationFrames, wheelChat } from './chat-scroll-regression-helpers.js';
 import { applyIOSOnlyCss, IPHONE_SAFARI_CONTEXT, installIPhoneSafari } from './ios-safari-emulation.js';
 
 test.setTimeout(120_000);
@@ -73,11 +73,13 @@ async function recordLine(page, line) {
         const chat = document.querySelector('#chat');
         const locate = (0, eval)(find);
         window.roleplayRewriteFrames = [];
+        window.roleplayRewriteWheel = [];
         window.roleplayRewriteRecording = true;
         const sample = () => {
             if (!window.roleplayRewriteRecording) return;
             const element = locate(line);
             window.roleplayRewriteFrames.push(element ? Math.round(element.getBoundingClientRect().top - chat.getBoundingClientRect().top) : null);
+            window.roleplayRewriteWheel.push(window.chatWheelTravel || 0);
             requestAnimationFrame(sample);
         };
         requestAnimationFrame(sample);
@@ -88,6 +90,8 @@ const stopRecording = page => page.evaluate(() => {
     window.roleplayRewriteRecording = false;
     return window.roleplayRewriteFrames;
 });
+
+const readWheelTravel = page => page.evaluate(() => window.roleplayRewriteWheel);
 
 async function expectLineHeld(page, settleMs = 1200) {
     // eslint-disable-next-line playwright/no-wait-for-timeout
@@ -106,7 +110,7 @@ async function wheelUp(page, count) {
     const box = await page.locator('#chat').boundingBox();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     for (let i = 0; i < count; i++) {
-        await page.mouse.wheel(0, -12);
+        await wheelChat(page, -12);
         // eslint-disable-next-line playwright/no-wait-for-timeout
         await page.waitForTimeout(16);
     }
@@ -157,11 +161,12 @@ async function expectSavedReply(page, messageId, firstLine) {
  * or a correction pulling the reader back to an older position.
  * @param {number[]} frames Line position on each frame
  * @param {number} largestStep Largest distance one scroll step may cover
+ * @param {number[]} wheel Wheel travel recorded on the same frames
  */
-function expectScrollNotPulledBack(frames, largestStep) {
+function expectScrollNotPulledBack(frames, largestStep, wheel = []) {
     expect(frames).not.toContain(null);
     const moves = steps(frames);
-    expect(Math.max(...moves)).toBeLessThanOrEqual(largestStep);
+    expect(Math.max(...frameStepsBeyondWheel(frames, wheel))).toBeLessThanOrEqual(largestStep);
     expect(Math.min(...moves)).toBeGreaterThanOrEqual(-2);
     expect(frames.at(-1) - frames[0]).toBeGreaterThan(400);
 }
@@ -228,7 +233,7 @@ for (const phone of [false, true]) {
             expect(frames).not.toContain(null);
             const moves = steps(frames);
             expect(Math.min(...moves)).toBeGreaterThanOrEqual(-2);
-            expect(Math.max(...moves)).toBeLessThanOrEqual(60);
+            expect(Math.max(...frameStepsBeyondWheel(frames, await readWheelTravel(page)))).toBeLessThanOrEqual(60);
             expect(frames.at(-1) - frames[0]).toBeGreaterThan(300);
         });
 
@@ -255,7 +260,7 @@ for (const phone of [false, true]) {
             await finished;
             // eslint-disable-next-line playwright/no-wait-for-timeout
             await page.waitForTimeout(3000);
-            expectScrollNotPulledBack(await stopRecording(page), 60);
+            expectScrollNotPulledBack(await stopRecording(page), 60, await readWheelTravel(page));
             await expectSavedReply(page, messageId, para(0));
         });
 
