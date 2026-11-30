@@ -281,7 +281,9 @@ function renderCreatorPurrkCard(workspace, item, index, expandedIds) {
         showLabel(item.label);
     }, { once: true });
     labelInput.addEventListener('change', () => {
-        updateItem(target => { delete target.labelOrigin; target.label = labelInput.value; }, true);
+        // Update the caption in place: a redraw here would swap out the field the user just clicked into.
+        updateItem(target => { delete target.labelOrigin; target.label = labelInput.value; });
+        showLabel(labelInput.value.trim() || itemId);
     });
 
     const modeSelect = selectControl(PURRK_MODES.map(mode => [mode, MODE_LABELS[mode] || mode]), item.mode);

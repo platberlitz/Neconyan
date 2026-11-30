@@ -47,6 +47,10 @@ test('Catelier adds and edits a blank Purrk and exposes its trigger inputs', asy
     await expect(page.locator('.neconyan-purrk-card')).toHaveCount(1);
     await page.getByLabel('Label', { exact: true }).fill('Rain cloak');
     await page.getByLabel('Prompt directive', { exact: true }).fill('Wear the oilskin coat.');
+    // Leaving the Label field renames the card in place, without replacing the field being typed into.
+    await expect(page.locator('.neconyan-purrk-label-btn')).toHaveText('Rain cloak');
+    await expect(page.locator('.neconyan-purrk-toggle')).toHaveAttribute('aria-label', 'Enable Rain cloak');
+    await expect(page.getByLabel('Prompt directive', { exact: true })).toBeFocused();
     await page.getByLabel('Activation mode').selectOption('keyword');
     await page.getByLabel('Keywords (comma-separated)').fill('rain, storm');
     await page.getByLabel('Keywords (comma-separated)').blur();
