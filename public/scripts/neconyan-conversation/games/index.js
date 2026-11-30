@@ -35,7 +35,7 @@ import { createMinesweeperView } from './views/minesweeper.js';
 import { createPicrossView } from './views/picross.js';
 
 const SECTION_ID = 'neconyan-conversation-games';
-const STYLESHEET = 'css/neconyan-conversation-games.css';
+const STYLESHEET = 'css/neconyan-conversation-games.css?v=20261215-l10n-part1-source-fixes';
 const STYLESHEET_ID = 'neconyan-conversation-games-css';
 const PREFS_KEY = 'neconyanConversationGames.v1';
 const PHONE_QUERY = '(max-width: 768px)';
@@ -488,7 +488,7 @@ function renderPicker() {
         if (rules.kind === 'versus') {
             setup.append(h('p', {
                 class: 'neco-games-setup-hint',
-                text: t`${pal} plays the other side through this chat's connection profile, or the main API.`,
+                text: t`You're playing against ${pal}. The game uses this chat's connection profile or the main API.`,
             }));
         }
         setup.append(h('button', {
@@ -531,7 +531,7 @@ function renderGame() {
     app.el.status.textContent = gameStatusCaption(rules, state, status, translate, getCurrentLocale());
     app.el.status.dataset.turn = status.over ? 'over' : (app.busy || turn === 'pal' ? 'pal' : 'you');
     app.el.thinking.hidden = !app.busy;
-    app.el.thinkingText.textContent = t`${palLabel()} is working out a move.`;
+    app.el.thinkingText.textContent = t`Working out a move for ${palLabel()}…`;
     app.el.note.hidden = !app.note;
     app.el.note.textContent = app.note;
     app.el.hint.hidden = typeof rules.hintCell !== 'function';
@@ -714,7 +714,7 @@ function settle(rules, after, source) {
     }
     saveRecord();
     app.note = source === 'search' && rules.kind === 'versus'
-        ? t`${palLabel()} answered from the board itself this time.`
+        ? t`This time the game picked the move for ${palLabel()} itself.`
         : '';
     render();
 }
@@ -780,7 +780,7 @@ async function palTurn() {
     }
     const move = asked?.move || null;
     if (!move) {
-        app.note = t`${palLabel()} had no move to give. Try again, or start a new game.`;
+        app.note = t`No move could be found for ${palLabel()}. Try again, or start a new game.`;
         render();
         return;
     }
@@ -871,17 +871,20 @@ function syncTarget() {
     }
     app.target = target;
     app.contextKey = contextKeyOf(target);
+    const savedRecord = JSON.stringify(activeBranch(target)?.games ?? null);
+    if (changed || (app.hint && savedRecord !== app.savedRecord)) {
+        app.hint = null;
+        app.note = '';
+    }
     if (changed) {
         app.turnToken += 1;
         app.busy = false;
         app.pick = null;
         app.browsing = false;
-        app.hint = null;
-        app.note = '';
         app.rules = null;
     }
     app.record = target ? readRecord(target) : null;
-    app.savedRecord = JSON.stringify(activeBranch(target)?.games ?? null);
+    app.savedRecord = savedRecord;
     app.rules = app.record ? getGameRules(app.record.id) : null;
     syncView();
 }

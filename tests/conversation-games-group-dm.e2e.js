@@ -1,11 +1,15 @@
+/* global window */
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { expect } from '@playwright/test';
-import { send, test } from './neconyan-conversation-durable-fixture.js';
+import { MODEL, send, test } from './neconyan-conversation-durable-fixture.js';
 
 test.describe.configure({ mode: 'default' });
 test.setTimeout(240000);
 
 const PANEL = '#neconyan-conversation-games';
 const GAMES_BUTTON = '.sb-conversation-quick-actions [data-sb-conversation-action="games"]';
+const screenshots = process.env.NECONYAN_M140_SCREENSHOTS;
 
 /** The pal move request answers a column; ordinary chat replies talk about the game. */
 function fixtureReply(body) {
@@ -38,9 +42,7 @@ async function savedGroupRecord(account, groupId) {
     return store.characters[key]?.branches?.main?.games || null;
 }
 
-test('a group dm shares one game and every character sees it', async ({ app }, info) => {
-    const account = await app.account({ phone: false });
-    app.provider.mode.reply = body => ({ choices: [{ message: { role: 'assistant', content: fixtureReply(body) } }] });
+async function createGroup(account) {
     const created = await account.context.request.post('/api/characters/create', { headers: account.headers,
         data: { ch_name: 'Durable Kit', description: 'A second group member.', first_mes: 'Hello.' } });
     expect(created.ok()).toBe(true);
@@ -50,7 +52,10 @@ test('a group dm shares one game and every character sees it', async ({ app }, i
         personaId: account.personaId, members: [account.avatar, partner], name: 'Games group',
         settings: { enabled: true, availability: 'online', reply_delay_multiplier: 0 } });
 
-    const page = await account.open();
+    return { group, partner };
+}
+
+async function openGroup(page, account, partner, groupId) {
     await page.evaluate(async ({ avatar, partner, groupId }) => {
         const context = await import('/scripts/neconyan-conversation/context.js');
         for (const member of [avatar, partner]) {
@@ -61,7 +66,15 @@ test('a group dm shares one game and every character sees it', async ({ app }, i
         if (!await (await import('/scripts/neconyan-conversation/store-sync.js')).flushConversationStore()) {
             throw new Error('Group setup failed');
         }
-    }, { avatar: account.avatar, partner, groupId: group.id });
+    }, { avatar: account.avatar, partner, groupId });
+}
+
+test('a group dm shares one game and every character sees it', async ({ app }, info) => {
+    const account = await app.account({ phone: false });
+    app.provider.mode.reply = body => ({ choices: [{ message: { role: 'assistant', content: fixtureReply(body) } }] });
+    const { group, partner } = await createGroup(account);
+    const page = await account.open();
+    await openGroup(page, account, partner, group.id);
 
     // The panel names both group members, and the game starts on the shared branch.
     const panel = await openPanel(page);
@@ -107,3 +120,135 @@ test('a group dm shares one game and every character sees it', async ({ app }, i
 
     await page.close();
 });
+
+const englishOpponentFrames = [
+    'You\'re playing against ${0}. The game uses this chat\'s connection profile or the main API.',
+    'Working out a move for ${0}…',
+    'This time the game picked the move for ${0} itself.',
+    'No move could be found for ${0}. Try again, or start a new game.',
+];
+
+const fixtureOpponentFrames = [
+    'Verbindung für das Spiel. Deine Gegenseite: ${0}.',
+    'Für ${0} wird ein Zug gesucht …',
+    'Das Spiel hat den Zug für ${0} gewählt.',
+    'Kein Zug für ${0} gefunden. Versuch es erneut oder starte ein neues Spiel.',
+];
+
+const oldOpponentFrames = [
+    '${0} plays the other side through this chat\'s connection profile, or the main API.',
+    '${0} is working out a move.',
+    '${0} answered from the board itself this time.',
+    '${0} had no move to give. Try again, or start a new game.',
+];
+
+async function expectShippedTurkishPredecessors(page) {
+    const shipped = JSON.parse(await readFile(new URL('../public/locales/neconyan/tr-tr.json', import.meta.url), 'utf8'));
+    const predecessors = oldOpponentFrames.map(key => shipped[key]);
+    expect(predecessors.every(value => typeof value === 'string' && value.length)).toBe(true);
+    const active = await page.evaluate(async keys => {
+        const { translate } = await import('/scripts/i18n.js');
+        return keys.map(key => translate('', key));
+    }, oldOpponentFrames);
+    expect(active).toEqual(predecessors);
+}
+
+async function checkOpponentFrames(page, app, messages, screenshotPrefix) {
+    const capture = async state => {
+        if (screenshots) await page.screenshot({ path: path.join(screenshots, `opponent-${screenshotPrefix}-${state}.png`) });
+    };
+    const panel = await openPanel(page);
+    await panel.locator('.neco-games-card[data-game="connect-four"]').click();
+    await expect(panel.locator('.neco-games-setup-hint')).toHaveText(messages[0]);
+    await capture('setup');
+    await panel.locator('.neco-games-start').click();
+
+    const calls = () => app.provider.calls.filter(call => JSON.stringify(call.messages ?? []).includes('playing Connect Four')).length;
+    const previousCalls = calls();
+    const note = panel.locator('.neco-games-note');
+    app.provider.mode.hold = MODEL;
+    try {
+        await panel.locator('.neco-games-cf-column[data-column="0"]').click();
+        await expect.poll(calls).toBe(previousCalls + 1);
+        await expect(panel.locator('.neco-games-thinking-text')).toBeVisible();
+        await expect(panel.locator('.neco-games-thinking-text')).toHaveText(messages[1]);
+        await capture('pending');
+    } finally {
+        await app.release();
+    }
+    await expect(note).toHaveText(messages[2]);
+    await expect(panel.locator('.neco-games-cf-cell[data-seat="y"]')).toHaveCount(1);
+    await capture('local-search');
+
+    const callsBeforeStub = calls();
+    await page.evaluate(() => { window.m140NoOpponentMove = { response: null }; });
+    try {
+        await panel.locator('.neco-games-cf-column[data-column="1"]').click();
+        await expect.poll(() => page.evaluate(() => window.m140NoOpponentMove?.response))
+            .toEqual({ move: null, source: 'none' });
+        await expect(note).toHaveText(messages[3]);
+        await expect(panel.locator('.neco-games-cf-cell[data-seat="y"]')).toHaveCount(1);
+        expect(calls()).toBe(callsBeforeStub);
+        await expect(panel.locator('.neco-games-again')).toBeEnabled();
+        await capture('no-move');
+    } finally {
+        await page.evaluate(() => { window.m140NoOpponentMove = null; });
+    }
+    await panel.locator('.neco-games-head-actions button').click();
+    await expect(panel).toBeHidden();
+}
+
+for (const [locale, conjunction, phone] of [['en', 'and', false], ['en', 'and', true], ['de-de', 'und', false], ['tr-tr', 've', false]]) {
+    test(`M140 four opponent captions with single and joined names in ${locale}, ${phone ? 'phone' : 'desktop'}`, async ({ app }) => {
+        const account = await app.account({ phone });
+        await account.context.addInitScript(locale => window.localStorage.setItem('language', locale), locale);
+        if (locale !== 'en') {
+            await account.context.route(/\/locales\/(?:neconyan\/)?(?:de-de|tr-tr)\.json(?:\?|$)/, async route => {
+                const response = await route.fetch();
+                const dictionary = { ...await response.json() };
+                for (const key of englishOpponentFrames) delete dictionary[key];
+                await route.fulfill({ response, json: dictionary });
+            });
+        }
+        await account.context.route('**/games/pal.js*', async route => {
+            const response = await route.fetch();
+            const source = await response.text();
+            const declaration = 'export async function requestPalMove(';
+            if (source.split(declaration).length !== 2) throw new Error('The fixture must intercept one opponent move export');
+            await route.fulfill({ response, body: source.replace(declaration, 'async function requestActualPalMove(') + `
+                export function requestPalMove(options) {
+                    if (!window.m140NoOpponentMove) return requestActualPalMove(options);
+                    const response = { move: null, source: 'none' };
+                    window.m140NoOpponentMove.response = response;
+                    return response;
+                }
+            ` });
+        });
+        app.provider.mode.reply = { choices: [{ message: { role: 'assistant', content: 'No column in this reply.' } }] };
+        const { group, partner } = await createGroup(account);
+        const page = await account.open();
+        await expect(page.locator('html')).toHaveAttribute('lang', locale);
+        if (locale === 'tr-tr') await expectShippedTurkishPredecessors(page);
+        if (locale !== 'en') {
+            const missing = await page.evaluate(async keys => {
+                const { translate } = await import('/scripts/i18n.js');
+                return keys.filter(key => translate('', key) === '');
+            }, englishOpponentFrames);
+            expect(missing).toEqual(englishOpponentFrames);
+        }
+        if (locale === 'de-de') {
+            const overlay = Object.fromEntries(englishOpponentFrames.map((frame, index) => [frame, fixtureOpponentFrames[index]]));
+            await page.evaluate(async captions => {
+                const { addLocaleData } = await import('/scripts/i18n.js');
+                addLocaleData('de-de', captions);
+            }, overlay);
+        }
+        const frames = locale === 'de-de' ? fixtureOpponentFrames : englishOpponentFrames;
+        const messages = owner => frames.map(frame => frame.replace('${0}', () => owner));
+        const viewport = phone ? 'phone' : 'desktop';
+        await checkOpponentFrames(page, app, messages('Durable Nova'), `${locale}-${viewport}-single`);
+        await openGroup(page, account, partner, group.id);
+        await checkOpponentFrames(page, app, messages(`Durable Nova ${conjunction} Durable Kit`), `${locale}-${viewport}-group`);
+        await page.close();
+    });
+}

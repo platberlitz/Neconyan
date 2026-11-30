@@ -27,7 +27,7 @@ function memberButton(avatar, { pressed, disabled, tags }) {
         .attr('data-locked', disabled ? 'true' : null)
         .prop('disabled', disabled);
     button.append($('<img alt="">').attr('src', getThumbnailUrlForViewport('avatar', avatar)));
-    button.append($('<span class="group_heard_member_name"></span>').text(character?.name || avatar.replace(/\.[^.]+$/, '')));
+    button.append($('<span class="group_heard_member_name" data-i18n-ignore></span>').text(character?.name || avatar.replace(/\.[^.]+$/, '')));
     for (const tag of tags) button.append($('<small class="group_scene_member_tag"></small>').text(tag));
     return button;
 }

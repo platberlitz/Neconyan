@@ -23,6 +23,7 @@ async function pickGroupMember() {
         button.type = 'button';
         button.className = 'menu_button wide100p result-control';
         button.textContent = member.name;
+        button.dataset.i18nIgnore = '';
         button.dataset.result = String(member.index + 2);
         list.append(button);
     }

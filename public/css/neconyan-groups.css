@@ -1223,6 +1223,12 @@ dialog.popup:has(.group_speaker_memory) .popup-controls .popup-button-cancel {
     dialog.popup:has(.group_speaker_memory) .popup-controls {
         grid-template-columns: minmax(0, 1fr);
     }
+
+    dialog.popup:has(.group_speaker_memory) .popup-controls > div.group-speaker-menu-regenerate[data-result="6"] > span {
+        white-space: normal;
+        overflow-wrap: anywhere;
+        text-overflow: clip;
+    }
 }
 
 /* ---- Reduced motion guards ---- */

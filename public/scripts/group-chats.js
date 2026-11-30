@@ -923,7 +923,7 @@ function updateGroupSpeakerControls() {
                 continue;
             }
 
-            const item = $('<button type="button" class="group_speaker_avatar"></button>');
+            const item = $('<button type="button" class="group_speaker_avatar" data-i18n-ignore></button>');
             item.attr('title', `${character.name}: speak next / now`);
             item.attr('data-avatar', avatarId);
             item.toggleClass('selected', avatarId === selectedGroupSpeakerAvatar);
@@ -932,7 +932,7 @@ function updateGroupSpeakerControls() {
                 loading: 'lazy',
                 decoding: 'async',
             }));
-            item.append($('<span></span>').text(character.name));
+            item.append($('<span data-i18n-ignore></span>').text(character.name));
             avatarList.append(item);
         }
     }
@@ -1039,9 +1039,6 @@ function initGroupSpeakerControls() {
     initGroupSceneControls();
     initGroupSpeakerMenu({ saveGroup: id => editGroup(id, false, false), editMember: openCharacterDefinition });
     initGroupHeardEditor();
-    import('./group-chat-scene-commands.js')
-        .then(module => module.registerGroupSceneSlashCommands())
-        .catch(error => console.error('Group scene commands could not load', error));
     if (groupSpeakerControlsInitialized) {
         return;
     }
@@ -1104,7 +1101,7 @@ function notifyGroupDirectorFallback(failure, group = null) {
     if (failure === 'timeout') shown?.find?.('.toast-message').attr('data-i18n-ignore', '');
 }
 
-function describeGroupDirectorStatus(preview, names, group = null) {
+function describeGroupDirectorStatus(preview, picked, group = null) {
     if (!preview) {
         return t`Scene Director is on: before each reply it picks who answers.`;
     }
@@ -1117,7 +1114,6 @@ function describeGroupDirectorStatus(preview, names, group = null) {
     if (preview.fallback) {
         return t`Last turn: the Scene Director's answer could not be used, so the usual order picked the speaker.`;
     }
-    const picked = names(preview.chids.map(chid => characters[chid]?.avatar).filter(Boolean));
     const reason = preview.reason ? ` · ${preview.reason}` : '';
     return `${picked ? t`Last turn: the Scene Director picked ${picked}` : t`Last turn: the Scene Director handed the scene back to you`}${reason}`;
 }
@@ -1126,10 +1122,11 @@ function updateGroupNextUp(directed = null) {
     const group = groups.find(item => item.id === selected_group);
     if (directed) groupDirectorPreview = { groupId: selected_group, chatId: getCurrentChatId(), ...directed };
     const avatarButtons = $('#group_speaker_controls .group_speaker_avatar');
+    const nextUp = $('#group_next_up');
     const directorStatus = $('#group_scene_director_status');
     if (!group) {
-        $('#group_next_up').text('').addClass('displayNone');
-        directorStatus.text('').addClass('displayNone');
+        nextUp.removeAttr('data-i18n-ignore').text('').addClass('displayNone');
+        directorStatus.removeAttr('data-i18n-ignore').text('').addClass('displayNone');
         avatarButtons.removeClass('is-next-up');
         return;
     }
@@ -1138,6 +1135,10 @@ function updateGroupNextUp(directed = null) {
     const whispers = getGroupMessageAudience()?.whisper_to || [];
     const strategy = Number(group.activation_strategy);
     const currentPreview = groupDirectorPreview?.groupId === selected_group && groupDirectorPreview.chatId === getCurrentChatId() ? groupDirectorPreview : null;
+    const isDirector = strategy === group_activation_strategy.DIRECTOR;
+    const directedAvatars = isDirector && currentPreview && !currentPreview.fallback
+        ? currentPreview.chids.map(chid => characters[chid]?.avatar).filter(Boolean) : [];
+    const picked = names(directedAvatars);
     let text = '';
     let next = [];
     let reason = '';
@@ -1153,17 +1154,16 @@ function updateGroupNextUp(directed = null) {
     } else if (strategy === group_activation_strategy.POOLED) {
         next = getGroupSpeakerPool(members, chat);
         text = t`Next from: ${names(next)}`;
-    } else if (strategy === group_activation_strategy.DIRECTOR && currentPreview && !currentPreview.fallback) {
-        next = currentPreview.chids.map(chid => characters[chid]?.avatar).filter(Boolean);
+    } else if (isDirector && currentPreview && !currentPreview.fallback) {
+        next = directedAvatars;
         reason = currentPreview.reason || '';
-        const picked = names(next);
         text = `${picked ? t`Director picked: ${picked}` : t`Waiting for you`}${reason ? ` · ${reason}` : ''}`;
     }
-    $('#group_next_up').text(text).toggleClass('displayNone', !text);
+    nextUp[0]?.toggleAttribute('data-i18n-ignore', Boolean(names(next)));
+    nextUp.text(text).toggleClass('displayNone', !text);
     // The scene panel says what the director did last, so its work is visible without reading the console.
-    const isDirector = strategy === group_activation_strategy.DIRECTOR;
-    directorStatus[0]?.toggleAttribute('data-i18n-ignore', isDirector && currentPreview?.fallback === 'timeout');
-    directorStatus.text(isDirector ? describeGroupDirectorStatus(currentPreview, names, group) : '').toggleClass('displayNone', !isDirector);
+    directorStatus[0]?.toggleAttribute('data-i18n-ignore', isDirector && (Boolean(picked) || currentPreview?.fallback === 'timeout'));
+    directorStatus.text(isDirector ? describeGroupDirectorStatus(currentPreview, picked, group) : '').toggleClass('displayNone', !isDirector);
     // Ring the avatars instead of spending a row of the composer on the preview.
     avatarButtons.each(function () {
         const avatar = String($(this).data('avatar') || '');

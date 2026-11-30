@@ -1,7 +1,10 @@
-/* global document, window */
+/* global document, getComputedStyle, window */
+import path from 'node:path';
 import { expect } from '@playwright/test';
 import { CHESS_INTERNALS, RULES as chess } from '../public/scripts/neconyan-conversation/games/rules/chess.js';
 import { RULES as connectFour } from '../public/scripts/neconyan-conversation/games/rules/connect-four.js';
+import { RULES as mines } from '../public/scripts/neconyan-conversation/games/rules/minesweeper.js';
+import { RULES as picross } from '../public/scripts/neconyan-conversation/games/rules/picross.js';
 import { MODEL, test } from './neconyan-conversation-durable-fixture.js';
 
 test.describe.configure({ mode: 'default' });
@@ -11,6 +14,7 @@ const PANEL = '#neconyan-conversation-games';
 const GAMES_BUTTON = '.sb-conversation-quick-actions [data-sb-conversation-action="games"]';
 const STARTED = 'Started a game of Connect Four with Durable Nova.';
 const PUZZLE = 'Started a Picross puzzle.';
+const captionScreenshots = process.env.NECONYAN_M140_SCREENSHOTS;
 
 /**
  * The pal is asked to move through the saved connection, so the fixture answers with a legal
@@ -128,7 +132,7 @@ test('desktop Connect Four plays against the pal seat and comes back after a rel
     const hintIndex = puzzle.answer.findIndex((value, index) => value && puzzle.cells[index] !== 1);
     expect(hintIndex).toBeGreaterThanOrEqual(0);
     await again.locator('.neco-games-hint').click();
-    await expect(again.locator('.neco-games-note')).toContainText(`Hint: Painted row ${Math.floor(hintIndex / puzzle.cols) + 1}, column ${hintIndex % puzzle.cols + 1}.`);
+    await expect(again.locator('.neco-games-note')).toContainText(`Hint: Paint row ${Math.floor(hintIndex / puzzle.cols) + 1}, column ${hintIndex % puzzle.cols + 1}.`);
 
     await expect.poll(async () => (await savedRecord(account))?.id).toBe('picross');
     await expect.poll(() => oocNotes(account).then(notes => notes.join('\n'))).toContain(PUZZLE);
@@ -334,7 +338,7 @@ test('M136-B games show a checked king, scoped hint and persisted result with li
         addLocaleData(getCurrentLocale(), {
             Chess: 'wrong game', 'Durable Nova': 'wrong Pal', 'With ${0}': 'wrong frame',
             'scoped.games.with_pal': '[${0}] partner', 'scoped.games.chess_your_check': '#${0} checked',
-            'scoped.games.hint': '[${0}] hint', 'scoped.games.picross_paint': 'c${1} r${0}',
+            'scoped.games.hint': '[${0}] hint', 'scoped.games.picross_hint_paint': 'c${1} r${0}',
             'scoped.games.result_solved': '[${0}] solved fixture', 'scoped.count.games_picross_solved_other': '${0} taps fixture',
             'Drop in column ${0}': '[${0}] drop', 'Column ${0}, full': '[${0}] full', 'Column ${0}': 'wrong column',
         });
@@ -419,3 +423,200 @@ test('M136-B a group game names both Pals in the selected language on the board 
     const notes = async () => (await account.store()).characters[groupKey].branches.main.messages.filter(message => message.extra?.conversation_mode_ooc).map(message => message.mes);
     await expect.poll(notes).toContain('[Durable Nova e Recap $&] ganhou Connect Four');
 });
+
+async function checkPuzzleMarker(panel, cells, hint, cols) {
+    const index = hint.row * cols + hint.col;
+    const marker = panel.locator('.is-hint');
+    const target = cells.nth(index);
+    await expect(marker).toHaveCount(1);
+    await expect(marker).toHaveAttribute('data-cell', String(index));
+    await expect(target).toBeVisible();
+    const indicator = await target.evaluate(async cell => {
+        const { contrastRatio } = await import('/scripts/theme-contrast.js');
+        const canvas = document.createElement('canvas').getContext('2d');
+        const channels = color => {
+            canvas.clearRect(0, 0, 1, 1);
+            canvas.fillStyle = color;
+            canvas.fillRect(0, 0, 1, 1);
+            return [...canvas.getImageData(0, 0, 1, 1).data];
+        };
+        let background = channels(getComputedStyle(cell).backgroundColor);
+        if (background[3] === 0) background = channels(getComputedStyle(cell.parentElement).backgroundColor);
+        const hintStyle = getComputedStyle(cell, '::after');
+        return {
+            content: hintStyle.content,
+            style: hintStyle.borderTopStyle,
+            width: Number.parseFloat(hintStyle.borderTopWidth),
+            contrast: contrastRatio(channels(hintStyle.borderTopColor), background),
+        };
+    });
+    expect(indicator).toMatchObject({ content: '""', style: 'dashed', width: 2 });
+    expect(indicator.contrast).toBeGreaterThanOrEqual(3);
+    return target;
+}
+
+async function checkPuzzleHintFocus(page, cells, target, hint, cols) {
+    const direction = hint.col + 1 < cols ? 1 : -1;
+    const neighbor = cells.nth(hint.row * cols + hint.col + direction);
+    await target.focus();
+    await page.keyboard.press(direction === 1 ? 'ArrowRight' : 'ArrowLeft');
+    await expect(neighbor).toBeFocused();
+    await expect(neighbor).toHaveCSS('outline-style', 'solid');
+    await expect(neighbor).toHaveCSS('outline-width', '2px');
+    await page.keyboard.press(direction === 1 ? 'ArrowLeft' : 'ArrowRight');
+    await expect(target).toBeFocused();
+    await expect(target).toHaveCSS('outline-style', 'solid');
+    await expect(target).toHaveCSS('outline-width', '2px');
+}
+
+async function capturePuzzleCaption(page, phone, name) {
+    if (!captionScreenshots) return;
+    await page.screenshot({ path: path.join(captionScreenshots, `puzzle-${name}-${phone ? 'phone' : 'desktop'}.png`) });
+}
+
+async function checkPuzzleCaptions(app, phone) {
+    const account = await app.account({ phone });
+    let field = mines.applyMove(mines.createState({ options: { size: 'easy' }, random: () => 0.25 }), { row: 3, col: 3, value: 'reveal' });
+    const covered = field.revealed.flatMap((revealed, index) => revealed ? [] : [index]);
+    for (const index of covered.slice(0, 11)) {
+        field = mines.applyMove(field, { row: Math.floor(index / field.cols), col: index % field.cols, value: 'flag' });
+    }
+    await account.changeStore(store => {
+        store.characters[account.threadKey].branches.main.games = {
+            version: 1, id: 'minesweeper', difficulty: 'normal', options: { size: 'easy' }, state: field, startedAt: 1,
+        };
+    });
+    await account.context.addInitScript(() => window.localStorage.setItem('language', 'de-de'));
+    const minesCaptions = {
+        'scoped.games.mines_hint_reveal': 'Spalte ${1}, Zeile ${0} aufdecken',
+        'scoped.games.mines_progress_flags': 'Minen ${3}; frei ${0}/${1}; Flaggen ${2}',
+    };
+    const paintCaption = { 'scoped.games.picross_hint_paint': 'Spalte ${1}, Zeile ${0} ausfüllen' };
+    const clearCaption = { 'scoped.games.picross_hint_clear': 'Spalte ${1}, Zeile ${0} leeren' };
+    const captionKeys = Object.keys({ ...minesCaptions, ...paintCaption, ...clearCaption });
+    await account.context.route(/\/locales\/(?:neconyan\/)?de-de\.json(?:\?|$)/, async route => {
+        const response = await route.fetch();
+        const dictionary = { ...await response.json() };
+        for (const key of captionKeys) delete dictionary[key];
+        if (new URL(route.request().url()).pathname.endsWith('/neconyan/de-de.json')) {
+            Object.assign(dictionary, {
+                'scoped.games.hint': 'Hint: ${0}.',
+                'scoped.games.mines_reveal': 'Obsolete reveal ${0}/${1}',
+                'scoped.games.mines_progress': 'Obsolete progress ${0}/${1}/${2}',
+                'scoped.games.picross_paint': 'Obsolete paint ${0}/${1}',
+                'scoped.games.picross_clear': 'Obsolete clear ${0}/${1}',
+                'Uncover row ${0}, column ${1}': 'Ordinary reveal ${0}/${1}',
+                'Clear row ${0}, column ${1}': 'Ordinary clear ${0}/${1}',
+                'Paint row ${0}, column ${1}': 'Ordinary paint ${0}/${1}',
+            });
+        }
+        await route.fulfill({ response, json: dictionary });
+    });
+    const page = await account.open();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'de-de');
+    const panel = await openPanel(page);
+    const status = panel.locator('.neco-games-status');
+    const hintButton = panel.locator('.neco-games-hint');
+    const note = panel.locator('.neco-games-note');
+    const mineCells = panel.locator('.neco-games-mines-cell');
+    const mineBoard = () => mineCells.evaluateAll(cells => cells.map(cell => [
+        cell.classList.contains('is-revealed'), cell.classList.contains('is-flagged'),
+    ]));
+    const addCaptions = captions => page.evaluate(async captions => {
+        const { addLocaleData } = await import('/scripts/i18n.js');
+        addLocaleData('de-de', captions);
+    }, captions);
+    const revealed = field.revealed.filter(Boolean).length;
+    const mineHint = mines.hintCell(field);
+    await expect(status).toHaveText(`${revealed} of 54 safe cells uncovered. Flags placed: 11. Total mines: 10.`);
+    const minesBefore = await mineBoard();
+    expect(minesBefore).toHaveLength(64);
+    expect(minesBefore.filter(([, flagged]) => flagged)).toHaveLength(11);
+    await hintButton.click();
+    await expect(note).toHaveText(`Hint: Uncover row ${mineHint.row + 1}, column ${mineHint.col + 1}.`);
+    const mineTarget = await checkPuzzleMarker(panel, mineCells, mineHint, field.cols);
+    await expect(mineTarget).not.toHaveClass(/is-revealed|is-flagged/);
+    await capturePuzzleCaption(page, phone, 'mines-uncover');
+    expect(await mineBoard()).toEqual(minesBefore);
+    expect((await savedRecord(account)).state).toEqual(field);
+
+    await addCaptions(minesCaptions);
+    await hintButton.click();
+    await expect(note).toHaveText(`Hint: Spalte ${mineHint.col + 1}, Zeile ${mineHint.row + 1} aufdecken.`);
+    await expect(status).toHaveText(`Minen 10; frei ${revealed}/54; Flaggen 11`);
+    expect(await mineBoard()).toEqual(minesBefore);
+    await checkPuzzleHintFocus(page, mineCells, mineTarget, mineHint, field.cols);
+    await mineTarget.click();
+    await expect(mineTarget).toHaveClass(/is-revealed/);
+    await expect(panel.locator('.is-hint')).toHaveCount(0);
+    await expect(note).toBeHidden();
+
+    await panel.locator('.neco-games-back').click();
+    await panel.locator('.neco-games-card[data-game="picross"]').click();
+    await panel.locator('.neco-games-choices .neco-games-choice').first().click();
+    await panel.locator('.neco-games-start').click();
+    await expect.poll(async () => (await savedRecord(account))?.id).toBe('picross');
+    const puzzle = (await savedRecord(account)).state;
+    const cells = panel.locator('.neco-games-picross-cell');
+    const values = () => cells.evaluateAll(elements => elements.map(element => Number(element.dataset.value)));
+    const paint = picross.hintCell(puzzle);
+    await hintButton.click();
+    await expect(note).toHaveText(`Hint: Paint row ${paint.row + 1}, column ${paint.col + 1}.`);
+    const paintTarget = await checkPuzzleMarker(panel, cells, paint, puzzle.cols);
+    await expect(paintTarget).toHaveAttribute('data-value', '0');
+    await capturePuzzleCaption(page, phone, 'picross-paint');
+    expect(await values()).toEqual(puzzle.cells);
+    await addCaptions(paintCaption);
+    await hintButton.click();
+    await expect(note).toHaveText(`Hint: Spalte ${paint.col + 1}, Zeile ${paint.row + 1} ausfüllen.`);
+    expect(await values()).toEqual(puzzle.cells);
+
+    await panel.locator('.neco-games-picross-tool').nth(1).click();
+    await paintTarget.click();
+    await expect(paintTarget).toHaveAttribute('data-value', '2');
+    await expect(panel.locator('.is-hint')).toHaveCount(0);
+    const crossed = await values();
+    await hintButton.click();
+    await expect(note).toHaveText(`Hint: Spalte ${paint.col + 1}, Zeile ${paint.row + 1} ausfüllen.`);
+    await checkPuzzleMarker(panel, cells, paint, puzzle.cols);
+    expect(await values()).toEqual(crossed);
+    await panel.locator('.neco-games-picross-tool').first().click();
+
+    const wrong = puzzle.answer.indexOf(0);
+    await panel.locator(`.neco-games-picross-cell[data-cell="${wrong}"]`).click();
+    const painted = puzzle.answer.map((value, index) => index === wrong ? 1 : value);
+    for (const [index, answer] of puzzle.answer.entries()) {
+        if (answer) await panel.locator(`.neco-games-picross-cell[data-cell="${index}"]`).click();
+    }
+    await expect.poll(async () => (await savedRecord(account))?.state.cells).toEqual(painted);
+    const clear = picross.hintCell((await savedRecord(account)).state);
+    await hintButton.click();
+    await expect(note).toHaveText(`Hint: Clear row ${clear.row + 1}, column ${clear.col + 1}.`);
+    const clearTarget = await checkPuzzleMarker(panel, cells, clear, puzzle.cols);
+    await expect(clearTarget).toHaveAttribute('data-value', '1');
+    await capturePuzzleCaption(page, phone, 'picross-clear');
+    expect(await values()).toEqual(painted);
+    await addCaptions(clearCaption);
+    await hintButton.click();
+    await expect(note).toHaveText(`Hint: Spalte ${clear.col + 1}, Zeile ${clear.row + 1} leeren.`);
+    expect(await values()).toEqual(painted);
+    expect((await savedRecord(account)).state.cells).toEqual(painted);
+    await checkPuzzleHintFocus(page, cells, clearTarget, clear, puzzle.cols);
+
+    // Replace only the saved game. The app stays on the same open chat and branch.
+    await account.changeStore(store => {
+        const games = store.characters[account.threadKey].branches.main.games;
+        games.startedAt += 1;
+        games.state = puzzle;
+    });
+    await page.evaluate(async () => (await import('/scripts/neconyan-conversation/store-sync.js')).refreshConversationStore());
+    await expect.poll(values).toEqual(puzzle.cells);
+    await expect(panel.locator('.is-hint')).toHaveCount(0);
+    await expect(note).toBeHidden();
+}
+
+for (const phone of [true, false]) {
+    test(`M140 puzzle hints mark all three actions without playing a move and count all flags on ${phone ? 'phone' : 'desktop'}`, async ({ app }) => {
+        await checkPuzzleCaptions(app, phone);
+    });
+}

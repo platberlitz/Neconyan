@@ -4,8 +4,234 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { assembleLocaleData } from '../public/scripts/locale-assembly.js';
+import { createSceneGroup, openSceneGroup, readSceneChat, sendSceneMessage, textReply } from './group-chat-fixture.js';
+import { test as durableTest } from './neconyan-conversation-durable-fixture.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+const COLLIDING_NAMES = ['Adventure', 'Prose', 'No one', 'Your pal', 'your pal', 'Waiting for you', 'Work in progress'];
+
+async function openGermanNameGroup(app, names, settings = {}) {
+    const account = await app.account({ activeConnection: true, configureSettings(saved) {
+        saved.power_user.auto_swipe = false;
+        saved.power_user.auto_continue = { enabled: false };
+    } });
+    const held = JSON.parse(await readFile(new URL('./fixtures/group-name-collisions-de.json', import.meta.url), 'utf8'));
+    await account.context.addInitScript(() => localStorage.setItem('language', 'de-de'));
+    await account.context.route(/\/locales\/(?:neconyan\/)?de-de\.json(?:\?|$)/, async route => {
+        const response = await route.fetch();
+        const dictionary = await response.json();
+        delete dictionary['Whisper to ${0}'];
+        if (new URL(route.request().url()).pathname.includes('/neconyan/')) {
+            Object.assign(dictionary, held, { '${0}: speak next / now': '${0}: als Nächstes sprechen' });
+        }
+        await route.fulfill({ response, json: dictionary });
+    });
+    const avatars = [];
+    for (const [index, name] of names.entries()) {
+        const created = await account.context.request.post('/api/characters/create', { headers: account.headers,
+            data: { ch_name: name, file_name: `localisation-member-${index}`, description: `A group member named ${name}.`, first_mes: `Hello from ${name}.` } });
+        expect(created.ok()).toBe(true);
+        avatars.push(await created.text());
+    }
+    const group = await createSceneGroup(account, { members: avatars, ...settings });
+    const page = await account.open({ workspace: false });
+    await expect(page.locator('html')).toHaveAttribute('lang', 'de-de');
+    await page.evaluate(async avatar => {
+        const core = await import('/script.js');
+        await core.getCharacters();
+        await core.selectCharacterById(core.characters.findIndex(character => character.avatar === avatar), { switchMenu: false });
+        await window.NeconyanShell.activateMode('roleplay');
+        window.NeconyanShell.closeWorkspace();
+        window.toastr.clear();
+    }, account.avatar);
+    await openSceneGroup(page, group);
+    return { page, avatars, held };
+}
+
+const avatarSelector = avatar => `[data-avatar=${JSON.stringify(avatar)}]`;
+const replyAsWorkInProgress = body => String(body?.messages?.[0]?.content).includes('You direct a group roleplay scene')
+    ? textReply('{"speakers":["Work in progress"]}')
+    : textReply('There is a door behind the painting.');
+
+async function waitForNameLocalisation(page) {
+    // The live observer has to process new content in the same document as the app's controls.
+    const control = page.locator('#group-name-localisation-control');
+    await page.evaluate(() => {
+        const previous = document.getElementById('group-name-localisation-control');
+        previous?.remove();
+        const label = document.createElement('span');
+        label.hidden = true;
+        label.id = 'group-name-localisation-control';
+        label.textContent = 'Work in progress';
+        document.body.append(label);
+    });
+    await expect(control).toHaveText('Work läuft');
+}
+
+durableTest.describe('Group name localisation', () => {
+    const test = durableTest;
+    // eslint-disable-next-line playwright/no-skipped-test -- This fixture must use an explicitly disposable server.
+    test.skip(process.env.NECONYAN_CONVERSATION_TEST_DISPOSABLE !== '1', 'Requires an owned disposable server.');
+
+    test('M140 preserves authored group names through the German observer, redraw and Scene Director', async ({ app }) => {
+        test.setTimeout(240000);
+        const { page, avatars, held } = await openGermanNameGroup(app, COLLIDING_NAMES, {
+            activation_strategy: 4, director_profile: 'durable', director_timeout: 2,
+        });
+        const workAvatar = avatars.at(-1);
+        const popup = page.locator('dialog.popup[open]').last();
+        const speaker = avatar => page.locator(`.group_speaker_avatar${avatarSelector(avatar)}`);
+        const roster = avatar => page.locator(`.group_scene_member${avatarSelector(avatar)}`);
+        const whisper = page.locator('#group_scene_whisper');
+        const whisperOption = whisper.locator(`option[value=${JSON.stringify(workAvatar)}]`);
+        const nextUp = page.locator('#group_next_up');
+        const status = page.locator('#group_scene_director_status');
+        const scene = page.locator('#group_scene_open');
+        const regenerate = popup.locator('.popup-controls [data-result="6"] > span');
+        const closePopup = async () => {
+            await popup.locator('.popup-button-cancel').click();
+            await expect(popup).toBeHidden();
+        };
+        const checkRosterAndSpeakers = async () => {
+            await waitForNameLocalisation(page);
+            for (const [index, avatar] of avatars.entries()) {
+                await expect(speaker(avatar).locator('span')).toHaveText(COLLIDING_NAMES[index]);
+                await expect(roster(avatar).locator('.group_scene_member_name')).toHaveText(COLLIDING_NAMES[index]);
+            }
+        };
+        const checkHearingEditor = async () => {
+            await expect(popup.locator('.group_heard_editor')).toBeVisible();
+            await waitForNameLocalisation(page);
+            for (const [index, avatar] of avatars.entries()) {
+                await expect(popup.locator(`.group_heard_member${avatarSelector(avatar)} .group_heard_member_name`)).toHaveText(COLLIDING_NAMES[index]);
+            }
+            const departed = popup.locator('.group_heard_member[data-avatar="Your pal.webp"]');
+            await expect(departed.locator('.group_heard_member_name')).toHaveText('Your pal');
+            await expect(departed.locator('.group_scene_member_tag')).toHaveText(held['Left the group']);
+            await expect(popup.locator(`.group_heard_member${avatarSelector(avatars[0])} .group_scene_member_tag`)).toHaveText(held['Sees everything']);
+            await expect(popup.locator('[data-heard-none]')).toHaveText(held['No one']);
+            await closePopup();
+        };
+
+        await scene.click();
+        // Change memory to make the sibling roster and hearing tags visible on rendered buttons.
+        await page.evaluate(async ([adventure, prose]) => {
+            const { changeGroupScene } = await import('/scripts/group-chat-scene-ui.js');
+            await changeGroupScene({ sees_all: [adventure], with_group: [prose] });
+        }, avatars);
+        await checkRosterAndSpeakers();
+        await expect(roster(avatars[0]).locator('.group_scene_member_tag')).toHaveText(held['Sees everything']);
+        await expect(roster(avatars[1]).locator('.group_scene_member_tag')).toHaveText(held['With the group']);
+        await expect(whisper.locator('option[value=""]')).toHaveText('An alle');
+        await expect(whisperOption).toHaveText('Whisper to Work in progress');
+        await expect(speaker(workAvatar)).toHaveAttribute('title', 'Work in progress: speak next / now');
+        await expect(status).not.toHaveAttribute('data-i18n-ignore');
+
+        for (const [index, avatar] of avatars.entries()) {
+            await speaker(avatar).click({ button: 'right' });
+            await expect(popup.locator('.group-speaker-menu h3')).toBeVisible();
+            await waitForNameLocalisation(page);
+            await expect(popup.locator('.group-speaker-menu h3')).toHaveText(COLLIDING_NAMES[index]);
+            await expect(popup.locator('[data-memory="heard"]')).toHaveText(held['What they heard']);
+            await expect(regenerate).toHaveText(`Letzte Antwort als ${COLLIDING_NAMES[index]} neu generieren`);
+            await closePopup();
+        }
+
+        const greeting = await page.evaluate(async members => {
+            const { chat } = await import('/script.js');
+            const index = chat.findIndex(message => !message.is_system);
+            // The saved audience can include a departed member whose card no longer exists.
+            chat[index].extra.group_scene = { present: [...members, 'Your pal.webp'], everyone: false };
+            return index;
+        }, avatars);
+        const greetingRow = page.locator(`#chat .mes[mesid="${greeting}"]`);
+        for (let attempt = 0; attempt < 2; attempt++) {
+            await greetingRow.locator('.extraMesButtonsHint').click();
+            await greetingRow.locator('.mes_heard').click();
+            await checkHearingEditor();
+        }
+
+        await whisper.selectOption(workAvatar);
+        await waitForNameLocalisation(page);
+        await expect(nextUp).toHaveText('Whisper to Work in progress');
+        await page.evaluate(async () => {
+            const { addLocaleData } = await import('/scripts/i18n.js');
+            addLocaleData('de-de', { 'Whisper to ${0}': 'Flüstern an ${0}' });
+            (await import('/scripts/group-chats.js')).updateGroupSpeakerControls();
+        });
+        await checkRosterAndSpeakers();
+        await expect(whisperOption).toHaveText('Flüstern an Work in progress');
+        await expect(nextUp).toHaveText('Flüstern an Work in progress');
+        await whisper.selectOption('');
+        await roster(workAvatar).click();
+        await expect(speaker(workAvatar)).toHaveCount(0);
+        await roster(workAvatar).click();
+        await checkRosterAndSpeakers();
+
+        await speaker(workAvatar).click();
+        await waitForNameLocalisation(page);
+        await expect(nextUp).toHaveText('Als Nächstes: Work in progress');
+        await expect(speaker(workAvatar)).toHaveAttribute('title', 'Als Nächstes: Work in progress');
+        await speaker(workAvatar).click();
+        await expect(nextUp).not.toHaveAttribute('data-i18n-ignore');
+
+        app.provider.mode.reply = replyAsWorkInProgress;
+        await sendSceneMessage(page, 'What is behind that painting?');
+        await expect.poll(async () => (await readSceneChat(page)).at(-1), { timeout: 30000 })
+            .toMatchObject({ name: 'Work in progress', original_avatar: workAvatar, mes: 'There is a door behind the painting.' });
+        await expect.poll(() => page.evaluate(async () => (await import('/scripts/group-chats.js')).is_group_generating)).toBe(false);
+        await checkRosterAndSpeakers();
+        await expect(nextUp).toHaveText('Regisseur hat gewählt: Work in progress');
+        await expect(status).toHaveText('Letzte Runde: Der Szenenregisseur hat Work in progress gewählt');
+        await expect(status).toHaveAttribute('data-i18n-ignore', '');
+        await expect(speaker(workAvatar)).toHaveAttribute('title', 'Als Nächstes: Work in progress');
+
+        app.provider.mode.reply = () => textReply('{"speakers":[]}');
+        await sendSceneMessage(page, 'What should we do now?');
+        await expect(nextUp).toHaveText(held['Waiting for you']);
+        await expect(nextUp).not.toHaveAttribute('data-i18n-ignore');
+        await expect(status).not.toHaveAttribute('data-i18n-ignore');
+        await expect.poll(() => page.evaluate(async () => (await import('/scripts/group-chats.js')).is_group_generating)).toBe(false);
+
+        app.provider.mode.reply = () => textReply('A fallback reply.');
+        app.provider.mode.hold = 'unused-named-model';
+        try {
+            await sendSceneMessage(page, 'Is the door locked?');
+            await expect(status).toHaveText(held['scoped.count.scene_director_last_timeout_other'].replace('${0}', '2'), { timeout: 15000 });
+            await waitForNameLocalisation(page);
+            await expect(status).toHaveAttribute('data-i18n-ignore', '');
+            await expect(nextUp).not.toHaveAttribute('data-i18n-ignore');
+            await expect.poll(async () => (await readSceneChat(page)).at(-1)?.mes, { timeout: 30000 }).toBe('A fallback reply.');
+        } finally {
+            await app.release();
+        }
+    });
+
+    test('M140 protects names in the Guided Response Roleplay fallback while localising its captions', async ({ app }) => {
+        test.setTimeout(120000);
+        const names = ['Adventure', 'Work in progress'];
+        const { page, avatars } = await openGermanNameGroup(app, names);
+        await page.locator('#send_textarea').fill('Check the painting for clues.');
+        await page.evaluate(async () => {
+            const { guidedResponse } = await import('/scripts/extensions/guided-generations/scripts/guidedResponse.js');
+            void guidedResponse();
+        });
+        const popup = page.locator('dialog.popup[open]').last();
+        const choices = popup.locator('.scrollable-buttons-container');
+        await expect(choices).toBeVisible();
+        await waitForNameLocalisation(page);
+        await expect(choices.locator('..')).toContainText('Mitglied auswählen, das antworten soll');
+        for (const [index, avatar] of avatars.entries()) {
+            await expect(page.locator(`.group_speaker_avatar${avatarSelector(avatar)}`)).toHaveText(names[index]);
+            await expect(choices.locator(`button[data-result="${index + 2}"]`)).toHaveText(names[index]);
+        }
+        await expect(popup.locator('.popup-button-ok')).toHaveText('Abbrechen');
+        await popup.locator('.popup-button-ok').click();
+        await expect(popup).toBeHidden();
+        await expect(page.locator('#send_textarea')).toHaveValue('Check the painting for clues.');
+    });
+});
 
 test('interface text is localised everywhere except user-authored content', async ({ page }) => {
     const source = await readFile(new URL('../public/scripts/ui-localization.js', import.meta.url), 'utf8');

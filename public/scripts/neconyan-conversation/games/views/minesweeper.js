@@ -29,6 +29,7 @@ export function createMinesweeperView({ onMove } = {}) {
 
     let state = null;
     let interactive = false;
+    let hint = null;
     let tool = 'reveal';
     let cursor = 0;
 
@@ -107,6 +108,9 @@ export function createMinesweeperView({ onMove } = {}) {
                 classes.push('is-wrong');
             }
             const number = revealed && !mine ? state.grid[index] : 0;
+            if (hint && Math.floor(index / state.cols) === hint.row && index % state.cols === hint.col) {
+                classes.push('is-hint');
+            }
             grid.append(h('button', {
                 type: 'button',
                 class: classes.join(' '),
@@ -171,12 +175,13 @@ export function createMinesweeperView({ onMove } = {}) {
         paint({ focusCell: next });
     });
 
-    function setState(next, { interactive: nextInteractive = false } = {}) {
+    function setState(next, { interactive: nextInteractive = false, hint: nextHint = null } = {}) {
         if (next !== state && next) {
             cursor = 0;
         }
         state = next;
         interactive = Boolean(nextInteractive);
+        hint = nextHint;
         paint();
     }
 
