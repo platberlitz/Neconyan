@@ -11,6 +11,7 @@ import { applyHtmlBreakingSpanRepair, applyOverreachingSpanRepair, applyToolCall
 import { consumeMainAiQuietGenerationEnd, populateProfileDropdown } from './llm.js';
 import { detectTheme, getReadableSurfaceSignature, hasMessageSurface, invalidateThemeCache } from './palettes.js';
 import { buildMinimalPromptInstruction, flushPromptInjection, getEffectivePromptMode, injectPrompt } from './prompts.js';
+import { installSoundEffectPopCleanup, markFreshSoundEffects } from './sound-effect-pop.js';
 import { eventSource, event_types, getContext } from './st-api.js';
 import { attributionChatGeneration, autoSyncPendingRecord, characterColors, expandedCharacterRows, groupProfiles, isDomEngine, isStreamingGenerationActive, lastCharKey, lastProcessedMessageSignature, pendingAttributionVerifications, runtimeState, selectedCharacterKeys, setAttributionChatGeneration, setEnabledLifecycleSynchronizer, setIsStreamingGenerationActive, setLastCharKey, setLastProcessedMessageSignature, setPendingAttributionVerifications, setSwapMode, settings, swapMode } from './state.js';
 import { beginStreamingPaint, endStreamingPaint, paintPreviewMessage } from './streaming-paint.js';
@@ -520,6 +521,8 @@ export function registerEventHandlers() {
     if (event_types.PERSONA_RENAMED) eventSource.on(event_types.PERSONA_RENAMED, runtimeState.eventHandlers.personaRenamed);
     eventSource.on(event_types.SETTINGS_UPDATED, runtimeState.eventHandlers.settingsUpdated);
     eventSource.on(event_types.CHAT_CHANGED, () => populateProfileDropdown());
+    eventSource.on(event_types.CHARACTER_MESSAGE_RENDERED, (messageId, type) => markFreshSoundEffects(messageId, type));
+    installSoundEffectPopCleanup();
     // ponytail: the host builds #extensionsMenu on its own schedule; mounting is idempotent,
     // so whichever of init() or APP_READY runs second does nothing.
     if (event_types.APP_READY) eventSource.on(event_types.APP_READY, mountWandMenuItem);

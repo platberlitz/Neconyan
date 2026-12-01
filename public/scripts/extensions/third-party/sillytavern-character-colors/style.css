@@ -1682,7 +1682,6 @@ body.dc-mark-uncertain [data-dc-colored][data-dc-confidence="low"] {
     letter-spacing: 0.04em;
     text-shadow: 0 0 0.45em color-mix(in oklab, var(--neco-ginger, currentColor) 45%, transparent);
     transform-origin: 50% 65%;
-    animation: dc-sfx-pop 520ms ease-out 1;
 }
 
 /* Pale accents wash out on light surfaces, so light themes start from the
@@ -1691,9 +1690,16 @@ body.dc-mark-uncertain [data-dc-colored][data-dc-confidence="low"] {
     color: color-mix(in oklab, var(--neco-accent-deep, var(--neco-ginger, currentColor)) 80%, currentColor);
 }
 
-/* A streamed reply is redrawn on every chunk, which would restart the pop each
-   time. It waits at rest until the reply is finished, then plays once. */
-body[data-generating] .custom-dc-sfx {
+/* Only a reply that has just arrived pops. src/sound-effect-pop.js marks that
+   message and takes the mark off once the pop has played, so opening a chat,
+   swiping back or a redraw leaves the words still. */
+.mes[data-dc-sfx-pop] .custom-dc-sfx {
+    animation: dc-sfx-pop 520ms ease-out 1;
+}
+
+/* Agents can still be redrawing the reply while the Send lock is held, which
+   would restart the pop. It waits at rest until the lock is released. */
+body[data-generating] .mes[data-dc-sfx-pop] .custom-dc-sfx {
     animation-play-state: paused;
 }
 
@@ -1715,12 +1721,12 @@ body[data-generating] .custom-dc-sfx {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .custom-dc-sfx {
+    .mes[data-dc-sfx-pop] .custom-dc-sfx {
         animation: none;
     }
 }
 
-body.reduced-motion .custom-dc-sfx {
+body.reduced-motion .mes[data-dc-sfx-pop] .custom-dc-sfx {
     animation: none;
 }
 

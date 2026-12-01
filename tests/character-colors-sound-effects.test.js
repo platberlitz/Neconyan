@@ -491,10 +491,19 @@ describe('Dialogue Colors sound effect styles', () => {
     const ACCENT = /var\(--neco-(?:ginger|ginger-hover|accent-deep)\b/;
     const PAINT = /^(?:color|-webkit-text-fill-color|-webkit-text-stroke(?:-color)?|text-shadow|box-shadow|background(?:-color|-image)?|border(?:-[a-z]+)*|outline(?:-color)?|text-decoration(?:-color)?|filter)$/;
 
-    test('styles the sanitised class with a one-off animation', () => {
+    const POPPING = '.mes[data-dc-sfx-pop] .custom-dc-sfx';
+
+    test('styles the sanitised class, and only a marked fresh reply gets the one-off animation', () => {
         const values = declarations(rulesFor('.custom-dc-sfx')[0]);
-        expect(values.animation).toMatch(/^dc-sfx-pop \d+ms ease-out 1$/);
         expect(values['font-weight']).toBe('800');
+        expect(values.animation).toBeUndefined();
+        expect(declarations(rulesFor(POPPING)[0]).animation).toMatch(/^dc-sfx-pop \d+ms ease-out 1$/);
+
+        // Nothing else starts the pop, so a message drawn again stays still.
+        const animated = sheet.filter(rule => rule.type === 'rule'
+            && rule.selectors.some(selector => selector.includes('dc-sfx'))
+            && /dc-sfx-pop/.test(declarations(rule).animation || declarations(rule)['animation-name'] || ''));
+        expect(animated.flatMap(rule => rule.selectors)).toEqual([POPPING]);
     });
 
     test('takes every tint, glow and animation colour from the accent, with no fixed colours', () => {
@@ -530,15 +539,128 @@ describe('Dialogue Colors sound effect styles', () => {
     test('stops the animation for reduced motion, both the system setting and the app setting', () => {
         const media = sheet.filter(rule => rule.type === 'media' && rule.media.includes('prefers-reduced-motion: reduce'));
         const guarded = media.flatMap(rule => rule.rules)
-            .filter(rule => rule.type === 'rule' && rule.selectors.includes('.custom-dc-sfx'));
+            .filter(rule => rule.type === 'rule' && rule.selectors.includes(POPPING));
         expect(guarded.map(rule => declarations(rule).animation)).toContain('none');
 
-        const appSetting = sheet.find(rule => rule.type === 'rule' && rule.selectors.includes('body.reduced-motion .custom-dc-sfx'));
+        const appSetting = sheet.find(rule => rule.type === 'rule' && rule.selectors.includes(`body.reduced-motion ${POPPING}`));
         expect(declarations(appSetting).animation).toBe('none');
     });
 
-    test('holds the animation while a reply is still streaming', () => {
-        const streaming = sheet.find(rule => rule.type === 'rule' && rule.selectors.includes('body[data-generating] .custom-dc-sfx'));
+    test('holds the animation while the Send lock is held', () => {
+        const streaming = sheet.find(rule => rule.type === 'rule' && rule.selectors.includes(`body[data-generating] ${POPPING}`));
         expect(declarations(streaming)['animation-play-state']).toBe('paused');
+    });
+});
+
+describe('Dialogue Colors sound effect pop marker', () => {
+    const ATTRIBUTE = 'data-dc-sfx-pop';
+
+    function fakeMessage(id, { effects = 1, visible = true, running = [], swipe = 0 } = {}) {
+        const attributes = new Map([['swipeid', String(swipe)]]);
+        const message = {
+            id,
+            attributes,
+            getAttribute: name => attributes.get(name) ?? null,
+            hasAttribute: name => attributes.has(name),
+            setAttribute: (name, value) => attributes.set(name, value),
+            removeAttribute: name => attributes.delete(name),
+            querySelector: selector => (selector === '.custom-dc-sfx' && effects ? {} : null),
+            getClientRects: () => (visible ? [{}] : []),
+            getAnimations: () => running.map(animationName => ({ animationName, playState: 'running' })),
+            closest: selector => (selector === `.mes[${ATTRIBUTE}]` && attributes.has(ATTRIBUTE) ? message : null),
+        };
+        return message;
+    }
+
+    function fakeDocument(messages, { reducedClass = false, reducedQuery = false } = {}) {
+        return {
+            body: { classList: { contains: name => name === 'reduced-motion' && reducedClass } },
+            defaultView: { matchMedia: query => ({ matches: query === '(prefers-reduced-motion: reduce)' && reducedQuery }) },
+            querySelectorAll: selector => (selector === `#chat .mes[${ATTRIBUTE}]` ? messages.filter(message => message.hasAttribute(ATTRIBUTE)) : []),
+            querySelector: selector => messages.find(message => selector === `#chat .mes[mesid="${message.id}"]`) || null,
+        };
+    }
+
+    const load = () => import(`${EXTENSION}/src/sound-effect-pop.js`);
+
+    test('marks a reply that has just arrived and clears the mark on the one before', async () => {
+        const { markFreshSoundEffects } = await load();
+        const older = fakeMessage(3);
+        const fresh = fakeMessage(4);
+        const doc = fakeDocument([older, fresh]);
+        expect(markFreshSoundEffects(3, 'normal', doc)).toBe(true);
+        expect(older.hasAttribute(ATTRIBUTE)).toBe(true);
+        expect(markFreshSoundEffects('4', 'swipe', doc)).toBe(true);
+        expect(older.hasAttribute(ATTRIBUTE)).toBe(false);
+        expect(fresh.hasAttribute(ATTRIBUTE)).toBe(true);
+    });
+
+    test('leaves greetings, reduced motion, hidden chats and replies without sound effects still', async () => {
+        const { markFreshSoundEffects } = await load();
+        const cases = [
+            [fakeDocument([fakeMessage(0)]), 0, 'first_message'],
+            [fakeDocument([fakeMessage(1)], { reducedClass: true }), 1, 'normal'],
+            [fakeDocument([fakeMessage(1)], { reducedQuery: true }), 1, 'normal'],
+            [fakeDocument([fakeMessage(1, { visible: false })]), 1, 'normal'],
+            [fakeDocument([fakeMessage(1, { effects: 0 })]), 1, 'normal'],
+            [fakeDocument([fakeMessage(1)]), undefined, 'normal'],
+        ];
+        for (const [doc, id, type] of cases) {
+            expect(markFreshSoundEffects(id, type, doc)).toBe(false);
+        }
+    });
+
+    test('takes the mark off once every pop in the message has played', async () => {
+        const { handleSoundEffectPopEnd } = await load();
+        const playing = fakeMessage(2, { running: ['dc-sfx-pop'] });
+        playing.setAttribute(ATTRIBUTE, '');
+        handleSoundEffectPopEnd({ animationName: 'dc-sfx-pop', target: playing });
+        expect(playing.hasAttribute(ATTRIBUTE)).toBe(true);
+
+        const done = fakeMessage(2);
+        done.setAttribute(ATTRIBUTE, '');
+        handleSoundEffectPopEnd({ animationName: 'dc-gradient-drift', target: done });
+        expect(done.hasAttribute(ATTRIBUTE)).toBe(true);
+        handleSoundEffectPopEnd({ animationName: 'dc-sfx-pop', target: done });
+        expect(done.hasAttribute(ATTRIBUTE)).toBe(false);
+    });
+
+    test('a timer takes the mark off when the end of the pop is never reported', async () => {
+        const { markFreshSoundEffects } = await load();
+        const running = ['dc-sfx-pop'];
+        const message = fakeMessage(6, { running });
+        expect(markFreshSoundEffects(6, 'normal', fakeDocument([message]))).toBe(true);
+
+        // Still popping (or held while the Send lock is on), so the mark stays.
+        await jest.advanceTimersByTimeAsync(1000);
+        expect(message.hasAttribute(ATTRIBUTE)).toBe(true);
+
+        running.length = 0;
+        await jest.advanceTimersByTimeAsync(1000);
+        expect(message.hasAttribute(ATTRIBUTE)).toBe(false);
+    });
+
+    test('swiping back to an older reply while the new swipe pops stops the pop', async () => {
+        const { handleSoundEffectPopStart, markFreshSoundEffects } = await load();
+        const message = fakeMessage(5, { swipe: 1 });
+        expect(markFreshSoundEffects(5, 'swipe', fakeDocument([message]))).toBe(true);
+        expect(message.getAttribute(ATTRIBUTE)).toBe('1');
+
+        // The new swipe itself keeps popping.
+        handleSoundEffectPopStart({ animationName: 'dc-sfx-pop', target: message });
+        expect(message.hasAttribute(ATTRIBUTE)).toBe(true);
+
+        // The host redraws the same element for the older swipe.
+        message.attributes.set('swipeid', '0');
+        handleSoundEffectPopStart({ animationName: 'dc-gradient-drift', target: message });
+        expect(message.hasAttribute(ATTRIBUTE)).toBe(true);
+        handleSoundEffectPopStart({ animationName: 'dc-sfx-pop', target: message });
+        expect(message.hasAttribute(ATTRIBUTE)).toBe(false);
+    });
+
+    test('is wired to the host event for new replies', () => {
+        const main = readFileSync(new URL(`${EXTENSION}/src/main.js`, import.meta.url), 'utf8');
+        expect(main).toMatch(/eventSource\.on\(event_types\.CHARACTER_MESSAGE_RENDERED, \(messageId, type\) => markFreshSoundEffects\(messageId, type\)\)/);
+        expect(main).toContain('installSoundEffectPopCleanup();');
     });
 });
