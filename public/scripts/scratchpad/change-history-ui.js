@@ -4,6 +4,7 @@
  */
 import { t, translate } from '../i18n.js';
 import { h } from '../notebooks/dom.js';
+import { savedChangeCaption } from './change-captions-ui.js';
 
 // Its own key, because Prompt Media already translates the same English under a scoped key.
 export function historyHeading() {
@@ -77,7 +78,7 @@ function renderEntry(entry, { button, busy, conflict, open, diffParts, onUndo, o
         h('div', { class: 'scratchpad-history-head' },
             h('span', { class: `scratchpad-history-badge is-${status.key}`, text: status.label }),
             savedAt ? h('time', { class: 'scratchpad-history-time', datetime: entry.savedAt, text: savedAt }) : null),
-        h('p', { class: 'scratchpad-history-title', 'data-i18n-ignore': '', text: entry.description || t`Saved change` }),
+        h('p', { class: 'scratchpad-history-title', 'data-i18n-ignore': '', text: savedChangeCaption(entry) }),
         where || field ? h('dl', { class: 'scratchpad-history-meta' },
             where ? [h('dt', { text: t`Where` }), h('dd', { 'data-i18n-ignore': '', text: where })] : null,
             field ? [h('dt', { text: t`What` }), h('dd', { 'data-i18n-ignore': '', text: field })] : null) : null,

@@ -1,4 +1,6 @@
 import { default_user_avatar, getRequestHeaders, saveSettings } from '../../script.js';
+import { t } from '../i18n.js';
+import { uiText } from '../ui-text.js';
 import { getUserAvatars, persona_description_positions } from '../personas.js';
 import { power_user } from '../power-user.js';
 import { event_types, eventSource } from '../events.js';
@@ -13,11 +15,11 @@ export async function preparePersonaCreation(change, source, { shared, guard, ke
     const note = change.type === 'persona-note';
     const check = () => {
         guard?.();
-        if (getCurrentUserHandle() !== owner || !isCurrentSource(source)) throw new Error('Return to the original account and Scratchpad context before saving.');
+        if (getCurrentUserHandle() !== owner || !isCurrentSource(source)) throw new Error(uiText('Return to the original account and Scratchpad context before saving.'));
         if (note) requireSharedPersona(source, shared, change.persona);
     };
     check();
-    if (!key) throw new Error('This creation needs its original Scratchpad message.');
+    if (!key) throw new Error(uiText('This creation needs its original Scratchpad message.'));
     // Reopening the same suggestion after a failed Saved mark must not create a duplicate.
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
     const id = `scratchpad-${Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')}`;
@@ -25,7 +27,7 @@ export async function preparePersonaCreation(change, source, { shared, guard, ke
     const avatar = `${id}.png`;
     const descriptor = () => {
         const value = power_user.persona_descriptions?.[shared.avatar];
-        if (!value) throw new Error('This persona no longer exists. Ask for a fresh suggestion.');
+        if (!value) throw new Error(uiText('This persona no longer exists. Ask for a fresh suggestion.'));
         return value;
     };
     if (note) descriptor();
@@ -33,7 +35,7 @@ export async function preparePersonaCreation(change, source, { shared, guard, ke
     let committed;
     return {
         target: note ? shared.name : draft.name,
-        field: note ? 'New Scenario Note' : 'New persona',
+        field: note ? t`New Scenario Note` : t`New persona`,
         before: '', after: JSON.stringify(draft, null, 2), editable: true,
         hint: note ? 'Edit the name and description in this JSON. The note is saved to this persona; choose where to activate it in Personas.'
             : 'Edit the name, description and title in this JSON. The new persona uses the default portrait. Your selected persona stays selected.',
@@ -54,19 +56,19 @@ export async function preparePersonaCreation(change, source, { shared, guard, ke
 
     async function save(edited) {
         let input;
-        try { input = JSON.parse(edited); } catch { throw new Error('The draft must be valid JSON. Check its quotes and commas.'); }
+        try { input = JSON.parse(edited); } catch { throw new Error(uiText('The draft must be valid JSON. Check its quotes and commas.')); }
         const value = personaDraft(input, { note });
         if (note ? descriptor().appendices?.some(item => item.id === id) : Object.hasOwn(power_user.personas, avatar)) return { committed: true };
         if (!note) {
             const image = await fetch(default_user_avatar);
-            if (!image.ok) throw new Error('The default persona portrait could not be read.');
+            if (!image.ok) throw new Error(uiText('The default persona portrait could not be read.'));
             const blob = await image.blob();
             check();
             const body = new FormData();
             body.append('avatar', blob, avatar);
             body.append('overwrite_name', avatar);
             const response = await fetch('/api/avatars/upload', { method: 'POST', headers: getRequestHeaders({ omitContentType: true }), body });
-            if (!response.ok) throw new Error('The new persona portrait could not be saved.');
+            if (!response.ok) throw new Error(uiText('The new persona portrait could not be saved.'));
             try { check(); } catch (error) { await discardPortrait(); throw error; }
         }
         const entry = note ? { id, ...value } : {
@@ -79,7 +81,7 @@ export async function preparePersonaCreation(change, source, { shared, guard, ke
             power_user.persona_descriptions[avatar] = entry;
         }
         try {
-            if (!await saveSettings(0, { returnResult: true })) throw new Error('The creation was not saved. Review it again before retrying.');
+            if (!await saveSettings(0, { returnResult: true })) throw new Error(uiText('The creation was not saved. Review it again before retrying.'));
         } catch (error) {
             if (getCurrentUserHandle() === owner) {
                 if (note) {

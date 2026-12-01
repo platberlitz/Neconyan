@@ -3,11 +3,19 @@ import { t } from '../i18n.js';
 import { h } from '../notebooks/dom.js';
 import { callGenericPopup, POPUP_TYPE } from '../popup.js';
 
-const SAMPLE = '<div class="mes_text"><article class="card"><h2>Sample heading</h2><p>Sample text for this CSS. No HTML block was included.</p><a>Sample link</a><button type="button">Sample button</button></article></div>';
+/** The fallback sample, built with text nodes so translated words are escaped rather than parsed as markup. */
+function sampleDocument() {
+    return h('div', { class: 'mes_text' },
+        h('article', { class: 'card' },
+            h('h2', { text: t`Sample heading` }),
+            h('p', { text: t`Sample text for this CSS. No HTML block was included.` }),
+            h('a', { text: t`Sample link` }),
+            h('button', { type: 'button', text: t`Sample button` }))).outerHTML;
+}
 
 function previewDocument({ html, css }) {
     // No messageFormatting/substituteParams: macros stay literal and private context stays private.
-    const clean = DOMPurify.sanitize(html || SAMPLE, {
+    const clean = DOMPurify.sanitize(html || sampleDocument(), {
         WHOLE_DOCUMENT: true,
         ADD_TAGS: ['style'],
         FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'base', 'meta', 'link', 'form'],

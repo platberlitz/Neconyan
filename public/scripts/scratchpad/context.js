@@ -491,6 +491,7 @@ export async function collectLore({ source, settings, scanText = '', rehearsalCh
             world: String(entry.world),
             uid: entry.uid,
             title: String(entry.comment || keys[0] || `Entry ${entry.uid}`),
+            titleFallback: !entry.comment && !keys.length,
             keys,
             content: String(entry.content ?? ''),
             constant: Boolean(entry.constant),

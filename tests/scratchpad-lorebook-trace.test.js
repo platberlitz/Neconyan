@@ -50,6 +50,7 @@ jest.unstable_mockModule('../public/scripts/world-info.js', () => ({
 }));
 
 jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+    translate: text => text,
     t: (parts, ...values) => parts.reduce((text, part, index) => text + part + (values[index] ?? ''), ''),
 }));
 

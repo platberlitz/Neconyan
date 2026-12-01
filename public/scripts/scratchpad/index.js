@@ -46,6 +46,8 @@ import {
 } from './context.js';
 import { world_names } from '../world-info.js';
 import { describeChange, splitReply } from './proposals.js';
+import { changeTitleInputs, titleInputsForTarget } from './change-captions.js';
+import { describeChangeCaption, formatLorebookValidationErrorForUi, savedChangeCaption } from './change-captions-ui.js';
 import { chooseNote, sessionNoteText } from './notebooks.js';
 import { currentPresetName } from './preset.js';
 import { openAssistantLibrary } from './assistants.js';
@@ -56,8 +58,8 @@ import { integerSettingValue, reflectSavedValue, reflectedSettingValue } from '.
 import { renderWebPages, renderWebSearchSettings, renderWebSearchSources, setWebSearchToggle } from './web-search.js';
 import { splitBugReports } from './bug-report.js';
 import { renderBugReportCard, renderSourceLookup } from './source-findings.js';
-import { shareFollowUp, shareSettingsPatch, splitShareRequests } from './share-request.js';
-import { renderShareRequestCard, shareItemLabels } from './share-request-ui.js';
+import { shareSettingsPatch, splitShareRequests } from './share-request.js';
+import { buildShareFollowUp, buildTryRehearsalRequestForUi, renderShareRequestCard, rehearsalDefaultRequest, scratchpadList, shareItemLabels } from './share-request-ui.js';
 import { prepareAttachment } from './attachments.js';
 import { MAX_ATTACHMENTS, normaliseAttachments } from './attachment-data.js';
 import { previewForBlock, previewFromText, previewLanguage } from './preview-source.js';
@@ -76,7 +78,7 @@ import { captureScrollAnchor, isScrollInMotion, restoreScrollAnchor, SCROLL_QUIE
 import { findShortcuts, parseShortcut, replaceShortcut } from './check-shortcuts.js';
 import { MAX_PINNED_NOTE_BYTES, pinnedNoteContext } from './pinned-note.js';
 import { canRehearse, normaliseRehearsalLabel } from './rehearsal.js';
-import { buildTryRehearsalRequest, canTryProposalInRehearsal } from './rehearsal-preview.js';
+import { canTryProposalInRehearsal } from './rehearsal-preview.js';
 import { assistantFeedbackTone, DEFAULT_FEEDBACK_TONE, FEEDBACK_TONES, isFeedbackTone, normaliseFeedbackTone } from './feedback-tone.js';
 import { feedbackToneLabel, feedbackToneSlider } from './tone-slider.js';
 import {
@@ -688,7 +690,7 @@ function iconButton(label, onClick, { icon = '', className = '', title = '', pre
 }
 
 function changeErrorMessage(error, fallback) {
-    return error?.caption ? formatLorebookValidationError(error.caption) : error?.message || fallback;
+    return error?.caption ? formatLorebookValidationErrorForUi(error.caption) : error?.message || fallback;
 }
 
 function reviewErrorMessage(error, fallback) {
@@ -1652,8 +1654,8 @@ async function sendMessage({ regenerate = '', discuss = false, rehearsal = false
             replyTo: replyTo?.id,
             discuss: discuss || undefined,
             rehearsal: rehearsal || undefined,
-            rehearsalLabel: rehearsal && rehearsalChange ? normaliseRehearsalLabel(rehearsalChange.label) || undefined : undefined,
-            text,
+            rehearsalLabel: rehearsal && rehearsalChange ? normaliseRehearsalLabel(rehearsalChange.rehearsalLabel ?? rehearsalChange.label) || undefined : undefined,
+            text: rehearsal && !text.trim() ? rehearsalDefaultRequest() : text,
             attachments,
             context: context.text,
             help,
@@ -1857,7 +1859,7 @@ async function applyCheckSwitches(prompt) {
         if (prompt.include[key] && !before[key]) changed.push(label);
     }
     const saved = await updateSettings(settings => ({ include: { ...settings.include, ...(evidence || lastPrompt ? {} : { problems: true }), ...prompt.include } }), { rerenderContext: app.tab === 'context' });
-    if (saved && changed.length) toastr.info(t`Turned on ${changed.join(' and ')} for this session.`, t`Scratchpad`);
+    if (saved && changed.length) toastr.info(t`Turned on ${scratchpadList(changed)} for this session.`, t`Scratchpad`);
     return saved;
 }
 
@@ -2493,7 +2495,7 @@ async function acceptShareRequest(session, { keys, depth }, { continueReply }) {
         renderMessages();
     }
     if (!saved) return;
-    if (continueReply) await send({ followUp: shareFollowUp(keys, depth) });
+    if (continueReply) await send({ followUp: buildShareFollowUp(keys, depth) });
     else toastr.success(t`Shared ${shareItemLabels(keys, depth)}. Open Preview to check before sending.`);
 }
 
@@ -2501,7 +2503,7 @@ function renderReply(session, message) {
     const body = h('div', { class: 'scratchpad-reply' });
     // A share request becomes a card only once the reply is complete, so nothing can be pressed while it streams.
     const shareCards = message.role === 'assistant' && (message.state ?? 'done') === 'done';
-    for (const part of message.rehearsal ? [{ type: 'text', text: message.text }] : splitReply(message.text, formatLorebookValidationError)) {
+    for (const part of message.rehearsal ? [{ type: 'text', text: message.text }] : splitReply(message.text, formatLorebookValidationErrorForUi)) {
         if (part.type === 'text') {
             for (const piece of message.rehearsal ? [part] : splitBugReports(part.text).flatMap(item => item.type === 'text' && shareCards ? splitShareRequests(item.text) : [item])) {
                 if (piece.type === 'bug-report') {
@@ -2548,15 +2550,6 @@ function renderReply(session, message) {
     return body;
 }
 
-function formatLorebookValidationError({ kind, field, limit }) {
-    const number = formatLocaleNumber(limit, i18n.getCurrentLocale?.());
-    if (kind === 'keyword-length') return formatLocaleSlots(
-        translate('Lorebook keyword length limit for ${0} (characters): ${1}.', 'scoped.scratchpad.lorebook_keyword_limit'), field, number);
-    if (kind === 'outletName-length') return formatLocaleSlots(
-        translate('Lorebook outletName must be text. Length limit (characters): ${0}.', 'scoped.scratchpad.lorebook_outlet_limit'), number);
-    return formatLocaleSlots(translate('Lorebook group must be text. Length limit (characters): ${0}.', 'scoped.scratchpad.lorebook_group_limit'), number);
-}
-
 function renderChangeCard(session, message, part) {
     if (!part.change) {
         return h('div', { class: 'scratchpad-change is-invalid' },
@@ -2572,7 +2565,7 @@ function renderChangeCard(session, message, part) {
         onRestore: () => void markChange(session, message, part.index, null) });
     const state = message.proposals?.[String(part.index)] ?? '';
     const card = h('div', { class: `scratchpad-change${state ? ` is-${state}` : ''}` },
-        h('p', { class: 'scratchpad-change-title' }, h('i', { class: 'fa-solid fa-wand-magic-sparkles', 'aria-hidden': 'true' }), h('span', { text: describeChange(part.change) })),
+        h('p', { class: 'scratchpad-change-title' }, h('i', { class: 'fa-solid fa-wand-magic-sparkles', 'aria-hidden': 'true' }), h('span', { text: describeChangeCaption(part.change), 'data-i18n-ignore': '' })),
         part.change.reason ? h('p', { class: 'scratchpad-change-reason', text: part.change.reason, 'data-i18n-ignore': '' }) : null);
     if (state === 'applied') return renderSavedChange(card, session, message, part);
     if (state === 'undone') {
@@ -2702,8 +2695,8 @@ async function undoSavedChange(entryId) {
             t`The change was undone, but Change history could not be updated. Press Undo again to finish.`, source);
         if (marked) {
             revertedChanges.delete(entryId);
-            const label = entry.description || t`Saved change`;
-            toastr.success(t`Undid: ${label}`);
+            const label = savedChangeCaption(entry);
+            toastr.success(t`Undid: ${label}`)?.find('.toast-message').attr('data-i18n-ignore', '');
             app.contextKey = '';
             render();
         }
@@ -2739,10 +2732,11 @@ async function tryChange(session, message, part, value) {
         return;
     }
     const label = describeChange(part.change);
+    const caption = describeChangeCaption(part.change);
     await send({
         rehearsal: true,
-        followUp: buildTryRehearsalRequest(label),
-        rehearsalChange: { change: part.change, ...(typeof value === 'string' ? { value } : {}), label },
+        followUp: buildTryRehearsalRequestForUi(caption),
+        rehearsalChange: { change: part.change, ...(typeof value === 'string' ? { value } : {}), label, rehearsalLabel: normaliseRehearsalLabel(caption) },
     });
 }
 
@@ -2862,7 +2856,7 @@ function fallbackReceipt(part, plan = null, after = '') {
     const type = part.change.type;
     return {
         type, action: String(part.change.action ?? ''), description: describeChange(part.change),
-        target: { kind: type, label: String(plan?.target ?? '') }, field: String(plan?.field ?? ''),
+        target: { kind: type, label: String(plan?.target ?? ''), ...titleInputsForTarget(changeTitleInputs(part.change)) }, field: String(plan?.field ?? ''),
         before: String(plan?.before ?? ''), after: String(after ?? plan?.after ?? ''),
         undo: null, undoable: false, undoUnavailableReason: NO_UNDO_REASONS[type]?.() ?? t`Automatic undo is not available for this change.`,
     };
@@ -2894,12 +2888,12 @@ async function reviewChange(session, message, part, picture) {
 }
 
 function settingDiff(settings, heading = true) {
-    const list = h('div', { class: 'scratchpad-preview-text scratchpad-setting-diff', role: 'group', 'data-i18n-ignore': '', tabindex: '0', 'aria-label': t`Activation settings` },
+    const list = h('div', { class: 'scratchpad-preview-text scratchpad-setting-diff', role: 'group', tabindex: '0', 'aria-label': t`Activation settings` },
         settings.map(row => h('div', { class: 'scratchpad-setting-row' },
             h('strong', { text: `${row.label}: ` }),
-            h('span', { class: 'ica-transform-diff-part--del', text: row.before }),
+            h('span', { class: 'ica-transform-diff-part--del', 'data-i18n-ignore': '', text: row.before }),
             h('span', { text: ' -> ' }),
-            h('span', { class: 'ica-transform-diff-part--ins', text: row.after }))));
+            h('span', { class: 'ica-transform-diff-part--ins', 'data-i18n-ignore': '', text: row.after }))));
     return heading
         ? h('div', { class: 'ica-transform-history' }, h('strong', { text: t`Activation settings` }), list)
         : list;
@@ -2984,8 +2978,8 @@ async function reviewAndSaveChange(session, message, part, key, picture) {
     const errorText = h('p', { class: 'scratchpad-error', role: 'alert', hidden: true });
     const content = h('div', { class: `neconyan-assistant-review scratchpad-review${plan.visual ? ' scratchpad-picture-review' : ''}` },
         h('p', { text: plan.editable ? t`Check this change before it is saved. You can edit the proposed text first.` : t`Check this change before it is saved.` }),
-        h('p', {}, h('strong', { text: t`Where: ` }), plan.target),
-        h('p', {}, h('strong', { text: t`What: ` }), plan.field),
+        h('p', {}, h('strong', { text: t`Where: ` }), h('span', { 'data-i18n-ignore': '', text: plan.target })),
+        h('p', {}, h('strong', { text: t`What: ` }), h('span', { 'data-i18n-ignore': '', text: plan.field })),
         plan.visual || changeDiff(plan, editor),
         editor ? h('strong', { text: plan.afterLabel || t`Proposed` }) : null,
         editor,
@@ -3083,7 +3077,7 @@ async function reviewAllChanges(session, message) {
     try {
         const items = [];
         for (const [index, part] of parts.entries()) {
-            const item = { part, key: keys[index], title: describeChange(part.change) };
+            const item = { part, key: keys[index], title: describeChangeCaption(part.change) };
             if (committedChanges.has(item.key)) item.committed = true;
             else {
                 try {
@@ -3099,7 +3093,7 @@ async function reviewAllChanges(session, message) {
             h('h3', { 'data-i18n-ignore': '', text: formatInterfaceCount('scratchpad_review', parts.length, i18n) }),
             h('p', { text: t`Untick anything you do not want. Each ticked change is checked against what is saved now before it is written, so one that no longer fits is left alone.` }),
             items.map((item, index) => {
-                const heading = h('span', { text: item.title });
+                const heading = h('span', { text: item.title, 'data-i18n-ignore': '' });
                 if (item.error) {
                     return h('section', { class: 'scratchpad-batch-item is-unavailable', 'aria-label': t`Change ${index + 1}` },
                         h('p', { class: 'scratchpad-batch-title' }, heading),
@@ -3118,8 +3112,8 @@ async function reviewAllChanges(session, message) {
                 if (item.editor) item.errorText = h('p', { class: 'scratchpad-error', role: 'alert', hidden: true });
                 return h('section', { class: 'scratchpad-batch-item', 'aria-label': t`Change ${index + 1}` },
                     h('label', { class: 'scratchpad-check scratchpad-batch-title' }, item.box, heading),
-                    h('p', {}, h('strong', { text: t`Where: ` }), plan.target),
-                    h('p', {}, h('strong', { text: t`What: ` }), plan.field),
+                    h('p', {}, h('strong', { text: t`Where: ` }), h('span', { 'data-i18n-ignore': '', text: plan.target })),
+                    h('p', {}, h('strong', { text: t`What: ` }), h('span', { 'data-i18n-ignore': '', text: plan.field })),
                     plan.visual || changeDiff(plan, item.editor),
                     item.editor ? h('details', { class: 'scratchpad-batch-edit' }, h('summary', { text: t`Edit the proposed text` }), item.editor) : null,
                     item.errorText ?? null,
@@ -3178,7 +3172,7 @@ async function reviewAllChanges(session, message) {
             await callGenericPopup(h('div', { class: 'scratchpad-review scratchpad-batch' },
                 h('h3', { 'data-i18n-ignore': '', text: formatInterfaceCount('scratchpad_unsaved_changes', failed.length, i18n) }),
                 h('p', { text: t`Their cards are still open, so you can review each one again.` }),
-                h('ul', {}, failed.map(item => h('li', {}, h('strong', { text: item.title }), h('br'), h('span', { text: item.reason }))))),
+                h('ul', {}, failed.map(item => h('li', {}, h('strong', { text: item.title, 'data-i18n-ignore': '' }), h('br'), h('span', { text: item.reason }))))),
             POPUP_TYPE.TEXT, '', { okButton: t`Close` });
         }
     } finally {
@@ -3843,7 +3837,7 @@ function renderCompareConnectionField(settings, profiles, general) {
         onchange: event => void updateSettings({ compareConnection: compareConnectionFromChoice(event.currentTarget.value) }, { rerenderContext: true }),
     }, h('option', { value: '', text: t`Off` }),
     h('option', { value: CURRENT_CONNECTION_CHOICE, text: general ? t`Current connection` : t`Same connection as the chat` }),
-    profiles.map(profile => h('option', { value: profile.id, text: [profile.name || profile.id, profile.model].filter(Boolean).join(' · ') })));
+    profiles.map(profile => h('option', { value: profile.id, 'data-i18n-ignore': '', text: [profile.name || profile.id, profile.model].filter(Boolean).join(' · ') })));
     if (value && value !== CURRENT_CONNECTION_CHOICE && !profiles.some(profile => profile.id === value)) {
         select.append(h('option', { value, text: t`Unavailable profile: ${value}` }));
     }
@@ -4242,7 +4236,7 @@ function renderContext({ force = true } = {}) {
                     { rerenderContext: Boolean(settings.compareConnection) });
             },
         }, h('option', { value: '', text: general ? t`Current connection` : t`Same connection as the chat` }),
-        profiles.map(profile => h('option', { value: profile.id, text: [profile.name || profile.id, profile.model].filter(Boolean).join(' · ') })));
+        profiles.map(profile => h('option', { value: profile.id, 'data-i18n-ignore': '', text: [profile.name || profile.id, profile.model].filter(Boolean).join(' · ') })));
         if (value && !profiles.some(profile => profile.id === value)) {
             connection.append(h('option', { value, text: t`Unavailable profile: ${value}` }));
         }
@@ -4698,7 +4692,7 @@ function renderPicks(settings) {
         return h('label', { class: 'scratchpad-pick' },
             input,
             h('span', { class: 'scratchpad-pick-meta', text: `${label}${item.current ? ` (${t`current`})` : ''}${item.hidden ? ` (${t`hidden`})` : ''}` }),
-            h('span', { class: 'scratchpad-pick-text', text: preview }));
+            h('span', { class: 'scratchpad-pick-text', 'data-i18n-ignore': '', text: preview }));
     };
     for (const item of latestFirst.slice(0, app.pickLimit)) {
         const row = h('li', {}, pick(item));
@@ -4771,7 +4765,7 @@ function renderLoreEntry(entry) {
     const status = entry.included
         ? (entry.reason === 'constant' ? t`Shared: always active` : entry.reason === 'always' ? t`Shared: set to Always` : t`Shared: keyword found`)
         : t`Not shared right now`;
-    const title = entry.title || t`Untitled entry`;
+    const title = entry.titleFallback ? t`Entry ${entry.uid}` : entry.title;
     const choices = h('div', { class: 'scratchpad-segment', role: 'group', 'aria-label': t`Share ${title}` });
     for (const [value, label] of [['auto', t`Auto`], ['always', t`Always`], ['never', t`Never`]]) {
         choices.append(h('button', {
@@ -4791,7 +4785,7 @@ function renderLoreEntry(entry) {
     }
     return h('div', { class: `scratchpad-lore-entry${entry.included ? ' is-included' : ''}` },
         h('div', { class: 'scratchpad-lore-head' },
-            h('strong', { text: title }),
+            h('strong', { text: title, 'data-i18n-ignore': '' }),
             h('small', { text: status })),
         choices);
 }

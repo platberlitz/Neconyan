@@ -4,9 +4,9 @@
  */
 import { NOTE_TOOL_DEFINITIONS, NOTE_MUTATING_KINDS } from '../notebooks/assistant-note-tools.js';
 import { normaliseCharacterDraft } from '../neconyan-character-draft.js';
+export { describeChange } from './change-captions.js';
 import { CHARACTER_FIELDS, characterField, characterFieldName } from './character-fields.js';
-import { PERSONA_FIELDS, personaDraft, personaFieldValue } from './persona-fields.js';
-import { validPresetValue } from './preset-fields.js';
+import { personaDraft, personaFieldValue } from './persona-fields.js';import { validPresetValue } from './preset-fields.js';
 import { scenarioNoteSelector } from './scenario-note-references.js';
 import { AGENT_FIELDS, CSS_SNIPPET_FIELDS, REGEX_FIELDS } from './undo-fields.js';
 import {
@@ -18,6 +18,7 @@ import {
     validateEditedLorebookKeywords,
     validateLorebookField,
 } from './lorebook-fields.js';
+import { DRAFT_VOCABULARY_KEYS, ENGLISH_DRAFT_VOCABULARY } from './lore-draft-english.js';
 
 export const CHANGE_FENCE = 'scratchpad-change';
 const FENCE_PATTERN = /```scratchpad-change[^\n]*\n([\s\S]*?)```/g;
@@ -321,74 +322,108 @@ export function splitReply(reply, formatValidationError) {
     return parts;
 }
 
-export function describeChange(change) {
-    if (change.type === 'preset') {
-        const field = change.module ? `${change.module} / ${change.field}` : change.field;
-        return `Edit preset '${change.preset}': ${field}`;
+export function formatEntry(entry, vocabulary = null) {
+    const draft = normaliseDraftVocabulary(vocabulary);
+    if (!draft) {
+        return [
+            `Title: ${entry.title}`,
+            `Keys: ${entry.keys.join(', ')}`,
+            `Always active: ${entry.constant ? 'yes' : 'no'}`,
+            '',
+            entry.content,
+        ].join('\n');
     }
-    if (change.type === 'persona' && change.action === 'create') return `Create persona '${change.name}'`;
-    if (change.type === 'persona-note' && change.action === 'create') return `Create Scenario Note '${change.name}' for ${change.persona}`;
-    if (change.type === 'creator') return `Catelier draft: ${change.name}`;
-    if (change.type === 'image') return change.target === 'persona-note-avatar' ? `New Scenario Note avatar for ${change.persona}` : change.target === 'persona-avatar' ? `New persona avatar for ${change.persona}` : change.target === 'avatar' ? `New avatar for ${change.character}` : change.action === 'edit' ? 'Edit an image' : 'Generate an image';
-    if (change.type === 'persona') return `Change ${change.persona}'s persona ${PERSONA_FIELDS[change.field].toLowerCase()}`;
-    if (change.type === 'persona-note') return `Change ${change.persona}'s Scenario Note ${PERSONA_FIELDS[change.field].toLowerCase()}`;
-    if (change.type === 'notebook') {
-        const label = Object.values(NOTE_TOOL_DEFINITIONS).find(item => item.kind === change.action)?.displayName || 'Change note';
-        return `${label}${change.args.title ? ` '${change.args.title}'` : ''}`;
-    }
-    if (change.type === 'lorebook') {
-        if (change.action === 'add') return `New lorebook entry${change.title ? ` '${change.title}'` : ''} in ${change.book}`;
-        if (change.action === 'edit') return `Edit lorebook entry ${change.uid} in ${change.book}`;
-        return `Delete lorebook entry ${change.uid} from ${change.book}`;
-    }
-    if (change.type === 'character') {
-        if (change.action === 'create') return `Create character '${change.character.name}'`;
-        if (change.action === 'append') return `Add alternate greetings to ${change.character}`;
-        const label = characterField(change.field)?.label;
-        return `Change ${change.character}'s ${label}`;
-    }
-    if (change.type === 'agent') return `Change Agent '${change.name || change.agent}': ${change.field}`;
-    if (change.type === 'authors-note') return change.value.trim() ? 'Change the Author\'s Note' : 'Clear the Author\'s Note';
-    if (change.type === 'regex') return `Change regex script '${change.name || change.script}': ${change.field}`;
-    if (change.type === 'css-snippet') return `Change CSS snippet '${change.name || change.snippet}': ${change.field}`;
-    if (change.type === 'dialogue-color') return `Change dialogue colour of '${change.character}'`;
-    if (change.type === 'mewmory') return `Correct memory '${change.record}': ${change.field}`;
-    switch (change.action) {
-        case 'edit': return `Rewrite message #${change.message}`;
-        case 'insert': return change.after < 0 ? 'Add a message at the start' : `Add a message after #${change.after}`;
-        case 'hide': return `Hide message #${change.message}`;
-        case 'unhide': return `Show message #${change.message} again`;
-        default: return `Delete message #${change.message}`;
-    }
-}
-
-export function formatEntry(entry) {
     return [
-        `Title: ${entry.title}`,
-        `Keys: ${entry.keys.join(', ')}`,
-        `Always active: ${entry.constant ? 'yes' : 'no'}`,
+        `${draft.title} ${entry.title}`,
+        `${draft.keys} ${entry.keys.join(', ')}`,
+        `${draft.active} ${entry.constant ? draft.yes : draft.no}`,
         '',
         entry.content,
     ].join('\n');
 }
 
-export function parseEntry(value, fallback, storedCount = 0) {
-    const match = /^Title:([^\n]*)\nKeys:([^\n]*)\nAlways active:([^\n]*)\n\n?([\s\S]*)$/.exec(String(value ?? '').replace(/\r\n/g, '\n'));
-    if (!match) return { ...fallback, content: String(value ?? '') };
+const DRAFT_HEADER = Object.freeze({
+    title: ENGLISH_DRAFT_VOCABULARY.title,
+    keys: ENGLISH_DRAFT_VOCABULARY.keys,
+    active: ENGLISH_DRAFT_VOCABULARY.active,
+});
+const ENGLISH_AFFIRMATIVES = Object.freeze(['yes', 'true', 'on']);
+const ENGLISH_NEGATIVES = Object.freeze(['no', 'false', 'off']);
+
+/**
+ * Validates a draft vocabulary before either formatting or parsing uses it.
+ * Returns the five words, or null when English must be used for both.
+ */
+export function normaliseDraftVocabulary(vocabulary) {
+    if (!vocabulary || typeof vocabulary !== 'object' || Array.isArray(vocabulary)) return null;
+    const words = {};
+    for (const key of DRAFT_VOCABULARY_KEYS) {
+        const word = vocabulary[key];
+        if (typeof word !== 'string' || !word.length || word !== word.trim() || /[\r\n]/.test(word)) return null;
+        words[key] = word;
+    }
+    const lower = word => word.toLowerCase();
+    const yes = lower(words.yes);
+    const no = lower(words.no);
+    if (yes === no) return null;
+    if (ENGLISH_NEGATIVES.includes(yes)) return null;
+    if (ENGLISH_AFFIRMATIVES.includes(no)) return null;
+    // A shorter accepted header label must not begin a longer one, or a value
+    // after the shorter one would begin with part of the longer label.
+    const labels = [words, DRAFT_HEADER].flatMap(item => [item.title, item.keys, item.active]);
+    for (const left of labels) {
+        for (const right of labels) {
+            if (left !== right && right.startsWith(left)) return null;
+        }
+    }
+    return words;
+}
+
+function escapeRegExp(text) {
+    return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function affirmative(value, vocabulary) {
+    if (/^\s*(yes|true|on)\s*$/i.test(value)) return true;
+    return vocabulary ? new RegExp(`^\\s*${escapeRegExp(vocabulary.yes)}\\s*$`, 'i').test(value) : false;
+}
+
+function draftHeaderValue(line, labels) {
+    const accepted = [...new Set(labels.filter(Boolean))].sort((left, right) => right.length - left.length);
+    for (const label of accepted) {
+        if (line.startsWith(label)) return line.slice(label.length);
+    }
+    return null;
+}
+
+function parseEntryWithVocabulary(source, fallback, storedCount, vocabulary) {
+    const value = String(source ?? '').replace(/\r\n/g, '\n');
+    const lines = value.split('\n');
+    if (lines.length < 4) return { ...fallback, content: String(source ?? '') };
+    const title = draftHeaderValue(lines[0], [DRAFT_HEADER.title, vocabulary.title]);
+    const keys = draftHeaderValue(lines[1], [DRAFT_HEADER.keys, vocabulary.keys]);
+    const active = draftHeaderValue(lines[2], [DRAFT_HEADER.active, vocabulary.active]);
+    if (title === null || keys === null || active === null) return { ...fallback, content: String(source ?? '') };
     const fallbackKeys = Array.isArray(fallback?.keys) ? fallback.keys : [];
     // An untouched Keys line keeps the stored array exactly; regex keywords and trailing spaces may not round-trip.
     // On an edited line only keywords the user added or changed face the proposed-key limit. The keys shown when
     // Review opened (stored keys on an edit, the proposed keys on an add) keep their own boundaries, so two
     // literals such as `/me` and `/gm` never merge into one regex.
-    const keys = match[2] === ` ${fallbackKeys.join(', ')}`
+    const keyList = keys === ` ${fallbackKeys.join(', ')}`
         ? [...fallbackKeys]
-        : validateEditedLorebookKeywords(splitLorebookKeywords(match[2], fallbackKeys), fallbackKeys, storedCount, fail);
+        : validateEditedLorebookKeywords(splitLorebookKeywords(keys, fallbackKeys), fallbackKeys, storedCount, fail);
+    const content = lines.slice(3).join('\n').replace(/^\n/, '');
     return {
-        title: match[1].trim(),
-        keys,
-        constant: /^\s*(yes|true|on)\s*$/i.test(match[3]),
-        content: match[4],
+        title: title.trim(),
+        keys: keyList,
+        constant: affirmative(active, vocabulary),
+        content,
     };
+}
+
+export function parseEntry(value, fallback, storedCount = 0, vocabulary = null) {
+    const draft = normaliseDraftVocabulary(vocabulary) ?? ENGLISH_DRAFT_VOCABULARY;
+    return parseEntryWithVocabulary(value, fallback, storedCount, draft);
 }
 
 export function formatField(field, value) {
@@ -420,7 +455,8 @@ function validateScalar(field, value) {
     const definition = characterField(field);
     if (definition.type === 'number' && (typeof value !== 'number' || !Number.isFinite(value)
         || value < definition.min || value > definition.max || definition.integer && !Number.isInteger(value))) {
-        fail(`Use ${definition.integer ? 'a whole number' : 'a number'} from ${definition.min} to ${definition.max} for ${definition.label}.`);
+        fail(`Use ${definition.integer ? 'a whole number' : 'a number'} from ${definition.min} to ${definition.max} for ${definition.label}.`,
+            { kind: 'character-number', field: definition.label, min: definition.min, max: definition.max, integer: Boolean(definition.integer) });
     }
     if (definition.type === 'boolean' && typeof value !== 'boolean') fail('Use true or false for favourite status.');
     if (definition.type === 'role' && !['system', 'user', 'assistant'].includes(value)) fail('Use system, user or assistant for the character\'s note role.');

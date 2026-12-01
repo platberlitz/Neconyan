@@ -28,7 +28,18 @@ jest.unstable_mockModule('../public/script.js', () => ({
 }));
 jest.unstable_mockModule('../public/scripts/chats.js', () => ({ hideChatMessageRange }));
 jest.unstable_mockModule('../public/scripts/events.js', () => ({ event_types: { MESSAGE_EDITED: 'edited', MESSAGE_UPDATED: 'updated' }, eventSource: { emit } }));
-jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ t: (parts, ...values) => parts.reduce((text, part, index) => text + part + (values[index] ?? ''), '') }));
+let locale = 'en';
+const translations = new Map();
+const t = (parts, ...values) => {
+    const key = parts.reduce((text, part, index) => text + part + (index < parts.length - 1 ? `\${${index}}` : ''), '');
+    const frame = translations.get(key) ?? key;
+    return frame.replace(/\$\{(\d+)\}/g, (match, index) => values[index] ?? '');
+};
+jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+    translate: (text, key = null) => translations.get(key ?? text) ?? text,
+    t,
+    getCurrentLocale: () => locale,
+}));
 jest.unstable_mockModule('../public/scripts/personas.js', () => ({ user_avatar: 'user.png' }));
 jest.unstable_mockModule('../public/scripts/power-user.js', () => ({ power_user: { personas: {} } }));
 jest.unstable_mockModule('../public/scripts/RossAscends-mods.js', () => ({ getMessageTimeStamp: () => 'today' }));
@@ -109,6 +120,8 @@ const panelSource = fs.readFileSync(new URL('../public/scripts/scratchpad/index.
 
 beforeEach(() => {
     jest.clearAllMocks();
+    translations.clear();
+    locale = 'en';
     saveChatConditional.mockReset().mockResolvedValue(true);
     hideChatMessageRange.mockReset().mockResolvedValue(true);
     current = true;
@@ -602,6 +615,28 @@ describe('Scratchpad reviewed saves', () => {
         expect(plan.before).toContain(change.type === 'chat' ? 'Original message.' : 'Original lore.');
         expect(plan.after).toBe('');
         expect(plan.editable).toBe(false);
+    });
+
+    test('keeps a large lorebook entry ID in plain digits in Where and the saved history', async () => {
+        book = { entries: { 1234: { uid: 1234, comment: 'Flower', key: ['flower'], content: 'Original lore.' } } };
+        const plan = await prepareChange({ type: 'lorebook', action: 'edit', book: 'Garden', uid: 1234, content: 'New lore.' }, source);
+        expect(plan.target).toBe('Garden, entry 1234');
+        const { receipt } = await plan.commit(plan.after);
+        expect(receipt.target.label).toBe('Garden, entry 1234');
+    });
+
+    test('an unchanged lorebook header reads the same on both sides under a translated draft vocabulary', async () => {
+        translations.set('scoped.scratchpad.lore_draft_title', 'Titel:');
+        translations.set('scoped.scratchpad.lore_draft_keys', 'Schlüssel:');
+        translations.set('scoped.scratchpad.lore_draft_active', 'Immer aktiv:');
+        translations.set('scoped.scratchpad.lore_draft_yes', 'ja');
+        translations.set('scoped.scratchpad.lore_draft_no', 'nein');
+        const plan = await prepareChange({ type: 'lorebook', action: 'edit', book: 'Garden', uid: 0, content: 'New lore.' }, source);
+        const header = text => text.split('\n').slice(0, 3);
+        expect(header(plan.before)).toEqual(header(plan.after));
+        expect(header(plan.after)).toEqual(['Titel: Flower', 'Schlüssel: flower', 'Immer aktiv: nein']);
+        expect(plan.before).toContain('Original lore.');
+        expect(plan.after).toContain('New lore.');
     });
 
     test.each(['add', 'edit', 'delete'])('refuses a lorebook %s after switching chats during the review', async action => {

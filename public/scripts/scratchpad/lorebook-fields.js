@@ -348,7 +348,8 @@ function validateIntegerRange(value, name, min, max, fail) {
 function validateNullableIntegerRange(value, name, min, max, defaultLabel, fail) {
     if (value === null) return null;
     if (!isStrictInteger(value) || value < min || value > max) {
-        fail(`Lorebook ${name} must be a whole number from ${min} to ${max}, or null for ${defaultLabel}.`);
+        fail(`Lorebook ${name} must be a whole number from ${min} to ${max}, or null for ${defaultLabel}.`,
+            { kind: 'lorebook-nullable-range', field: name, min, max, defaultKind: defaultLabel === 'off' ? 'off' : 'default' });
     }
     return value;
 }
@@ -522,8 +523,11 @@ export function lorebookFieldEqual(field, left, right) {
 
 /**
  * Formats one activation field value in plain words matching the lorebook editor.
+ * `formatter` replaces these English words with a translation while the field
+ * and its raw value are still known.
  */
-export function formatLorebookFieldValue(field, value) {
+export function formatLorebookFieldValue(field, value, formatter = null) {
+    if (typeof formatter === 'function') return formatter(field, value);
     switch (field) {
         case 'keys':
         case 'keysecondary':
@@ -573,18 +577,21 @@ export function formatLorebookFieldValue(field, value) {
 
 /**
  * Builds the list of changed activation settings for a review card.
- * Unchanged settings are never listed.
+ * Unchanged settings are never listed. An optional formatter object carries
+ * `value(field, raw)` and `label(field, englishLabel)` presentation hooks.
  */
-export function describeLorebookSettingChanges(currentEntry, patch, { isAdd = false, includeTitle = false } = {}) {
+export function describeLorebookSettingChanges(currentEntry, patch, { isAdd = false, includeTitle = false, formatter = null } = {}) {
+    const formatValue = typeof formatter === 'function' ? formatter : formatter?.value;
+    const formatLabel = value => formatter?.label ? formatter.label(value, LOREBOOK_FIELD_LABELS[value]) : LOREBOOK_FIELD_LABELS[value];
     const rows = [];
     if (includeTitle && Object.hasOwn(patch, 'title')) {
         const beforeTitle = readLorebookField(currentEntry, 'title');
         if (beforeTitle !== patch.title) {
             rows.push({
                 field: 'title',
-                label: 'Title',
-                before: beforeTitle || 'Untitled',
-                after: patch.title || 'Untitled',
+                label: formatter?.label ? formatter.label('title', 'Title') : 'Title',
+                before: formatLorebookFieldValue('title', beforeTitle, formatValue),
+                after: formatLorebookFieldValue('title', patch.title, formatValue),
             });
         }
     }
@@ -597,9 +604,9 @@ export function describeLorebookSettingChanges(currentEntry, patch, { isAdd = fa
         if (lorebookFieldEqual(field, beforeValue, afterValue)) continue;
         rows.push({
             field,
-            label: LOREBOOK_FIELD_LABELS[field],
-            before: formatLorebookFieldValue(field, beforeValue),
-            after: formatLorebookFieldValue(field, afterValue),
+            label: formatLabel(field),
+            before: formatLorebookFieldValue(field, beforeValue, formatValue),
+            after: formatLorebookFieldValue(field, afterValue, formatValue),
         });
     }
     return rows;

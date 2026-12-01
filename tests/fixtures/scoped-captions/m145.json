@@ -1,0 +1,17 @@
+{
+  "keys": [
+    "scoped.scratchpad.lore_draft_title",
+    "scoped.scratchpad.lore_draft_keys",
+    "scoped.scratchpad.lore_draft_active",
+    "scoped.scratchpad.lore_draft_yes",
+    "scoped.scratchpad.lore_draft_no",
+    "scoped.scratchpad.where_book_entry",
+    "scoped.scratchpad.character_number",
+    "scoped.scratchpad.character_number_whole",
+    "scoped.scratchpad.lorebook_range_default",
+    "scoped.scratchpad.lorebook_range_off",
+    "scoped.scratchpad.persona_field_title",
+    "scoped.scratchpad.persona_field_avatar"
+  ],
+  "existingExact": []
+}

@@ -4,11 +4,27 @@
  * calls back into Scratchpad, which saves the switches and sends the reply.
  */
 import * as i18n from '../i18n.js';
-import { formatInterfaceCount, formatLocaleNumber } from '../localization-format.js';
+import { formatInterfaceCount, formatLocaleNumber, formatLocalizedList } from '../localization-format.js';
 import { h } from '../notebooks/dom.js';
+import { normaliseRehearsalLabel } from './rehearsal.js';
 import { planShareRequest, SHARE_ITEM_KEYS } from './share-request.js';
 
-const { t } = i18n;
+const { t, translate } = i18n;
+
+/**
+ * One Scratchpad list for Share and /check. English uses en-GB so three or more
+ * items read 'A, B and C'; other languages use their own list rules and a
+ * translated conjunction when Intl has no list data for them.
+ */
+export function scratchpadList(items) {
+    if (!Array.isArray(items) || !items.length) return '';
+    const locale = i18n.getCurrentLocale?.() || 'en';
+    const english = /^en(?:-|$)/i.test(locale);
+    return formatLocalizedList(items, english ? 'en-GB' : locale, 'conjunction', () => {
+        const and = translate('and');
+        return and !== 'and' || english ? and : '';
+    });
+}
 
 function shareLabel(key) {
     switch (key) {
@@ -32,11 +48,44 @@ function shareLabel(key) {
     }
 }
 
+/** The follow-up names the shared switch itself; the card keeps the toggle caption. */
+function shareFollowUpLabel(key) {
+    return key === 'hidden' ? t`Hidden messages` : shareLabel(key);
+}
+
+/** The translated names of what was just shared, in Context tab order. */
+function shareLabelList(keys = [], depth = null, label = shareLabel) {
+    const labels = SHARE_ITEM_KEYS.filter(key => keys?.includes(key)).map(key => label(key));
+    if (depth !== null) labels.push(`${label('depth')} (${depth})`);
+    return labels;
+}
+
 /** The translated names of what was just shared, in Context tab order, for a toast. */
 export function shareItemLabels(keys = [], depth = null) {
-    const labels = SHARE_ITEM_KEYS.filter(key => keys.includes(key)).map(shareLabel);
-    if (depth !== null) labels.push(`${shareLabel('depth')} (${depth})`);
-    return labels.join(', ');
+    return shareLabelList(keys, depth).join(', ');
+}
+
+/**
+ * The fixed message sent after sharing, built from translated switch names and
+ * never from the assistant's own wording. The English list uses en-GB.
+ */
+export function buildShareFollowUp(keys, depth = null) {
+    const labels = shareLabelList(keys, depth, shareFollowUpLabel);
+    const list = scratchpadList(labels);
+    return list ? t`I shared ${list}. Please continue.` : '';
+}
+
+/** The message that starts a rehearsal of an unsaved change, with the localised change title. */
+export function buildTryRehearsalRequestForUi(label) {
+    const clean = normaliseRehearsalLabel(label);
+    return clean
+        ? t`Rehearse the next story reply using this unsaved change: ${clean}.`
+        : t`Rehearse the next story reply using this unsaved change.`;
+}
+
+/** The sentence a blank Rehearse sends in place of an empty message. */
+export function rehearsalDefaultRequest() {
+    return t`Rehearse the next story reply using the shared context.`;
 }
 
 function shareHint(key, source) {

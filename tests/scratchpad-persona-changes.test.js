@@ -2,6 +2,7 @@ import { beforeEach, expect, jest, test } from '@jest/globals';
 import { shareScenarioNotes } from '../public/scripts/scratchpad/scenario-note-references.js';
 
 const power_user = {};
+const translations = new Map();
 const saveSettings = jest.fn();
 const setUserName = jest.fn();
 let current;
@@ -13,6 +14,7 @@ jest.unstable_mockModule('../public/scripts/notebooks/dom.js', () => ({ h: (tag,
 jest.unstable_mockModule('../public/scripts/events.js', () => ({ event_types: { PERSONA_UPDATED: 'updated' }, eventSource: { emit: jest.fn() } }));
 jest.unstable_mockModule('../public/scripts/user.js', () => ({ getCurrentUserHandle: () => owner }));
 jest.unstable_mockModule('../public/scripts/scratchpad/context.js', () => ({ sourcePersona: () => current, isCurrentSource: () => true }));
+jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ translate: (text, key = null) => translations.get(key ?? text) ?? text, t: (parts, ...values) => parts.reduce((text, part, index) => text + part + (values[index] ?? ''), '') }));
 const { needsSavedPersonaSelection, preparePersonaChange, saveSelectedPersona, undoPersonaChange } = await import('../public/scripts/scratchpad/persona-changes.js');
 const { preparePersonaCreation } = await import('../public/scripts/scratchpad/persona-create.js');
 const { normaliseChange } = await import('../public/scripts/scratchpad/proposals.js');
@@ -25,11 +27,18 @@ const create = (extra = {}, options = {}) => preparePersonaCreation(normaliseCha
 
 beforeEach(() => {
     jest.clearAllMocks();
+    translations.clear();
     owner = 'owner'; current = { ...shared };
     power_user.personas = { 'User.png': 'Kris' };
     power_user.persona_descriptions = { 'User.png': { description: 'Base', title: 'Traveller', connections: [{ id: 'chat' }],
         appendices: [{ id: 'au', name: 'Modern AU', description: 'Original note' }, { id: 'other', name: 'Other', description: 'Keep' }] } };
     saveSettings.mockResolvedValue(true);
+});
+
+test('the persona What phrase translates the field label without lowercasing it', async () => {
+    translations.set('description', 'Beschreibung');
+    const plan = await prepare({});
+    expect(plan.field).toBe('Persona Beschreibung');
 });
 
 test('the persona save retries temporary refusals and reports failure without throwing', async () => {

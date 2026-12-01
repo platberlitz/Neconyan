@@ -7,7 +7,7 @@ const fetchMock = jest.fn();
 globalThis.fetch = fetchMock;
 jest.unstable_mockModule('../public/script.js', () => ({ getRequestHeaders: () => ({}) }));
 jest.unstable_mockModule('../public/scripts/user.js', () => ({ getCurrentUserHandle: () => account }));
-const { sendReply, generateImage } = await import('../public/scripts/scratchpad/api.js');
+const { readBucket, sendReply, generateImage } = await import('../public/scripts/scratchpad/api.js');
 
 function request() {
     return { submissionKey: `first-${++sequence}`, source: { kind: 'roleplay', key: `source-${sequence}` }, sessionId: 'session', text: 'A question.', context: 'Original context.' };
@@ -22,8 +22,7 @@ beforeEach(() => {
     fetchMock.mockReset();
 });
 
-test.each(['network', 'server', 'unreadable'])('a lost %s acceptance retries the original request rather than paying for another reply', async failure => {
-    const body = request();
+test.each(['network', 'server', 'unreadable'])('a lost %s acceptance retries the original request rather than paying for another reply', async failure => {    const body = request();
     fetchMock.mockImplementationOnce(async () => {
         if (failure === 'network') throw new Error('Connection lost after acceptance');
         return new Response(failure === 'server' ? '{}' : 'unreadable', { status: failure === 'server' ? 502 : 200 });
@@ -120,4 +119,13 @@ test.each(['network', 'server', 'unreadable'])('a lost image %s acceptance retai
     fetchMock.mockResolvedValueOnce(Response.json(receipt(body)));
     await expect(generateImage({ ...body, submissionKey: 'replacement', acknowledgement: { settingsRevision: 9 } })).resolves.toEqual(receipt(body));
     expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual(body);
+});
+
+test('request failures keep their status, payload reason and network wording', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 418 }));
+    await expect(readBucket({ kind: 'roleplay', key: 'chat' })).rejects.toThrow('Scratchpad request failed (418).');
+    fetchMock.mockResolvedValueOnce(Response.json({ message: 'Saved file kept.' }, { status: 409 }));
+    await expect(readBucket({ kind: 'roleplay', key: 'chat' })).rejects.toThrow('Saved file kept.');
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await expect(readBucket({ kind: 'roleplay', key: 'chat' })).rejects.toThrow('Scratchpad could not reach the server. Check your connection and try again.');
 });

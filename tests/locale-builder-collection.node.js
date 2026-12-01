@@ -60,6 +60,82 @@ test('the Structured Prefill slot hint is collected as a complete paragraph', ()
     assert.ok(!Object.hasOwn(english, oldKey));
 });
 
+test('M145 Scratchpad change captions, draft words and validation frames are collected', () => {
+    const keys = new Set(collectedKeys());
+    const english = JSON.parse(readFileSync(new URL('../public/locales/neconyan/en.json', import.meta.url), 'utf8'));
+    const frames = [
+        'Rewrite message #${0}',
+        'Hide message #${0}',
+        'Show message #${0} again',
+        'Delete message #${0}',
+        'Add a message after #${0}',
+        'After message #${0}',
+        'Message #${0} from ${1}',
+        'Create note \'${0}\'',
+        'Add to note \'${0}\'',
+        'Change note section \'${0}\'',
+        'Change note passage \'${0}\'',
+        'Change note properties \'${0}\'',
+        'Publish note to lore \'${0}\'',
+        'New lorebook entry in ${0}',
+        'New lorebook entry \'${0}\' in ${1}',
+        'Persona ${0}',
+        'Scratchpad request failed (${0}).',
+    ];
+    const apiAndPersonaFrames = [
+        'Scratchpad could not reach the server. Check your connection and try again.',
+        'Several replies could not be confirmed. Reload the page and check those sessions before sending more.',
+        'Scratchpad could not confirm the reply. Try sending again to check the original request.',
+        'Check the earlier image jobs before submitting more images.',
+        'The image acceptance could not be confirmed. Retry to check the original request.',
+        'Use a JSON object for the new persona or Scenario Note.',
+        'Use a saved Scenario Note portrait or remove its avatar.',
+        'Use a supported persona field and text up to 200000 characters.',
+        'Use a persona name between 1 and 200 characters.',
+        'Return to the original account and Scratchpad context before saving.',
+        'This creation needs its original Scratchpad message.',
+        'This persona no longer exists. Ask for a fresh suggestion.',
+        'The draft must be valid JSON. Check its quotes and commas.',
+        'The default persona portrait could not be read.',
+        'The new persona portrait could not be saved.',
+        'The creation was not saved. Review it again before retrying.',
+        'Keep the original persona selected and shared. Ask again if it has been renamed.',
+        'The account changed. Reopen the persona review.',
+        'This Scenario Note no longer exists or its ID is ambiguous. Ask for a fresh suggestion.',
+        'Use a persona avatar review to replace the portrait.',
+        'This persona changed while the review was open. Ask for a fresh suggestion.',
+        'The persona was not saved. Reload and review it again.',
+        'The persona was not restored. Reload and try again.',
+    ];
+    for (const frame of [...frames, ...apiAndPersonaFrames]) {
+        assert.ok(keys.has(frame), `missing Scratchpad frame ${frame}`);
+        assert.equal(english[frame], frame, `missing English catalogue frame ${frame}`);
+    }
+    const scoped = {
+        'scoped.scratchpad.lore_draft_title': 'Title:',
+        'scoped.scratchpad.lore_draft_keys': 'Keys:',
+        'scoped.scratchpad.lore_draft_active': 'Always active:',
+        'scoped.scratchpad.lore_draft_yes': 'yes',
+        'scoped.scratchpad.lore_draft_no': 'no',
+        'scoped.scratchpad.where_book_entry': '${0}, entry ${1}',
+        'scoped.scratchpad.character_number': 'Use a number from ${0} to ${1} for ${2}.',
+        'scoped.scratchpad.character_number_whole': 'Use a whole number from ${0} to ${1} for ${2}.',
+        'scoped.scratchpad.lorebook_range_default': 'Lorebook ${0} must be a whole number from ${1} to ${2}, or null for the book default.',
+        'scoped.scratchpad.lorebook_range_off': 'Lorebook ${0} must be a whole number from ${1} to ${2}, or null for off.',
+        'scoped.scratchpad.persona_field_title': 'title',
+        'scoped.scratchpad.persona_field_avatar': 'avatar',
+    };
+    for (const [key, value] of Object.entries(scoped)) {
+        assert.ok(keys.has(key), `missing scoped key ${key}`);
+        assert.equal(english[key], value, `missing English scoped value ${key}`);
+    }
+    // The draft words stay scoped: a plain short key would rename visible text elsewhere.
+    for (const plain of ['Title:', 'Keys:', 'Always active:', 'yes', 'no']) {
+        assert.ok(!keys.has(plain), `draft token leaked as an ordinary key: ${plain}`);
+        assert.ok(!Object.hasOwn(english, plain), `draft token leaked into en.json: ${plain}`);
+    }
+});
+
 test('the catalogue does not collect HTTP header names', () => {
     const keys = new Set(collectedKeys());
     // Header names are protocol values read with response.headers.get(...), not captions.
