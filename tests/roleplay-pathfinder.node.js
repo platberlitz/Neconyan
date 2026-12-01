@@ -19,7 +19,7 @@ const controls = { function_calling: true, prompts: [{ identifier: 'main', role:
     order: [{ identifier: 'main', enabled: true }, { identifier: 'chatHistory', enabled: true }] }] };
 
 function prepared(t, { pipelineEnabled = true, skipSecondPass = false, connectionProfile = '', entries,
-    settings: moreSettings = {} } = {}) {
+    settings: moreSettings = {}, oaiSettings = {} } = {}) {
     const f = fixture(t);
     f.records[1].extra = {};
     fs.writeFileSync(f.filename, f.records.map(record => JSON.stringify(record)).join('\n'));
@@ -40,7 +40,7 @@ function prepared(t, { pipelineEnabled = true, skipSecondPass = false, connectio
     fs.writeFileSync(agentFile, JSON.stringify(agent));
     const settingsFile = path.join(f.scope.directories.root, 'settings.json');
     const settings = { world_info_settings: { world_info: { globalSelect: ['Town'] }, world_info_budget: 200 },
-        oai_settings: { chat_completion_source: 'custom', custom_url: 'http://127.0.0.1:18000/v1', function_calling: true },
+        oai_settings: { chat_completion_source: 'custom', custom_url: 'http://127.0.0.1:18000/v1', function_calling: true, ...oaiSettings },
         extension_settings: {
             inChatAgents: { globalSettings: { enabled: true, pathfinderEnabled: true } },
             connectionManager: { profiles: [
@@ -69,10 +69,10 @@ function prepared(t, { pipelineEnabled = true, skipSecondPass = false, connectio
 }
 
 function paidResponse(f, texts, requests) {
-    return async ({ messages, binding, beforeDispatch, onProviderStep, jobContext }) => {
+    return async ({ messages, binding, maxTokens, beforeDispatch, onProviderStep, jobContext }) => {
         const first = messages[0].content;
         const step = first.includes('relevance filter') ? 'filter' : first.includes('predictive lorebook') ? 'candidate' : 'legacy';
-        requests.push({ messages, binding, step });
+        requests.push({ messages, binding, maxTokens, step });
         onProviderStep(`provider:pathfinder-fixture:${step}`);
         return providerStep(jobContext, `pathfinder-fixture:${step}`, async () => {
             beforeDispatch();
@@ -130,6 +130,20 @@ test('native two-stage retrieval skips missing lore, uses the explicit profile, 
     assert.equal(prompt.pathfinderHash, retrieved.hash);
     assert.match(JSON.stringify(prompt.messages), /The telescope is broken/);
     assert.equal(readRoleplayChat(f.f.scope, f.f.locator).records.at(-1).mes, 'A safe answer.');
+});
+
+test('a saved connection without a completion preset sizes Pathfinder from the saved context size', async t => {
+    const comment = `Location: Observatory ${'brass telescope lens '.repeat(4000)}`.trim();
+    const f = prepared(t, { connectionProfile: 'aux', oaiSettings: { openai_max_context: 128000 },
+        entries: { 12: { uid: 12, comment, key: ['never-activated'], content: 'The telescope is broken.' } } });
+    const requests = [];
+    await f.run(paidResponse(f, { candidate: '{"candidates":[]}', filter: '{"selected":[]}' }, requests));
+    assert(requests.length > 0);
+    assert(requests[0].messages[1].content.includes(comment), 'the candidate prompt lists the long entry');
+    assert(requests.every(request => request.binding.profileId === 'aux' && request.maxTokens > 0));
+    const activity = readPathfinderActivity(f.f.scope, { agentId: 'pathfinder', locator: f.f.locator });
+    assert.equal(activity.metadata.serverRetrievalCompleted, true);
+    assert.equal(activity.metadata.error, undefined);
 });
 
 test('legacy sidecar stores deterministic book-scoped nodes and selects only the returned waypoint', async t => {

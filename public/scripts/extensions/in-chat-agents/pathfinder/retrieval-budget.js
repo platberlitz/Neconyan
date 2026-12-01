@@ -11,13 +11,29 @@ export async function countRetrievalTokens(text) {
     return Number.isFinite(count) && count >= 0 ? count : new TextEncoder().encode(text).length;
 }
 
+function firstContextLimit(candidates) {
+    for (const candidate of candidates) {
+        const value = Number(candidate);
+        if (Number.isFinite(value) && value > 0) return Math.floor(value);
+    }
+    return 8192;
+}
+
+/**
+ * Saved profiles store no context window of their own. Like the server's saved
+ * connection fallback, a valid preset value wins, then the account setting for
+ * the profile's own API type (never the active connection's), then 8192.
+ */
 export function getRetrievalContextLimit(profileId = '') {
     const context = getContext();
     const profile = profileId ? context.ConnectionManagerRequestService?.getProfile?.(profileId) : null;
-    const api = context.CONNECT_API_MAP?.[profile?.api]?.selected ?? context.mainApi;
-    const preset = profile?.preset ? context.getPresetManager?.(api)?.getCompletionPresetByName?.(profile.preset) : null;
-    const limit = Number(preset?.openai_max_context ?? preset?.max_context ?? context.getMaxContextTokens?.() ?? context.maxContext ?? 8192);
-    return Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : 8192;
+    if (!profile) return firstContextLimit([context.getMaxContextTokens?.(), context.maxContext]);
+    const api = context.CONNECT_API_MAP?.[profile.api]?.selected;
+    const text = api === 'textgenerationwebui' || (!api && profile.mode === 'tc');
+    const preset = profile.preset && api ? context.getPresetManager?.(api)?.getCompletionPresetByName?.(profile.preset) : null;
+    return firstContextLimit(text
+        ? [preset?.max_length, preset?.max_context, context.maxContext]
+        : [preset?.openai_max_context, preset?.max_context, context.chatCompletionSettings?.openai_max_context]);
 }
 
 export async function getRetrievalOutputLimit(messages, requested, profileId = '') {
