@@ -27,15 +27,16 @@ describe('Android avatar resource budget', () => {
 
         const avatarImageAttrs = sourceBetween(
             scriptSource,
-            'messageElement.find(\'.avatar img:not(.neconyan-expression-avatar)\').attr({',
+            'messageElement.find(\'.avatar img:not(.neconyan-expression-avatar)\').each(',
             'messageElement.find(\'.ch_name .name_text\').text(mes.name);',
         );
 
-        expect(avatarImageAttrs).toContain('src: viewportAvatarImg');
+        expect(avatarImageAttrs).toContain('setImageSource(image, viewportAvatarImg)');
         expect(avatarImageAttrs).toContain('\'data-thumbnail-src\': viewportThumbnailSrc');
         expect(avatarImageAttrs).toContain('\'data-original-src\': originalAvatarImg');
-        expect(avatarImageAttrs).not.toContain('src: avatarImg');
-        expect(avatarImageAttrs).not.toContain('src: originalAvatarImg');
+        expect(avatarImageAttrs).not.toContain('setImageSource(image, avatarImg)');
+        expect(avatarImageAttrs).not.toContain('setImageSource(image, originalAvatarImg)');
+        expect(avatarImageAttrs).not.toMatch(/\bsrc: /);
 
         const zoomClickHandler = sourceBetween(
             scriptSource,

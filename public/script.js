@@ -22,10 +22,11 @@ import {
 
 import { favsToHotswap, getMessageTimeStamp, dragElement, isMobile, initRossMods } from './scripts/RossAscends-mods.js';
 import { isChatNavigationBlocked, setChatNavigationBlocked } from './scripts/chat-navigation-flight.js';
-import { readMessageExpression, writeMessageExpression, renderMessageExpression } from './scripts/expression-history.js';
+import { readMessageExpression, writeMessageExpression, renderMessageExpression, showLoadedMessageExpressions } from './scripts/expression-history.js';
 import './scripts/neconyan-message-sleepers.js';
 import './scripts/chat-offscreen-motion.js';
 import { dressSleeper } from './scripts/neconyan-sleeper-coats.js';
+import { adoptLoadedImages, collectLoadedImages, setImageSource } from './scripts/loaded-images.js';
 import { measureEchoMessage, measureTideMessage } from './scripts/echo-message-layout.js';
 import { refreshDesktopResponseControls } from './scripts/desktop-response-controls.js';
 import './scripts/neconyan-send-nya.js';
@@ -4521,6 +4522,37 @@ async function renderRedisplayChatMessages({ messages, startIndex, pinBottomDuri
     return renderRedisplayChatMessagesLegacy({ messages, startIndex, batchSize, pinBottomDuringRender, isCurrent, insertFragment });
 }
 
+// App-drawn pictures in a chat row. Message text images stay with the text, whose scripts own them.
+const CHAT_ROW_KEPT_IMAGES = '.avatar img, img.neconyan-message-sleeper, img.neconyan-expression-portrait';
+const CHAT_ROW_MEDIA_IMAGES = '.mes_media_wrapper img.mes_img';
+// Attached pictures from rows a redraw removed. New rows add their media a moment later.
+let removedChatRowMedia = { pool: null, at: 0 };
+
+/**
+ * Takes the loaded pictures out of chat rows that a redraw is about to remove.
+ * They leave first because jQuery's remove() would drop their load and error handlers.
+ * @param {Iterable<HTMLElement>} rows Rows being removed
+ * @returns {(root: ParentNode) => void} Puts the pictures into the matching new rows
+ */
+function keepChatRowImages(rows) {
+    const images = collectLoadedImages(rows, { selector: CHAT_ROW_KEPT_IMAGES, detach: true });
+    const media = collectLoadedImages(rows, { selector: CHAT_ROW_MEDIA_IMAGES, detach: true });
+    removedChatRowMedia = { pool: media, at: performance.now() };
+    return root => {
+        adoptLoadedImages(root, images, { selector: CHAT_ROW_KEPT_IMAGES });
+        adoptLoadedImages(root, media, { selector: CHAT_ROW_MEDIA_IMAGES });
+        showLoadedMessageExpressions(root);
+    };
+}
+
+/**
+ * @returns {Map<string, Element[]>|null} Attached pictures removed by the latest redraw
+ */
+function getRemovedChatRowMedia() {
+    if (performance.now() - removedChatRowMedia.at > 5000) removedChatRowMedia = { pool: null, at: 0 };
+    return removedChatRowMedia.pool;
+}
+
 /**
  * Visually updates all chat messages including and after index by removing them, then adding them.
  * @param {object} [options] Options
@@ -4532,9 +4564,10 @@ async function renderRedisplayChatMessages({ messages, startIndex, pinBottomDuri
  * @param {Boolean} [options.replaceRenderedWindow=false] Replace the entire rendered window, including a missing swipe target.
  * @param {Function} [options.onBeforeCommit] Called just before prepared messages replace the visible rows.
  * @param {Function} [options.onCommit] Called once prepared messages have replaced the visible rows.
+ * @param {() => Iterable<HTMLElement>} [options.retiringRows] Other rows the commit retires, such as a streamed preview. The new rows take their pictures.
  */
 export async function redisplayChat({ targetChat = chat, startIndex = 0, fade = true, pinBottomDuringRender = false,
-    isCurrent = captureChatRenderValidity(), atomic = false, replaceRenderedWindow = false, onBeforeCommit, onCommit } = {}) {
+    isCurrent = captureChatRenderValidity(), atomic = false, replaceRenderedWindow = false, onBeforeCommit, onCommit, retiringRows } = {}) {
     if (!isCurrent()) return;
     const messageElements = chatElement.find('.mes');
     const { renderedMessageCount, firstMessageId, lastMessageId } = getRenderedChatMessageWindow();
@@ -4547,7 +4580,13 @@ export async function redisplayChat({ targetChat = chat, startIndex = 0, fade = 
     const removedMessageElements = shouldReplaceRenderedWindow
         ? messageElements
         : messageElements.filter(`.mes[mesid="${startIndex}"]`).nextAll('.mes').addBack();
+    const pending = atomic ? document.createDocumentFragment() : null;
+    let reuseImages = null;
     const removePreviousMessages = () => {
+        // Redrawn rows reuse the pictures already on screen instead of loading them again.
+        const retiring = retiringRows?.();
+        reuseImages = keepChatRowImages(retiring ? [...removedMessageElements, ...retiring] : removedMessageElements);
+        if (pending) reuseImages(pending);
         messageElements.removeClass('last_mes');
         unobserveChatMessageResize(removedMessageElements);
         removedMessageElements.remove();
@@ -4560,8 +4599,10 @@ export async function redisplayChat({ targetChat = chat, startIndex = 0, fade = 
     const endIndex = Math.min(targetChat.length, startIndex + windowSize);
     const messages = targetChat.slice(startIndex, endIndex);
 
-    const pending = atomic ? document.createDocumentFragment() : null;
-    const insertFragment = fragment => (pending ?? chatElement[0]).appendChild(fragment);
+    const insertFragment = fragment => {
+        if (!pending) reuseImages?.(fragment);
+        return (pending ?? chatElement[0]).appendChild(fragment);
+    };
     // Saved data already describes the new rows. Prevent editing an old row while
     // its replacement is being prepared, without blocking the chat's scrolling.
     const previousInert = atomic ? messageElements.toArray().map(element => [element, element.inert]) : [];
@@ -5727,7 +5768,8 @@ async function adoptSavedChatTail(signal) {
     };
     if (redraw) {
         await redisplayChat({ startIndex, fade: false, isCurrent: canRender, atomic: true,
-            replaceRenderedWindow: rebuildWindow, onBeforeCommit: measureHandover, onCommit: finishHandover });
+            replaceRenderedWindow: rebuildWindow, onBeforeCommit: measureHandover, onCommit: finishHandover,
+            retiringRows: () => chatElement.find('#neconyan-roleplay-preview') });
     }
     if (!isCurrent()) return true;
     if (!canRender()) return false;
@@ -6638,13 +6680,15 @@ export function appendMediaToMessage(mes, messageElement, scrollBehavior = SCROL
         const template = $('#message_image_template .mes_img_container').clone();
         template.attr('data-index', index);
 
-        const image = template.find('.mes_img');
-        image.attr({
+        template.find('.mes_img').attr({
             src: attachment.url,
             title: attachment.title || mes.extra.title || '',
             loading: 'lazy',
             decoding: 'async',
         });
+        // A redrawn row shows the picture its previous row already loaded.
+        adoptLoadedImages(template[0], getRemovedChatRowMedia(), { selector: 'img.mes_img' });
+        const image = template.find('.mes_img');
         mediaPromises.push(new Promise((resolve) => {
             function onLoad() {
                 image.removeAttr('alt');
@@ -6855,6 +6899,8 @@ export function appendMediaToMessage(mes, messageElement, scrollBehavior = SCROL
     // TODO: Consider making this awaitable
     Promise.race([Promise.all(mediaPromises), delay(debounce_timeout.short)]).then(() => {
         const states = saveMediaStates();
+        const keptMedia = [collectLoadedImages(mediaWrapper.toArray(), { selector: 'img.mes_img' }), getRemovedChatRowMedia()];
+        adoptLoadedImages(mediaBlocks.map(block => block[0]), keptMedia, { selector: 'img.mes_img' });
         mediaWrapper.empty().append(mediaBlocks);
         restoreMediaStates(states);
         doAdjustScroll();
@@ -7242,8 +7288,10 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
         messageElement[0].style.setProperty('--mes-avatar-original-url', originalAvatarCssUrl);
     }
 
-    messageElement.find('.avatar img:not(.neconyan-expression-avatar)').attr({
-        src: viewportAvatarImg,
+    // Writing the same address again makes the browser load and decode the avatar again.
+    messageElement.find('.avatar img:not(.neconyan-expression-avatar)').each((_, image) => {
+        if (viewportAvatarImg !== undefined) setImageSource(image, viewportAvatarImg);
+    }).attr({
         'data-thumbnail-src': viewportThumbnailSrc,
         'data-original-src': originalAvatarImg,
         decoding: 'async',
@@ -14879,9 +14927,25 @@ export function captureExpressionTarget(message) {
     return target;
 }
 
+/**
+ * Neconyan: a saved reply refreshing the open chat swaps messages for their saved copies. Work still picking
+ * an expression moves to the copy of its message, so the copy gets that pick instead of being asked about again.
+ * @param {object} target Expression target from captureExpressionTarget
+ */
+function followSavedExpressionCopy(target) {
+    const copy = chat[target.index];
+    if (!copy || copy === target.message || expressionRequests.get(target.message) !== target || expressionRequests.has(copy)) return;
+    const unchanged = message => (message.swipe_id ?? 0) === target.swipe && message.mes === target.text
+        && message.name === target.name && getMessageExpressionAvatar(message) === target.avatar;
+    if (!unchanged(target.message) || !unchanged(copy) || getSavedMessageExpression(copy)) return;
+    expressionRequests.set(copy, target);
+    target.message = copy;
+}
+
 export function isExpressionTargetCurrent(target) {
-    return !!target && expressionRequests.get(target.message) === target
-        && getChatGeneration() === target.generation && getCurrentChatId() === target.chatId
+    if (!target || getChatGeneration() !== target.generation || getCurrentChatId() !== target.chatId) return false;
+    followSavedExpressionCopy(target);
+    return expressionRequests.get(target.message) === target
         && chat[target.index] === target.message && (target.message.swipe_id ?? 0) === target.swipe
         && target.message.mes === target.text && target.message.name === target.name
         && getMessageExpressionAvatar(target.message) === target.avatar;

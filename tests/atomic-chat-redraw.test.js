@@ -32,6 +32,13 @@ for (const lifecycle of [false, true]) for (const outcome of ['complete', 'navig
             expect(dispatched.at(-1).type).toBe('neconyan:chat-rows-committed');
         });
         const committed = jest.fn(() => { expect(responseControls).toHaveBeenCalledTimes(1); });
+        // Loaded pictures leave the old rows and a retiring streamed preview, and enter the prepared rows before the old rows go.
+        const reuseImages = jest.fn(root => { expect(root.children).toHaveLength(17); expect(removed).not.toHaveBeenCalled(); });
+        const keepChatRowImages = jest.fn(previous => {
+            expect([...previous].map(row => row.text)).toEqual(['Visible preview', 'Already disabled', 'Streamed reply']);
+            return reuseImages;
+        });
+        const retiringRows = jest.fn(() => [{ text: 'Streamed reply' }]);
         const runtime = vm.createContext({
             console: { info: no }, performance, document: documentRef,
             CustomEvent: class { constructor(type, options = {}) { this.type = type; this.detail = options.detail; } },
@@ -39,8 +46,10 @@ for (const lifecycle of [false, true]) for (const outcome of ['complete', 'navig
             captureChatRenderValidity: () => () => current,
             chatElement: { 0: { appendChild: fragment => rows.push(...fragment.children) }, find: () => {
                 const previous = [...rows];
-                return { toArray: () => previous, removeClass: no, remove() { removed(); rows = rows.filter(row => !previous.includes(row)); } };
+                return { toArray: () => previous, [Symbol.iterator]: () => previous[Symbol.iterator](), removeClass: no,
+                    remove() { removed(); rows = rows.filter(row => !previous.includes(row)); } };
             } },
+            keepChatRowImages,
             getRenderedChatMessageWindow: () => ({ renderedMessageCount: 1, firstMessageId: 0, lastMessageId: 0 }),
             getChatRenderWindowSize: () => 50, getMobileChatRenderBatchSize: () => 8,
             isChatRenderLifecycleRolloutEnabled: () => lifecycle, CHAT_RENDER_LIFECYCLE_ROUTE: { REDISPLAY_BATCH: 'batch' },
@@ -57,7 +66,7 @@ for (const lifecycle of [false, true]) for (const outcome of ['complete', 'navig
         });
         vm.runInContext(functions, runtime);
         const beforeCommit = jest.fn(() => rows.map(row => row.text));
-        const rendering = runtime.redisplayChat({ atomic: true, replaceRenderedWindow: true, onBeforeCommit: beforeCommit, onCommit: committed });
+        const rendering = runtime.redisplayChat({ atomic: true, replaceRenderedWindow: true, onBeforeCommit: beforeCommit, onCommit: committed, retiringRows });
         await paused;
         expect(rows.map(row => row.text)).toEqual(['Visible preview', 'Already disabled']);
         expect(original.map(row => row.inert)).toEqual([true, true]);
@@ -82,6 +91,9 @@ for (const lifecycle of [false, true]) for (const outcome of ['complete', 'navig
         expect(controls).toHaveBeenCalledTimes(outcome === 'complete' ? 1 : 0);
         expect(observed).toHaveBeenCalledTimes(outcome === 'complete' ? 17 : 0);
         expect(committed).toHaveBeenCalledTimes(outcome === 'complete' ? 1 : 0);
+        expect(keepChatRowImages).toHaveBeenCalledTimes(outcome === 'complete' ? 1 : 0);
+        expect(reuseImages).toHaveBeenCalledTimes(outcome === 'complete' ? 1 : 0);
+        expect(retiringRows).toHaveBeenCalledTimes(outcome === 'complete' ? 1 : 0);
         expect(responseControls).toHaveBeenCalledTimes(outcome === 'complete' ? 1 : 0);
         expect(dispatched.map(event => event.type)).toEqual(outcome === 'complete' ? ['neconyan:chat-rows-prepared', 'neconyan:chat-rows-committed'] : []);
         expect(dispatched[0]?.detail.elements.length ?? 0).toBe(outcome === 'complete' ? 17 : 0);

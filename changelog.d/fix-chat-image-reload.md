@@ -1,0 +1,1 @@
+Sending a message or getting a reply no longer reloads the avatars, **Ripple** portraits, expression sprites and sleeping cats already on screen in **Roleplay** and **Conversation**, so they stop blinking with every new message, and replies written on the server keep their expression instead of going blank.

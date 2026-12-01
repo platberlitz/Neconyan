@@ -57,6 +57,13 @@ export function renderMessageExpression(row, message, avatar) {
     renderExpressionImage(portrait, src, 'neconyan-expression-portrait');
 }
 
+// A redrawn row can take over the previous row's loaded expression, which fires no new load event.
+export function showLoadedMessageExpressions(root) {
+    for (const image of root?.querySelectorAll?.('img.neconyan-expression-avatar, img.neconyan-expression-portrait') ?? []) {
+        if (image.complete && image.naturalWidth > 0) image.parentElement?.classList.add('has-expression');
+    }
+}
+
 function renderExpressionImage(holder, src, className = 'neconyan-expression-avatar') {
     if (!holder) return;
     let image = holder.querySelector(`.${className}`);

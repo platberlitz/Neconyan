@@ -54,6 +54,7 @@ for (const lifecycle of [false, true]) for (const peek of [false, true]) {
             scrollLoadedChatToBottomThroughLifecycle: scroll, delay: async () => {}, debounce_timeout: { short: 0 }, scrollOnMediaLoad: scroll,
             getRenderedChatMessageWindow: () => ({ renderedMessageCount: rows.length, firstMessageId: rows[0]?.id, lastMessageId: rows.at(-1)?.id }),
             unobserveChatMessageResize: no, applyCharacterTagsToMessageDivs: tags, refreshSwipeButtons: no, applyStylePins: no, updateEditArrowClasses: no,
+            keepChatRowImages: () => no,
             shouldBatchMobileChatRendering: () => true, MOBILE_CHAT_RENDER_BATCH_SIZE: 8,
             isChatRenderLifecycleRolloutEnabled: () => lifecycle, CHAT_RENDER_LIFECYCLE_ROUTE: { REDISPLAY_BATCH: 'batch' },
             updateMessageElement: (message, { messageId }) => [{ text: message.mes, id: messageId, classList: { add: no } }],

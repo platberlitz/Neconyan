@@ -35,6 +35,7 @@ import { t } from './i18n.js';
 import { macros, MacroCategory } from './macros/macro-system.js';
 import { MacrosParser } from './macros.js';
 import { power_user } from './power-user.js';
+import { setImageSource } from './loaded-images.js';
 
 const MODULE_NAME = '2_floating_prompt'; // <= Deliberate, for sorting lower than memory
 
@@ -845,7 +846,7 @@ function renderNoteTargetsAndSummary() {
     const personaThumb = personaAvatar ? getThumbnailUrlForViewport('persona', personaAvatar) : '';
 
     $('#an_persona_title').text(personaName || t`Persona Author's Note (Private)`);
-    $('#an_persona_avatar').attr('src', personaThumb).attr('alt', personaName).prop('hidden', !personaThumb);
+    setImageSource($('#an_persona_avatar').attr('alt', personaName).prop('hidden', !personaThumb)[0], personaThumb);
 
     const charAvatar = getEditableCharacterNoteAvatar();
     const groupRecord = context.groupId ? groups.find(item => item.id === context.groupId) : null;
@@ -854,7 +855,7 @@ function renderNoteTargetsAndSummary() {
         || '';
     const charThumb = !context.groupId && charAvatar ? getThumbnailUrlForViewport('avatar', charAvatar) : '';
     $('#an_chara_name').text(charName || t`Character Author's Note (Private)`);
-    $('#an_chara_avatar').attr('src', charThumb).attr('alt', charName).prop('hidden', !charThumb);
+    setImageSource($('#an_chara_avatar').attr('alt', charName).prop('hidden', !charThumb)[0], charThumb);
 
     const perPersonaHint = personaName
         ? t`Saved notes and ticked selection for ${personaName}. Other personas keep their own notes. Turn this off to return to the shared notes.`

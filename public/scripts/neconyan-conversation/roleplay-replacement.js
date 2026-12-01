@@ -1,8 +1,11 @@
+import { keepLoadedImages } from '../loaded-images.js';
+
 const replacements = new Set(['roleplay.swipe', 'roleplay.correct', 'guided.swipe', 'guided.regenerate', 'guided.correction']);
 // Swipes and regenerates write a whole new reply, so the cleared card shrinks at once.
 const collapsingReplacements = new Set(['roleplay.swipe', 'roleplay.correct', 'guided.swipe', 'guided.regenerate']);
 const sources = new WeakMap();
 const reserves = new Map();
+const REPLY_KEPT_IMAGES = '.avatar img, img.neconyan-message-sleeper';
 
 function hasFollowingMessage(row) {
     for (let sibling = row?.nextElementSibling; sibling; sibling = sibling.nextElementSibling) {
@@ -258,6 +261,8 @@ export function commitRoleplayReplacement(marker, preview = null, chat = null) {
     const source = sources.get(marker);
     if (!source) return;
     const { original, reserveHeight } = source;
+    // The preview shows the loaded avatar and cat. A cancelled reply gets the original back whole.
+    if (preview) keepLoadedImages(original, preview, { selector: REPLY_KEPT_IMAGES, swap: true });
     if (!original.isConnected || !preview?.style
         || typeof original.getBoundingClientRect !== 'function'
         || typeof chat?.getBoundingClientRect !== 'function') {

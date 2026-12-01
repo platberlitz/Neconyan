@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globa
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import * as profiles from '../public/scripts/authors-note-profiles.js';
+import { setImageSource } from '../public/scripts/loaded-images.js';
 
 // Exercise the real module with its browser dependencies replaced, including the shared
 // profile logic. script.js cannot be imported directly in Jest.
@@ -33,7 +34,7 @@ function setup({ group = false } = {}) {
     const chat = { characterId: 0, characters: [{ avatar: 'Miso.png', name: 'Miso' }], userAvatar: 'first.png',
         groupId: group ? 'group-one' : '', chat: [], setExtensionPrompt: jest.fn() };
     const context = vm.createContext({
-        ...profiles, $, getContext: () => chat,
+        ...profiles, $, setImageSource, getContext: () => chat,
         getCharaFilename: (_, { manualAvatarKey }) => manualAvatarKey.replace(/\.png$/, ''),
         chat_metadata: {}, extension_settings: { note: { default: 'Default note', chara: [], persona: {} } },
         power_user: { personas: {} }, groups: [], getGroupMembers: () => [], getSelectedGroupSpeakerAvatar: () => '',
