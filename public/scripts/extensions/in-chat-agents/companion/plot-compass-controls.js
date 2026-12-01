@@ -51,6 +51,16 @@ export function readPlotCompassControls(element) {
         }));
 }
 
+// The redraw after a save can wait while the reader scrolls. Until then the controls compare edits with
+// the values before the save, so a toggle switched back in that wait would look untouched and be undone.
+export function markPlotCompassControlsSaved(controls) {
+    for (const control of Array.from(controls ?? [])) {
+        const role = control?.dataset?.role;
+        if (role === 'plot-compass-enabled') control.dataset.plotSavedValue = String(control.checked);
+        if (role === 'plot-compass-objective') control.dataset.plotSavedValue = control.value;
+    }
+}
+
 export function submitPlotCompassOnEnter(event) {
     if (event.key !== 'Enter' || event.isComposing || event.originalEvent?.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat) return;
     event.preventDefault();

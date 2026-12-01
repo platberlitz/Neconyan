@@ -1,11 +1,16 @@
 import { describe, expect, jest, test } from '@jest/globals';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
 
 await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ translate: text => text }));
 await jest.unstable_mockModule('../public/scripts/utils.js', () => ({ escapeHtml: value => String(value) }));
 await jest.unstable_mockModule('../public/scripts/extensions/in-chat-agents/companion/plot-compass-context.js', () => ({
     getPlotCompassIdentity: () => ({ avatar: 'mira.png', chatId: 'one' }),
 }));
-const { buildPlotCompassControls, readPlotCompassControls, submitPlotCompassOnEnter } = await import('../public/scripts/extensions/in-chat-agents/companion/plot-compass-controls.js');
+const { buildPlotCompassControls, markPlotCompassControlsSaved, readPlotCompassControls, submitPlotCompassOnEnter } = await import('../public/scripts/extensions/in-chat-agents/companion/plot-compass-controls.js');
+
+const viewState = readFileSync(new URL('../public/scripts/extensions/in-chat-agents/companion/view-state.js', import.meta.url), 'utf8');
+const reconcilePlotObjective = vm.runInNewContext(`${viewState.match(/^function reconcilePlotObjective\([\s\S]*?^}/m)[0]}\nreconcilePlotObjective`);
 
 describe('Plot Compass controls', () => {
     test('shows three independent fields with matching switches instead of a scope selector', () => {
@@ -48,5 +53,27 @@ describe('Plot Compass controls', () => {
             submitPlotCompassOnEnter({ ...event, ...variant });
         }
         expect(click).toHaveBeenCalledTimes(1);
+    });
+
+    test('a save becomes the baseline at once, so a change made before the delayed redraw stays', () => {
+        const controls = () => [
+            { dataset: { role: 'plot-compass-enabled', plotScope: 'character', plotSavedValue: 'false' }, checked: true },
+            { dataset: { role: 'plot-compass-objective', plotScope: 'global', plotSavedValue: '' }, value: 'Keep a hopeful tone' },
+        ];
+        // The redraw that lands after the save renders the saved values.
+        const redraw = [{ checked: true }, { value: 'Keep a hopeful tone' }];
+        const afterSave = marked => {
+            const [toggle, field] = controls();
+            if (marked) markPlotCompassControlsSaved([toggle, field, { dataset: { role: 'plot-compass-save' } }]);
+            toggle.checked = false;
+            field.value = 'An unsaved shared idea';
+            reconcilePlotObjective(toggle, redraw[0]);
+            reconcilePlotObjective(field, redraw[1]);
+            return { checked: toggle.checked, value: field.value, baselines: [toggle.dataset.plotSavedValue, field.dataset.plotSavedValue] };
+        };
+        expect(afterSave(true)).toEqual({ checked: false, value: 'An unsaved shared idea', baselines: ['true', 'Keep a hopeful tone'] });
+        // Without the new baseline, switching the toggle back looked untouched and the redraw undid it.
+        expect(afterSave(false)).toEqual({ checked: true, value: 'An unsaved shared idea', baselines: ['true', ''] });
+        expect(() => markPlotCompassControlsSaved(undefined)).not.toThrow();
     });
 });

@@ -1,4 +1,4 @@
-/* global document, getComputedStyle, window */
+/* global document, getComputedStyle, PointerEvent, window */
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { expect } from '@playwright/test';
@@ -189,11 +189,14 @@ for (const phone of [true, false]) {
         await expect(field('character')).toHaveValue('Reveal the family secret');
         await expect(objective).toHaveValue('Find the missing letter');
         for (const scope of ['global', 'character', 'chat']) await toggle(scope).check();
+        // A finger resting on the panel holds its redraw back after the save; edits made meanwhile stay.
+        await panel.evaluate(root => root.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 99, bubbles: true })));
         await save.click();
         await expect(save).toBeEnabled();
 
         await field('global').fill('An unsaved shared idea');
         await toggle('character').uncheck();
+        await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 99 })));
         await page.evaluate(async () => (await import('/scripts/extensions/in-chat-agents/companion/companion-panel.js')).refreshCompanionPanel());
         await expect(objective).toHaveValue('Find the missing letter');
         await expect(field('global')).toHaveValue('An unsaved shared idea');

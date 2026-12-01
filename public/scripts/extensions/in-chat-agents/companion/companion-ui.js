@@ -24,7 +24,7 @@ import {
 } from '../agent-store.js';
 import { AGENT_REGEX_PLACEMENT, applyRegexScriptList } from '../regex-scripts.js';
 import { resolveCompanionContentMacros } from './companion-macros.js';
-import { buildPlotCompassControls, readPlotCompassControls, submitPlotCompassOnEnter } from './plot-compass-controls.js';
+import { buildPlotCompassControls, markPlotCompassControlsSaved, readPlotCompassControls, submitPlotCompassOnEnter } from './plot-compass-controls.js';
 import { getPlotCompassIdentity } from './plot-compass-context.js';
 import { CHATROOM_FEED_PROBE_RE, buildChatroomReplyRunOptions, normalizeChatroomField, foldChatroomGreentextLines, normalizeChatroomGeneratedLine } from './chatroom-feed.js';
 import { foldMessageInboxLines } from './message-inbox-feed.js';
@@ -1125,6 +1125,7 @@ async function savePlotCompassObjective({ agentId, messageIndex, objectives, but
             draft.settings = setPlotCompassObjectives(draft.settings, identity, objectives);
             return draft;
         } });
+        markPlotCompassControlsSaved(inputField);
         if (!isMessageTargetCurrent(targetMessage, target, messageIndex)) {
             toastr.warning('The chat changed while saving, so the objective was saved but not run.');
             return;
