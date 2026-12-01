@@ -26,7 +26,7 @@ jest.unstable_mockModule('../public/scripts/neconyan-conversation/settings-store
 jest.unstable_mockModule('../public/scripts/neconyan-conversation/state.js', () => ({ conversationState }));
 jest.unstable_mockModule('../public/scripts/power-user.js', () => ({ power_user: {} }));
 jest.unstable_mockModule('../public/scripts/personas.js', () => ({ user_avatar: 'User.png' }));
-jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ t: (parts, ...values) => parts.reduce((text, part, index) => text + part + (values[index] ?? ''), '') }));
+jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ translate: text => text, t: (parts, ...values) => parts.reduce((text, part, index) => text + part + (values[index] ?? ''), '') }));
 jest.unstable_mockModule('../public/scripts/roleplay-save-chain.js', () => ({ getRoleplaySourceId: () => null }));
 jest.unstable_mockModule('../public/scripts/tokenizers.js', () => ({ getTokenCountAsync: async () => 1 }));
 jest.unstable_mockModule('../public/scripts/macros/engine/MacroRegistry.js', () => ({ MacroRegistry: { getAllMacros: () => [] } }));

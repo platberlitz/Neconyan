@@ -1,4 +1,6 @@
 import { getRequestHeaders } from '../../script.js';
+import { formatLocaleSlots } from '../localization-format.js';
+import { uiText } from '../ui-text.js';
 import { getCurrentUserHandle } from '../user.js';
 
 const BASE = '/api/scratchpad';
@@ -40,11 +42,11 @@ async function post(path, body, { signal } = {}) {
         });
     } catch (error) {
         if (error?.name === 'AbortError') throw error;
-        throw new ScratchpadRequestError('Scratchpad could not reach the server. Check your connection and try again.', { network: true });
+        throw new ScratchpadRequestError(uiText('Scratchpad could not reach the server. Check your connection and try again.'), { network: true });
     }
     const payload = await response.json().catch(() => null);
     if (!response.ok) {
-        throw new ScratchpadRequestError(payload?.message || `Scratchpad request failed (${response.status}).`, {
+        throw new ScratchpadRequestError(payload?.message || formatLocaleSlots(uiText('Scratchpad request failed (${0}).'), response.status), {
             status: response.status,
             code: payload?.code || '',
         });
@@ -106,7 +108,7 @@ export async function sendReply(body) {
     let request = unconfirmedSends.get(key);
     if (!request) {
         if (unconfirmedSends.size >= MAX_UNCONFIRMED_SENDS) {
-            throw new ScratchpadRequestError('Several replies could not be confirmed. Reload the page and check those sessions before sending more.');
+            throw new ScratchpadRequestError(uiText('Several replies could not be confirmed. Reload the page and check those sessions before sending more.'));
         }
         request = structuredClone(body);
         unconfirmedSends.set(key, request);
@@ -117,7 +119,7 @@ export async function sendReply(body) {
     try {
         const result = await post('/send', request);
         if (!result?.job?.id || !result?.bucket) {
-            throw new ScratchpadRequestError('Scratchpad could not confirm the reply. Try sending again to check the original request.', { network: true });
+            throw new ScratchpadRequestError(uiText('Scratchpad could not confirm the reply. Try sending again to check the original request.'), { network: true });
         }
         forget();
         return result;
@@ -134,14 +136,14 @@ const unconfirmedImages = new Map();
 export async function generateImage(body) {
     const key = JSON.stringify([getCurrentUserHandle(), body.source?.kind, body.source?.key, body.sessionId, body.messageId, body.index]);
     const request = unconfirmedImages.get(key) ?? structuredClone(body);
-    if (!unconfirmedImages.has(key) && unconfirmedImages.size >= MAX_UNCONFIRMED_SENDS) throw new ScratchpadRequestError('Check the earlier image jobs before submitting more images.');
+    if (!unconfirmedImages.has(key) && unconfirmedImages.size >= MAX_UNCONFIRMED_SENDS) throw new ScratchpadRequestError(uiText('Check the earlier image jobs before submitting more images.'));
     unconfirmedImages.set(key, request);
     const forget = () => {
         if (unconfirmedImages.get(key) === request) unconfirmedImages.delete(key);
     };
     try {
         const result = await post('/images/generate', request);
-        if (!result?.job?.id || !result?.bucket) throw new ScratchpadRequestError('The image acceptance could not be confirmed. Retry to check the original request.', { network: true });
+        if (!result?.job?.id || !result?.bucket) throw new ScratchpadRequestError(uiText('The image acceptance could not be confirmed. Retry to check the original request.'), { network: true });
         forget();
         return result;
     } catch (error) {

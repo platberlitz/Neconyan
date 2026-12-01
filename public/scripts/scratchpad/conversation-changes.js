@@ -118,10 +118,12 @@ export async function conversationChatPlan(change, source, { conflict, isCurrent
             ? members.find(member => String(member?.name || '').trim().toLowerCase() === wanted)
             : null;
         const name = matched?.name || change.name || (speaker === 'user' ? sourceUserName(source) : (members[0]?.name || 'Character'));
+        const syntheticName = speaker === 'character' && !matched?.name && !String(change.name || '').trim() && !members[0]?.name;
+        const displayName = syntheticName ? t`Character` : name;
         const isPartner = Boolean(source.groupId && matched?.avatar && String(matched.avatar) !== String(source.avatar));
         return {
-            target: after >= 0 ? `After message #${after}` : 'At the start of the Conversation',
-            field: `New message from ${name}`,
+            target: after >= 0 ? t`After message #${after}` : t`At the start of the Conversation`,
+            field: t`New message from ${displayName}`,
             before: '',
             after: change.text,
             editable: true,
@@ -155,12 +157,12 @@ export async function conversationChatPlan(change, source, { conflict, isCurrent
     const message = branch.messages[index];
     if (!message) fail(`Message #${index} is no longer in this Conversation.`);
     const expected = snapshot(message);
-    const label = `Message #${index} from ${messageName(message, source)}`;
+    const label = t`Message #${index} from ${messageName(message, source)}`;
 
     if (change.action === 'edit') {
         return {
             target: label,
-            field: 'Message text',
+            field: t`Message text`,
             before: expected.mes,
             after: change.text,
             editable: true,
@@ -193,7 +195,7 @@ export async function conversationChatPlan(change, source, { conflict, isCurrent
 
     return {
         target: label,
-        field: 'Whole message',
+        field: t`Whole message`,
         before: expected.mes,
         after: '',
         editable: false,

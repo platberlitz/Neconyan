@@ -4,6 +4,7 @@ import {
     formatEntry,
     formatField,
     normaliseChange,
+    normaliseDraftVocabulary,
     parseEntry,
     parseField,
     splitReply,
@@ -502,5 +503,165 @@ describe('Scratchpad reply parsing', () => {
         expect(parseField('alternate_greetings', formatField('alternate_greetings', greetings))).toEqual(greetings);
         expect(parseField('tags', formatField('tags', ['a', 'b']))).toEqual(['a', 'b']);
         expect(parseField('description', 'Text')).toBe('Text');
+    });
+});
+
+describe('M145 lorebook draft vocabulary', () => {
+    const german = { title: 'Titel:', keys: 'Schlüssel:', active: 'Immer aktiv:', yes: 'ja', no: 'nein' };
+    const entries = [
+        { title: 'Old lighthouse', keys: ['lighthouse', 'beacon'], constant: true, content: 'Line one\n\nLine two' },
+        { title: '', keys: [], constant: false, content: 'Body Key: is not a header' },
+        { title: 'Quote \' and $&', keys: ['/a,b/c', ' spaced '], constant: false, content: 'Trailing\n' },
+        { title: 'Multiline', keys: ['one'], constant: true, content: 'Always active: line in body\nKeys: another\n\nLast' },
+    ];
+
+    test('formats and parses with the same vocabulary, both booleans and CRLF', () => {
+        for (const entry of entries) {
+            const formatted = formatEntry(entry, german);
+            expect(formatted.split('\n')[0]).toBe(`Titel: ${entry.title}`);
+            expect(formatted).toContain('Schlüssel: ');
+            expect(formatted).toContain(`Immer aktiv: ${entry.constant ? 'ja' : 'nein'}`);
+            expect(parseEntry(formatted, entry, entry.keys.length, german)).toEqual(entry);
+            expect(parseEntry(formatted.replaceAll('\n', '\r\n'), entry, entry.keys.length, german)).toEqual(entry);
+        }
+    });
+
+    test('accepts English and current labels independently on each line', () => {
+        const entry = entries[0];
+        const mixed = [
+            `Title: ${entry.title}`,
+            `Schlüssel: ${entry.keys.join(', ')}`,
+            'Always active: yes',
+            '',
+            entry.content,
+        ].join('\n');
+        expect(parseEntry(mixed, entry, entry.keys.length, german)).toEqual(entry);
+        const other = [
+            `Titel: ${entry.title}`,
+            `Keys: ${entry.keys.join(', ')}`,
+            'Immer aktiv: nein',
+            '',
+            entry.content,
+        ].join('\n');
+        expect(parseEntry(other, entry, entry.keys.length, german)).toEqual({ ...entry, constant: false });
+    });
+
+    test('invalid vocabularies write and read the whole English header', () => {
+        const broken = [
+            { ...german, title: 'Titel:\nzweite Zeile' },
+            { ...german, keys: '   ' },
+            { ...german, yes: 'nein' },
+            { ...german, yes: 'no' },
+            { ...german, no: 'yes' },
+            { ...german, no: 'true' },
+            { ...german, title: 'Schlüssel: extra', keys: 'Schlüssel:' },
+        ];
+        for (const vocabulary of broken) {
+            expect(normaliseDraftVocabulary(vocabulary)).toBeNull();
+            const formatted = formatEntry(entries[0], vocabulary);
+            expect(formatted.split('\n').slice(0, 3)).toEqual(['Title: Old lighthouse', 'Keys: lighthouse, beacon', 'Always active: yes']);
+            expect(parseEntry(formatted, entries[0], 2, vocabulary)).toEqual(entries[0]);
+        }
+    });
+
+    test('malformed input still falls back to content without inventing headers', () => {
+        expect(parseEntry('Only content', { title: 'Kept', keys: ['k'], constant: false }, 1, german))
+            .toEqual({ title: 'Kept', keys: ['k'], constant: false, content: 'Only content' });
+        expect(parseEntry('Titel: One\nKeys: two\n\nBody', { title: 'Kept', keys: ['k'], constant: false }, 0, german))
+            .toEqual({ title: 'Kept', keys: ['k'], constant: false, content: 'Titel: One\nKeys: two\n\nBody' });
+    });
+
+    test('keeps the unchanged Keys line, the keyword limit and stored-count rules', () => {
+        const fallback = { title: 'Kept', keys: [' spaced ', '/a,b/c'], constant: false };
+        const unchanged = formatEntry({ ...fallback, keys: fallback.keys, content: 'Body' }, german);
+        expect(parseEntry(unchanged, fallback, 2, german).keys).toEqual([' spaced ', '/a,b/c']);
+        expect(() => parseEntry(formatEntry({ ...fallback, keys: ['x'.repeat(501)] }, german), fallback, 2, german)).toThrow(/500/);
+        expect(parseEntry(formatEntry({ ...fallback, keys: ['x'.repeat(500)] }, german), fallback, 2, german).keys).toEqual(['x'.repeat(500)]);
+    });
+
+    const m144Cases = [
+        { stored: ['/me', '/gm', 'pier'], line: '/me, /gm, dock', count: 3, expected: ['/me', '/gm', 'dock'] },
+        { stored: ['/me', '/gm'], line: '/me, /gm, dock', count: 0, expected: ['/me', '/gm', 'dock'] },
+        { stored: ['pier', '/me', '/gm'], line: '/me, /gm, pier', count: 3, expected: ['/me', '/gm', 'pier'] },
+        { stored: ['/me', '/gm'], line: '/me, x, /gm', count: 0, expected: ['/me', 'x', '/gm'] },
+        { stored: ['/im', 'pier'], line: '/me, /im, dock', count: 3, expected: ['/me', '/im', 'dock'] },
+        { stored: ['Smith, John', 'pier'], line: 'Smith, John, dock', count: 2, expected: ['Smith', 'John', 'dock'] },
+        { stored: ['/me'], line: '/me/g', count: 1, expected: ['/me/g'] },
+        { stored: ['/a,b/g', 'pier'], line: '/a,b/g, /x, dock', count: 2, expected: ['/a,b/g', '/x', 'dock'] },
+        { stored: ['pier'], line: '/fog{1,3}/, pier', count: 1, expected: ['/fog{1,3}/', 'pier'] },
+        { stored: ['pier'], line: '/fog, pier, mist/i', count: 1, expected: ['/fog, pier, mist/i'] },
+        { stored: ['/gm ', 'pier'], line: '/gm, dock', count: 2, expected: ['/gm ', 'dock'] },
+    ];
+
+    test.each(m144Cases)('keeps stored keyword boundaries in the vocabulary path: %#', ({ stored, line, count, expected }) => {
+        const fallback = { title: 'Harbour', keys: stored, constant: false };
+        const text = `Title: Harbour\nKeys: ${line}\nAlways active: no\n\nBody`;
+        expect(parseEntry(text, fallback, count, german).keys).toEqual(expected);
+    });
+
+    test('counts a keyword a merged line hid through the vocabulary path', () => {
+        const stored = ['/me', '/gm', ...Array.from({ length: 199 }, (_, index) => `k${index}`)];
+        const fallback = { title: 'Harbour', keys: stored, constant: false };
+        expect(() => parseEntry(`Title: Harbour\nKeys: ${[...stored, 'more'].join(', ')}\nAlways active: no\n\nBody`, fallback, 201, german))
+            .toThrow('Lorebook keys cannot have more than 200 items.');
+    });
+
+    test('parses bare German and English labels with or without a space', () => {
+        const fallback = { title: '', keys: [], constant: false };
+        expect(parseEntry('Titel:Hafen\nSchlüssel:a\nImmer aktiv:ja\n\nBody', fallback, 0, german))
+            .toEqual({ title: 'Hafen', keys: ['a'], constant: true, content: 'Body' });
+        expect(parseEntry('Title:Hafen\nKeys:a\nAlways active:ja\n\nBody', fallback, 0, german))
+            .toEqual({ title: 'Hafen', keys: ['a'], constant: true, content: 'Body' });
+    });
+
+    test('a three-line draft without a trailing newline falls back as English does', () => {
+        const fallback = { title: 'Kept', keys: ['k'], constant: false };
+        const text = 'Titel:Hafen\nSchlüssel:a\nImmer aktiv:ja';
+        expect(parseEntry(text, fallback, 1, german)).toEqual({ ...fallback, content: text });
+        expect(parseEntry(text, fallback, 1)).toEqual({ ...fallback, content: text });
+    });
+
+    const legacyCases = [
+        { text: 'Title: Harbour\nKeys: pier, dock\nAlways active: no\n\nBody', expected: { title: 'Harbour', keys: ['pier', 'dock'], constant: false, content: 'Body' } },
+        { text: 'Title: Harbour\nKeys: pier, dock\nAlways active: no\nBody', expected: { title: 'Harbour', keys: ['pier', 'dock'], constant: false, content: 'Body' } },
+        { text: 'Title:\nKeys:\nAlways active:\n', expected: { title: '', keys: [], constant: false, content: '' } },
+        { text: 'Title: Harbour\nKeys: pier\nAlways active: no', fallback: true, content: 'Title: Harbour\nKeys: pier\nAlways active: no' },
+        { text: 'title: Harbour\nKeys: pier\nAlways active: no\n\nBody', fallback: true, content: 'title: Harbour\nKeys: pier\nAlways active: no\n\nBody' },
+        { text: ' Title: Harbour\nKeys: pier\nAlways active: no\n\nBody', fallback: true, content: ' Title: Harbour\nKeys: pier\nAlways active: no\n\nBody' },
+        { text: 'Title: Harbour\nAlways active: no\n\nBody', fallback: true, content: 'Title: Harbour\nAlways active: no\n\nBody' },
+        { text: 'Title: Harbour\nKeys: pier\nAlways active no\n\nBody', fallback: true, content: 'Title: Harbour\nKeys: pier\nAlways active no\n\nBody' },
+        { text: 'Title: Harbour\nKeys: pier\nAlways active: no\n\n\nBody', expected: { title: 'Harbour', keys: ['pier'], constant: false, content: '\nBody' } },
+        { text: 'Title: Harbour\r\nKeys: pier\r\nAlways active: no\r\n\r\nBody', expected: { title: 'Harbour', keys: ['pier'], constant: false, content: 'Body' } },
+        { text: 'Title:Harbour\nKeys:pier\nAlways active:no\n\nBody', expected: { title: 'Harbour', keys: ['pier'], constant: false, content: 'Body' } },
+        { text: 'Title: Harbour\nKeys: pier\nAlways active: no\n\nKeys: inside', expected: { title: 'Harbour', keys: ['pier'], constant: false, content: 'Keys: inside' } },
+        { text: 'Title: Harbour\nKeys: pier\nAlways active: no\n\nBody\n', expected: { title: 'Harbour', keys: ['pier'], constant: false, content: 'Body\n' } },
+    ];
+
+    test.each(legacyCases)('the English and German paths keep the old regex result: %#', ({ text, expected, fallback, content }) => {
+        const base = { title: 'Kept', keys: ['k'], constant: false };
+        const want = fallback ? { ...base, content } : expected;
+        expect(parseEntry(text, base)).toEqual(want);
+        expect(parseEntry(text, base, 0, german)).toEqual(want);
+    });
+
+    test('number and nullable-range refusals carry structured captions with their bounds', () => {
+        const talkativeness = (value) => {
+            try { normaliseChange({ type: 'character', character: 'Nova', field: 'extensions.talkativeness', value }); } catch (error) { return error.caption; }
+            return null;
+        };
+        expect(talkativeness(2)).toEqual({ kind: 'character-number', field: 'talkativeness', min: 0, max: 1, integer: false });
+        expect(talkativeness('half')).toEqual({ kind: 'character-number', field: 'talkativeness', min: 0, max: 1, integer: false });
+        const depth = (value) => {
+            try { normaliseChange({ type: 'character', character: 'Nova', field: 'extensions.depth_prompt.depth', value }); } catch (error) { return error.caption; }
+            return null;
+        };
+        expect(depth(-1)).toEqual({ kind: 'character-number', field: 'character\'s note depth', min: 0, max: 9999, integer: true });
+        const lore = (patch) => {
+            try { normaliseChange({ type: 'lorebook', action: 'edit', book: 'Harbour', uid: 0, ...patch }); } catch (error) { return error.caption; }
+            return null;
+        };
+        expect(lore({ scanDepth: 1001 })).toEqual({ kind: 'lorebook-nullable-range', field: 'scanDepth', min: 0, max: 1000, defaultKind: 'default' });
+        expect(lore({ sticky: 0 })).toEqual({ kind: 'lorebook-nullable-range', field: 'sticky', min: 1, max: 10000, defaultKind: 'off' });
+        expect(lore({ cooldown: 'often' })).toMatchObject({ kind: 'lorebook-nullable-range', field: 'cooldown', defaultKind: 'off' });
     });
 });

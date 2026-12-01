@@ -57,7 +57,7 @@ export function renderImageCard({ session, message, part, button, availability, 
     const editUnavailable = editing && !part.change.character && availability.image && availability.edit === false;
     const generateLabel = editing ? t`Edit image` : t`Generate image`;
     const card = h('div', { class: 'scratchpad-change scratchpad-image-card', dataset: { imageIndex: part.index } },
-        h('p', { class: 'scratchpad-change-title', text: part.change.target === 'persona-note-avatar' ? t`New Scenario Note avatar for ${part.change.persona}` : part.change.target === 'persona-avatar' ? t`New persona avatar for ${part.change.persona}` : part.change.target === 'avatar' ? t`New avatar for ${part.change.character}` : editing ? t`Image edit suggestion` : t`Image suggestion` }),
+        h('p', { class: 'scratchpad-change-title', 'data-i18n-ignore': '', text: part.change.target === 'persona-note-avatar' ? t`New Scenario Note avatar for ${part.change.persona}` : part.change.target === 'persona-avatar' ? t`New persona avatar for ${part.change.persona}` : part.change.target === 'avatar' ? t`New avatar for ${part.change.character}` : editing ? t`Image edit suggestion` : t`Image suggestion` }),
         h('p', { class: 'scratchpad-image-prompt', text: part.change.prompt, 'data-i18n-ignore': '' }),
         part.change.negative ? h('p', { class: 'scratchpad-muted', text: t`Exclude: ${part.change.negative}` }) : null,
         part.change.reason ? h('p', { class: 'scratchpad-change-reason', text: part.change.reason, 'data-i18n-ignore': '' }) : null);

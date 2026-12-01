@@ -18,7 +18,7 @@ import {
 } from '../../script.js';
 import { hideChatMessageRange } from '../chats.js';
 import { event_types, eventSource } from '../events.js';
-import { t } from '../i18n.js';
+import { t, translate } from '../i18n.js';
 import { saveCharacterDraft } from '../neconyan-character-create.js';
 import { normaliseCharacterDraft } from '../neconyan-character-draft.js';
 import { user_avatar } from '../personas.js';
@@ -36,6 +36,10 @@ import {
 } from './lorebook-fields.js';
 import { DIALOGUE_COLOR, describeChange, fail, formatEntry, formatField, normaliseChange, parseEntry, parseField } from './proposals.js';
 import { characterField, characterFieldPatch, readCharacterField } from './character-fields.js';
+import { characterFieldPhrase } from './field-phrases.js';
+import { changeTitleInputs, titleInputsForTarget } from './change-captions.js';
+import { formatLorebookFieldValueForUi, formatCaptionSlots, lorebookFieldLabelForUi } from './change-captions-ui.js';
+import { loreDraftVocabulary } from './lore-draft-vocabulary.js';
 
 function entryView(entry) {
     return {
@@ -97,17 +101,19 @@ async function lorebookPlan(change, source, { disabledEntriesListed = false, lor
     const data = await readBook(change.book);
     requireSource(source);
     lorebookGuard?.();
+    const vocabulary = loreDraftVocabulary();
+    const settingsFormatter = { value: formatLorebookFieldValueForUi, label: lorebookFieldLabelForUi };
     if (change.action === 'add') {
         const after = { title: change.title, keys: change.keys, content: change.content, constant: change.constant };
-        const settings = describeLorebookSettingChanges(null, change, { isAdd: true });
+        const settings = describeLorebookSettingChanges(null, change, { isAdd: true, formatter: settingsFormatter });
         return {
             target: change.book,
-            field: 'New entry',
+            field: t`New entry`,
             before: '',
-            after: formatEntry(after),
+            after: formatEntry(after, vocabulary),
             settings,
             editable: true,
-            validateEdit(edited) { parseEntry(edited, after, 0); },
+            validateEdit(edited) { parseEntry(edited, after, 0, vocabulary); },
             async commit(edited) {
                 const validated = normaliseChange(change);
                 lorebookGuard?.();
@@ -116,7 +122,7 @@ async function lorebookPlan(change, source, { disabledEntriesListed = false, lor
                 const entry = createWorldInfoEntry(validated.book, fresh);
                 if (!entry) fail('A new entry could not be added to this lorebook.');
                 applyLorebookActivationFields(entry, validated);
-                const value = parseEntry(edited, after, 0);
+                const value = parseEntry(edited, after, 0, vocabulary);
                 Object.assign(entry, { comment: value.title, key: value.keys, content: value.content, constant: value.constant });
                 if (value.constant) entry.vectorized = false;
                 syncLorebookOriginalEntry(fresh, entry.uid);
@@ -127,12 +133,12 @@ async function lorebookPlan(change, source, { disabledEntriesListed = false, lor
     }
     const entry = readEntry(data, change);
     const current = entryView(entry);
-    const before = formatEntry(current);
+    const before = formatEntry(current, vocabulary);
     const beforeSnapshot = snapshotLorebookEntry(entry);
     if (change.action === 'delete') {
         return {
-            target: `${change.book}, entry ${change.uid}`,
-            field: 'Whole entry',
+            target: formatCaptionSlots(translate('${0}, entry ${1}', 'scoped.scratchpad.where_book_entry'), change.book, String(change.uid)),
+            field: t`Whole entry`,
             before,
             after: '',
             snapshot: beforeSnapshot,
@@ -154,11 +160,11 @@ async function lorebookPlan(change, source, { disabledEntriesListed = false, lor
     requireDisabledEntryAllowed(entry, change, disabledEntriesListed);
     const hasTextEdit = !entry.disable && (Object.hasOwn(change, 'title') || Object.hasOwn(change, 'content'));
     if (!hasTextEdit) {
-        const settings = describeLorebookSettingChanges(entry, change, { includeTitle: Boolean(entry.disable) });
+        const settings = describeLorebookSettingChanges(entry, change, { includeTitle: Boolean(entry.disable), formatter: settingsFormatter });
         if (!settings.length) fail('That lorebook entry already has those settings.');
         return {
-            target: `${change.book}, entry ${change.uid}`,
-            field: 'Activation settings',
+            target: formatCaptionSlots(translate('${0}, entry ${1}', 'scoped.scratchpad.where_book_entry'), change.book, String(change.uid)),
+            field: t`Activation settings`,
             before: settings.map(row => `${row.label}: ${row.before}`).join('\n'),
             after: settings.map(row => `${row.label}: ${row.after}`).join('\n'),
             snapshot: beforeSnapshot,
@@ -188,17 +194,17 @@ async function lorebookPlan(change, source, { disabledEntriesListed = false, lor
         content: change.content ?? current.content,
         constant: change.constant ?? current.constant,
     };
-    const settings = describeLorebookSettingChanges(entry, change);
+    const settings = describeLorebookSettingChanges(entry, change, { formatter: settingsFormatter });
     const storedKeyCount = current.keys.length;
     return {
-        target: `${change.book}, entry ${change.uid}`,
-        field: 'Entry',
+        target: formatCaptionSlots(translate('${0}, entry ${1}', 'scoped.scratchpad.where_book_entry'), change.book, String(change.uid)),
+        field: t`Entry`,
         before,
-        after: formatEntry(proposed),
+        after: formatEntry(proposed, vocabulary),
         snapshot: beforeSnapshot,
         settings,
         editable: true,
-        validateEdit(edited) { parseEntry(edited, proposed, storedKeyCount); },
+        validateEdit(edited) { parseEntry(edited, proposed, storedKeyCount, vocabulary); },
         async commit(edited) {
             const validated = normaliseChange(change);
             lorebookGuard?.();
@@ -209,7 +215,7 @@ async function lorebookPlan(change, source, { disabledEntriesListed = false, lor
             if (snapshotLorebookEntry(freshEntry) !== beforeSnapshot) conflict();
             const beforeEntry = structuredClone(freshEntry);
             applyLorebookActivationFields(freshEntry, validated);
-            const value = parseEntry(edited, proposed, storedKeyCount);
+            const value = parseEntry(edited, proposed, storedKeyCount, vocabulary);
             Object.assign(freshEntry, { comment: value.title, key: value.keys, content: value.content, constant: value.constant });
             if (value.constant) freshEntry.vectorized = false;
             syncLorebookOriginalEntry(fresh, freshEntry.uid);
@@ -453,11 +459,11 @@ async function characterPlan(change, source) {
     const before = formatField(change.field, current);
     return {
         target: character.name,
-        field: append ? 'Add alternate greetings' : characterField(change.field).label,
+        field: append ? t`Add alternate greetings` : characterFieldPhrase(change.field),
         before,
-        beforeLabel: append ? 'Existing greetings (kept)' : undefined,
+        beforeLabel: append ? t`Existing greetings (kept)` : undefined,
         after: formatField(change.field, change.value),
-        afterLabel: append ? 'New greetings to append' : undefined,
+        afterLabel: append ? t`New greetings to append` : undefined,
         getAfterText: append ? edited => formatField(change.field, [...current, ...parseField(change.field, edited)]) : undefined,
         editable: true,
         hint: append ? 'New greetings go after the last existing alternate greeting. Separate new greetings with a line containing only ---.'
@@ -543,8 +549,8 @@ function chatPlan(change, source) {
         if (anchor === null) fail(`Message #${change.after} is no longer in this chat.`);
         const speaker = change.speaker === 'user' ? name1 : (change.name || 'Character');
         return {
-            target: `After message #${change.after}`,
-            field: `New message from ${speaker}`,
+            target: t`After message #${change.after}`,
+            field: t`New message from ${speaker}`,
             before: '',
             after: change.text,
             editable: true,
@@ -563,11 +569,11 @@ function chatPlan(change, source) {
     }
     const message = requireMessage(change.message);
     const before = messageSnapshot(change.message);
-    const target = `Message #${change.message} from ${message.name}`;
+    const target = t`Message #${change.message} from ${message.name}`;
     if (change.action === 'edit') {
         return {
             target,
-            field: 'Message text',
+            field: t`Message text`,
             before: String(message.mes ?? ''),
             after: change.text,
             editable: true,
@@ -592,9 +598,9 @@ function chatPlan(change, source) {
         const unhide = change.action === 'unhide';
         return {
             target,
-            field: 'Visibility',
-            before: `${message.is_system ? 'Hidden' : 'Visible'}\n\n${message.mes ?? ''}`,
-            after: `${unhide ? 'Visible' : 'Hidden'}\n\n${message.mes ?? ''}`,
+            field: t`Visibility`,
+            before: `${message.is_system ? t`Hidden` : t`Visible`}\n\n${message.mes ?? ''}`,
+            after: `${unhide ? t`Visible` : t`Hidden`}\n\n${message.mes ?? ''}`,
             editable: false,
             async commit() {
                 if (!isCurrentSource(source) || messageSnapshot(change.message) !== before) conflict();
@@ -607,7 +613,7 @@ function chatPlan(change, source) {
     }
     return {
         target,
-        field: 'Whole message',
+        field: t`Whole message`,
         before: String(message.mes ?? ''),
         after: '',
         editable: false,
@@ -668,7 +674,7 @@ const TARGET_KEYS = ['book', 'uid', 'character', 'preset', 'api', 'module', 'age
 const receipts = new WeakMap();
 
 function receiptTarget(change, plan) {
-    const target = { kind: change.type, label: String(plan.target ?? '') };
+    const target = { kind: change.type, label: String(plan.target ?? ''), ...titleInputsForTarget(changeTitleInputs(change)) };
     for (const key of TARGET_KEYS) {
         const value = change[key];
         if (typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value))) target[key] = value;
@@ -746,7 +752,7 @@ async function preparePlan(change, source, { sharedAvatar = '', sharedPersona, p
         const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(creatorKey));
         const id = `scratchpad-${Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('').slice(0, 48)}`;
         return {
-            target: change.name, field: 'Private Catelier draft', before: '', after: JSON.stringify(change, null, 2), editable: true,
+            target: change.name, field: t`Private Catelier draft`, before: '', after: JSON.stringify(change, null, 2), editable: true,
             hint: 'This saves a private draft in Catelier, not a character in your library. Reapplying this proposal opens the same draft.',
             async commit(edited) {
                 requireSource(source); client.assertOwner();
@@ -770,7 +776,7 @@ async function preparePlan(change, source, { sharedAvatar = '', sharedPersona, p
         let committed;
         return {
             target: draft.character.name,
-            field: 'New character card',
+            field: t`New character card`,
             before: '',
             after: JSON.stringify(draft, null, 2),
             editable: true,
