@@ -326,10 +326,13 @@ describe('Dialogue Colors sound effect rendering', () => {
         expect(applyRegexScriptList(text, await installedRules(), AI_OUTPUT, { isMarkdown: true })).toBe(text);
     });
 
-    test('the on-screen rule stays a plain class swap without macros or captures beyond $1', async () => {
+    test('the on-screen rule stays a plain class swap without macros, inline styles or captures beyond $1', async () => {
         await loadPage();
-        expect(storage.SOUND_EFFECTS_RULE.replaceString).toBe('<span class="dc-sfx">$1</span>');
-        expect(storage.SOUND_EFFECTS_RULE.replaceString).not.toContain('{{');
+        const replacement = storage.SOUND_EFFECTS_RULE.replaceString;
+        expect(replacement).toBe('<span class="dc-sfx">$1</span>');
+        expect(replacement).not.toContain('{{');
+        expect(replacement).not.toContain('$<');
+        expect(replacement).not.toContain('style=');
     });
 });
 
@@ -340,12 +343,44 @@ describe('Dialogue Colors sound effect styles', () => {
         .filter(item => item.type === 'declaration')
         .map(item => [item.property, item.value]));
 
-    test('styles the sanitised class with theme colours and a one-off animation', () => {
-        const base = sheet.find(rule => rule.type === 'rule' && rule.selectors.includes('.custom-dc-sfx'));
-        const values = declarations(base);
+    const rulesFor = selector => sheet.filter(rule => rule.type === 'rule' && rule.selectors.includes(selector));
+    const popFrames = sheet.find(rule => rule.type === 'keyframes' && rule.name === 'dc-sfx-pop').keyframes
+        .filter(frame => frame.type === 'keyframe');
+    const ACCENT = /var\(--neco-(?:ginger|ginger-hover|accent-deep)\b/;
+    const PAINT = /^(?:color|-webkit-text-fill-color|-webkit-text-stroke(?:-color)?|text-shadow|box-shadow|background(?:-color|-image)?|border(?:-[a-z]+)*|outline(?:-color)?|text-decoration(?:-color)?|filter)$/;
+
+    test('styles the sanitised class with a one-off animation', () => {
+        const values = declarations(rulesFor('.custom-dc-sfx')[0]);
         expect(values.animation).toMatch(/^dc-sfx-pop \d+ms ease-out 1$/);
-        expect(values.color).toContain('var(--neco-ginger');
-        expect(Object.values(values).join(' ')).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+        expect(values['font-weight']).toBe('800');
+    });
+
+    test('takes every tint, glow and animation colour from the accent, with no fixed colours', () => {
+        const base = declarations(rulesFor('.custom-dc-sfx')[0]);
+        expect(base.color).toMatch(/var\(--neco-ginger\b/);
+        expect(base['text-shadow']).toMatch(/var\(--neco-ginger\b/);
+        expect(base['-webkit-text-fill-color']).toBe('currentColor');
+
+        const light = declarations(rulesFor(':root[data-sb-surface-tone=\'light\'] .custom-dc-sfx')[0]);
+        expect(light.color).toMatch(/var\(--neco-accent-deep\b/);
+
+        const peak = popFrames.map(frame => declarations(frame)['text-shadow']).filter(Boolean).join(' ');
+        expect(peak).toMatch(/var\(--neco-ginger\b/);
+        expect(peak).toMatch(/var\(--neco-ginger-hover\b/);
+
+        const painted = [
+            ...sheet.filter(rule => rule.type === 'rule' && rule.selectors.some(selector => selector.includes('dc-sfx'))),
+            ...popFrames,
+        ].flatMap(rule => (rule.declarations || []).filter(item => item.type === 'declaration'));
+        expect(painted.length).toBeGreaterThan(10);
+        for (const { value } of painted) {
+            expect(value).not.toMatch(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(/i);
+        }
+        const tinted = painted.filter(({ property, value }) => PAINT.test(property) && value !== 'currentColor' && value !== 'none');
+        expect(tinted.length).toBeGreaterThanOrEqual(4);
+        for (const { property, value } of tinted) {
+            expect({ property, value }).toEqual({ property, value: expect.stringMatching(ACCENT) });
+        }
     });
 
     test('stops the animation for reduced motion, both the system setting and the app setting', () => {

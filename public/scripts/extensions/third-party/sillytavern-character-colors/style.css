@@ -1669,7 +1669,9 @@ body.dc-mark-uncertain [data-dc-colored][data-dc-confidence="low"] {
 
 /* Sound effects the AI wraps in <sfx>, drawn by the [Dialogue Colors] Sound
    Effects regex rule. Chat HTML is sanitised, so the class gains 'custom-'.
-   The fill is reset so a gradient line around the word cannot hide it. */
+   Every tint comes from the accent and is mixed with the line's own text
+   colour, which the theme already keeps readable, so the word follows accent
+   changes live. The fill is reset so a gradient line cannot hide it. */
 .custom-dc-sfx {
     display: inline-block;
     max-width: 100%;
@@ -1678,7 +1680,7 @@ body.dc-mark-uncertain [data-dc-colored][data-dc-confidence="low"] {
     font-weight: 800;
     font-style: italic;
     letter-spacing: 0.04em;
-    text-shadow: 0 0 0.45em color-mix(in oklab, currentColor 40%, transparent);
+    text-shadow: 0 0 0.45em color-mix(in oklab, var(--neco-ginger, currentColor) 45%, transparent);
     transform-origin: 50% 65%;
     animation: dc-sfx-pop 520ms ease-out 1;
 }
@@ -1702,7 +1704,9 @@ body[data-generating] .custom-dc-sfx {
 
     30% {
         transform: scale(1.22) rotate(-4deg);
-        text-shadow: 0 0 0.8em color-mix(in oklab, currentColor 75%, transparent);
+        text-shadow:
+            0 0 0.35em color-mix(in oklab, var(--neco-ginger, currentColor) 70%, transparent),
+            0 0 0.9em color-mix(in oklab, var(--neco-ginger-hover, var(--neco-ginger, currentColor)) 60%, transparent);
     }
 
     100% {
