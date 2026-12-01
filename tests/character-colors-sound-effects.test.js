@@ -270,6 +270,30 @@ describe('Dialogue Colors sound effect rules', () => {
         ]);
         expect(findRule(SFX_TRIM_ID)).toBeTruthy();
     });
+
+    test('the three trim rules keep their definitions and still come back when deleted or switched off', async () => {
+        const shared = { replaceString: '', trimStrings: [], placement: [AI_OUTPUT], disabled: false, runOnEdit: true, substituteRegex: 0, minDepth: null, maxDepth: null };
+        const trimRules = [
+            { ...shared, id: TRIM_IDS[0], scriptName: '[Dialogue Colors] Trim Exact Font Tags', findRegex: '/<font(?:\\s+[^<>]*?)?\\s*\\/?>|<\\/font\\s*>/gi', markdownOnly: false, promptOnly: true },
+            { ...shared, id: TRIM_IDS[1], scriptName: '[Dialogue Colors] Trim Color Blocks', findRegex: '/\\[COLORS?:[^\\]]*\\]/gi', markdownOnly: true, promptOnly: true },
+            { ...shared, id: TRIM_IDS[2], scriptName: '[Dialogue Colors] Trim CSS Effects (Prompt)', findRegex: '/<span[^>]*style=["\'][^"\']*(?:transform|skew|rotate|scale|opacity|filter|text-shadow|translate)[^"\']*["\'][^>]*>(.*?)<\\/span>/gi', replaceString: '$1', markdownOnly: false, promptOnly: true },
+        ];
+
+        await loadPage();
+        storage.ensureRegexScript();
+        expect(TRIM_IDS.map(findRule)).toEqual(trimRules);
+        await settleSaves();
+
+        extensionSettings.regex = extensionSettings.regex.filter(rule => rule.id !== TRIM_IDS[1]);
+        findRule(TRIM_IDS[0]).disabled = true;
+        findRule(TRIM_IDS[2]).replaceString = 'edited';
+        serverSettings = { [MODULE_NAME]: extensionSettings[MODULE_NAME], regex: clone(extensionSettings.regex) };
+
+        await loadPage();
+        expect(storage.hasInstalledTrimRules()).toBe(false);
+        expect(storage.ensureRegexScript()).toBe(true);
+        expect(TRIM_IDS.map(findRule)).toEqual(trimRules);
+    });
 });
 
 describe('Dialogue Colors sound effect prompt', () => {
@@ -375,6 +399,8 @@ describe('Dialogue Colors sound effect styles', () => {
         expect(painted.length).toBeGreaterThan(10);
         for (const { value } of painted) {
             expect(value).not.toMatch(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(/i);
+            // Regex replacements would expand $1, $<name> and macros.
+            expect(value).not.toMatch(/\$|\{\{/);
         }
         const tinted = painted.filter(({ property, value }) => PAINT.test(property) && value !== 'currentColor' && value !== 'none');
         expect(tinted.length).toBeGreaterThanOrEqual(4);
