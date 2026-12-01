@@ -14,6 +14,7 @@
 - On iPhone and Safari, the chat, **Conversation**, the **Companion** panel and **Scratchpad** now stay where you are reading while replies stream, **Companion** notes finish, swipe controls appear or earlier messages change, and no longer pull you back to the bottom after you scroll up.
 - Renaming a Purrk in **Catelier** no longer throws away what you type next when you click straight from **Label** into another field, such as **Prompt directive**.
 - **Scratchpad** **Review** now stays open with your edits when a lorebook keyword is too long, checks only the keywords you added or changed, and no longer splits regex keywords that contain commas.
+- **Scratchpad** keeps your names and picked messages as you wrote them when you use another interface language.
 
 ### Merged Staging PRs
 - PR #1053 (2026-11-29) `fix(i18n): localise dynamic interface captions`
@@ -37,6 +38,7 @@
 - PR #1071 (2026-11-30) `fix(creator): keep Purrk fields on rename and fix nightly 782 checks`
 - PR #1072 (2026-12-01) `fix(scratchpad): keep untouched keywords and check edited ones in Review`
 - PR #1074 (2026-12-01) `fix(scratchpad): keep slash keywords separate when editing Review keys`
+- PR #1077 (2026-12-01) `fix(scratchpad): keep names as typed in translated captions`
 
 ## v1.6.1
 
