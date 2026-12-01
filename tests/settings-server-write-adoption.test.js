@@ -48,6 +48,18 @@ describe('adoptServerSettingsWrite', () => {
         expect([context.lastServerSettingsVersion, context.lastServerSettingsRevision]).toEqual([8, 4]);
     });
 
+    test('adopts only the version numbers and leaves extension settings in memory as they are', () => {
+        // Dialogue Colors keeps its 'already added' record for the sound effect rules here; the
+        // next save must send it back rather than an older copy.
+        const record = { ui: { seededRegexRules: ['dialogue-colors:sound-effects:v1'] } };
+        const context = page();
+        context.extension_settings = { 'dialogue-colors': record, regex: [] };
+        expect(adoptSource).not.toMatch(/extension_settings/);
+        expect(context.adopt({ account: 'alice', previousVersion: 8, previousSettingsRevision: 4, version: 9, settingsRevision: 5 })).toBe(true);
+        expect(context.extension_settings).toEqual({ 'dialogue-colors': { ui: { seededRegexRules: ['dialogue-colors:sound-effects:v1'] } }, regex: [] });
+        expect(context.extension_settings['dialogue-colors']).toBe(record);
+    });
+
     test('ignores a write for another account', () => {
         const context = page();
         expect(context.adopt({ account: 'bob', previousVersion: 8, previousSettingsRevision: 4, version: 9, settingsRevision: 5 })).toBe(false);

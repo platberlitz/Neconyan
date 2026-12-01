@@ -337,6 +337,34 @@ describe('Dialogue Colors sound effect rules', () => {
         expect(storage.mergeIncomingAutoSyncRecord(clone(otherDevice)).ui).toEqual({ pinnedCharacters: [], seededRegexRules: [SFX_ID, SFX_TRIM_ID] });
     });
 
+    test('host settings writes and reloads keep the seed beside the regex list, so a deleted rule stays gone', async () => {
+        await loadPage();
+        storage.ensureRegexScript();
+        await settleSaves();
+        // Deleting on the Regex page saves the whole settings object, seed and rules together.
+        extensionSettings.regex = extensionSettings.regex.filter(rule => rule.id !== SFX_ID);
+        serverSettings = clone({ [MODULE_NAME]: extensionSettings[MODULE_NAME], regex: extensionSettings.regex });
+
+        // Time Machine, Custom CSS, Catelier bindings and the Conversation store rewrite the
+        // stored file around their own key, and the page adopts only the new version number.
+        serverSettings = { ...clone(serverSettings), power_user: { custom_css: '.x {}' } };
+        storage.ensureRegexScript();
+        expect(findRule(SFX_ID)).toBeUndefined();
+
+        // A conflict reload, or the host loading settings, swaps in the stored copy wholesale.
+        extensionSettings[MODULE_NAME] = clone(serverSettings[MODULE_NAME]);
+        extensionSettings.regex = clone(serverSettings.regex);
+        expect(storage.hasInstalledTrimRules()).toBe(true);
+        expect(storage.ensureRegexScript()).toBe(false);
+        expect(findRule(SFX_ID)).toBeUndefined();
+
+        await loadPage();
+        expect(storage.hasInstalledTrimRules()).toBe(true);
+        expect(storage.ensureRegexScript()).toBe(false);
+        expect(findRule(SFX_ID)).toBeUndefined();
+        expect(findRule(SFX_TRIM_ID)).toBeDefined();
+    });
+
     test('a failure while adding the sound effect rules still saves the trim rules and ends the setup task', async () => {
         await loadPage();
         storage.ensureRegexScript();
