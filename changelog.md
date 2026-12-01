@@ -17,6 +17,7 @@
 - **Scratchpad** keeps your names and picked messages as you wrote them when you use another interface language.
 - **Pawthfinder** on a saved connection now sizes its lorebook search from that connection's own preset or your account context size, so it no longer stops with 'The Pathfinder request exceeds its saved connection context limit.' on longer chats and lorebooks, or borrows the context size of whichever connection is active.
 - **Dialogue Colors** now asks the AI to mark sound effects such as BOOM and shows them bold, tinted with your accent and with a short pop, through a **[Dialogue Colors] Sound Effects** regex rule you can delete or switch off for good, and the **Sound effects** switch in its Appearance settings turns the whole thing off or back on.
+- **Slash Commands** and autocomplete now show the exact spelling to type for commands, arguments and macros in every interface language.
 
 ### Merged Staging PRs
 - PR #1053 (2026-11-29) `fix(i18n): localise dynamic interface captions`
@@ -43,6 +44,7 @@
 - PR #1074 (2026-12-01) `fix(scratchpad): keep slash keywords separate when editing Review keys`
 - PR #1075 (2026-12-01) `fix(pathfinder): size saved connections from the saved context`
 - PR #1077 (2026-12-01) `fix(scratchpad): keep names as typed in translated captions`
+- PR #1078 (2026-12-01) `fix(i18n): keep slash command syntax as typed`
 
 ## v1.6.1
 
