@@ -18,6 +18,7 @@
 - **Pawthfinder** on a saved connection now sizes its lorebook search from that connection's own preset or your account context size, so it no longer stops with 'The Pathfinder request exceeds its saved connection context limit.' on longer chats and lorebooks, or borrows the context size of whichever connection is active.
 - **Dialogue Colors** now asks the AI to mark sound effects such as BOOM and shows them bold, tinted with your accent and with a short pop, through a **[Dialogue Colors] Sound Effects** regex rule you can delete or switch off for good, and the **Sound effects** switch in its Appearance settings turns the whole thing off or back on.
 - **Slash Commands** and autocomplete now show the exact spelling to type for commands, arguments and macros in every interface language.
+- Sending a message or getting a reply no longer reloads the avatars, **Ripple** portraits, expression sprites and sleeping cats already on screen in **Roleplay** and **Conversation**, so they stop blinking with every new message. Replies written on the server get their character's expression again instead of going blank, and **Plot Compass** objectives you switch on or off straight after **Save and run** no longer snap back.
 
 ### Merged Staging PRs
 - PR #1053 (2026-11-29) `fix(i18n): localise dynamic interface captions`
@@ -43,6 +44,7 @@
 - PR #1073 (2026-12-01) `feat(dialogue-colors): add sound effects with a deletable regex rule`
 - PR #1074 (2026-12-01) `fix(scratchpad): keep slash keywords separate when editing Review keys`
 - PR #1075 (2026-12-01) `fix(pathfinder): size saved connections from the saved context`
+- PR #1076 (2026-12-01) `fix(chat): stop reloading unchanged avatars and portraits per message`
 - PR #1077 (2026-12-01) `fix(scratchpad): keep names as typed in translated captions`
 - PR #1078 (2026-12-01) `fix(i18n): keep slash command syntax as typed`
 
