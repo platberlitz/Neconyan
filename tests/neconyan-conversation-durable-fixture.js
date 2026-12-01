@@ -285,10 +285,19 @@ export const test = base.extend({
                         await page.route('**/api/server-admin/status', route => route.fulfill({ json: { repository: { isRepo: false } } }));
                         navigationErrors.push(trackNavigationErrors(page).errors);
                         page.setDefaultTimeout(timeout);
+                        await page.addInitScript(() => window.addEventListener('neconyan:ready', () => { window.durableFixtureAppReady = true; }, { once: true }));
                         await page.goto('/', { waitUntil: 'domcontentloaded' });
                         await page.waitForFunction(() => document.body.classList.contains('neconyan-rail-ready'), undefined, { timeout: readyTimeout });
-                        const skip = page.locator('#neconyan-tour-coachmark [data-tour-coach-skip]');
-                        if (skipTour && await skip.isVisible()) await skip.click();
+                        if (skipTour) {
+                            // A new account's tour opens at APP_READY, which comes after the rail; a slow browser can show it once the test has moved on.
+                            await page.waitForFunction(() => window.durableFixtureAppReady === true, undefined, { timeout: readyTimeout });
+                            const skip = page.locator('#neconyan-tour-coachmark [data-tour-coach-skip]');
+                            if (await skip.isVisible()) {
+                                await skip.click();
+                                // dismissTutorial saves the skip before it removes the coachmark.
+                                await expect(page.locator('#neconyan-tour-coachmark')).toHaveCount(0);
+                            }
+                        }
                         if (waitForFirstStart) await waitForAgentsFirstStart(page);
                         if (!workspace) return page;
                         await page.evaluate(async avatar => {
