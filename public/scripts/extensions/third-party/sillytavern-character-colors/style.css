@@ -724,6 +724,11 @@ body.dc-mark-uncertain [data-dc-colored][data-dc-confidence="low"] {
     gap: 6px;
 }
 
+/* A switch with a note under it takes the whole row, so the note reads as one line. */
+#dc-ext .dc-toggle-grid > .dc-toggle-with-note {
+    grid-column: 1 / -1;
+}
+
 #dc-ext .dc-danger-zone {
     border-color: color-mix(in srgb, var(--dc-danger) 65%, var(--dc-border));
     background: color-mix(in srgb, var(--dc-surface-strong) 88%, var(--dc-danger-soft));

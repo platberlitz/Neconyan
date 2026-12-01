@@ -162,6 +162,21 @@ describe('Dialogue Colors sound effects setting', () => {
         storage.normalizeToggleSettings();
         expect(state.settings.soundEffects).toBe(true);
     });
+
+    test('has a note under the switch naming, by their visible labels, the modes where it does nothing', () => {
+        const ui = readFileSync(new URL(`${EXTENSION}/src/ui.js`, import.meta.url), 'utf8');
+        const cell = ui.match(/<div class="dc-stack dc-toggle-with-note">(.*?)<\/div>/)?.[1] ?? '';
+        expect(cell).toMatch(/^<label class="checkbox_label"><input type="checkbox" id="dc-sound-effects" aria-describedby="dc-sound-effects-note"[^>]*><span>Sound effects<\/span><\/label><small id="dc-sound-effects-note">[^<]+<\/small>$/);
+
+        const note = cell.match(/<small id="dc-sound-effects-note">([^<]+)<\/small>/)[1];
+        expect(note).toBe('Has no effect with \'Use the colorize profile\', or with \'Local (DOM-only)\' while \'Ask for hidden speaker color blocks\' is off, as neither sends the AI any instructions.');
+        expect(ui).toContain('<option value="profile">Use the colorize profile</option>');
+        expect(ui).toContain('<option value="dom">Local (DOM-only)</option>');
+        expect(ui).toContain('<input type="checkbox" id="dc-stealth-colors"><span>Ask for hidden speaker color blocks</span>');
+
+        const english = JSON.parse(readFileSync(new URL('../public/locales/neconyan/en.json', import.meta.url), 'utf8'));
+        expect(english[note]).toBe(note);
+    });
 });
 
 describe('Dialogue Colors sound effect rules', () => {
@@ -437,6 +452,18 @@ describe('Dialogue Colors sound effect prompt', () => {
         const sent = setExtensionPrompt.mock.calls.at(-1)[1];
         expect(sent).toContain('<font color=');
         expect(sent).not.toContain('<sfx>');
+    });
+
+    test('the modes named in the note under the switch send the reply model nothing', async () => {
+        await loadPage();
+        state.settings.promptMode = 'profile';
+        expect(prompts.flushPromptInjection()).toBe('');
+
+        state.settings.promptMode = 'inject';
+        state.settings.coloringEngine = 'dom';
+        state.settings.domStealthColors = false;
+        expect(prompts.flushPromptInjection()).toBe('');
+        expect(setExtensionPrompt.mock.calls.at(-1)[1]).toBe('');
     });
 });
 
