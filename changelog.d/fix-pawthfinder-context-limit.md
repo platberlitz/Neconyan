@@ -1,1 +1,0 @@
-**Pawthfinder** on a saved connection now sizes its lorebook search from that connection's own preset or your account context size, so it no longer stops with 'The Pathfinder request exceeds its saved connection context limit.' on longer chats and lorebooks, or borrows the context size of whichever connection is active.

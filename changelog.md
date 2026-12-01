@@ -15,6 +15,7 @@
 - Renaming a Purrk in **Catelier** no longer throws away what you type next when you click straight from **Label** into another field, such as **Prompt directive**.
 - **Scratchpad** **Review** now stays open with your edits when a lorebook keyword is too long, checks only the keywords you added or changed, and no longer splits regex keywords that contain commas.
 - **Scratchpad** keeps your names and picked messages as you wrote them when you use another interface language.
+- **Pawthfinder** on a saved connection now sizes its lorebook search from that connection's own preset or your account context size, so it no longer stops with 'The Pathfinder request exceeds its saved connection context limit.' on longer chats and lorebooks, or borrows the context size of whichever connection is active.
 
 ### Merged Staging PRs
 - PR #1053 (2026-11-29) `fix(i18n): localise dynamic interface captions`
@@ -38,6 +39,7 @@
 - PR #1071 (2026-11-30) `fix(creator): keep Purrk fields on rename and fix nightly 782 checks`
 - PR #1072 (2026-12-01) `fix(scratchpad): keep untouched keywords and check edited ones in Review`
 - PR #1074 (2026-12-01) `fix(scratchpad): keep slash keywords separate when editing Review keys`
+- PR #1075 (2026-12-01) `fix(pathfinder): size saved connections from the saved context`
 - PR #1077 (2026-12-01) `fix(scratchpad): keep names as typed in translated captions`
 
 ## v1.6.1
