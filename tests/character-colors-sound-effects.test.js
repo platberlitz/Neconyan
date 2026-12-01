@@ -21,6 +21,10 @@ let setExtensionPrompt;
 let storage;
 let state;
 let prompts;
+let openChatId;
+// Imports check that the chat did not change while the file was read, which
+// compares these objects by identity.
+const openChat = { chat: [], chatMetadata: {} };
 
 function clone(value) {
     return JSON.parse(JSON.stringify(value));
@@ -69,7 +73,7 @@ async function loadPage({ soundEffects = true } = {}) {
         escapeHtml: value => String(value),
         escapeRegex: value => String(value),
         extension_settings: extensionSettings,
-        getContext: () => ({ chat: [], chatMetadata: {}, characters: [], name1: 'User', name2: 'Alice' }),
+        getContext: () => ({ ...openChat, characters: [], name1: 'User', name2: 'Alice', chatId: openChatId }),
         eventSource: { on() {}, emit() {} },
         event_types: {},
         setExtensionPrompt: (...args) => setExtensionPrompt(...args),
@@ -114,6 +118,7 @@ function findRule(id) {
 beforeEach(async () => {
     jest.useFakeTimers();
     serverSettings = {};
+    openChatId = undefined;
     globalThis.document = {
         hidden: false,
         body: stubElement(),
@@ -293,6 +298,119 @@ describe('Dialogue Colors sound effect rules', () => {
         expect(storage.hasInstalledTrimRules()).toBe(false);
         expect(storage.ensureRegexScript()).toBe(true);
         expect(TRIM_IDS.map(findRule)).toEqual(trimRules);
+    });
+
+    test('a newer record from another device without the seed does not bring a deleted rule back', async () => {
+        await loadPage();
+        storage.ensureRegexScript();
+        await settleSaves();
+        extensionSettings.regex = extensionSettings.regex.filter(rule => rule.id !== SFX_ID);
+        serverSettings.regex = clone(extensionSettings.regex);
+        await loadPage();
+
+        // A device that loaded before the seed was written still saves its own ui.
+        const seededRecord = clone(serverSettings[MODULE_NAME]);
+        const otherDevice = { ...seededRecord, writerId: 'other-device', sequence: 1, timestamp: '2030-01-01T00:00:00.000Z', ui: { pinnedCharacters: [] } };
+        // The poll takes the server's copy without merging.
+        expect(storage.applyAutoSyncRecord(clone(otherDevice), { serverVerified: true })).toBe('apply');
+        storage.ensureRegexScript();
+        expect(findRule(SFX_ID)).toBeUndefined();
+        expect(storage.hasInstalledTrimRules()).toBe(true);
+        expect(storage.getAutoSyncRecord(false).ui).toEqual({ pinnedCharacters: [], seededRegexRules: [SFX_ID, SFX_TRIM_ID] });
+
+        expect(storage.mergeIncomingAutoSyncRecord(clone(otherDevice)).ui).toEqual({ pinnedCharacters: [], seededRegexRules: [SFX_ID, SFX_TRIM_ID] });
+    });
+
+    test('a failure while adding the sound effect rules still saves the trim rules and ends the setup task', async () => {
+        await loadPage();
+        storage.ensureRegexScript();
+        serverSettings = { [MODULE_NAME]: existingUserRecord(), regex: clone(extensionSettings.regex.filter(rule => rule.id !== TRIM_IDS[0] && TRIM_IDS.includes(rule.id))) };
+        await loadPage();
+        const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            // Recording the seed throws, after the font trim rule was put back.
+            Object.freeze(storage.getAutoSyncRecord(true).ui);
+            expect(storage.ensureRegexScript()).toBe(true);
+            expect(error).toHaveBeenCalledWith('[Dialogue Colors] Failed to add the sound effect rules:', expect.any(TypeError));
+            await settleSaves();
+            expect(serverSettings.regex.map(rule => rule.id)).toEqual(expect.arrayContaining(TRIM_IDS));
+            expect(storage.hasInstalledTrimRules()).toBe(true);
+        } finally {
+            error.mockRestore();
+        }
+    });
+
+    test('switching Sound effects back on refreshes an open Regex page and the open chat', async () => {
+        await loadPage();
+        storage.ensureRegexScript();
+        const calls = [];
+        storage.soundEffectRuleRefresh.load = async () => ({
+            core: { reloadCurrentChat: async () => calls.push('reloadCurrentChat') },
+            regex: { loadRegexScripts: async () => calls.push('loadRegexScripts') },
+        });
+
+        extensionSettings.regex = extensionSettings.regex.filter(rule => rule.id !== SFX_ID);
+        openChatId = 'chat-1';
+        expect(storage.restoreSoundEffectRulesAndRefresh()).toBe(true);
+        await jest.advanceTimersByTimeAsync(0);
+        expect(calls).toEqual(['loadRegexScripts', 'reloadCurrentChat']);
+
+        calls.length = 0;
+        expect(storage.restoreSoundEffectRulesAndRefresh()).toBe(false);
+        findRule(SFX_ID).disabled = true;
+        openChatId = undefined;
+        expect(storage.restoreSoundEffectRulesAndRefresh()).toBe(true);
+        await jest.advanceTimersByTimeAsync(0);
+        expect(calls).toEqual(['loadRegexScripts']);
+    });
+
+    test('restoring defaults or undoing puts deleted rules back only when Sound effects comes back on', async () => {
+        await loadPage();
+        storage.ensureRegexScript();
+        storage.soundEffectRuleRefresh.load = async () => ({ core: {}, regex: {} });
+        const deleteRule = () => { extensionSettings.regex = extensionSettings.regex.filter(rule => rule.id !== SFX_ID); };
+
+        deleteRule();
+        storage.restoreAllSettingsToDefaults();
+        expect(findRule(SFX_ID)).toBeUndefined();
+
+        state.settings.soundEffects = false;
+        storage.restoreAllSettingsToDefaults();
+        expect(state.settings.soundEffects).toBe(true);
+        expect(findRule(SFX_ID)).toMatchObject({ disabled: false });
+
+        // The undo for Restore all defaults applies a snapshot the same way.
+        deleteRule();
+        storage.applySettingsSnapshotWithRefresh({ ...storage.buildFullSettingsSnapshot(), soundEffects: false });
+        expect(findRule(SFX_ID)).toBeUndefined();
+        storage.applySettingsSnapshotWithRefresh({ ...storage.buildFullSettingsSnapshot(), soundEffects: true });
+        expect(findRule(SFX_ID)).toMatchObject({ disabled: false });
+        deleteRule();
+        storage.applySettingsSnapshotWithRefresh({ ...storage.buildFullSettingsSnapshot(), soundEffects: true });
+        expect(findRule(SFX_ID)).toBeUndefined();
+    });
+
+    test('importing settings puts deleted rules back only when Sound effects comes back on', async () => {
+        await loadPage();
+        storage.ensureRegexScript();
+        storage.soundEffectRuleRefresh.load = async () => ({ core: {}, regex: {} });
+        const importSoundEffectsOn = async () => {
+            const portable = storage.buildPortableSettingsSnapshot();
+            const analysis = await storage.analyzeSettingsImport(JSON.stringify({ version: portable.colorSchemaVersion, settings: { ...portable, soundEffects: true } }));
+            expect(analysis).toMatchObject({ ok: true });
+            const applying = storage.applySettingsImport(analysis.payload, { mode: 'merge', applyScope: false });
+            await settleSaves();
+            expect((await applying).ok).toBe(true);
+            expect(state.settings.soundEffects).toBe(true);
+        };
+
+        extensionSettings.regex = extensionSettings.regex.filter(rule => rule.id !== SFX_ID);
+        await importSoundEffectsOn();
+        expect(findRule(SFX_ID)).toBeUndefined();
+
+        state.settings.soundEffects = false;
+        await importSoundEffectsOn();
+        expect(findRule(SFX_ID)).toMatchObject({ disabled: false });
     });
 });
 
