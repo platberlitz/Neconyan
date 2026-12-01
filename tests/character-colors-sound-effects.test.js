@@ -1,0 +1,365 @@
+/* global globalThis */
+import { parse } from '@adobe/css-tools';
+import { readFileSync } from 'node:fs';
+import { beforeEach, describe, expect, jest, test } from '@jest/globals';
+import { applyRegexScriptList } from '../public/scripts/extensions/in-chat-agents/regex-scripts.js';
+
+const EXTENSION = '../public/scripts/extensions/third-party/sillytavern-character-colors';
+const MODULE_NAME = 'dialogue-colors';
+const SFX_ID = 'dialogue-colors:sound-effects:v1';
+const SFX_TRIM_ID = 'dialogue-colors:trim-sound-effect-tags:v1';
+const TRIM_IDS = [
+    'dialogue-colors:trim-font-tags:v1',
+    'dialogue-colors:trim-color-blocks:v1',
+    'dialogue-colors:trim-css-effects:v1',
+];
+const AI_OUTPUT = 2;
+
+const extensionSettings = {};
+let serverSettings = {};
+let setExtensionPrompt;
+let storage;
+let state;
+let prompts;
+
+function clone(value) {
+    return JSON.parse(JSON.stringify(value));
+}
+
+function stubElement() {
+    return {
+        style: {},
+        classList: { add() {}, remove() {}, contains: () => false, toggle() {} },
+        appendChild() {},
+        setAttribute() {},
+        addEventListener() {},
+        querySelector: () => null,
+        querySelectorAll: () => [],
+    };
+}
+
+function existingUserRecord() {
+    return {
+        version: 10,
+        timestamp: '2026-10-01T00:00:00.000Z',
+        writerId: 'test-writer',
+        sequence: 1,
+        autoSyncEnabled: false,
+        settings: { themeMode: 'auto' },
+        globalSettings: { themeMode: 'auto' },
+        colorData: {},
+        presets: {},
+        customPalettes: {},
+        customPaletteMeta: {},
+        customGradientPresets: {},
+        ui: {},
+    };
+}
+
+// Reloading the page reads the saved account settings again.
+async function loadPage({ soundEffects = true } = {}) {
+    jest.resetModules();
+    for (const key of Object.keys(extensionSettings)) delete extensionSettings[key];
+    Object.assign(extensionSettings, clone(serverSettings));
+    if (!Array.isArray(extensionSettings.regex)) extensionSettings.regex = [];
+    setExtensionPrompt = jest.fn();
+    await jest.unstable_mockModule(`${EXTENSION}/src/st-api.js`, () => ({
+        converter: { makeHtml: value => String(value) },
+        power_user: { quote_text_color: '#888888', encode_tags: false, personas: {} },
+        escapeHtml: value => String(value),
+        escapeRegex: value => String(value),
+        extension_settings: extensionSettings,
+        getContext: () => ({ chat: [], chatMetadata: {}, characters: [], name1: 'User', name2: 'Alice' }),
+        eventSource: { on() {}, emit() {} },
+        event_types: {},
+        setExtensionPrompt: (...args) => setExtensionPrompt(...args),
+        saveSettings: async () => {
+            serverSettings = clone({ [MODULE_NAME]: extensionSettings[MODULE_NAME], regex: extensionSettings.regex });
+            return true;
+        },
+        saveSettingsDebounced() {},
+        saveCharacterDebounced() {},
+        getCharacters: () => [],
+        extension_prompt_types: { IN_CHAT: 1 },
+        extension_prompt_roles: { SYSTEM: 0, USER: 1, ASSISTANT: 2 },
+        generateQuietPrompt: async () => '',
+        registerMacro() {},
+        getRequestHeaders: () => ({}),
+        saveMetadata() {},
+        saveMetadataDebounced() {},
+        promptManager: null,
+    }));
+    storage = await import(`${EXTENSION}/src/storage.js`);
+    state = await import(`${EXTENSION}/src/state.js`);
+    prompts = await import(`${EXTENSION}/src/prompts.js`);
+    state.settings.enabled = true;
+    state.settings.coloringEngine = 'llm';
+    state.settings.promptMode = 'inject';
+    state.settings.autoPromptMode = false;
+    state.settings.soundEffects = soundEffects;
+}
+
+async function settleSaves() {
+    await jest.advanceTimersByTimeAsync(2000);
+}
+
+function regexIds() {
+    return extensionSettings.regex.map(rule => rule.id);
+}
+
+function findRule(id) {
+    return extensionSettings.regex.find(rule => rule.id === id);
+}
+
+beforeEach(async () => {
+    jest.useFakeTimers();
+    serverSettings = {};
+    globalThis.document = {
+        hidden: false,
+        body: stubElement(),
+        documentElement: stubElement(),
+        activeElement: null,
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        getElementById: () => null,
+        createElement: stubElement,
+        addEventListener() {},
+        removeEventListener() {},
+    };
+    globalThis.getComputedStyle = () => ({ backgroundColor: 'rgb(0, 0, 0)', getPropertyValue: () => '' });
+    globalThis.window = {
+        innerWidth: 1024,
+        innerHeight: 768,
+        addEventListener() {},
+        matchMedia: () => ({ matches: false, addEventListener() {} }),
+    };
+    globalThis.requestAnimationFrame = () => 0;
+    globalThis.cancelAnimationFrame = () => {};
+    globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+    globalThis.toastr = { info() {}, success() {}, warning() {}, error() {} };
+    globalThis.fetch = jest.fn(async (_url, options) => {
+        const names = JSON.parse(options.body).extensionSettings || [];
+        const extension_settings = {};
+        for (const name of names) {
+            if (Object.hasOwn(serverSettings, name)) extension_settings[name] = clone(serverSettings[name]);
+        }
+        return { ok: true, status: 200, json: async () => ({ extension_settings }) };
+    });
+});
+
+describe('Dialogue Colors sound effects setting', () => {
+    test('is on by default and backfilled for settings saved before it existed', async () => {
+        await loadPage();
+        expect(state.TOGGLE_SETTING_DEFAULTS.soundEffects).toBe(true);
+        expect(state.PORTABLE_SETTING_KEYS).toContain('soundEffects');
+
+        delete state.settings.soundEffects;
+        storage.normalizeToggleSettings();
+        expect(state.settings.soundEffects).toBe(true);
+    });
+});
+
+describe('Dialogue Colors sound effect rules', () => {
+    test('a new account gets both rules beside the trim rules', async () => {
+        await loadPage();
+        expect(storage.hasInstalledTrimRules()).toBe(false);
+        expect(storage.ensureRegexScript()).toBe(true);
+        expect(regexIds()).toEqual([...TRIM_IDS, SFX_ID, SFX_TRIM_ID]);
+        expect(findRule(SFX_ID)).toMatchObject({
+            scriptName: '[Dialogue Colors] Sound Effects',
+            disabled: false,
+            markdownOnly: true,
+            promptOnly: false,
+            placement: [AI_OUTPUT],
+        });
+        expect(findRule(SFX_TRIM_ID)).toMatchObject({
+            scriptName: '[Dialogue Colors] Trim Sound Effect Tags (Prompt)',
+            disabled: false,
+            markdownOnly: false,
+            promptOnly: true,
+            placement: [AI_OUTPUT],
+        });
+        expect(storage.hasInstalledTrimRules()).toBe(true);
+    });
+
+    test('an existing account that already has the trim rules gets the rules once, and the seed survives a reload', async () => {
+        await loadPage();
+        storage.ensureRegexScript();
+        serverSettings = {
+            [MODULE_NAME]: existingUserRecord(),
+            regex: clone(extensionSettings.regex.filter(rule => TRIM_IDS.includes(rule.id))),
+        };
+
+        await loadPage();
+        expect(regexIds()).toEqual(TRIM_IDS);
+        expect(storage.hasInstalledTrimRules()).toBe(false);
+        expect(storage.ensureRegexScript()).toBe(true);
+        expect(regexIds()).toEqual([...TRIM_IDS, SFX_ID, SFX_TRIM_ID]);
+        await settleSaves();
+
+        expect(serverSettings.regex.map(rule => rule.id)).toEqual([...TRIM_IDS, SFX_ID, SFX_TRIM_ID]);
+        expect(serverSettings[MODULE_NAME].ui.seededRegexRules).toEqual([SFX_ID, SFX_TRIM_ID]);
+
+        await loadPage();
+        expect(storage.hasInstalledTrimRules()).toBe(true);
+        expect(storage.ensureRegexScript()).toBe(false);
+        expect(regexIds()).toEqual([...TRIM_IDS, SFX_ID, SFX_TRIM_ID]);
+    });
+
+    test('deleting or switching off a sound effect rule sticks across reloads, while the trim rules still come back', async () => {
+        await loadPage();
+        storage.ensureRegexScript();
+        await settleSaves();
+
+        extensionSettings.regex = extensionSettings.regex.filter(rule => rule.id !== SFX_ID && rule.id !== TRIM_IDS[0]);
+        findRule(SFX_TRIM_ID).disabled = true;
+        serverSettings.regex = clone(extensionSettings.regex);
+
+        await loadPage();
+        expect(storage.hasInstalledTrimRules()).toBe(false);
+        storage.ensureRegexScript();
+        await settleSaves();
+        expect(findRule(TRIM_IDS[0])).toBeTruthy();
+        expect(findRule(SFX_ID)).toBeUndefined();
+        expect(findRule(SFX_TRIM_ID).disabled).toBe(true);
+
+        await loadPage();
+        expect(storage.hasInstalledTrimRules()).toBe(true);
+        expect(storage.ensureRegexScript()).toBe(false);
+        expect(findRule(SFX_ID)).toBeUndefined();
+        expect(findRule(SFX_TRIM_ID).disabled).toBe(true);
+    });
+
+    test('keeps edits people make to a sound effect rule', async () => {
+        await loadPage();
+        storage.ensureRegexScript();
+        findRule(SFX_ID).replaceString = '<b>$1</b>';
+        storage.ensureRegexScript();
+        expect(findRule(SFX_ID).replaceString).toBe('<b>$1</b>');
+    });
+
+    test('adds nothing while Sound effects is off', async () => {
+        await loadPage({ soundEffects: false });
+        storage.ensureRegexScript();
+        expect(regexIds()).toEqual(TRIM_IDS);
+        expect(storage.hasInstalledTrimRules()).toBe(true);
+    });
+
+    test('switching Sound effects back on restores deleted and disabled rules', async () => {
+        await loadPage();
+        storage.ensureRegexScript();
+        findRule(SFX_ID).replaceString = '<b>$1</b>';
+        findRule(SFX_ID).disabled = true;
+        extensionSettings.regex = extensionSettings.regex.filter(rule => rule.id !== SFX_TRIM_ID);
+
+        expect(storage.restoreSoundEffectRules()).toBe(true);
+        expect(findRule(SFX_ID)).toMatchObject({ disabled: false, replaceString: '<b>$1</b>' });
+        expect(findRule(SFX_TRIM_ID)).toMatchObject({ disabled: false, promptOnly: true });
+        await settleSaves();
+        expect(serverSettings.regex.map(rule => rule.id)).toEqual([...TRIM_IDS, SFX_ID, SFX_TRIM_ID]);
+
+        expect(storage.restoreSoundEffectRules()).toBe(false);
+    });
+
+    test('leaves a person\'s own rule with the same name alone', async () => {
+        serverSettings = { regex: [{ id: 'mine', scriptName: '[Dialogue Colors] Sound Effects', findRegex: '/x/g', replaceString: 'y', placement: [AI_OUTPUT] }] };
+        await loadPage();
+        storage.ensureRegexScript();
+        expect(extensionSettings.regex.filter(rule => rule.scriptName === '[Dialogue Colors] Sound Effects')).toEqual([
+            expect.objectContaining({ id: 'mine' }),
+        ]);
+        expect(findRule(SFX_TRIM_ID)).toBeTruthy();
+    });
+});
+
+describe('Dialogue Colors sound effect prompt', () => {
+    test('asks for <sfx> tags in the injected prompt and the local stealth prompt', async () => {
+        await loadPage();
+        expect(prompts.buildMinimalPromptInstruction()).toContain(`- ${prompts.SOUND_EFFECTS_PROMPT_RULE}`);
+        expect(prompts.SOUND_EFFECTS_PROMPT_RULE).toContain('<sfx>');
+        expect(prompts.flushPromptInjection()).toContain(prompts.SOUND_EFFECTS_PROMPT_RULE);
+
+        state.settings.coloringEngine = 'dom';
+        state.settings.domStealthColors = true;
+        expect(prompts.buildDomStealthColorsInstruction()).toContain(prompts.SOUND_EFFECTS_PROMPT_RULE);
+    });
+
+    test('turning Sound effects off removes the line', async () => {
+        await loadPage();
+        state.settings.soundEffects = false;
+        expect(prompts.buildMinimalPromptInstruction()).not.toContain('<sfx>');
+        expect(prompts.buildMinimalPromptInstruction()).toContain('<font color=');
+        expect(prompts.buildDomStealthColorsInstruction()).not.toContain('<sfx>');
+
+        prompts.flushPromptInjection();
+        const sent = setExtensionPrompt.mock.calls.at(-1)[1];
+        expect(sent).toContain('<font color=');
+        expect(sent).not.toContain('<sfx>');
+    });
+});
+
+describe('Dialogue Colors sound effect rendering', () => {
+    const reply = 'The door went <sfx>BOOM!</sfx> and then <sfx class="loud">knock-knock</sfx>. "Hi," <font color="#3366cc">she said</font>.';
+
+    async function installedRules() {
+        await loadPage();
+        storage.ensureRegexScript();
+        return extensionSettings.regex;
+    }
+
+    test('on screen, each tagged sound becomes a styled span', async () => {
+        const shown = applyRegexScriptList(reply, await installedRules(), AI_OUTPUT, { isMarkdown: true });
+        expect(shown).toBe('The door went <span class="dc-sfx">BOOM!</span> and then <span class="dc-sfx">knock-knock</span>. "Hi," <font color="#3366cc">she said</font>.');
+    });
+
+    test('the copy sent to the AI keeps the word and drops the tag', async () => {
+        const sent = applyRegexScriptList(`${reply} Stray </sfx> tag.`, await installedRules(), AI_OUTPUT, { isPrompt: true });
+        expect(sent).toBe('The door went BOOM! and then knock-knock. "Hi," she said. Stray  tag.');
+    });
+
+    test('the saved message itself is left as written', async () => {
+        expect(applyRegexScriptList(reply, await installedRules(), AI_OUTPUT, {})).toBe(reply);
+    });
+
+    test('a tag left open across lines is not styled', async () => {
+        const text = '<sfx>CRA\nSH</sfx>';
+        expect(applyRegexScriptList(text, await installedRules(), AI_OUTPUT, { isMarkdown: true })).toBe(text);
+    });
+
+    test('the on-screen rule stays a plain class swap without macros or captures beyond $1', async () => {
+        await loadPage();
+        expect(storage.SOUND_EFFECTS_RULE.replaceString).toBe('<span class="dc-sfx">$1</span>');
+        expect(storage.SOUND_EFFECTS_RULE.replaceString).not.toContain('{{');
+    });
+});
+
+describe('Dialogue Colors sound effect styles', () => {
+    const css = readFileSync(new URL(`${EXTENSION}/style.css`, import.meta.url), 'utf8');
+    const sheet = parse(css).stylesheet.rules;
+    const declarations = rule => Object.fromEntries((rule.declarations || [])
+        .filter(item => item.type === 'declaration')
+        .map(item => [item.property, item.value]));
+
+    test('styles the sanitised class with theme colours and a one-off animation', () => {
+        const base = sheet.find(rule => rule.type === 'rule' && rule.selectors.includes('.custom-dc-sfx'));
+        const values = declarations(base);
+        expect(values.animation).toMatch(/^dc-sfx-pop \d+ms ease-out 1$/);
+        expect(values.color).toContain('var(--neco-ginger');
+        expect(Object.values(values).join(' ')).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+    });
+
+    test('stops the animation for reduced motion, both the system setting and the app setting', () => {
+        const media = sheet.filter(rule => rule.type === 'media' && rule.media.includes('prefers-reduced-motion: reduce'));
+        const guarded = media.flatMap(rule => rule.rules)
+            .filter(rule => rule.type === 'rule' && rule.selectors.includes('.custom-dc-sfx'));
+        expect(guarded.map(rule => declarations(rule).animation)).toContain('none');
+
+        const appSetting = sheet.find(rule => rule.type === 'rule' && rule.selectors.includes('body.reduced-motion .custom-dc-sfx'));
+        expect(declarations(appSetting).animation).toBe('none');
+    });
+
+    test('holds the animation while a reply is still streaming', () => {
+        const streaming = sheet.find(rule => rule.type === 'rule' && rule.selectors.includes('body[data-generating] .custom-dc-sfx'));
+        expect(declarations(streaming)['animation-play-state']).toBe('paused');
+    });
+});

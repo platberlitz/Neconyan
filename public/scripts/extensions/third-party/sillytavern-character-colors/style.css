@@ -1667,6 +1667,59 @@ body.dc-mark-uncertain [data-dc-colored][data-dc-confidence="low"] {
     }
 }
 
+/* Sound effects the AI wraps in <sfx>, drawn by the [Dialogue Colors] Sound
+   Effects regex rule. Chat HTML is sanitised, so the class gains 'custom-'.
+   The fill is reset so a gradient line around the word cannot hide it. */
+.custom-dc-sfx {
+    display: inline-block;
+    max-width: 100%;
+    color: color-mix(in oklab, var(--neco-ginger, currentColor) 55%, currentColor);
+    -webkit-text-fill-color: currentColor;
+    font-weight: 800;
+    font-style: italic;
+    letter-spacing: 0.04em;
+    text-shadow: 0 0 0.45em color-mix(in oklab, currentColor 40%, transparent);
+    transform-origin: 50% 65%;
+    animation: dc-sfx-pop 520ms ease-out 1;
+}
+
+/* Pale accents wash out on light surfaces, so light themes start from the
+   contrast-adjusted deep accent. */
+:root[data-sb-surface-tone='light'] .custom-dc-sfx {
+    color: color-mix(in oklab, var(--neco-accent-deep, var(--neco-ginger, currentColor)) 80%, currentColor);
+}
+
+/* A streamed reply is redrawn on every chunk, which would restart the pop each
+   time. It waits at rest until the reply is finished, then plays once. */
+body[data-generating] .custom-dc-sfx {
+    animation-play-state: paused;
+}
+
+@keyframes dc-sfx-pop {
+    0% {
+        transform: none;
+    }
+
+    30% {
+        transform: scale(1.22) rotate(-4deg);
+        text-shadow: 0 0 0.8em color-mix(in oklab, currentColor 75%, transparent);
+    }
+
+    100% {
+        transform: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .custom-dc-sfx {
+        animation: none;
+    }
+}
+
+body.reduced-motion .custom-dc-sfx {
+    animation: none;
+}
+
 #dc-ext .dc-appearance-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

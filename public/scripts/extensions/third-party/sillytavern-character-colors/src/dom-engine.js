@@ -2126,7 +2126,8 @@ function collectNarratorTextNodes(mesText) {
         acceptNode(node) {
             if (!node.nodeValue?.trim()) return nodeFilter.FILTER_REJECT;
             const parent = node.parentElement;
-            if (!parent || parent.closest('q, em, font, script, style, textarea, pre, code, [data-dc-colored], [data-dc-narrator], .dc-auto-colorize-indicator')) {
+            // A sound effect keeps its own tint instead of the narrator colour.
+            if (!parent || parent.closest('q, em, font, script, style, textarea, pre, code, [data-dc-colored], [data-dc-narrator], .dc-auto-colorize-indicator, .custom-dc-sfx')) {
                 return nodeFilter.FILTER_REJECT;
             }
             return nodeFilter.FILTER_ACCEPT;

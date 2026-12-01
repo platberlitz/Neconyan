@@ -193,6 +193,43 @@ const CSS_EFFECTS_TRIM_RULE = Object.freeze({
     maxDepth: null,
 });
 
+// The sound effect rules are offered once. Unlike the trim rules above, they are
+// never re-added or re-enabled automatically, so deleting or switching one off on
+// the Regex page sticks. Turning Sound effects back on restores them.
+export const SOUND_EFFECTS_RULE = Object.freeze({
+    id: 'dialogue-colors:sound-effects:v1',
+    scriptName: '[Dialogue Colors] Sound Effects',
+    findRegex: '/<sfx(?:\\s[^<>]*)?>([^<>\\n]+?)<\\/sfx\\s*>/gi',
+    replaceString: '<span class="dc-sfx">$1</span>',
+    trimStrings: Object.freeze([]),
+    placement: Object.freeze([2]),
+    disabled: false,
+    markdownOnly: true,
+    promptOnly: false,
+    runOnEdit: true,
+    substituteRegex: 0,
+    minDepth: null,
+    maxDepth: null,
+});
+
+export const SOUND_EFFECTS_TRIM_RULE = Object.freeze({
+    id: 'dialogue-colors:trim-sound-effect-tags:v1',
+    scriptName: '[Dialogue Colors] Trim Sound Effect Tags (Prompt)',
+    findRegex: '/<\\/?sfx(?:\\s[^<>]*)?\\/?>/gi',
+    replaceString: '',
+    trimStrings: Object.freeze([]),
+    placement: Object.freeze([2]),
+    disabled: false,
+    markdownOnly: false,
+    promptOnly: true,
+    runOnEdit: true,
+    substituteRegex: 0,
+    minDepth: null,
+    maxDepth: null,
+});
+
+const SOUND_EFFECT_RULES = Object.freeze([SOUND_EFFECTS_RULE, SOUND_EFFECTS_TRIM_RULE]);
+
 export function normalizeToggleSettings() {
     normalizeCurrentColorStorageScope();
     pruneInactiveSettings();
@@ -5519,18 +5556,98 @@ export function initAutoSync() {
     }
 }
 
-// The host saves settings often; checking three ids is enough to know the rules
-// this extension owns are already there and no setup task is needed.
+function readSeededRegexRuleIds(record) {
+    const ids = record?.ui?.seededRegexRules;
+    return Array.isArray(ids) ? ids.filter(id => typeof id === 'string') : [];
+}
+
+function hasSeededSoundEffectRules() {
+    try {
+        const seeded = readSeededRegexRuleIds(getAutoSyncRecord(false));
+        return SOUND_EFFECT_RULES.every(rule => seeded.includes(rule.id));
+    } catch {
+        return false;
+    }
+}
+
+function hasUnownedRuleNamed(rule) {
+    return extension_settings.regex.some(candidate => candidate?.id !== rule.id && candidate?.scriptName === rule.scriptName);
+}
+
+function addSoundEffectRule(rule) {
+    extension_settings.regex.push({ ...rule, trimStrings: [], placement: [2] });
+}
+
+function rememberSeededSoundEffectRules(record, seeded) {
+    if (!isPlainObject(record.ui)) record.ui = {};
+    record.ui.seededRegexRules = seeded;
+}
+
+// Each sound effect rule is added once per account, then left alone.
+function seedSoundEffectRules() {
+    const record = getAutoSyncRecord(true);
+    const seeded = readSeededRegexRuleIds(record);
+    let changed = false;
+    for (const rule of SOUND_EFFECT_RULES) {
+        if (seeded.includes(rule.id)) continue;
+        const present = extension_settings.regex.some(candidate => candidate?.id === rule.id);
+        if (!present && !hasUnownedRuleNamed(rule)) addSoundEffectRule(rule);
+        seeded.push(rule.id);
+        changed = true;
+    }
+    if (changed) rememberSeededSoundEffectRules(record, seeded);
+    return changed;
+}
+
+// Switching Sound effects on is an explicit request, so this puts back a rule the
+// user deleted and switches a disabled one on again. Their own edits stay.
+export function restoreSoundEffectRules() {
+    try {
+        if (!extension_settings || typeof extension_settings !== 'object') return false;
+        if (!Array.isArray(extension_settings.regex)) extension_settings.regex = [];
+        const record = getAutoSyncRecord(true);
+        const seeded = readSeededRegexRuleIds(record);
+        let changed = false;
+        for (const rule of SOUND_EFFECT_RULES) {
+            const owned = extension_settings.regex.find(candidate => candidate?.id === rule.id);
+            if (owned) {
+                if (owned.disabled) {
+                    owned.disabled = false;
+                    changed = true;
+                }
+            } else if (!hasUnownedRuleNamed(rule)) {
+                addSoundEffectRule(rule);
+                changed = true;
+            }
+            if (!seeded.includes(rule.id)) {
+                seeded.push(rule.id);
+                changed = true;
+            }
+        }
+        if (changed) {
+            rememberSeededSoundEffectRules(record, seeded);
+            queueImmediateSettingsSave();
+        }
+        return changed;
+    } catch (e) {
+        console.error('[Dialogue Colors] Failed to restore the sound effect rules:', e);
+        return false;
+    }
+}
+
+// The host saves settings often; checking three ids (plus the sound effect seed
+// record) is enough to know no setup task is needed.
 export function hasInstalledTrimRules() {
     const rules = Array.isArray(extension_settings?.regex) ? extension_settings.regex : [];
     const has = rule => rules.some(candidate => candidate?.id === rule.id && candidate?.scriptName === rule.scriptName);
-    return has(FONT_TRIM_RULE) && has(COLOR_BLOCK_TRIM_RULE) && has(CSS_EFFECTS_TRIM_RULE);
+    if (!(has(FONT_TRIM_RULE) && has(COLOR_BLOCK_TRIM_RULE) && has(CSS_EFFECTS_TRIM_RULE))) return false;
+    return settings.soundEffects === false || hasSeededSoundEffectRules();
 }
 
 export function ensureRegexScript() {
     try {
         let changed = false;
-        if (!extension_settings || typeof extension_settings !== 'object') return;
+        if (!extension_settings || typeof extension_settings !== 'object') return false;
         if (!Array.isArray(extension_settings.regex)) extension_settings.regex = [];
 
         const isLegacyOwnedFontRule = rule => ((rule?.id === LEGACY_FONT_TRIM_RULE_ID
@@ -5637,9 +5754,12 @@ export function ensureRegexScript() {
             });
             changed = true;
         }
+        if (settings.soundEffects !== false && seedSoundEffectRules()) changed = true;
         if (changed) queueImmediateSettingsSave();
+        return changed;
     } catch (e) {
         console.error('[Dialogue Colors] Failed to import regex scripts:', e);
+        return false;
     }
 }
 

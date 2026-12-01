@@ -242,6 +242,14 @@ export function buildCustomPalettePrompt() {
     return `Use palette "${paletteName}": ${colors}.${notesPart} Prefer these for new characters.`;
 }
 
+// The tag is styled on screen by the [Dialogue Colors] Sound Effects regex rule
+// and removed from the copy sent back to the AI by its prompt-only partner.
+export const SOUND_EFFECTS_PROMPT_RULE = 'Sound effects: wrap each standalone sound-effect word in the narration (onomatopoeia such as BOOM, Crash!, thud, knock-knock) in <sfx>...</sfx>, e.g. <sfx>CRASH!</sfx>. <sfx> is the one extra tag you may add. Keep the word exactly as written, leave ordinary verbs such as "creaked" untagged, and never put <sfx> inside quoted dialogue or an HTML attribute.';
+
+function pushSoundEffectsPromptRule(parts) {
+    if (settings.soundEffects !== false) parts.push(`- ${SOUND_EFFECTS_PROMPT_RULE}`);
+}
+
 export function buildMinimalPromptInstruction() {
     if (!settings.enabled) return '';
     const { mode, minLightness, maxLightness } = getThemeLightnessBounds();
@@ -293,6 +301,7 @@ export function buildMinimalPromptInstruction() {
     }
     const excludedSpeakerRule = buildExcludedSpeakerPromptRule();
     if (excludedSpeakerRule) parts.push(`- ${excludedSpeakerRule}`);
+    pushSoundEffectsPromptRule(parts);
 
     parts.push(...buildColorMetadataPromptLines());
     return parts.join('\n');
@@ -332,6 +341,7 @@ export function buildDomStealthColorsInstruction() {
         if (paletteDesc) parts.push(`- ${paletteDesc}`);
     }
     if (thoughtSymbolTrackingPrompt) parts.push(`- ${thoughtSymbolTrackingPrompt}`);
+    pushSoundEffectsPromptRule(parts);
     return parts.join('\n');
 }
 

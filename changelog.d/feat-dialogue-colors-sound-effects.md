@@ -1,0 +1,1 @@
+**Dialogue Colors** now asks the AI to mark sound effects such as BOOM and shows them bold, tinted with your accent and with a short pop, through a **[Dialogue Colors] Sound Effects** regex rule you can delete or switch off for good, and the **Sound effects** switch in its Appearance settings turns the whole thing off or back on.
