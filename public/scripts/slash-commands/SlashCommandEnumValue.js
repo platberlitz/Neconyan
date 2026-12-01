@@ -58,8 +58,9 @@ export class SlashCommandEnumValue {
      * @param {(input:string)=>boolean?} matchProvider - A custom function to match autocomplete input instead of startsWith/includes/fuzzy. Should only be used for generic options like "any number" or "any string". "input" is the part of the text that is getting auto completed.
      * @param {(input:string)=>string?} valueProvider - A function returning a value to be used in autocomplete instead of the enum value. "input" is the part of the text that is getting auto completed. By default, values with a valueProvider will not be selectable in the autocomplete (with tab/enter).
      * @param {boolean?} makeSelectable - Set to true to make the value selectable (through tab/enter) even though a valueProvider exists.
+     * @param {'hint'|'literal'} displayRole - Free-input hints translate. Literal examples and selectable values retain their spelling.
      */
-    constructor(value, description = null, type = 'enum', typeIcon = '◊', matchProvider = null, valueProvider = null, makeSelectable = false) {
+    constructor(value, description = null, type = 'enum', typeIcon = '◊', matchProvider = null, valueProvider = null, makeSelectable = false, displayRole = valueProvider && !makeSelectable ? 'hint' : 'literal') {
         this.value = value;
         this.description = description;
         this.type = type ?? 'enum';
@@ -67,6 +68,7 @@ export class SlashCommandEnumValue {
         this.matchProvider = matchProvider;
         this.valueProvider = valueProvider;
         this.makeSelectable = makeSelectable;
+        this.displayRole = displayRole;
     }
 
     toString() {

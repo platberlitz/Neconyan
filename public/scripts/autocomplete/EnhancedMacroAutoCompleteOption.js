@@ -3,7 +3,7 @@
  * Reuses rendering logic from MacroBrowser for consistency and DRY.
  */
 
-import { translate } from '../i18n.js';
+import { localizeMessage, t, translate } from '../i18n.js';
 import { AutoCompleteOption } from './AutoCompleteOption.js';
 import {
     formatMacroSignature,
@@ -184,6 +184,7 @@ export class EnhancedMacroAutoCompleteOption extends AutoCompleteOption {
         // Name with character spans for fuzzy highlighting
         const nameEl = document.createElement('span');
         nameEl.classList.add('name', 'monospace');
+        nameEl.setAttribute('data-i18n-ignore', '');
 
         // Build signature with individual character spans
         // When noBraces is true, show just the macro name without {{ }}
@@ -234,11 +235,8 @@ export class EnhancedMacroAutoCompleteOption extends AutoCompleteOption {
         const frag = document.createDocumentFragment();
 
         // Check for arity warnings
-        const warning = this.#getArityWarning();
-        if (warning) {
-            const warningEl = this.#renderWarning(warning);
-            frag.append(warningEl);
-        }
+        const warning = this.#renderArityWarning();
+        if (warning) frag.append(warning);
 
         // Show scoped content info banner if we're in scoped content
         if (this.#context?.isInScopedContent) {
@@ -273,9 +271,9 @@ export class EnhancedMacroAutoCompleteOption extends AutoCompleteOption {
 
     /**
      * Checks for arity-related warnings based on the current context.
-     * @returns {string|null} Warning message, or null if no warning.
+     * @returns {HTMLElement|null} Warning banner, or null if no warning.
      */
-    #getArityWarning() {
+    #renderArityWarning() {
         if (!this.#context) return null;
 
         const argCount = this.#context.args.length;
@@ -285,7 +283,7 @@ export class EnhancedMacroAutoCompleteOption extends AutoCompleteOption {
 
         // Check for too many arguments (only if no list args)
         if (!hasList && argCount > maxArgs) {
-            return `Too many arguments: this macro accepts ${maxArgs === 0 ? 'no arguments' : `up to ${maxArgs} argument${maxArgs === 1 ? '' : 's'}`}, but ${argCount} provided.`;
+            return this.#renderWarning(`Too many arguments: this macro accepts ${maxArgs === 0 ? 'no arguments' : `up to ${maxArgs} argument${maxArgs === 1 ? '' : 's'}`}, but ${argCount} provided.`);
         }
 
         // Check for space-separated arg on macro that doesn't support it
@@ -293,17 +291,17 @@ export class EnhancedMacroAutoCompleteOption extends AutoCompleteOption {
         // So it's valid for macros with maxArgs <= 2 (or with list args)
         if (this.#context.hasSpaceArgContent) {
             if (maxArgs === 0 && !hasList) {
-                return 'This macro does not accept any arguments. Remove the space or use a different macro.';
+                return this.#renderWarning('This macro does not accept any arguments. Remove the space or use a different macro.');
             }
             if (!hasList && maxArgs > 2) {
-                return `Space-separated syntax only works for macros with up to 2 arguments. Use :: separators instead: {{${this.#macro.name}::arg1::arg2}}`;
+                return this.#renderWarning(`Space-separated syntax only works for macros with up to 2 arguments. Use :: separators instead: {{${this.#macro.name}::arg1::arg2}}`, true);
             }
         }
 
         // Check if trying to add args to a no-arg macro via ::
         // List-arg macros can accept args even if maxArgs === 0
         if (this.#context.separatorCount > 0 && maxArgs === 0 && !hasList) {
-            return 'This macro does not accept any arguments.';
+            return this.#renderWarning('This macro does not accept any arguments.');
         }
 
         // Check list bounds (min/max) if the macro has a list with constraints
@@ -314,15 +312,15 @@ export class EnhancedMacroAutoCompleteOption extends AutoCompleteOption {
 
             if (listItemCount < listMin) {
                 const needed = listMin - listItemCount;
-                return listMin === 1
+                return this.#renderWarning(listMin === 1
                     ? `Not enough list items yet: this macro requires at least ${listMin} item, but only ${listItemCount} provided. Add ${needed} more.`
-                    : `Not enough list items yet: this macro requires at least ${listMin} items, but only ${listItemCount} provided. Add ${needed} more.`;
+                    : `Not enough list items yet: this macro requires at least ${listMin} items, but only ${listItemCount} provided. Add ${needed} more.`);
             }
 
             if (listMax !== null && listItemCount > listMax) {
-                return listMax === 1
+                return this.#renderWarning(listMax === 1
                     ? `Too many list items: this macro accepts at most ${listMax} item, but ${listItemCount} provided.`
-                    : `Too many list items: this macro accepts at most ${listMax} items, but ${listItemCount} provided.`;
+                    : `Too many list items: this macro accepts at most ${listMax} items, but ${listItemCount} provided.`);
             }
         }
 
@@ -332,9 +330,10 @@ export class EnhancedMacroAutoCompleteOption extends AutoCompleteOption {
     /**
      * Renders a warning banner.
      * @param {string} message - The warning message.
+     * @param {boolean} [includesMacroName] - Preserve the typed name inside the translated warning.
      * @returns {HTMLElement}
      */
-    #renderWarning(message) {
+    #renderWarning(message, includesMacroName = false) {
         const warning = document.createElement('div');
         warning.classList.add('macro-ac-warning');
 
@@ -343,7 +342,8 @@ export class EnhancedMacroAutoCompleteOption extends AutoCompleteOption {
         warning.append(icon);
 
         const text = document.createElement('span');
-        text.textContent = message;
+        if (includesMacroName) text.setAttribute('data-i18n-ignore', '');
+        text.textContent = includesMacroName ? localizeMessage(message) : message;
         warning.append(text);
 
         return warning;
@@ -506,7 +506,7 @@ export class MacroFlagAutoCompleteOption extends AutoCompleteOption {
     renderItem() {
         // Use base class makeItem for consistent styling
         const li = this.makeItem(
-            `${this.#flagDef.type} ${this.#flagDef.name}`, // Display: "? Optional"
+            `${this.#flagDef.type} ${translate(this.#flagDef.name)}`, // Display: "? Optional"
             '🚩',
             true, // noSlash
             [], // namedArguments
@@ -653,7 +653,7 @@ export class VariableShorthandAutoCompleteOption extends AutoCompleteOption {
      */
     renderItem() {
         const li = this.makeItem(
-            `${this.#varDef.type} ${this.#varDef.name}`,
+            `${this.#varDef.type} ${translate(this.#varDef.name)}`,
             '📦',
             true, // noSlash
             [], // namedArguments
@@ -877,13 +877,13 @@ export class VariableNameAutoCompleteOption extends AutoCompleteOption {
         // Description
         const desc = document.createElement('p');
         const variableSuggestion = this.#scope === 'local'
-            ? 'Local variables are scoped to the current chat.'
-            : 'Global variables are shared across all chats.';
-        if (this.#isNewVariable) {
-            desc.textContent = `Creates a new ${scopeLabel.toLowerCase()} variable named "${this.#varName}". ${variableSuggestion}`;
-        } else {
-            desc.textContent = `Access or modify the ${scopeLabel.toLowerCase()} variable "${this.#varName}". ${variableSuggestion}`;
-        }
+            ? t`Local variables are scoped to the current chat.`
+            : t`Global variables are shared across all chats.`;
+        const scope = translate(this.#scope, scopeLabel);
+        desc.setAttribute('data-i18n-ignore', '');
+        desc.textContent = this.#isNewVariable
+            ? t`Creates a new ${scope} variable named "${this.#varName}". ${variableSuggestion}`
+            : t`Access or modify the ${scope} variable "${this.#varName}". ${variableSuggestion}`;
         details.append(desc);
 
         // Usage examples
@@ -1058,7 +1058,7 @@ export class VariableOperatorAutoCompleteOption extends AutoCompleteOption {
      */
     renderItem() {
         const li = this.makeItem(
-            `${this.#operatorDef.symbol} ${this.#operatorDef.name}`,
+            `${this.#operatorDef.symbol} ${translate(this.#operatorDef.name)}`,
             '⚡',
             true, // noSlash
             [], // namedArguments
@@ -1136,7 +1136,7 @@ export class VariableValueContextAutoCompleteOption extends AutoCompleteOption {
      */
     renderItem() {
         const li = this.makeItem(
-            '<value>',
+            translate(`<${translate('value')}>`, '<value>'),
             '📝',
             true, // noSlash
             [], // namedArguments
@@ -1279,6 +1279,7 @@ export class MacroClosingTagAutoCompleteOption extends AutoCompleteOption {
         // Name element with character spans
         const nameEl = document.createElement('span');
         nameEl.classList.add('name', 'monospace');
+        nameEl.setAttribute('data-i18n-ignore', '');
         // Display full closing tag like other macros show full syntax
         const displayName = `{{/${this.#macroName}}}`;
         for (const char of displayName) {
@@ -1308,10 +1309,16 @@ export class MacroClosingTagAutoCompleteOption extends AutoCompleteOption {
             content.append(optionalBadge);
             content.append(' ');
 
-            const nestingInfo = this.#nestingLevel > 0 ? ` (nested ${this.#nestingLevel} level${this.#nestingLevel > 1 ? 's' : ''} deep)` : '';
-            content.append(document.createTextNode(`Optionally close {{${this.#macroName}}}${nestingInfo}`));
+            const nestingInfo = this.#nestingLevel === 1
+                ? t`(nested ${this.#nestingLevel} level deep)`
+                : t`(nested ${this.#nestingLevel} levels deep)`;
+            const caption = document.createElement('span');
+            caption.setAttribute('data-i18n-ignore', '');
+            caption.textContent = t`Optionally close {{${this.#macroName}}}${this.#nestingLevel > 0 ? ` ${nestingInfo}` : ''}`;
+            content.append(caption);
         } else {
-            content.textContent = `Close the {{${this.#macroName}}} scoped macro.`;
+            content.setAttribute('data-i18n-ignore', '');
+            content.textContent = localizeMessage(`Close the {{${this.#macroName}}} scoped macro.`);
         }
 
         help.append(content);
@@ -1345,17 +1352,18 @@ export class MacroClosingTagAutoCompleteOption extends AutoCompleteOption {
 
         // Description
         const desc = document.createElement('p');
-        if (this.#isOptional) {
-            desc.textContent = `Optionally inserts the closing tag {{/${this.#macroName}}}. The scoped content for this macro is optional - you can close it or leave it open.`;
-            if (this.#nestingLevel > 0) {
-                const nestingSpan = document.createElement('span');
-                nestingSpan.textContent = this.#nestingLevel === 1
-                    ? `This scope is nested ${this.#nestingLevel} level deep.`
-                    : `This scope is nested ${this.#nestingLevel} levels deep.`;
-                desc.append(document.createTextNode(' '), nestingSpan);
-            }
-        } else {
-            desc.textContent = `Inserts the closing tag {{/${this.#macroName}}} to complete the scoped macro. The content between the opening and closing tags will be passed as the last argument.`;
+        const caption = document.createElement('span');
+        caption.setAttribute('data-i18n-ignore', '');
+        caption.textContent = this.#isOptional
+            ? localizeMessage(`Optionally inserts the closing tag {{/${this.#macroName}}}. The scoped content for this macro is optional - you can close it or leave it open.`)
+            : localizeMessage(`Inserts the closing tag {{/${this.#macroName}}} to complete the scoped macro. The content between the opening and closing tags will be passed as the last argument.`);
+        desc.append(caption);
+        if (this.#isOptional && this.#nestingLevel > 0) {
+            const nestingSpan = document.createElement('span');
+            nestingSpan.textContent = this.#nestingLevel === 1
+                ? `This scope is nested ${this.#nestingLevel} level deep.`
+                : `This scope is nested ${this.#nestingLevel} levels deep.`;
+            desc.append(document.createTextNode(' '), nestingSpan);
         }
         details.append(desc);
 
@@ -1819,7 +1827,7 @@ export class SimpleAutoCompleteOption extends AutoCompleteOption {
     /** @type {string} */
     #description;
 
-    /** @type {string|null} */
+    /** @type {string|(() => DocumentFragment)|null} */
     #detailedDescription;
 
     /**
@@ -1827,7 +1835,7 @@ export class SimpleAutoCompleteOption extends AutoCompleteOption {
      * @param {string} config.name - The option name/key (used for matching).
      * @param {string} [config.symbol=' '] - Icon/symbol shown in the type column.
      * @param {string} [config.description=''] - Short description shown inline.
-     * @param {string} [config.detailedDescription] - Longer description for details panel (supports HTML). Falls back to description if not provided.
+     * @param {string|(() => DocumentFragment)} [config.detailedDescription] - Longer description as HTML or a fragment builder. Falls back to description if not provided.
      * @param {string} [config.type='simple'] - Type identifier for CSS/data attributes.
      */
     constructor({ name, symbol = ' ', description = '', detailedDescription = null, type = 'simple' }) {
@@ -1841,7 +1849,7 @@ export class SimpleAutoCompleteOption extends AutoCompleteOption {
         return this.#description;
     }
 
-    /** @returns {string} */
+    /** @returns {string|(() => DocumentFragment)} */
     get detailedDescription() {
         return this.#detailedDescription ?? this.#description;
     }
@@ -1866,6 +1874,7 @@ export class SimpleAutoCompleteOption extends AutoCompleteOption {
         specs.classList.add('specs');
         const nameSpan = document.createElement('span');
         nameSpan.classList.add('name', 'monospace');
+        nameSpan.setAttribute('data-i18n-ignore', '');
         this.name.split('').forEach(char => {
             const span = document.createElement('span');
             span.textContent = char;
@@ -1884,7 +1893,8 @@ export class SimpleAutoCompleteOption extends AutoCompleteOption {
         help.classList.add('help');
         const content = document.createElement('span');
         content.classList.add('helpContent');
-        content.textContent = this.#description;
+        content.setAttribute('data-i18n-ignore', '');
+        content.textContent = localizeMessage(this.#description);
         help.append(content);
         li.append(help);
 
@@ -1902,6 +1912,7 @@ export class SimpleAutoCompleteOption extends AutoCompleteOption {
         specs.classList.add('specs');
         const nameDiv = document.createElement('div');
         nameDiv.classList.add('name', 'monospace');
+        nameDiv.setAttribute('data-i18n-ignore', '');
         nameDiv.textContent = this.name;
         specs.append(nameDiv);
         frag.append(specs);
@@ -1910,7 +1921,8 @@ export class SimpleAutoCompleteOption extends AutoCompleteOption {
         if (this.detailedDescription) {
             const helpDiv = document.createElement('div');
             helpDiv.classList.add('help');
-            helpDiv.innerHTML = this.detailedDescription;
+            if (typeof this.detailedDescription === 'function') helpDiv.append(this.detailedDescription());
+            else helpDiv.innerHTML = this.detailedDescription;
             frag.append(helpDiv);
         }
 

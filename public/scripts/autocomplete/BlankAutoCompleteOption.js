@@ -16,6 +16,7 @@ export class BlankAutoCompleteOption extends AutoCompleteOption {
         const li = document.createElement('li'); {
             li.classList.add('item');
             li.classList.add('blank');
+            li.setAttribute('data-i18n-ignore', '');
             li.textContent = this.name;
         }
         return li;

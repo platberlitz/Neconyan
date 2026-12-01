@@ -1,5 +1,6 @@
 import { AutoCompleteOption } from '../autocomplete/AutoCompleteOption.js';
 import { SlashCommand } from './SlashCommand.js';
+import { enumDisplayText } from './SlashCommandHelp.js';
 import { SlashCommandEnumValue } from './SlashCommandEnumValue.js';
 
 export class SlashCommandEnumAutoCompleteOption extends AutoCompleteOption {
@@ -31,7 +32,7 @@ export class SlashCommandEnumAutoCompleteOption extends AutoCompleteOption {
 
     renderItem() {
         let li;
-        li = this.makeItem(this.name, this.typeIcon, true, [], [], null, this.enumValue.description);
+        li = this.makeItem(enumDisplayText(this.enumValue), this.typeIcon, true, [], [], null, this.enumValue.description);
         li.setAttribute('data-name', this.name);
         li.setAttribute('data-option-type', this.type);
         return li;
