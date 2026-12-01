@@ -15974,6 +15974,8 @@
   "Show floating legend": "Show floating legend",
   "Auto-recolor after changes": "Auto-recolor after changes",
   "Bold all colored text": "Bold all colored text",
+  "Sound effects": "Sound effects",
+  "Does nothing with 'Use the colorize profile', or with 'Local (DOM-only)' unless 'Ask for hidden speaker color blocks' is on.": "Does nothing with 'Use the colorize profile', or with 'Local (DOM-only)' unless 'Ask for hidden speaker color blocks' is on.",
   "Colorize profile": "Colorize profile",
   "Use main chat AI": "Use main chat AI",
   "Prompt depth": "Prompt depth",

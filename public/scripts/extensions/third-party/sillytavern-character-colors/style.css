@@ -724,6 +724,11 @@ body.dc-mark-uncertain [data-dc-colored][data-dc-confidence="low"] {
     gap: 6px;
 }
 
+/* A switch with a note under it takes the whole row, so the note reads as one line. */
+#dc-ext .dc-toggle-grid > .dc-toggle-with-note {
+    grid-column: 1 / -1;
+}
+
 #dc-ext .dc-danger-zone {
     border-color: color-mix(in srgb, var(--dc-danger) 65%, var(--dc-border));
     background: color-mix(in srgb, var(--dc-surface-strong) 88%, var(--dc-danger-soft));
@@ -1665,6 +1670,69 @@ body.dc-mark-uncertain [data-dc-colored][data-dc-confidence="low"] {
     [data-dc-colored] {
         transition: none !important;
     }
+}
+
+/* Sound effects the AI wraps in <sfx>, drawn by the [Dialogue Colors] Sound
+   Effects regex rule. Chat HTML is sanitised, so the class gains 'custom-'.
+   Every tint comes from the accent and is mixed with the line's own text
+   colour, which the theme already keeps readable, so the word follows accent
+   changes live. The fill is reset so a gradient line cannot hide it. */
+.custom-dc-sfx {
+    display: inline-block;
+    max-width: 100%;
+    color: color-mix(in oklab, var(--neco-ginger, currentColor) 55%, currentColor);
+    -webkit-text-fill-color: currentColor;
+    font-weight: 800;
+    font-style: italic;
+    letter-spacing: 0.04em;
+    text-shadow: 0 0 0.45em color-mix(in oklab, var(--neco-ginger, currentColor) 45%, transparent);
+    transform-origin: 50% 65%;
+}
+
+/* Pale accents wash out on light surfaces, so light themes start from the
+   contrast-adjusted deep accent. */
+:root[data-sb-surface-tone='light'] .custom-dc-sfx {
+    color: color-mix(in oklab, var(--neco-accent-deep, var(--neco-ginger, currentColor)) 80%, currentColor);
+}
+
+/* Only a reply that has just arrived pops. src/sound-effect-pop.js marks that
+   message and takes the mark off once the pop has played, so opening a chat,
+   swiping back or a redraw leaves the words still. */
+.mes[data-dc-sfx-pop] .custom-dc-sfx {
+    animation: dc-sfx-pop 520ms ease-out 1;
+}
+
+/* Agents can still be redrawing the reply while the Send lock is held, which
+   would restart the pop. It waits at rest until the lock is released. */
+body[data-generating] .mes[data-dc-sfx-pop] .custom-dc-sfx {
+    animation-play-state: paused;
+}
+
+@keyframes dc-sfx-pop {
+    0% {
+        transform: none;
+    }
+
+    30% {
+        transform: scale(1.22) rotate(-4deg);
+        text-shadow:
+            0 0 0.35em color-mix(in oklab, var(--neco-ginger, currentColor) 70%, transparent),
+            0 0 0.9em color-mix(in oklab, var(--neco-ginger-hover, var(--neco-ginger, currentColor)) 60%, transparent);
+    }
+
+    100% {
+        transform: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .mes[data-dc-sfx-pop] .custom-dc-sfx {
+        animation: none;
+    }
+}
+
+body.reduced-motion .mes[data-dc-sfx-pop] .custom-dc-sfx {
+    animation: none;
 }
 
 #dc-ext .dc-appearance-grid {
