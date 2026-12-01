@@ -1,6 +1,7 @@
 import { online_status } from '../../script.js';
 import { t, translate } from '../i18n.js';
 import { foldSearchText } from '../util/fuzzy-search.js';
+import { adoptLoadedImages, collectLoadedImages } from '../loaded-images.js';
 import { imageInputIssueDetail, isImageInputIssue } from '../prompt-media-policy.js';
 import { setConversationInterfaceActive } from './chrome.js';
 import { CHROME_IDS, DEFAULT_BRANCH_ID, DEFAULT_SETTINGS, SETTINGS_FIELDS } from './constants.js';
@@ -177,6 +178,8 @@ export function renderPalsRail() {
 
     conversationState.lastPalsRailFingerprint = fingerprint;
     list.dataset.sbConversationFingerprint = fingerprint;
+    // A new message changes each row's preview, so the rail redraws; its portraits keep their loaded pictures.
+    const keptImages = collectLoadedImages(list);
     list.textContent = '';
 
     if (!pals.length) {
@@ -184,6 +187,7 @@ export function renderPalsRail() {
         empty.className = 'sb-conversation-empty';
         empty.innerHTML = '<img class="sb-conversation-empty-illustration" src="/img/neconyan/sleepy-chat.webp" alt="" width="536" height="436" aria-hidden="true" loading="lazy" decoding="async"><span>Choose Solo chat to invite a character.</span>';
         list.appendChild(empty);
+        adoptLoadedImages(list, keptImages);
         filterConversationPals();
         updateConversationNotificationIndicators();
         return;
@@ -336,6 +340,7 @@ export function renderPalsRail() {
         row.append(button, deleteButton, branchList);
         list.appendChild(row);
     }
+    adoptLoadedImages(list, keptImages);
     filterConversationPals();
     updateConversationNotificationIndicators();
 }

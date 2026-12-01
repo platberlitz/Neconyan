@@ -242,9 +242,10 @@ function rememberExpressionMessage(message) {
     processedExpressions.set(message, swipes);
 }
 
-function seedExpressionHistory() {
+function seedExpressionHistory({ except = null } = {}) {
     processedExpressions = new WeakMap();
     for (const message of getContext().chat) {
+        if (message === except) continue;
         processedExpressions.set(message, new Map((message.swipes ?? [message.mes]).map((text, swipe) => [swipe, {
             text, classifications: getExpressionClassificationSnapshot(message, swipe),
         }])));
@@ -528,6 +529,13 @@ export async function visualNovelUpdateLayers(container) {
  */
 async function setImage(img, path, { isCurrent = () => true, fallback = null, force = false } = {}) {
     if (!img.length || !isCurrent() || (!force && img.hasClass('expression-animating'))) return undefined;
+    // The sprite on screen is already this picture; loading it again would blank and redecode it.
+    const shown = () => img[0].complete && img[0].naturalWidth > 0;
+    const wanted = path || fallback;
+    if (wanted && img.attr('src') === wanted && shown()) {
+        img.toggleClass('default', wanted.startsWith('/img/default-expressions/'));
+        return wanted;
+    }
     // Load before changing the visible image so errors and fallbacks have one result.
     const load = async src => {
         if (!src) return null;
@@ -543,7 +551,9 @@ async function setImage(img, path, { isCurrent = () => true, fallback = null, fo
     const src = await load(path) ?? await load(fallback);
     if (!isCurrent() || !img[0].isConnected) return undefined;
     const changed = img.attr('src') !== (src ?? '');
-    img.stop(true, true).off('error').attr('src', src ?? '');
+    img.stop(true, true).off('error');
+    // A sprite that failed to load earlier tries its address again.
+    if (changed || !shown()) img.attr('src', src ?? '');
     img.toggleClass('default', !!src?.startsWith('/img/default-expressions/'));
     const reducedMotion = document.body.classList.contains('reduced-motion') || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (changed && src && !reducedMotion) {
@@ -554,11 +564,16 @@ async function setImage(img, path, { isCurrent = () => true, fallback = null, fo
     return isCurrent() ? src : undefined;
 }
 
-async function restoreExpressionHistory() {
+/**
+ * Shows the saved expression of the newest character message.
+ * @param {{keepShown?: boolean}} [options] keepShown leaves the sprite alone while that message has none yet
+ */
+async function restoreExpressionHistory({ keepShown = false } = {}) {
     if (extension_settings.disabledExtensions?.includes(MODULE_NAME)) return;
     if (isVisualNovelMode()) return updateVisualNovelMode();
     const message = getLastCharacterMessage();
     const saved = getSavedMessageExpression(message);
+    if (keepShown && !saved) return;
     const generation = getChatGeneration();
     await setImage($('#expression-image'), saved?.src ?? null, {
         force: true,
@@ -632,13 +647,14 @@ async function moduleWorker({ newChat = false } = {}) {
             if (!needsExpression(message)) continue;
             const candidate = captureExpressionTarget(message);
             const state = await getAgentExpressionState(context, labels, candidate);
+            // A refresh of the same chat during the wait can have moved the candidate to the message's saved copy.
             if (!isExpressionTargetCurrent(candidate)) return;
             if (state.status === 'pending') continue;
             if (!state.label) {
-                rememberExpressionMessage(message);
+                rememberExpressionMessage(candidate.message);
                 continue;
             }
-            currentLastMessage = message;
+            currentLastMessage = candidate.message;
             target = candidate;
             agentState = state;
             break;
@@ -661,7 +677,7 @@ async function moduleWorker({ newChat = false } = {}) {
                 .find(message => getSavedMessageExpression(message)?.avatar === target.avatar);
             const saved = getSavedMessageExpression(previous);
             if (saved) await recordMessageExpression(target, saved.src);
-            rememberExpressionMessage(currentLastMessage);
+            rememberExpressionMessage(target.message);
         }
         return;
     } else {
@@ -689,7 +705,7 @@ async function moduleWorker({ newChat = false } = {}) {
     // Don't bother classifying if current char has no sprites and no default expressions are enabled
     if ((!Array.isArray(spriteCache[spriteFolderName]) || spriteCache[spriteFolderName].length === 0)
         && !extension_settings.expressions.showDefault && !(usingAgent && extension_settings.expressions.agentAutoGenerateSprites)) {
-        if (target && isExpressionTargetCurrent(target)) rememberExpressionMessage(currentLastMessage);
+        if (target && isExpressionTargetCurrent(target)) rememberExpressionMessage(target.message);
         return;
     }
 
@@ -716,6 +732,7 @@ async function moduleWorker({ newChat = false } = {}) {
         if (!usingAgent) inApiCall = true;
         let expression = usingAgent ? agentState.label : await getExpressionLabel(currentLastMessage.mes, extension_settings.expressions.api, { target });
         if (!isExpressionTargetCurrent(target)) return;
+        currentLastMessage = target.message;
 
         // If we're not already overriding the folder name, account for group chats.
         if (spriteFolderName === currentLastMessage.name && !context.groupId) {
@@ -760,8 +777,9 @@ async function moduleWorker({ newChat = false } = {}) {
         else console.warn('Expressions: could not show the expression for this message', error);
     } finally {
         inApiCall = false;
+        // A refresh of the same chat can have moved the target to the message's saved copy.
         if (shouldUpdateLastMessage && isExpressionTargetCurrent(target)) {
-            rememberExpressionMessage(currentLastMessage);
+            rememberExpressionMessage(target.message);
         }
     }
 }
@@ -3377,30 +3395,37 @@ export async function init() {
     eventSource.on(event_types.GENERATION_ENDED, refreshExpressionsDebounced);
     void requestExpressionUpdate();
     dragElement($('#expression-holder'));
-    eventSource.on(event_types.CHAT_CHANGED, () => {
-        seedExpressionHistory();
-        // character changed
-        removeExpression();
-        spriteCache = {};
+    eventSource.on(event_types.CHAT_CHANGED, (_chatId, change) => {
+        // A saved reply refreshes the open chat. Its sprites stay on screen until the restore below picks them.
+        const sameChat = change?.sameChat === true;
+        // A saved reply arrives as part of that refresh and still needs its expression.
+        const newest = sameChat ? getLastCharacterMessage() : null;
+        seedExpressionHistory({ except: newest && !getSavedMessageExpression(newest) ? newest : null });
+        if (!sameChat) {
+            // character changed
+            removeExpression();
+            spriteCache = {};
+        }
         if (getManagedPersona()) void refreshManagedExpressions();
         lastExpression = {};
         cleanupExpressionAgentSpinner();
 
         //clear expression
         let imgElement = document.getElementById('expression-image');
-        if (imgElement && imgElement instanceof HTMLImageElement) {
+        if (!sameChat && imgElement && imgElement instanceof HTMLImageElement) {
             imgElement.src = '';
         }
 
         setExpressionOverrideHtml(true); // force-clear, as the character might not have an override defined
 
-        if (isVisualNovelMode()) {
+        if (!sameChat && isVisualNovelMode()) {
             $('#visual-novel-wrapper').empty();
             updateVisualNovelModeDebounced();
         }
 
         void requestExpressionUpdate({ newChat: true });
-        void restoreExpressionHistory();
+        // The saved reply has no expression yet; the sprite stays until one is picked, as it does in the browser.
+        void restoreExpressionHistory({ keepShown: sameChat });
     });
     eventSource.on(event_types.MESSAGE_SWIPED, messageId => {
         const message = getContext().chat[messageId];

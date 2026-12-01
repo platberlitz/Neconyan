@@ -76,6 +76,7 @@ import { isMobile } from './RossAscends-mods.js';
 import { getScenarioAvatar, normalizeScenarioAvatar, SCENARIO_AVATAR_FOLDER } from './persona-appendix-avatar.js';
 import { slashCommandReturnHelper } from './slash-commands/SlashCommandReturnHelper.js';
 import { noteHomePersonaChoice } from './scratchpad/home-persona.js';
+import { setImageSource } from './loaded-images.js';
 
 /**
  * @typedef {object} PersonaConnection A connection between a character and a character or group entity
@@ -1191,7 +1192,7 @@ function updateSelectedPersonaMasthead(cacheBust = false) {
     $('#persona_selected_title').text(title).toggle(Boolean(title));
 
     if (avatar instanceof HTMLImageElement) {
-        avatar.src = avatarUrl;
+        setImageSource(avatar, avatarUrl);
         avatar.alt = name;
         avatar.toggleAttribute('hidden', !avatarUrl);
     }

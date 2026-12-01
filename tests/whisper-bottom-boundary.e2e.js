@@ -115,6 +115,8 @@ test('Whisper copies only card paint and preserves corrected geometry, native ed
             if (/^data:image\/svg\+xml.*;base64,/.test(String(value))) window.whisperExportSvg.push(String(value)); original.set.call(this, value);
         } });
     });
+    // The card waits for the chat to stop scrolling before it draws, and the export copies the row as shown.
+    await expect(row).toContainText('WHISPER FINAL NOTES');
     await row.locator('.mes_screenshot').dispatchEvent('click'); await expect(page.locator('.message_screenshot_popup')).toBeVisible();
     const downloading = page.waitForEvent('download', { timeout: 60000 }); await page.locator('.message_screenshot_popup .popup-button-ok').click();
     const download = await downloading, pngPath = info.outputPath('whisper-native-export.png'); await download.saveAs(pngPath);

@@ -33,6 +33,7 @@ function setup() {
         EXPRESSIONS_AGENT_TEMPLATE_ID: 'tpl-expressions-agent', normalizeAgentExpressionLabel, parseAgentExpressionAnswer,
         getChatGeneration: () => runtime.generation, getCurrentChatId: () => runtime.id,
         getMessageExpressionAvatar: message => !message?.is_user && !message?.is_system ? message?.original_avatar : null,
+        getSavedMessageExpression: message => message?.extra?.neconyanExpression,
         system_message_types: { NARRATOR: 'narrator' }, isVisualNovelMode: () => false, $: () => jq,
         getExpressionsList: async () => ['joy', 'anger', 'curiosity'], getSpriteFolderName: () => 'Cat',
         validateImages: jest.fn(async () => {}), forceUpdateVisualNovelMode: async () => {},
@@ -46,7 +47,7 @@ function setup() {
         inApiCall: false, inSpriteGeneration: false, processedExpressions: new WeakMap(),
     });
     vm.runInContext('const expressionRequests = new WeakMap();', runtime);
-    load(runtime, core, ['captureExpressionTarget', 'isExpressionTargetCurrent']);
+    load(runtime, core, ['followSavedExpressionCopy', 'captureExpressionTarget', 'isExpressionTargetCurrent']);
     load(runtime, bridge, ['getLatestAssistantMessage', 'getExpressionsAgent', 'getExpressionsAgentStatus', 'isExpressionsAgentAvailable', 'syncExpressionsAgentProfile', 'getAgentExpressionState']);
     load(runtime, index, ['getExpressionClassificationSnapshot', 'rememberExpressionMessage', 'seedExpressionHistory', 'needsExpression', 'getLastCharacterMessage', 'moduleWorker', 'onAgentExpressionUpdated', 'applyAgentExpressionUpdate']);
     const add = (status, content = '') => {
@@ -274,6 +275,32 @@ describe('Expressions Agent lifecycle', () => {
         expect(runtime.getExpressionGenerationTarget).toHaveBeenCalledWith('Cat', original);
     });
 
+    test.each([['without', 'error', ''], ['with', 'done', 'anger']])('a saved copy that replaces a reply %s an Agent label during the wait is settled in the same pass', async (_label, status, content) => {
+        const { runtime, chat, add, settings } = setup();
+        settings.expressions.agentAutoGenerateSprites = true;
+        const original = add(status, content);
+        const copy = structuredClone(original);
+        const read = runtime.getAgentExpressionState;
+        // A server reply refreshing the same chat swaps the message for its saved copy while the label is read.
+        runtime.getAgentExpressionState = async (...args) => {
+            const state = await read(...args);
+            chat[0] = copy;
+            return state;
+        };
+        await runtime.moduleWorker();
+        expect(runtime.needsExpression(copy)).toBeFalsy();
+        // The copy equals the original field for field, so check which object each step was given.
+        const sent = runtime.sendExpressionCall.mock.calls.map(([folder, label, options]) => [folder, label, options.target.message === copy]);
+        const generated = runtime.getExpressionGenerationTarget.mock.calls.map(([folder, message]) => [folder, message === copy]);
+        // With a label the sprite is shown, generated, then shown again.
+        expect({ sent, generated }).toEqual(content ? { sent: [['Cat', content, true], ['Cat', content, true]], generated: [['Cat', true]] } : { sent: [], generated: [] });
+        const calls = runtime.sendExpressionCall.mock.calls.length;
+        runtime.getAgentExpressionState = jest.fn(read);
+        await runtime.moduleWorker();
+        expect(runtime.getAgentExpressionState).not.toHaveBeenCalled();
+        expect(runtime.sendExpressionCall).toHaveBeenCalledTimes(calls);
+    });
+
     test('loaded history stays untouched until its saved classification actually changes', async () => {
         const { runtime, agent, add } = setup();
         const message = add('done', 'joy');
@@ -401,6 +428,7 @@ describe('Expressions while the chat is still being written', () => {
             console, chat, generation: 1, is_send_press: false,
             getChatGeneration: () => runtime.generation, getCurrentChatId: () => 'chat',
             getMessageExpressionAvatar: message => message?.original_avatar ?? null,
+            getSavedMessageExpression: message => message?.extra?.neconyanExpression,
             ensureSwipes: () => {}, renderMessageExpression: () => {}, document: { querySelector: () => null },
             writeMessageExpression: (message, avatar, src) => {
                 message.extra.neconyanExpression = { avatar, src };
@@ -413,7 +441,7 @@ describe('Expressions while the chat is still being written', () => {
             clearTimeout: () => {},
         });
         vm.runInContext('const expressionRequests = new WeakMap(); const unsavedExpressions = new WeakSet(); const deferredExpressionSaves = new Set(); let deferredExpressionSaveTimer = null; const DEFERRED_EXPRESSION_SAVE_MS = 1000;', runtime);
-        load(runtime, core, ['captureExpressionTarget', 'isExpressionTargetCurrent', 'saveDeferredExpressions', 'recordMessageExpression']);
+        load(runtime, core, ['followSavedExpressionCopy', 'captureExpressionTarget', 'isExpressionTargetCurrent', 'saveDeferredExpressions', 'recordMessageExpression']);
         const add = () => {
             const message = { name: 'Cat', original_avatar: 'Cat.png', mes: `Reply ${chat.length}`, extra: {} };
             chat.push(message);

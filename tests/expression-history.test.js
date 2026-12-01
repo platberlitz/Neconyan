@@ -1,7 +1,7 @@
 import { describe, expect, test, jest } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { isExpressionSource, readMessageExpression, writeMessageExpression } from '../public/scripts/expression-history.js';
+import { isExpressionSource, readMessageExpression, showLoadedMessageExpressions, writeMessageExpression } from '../public/scripts/expression-history.js';
 import { expressionLabelFromFilename, isExpressionLabel, nextExpressionSpriteName } from '../public/scripts/extensions/expressions/expression-labels.js';
 import { applyExpressionMemberPrompt, readExpressionSets, resolveExpressionMember } from '../public/scripts/extensions/expressions/expression-sets.js';
 import { EventEmitter } from '../public/lib/eventemitter.js';
@@ -11,6 +11,13 @@ const core = readFileSync(new URL('../public/script.js', import.meta.url), 'utf8
 const expressions = readFileSync(new URL('../public/scripts/extensions/expressions/index.js', import.meta.url), 'utf8');
 const companion = readFileSync(new URL('../public/scripts/extensions/in-chat-agents/companion/companion-runner.js', import.meta.url), 'utf8');
 const extract = (source, name) => source.match(new RegExp(`^(?:export )?(?:async )?function ${name}\\([\\s\\S]*?^}`, 'm'))[0].replace(/^export /, '');
+const expressionTargets = state => {
+    const runtime = vm.createContext({ ...state, getChatGeneration: () => state.generation, getCurrentChatId: () => state.id,
+        getMessageExpressionAvatar: m => m?.avatar, getSavedMessageExpression: m => m?.saved });
+    const names = ['followSavedExpressionCopy', 'captureExpressionTarget', 'isExpressionTargetCurrent'];
+    vm.runInContext(`const expressionRequests = new WeakMap();\n${names.map(name => extract(core, name)).join('\n')}`, runtime);
+    return runtime;
+};
 
 describe('exact expression history', () => {
     test('keeps variants and explicit resets independent per swipe through JSON storage', () => {
@@ -41,9 +48,7 @@ describe('exact expression history', () => {
     test('captures message, swipe, chat load, author and text, and a newer choice invalidates old work', () => {
         const message = { mes: 'same reply', name: 'Cat', avatar: 'Cat.png' };
         const state = { generation: 1, id: 'chat', chat: [message] };
-        const runtime = vm.createContext({ ...state, getChatGeneration: () => state.generation, getCurrentChatId: () => state.id,
-            getMessageExpressionAvatar: m => m?.avatar });
-        vm.runInContext(`const expressionRequests = new WeakMap();\n${extract(core, 'captureExpressionTarget')}\n${extract(core, 'isExpressionTargetCurrent')}`, runtime);
+        const runtime = expressionTargets(state);
         const old = runtime.captureExpressionTarget(message);
         expect(runtime.isExpressionTargetCurrent(old)).toBe(true);
         runtime.captureExpressionTarget(message);
@@ -53,6 +58,45 @@ describe('exact expression history', () => {
             const target = runtime.captureExpressionTarget(message);
             mutate();
             expect(runtime.isExpressionTargetCurrent(target)).toBe(false);
+        }
+    });
+
+    test('a saved copy that replaces the message mid-pick takes over the pick, so the reply is classified once', () => {
+        const reply = { mes: 'same reply', name: 'Cat', avatar: 'Cat.png' };
+        const state = { generation: 1, id: 'chat', chat: [{ mes: 'hi', is_user: true }, reply] };
+        const runtime = expressionTargets(state);
+        const target = runtime.captureExpressionTarget(reply);
+        const copy = structuredClone(reply);
+        state.chat[1] = copy;
+        expect(runtime.isExpressionTargetCurrent(target)).toBe(true);
+        expect(target.message).toBe(copy);
+        expect(target.index).toBe(1);
+
+        // Anything that makes the copy another message, or a newer pick, still drops the old work.
+        const cases = [
+            ['edited text', next => { next.mes += ' edited'; }],
+            ['another swipe', next => { next.swipe_id = 1; }],
+            ['another speaker', next => { next.name = 'Dog'; }],
+            ['another avatar', next => { next.avatar = 'Dog.png'; }],
+            ['its own saved expression', next => { next.saved = { src: '/img/default-expressions/joy.png' }; }],
+            ['a newer pick for the copy', next => runtime.captureExpressionTarget(next)],
+            ['a newer pick for the original', (next, original) => {
+                state.chat[1] = original;
+                runtime.captureExpressionTarget(original);
+                state.chat[1] = next;
+            }],
+            ['another chat', () => { state.id += 'x'; }],
+            ['a chat reload', () => { state.generation++; }],
+        ];
+        for (const [name, change] of cases) {
+            const original = { mes: 'same reply', name: 'Cat', avatar: 'Cat.png' };
+            state.chat[1] = original;
+            const pick = runtime.captureExpressionTarget(original);
+            const next = structuredClone(original);
+            state.chat[1] = next;
+            change(next, original);
+            expect({ name, current: runtime.isExpressionTargetCurrent(pick), moved: pick.message !== original })
+                .toEqual({ name, current: false, moved: false });
         }
     });
 
@@ -68,6 +112,17 @@ describe('exact expression history', () => {
         expect(runtime.needsExpression({ mes: 'same' })).toBe(true);
         message.mes = 'edited';
         expect(runtime.needsExpression(message)).toBe(true);
+    });
+
+    test('a reply that arrives with a refresh of the same chat still needs its expression', () => {
+        const earlier = { mes: 'earlier', swipe_id: 0 };
+        const reply = { mes: 'saved reply', swipe_id: 0 };
+        const chat = [earlier, reply];
+        const runtime = vm.createContext({ getContext: () => ({ chat }), getMessageExpressionAvatar: () => 'Cat.png' });
+        vm.runInContext(`let processedExpressions = new WeakMap();\n${['getExpressionClassificationSnapshot', 'rememberExpressionMessage', 'seedExpressionHistory', 'needsExpression'].map(name => extract(expressions, name)).join('\n')}`, runtime);
+        runtime.seedExpressionHistory({ except: reply });
+        expect(runtime.needsExpression(earlier)).toBe(false);
+        expect(runtime.needsExpression(reply)).toBe(true);
     });
 
     test('the poll skips the character lookup for messages it already processed, and while the page is hidden', () => {
@@ -275,5 +330,180 @@ describe('sprite upload failures are not reported as success', () => {
             ? { blob: async () => new Uint8Array() }
             : { ok: true, json: async () => ({}) });
         await expect(runtime.uploadSpriteCommand({ name: 'Cat', label: 'joy', folder: 'Cat' }, 'blob:image')).resolves.toBe('joy');
+    });
+});
+
+describe('unchanged expression pictures stay on screen', () => {
+    function spriteStub(src) {
+        const classes = new Set();
+        const writes = [];
+        let current = src;
+        const sprite = {
+            length: 1,
+            0: { complete: true, naturalWidth: 64, isConnected: true },
+            classes,
+            writes,
+            hasClass: name => classes.has(name),
+            attr(name, value) {
+                if (value === undefined) return current;
+                writes.push(value);
+                current = value;
+                return sprite;
+            },
+            toggleClass(name, on) {
+                if (on) classes.add(name);
+                else classes.delete(name);
+                return sprite;
+            },
+            addClass: () => sprite,
+            removeClass: () => sprite,
+            stop: () => sprite,
+            off: () => sprite,
+            css: () => sprite,
+            animate: () => ({ promise: async () => {} }),
+        };
+        return sprite;
+    }
+
+    test('a reply that keeps the sprite neither loads nor rewrites it, a new expression still does', async () => {
+        const loads = [];
+        const runtime = vm.createContext({
+            Image: class { set src(value) { loads.push(value); } async decode() {} },
+            document: { body: { classList: { contains: () => true } } },
+            window: { matchMedia: () => ({ matches: true }) },
+        });
+        vm.runInContext(extract(expressions, 'setImage'), runtime);
+        const sprite = spriteStub('/img/default-expressions/joy.png');
+
+        expect(await runtime.setImage(sprite, '/img/default-expressions/joy.png', { force: true })).toBe('/img/default-expressions/joy.png');
+        expect(loads).toEqual([]);
+        expect(sprite.writes).toEqual([]);
+        expect(sprite.classes.has('default')).toBe(true);
+
+        expect(await runtime.setImage(sprite, '/characters/Cat/sad.png')).toBe('/characters/Cat/sad.png');
+        expect(loads).toEqual(['/characters/Cat/sad.png']);
+        expect(sprite.writes).toEqual(['/characters/Cat/sad.png']);
+        expect(sprite.classes.has('default')).toBe(false);
+    });
+
+    test('a mood without its own sprite keeps the default picture on screen, a broken one tries again', async () => {
+        const loads = [];
+        const runtime = vm.createContext({
+            Image: class { set src(value) { loads.push(value); } async decode() {} },
+            document: { body: { classList: { contains: () => true } } },
+            window: { matchMedia: () => ({ matches: true }) },
+        });
+        vm.runInContext(extract(expressions, 'setImage'), runtime);
+        const sprite = spriteStub('/img/default-expressions/joy.png');
+
+        expect(await runtime.setImage(sprite, null, { fallback: '/img/default-expressions/joy.png' })).toBe('/img/default-expressions/joy.png');
+        expect(loads).toEqual([]);
+        expect(sprite.writes).toEqual([]);
+
+        sprite[0].naturalWidth = 0;
+        expect(await runtime.setImage(sprite, null, { fallback: '/img/default-expressions/joy.png' })).toBe('/img/default-expressions/joy.png');
+        expect(loads).toEqual(['/img/default-expressions/joy.png']);
+        expect(sprite.writes).toEqual(['/img/default-expressions/joy.png']);
+    });
+
+    test('a saved reply refreshing the same chat keeps the sprite, a chat change clears it', () => {
+        const start = expressions.indexOf('eventSource.on(event_types.CHAT_CHANGED, (_chatId, change) => {');
+        const handlerSource = expressions.slice(start, expressions.indexOf('\n    });', start) + '\n    });'.length);
+        class HTMLImageElement {
+            src = '/characters/Cat/joy.png';
+        }
+        const sprite = new HTMLImageElement();
+        const cache = { Cat: [] };
+        const handlers = new Map();
+        const wrapper = { empty: jest.fn() };
+        const reply = { mes: 'Saved reply' };
+        const runtime = vm.createContext({
+            eventSource: { on: (type, handler) => handlers.set(type, handler) },
+            event_types: { CHAT_CHANGED: 'chat_changed' },
+            HTMLImageElement,
+            document: { getElementById: id => id === 'expression-image' ? sprite : null },
+            spriteCache: cache,
+            lastExpression: {},
+            getLastCharacterMessage: () => reply,
+            getSavedMessageExpression: message => message.saved,
+            seedExpressionHistory: jest.fn(),
+            removeExpression: jest.fn(),
+            getManagedPersona: () => null,
+            refreshManagedExpressions: jest.fn(),
+            cleanupExpressionAgentSpinner: jest.fn(),
+            setExpressionOverrideHtml: jest.fn(),
+            isVisualNovelMode: () => true,
+            $: jest.fn(() => wrapper),
+            updateVisualNovelModeDebounced: jest.fn(),
+            requestExpressionUpdate: jest.fn(),
+            restoreExpressionHistory: jest.fn(),
+        });
+        vm.runInContext(handlerSource, runtime);
+        const changed = handlers.get('chat_changed');
+
+        changed('chat', { sameChat: true });
+        expect(runtime.seedExpressionHistory).toHaveBeenLastCalledWith({ except: reply });
+        reply.saved = { src: '/characters/Cat/joy.png' };
+        changed('chat', { sameChat: true });
+        expect(runtime.seedExpressionHistory).toHaveBeenLastCalledWith({ except: null });
+        expect(runtime.removeExpression).not.toHaveBeenCalled();
+        expect(sprite.src).toBe('/characters/Cat/joy.png');
+        expect(runtime.spriteCache).toBe(cache);
+        expect(wrapper.empty).not.toHaveBeenCalled();
+        expect(runtime.restoreExpressionHistory).toHaveBeenLastCalledWith({ keepShown: true });
+
+        delete reply.saved;
+        changed('other chat');
+        expect(runtime.seedExpressionHistory).toHaveBeenLastCalledWith({ except: null });
+        expect(runtime.removeExpression).toHaveBeenCalledTimes(1);
+        expect(sprite.src).toBe('');
+        expect(runtime.spriteCache).not.toBe(cache);
+        expect(wrapper.empty).toHaveBeenCalledTimes(1);
+        expect(runtime.restoreExpressionHistory).toHaveBeenLastCalledWith({ keepShown: false });
+    });
+
+    test('a saved reply without an expression yet leaves the sprite, a swipe without one clears it', async () => {
+        const reply = { mes: 'Saved reply' };
+        const setImage = jest.fn(async () => null);
+        const runtime = vm.createContext({
+            extension_settings: {},
+            MODULE_NAME: 'expressions',
+            isVisualNovelMode: () => false,
+            getLastCharacterMessage: () => reply,
+            getSavedMessageExpression: message => message.saved,
+            getChatGeneration: () => 1,
+            $: selector => selector,
+            setImage,
+        });
+        vm.runInContext(extract(expressions, 'restoreExpressionHistory'), runtime);
+
+        await runtime.restoreExpressionHistory({ keepShown: true });
+        expect(setImage).not.toHaveBeenCalled();
+
+        await runtime.restoreExpressionHistory();
+        expect(setImage).toHaveBeenLastCalledWith('#expression-image', null, expect.objectContaining({ force: true }));
+
+        reply.saved = { src: '/img/default-expressions/joy.png' };
+        await runtime.restoreExpressionHistory({ keepShown: true });
+        expect(setImage).toHaveBeenLastCalledWith('#expression-image', '/img/default-expressions/joy.png', expect.objectContaining({ force: true }));
+    });
+
+    test('a redrawn row shows the expression picture it took over from the previous row', () => {
+        const holder = () => ({ classList: { names: new Set(), add(name) { this.names.add(name); } } });
+        const [loaded, loading, broken] = [holder(), holder(), holder()];
+        const selectors = [];
+        showLoadedMessageExpressions({
+            querySelectorAll: selector => {
+                selectors.push(selector);
+                return [
+                    { complete: true, naturalWidth: 64, parentElement: loaded },
+                    { complete: false, naturalWidth: 0, parentElement: loading },
+                    { complete: true, naturalWidth: 0, parentElement: broken },
+                ];
+            },
+        });
+        expect(selectors).toEqual(['img.neconyan-expression-avatar, img.neconyan-expression-portrait']);
+        expect([...loaded.classList.names]).toEqual(['has-expression']);
+        expect(loading.classList.names.size + broken.classList.names.size).toBe(0);
     });
 });

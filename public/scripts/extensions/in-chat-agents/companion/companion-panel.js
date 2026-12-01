@@ -49,7 +49,7 @@ import {
 } from './companion-runner.js';
 import { isLorebookAgent, sendCompanionResultToLorebook } from './lorebook-sender.js';
 import { bindCompanionQuickControls, buildCompanionQuickControlsHtml } from './companion-quick-controls.js';
-import { buildPlotCompassControls, readPlotCompassControls, submitPlotCompassOnEnter } from './plot-compass-controls.js';
+import { buildPlotCompassControls, markPlotCompassControlsSaved, readPlotCompassControls, submitPlotCompassOnEnter } from './plot-compass-controls.js';
 import { getPlotCompassIdentity } from './plot-compass-context.js';
 import {
     buildLastRunErrorNotice,
@@ -3501,6 +3501,7 @@ async function handlePanelAction(event) {
         inputField.prop('disabled', true);
         try {
             await savePlotCompassObjective(agent, objectives, identity);
+            markPlotCompassControlsSaved(inputField);
             if (!runTarget) {
                 if (JSON.stringify(identity) !== JSON.stringify(getPlotCompassIdentity()) || getLatestValidCompanionIndex() >= 0) {
                     toastr.warning('The chat changed while saving, so the objective was saved but not run.');

@@ -8,6 +8,7 @@ import {
 import { user_avatar } from '../personas.js';
 import { power_user } from '../power-user.js';
 import { foldSearchText } from '../util/fuzzy-search.js';
+import { setImageSource } from '../loaded-images.js';
 import { selectConversationThread } from './chrome.js';
 import { AVAILABILITY_COPY, CHROME_IDS, DEFAULT_BRANCH_ID, WEEKDAY_LABELS } from './constants.js';
 import {
@@ -148,7 +149,7 @@ export function updateUserFooter() {
     if (avatarEl instanceof HTMLImageElement) {
         const activeAvatar = typeof user_avatar === 'string' ? user_avatar : null;
         avatarEl.decoding = 'async';
-        avatarEl.src = getConversationScenarioAvatar() || (activeAvatar ? getThumbnailUrlForViewport('persona', activeAvatar) : (default_user_avatar || ''));
+        setImageSource(avatarEl, getConversationScenarioAvatar() || (activeAvatar ? getThumbnailUrlForViewport('persona', activeAvatar) : (default_user_avatar || '')));
         avatarEl.alt = personaName;
     }
     if (nameEl instanceof HTMLElement) {

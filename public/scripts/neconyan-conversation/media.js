@@ -1,5 +1,6 @@
 import { characters, default_user_avatar, getThumbnailUrlForViewport } from '../../script.js';
 import { t, translate } from '../i18n.js';
+import { adoptLoadedImages, collectLoadedImages } from '../loaded-images.js';
 import { DEFAULT_SETTINGS, MAX_STACKED_PARTICIPANT_AVATARS } from './constants.js';
 import {
     getActiveConversationBranch,
@@ -92,6 +93,7 @@ export function renderConversationParticipantStack(container, participants, {
 
     const participantList = Array.isArray(participants) ? participants : [];
     const visibleParticipants = participantList.filter(participant => participant?.avatar).slice(0, max);
+    const keptImages = collectLoadedImages(container);
     container.textContent = '';
     container.title = getParticipantNamesForDisplay(participantList).join(', ');
     // The container holds names the cards carry, so the localiser leaves it and everything inside it alone; the captions the code writes inside are translated here.
@@ -112,6 +114,7 @@ export function renderConversationParticipantStack(container, participants, {
         fallbackImage.src = default_user_avatar;
         fallbackItem.appendChild(fallbackImage);
         container.appendChild(fallbackItem);
+        adoptLoadedImages(container, keptImages);
         return;
     }
 
@@ -174,6 +177,7 @@ export function renderConversationParticipantStack(container, participants, {
         overflow.setAttribute('aria-hidden', 'true');
         container.appendChild(overflow);
     }
+    adoptLoadedImages(container, keptImages);
 }
 
 export function getCharacterAuthorNote(avatar = getCurrentCharAvatar()) {

@@ -97,6 +97,15 @@ test.each(['tail', 'large change', 'replacement', 'group'])('%s refresh adopts t
     expect(redraw).toHaveBeenCalledTimes(1);
 });
 
+test('the saved reply takes over the pictures of the streamed preview it retires', async () => {
+    const { runtime, redraw } = fixture();
+    const preview = { id: 'neconyan-roleplay-preview' };
+    runtime.chatElement.find = selector => Object.assign(selector === '#neconyan-roleplay-preview' ? [preview] : [], { remove: () => {} });
+    await runtime.refreshCurrentChatFromSaved();
+    expect(redraw).toHaveBeenCalledTimes(1);
+    expect([...redraw.mock.calls[0][0].retiringRows()]).toEqual([preview]);
+});
+
 test('a saved read completing after navigation cannot change the newly opened chat', async () => {
     const { runtime, read, redraw, reload, chat } = fixture();
     read.mockImplementation(async () => {

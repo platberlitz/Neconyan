@@ -44,6 +44,7 @@ import { captureConversationTextBinding, reportConversationGenerationError, requ
 import { createConversationSubmissionKey } from './message-identity-utils.js';
 import { getCharacterForAvatar, getConversationParticipants, getEffectiveConversationStatus } from './media.js';
 import { dressSleeper } from '../neconyan-sleeper-coats.js';
+import { keepLoadedImages } from '../loaded-images.js';
 import { getConversationMessageAvatar, getConversationMessageReceipt } from './pals-rail.js';
 import { escapeRegExp, getCharacterMentionHandles, parseAvatarList } from './partners.js';
 import { getConnectionProfiles } from './personas.js';
@@ -1062,6 +1063,8 @@ function reconcileConversationMessageNodes(timeline, messages, { avatar, groupId
         if (!nextNode || (!isEditing && nextNode.dataset.sbConversationMessageFingerprint !== fingerprint)) {
             nextNode = createConversationMessageElement(message, { avatar, groupId, settings, index, fingerprint });
             if (currentNode) {
+                // A receipt or status change redraws the message; its avatar, cat and pictures stay loaded.
+                keepLoadedImages(currentNode, nextNode);
                 currentNode.replaceWith(nextNode);
             }
         }
