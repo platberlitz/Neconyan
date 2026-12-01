@@ -38,7 +38,7 @@ const { getDefaultPrompts, getDefaultPipelines } = await import('../public/scrip
 const { replaceSettings, setSettings, getTree, clearAllTrees } = await import('../public/scripts/extensions/in-chat-agents/pathfinder/tree-store.js');
 const { buildTreeFromMetadata, buildTreeWithLLM } = await import('../public/scripts/extensions/in-chat-agents/pathfinder/tree-builder.js');
 const { clearFeed, getFeedItems } = await import('../public/scripts/extensions/in-chat-agents/pathfinder/activity-feed.js');
-const { getRetrievalOutputLimit, fitRetrievalEntries, countRetrievalTokens, formatRetrievalContext } = await import('../public/scripts/extensions/in-chat-agents/pathfinder/retrieval-budget.js');
+const { getRetrievalContextLimit, getRetrievalOutputLimit, fitRetrievalEntries, countRetrievalTokens, formatRetrievalContext } = await import('../public/scripts/extensions/in-chat-agents/pathfinder/retrieval-budget.js');
 const promptTypes = { IN_PROMPT: 0 };
 const promptRoles = { SYSTEM: 0 };
 
@@ -396,6 +396,64 @@ describe('Pawthfinder retrieval with real pipeline and model transport stubs', (
         expect((await fitRetrievalEntries(entries, [{ content: 'native'.repeat(100) }])).selected).toEqual([]);
         chat[0].mes = 'history'.repeat(100);
         expect((await fitRetrievalEntries(entries)).selected).toEqual([]);
+    });
+
+    test('saved profiles fall back to their own account context, not the active connection', async () => {
+        const profiles = {};
+        const presets = { openai: {}, textgenerationwebui: {} };
+        Object.assign(context, {
+            mainApi: 'textgenerationwebui', getMaxContextTokens: () => 4096, maxContext: 4096,
+            chatCompletionSettings: { openai_max_context: 200000.7 },
+            CONNECT_API_MAP: { openrouter: { selected: 'openai' }, ooba: { selected: 'textgenerationwebui' } },
+            getPresetManager: api => ({ getCompletionPresetByName: name => presets[api][name] }),
+            ConnectionManagerRequestService: { sendRequest, getProfile: id => profiles[id] },
+        });
+        const chatLimit = (preset, account = 200000.7) => {
+            context.chatCompletionSettings.openai_max_context = account;
+            presets.openai.saved = preset;
+            profiles.cc = { id: 'cc', api: 'openrouter', preset: preset ? 'saved' : '' };
+            return getRetrievalContextLimit('cc');
+        };
+        expect(chatLimit({ openai_max_context: 64000.5 })).toBe(64000);
+        expect(chatLimit(undefined)).toBe(200000);
+        expect(chatLimit({ openai_max_context: 0 })).toBe(200000);
+        expect(chatLimit({ openai_max_context: '' })).toBe(200000);
+        expect(chatLimit({ openai_max_context: 'abc', max_context: 32000 })).toBe(32000);
+        expect(chatLimit({ openai_max_context: -1 }, 'abc')).toBe(8192);
+        expect(chatLimit(undefined, 0)).toBe(8192);
+        profiles.cc.preset = 'deleted';
+        expect(getRetrievalContextLimit('cc')).toBe(8192);
+
+        Object.assign(context, { mainApi: 'openai', getMaxContextTokens: () => 128000, maxContext: 12000 });
+        context.chatCompletionSettings.openai_max_context = 128000;
+        profiles.tc = { id: 'tc', api: 'ooba', preset: 'local' };
+        presets.textgenerationwebui.local = { max_length: 16384 };
+        expect(getRetrievalContextLimit('tc')).toBe(16384);
+        presets.textgenerationwebui.local = { max_length: 0, max_context: 6000 };
+        expect(getRetrievalContextLimit('tc')).toBe(6000);
+        presets.textgenerationwebui.local = { max_length: 'abc' };
+        expect(getRetrievalContextLimit('tc')).toBe(12000);
+        profiles.tc.preset = '';
+        expect(getRetrievalContextLimit('tc')).toBe(12000);
+        profiles.legacy = { id: 'legacy', api: 'unknown-api', mode: 'tc' };
+        expect(getRetrievalContextLimit('legacy')).toBe(12000);
+        context.maxContext = 0;
+        expect(getRetrievalContextLimit('tc')).toBe(8192);
+        expect(getRetrievalContextLimit()).toBe(128000);
+        Object.assign(context, { getMaxContextTokens: () => 0, maxContext: 24000 });
+        expect(getRetrievalContextLimit()).toBe(24000);
+        context.getMaxContextTokens = () => 'abc';
+        expect(getRetrievalContextLimit()).toBe(24000);
+        context.getMaxContextTokens = () => 128000;
+        context.maxContext = 0;
+
+        Object.assign(context, { mainApi: 'textgenerationwebui', getMaxContextTokens: () => 4096 });
+        context.chatCompletionSettings.openai_max_context = 200000;
+        profiles.cc.preset = '';
+        context.getTokenCountAsync = async text => text.length;
+        await sidecarGenerateWithProfile('x'.repeat(5000), '', 'cc', 50000);
+        expect(sendRequest.mock.calls.at(-1)[2]).toBe(50000);
+        expect(await getRetrievalOutputLimit([{ content: 'x'.repeat(300) }], 50000)).toBe(3732);
     });
 
     test('per-stage zero temperature reaches profile and main requests', async () => {
