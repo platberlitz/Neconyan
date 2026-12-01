@@ -169,13 +169,14 @@ describe('Dialogue Colors sound effects setting', () => {
         expect(cell).toMatch(/^<label class="checkbox_label"><input type="checkbox" id="dc-sound-effects" aria-describedby="dc-sound-effects-note"[^>]*><span>Sound effects<\/span><\/label><small id="dc-sound-effects-note">[^<]+<\/small>$/);
 
         const note = cell.match(/<small id="dc-sound-effects-note">([^<]+)<\/small>/)[1];
-        expect(note).toBe('Has no effect with \'Use the colorize profile\', or with \'Local (DOM-only)\' while \'Ask for hidden speaker color blocks\' is off, as neither sends the AI any instructions.');
+        expect(note).toBe('Does nothing with \'Use the colorize profile\', or with \'Local (DOM-only)\' unless \'Ask for hidden speaker color blocks\' is on.');
         expect(ui).toContain('<option value="profile">Use the colorize profile</option>');
         expect(ui).toContain('<option value="dom">Local (DOM-only)</option>');
         expect(ui).toContain('<input type="checkbox" id="dc-stealth-colors"><span>Ask for hidden speaker color blocks</span>');
 
         const english = JSON.parse(readFileSync(new URL('../public/locales/neconyan/en.json', import.meta.url), 'utf8'));
         expect(english[note]).toBe(note);
+        expect(Object.keys(english).filter(key => key.includes('Ask for hidden speaker color blocks') && key !== 'Ask for hidden speaker color blocks')).toEqual([note]);
     });
 });
 

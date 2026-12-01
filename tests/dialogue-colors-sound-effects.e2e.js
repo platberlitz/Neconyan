@@ -272,7 +272,7 @@ for (const phone of [false, true]) {
             // The note under the switch names the modes where it does nothing.
             const toggle = page.locator('#dc-sound-effects');
             await expect(toggle).toHaveAttribute('aria-describedby', 'dc-sound-effects-note');
-            await expect(page.locator('#dc-sound-effects-note')).toHaveText(/^Has no effect with 'Use the colorize profile'/);
+            await expect(page.locator('#dc-sound-effects-note')).toHaveText('Does nothing with \'Use the colorize profile\', or with \'Local (DOM-only)\' unless \'Ask for hidden speaker color blocks\' is on.');
 
             // Switching Sound effects off and on again brings the rule back, and an
             // open Regex page and the message on screen catch up without a reload.
