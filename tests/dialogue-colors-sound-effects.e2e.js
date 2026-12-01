@@ -1,6 +1,7 @@
 /* global window, document, getComputedStyle */
 import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
+import { startNativeReply } from './native-roleplay-helpers.js';
 import { test, waitForAgentsFirstStart } from './neconyan-conversation-durable-fixture.js';
 
 // eslint-disable-next-line playwright/no-skipped-test -- This fixture must use an explicitly disposable server.
@@ -11,6 +12,7 @@ const SOUND_EFFECTS_ID = 'dialogue-colors:sound-effects:v1';
 const SOUND_EFFECTS_TRIM_ID = 'dialogue-colors:trim-sound-effect-tags:v1';
 const FONT_TRIM_ID = 'dialogue-colors:trim-font-tags:v1';
 const REPLY = 'The door went <sfx>BOOM!</sfx> and Nova jumped. "Who is there?" she asked.';
+const SWIPE_REPLY = 'Something upstairs went <sfx>CRASH!</sfx> and Nova froze.';
 const PROMPT_RULE = 'wrap each standalone sound-effect word';
 const THEMES = [['light', 'Neconyan Calico'], ['dark', 'Neconyan Calico Dark']];
 const ACCENTS = [['Calico', null], ['Mint Glass', 'rgba(110,231,183,1)'], ['Plum Wine', 'rgba(126,34,206,1)']];
@@ -126,6 +128,54 @@ async function restoreCalico(page) {
     await page.evaluate(async () => (await import('/script.js')).saveSettings(0, { returnResult: true })).catch(() => {});
 }
 
+// Records which message each sound effect pop played through in, from the first
+// page load. A pop stopped at its first frame is still at rest, so it does not count.
+function recordPops(context) {
+    return context.addInitScript(() => {
+        window.dcPops = [];
+        document.addEventListener('animationend', event => {
+            if (event.animationName === 'dc-sfx-pop') window.dcPops.push(event.target.closest('.mes')?.getAttribute('mesid') ?? null);
+        }, true);
+    });
+}
+
+function readPops(page) {
+    return page.evaluate(() => window.dcPops);
+}
+
+function clearPops(page) {
+    return page.evaluate(() => { window.dcPops = []; });
+}
+
+// Waits longer than the 520 ms pop, so a pop that was going to start has started.
+function outlastPop(page) {
+    return page.evaluate(() => new Promise(resolve => window.setTimeout(resolve, 900)));
+}
+
+async function swipe(page, direction) {
+    await page.evaluate(async name => {
+        const core = await import('/script.js');
+        const { SWIPE_DIRECTION } = await import('/scripts/constants.js');
+        window.fixtureSwipeError = undefined;
+        window.fixtureSwipe = core.swipe(null, SWIPE_DIRECTION[name], { generationOptions: { skipNativeRoleplay: true } })
+            .catch(error => { window.fixtureSwipeError = error.message; });
+    }, direction);
+    await page.evaluate(() => window.fixtureSwipe);
+    expect(await page.evaluate(() => window.fixtureSwipeError)).toBeUndefined();
+    await expect.poll(() => page.evaluate(() => document.body.dataset.generating ?? null)).toBeNull();
+}
+
+// Marks the last message as fresh by hand and reads the animation it gets.
+function markedAnimation(page) {
+    return page.evaluate(() => {
+        const message = [...document.querySelectorAll('#chat .mes[mesid]')].at(-1);
+        message.setAttribute('data-dc-sfx-pop', '');
+        const name = getComputedStyle(message.querySelector('.mes_text .custom-dc-sfx')).animationName;
+        message.removeAttribute('data-dc-sfx-pop');
+        return name;
+    });
+}
+
 for (const phone of [false, true]) {
     const viewport = phone ? 'phone' : 'desktop';
 
@@ -139,6 +189,7 @@ for (const phone of [false, true]) {
                 saved.power_user.reply_generation_location = 'browser';
             },
         });
+        await recordPops(account.context);
         try {
             let page = await openChat(account);
             expect(page.viewportSize()).toEqual(phone ? { width: 393, height: 852 } : { width: 1280, height: 900 });
@@ -162,15 +213,23 @@ for (const phone of [false, true]) {
             const styled = await soundEffectStyle(page);
             expect(styled.weight).toBeGreaterThanOrEqual(700);
             expect(styled.colour).not.toBe(styled.prose);
-            expect(styled.animation).toBe('dc-sfx-pop');
 
-            // Both reduced motion switches stop the pop.
-            await page.evaluate(() => document.body.classList.add('reduced-motion'));
+            // The reply that just arrived popped once, then the mark came off.
+            const reply = page.locator('#chat .mes[mesid]').last();
+            const replyId = await reply.getAttribute('mesid');
+            await expect.poll(() => readPops(page)).toContain(replyId);
+            await expect(reply).not.toHaveAttribute('data-dc-sfx-pop');
             expect((await soundEffectStyle(page)).animation).toBe('none');
+
+            // Both reduced motion switches stop the pop, even on a marked reply.
+            expect(await markedAnimation(page)).toBe('dc-sfx-pop');
+            await page.evaluate(() => document.body.classList.add('reduced-motion'));
+            expect(await markedAnimation(page)).toBe('none');
             await page.evaluate(() => document.body.classList.remove('reduced-motion'));
             await page.emulateMedia({ reducedMotion: 'reduce' });
-            expect((await soundEffectStyle(page)).animation).toBe('none');
+            expect(await markedAnimation(page)).toBe('none');
             await page.emulateMedia({ reducedMotion: 'no-preference' });
+            await clearPops(page);
 
             // The saved reply keeps its tag; the copy sent back to the model does not.
             expect(await page.evaluate(async () => (await import('/script.js')).chat.filter(message => !message.is_user).at(-1).mes)).toBe(REPLY);
@@ -210,15 +269,32 @@ for (const phone of [false, true]) {
             await expect(old.locator('.mes_text')).toContainText('The door went BOOM! and Nova jumped.');
             await expect(old.locator('.custom-dc-sfx')).toHaveCount(0);
 
-            // Switching Sound effects off and on again is how the rule comes back.
+            // The note under the switch names the modes where it does nothing.
+            const toggle = page.locator('#dc-sound-effects');
+            await expect(toggle).toHaveAttribute('aria-describedby', 'dc-sound-effects-note');
+            await expect(page.locator('#dc-sound-effects-note')).toHaveText(/^Has no effect with 'Use the colorize profile'/);
+
+            // Switching Sound effects off and on again brings the rule back, and an
+            // open Regex page and the message on screen catch up without a reload.
+            await page.evaluate(() => window.NeconyanShell.openIncludedTool('regex'));
+            const restored = page.locator(`#saved_regex_scripts [id="${SOUND_EFFECTS_ID}"]`);
+            await expect(page.locator(`#saved_regex_scripts [id="${SOUND_EFFECTS_TRIM_ID}"]`)).toHaveCount(1, { timeout: 15000 });
+            await expect(restored).toHaveCount(0);
+            await clearPops(page);
             await page.evaluate(() => {
-                const toggle = document.getElementById('dc-sound-effects');
+                window.dcNoReload = true;
+                const input = document.getElementById('dc-sound-effects');
                 for (const checked of [false, true]) {
-                    toggle.checked = checked;
-                    toggle.dispatchEvent(new Event('change'));
+                    input.checked = checked;
+                    input.dispatchEvent(new Event('change'));
                 }
             });
             await expect.poll(async () => (await readRules(page)).find(rule => rule.id === SOUND_EFFECTS_ID)?.disabled).toBe(false);
+            await expect(restored).toHaveCount(1);
+            await expect(old.locator('.custom-dc-sfx')).toHaveText('BOOM!');
+            expect(await page.evaluate(() => window.dcNoReload)).toBe(true);
+            // A redraw is not a new reply, so nothing pops.
+            expect(await readPops(page)).toEqual([]);
         } finally {
             await account.context.close().catch(() => {});
         }
@@ -268,6 +344,124 @@ for (const phone of [false, true]) {
             await test.info().attach(`sound-effect-contrast-${viewport}`, { body: JSON.stringify(results, null, 2), contentType: 'application/json' });
         } finally {
             await restoreCalico(page);
+            await account.context.close().catch(() => {});
+        }
+    });
+
+    test(`pops sound effects only on a reply that has just arrived on ${viewport}`, async ({ app }) => {
+        app.provider.mode.reply = { choices: [{ message: { role: 'assistant', content: REPLY } }] };
+        const account = await app.account({
+            phone,
+            activeConnection: true,
+            contextOptions: { reducedMotion: 'no-preference' },
+            configureSettings(saved) {
+                saved.power_user.reply_generation_location = 'browser';
+            },
+        });
+        await recordPops(account.context);
+        try {
+            let page = await openChat(account);
+            await send(page, 'Knock on the door.');
+            const last = () => page.locator('#chat .mes[mesid]').last();
+            const replyId = await last().getAttribute('mesid');
+            await expect.poll(() => readPops(page)).toContain(replyId);
+            await expect(last()).not.toHaveAttribute('data-dc-sfx-pop');
+
+            // Redrawing the chat is not a new reply.
+            await clearPops(page);
+            await page.evaluate(async () => (await import('/script.js')).reloadCurrentChat());
+            await expect(last().locator('.custom-dc-sfx')).toHaveText('BOOM!');
+            await outlastPop(page);
+            expect(await readPops(page)).toEqual([]);
+
+            // A new swipe has just arrived, so it pops. Swiping back to the old one does not.
+            app.provider.mode.reply = { choices: [{ message: { role: 'assistant', content: SWIPE_REPLY } }] };
+            await swipe(page, 'RIGHT');
+            await expect(last().locator('.custom-dc-sfx')).toHaveText('CRASH!');
+            await expect.poll(() => readPops(page)).toContain(replyId);
+            await clearPops(page);
+            await swipe(page, 'LEFT');
+            await expect(last().locator('.custom-dc-sfx')).toHaveText('BOOM!');
+            await outlastPop(page);
+            expect(await readPops(page)).toEqual([]);
+
+            // Opening the chat again leaves every sound effect still.
+            await page.evaluate(async () => (await import('/script.js')).saveChatConditional());
+            await page.close();
+            page = await openChat(account);
+            await expect(last().locator('.custom-dc-sfx')).toHaveText('BOOM!');
+            await outlastPop(page);
+            expect(await readPops(page)).toEqual([]);
+        } finally {
+            await account.context.close().catch(() => {});
+        }
+    });
+
+    test(`styles sound effects from a server Roleplay reply and strips the tag for the AI on ${viewport}`, async ({ app }) => {
+        app.provider.mode.reply = { choices: [{ message: { role: 'assistant', content: REPLY } }] };
+        const account = await app.account({ phone, activeConnection: true });
+        try {
+            const page = await openChat(account);
+            const last = () => page.locator('#chat .mes[mesid]').last();
+            const replyOnServer = async text => {
+                const submitted = page.waitForResponse(response => response.url().endsWith('/api/roleplay/workflow/submit') && response.status() !== 409);
+                await page.locator('#send_textarea').fill(text);
+                await startNativeReply(page);
+                expect((await submitted).ok()).toBe(true);
+            };
+
+            await replyOnServer('Knock on the door.');
+            await expect(last().locator('.mes_text .custom-dc-sfx')).toHaveText('BOOM!');
+            expect(JSON.stringify(app.provider.calls.at(-1).messages)).toContain(PROMPT_RULE);
+
+            app.provider.mode.reply = { choices: [{ message: { role: 'assistant', content: 'Nobody answered.' } }] };
+            await replyOnServer('Open it.');
+            await expect(last().locator('.mes_text')).toHaveText('Nobody answered.');
+            const history = JSON.stringify(app.provider.calls.at(-1).messages.filter(message => message.role === 'assistant'));
+            expect(history).toContain('The door went BOOM! and Nova jumped.');
+            expect(history).not.toContain('<sfx');
+        } finally {
+            await account.context.close().catch(() => {});
+        }
+    });
+
+    test(`styles sound effects in Conversation mode and strips the tag for the AI on ${viewport}`, async ({ app }) => {
+        app.provider.mode.reply = { choices: [{ message: { role: 'assistant', content: REPLY } }] };
+        const account = await app.account({ phone, activeConnection: true });
+        try {
+            const page = await account.open();
+            const reply = async text => {
+                const calls = app.provider.calls.length;
+                const submitted = page.waitForResponse(response => response.url().endsWith('/reply/submit'));
+                await page.locator('#sb_conversation_input').fill(text);
+                await page.locator('#sb_conversation_send').click();
+                const accepted = await (await submitted).json();
+                await account.settled(accepted.job.id);
+                expect(app.provider.calls.length).toBeGreaterThan(calls);
+            };
+
+            await reply('Knock on the door.');
+            const effect = page.locator('.sb-conversation-message-text .custom-dc-sfx');
+            await expect(effect.last()).toHaveText('BOOM!');
+            const styled = await effect.last().evaluate(element => ({
+                weight: Number(getComputedStyle(element).fontWeight),
+                colour: getComputedStyle(element).color,
+                prose: getComputedStyle(element.closest('.sb-conversation-message-text')).color,
+            }));
+            expect(styled.weight).toBeGreaterThanOrEqual(700);
+            expect(styled.colour).not.toBe(styled.prose);
+            // Conversation mode writes its own text-message prompt without Dialogue
+            // Colors, so it never asks for tags; a tag that arrives is still styled.
+            expect(JSON.stringify(app.provider.calls.at(-1).messages)).not.toContain(PROMPT_RULE);
+            await expect.poll(async () => (await account.branch()).messages.at(-1)?.mes).toContain('The door went <sfx>BOOM!</sfx> and Nova jumped.');
+
+            app.provider.mode.reply = { choices: [{ message: { role: 'assistant', content: 'Nobody answered.' } }] };
+            await reply('Open it.');
+            await expect(page.locator('.sb-conversation-message-text').last()).toHaveText('Nobody answered.');
+            const history = JSON.stringify(app.provider.calls.at(-1).messages.filter(message => message.role === 'assistant'));
+            expect(history).toContain('The door went BOOM! and Nova jumped.');
+            expect(history).not.toContain('<sfx');
+        } finally {
             await account.context.close().catch(() => {});
         }
     });
