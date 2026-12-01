@@ -1,5 +1,6 @@
 /* global window, document, getComputedStyle */
 import { expect } from '@playwright/test';
+import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test, waitForAgentsFirstStart } from './neconyan-conversation-durable-fixture.js';
 
 // eslint-disable-next-line playwright/no-skipped-test -- This fixture must use an explicitly disposable server.
@@ -11,6 +12,8 @@ const SOUND_EFFECTS_TRIM_ID = 'dialogue-colors:trim-sound-effect-tags:v1';
 const FONT_TRIM_ID = 'dialogue-colors:trim-font-tags:v1';
 const REPLY = 'The door went <sfx>BOOM!</sfx> and Nova jumped. "Who is there?" she asked.';
 const PROMPT_RULE = 'wrap each standalone sound-effect word';
+const THEMES = [['light', 'Neconyan Calico'], ['dark', 'Neconyan Calico Dark']];
+const ACCENTS = [['Calico', null], ['Mint Glass', 'rgba(110,231,183,1)'], ['Plum Wine', 'rgba(126,34,206,1)']];
 
 async function openChat(account) {
     const page = await account.open({ workspace: false });
@@ -54,6 +57,73 @@ function soundEffectStyle(page) {
             animation: style.animationName,
         };
     });
+}
+
+async function setTheme(page, name, tone) {
+    await page.locator('#themes').evaluate((element, theme) => window.jQuery(element).val(theme).trigger('change'), name);
+    await expect.poll(() => page.evaluate(() => document.documentElement.dataset.sbSurfaceTone)).toBe(tone);
+    await settleCssTransitions(page);
+}
+
+// Applies an accent (null keeps the theme's own) and measures the probed sound
+// effect in the same call, as accent changes repaint the page.
+function measureSoundEffect(page, rgba) {
+    return page.evaluate(async colour => {
+        if (colour) {
+            for (const id of ['sb-accent-primary-picker', 'sb-accent-secondary-picker']) {
+                document.getElementById(id)?.dispatchEvent(new window.CustomEvent('change', { detail: { rgba: colour } }));
+            }
+        }
+        for (let frame = 0; frame < 2; frame++) await new Promise(resolve => window.requestAnimationFrame(resolve));
+        await Promise.all(document.getAnimations()
+            .filter(animation => animation.effect?.getTiming?.().iterations !== Infinity)
+            .map(animation => animation.finished.catch(() => {})));
+        const { contrastRatio } = await import('/scripts/theme-contrast.js');
+        const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+        const pixel = colours => {
+            context.clearRect(0, 0, 1, 1);
+            for (const fill of colours) {
+                context.fillStyle = fill;
+                context.fillRect(0, 0, 1, 1);
+            }
+            return [...context.getImageData(0, 0, 1, 1).data];
+        };
+        const paint = colours => pixel(colours).slice(0, 3);
+        const effect = window.dcSoundEffectProbe;
+        const text = effect.closest('.mes_text');
+        const surfaceProbe = document.createElement('span');
+        surfaceProbe.style.color = 'var(--neco-surface)';
+        text.append(surfaceProbe);
+        const surface = getComputedStyle(surfaceProbe).color;
+        surfaceProbe.remove();
+        const layers = [];
+        for (let node = effect; node; node = node.parentElement) {
+            const background = getComputedStyle(node).backgroundColor;
+            if (pixel([background])[3] === 0) continue;
+            layers.unshift(background);
+            if (pixel([background])[3] === 255) break;
+        }
+        const backdrop = paint([surface, ...layers]);
+        const style = getComputedStyle(effect);
+        const ink = paint([style.color]);
+        return {
+            connected: effect.isConnected,
+            ginger: style.getPropertyValue('--neco-ginger').trim(),
+            colour: ink,
+            prose: paint([getComputedStyle(text).color]),
+            glow: style.textShadow,
+            ratio: Math.round(contrastRatio(ink, backdrop) * 100) / 100,
+            vsSurface: Math.round(contrastRatio(ink, paint([surface])) * 100) / 100,
+        };
+    }, rgba);
+}
+
+// The fixture shares one account between tests, so put the default theme and
+// accent back and wait for the save.
+async function restoreCalico(page) {
+    if (!page || page.isClosed()) return;
+    await setTheme(page, 'Neconyan Calico', 'light').catch(() => {});
+    await page.evaluate(async () => (await import('/script.js')).saveSettings(0, { returnResult: true })).catch(() => {});
 }
 
 for (const phone of [false, true]) {
@@ -150,6 +220,54 @@ for (const phone of [false, true]) {
             });
             await expect.poll(async () => (await readRules(page)).find(rule => rule.id === SOUND_EFFECTS_ID)?.disabled).toBe(false);
         } finally {
+            await account.context.close().catch(() => {});
+        }
+    });
+
+    test(`tints sound effects from the accent and keeps them readable on ${viewport}`, async ({ app }) => {
+        app.provider.mode.reply = { choices: [{ message: { role: 'assistant', content: REPLY } }] };
+        const account = await app.account({
+            phone,
+            activeConnection: true,
+            configureSettings(saved) {
+                saved.power_user.reply_generation_location = 'browser';
+            },
+        });
+        let page;
+        try {
+            page = await openChat(account);
+            await send(page, 'Knock on the door.');
+            await expect(page.locator('#chat .mes[mesid]').last().locator('.mes_text .custom-dc-sfx')).toHaveText('BOOM!');
+
+            const results = [];
+            for (const [tone, theme] of THEMES) {
+                // Switching theme also puts back that theme's own accent.
+                await setTheme(page, theme, tone);
+                await page.evaluate(() => {
+                    window.dcSoundEffectProbe = [...document.querySelectorAll('#chat .mes[mesid] .mes_text .custom-dc-sfx')].at(-1);
+                });
+                const measured = [];
+                for (const [accent, rgba] of ACCENTS) {
+                    const sample = await measureSoundEffect(page, rgba);
+                    measured.push({ tone, accent, ...sample });
+                }
+                for (const sample of measured) {
+                    const label = JSON.stringify(sample);
+                    // The same node repaints, so no reload or redraw is needed.
+                    expect(sample.connected, label).toBe(true);
+                    // The accent variables resolve inside the sanitised message.
+                    expect(sample.ginger, label).not.toBe('');
+                    expect(sample.colour, label).not.toEqual(sample.prose);
+                    expect(sample.glow, label).not.toBe('none');
+                    expect(sample.ratio, label).toBeGreaterThanOrEqual(4.5);
+                }
+                expect(new Set(measured.map(sample => sample.colour.join())).size).toBe(ACCENTS.length);
+                expect(new Set(measured.map(sample => sample.glow)).size).toBe(ACCENTS.length);
+                results.push(...measured);
+            }
+            await test.info().attach(`sound-effect-contrast-${viewport}`, { body: JSON.stringify(results, null, 2), contentType: 'application/json' });
+        } finally {
+            await restoreCalico(page);
             await account.context.close().catch(() => {});
         }
     });
