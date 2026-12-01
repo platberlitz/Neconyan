@@ -245,6 +245,78 @@ describe('Scratchpad reply parsing', () => {
             .toEqual(['and/or', 'x', 'y']);
     });
 
+    test('keeps two stored slash literals apart when another keyword is renamed', () => {
+        const fallback = { title: 'Harbour', keys: ['/me', '/gm', 'pier'], constant: false };
+        expect(parseEntry('Title: Harbour\nKeys: /me, /gm, dock\nAlways active: no\n\nBody', fallback, 3).keys)
+            .toEqual(['/me', '/gm', 'dock']);
+    });
+
+    test('keeps stored slash literals apart when a keyword is added to a proposed line', () => {
+        const fallback = { title: 'Harbour', keys: ['/me', '/gm'], constant: false };
+        expect(parseEntry('Title: Harbour\nKeys: /me, /gm, dock\nAlways active: no\n\nBody', fallback).keys)
+            .toEqual(['/me', '/gm', 'dock']);
+    });
+
+    test('keeps stored slash literals apart when the line is reordered', () => {
+        const fallback = { title: 'Harbour', keys: ['pier', '/me', '/gm'], constant: false };
+        expect(parseEntry('Title: Harbour\nKeys: /me, /gm, pier\nAlways active: no\n\nBody', fallback, 3).keys)
+            .toEqual(['/me', '/gm', 'pier']);
+    });
+
+    test('keeps stored slash literals apart with a new keyword typed between them', () => {
+        const fallback = { title: 'Harbour', keys: ['/me', '/gm'], constant: false };
+        expect(parseEntry('Title: Harbour\nKeys: /me, x, /gm\nAlways active: no\n\nBody', fallback).keys)
+            .toEqual(['/me', 'x', '/gm']);
+    });
+
+    test('keeps a stored slash literal apart from new slash text typed before it', () => {
+        const fallback = { title: 'Harbour', keys: ['/im', 'pier'], constant: false };
+        expect(parseEntry('Title: Harbour\nKeys: /me, /im, dock\nAlways active: no\n\nBody', fallback, 3).keys)
+            .toEqual(['/me', '/im', 'dock']);
+    });
+
+    test('counts a keyword a merged line hid', () => {
+        const stored = ['/me', '/gm', ...Array.from({ length: 199 }, (_, index) => `k${index}`)];
+        const fallback = { title: 'Harbour', keys: stored, constant: false };
+        expect(() => parseEntry(`Title: Harbour\nKeys: ${[...stored, 'more'].join(', ')}\nAlways active: no\n\nBody`, fallback, 201))
+            .toThrow('Lorebook keys cannot have more than 200 items.');
+    });
+
+    test('splits a stored plain keyword that contains a comma on an edited line (known limit)', () => {
+        const fallback = { title: 'Harbour', keys: ['Smith, John', 'pier'], constant: false };
+        expect(parseEntry('Title: Harbour\nKeys: Smith, John, dock\nAlways active: no\n\nBody', fallback, 2).keys)
+            .toEqual(['Smith', 'John', 'dock']);
+    });
+
+    test('reads a stored slash literal changed into a regex as that regex', () => {
+        const fallback = { title: 'Harbour', keys: ['/me'], constant: false };
+        expect(parseEntry('Title: Harbour\nKeys: /me/g\nAlways active: no\n\nBody', fallback, 1).keys).toEqual(['/me/g']);
+    });
+
+    test('keeps a stored regex whole beside new slash text', () => {
+        const fallback = { title: 'Harbour', keys: ['/a,b/g', 'pier'], constant: false };
+        expect(parseEntry('Title: Harbour\nKeys: /a,b/g, /x, dock\nAlways active: no\n\nBody', fallback, 2).keys)
+            .toEqual(['/a,b/g', '/x', 'dock']);
+    });
+
+    test('reads a new comma regex typed before a stored keyword as one regex', () => {
+        const fallback = { title: 'Harbour', keys: ['pier'], constant: false };
+        expect(parseEntry('Title: Harbour\nKeys: /fog{1,3}/, pier\nAlways active: no\n\nBody', fallback, 1).keys)
+            .toEqual(['/fog{1,3}/', 'pier']);
+    });
+
+    test('reads a new regex that lists a stored keyword inside it as one regex', () => {
+        const fallback = { title: 'Harbour', keys: ['pier'], constant: false };
+        expect(parseEntry('Title: Harbour\nKeys: /fog, pier, mist/i\nAlways active: no\n\nBody', fallback, 1).keys)
+            .toEqual(['/fog, pier, mist/i']);
+    });
+
+    test('keeps the stored spelling of a slash literal with a stray space beside a renamed keyword', () => {
+        const fallback = { title: 'Harbour', keys: ['/gm ', 'pier'], constant: false };
+        expect(parseEntry('Title: Harbour\nKeys: /gm, dock\nAlways active: no\n\nBody', fallback, 2).keys)
+            .toEqual(['/gm ', 'dock']);
+    });
+
     test('rejects 201 new keywords with the count message', () => {
         const fallback = { title: 'Harbour', keys: ['flower'], constant: false };
         const keys = Array.from({ length: 201 }, (_, index) => `k${index}`).join(', ');
