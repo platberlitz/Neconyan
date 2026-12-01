@@ -14,6 +14,8 @@ import {
     EXTRA_ACTIVATION_FIELDS,
     LOREBOOK_ACTIVATION_FIELDS,
     LOREBOOK_EDITABLE_FIELDS,
+    splitLorebookKeywords,
+    validateEditedLorebookKeywords,
     validateLorebookField,
 } from './lorebook-fields.js';
 
@@ -370,12 +372,18 @@ export function formatEntry(entry) {
     ].join('\n');
 }
 
-export function parseEntry(value, fallback) {
+export function parseEntry(value, fallback, storedCount = 0) {
     const match = /^Title:([^\n]*)\nKeys:([^\n]*)\nAlways active:([^\n]*)\n\n?([\s\S]*)$/.exec(String(value ?? '').replace(/\r\n/g, '\n'));
     if (!match) return { ...fallback, content: String(value ?? '') };
+    const fallbackKeys = Array.isArray(fallback?.keys) ? fallback.keys : [];
+    // An untouched Keys line keeps the stored array exactly; regex keywords and trailing spaces may not round-trip.
+    // On an edited line only keywords the user added or changed face the proposed-key limit.
+    const keys = match[2] === ` ${fallbackKeys.join(', ')}`
+        ? [...fallbackKeys]
+        : validateEditedLorebookKeywords(splitLorebookKeywords(match[2]), fallbackKeys, storedCount, fail);
     return {
         title: match[1].trim(),
-        keys: stringList(match[2]),
+        keys,
         constant: /^\s*(yes|true|on)\s*$/i.test(match[3]),
         content: match[4],
     };

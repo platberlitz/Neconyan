@@ -107,6 +107,7 @@ async function lorebookPlan(change, source, { disabledEntriesListed = false, lor
             after: formatEntry(after),
             settings,
             editable: true,
+            validateEdit(edited) { parseEntry(edited, after, 0); },
             async commit(edited) {
                 const validated = normaliseChange(change);
                 lorebookGuard?.();
@@ -115,7 +116,7 @@ async function lorebookPlan(change, source, { disabledEntriesListed = false, lor
                 const entry = createWorldInfoEntry(validated.book, fresh);
                 if (!entry) fail('A new entry could not be added to this lorebook.');
                 applyLorebookActivationFields(entry, validated);
-                const value = parseEntry(edited, after);
+                const value = parseEntry(edited, after, 0);
                 Object.assign(entry, { comment: value.title, key: value.keys, content: value.content, constant: value.constant });
                 if (value.constant) entry.vectorized = false;
                 syncLorebookOriginalEntry(fresh, entry.uid);
@@ -188,6 +189,7 @@ async function lorebookPlan(change, source, { disabledEntriesListed = false, lor
         constant: change.constant ?? current.constant,
     };
     const settings = describeLorebookSettingChanges(entry, change);
+    const storedKeyCount = current.keys.length;
     return {
         target: `${change.book}, entry ${change.uid}`,
         field: 'Entry',
@@ -196,6 +198,7 @@ async function lorebookPlan(change, source, { disabledEntriesListed = false, lor
         snapshot: beforeSnapshot,
         settings,
         editable: true,
+        validateEdit(edited) { parseEntry(edited, proposed, storedKeyCount); },
         async commit(edited) {
             const validated = normaliseChange(change);
             lorebookGuard?.();
@@ -206,7 +209,7 @@ async function lorebookPlan(change, source, { disabledEntriesListed = false, lor
             if (snapshotLorebookEntry(freshEntry) !== beforeSnapshot) conflict();
             const beforeEntry = structuredClone(freshEntry);
             applyLorebookActivationFields(freshEntry, validated);
-            const value = parseEntry(edited, proposed);
+            const value = parseEntry(edited, proposed, storedKeyCount);
             Object.assign(freshEntry, { comment: value.title, key: value.keys, content: value.content, constant: value.constant });
             if (value.constant) freshEntry.vectorized = false;
             syncLorebookOriginalEntry(fresh, freshEntry.uid);

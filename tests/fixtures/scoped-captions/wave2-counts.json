@@ -179,6 +179,7 @@
     "scoped.scratchpad.images_saved_review_avatar",
     "scoped.scratchpad.lorebook_group_limit",
     "scoped.scratchpad.lorebook_keyword_limit",
+    "scoped.scratchpad.lorebook_keyword_too_long",
     "scoped.scratchpad.lorebook_limit",
     "scoped.scratchpad.lorebook_outlet_limit",
     "scoped.scratchpad.shared_notes",

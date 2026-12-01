@@ -260,6 +260,7 @@ describe('overlays leave their inputs untouched', () => {
             expect(shown[2]).toBe(entries[2]);
             const draft = applyLoreChangeToEntries(entries, frozen(PROPOSALS.lore_edit), 'Title: Beacon\nKeys: beacon\nAlways active: no\n\nThe beacon blinks.');
             expect(draft[0]).toMatchObject({ comment: 'Beacon', key: ['beacon'], content: 'The beacon blinks.' });
+            expect(() => applyLoreChangeToEntries(entries, frozen(PROPOSALS.lore_edit), `Title: Beacon\nKeys: ${'x'.repeat(501)}\nAlways active: no\n\nThe beacon blinks.`)).toThrow('500 characters or fewer');
             expect(entries[0].content).toBe('The lighthouse burns.');
             expect(loreChangeKey(PROPOSALS.lore_edit)).toBe('Roleplay lore::0');
         });

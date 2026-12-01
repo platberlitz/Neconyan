@@ -687,8 +687,21 @@ function iconButton(label, onClick, { icon = '', className = '', title = '', pre
     return element;
 }
 
+function changeErrorMessage(error, fallback) {
+    return error?.caption ? formatLorebookValidationError(error.caption) : error?.message || fallback;
+}
+
+function reviewErrorMessage(error, fallback) {
+    if (error?.caption?.kind === 'keyword-length' && error.caption.field === 'keys') {
+        return formatLocaleSlots(
+            translate('A lorebook keyword on the Keys line is longer than ${0} characters. Shorten it, then try again.', 'scoped.scratchpad.lorebook_keyword_too_long'),
+            formatLocaleNumber(error.caption.limit ?? 500, i18n.getCurrentLocale?.()));
+    }
+    return changeErrorMessage(error, fallback);
+}
+
 function reportError(error, fallback) {
-    const message = error?.message || fallback;
+    const message = reviewErrorMessage(error, fallback);
     console.warn('[Scratchpad]', error);
     toastr.error(message);
 }
@@ -2968,6 +2981,7 @@ async function reviewAndSaveChange(session, message, part, key, picture) {
     const editor = plan.editable
         ? h('textarea', { class: 'text_pole scratchpad-review-editor', rows: '12', value: plan.after, 'aria-label': plan.afterLabel || t`Proposed text` })
         : null;
+    const errorText = h('p', { class: 'scratchpad-error', role: 'alert', hidden: true });
     const content = h('div', { class: `neconyan-assistant-review scratchpad-review${plan.visual ? ' scratchpad-picture-review' : ''}` },
         h('p', { text: plan.editable ? t`Check this change before it is saved. You can edit the proposed text first.` : t`Check this change before it is saved.` }),
         h('p', {}, h('strong', { text: t`Where: ` }), plan.target),
@@ -2975,6 +2989,7 @@ async function reviewAndSaveChange(session, message, part, key, picture) {
         plan.visual || changeDiff(plan, editor),
         editor ? h('strong', { text: plan.afterLabel || t`Proposed` }) : null,
         editor,
+        errorText,
         plan.hint ? h('p', { class: 'scratchpad-review-hint', text: plan.hint }) : null);
     if (editor) {
         const readPreview = () => previewFromText(plan.getAfterText ? plan.getAfterText(editor.value) : editor.value);
@@ -2995,6 +3010,20 @@ async function reviewAndSaveChange(session, message, part, key, picture) {
         large: !plan.visual,
         okButton: t`Save change`,
         cancelButton: t`Not now`,
+        onClosing: async popup => {
+            if (![POPUP_RESULT.AFFIRMATIVE, POPUP_RESULT.CUSTOM1].includes(popup.result)) return true;
+            const value = editor ? editor.value : plan.after;
+            errorText.hidden = true;
+            try {
+                plan.validateEdit?.(value);
+                return true;
+            } catch (error) {
+                errorText.textContent = reviewErrorMessage(error, t`That change could not be saved.`);
+                errorText.hidden = false;
+                errorText.scrollIntoView?.({ block: 'nearest' });
+                return false;
+            }
+        },
         ...(tryable ? {
             customButtons: [{
                 text: t`Try before saving`,
@@ -3086,16 +3115,37 @@ async function reviewAllChanges(session, message) {
                 item.editor = plan.editable
                     ? h('textarea', { class: 'text_pole scratchpad-review-editor', rows: '6', value: plan.after, 'aria-label': plan.afterLabel || t`Proposed text` })
                     : null;
+                if (item.editor) item.errorText = h('p', { class: 'scratchpad-error', role: 'alert', hidden: true });
                 return h('section', { class: 'scratchpad-batch-item', 'aria-label': t`Change ${index + 1}` },
                     h('label', { class: 'scratchpad-check scratchpad-batch-title' }, item.box, heading),
                     h('p', {}, h('strong', { text: t`Where: ` }), plan.target),
                     h('p', {}, h('strong', { text: t`What: ` }), plan.field),
                     plan.visual || changeDiff(plan, item.editor),
                     item.editor ? h('details', { class: 'scratchpad-batch-edit' }, h('summary', { text: t`Edit the proposed text` }), item.editor) : null,
+                    item.errorText ?? null,
                     plan.hint ? h('p', { class: 'scratchpad-review-hint', text: plan.hint }) : null);
             }));
         const result = await callGenericPopup(content, POPUP_TYPE.CONFIRM, '', {
             wide: true, large: true, okButton: ready.length ? t`Save ticked changes` : t`Close`, cancelButton: t`Not now`,
+            onClosing: async popup => {
+                if (popup.result !== POPUP_RESULT.AFFIRMATIVE) return true;
+                for (const item of ready) { if (item.errorText) item.errorText.hidden = true; }
+                let ok = true;
+                let firstError = null;
+                for (const item of ready) {
+                    if (!item.box?.checked || !item.editor) continue;
+                    try {
+                        item.plan.validateEdit?.(item.editor.value);
+                    } catch (error) {
+                        item.errorText.textContent = reviewErrorMessage(error, t`That change could not be saved.`);
+                        item.errorText.hidden = false;
+                        firstError ??= item.errorText;
+                        ok = false;
+                    }
+                }
+                firstError?.scrollIntoView?.({ block: 'nearest' });
+                return ok;
+            },
         });
         if (result !== POPUP_RESULT.AFFIRMATIVE) return;
         let saved = 0;
@@ -3117,7 +3167,7 @@ async function reviewAllChanges(session, message) {
                 saved++;
                 if (await recordSaved(session, message, item.part, committedChanges.get(item.key), source)) committedChanges.delete(item.key);
             } catch (error) {
-                failed.push({ title: item.title, reason: error?.message || t`That change could not be saved.` });
+                failed.push({ title: item.title, reason: reviewErrorMessage(error, t`That change could not be saved.`) });
             }
         }
         if (saved) toastr.success(formatLocaleSlots(

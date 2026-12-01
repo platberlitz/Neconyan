@@ -160,7 +160,7 @@ export function applyLoreChangeToEntries(entries, proposal, value) {
         const draft = { title: String(proposal.title ?? ''), keys: Array.isArray(proposal.keys) ? [...proposal.keys] : [], content: String(proposal.content ?? ''), constant: Boolean(proposal.constant) };
         const entry = { uid: UNSAVED_LORE_UID, world: book, disable: false };
         applyLorebookActivationFields(entry, proposal);
-        assignEntryText(entry, typeof value === 'string' ? parseEntry(value, draft) : draft);
+        assignEntryText(entry, typeof value === 'string' ? parseEntry(value, draft, 0) : draft);
         return [...list, entry];
     }
     const target = list.find(same);
@@ -177,7 +177,8 @@ export function applyLoreChangeToEntries(entries, proposal, value) {
             content: proposal.content ?? current.content,
             constant: proposal.constant ?? current.constant,
         };
-        assignEntryText(entry, typeof value === 'string' ? parseEntry(value, proposed) : proposed);
+        const storedKeyCount = Array.isArray(target.key) ? target.key.length : 0;
+        assignEntryText(entry, typeof value === 'string' ? parseEntry(value, proposed, storedKeyCount) : proposed);
     } else if (Object.hasOwn(proposal, 'title')) {
         entry.comment = proposal.title;
     }

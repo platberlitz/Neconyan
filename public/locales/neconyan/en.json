@@ -26270,6 +26270,7 @@
   "scoped.scratchpad.images_saved_review_avatar": "Images saved to your user images: ${0}. Choose one to review as the avatar.",
   "scoped.scratchpad.lorebook_group_limit": "Lorebook group must be text. Length limit (characters): ${0}.",
   "scoped.scratchpad.lorebook_keyword_limit": "Lorebook keyword length limit for ${0} (characters): ${1}.",
+  "scoped.scratchpad.lorebook_keyword_too_long": "A lorebook keyword on the Keys line is longer than ${0} characters. Shorten it, then try again.",
   "scoped.scratchpad.lorebook_limit": "Lorebook limit per session: ${0}. Remove one to add another.",
   "scoped.scratchpad.lorebook_outlet_limit": "Lorebook outletName must be text. Length limit (characters): ${0}.",
   "scoped.scratchpad.shared_notes": "Saved notes or sections shared: ${0}",
