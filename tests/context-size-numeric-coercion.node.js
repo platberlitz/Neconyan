@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fixture } from './roleplay-transactions-fixture.js';
 
-const { captureGenerationBinding, getChatProfileContextLimit } = await import('../src/generation/profiles.js');
+const { captureChatProfile, captureGenerationBinding, getChatProfileContextLimit } = await import('../src/generation/profiles.js');
 const { acceptRoleplayNamedWorkflow } = await import('../src/generation/roleplay-acceptance.js');
 const { ROLEPLAY_WORKFLOW_NAMES } = await import('../src/generation/roleplay-workflow-named.js');
 const { getJob } = await import('../src/jobs/store.js');
@@ -27,6 +27,7 @@ function saved(t, contextValue = 4096) {
     dirs.openAI_Settings = path.join(dirs.root, 'openai-presets');
     fs.mkdirSync(dirs.openAI_Settings);
     fs.writeFileSync(path.join(dirs.openAI_Settings, 'Main.json'), JSON.stringify({ openai_max_context: 4096 }));
+    fs.writeFileSync(path.join(dirs.openAI_Settings, 'Bare.json'), JSON.stringify({ temperature: 1 }));
     const controls = { chat_completion_source: 'custom', custom_url: 'http://127.0.0.1:18000/v1', function_calling: true, openai_max_tokens: 2048 };
     if (contextValue !== OMIT) controls.openai_max_context = contextValue;
     fs.writeFileSync(path.join(dirs.root, 'settings.json'), JSON.stringify({
@@ -36,7 +37,9 @@ function saved(t, contextValue = 4096) {
         active_generation: { api: 'openai', source: 'custom', model: 'fixture' },
         oai_settings: controls,
         extension_settings: { connectionManager: { profiles: [{ id: 'active', api: 'custom', model: 'fixture',
-            preset: 'Main', 'api-url': 'http://127.0.0.1:18000/v1' }] } },
+            preset: 'Main', 'api-url': 'http://127.0.0.1:18000/v1' },
+        { id: 'no-preset', mode: 'cc', api: 'custom', model: 'fixture', 'api-url': 'http://127.0.0.1:18000/v1' },
+        { id: 'bare-preset', mode: 'cc', api: 'custom', model: 'fixture', preset: 'Bare', 'api-url': 'http://127.0.0.1:18000/v1' }] } },
     }));
     const account = { accountId: f.scope.accountId, dataEpoch: f.scope.dataEpoch };
     const binding = () => captureGenerationBinding(dirs, { kind: 'active' }, { settingsRevision: SETTINGS_REVISION });
@@ -56,8 +59,18 @@ function saved(t, contextValue = 4096) {
             acknowledgement: { account: f.scope.owner, settingsRevision: SETTINGS_REVISION }, ...rest });
     const refuse = key => acceptRoleplayNamedWorkflow(request(), body('roleplay.reply', { key }))
         .then(() => assert.fail('expected the submission to be refused'), error => error);
-    return { f, dirs, binding, limit: () => getChatProfileContextLimit(dirs, binding()), request, body, refuse };
+    const profileLimit = profileId => getChatProfileContextLimit(dirs, { kind: 'profile', ...captureChatProfile(dirs, profileId) });
+    return { f, dirs, binding, limit: () => getChatProfileContextLimit(dirs, binding()), profileLimit, request, body, refuse };
 }
+
+test('a saved Chat Completion connection without a preset context uses the saved context size', t => {
+    assert.equal(saved(t, '128000').profileLimit('no-preset'), 128000);
+    assert.equal(saved(t, 2000000).profileLimit('bare-preset'), 2000000);
+    assert.equal(saved(t, 2000000).profileLimit('active'), 4096, 'the completion preset still takes precedence');
+    for (const value of ['abc', 0, OMIT]) {
+        assert.equal(saved(t, value).profileLimit('no-preset'), null, `context ${String(value)}`);
+    }
+});
 
 test('a quoted context size resolves instead of being treated as missing', t => {
     assert.equal(saved(t, '128000').limit(), 128000);

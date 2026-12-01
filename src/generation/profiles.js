@@ -306,19 +306,22 @@ export function resolveGenerationProfile(directories, binding) {
 }
 
 /**
- * The completion preset's context window for a saved binding, or null when the
- * preset does not declare one. Used to size assistant knowledge; never falls
- * back to the active browser profile.
+ * The context window for a saved binding, or null when none is declared.
+ * Connection Manager profiles store no context window of their own, so a saved
+ * Chat Completion profile checks its completion preset first and then falls
+ * back to the account's Chat Completion `openai_max_context` (`active`, already
+ * pinned in the profile fingerprint). This matches `readTextProfile`'s fallback
+ * to `settings.max_context` and browser-side budgeting. Every server caller
+ * (Pathfinder, Roleplay, Agents, Quick Image Gen, Conversation) shares it.
  */
 export function getChatProfileContextLimit(directories, binding) {
     const { preset, contextLimit, kind, active } = resolveGenerationProfile(directories, binding);
     if (contextLimit) return contextLimit;
-    if (kind === 'active') {
-        const value = Number(active.openai_max_context);
-        return Number.isFinite(value) && value > 0 ? Math.floor(value) : null;
-    }
-    for (const key of ['openai_max_context', 'max_context']) {
-        const value = Number(preset?.[key]);
+    const candidates = kind === 'active'
+        ? [active?.openai_max_context]
+        : [preset?.openai_max_context, preset?.max_context, active?.openai_max_context];
+    for (const candidate of candidates) {
+        const value = Number(candidate);
         if (Number.isFinite(value) && value > 0) return Math.floor(value);
     }
     return null;

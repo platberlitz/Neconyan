@@ -1,0 +1,1 @@
+**Pawthfinder** and other server features using a saved Chat Completion connection without its own preset now fall back to your Chat Completion context size, instead of stopping with 'The Pathfinder request exceeds its saved connection context limit.' on longer chats and lorebooks.
