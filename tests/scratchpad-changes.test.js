@@ -301,6 +301,70 @@ describe('Scratchpad reviewed saves', () => {
         await expect(numeric.commit('2')).rejects.toThrow('0 to 1');
         expect(globalThis.fetch).toHaveBeenCalledTimes(2);
     });
+    test('refuses a keyword over the limit typed into the review editor before saving', async () => {
+        const plan = await prepareChange({ type: 'lorebook', action: 'edit', book: 'Garden', uid: 0, content: 'New lore.' }, source);
+        const overLong = plan.after.replace(/^Keys:.*$/m, `Keys: ${'x'.repeat(501)}`);
+        await expect(plan.commit(overLong)).rejects.toThrow('500 characters or fewer');
+        expect(saveWorldInfo).not.toHaveBeenCalled();
+        const atLimit = plan.after.replace(/^Keys:.*$/m, `Keys: ${'x'.repeat(500)}`);
+        await plan.commit(atLimit);
+        expect(saveWorldInfo).toHaveBeenCalledTimes(1);
+        expect(saveWorldInfo.mock.calls[0][1].entries[0].key).toEqual(['x'.repeat(500)]);
+    });
+    test('validates the Keys line of both a new entry and an existing entry before review closes', async () => {
+        const add = await prepareChange({ type: 'lorebook', action: 'add', book: 'Garden', title: 'Lamp', keys: ['flower'], content: 'New lore.' }, source);
+        const edit = await prepareChange({ type: 'lorebook', action: 'edit', book: 'Garden', uid: 0, content: 'New lore.' }, source);
+        for (const plan of [add, edit]) {
+            expect(() => plan.validateEdit(plan.after)).not.toThrow();
+            const overLong = plan.after.replace(/^Keys:.*$/m, `Keys: ${'x'.repeat(501)}`);
+            expect(() => plan.validateEdit(overLong)).toThrow('500 characters or fewer');
+            const atLimit = plan.after.replace(/^Keys:.*$/m, `Keys: ${'x'.repeat(500)}`);
+            expect(() => plan.validateEdit(atLimit)).not.toThrow();
+        }
+    });
+    test('renames a keyword beside an unchanged over-long keyword before saving', async () => {
+        const long = 'y'.repeat(600);
+        book.entries[0].key = ['pier', long];
+        const plan = await prepareChange({ type: 'lorebook', action: 'edit', book: 'Garden', uid: 0, content: 'New lore.' }, source);
+        const edited = plan.after.replace(/^Keys:.*$/m, `Keys: dock, ${long}`);
+        await plan.commit(edited);
+        expect(saveWorldInfo).toHaveBeenCalledTimes(1);
+        expect(saveWorldInfo.mock.calls[0][1].entries[0].key).toEqual(['dock', long]);
+    });
+    test('renames a keyword beside a stored over-long keyword with a stray space', async () => {
+        const long = `${'y'.repeat(600)} `;
+        book.entries[0].key = ['pier', long];
+        const plan = await prepareChange({ type: 'lorebook', action: 'edit', book: 'Garden', uid: 0, content: 'New lore.' }, source);
+        const edited = plan.after.replace(/^Keys:.*$/m, `Keys: dock, ${'y'.repeat(600)}`);
+        await plan.commit(edited);
+        expect(saveWorldInfo).toHaveBeenCalledTimes(1);
+        expect(saveWorldInfo.mock.calls[0][1].entries[0].key).toEqual(['dock', long]);
+    });
+    test('preserves an unchanged over-long keyword on a body-only save', async () => {
+        const long = 'y'.repeat(600);
+        book.entries[0].key = [long];
+        const plan = await prepareChange({ type: 'lorebook', action: 'edit', book: 'Garden', uid: 0, content: 'New lore.' }, source);
+        await plan.commit(plan.after);
+        expect(saveWorldInfo).toHaveBeenCalledTimes(1);
+        expect(saveWorldInfo.mock.calls[0][1].entries[0].key).toEqual([long]);
+    });
+    test('preserves a stored keyword with a trailing space on a body-only save', async () => {
+        book.entries[0].key = ['pier', 'dock '];
+        const plan = await prepareChange({ type: 'lorebook', action: 'edit', book: 'Garden', uid: 0, content: 'New lore.' }, source);
+        await plan.commit(plan.after);
+        expect(saveWorldInfo).toHaveBeenCalledTimes(1);
+        expect(saveWorldInfo.mock.calls[0][1].entries[0].key).toEqual(['pier', 'dock ']);
+    });
+    test('lets an edited line shrink below a stored list over 200 before saving', async () => {
+        const stored = Array.from({ length: 205 }, (_, index) => `s${index}`);
+        book.entries[0].key = stored;
+        const plan = await prepareChange({ type: 'lorebook', action: 'edit', book: 'Garden', uid: 0, keys: stored.slice(0, 200), content: 'New lore.' }, source);
+        const edited = plan.after.replace(/^Keys:.*$/m, `Keys: ${[...stored.slice(0, 200), 'restored'].join(', ')}`);
+        await plan.commit(edited);
+        expect(saveWorldInfo).toHaveBeenCalledTimes(1);
+        expect(saveWorldInfo.mock.calls[0][1].entries[0].key).toHaveLength(201);
+        expect(saveWorldInfo.mock.calls[0][1].entries[0].key[200]).toBe('restored');
+    });
     test.each(['review', 'save'])('General waits for pending sharing settings before %s and refuses an unshared card', async stage => {
         let release;
         const queued = new Promise(resolve => { release = resolve; });

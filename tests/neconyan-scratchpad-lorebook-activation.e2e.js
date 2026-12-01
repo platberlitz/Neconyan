@@ -89,6 +89,21 @@ for (const phone of [false, true]) {
             },
         });
 
+        const detachedBook = `Detached Trace ${size}`;
+        await account.post('/api/worldinfo/edit', {
+            name: detachedBook,
+            data: {
+                entries: {
+                    0: {
+                        uid: 0,
+                        comment: 'Detached Lamp',
+                        key: ['harbour'],
+                        content: 'That book is not used by this chat.',
+                    },
+                },
+            },
+        });
+
         const page = await account.open({ workspace: false });
 
         // 1. General Scratchpad shows 'Why didn\'t an entry trigger?' only when a lorebook is picked.
@@ -218,6 +233,22 @@ for (const phone of [false, true]) {
             uid: 0,
             agentBlacklisted: false,
         };
+        const textEdit = {
+            type: 'lorebook',
+            action: 'edit',
+            book: bookName,
+            uid: 0,
+            reason: 'Rewrite the entry text.',
+            content: 'The lamp warns ships in fog.',
+        };
+        const detachedEdit = {
+            type: 'lorebook',
+            action: 'edit',
+            book: detachedBook,
+            uid: 0,
+            reason: 'Rewrite the detached entry.',
+            content: 'The detached lamp still burns.',
+        };
 
         await account.post('/api/scratchpad/session/import', {
             source,
@@ -228,7 +259,7 @@ for (const phone of [false, true]) {
                     {
                         role: 'assistant',
                         text: 'Signal Lamp failed because the optional filter required storm.\n'
-                            + [activationEdit, enableDisabled, invalidEdit]
+                            + [activationEdit, enableDisabled, invalidEdit, textEdit, detachedEdit]
                                 .map(item => '```scratchpad-change\n' + JSON.stringify(item) + '\n```')
                                 .join('\n'),
                     },
@@ -239,7 +270,7 @@ for (const phone of [false, true]) {
         if (phone) await applyIOSOnlyCss(page);
 
         const cards = page.locator('.scratchpad-change');
-        await expect(cards).toHaveCount(3);
+        await expect(cards).toHaveCount(5);
         // Invalid card is refused immediately with a plain reason and no Review button.
         await expect(cards.nth(2)).toHaveClass(/is-invalid/);
         await expect(cards.nth(2)).toContainText('Unsupported lorebook field: agentBlacklisted');
@@ -339,7 +370,7 @@ for (const phone of [false, true]) {
             return bucket.sessions.find(item => item.name === 'Activation fixes')?.settings.include.problems;
         }).toBe(true);
         await page.getByRole('tab', { name: 'Chat', exact: true }).click();
-        await expect(cards).toHaveCount(3);
+        await expect(cards).toHaveCount(5);
         await cards.nth(1).getByRole('button', { name: 'Review', exact: true }).click();
         await expect(review).toBeVisible();
         await expect(review.locator('.scratchpad-setting-diff')).toContainText('Status: Disabled -> Enabled');
@@ -351,6 +382,65 @@ for (const phone of [false, true]) {
         const afterEnable = await account.post('/api/worldinfo/get', { name: bookName });
         expect(afterEnable.entries['1'].disable).toBe(false);
         expect(afterEnable.entries['1'].content).toBe('DISABLED_E2E_SECRET_TEXT');
+
+        // Card 4: a keyword over the limit typed into the review editor keeps Review open with an inline error.
+        await cards.nth(3).getByRole('button', { name: 'Review', exact: true }).click();
+        await expect(review).toBeVisible();
+        const editedEntry = review.locator('.scratchpad-review-editor');
+        await expect(editedEntry).toBeVisible();
+        const rewritten = 'A rewritten paragraph about the harbour lamp.';
+        const overLongEntry = `Title: Signal Lamp\nKeys: ${'x'.repeat(501)}\nAlways active: no\n\n${rewritten}`;
+        await editedEntry.fill(overLongEntry);
+        await page.getByRole('button', { name: 'Save change', exact: true }).click();
+        const inlineError = review.locator('.scratchpad-error');
+        await expect(review).toBeVisible();
+        await expect(inlineError).toBeVisible();
+        await expect(inlineError).toHaveText('A lorebook keyword on the Keys line is longer than 500 characters. Shorten it, then try again.');
+        await expect(inlineError).toBeInViewport();
+        await expect(editedEntry).toHaveValue(overLongEntry);
+        await expect(page.locator('#toast-container')).not.toContainText('keyword');
+        if (capture) {
+            await page.evaluate(() => window.toastr.clear());
+            await page.waitForFunction(() => document.querySelectorAll('#toast-container .toast').length === 0);
+            const limitDir = path.join('..', 'screenshots', 'scratchpad-key-limit');
+            fs.mkdirSync(limitDir, { recursive: true });
+            await page.screenshot({ path: path.join(limitDir, `r3-inline-error-${size}.png`) });
+        }
+
+        const atLimitEntry = overLongEntry.replace(/^Keys:.*$/m, `Keys: ${'x'.repeat(500)}`);
+        await editedEntry.fill(atLimitEntry);
+        await page.getByRole('button', { name: 'Save change', exact: true }).click();
+        await expect(review).toBeHidden();
+        await expect(cards.nth(3)).toContainText('Saved');
+        const afterTextEdit = await account.post('/api/worldinfo/get', { name: bookName });
+        expect(afterTextEdit.entries['0'].key).toEqual(['x'.repeat(500)]);
+        expect(afterTextEdit.entries['0'].content).toBe(rewritten);
+
+        // Card 5: Try on a book this chat does not use validates the draft before any rehearsal is sent.
+        const sends = [];
+        page.on('request', request => {
+            if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/scratchpad/send') sends.push(request.url());
+        });
+        await cards.nth(4).getByRole('button', { name: 'Review', exact: true }).click();
+        await expect(review).toBeVisible();
+        const detachedEditor = review.locator('.scratchpad-review-editor');
+        await expect(detachedEditor).toBeVisible();
+        await detachedEditor.fill(`Title: Detached Lamp\nKeys: ${'z'.repeat(501)}\nAlways active: no\n\nThe detached lamp still burns.`);
+        const tryButton = page.getByRole('button', { name: 'Try before saving', exact: true });
+        await tryButton.click();
+        const detachedError = review.locator('.scratchpad-error');
+        await expect(review).toBeVisible();
+        await expect(detachedError).toBeVisible();
+        await expect(detachedError).toHaveText('A lorebook keyword on the Keys line is longer than 500 characters. Shorten it, then try again.');
+        expect(sends).toEqual([]);
+
+        await detachedEditor.fill(`Title: Detached Lamp\nKeys: ${'z'.repeat(500)}\nAlways active: no\n\nThe detached lamp still burns.`);
+        const sending = page.waitForResponse('**/api/scratchpad/send');
+        await tryButton.click();
+        const response = await sending;
+        expect(response.ok(), await response.text()).toBe(true);
+        await account.settled((await response.json()).job.id);
+        expect(sends).toHaveLength(1);
 
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(phone ? 393 : 1280);
     });

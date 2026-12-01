@@ -1,8 +1,10 @@
 /**
  * Validation, real-model defaults and plain-word labels for Scratchpad lorebook
- * activation settings. Kept free of core/DOM imports so both browser modules
- * and tests can load it cleanly.
+ * activation settings. Kept free of DOM imports; the only core import is the pure
+ * `parseWorldInfoKeyRegex` from `../world-info-scan-core.js`, so both browser
+ * modules and tests can load it cleanly.
  */
+import { parseWorldInfoKeyRegex } from '../world-info-scan-core.js';
 
 export const LOREBOOK_POSITIONS = Object.freeze({
     0: 'Before Char Defs',
@@ -179,18 +181,29 @@ function isStrictInteger(value) {
     return typeof value === 'number' && Number.isInteger(value);
 }
 
+function keywordLengthMessage(label) {
+    return `Each keyword in ${label} must be ${MAX_KEY_LENGTH} characters or fewer.`;
+}
+
+function keywordLengthCaption(field) {
+    return { kind: 'keyword-length', field, limit: MAX_KEY_LENGTH };
+}
+
+function keywordCountMessage(label) {
+    return `${label} cannot have more than ${MAX_LIST_ITEMS} items.`;
+}
+
 function validateKeywordArray(value, field, { allowCommaString = false } = {}, fail) {
     const label = field === 'keys' ? 'Lorebook keys' : 'Lorebook keysecondary';
-    const tooLong = () => fail(`Each keyword in ${label} must be ${MAX_KEY_LENGTH} characters or fewer.`,
-        { kind: 'keyword-length', field, limit: MAX_KEY_LENGTH });
+    const tooLong = () => fail(keywordLengthMessage(label), keywordLengthCaption(field));
     if (allowCommaString && typeof value === 'string') {
         const list = value.split(',').map(item => item.trim()).filter(Boolean);
-        if (list.length > MAX_LIST_ITEMS) fail(`${label} cannot have more than ${MAX_LIST_ITEMS} items.`);
+        if (list.length > MAX_LIST_ITEMS) fail(keywordCountMessage(label));
         if (list.some(item => item.length > MAX_KEY_LENGTH)) tooLong();
         return list;
     }
     if (!Array.isArray(value)) fail(`${label} must be a list of strings.`);
-    if (value.length > MAX_LIST_ITEMS) fail(`${label} cannot have more than ${MAX_LIST_ITEMS} items.`);
+    if (value.length > MAX_LIST_ITEMS) fail(keywordCountMessage(label));
     const clean = [];
     for (const item of value) {
         if (typeof item !== 'string') fail(`${label} must contain only strings.`);
@@ -199,6 +212,78 @@ function validateKeywordArray(value, field, { allowCommaString = false } = {}, f
         if (trimmed) clean.push(trimmed);
     }
     return clean;
+}
+
+/**
+ * Splits a Keys line with the rule the World Info editor documents: parts are
+ * separated by commas, a `/regex/flags` part may contain commas, and a slash
+ * inside a plain keyword is ordinary. A slash-delimited part counts as a regex
+ * only when it stands alone and the whole slice compiles.
+ */
+export function splitLorebookKeywords(line) {
+    const value = String(line ?? '');
+    const keys = [];
+    let index = 0;
+    while (index < value.length) {
+        while (index < value.length && /\s/.test(value[index])) index += 1;
+        if (index >= value.length) break;
+        let end = -1;
+        if (value[index] === '/') {
+            let escaped = false;
+            for (let cursor = index + 1; cursor < value.length; cursor += 1) {
+                if (escaped) { escaped = false; continue; }
+                if (value[cursor] === '\\') { escaped = true; continue; }
+                if (value[cursor] === '/') { end = cursor; break; }
+            }
+        }
+        if (end >= 0) {
+            let flagEnd = end + 1;
+            while (flagEnd < value.length && 'gimsuy'.includes(value[flagEnd])) flagEnd += 1;
+            const candidate = value.slice(index, flagEnd);
+            const next = value.slice(flagEnd).trimStart()[0];
+            if (parseWorldInfoKeyRegex(candidate) && (next === undefined || next === ',')) {
+                keys.push(candidate);
+                const comma = value.indexOf(',', flagEnd);
+                index = comma < 0 ? value.length : comma + 1;
+                continue;
+            }
+        }
+        const comma = value.indexOf(',', index);
+        const token = (comma < 0 ? value.slice(index) : value.slice(index, comma)).trim();
+        if (token) keys.push(token);
+        index = comma < 0 ? value.length : comma + 1;
+    }
+    return keys;
+}
+
+/**
+ * Applies the proposed-key limit to the keywords an edited Keys line added or
+ * changed. `fallbackKeys` is a multiset keyed on the trimmed text: each matching
+ * occurrence is exempt once and keeps its stored spelling. The 200-key cap only
+ * refuses growth past the stored entry's own count.
+ */
+export function validateEditedLorebookKeywords(keys, fallbackKeys, storedCount = 0, fail) {
+    const remaining = new Map();
+    for (const key of Array.isArray(fallbackKeys) ? fallbackKeys : []) {
+        const trimmed = String(key).trim();
+        const originals = remaining.get(trimmed) ?? [];
+        originals.push(key);
+        remaining.set(trimmed, originals);
+    }
+    if (keys.length > MAX_LIST_ITEMS && keys.length > storedCount) {
+        fail(keywordCountMessage('Lorebook keys'));
+    }
+    const result = [];
+    for (const key of keys) {
+        const originals = remaining.get(key);
+        if (originals?.length) {
+            result.push(originals.shift());
+            continue;
+        }
+        if (key.length > MAX_KEY_LENGTH) fail(keywordLengthMessage('Lorebook keys'), keywordLengthCaption('keys'));
+        result.push(key);
+    }
+    return result;
 }
 
 function validateBoolean(value, name, fail) {

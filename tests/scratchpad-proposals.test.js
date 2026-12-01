@@ -138,6 +138,130 @@ describe('Scratchpad reply parsing', () => {
         expect(display).toEqual([{ ...part, error: 'Display only', localizedError: true }]);
     });
 
+    test('rejects a new keyword over the limit with the existing message and caption', () => {
+        const edited = key => `Title: Harbour\nKeys: ${key}\nAlways active: no\n\nBody`;
+        const fallback = { title: 'Harbour', keys: ['flower'], constant: false };
+        let caption;
+        try { parseEntry(edited('x'.repeat(501)), fallback); } catch (error) { caption = error.caption; }
+        expect(caption).toEqual({ kind: 'keyword-length', field: 'keys', limit: 500 });
+        expect(() => parseEntry(edited('x'.repeat(501)), fallback))
+            .toThrow('Each keyword in Lorebook keys must be 500 characters or fewer.');
+    });
+
+    test('accepts a new keyword at the limit', () => {
+        const fallback = { title: 'Harbour', keys: ['flower'], constant: false };
+        expect(parseEntry(`Title: Harbour\nKeys: ${'x'.repeat(500)}\nAlways active: no\n\nBody`, fallback).keys)
+            .toEqual(['x'.repeat(500)]);
+    });
+
+    test('renames a keyword beside an unchanged over-long keyword', () => {
+        const long = 'y'.repeat(600);
+        const fallback = { title: 'Harbour', keys: ['pier', long], constant: false };
+        expect(parseEntry(`Title: Harbour\nKeys: dock, ${long}\nAlways active: no\n\nBody`, fallback).keys)
+            .toEqual(['dock', long]);
+    });
+
+    test('accepts reordered keywords beside an over-long one', () => {
+        const long = 'y'.repeat(600);
+        const fallback = { title: 'Harbour', keys: ['pier', long], constant: false };
+        expect(parseEntry(`Title: Harbour\nKeys: ${long}, pier\nAlways active: no\n\nBody`, fallback).keys)
+            .toEqual([long, 'pier']);
+    });
+
+    test('refuses a second copy of an over-long keyword', () => {
+        const long = 'y'.repeat(600);
+        const fallback = { title: 'Harbour', keys: ['pier', long], constant: false };
+        expect(() => parseEntry(`Title: Harbour\nKeys: ${long}, ${long}\nAlways active: no\n\nBody`, fallback))
+            .toThrow('Each keyword in Lorebook keys must be 500 characters or fewer.');
+    });
+
+    test('renames a keyword beside a stored over-long keyword with a stray space', () => {
+        const long = `${'y'.repeat(600)} `;
+        const fallback = { title: 'Harbour', keys: ['pier', long], constant: false };
+        const parsed = parseEntry(`Title: Harbour\nKeys: dock, ${'y'.repeat(600)}\nAlways active: no\n\nBody`, fallback);
+        expect(parsed.keys).toEqual(['dock', long]);
+        expect(parsed.keys[1]).toBe(long);
+    });
+
+    test('lets an edited line shrink below a stored list over 200', () => {
+        const stored = Array.from({ length: 205 }, (_, index) => `s${index}`);
+        const proposal = stored.slice(0, 200);
+        const fallback = { title: 'Harbour', keys: proposal, constant: false };
+        const parsed = parseEntry(`Title: Harbour\nKeys: ${[...proposal, 'restored'].join(', ')}\nAlways active: no\n\nBody`, fallback, 205);
+        expect(parsed.keys).toHaveLength(201);
+        expect(parsed.keys[200]).toBe('restored');
+    });
+
+    test('rejects an over-long keyword the editor changed', () => {
+        const fallback = { title: 'Harbour', keys: ['pier', 'y'.repeat(600)], constant: false };
+        expect(() => parseEntry(`Title: Harbour\nKeys: pier, ${'y'.repeat(601)}\nAlways active: no\n\nBody`, fallback))
+            .toThrow('Each keyword in Lorebook keys must be 500 characters or fewer.');
+    });
+
+    test('preserves an over-long keyword on a body-only edit', () => {
+        const long = 'y'.repeat(600);
+        const fallback = { title: 'Harbour', keys: [long], constant: false };
+        expect(parseEntry(`Title: Harbour\nKeys: ${long}\nAlways active: no\n\nA new body.`, fallback).keys).toEqual([long]);
+    });
+
+    test('keeps 200 keywords including an untouched regex keyword', () => {
+        const stored = [...Array.from({ length: 199 }, (_, index) => `k${index}`), '/fog{1,3}/'];
+        const fallback = { title: 'Harbour', keys: stored, constant: false };
+        const parsed = parseEntry(`Title: Harbour\nKeys: ${stored.join(', ')}\nAlways active: no\n\nBody`, fallback);
+        expect(parsed.keys).toHaveLength(200);
+        expect(parsed.keys[199]).toBe('/fog{1,3}/');
+    });
+
+    test('keeps a regex keyword intact when another keyword is renamed', () => {
+        const stored = [...Array.from({ length: 199 }, (_, index) => `k${index}`), '/fog{1,3}/'];
+        const fallback = { title: 'Harbour', keys: stored, constant: false };
+        const parsed = parseEntry(`Title: Harbour\nKeys: renamed, ${stored.slice(1).join(', ')}\nAlways active: no\n\nBody`, fallback);
+        expect(parsed.keys).toHaveLength(200);
+        expect(parsed.keys[0]).toBe('renamed');
+        expect(parsed.keys[199]).toBe('/fog{1,3}/');
+    });
+
+    test('keeps a regex keyword containing commas whole', () => {
+        const fallback = { title: 'Harbour', keys: ['flower'], constant: false };
+        expect(parseEntry('Title: Harbour\nKeys: /a,b/g, plain\nAlways active: no\n\nBody', fallback).keys)
+            .toEqual(['/a,b/g', 'plain']);
+    });
+
+    test('splits two comma-bearing regex keywords', () => {
+        const fallback = { title: 'Harbour', keys: ['flower'], constant: false };
+        expect(parseEntry('Title: Harbour\nKeys: /a,b/g,/c,d/g\nAlways active: no\n\nBody', fallback).keys)
+            .toEqual(['/a,b/g', '/c,d/g']);
+    });
+
+    test('treats a slash in a plain keyword as ordinary', () => {
+        const fallback = { title: 'Harbour', keys: ['flower'], constant: false };
+        expect(parseEntry('Title: Harbour\nKeys: x/y, /a,b/g\nAlways active: no\n\nBody', fallback).keys)
+            .toEqual(['x/y', '/a,b/g']);
+    });
+
+    test('splits plain keywords that contain slashes but no regex delimiters', () => {
+        const fallback = { title: 'Harbour', keys: ['flower'], constant: false };
+        expect(parseEntry('Title: Harbour\nKeys: and/or, x, y\nAlways active: no\n\nBody', fallback).keys)
+            .toEqual(['and/or', 'x', 'y']);
+    });
+
+    test('rejects 201 new keywords with the count message', () => {
+        const fallback = { title: 'Harbour', keys: ['flower'], constant: false };
+        const keys = Array.from({ length: 201 }, (_, index) => `k${index}`).join(', ');
+        expect(() => parseEntry(`Title: Harbour\nKeys: ${keys}\nAlways active: no\n\nBody`, fallback))
+            .toThrow('Lorebook keys cannot have more than 200 items.');
+    });
+
+    test('lets a stored list over 200 shrink or be renamed but not grow', () => {
+        const stored = Array.from({ length: 201 }, (_, index) => `k${index}`);
+        const fallback = { title: 'Harbour', keys: stored, constant: false };
+        const renamed = parseEntry(`Title: Harbour\nKeys: ${['renamed', ...stored.slice(1)].join(', ')}\nAlways active: no\n\nBody`, fallback, 201);
+        expect(renamed.keys).toHaveLength(201);
+        expect(renamed.keys[0]).toBe('renamed');
+        expect(() => parseEntry(`Title: Harbour\nKeys: ${[...stored, 'more'].join(', ')}\nAlways active: no\n\nBody`, fallback, 201))
+            .toThrow('Lorebook keys cannot have more than 200 items.');
+    });
+
     test('a reply without changes stays one text part', () => {
         expect(splitReply('Just talk.')).toEqual([{ type: 'text', text: 'Just talk.' }]);
         expect(splitReply('')).toEqual([]);

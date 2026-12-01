@@ -78,6 +78,25 @@ for (const phone of [false, true]) {
         await items.nth(1).locator('summary').click();
         await items.nth(1).getByRole('textbox').fill('Quiet, and very stubborn.');
         await expect(items.nth(1).locator('.ica-transform-diff-part--ins')).toHaveText([', and very stubborn']);
+
+        // A keyword over the limit keeps the batch open with its inline error and saves nothing.
+        await items.nth(3).locator('summary').click();
+        const item3Editor = items.nth(3).getByRole('textbox');
+        const item3Text = await item3Editor.inputValue();
+        await item3Editor.fill(item3Text.replace(/^Keys:.*$/m, `Keys: ${'x'.repeat(501)}`));
+        await page.getByRole('button', { name: 'Save ticked changes', exact: true }).click();
+        const batchDialog = page.locator('dialog[open] .scratchpad-batch');
+        const item3Error = items.nth(3).locator('.scratchpad-error');
+        await expect(page.getByRole('button', { name: 'Save ticked changes', exact: true })).toBeVisible();
+        await expect(batchDialog).toBeVisible();
+        await expect(item3Error).toBeVisible();
+        await expect(item3Error).toHaveText('A lorebook keyword on the Keys line is longer than 500 characters. Shorten it, then try again.');
+        await expect(items.nth(1).getByRole('textbox')).toHaveValue('Quiet, and very stubborn.');
+        expect((await readBook())[0].content).toBe('The old timetable.');
+        if (phone) await expect(item3Error).toBeInViewport();
+        await page.screenshot({ path: shots('batch-error') });
+        await item3Editor.fill(item3Text);
+
         await writeBook('A timetable somebody else rewrote.');
         await page.getByRole('button', { name: 'Save ticked changes', exact: true }).click();
 
