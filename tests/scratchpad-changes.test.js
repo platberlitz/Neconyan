@@ -340,6 +340,15 @@ describe('Scratchpad reviewed saves', () => {
         expect(saveWorldInfo).toHaveBeenCalledTimes(1);
         expect(saveWorldInfo.mock.calls[0][1].entries[0].key).toEqual(['dock', long]);
     });
+    test('saves two stored slash literals separately when another keyword is renamed', async () => {
+        book.entries[0].key = ['/me', '/gm', 'pier'];
+        const plan = await prepareChange({ type: 'lorebook', action: 'edit', book: 'Garden', uid: 0, content: 'New lore.' }, source);
+        const edited = plan.after.replace(/^Keys:.*$/m, 'Keys: /me, /gm, dock');
+        expect(() => plan.validateEdit(edited)).not.toThrow();
+        await plan.commit(edited);
+        expect(saveWorldInfo).toHaveBeenCalledTimes(1);
+        expect(saveWorldInfo.mock.calls[0][1].entries[0].key).toEqual(['/me', '/gm', 'dock']);
+    });
     test('preserves an unchanged over-long keyword on a body-only save', async () => {
         const long = 'y'.repeat(600);
         book.entries[0].key = [long];

@@ -265,6 +265,14 @@ describe('overlays leave their inputs untouched', () => {
             expect(loreChangeKey(PROPOSALS.lore_edit)).toBe('Roleplay lore::0');
         });
 
+        test('edit keeps two stored slash literals apart when another keyword is renamed', () => {
+            const stored = frozen([
+                { world: 'Roleplay lore', uid: 0, comment: 'Harbour', key: ['/me', '/gm', 'pier'], content: 'The harbour is quiet.', constant: false },
+            ]);
+            const draft = applyLoreChangeToEntries(stored, frozen(PROPOSALS.lore_edit), 'Title: Harbour\nKeys: /me, /gm, dock\nAlways active: no\n\nThe docks creak.');
+            expect(draft[0]).toMatchObject({ comment: 'Harbour', key: ['/me', '/gm', 'dock'], content: 'The docks creak.' });
+        });
+
         test('toggle changes the switch without touching the text', () => {
             const off = applyLoreChangeToEntries(entries, frozen(PROPOSALS.lore_toggle));
             expect(off[0]).toMatchObject({ disable: true, content: 'The lighthouse burns.' });

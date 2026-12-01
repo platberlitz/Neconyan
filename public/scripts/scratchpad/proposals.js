@@ -377,10 +377,12 @@ export function parseEntry(value, fallback, storedCount = 0) {
     if (!match) return { ...fallback, content: String(value ?? '') };
     const fallbackKeys = Array.isArray(fallback?.keys) ? fallback.keys : [];
     // An untouched Keys line keeps the stored array exactly; regex keywords and trailing spaces may not round-trip.
-    // On an edited line only keywords the user added or changed face the proposed-key limit.
+    // On an edited line only keywords the user added or changed face the proposed-key limit. The keys shown when
+    // Review opened (stored keys on an edit, the proposed keys on an add) keep their own boundaries, so two
+    // literals such as `/me` and `/gm` never merge into one regex.
     const keys = match[2] === ` ${fallbackKeys.join(', ')}`
         ? [...fallbackKeys]
-        : validateEditedLorebookKeywords(splitLorebookKeywords(match[2]), fallbackKeys, storedCount, fail);
+        : validateEditedLorebookKeywords(splitLorebookKeywords(match[2], fallbackKeys), fallbackKeys, storedCount, fail);
     return {
         title: match[1].trim(),
         keys,

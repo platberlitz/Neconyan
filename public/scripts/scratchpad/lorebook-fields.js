@@ -214,19 +214,61 @@ function validateKeywordArray(value, field, { allowCommaString = false } = {}, f
     return clean;
 }
 
+function isItemEnd(value, at) {
+    while (at < value.length && /\s/.test(value[at])) at += 1;
+    return at >= value.length || value[at] === ',';
+}
+
+function isItemStart(value, at) {
+    while (at > 0 && /\s/.test(value[at - 1])) at -= 1;
+    return at === 0 || value[at - 1] === ',';
+}
+
+/**
+ * True when the slice `[from, to)` ends with a stored keyword that begins after
+ * one of its commas, so the slice is two keywords rather than one regex.
+ */
+function endsOnStoredKeyword(value, from, to, stored) {
+    return stored.some(key => {
+        const start = to - key.length;
+        return start > from && isItemStart(value, start) && value.startsWith(key, start);
+    });
+}
+
 /**
  * Splits a Keys line with the rule the World Info editor documents: parts are
  * separated by commas, a `/regex/flags` part may contain commas, and a slash
  * inside a plain keyword is ordinary. A slash-delimited part counts as a regex
  * only when it stands alone and the whole slice compiles.
+ *
+ * `storedKeys` are the keywords the line was written from. One that still stands
+ * alone on the line is taken whole, so `/me` and `/gm` stored as two keywords stay
+ * two although `/me, /gm` also reads as one regex. New text is read by the
+ * documented rule alone.
  */
-export function splitLorebookKeywords(line) {
+export function splitLorebookKeywords(line, storedKeys = []) {
     const value = String(line ?? '');
+    const stored = [...new Set((Array.isArray(storedKeys) ? storedKeys : []).map(key => String(key).trim()).filter(Boolean))];
+    // Items are looked up whole, so a long line costs no more than before.
+    const whole = new Set(stored.filter(key => !key.includes(',')));
+    const spanning = stored.filter(key => key.includes(',') && parseWorldInfoKeyRegex(key));
+    // Only a key that contains a slash can end a regex slice after a comma.
+    const tails = stored.filter(key => key.includes('/'));
     const keys = [];
     let index = 0;
     while (index < value.length) {
         while (index < value.length && /\s/.test(value[index])) index += 1;
         if (index >= value.length) break;
+        const comma = value.indexOf(',', index);
+        const item = (comma < 0 ? value.slice(index) : value.slice(index, comma)).trim();
+        const anchor = spanning.find(key => value.startsWith(key, index) && isItemEnd(value, index + key.length))
+            ?? (whole.has(item) ? item : undefined);
+        if (anchor) {
+            keys.push(anchor);
+            const after = value.indexOf(',', index + anchor.length);
+            index = after < 0 ? value.length : after + 1;
+            continue;
+        }
         let end = -1;
         if (value[index] === '/') {
             let escaped = false;
@@ -241,16 +283,14 @@ export function splitLorebookKeywords(line) {
             while (flagEnd < value.length && 'gimsuy'.includes(value[flagEnd])) flagEnd += 1;
             const candidate = value.slice(index, flagEnd);
             const next = value.slice(flagEnd).trimStart()[0];
-            if (parseWorldInfoKeyRegex(candidate) && (next === undefined || next === ',')) {
+            if (parseWorldInfoKeyRegex(candidate) && (next === undefined || next === ',') && !endsOnStoredKeyword(value, index, flagEnd, tails)) {
                 keys.push(candidate);
-                const comma = value.indexOf(',', flagEnd);
-                index = comma < 0 ? value.length : comma + 1;
+                const after = value.indexOf(',', flagEnd);
+                index = after < 0 ? value.length : after + 1;
                 continue;
             }
         }
-        const comma = value.indexOf(',', index);
-        const token = (comma < 0 ? value.slice(index) : value.slice(index, comma)).trim();
-        if (token) keys.push(token);
+        if (item) keys.push(item);
         index = comma < 0 ? value.length : comma + 1;
     }
     return keys;
