@@ -69,6 +69,237 @@ async function waitForNameLocalisation(page) {
     await expect(control).toHaveText('Work läuft');
 }
 
+async function openGermanSlashHelp(app) {
+    const account = await app.account({ activeConnection: true, configureSettings(saved) {
+        saved.power_user.stscript = { ...saved.power_user.stscript, matching: 'strict' };
+    } });
+    await account.context.addInitScript(() => localStorage.setItem('language', 'de-de'));
+    await account.context.route(/\/locales\/neconyan\/de-de\.json(?:\?|$)/, async route => {
+        const response = await route.fetch();
+        const dictionary = await response.json();
+        Object.assign(dictionary, {
+            personality: 'Persönlichkeit', string: 'Zeichenfolge', Zeichenfolge: 'Zweite Übersetzung',
+            void: 'Ohne Rückgabe', 'any number': 'Beliebige Zahl', x: 'Buchstabe',
+            '/typed-x': 'Übersetzter Befehl', '/syntax-alias': 'Übersetzter Alias',
+            '{{description}}': 'Übersetztes Makro', 'characters/...': 'Zeichenpfad',
+        });
+        await route.fulfill({ response, json: dictionary });
+    });
+    const page = await account.open({ workspace: false });
+    await expect(page.locator('html')).toHaveAttribute('lang', 'de-de');
+    await page.evaluate(async avatar => {
+        const core = await import('/script.js');
+        await core.getCharacters();
+        await core.selectCharacterById(core.characters.findIndex(character => character.avatar === avatar), { switchMenu: false });
+    }, account.avatar);
+    const wizard = page.locator('#qig-setup-wizard');
+    await page.addLocatorHandler(wizard, async () => wizard.locator('.popup-button-cancel, .popup-button-ok').first().click());
+    return page;
+}
+
+async function registerHelpExample() {
+    const { SlashCommand } = await import('/scripts/slash-commands/SlashCommand.js');
+    const { SlashCommandParser } = await import('/scripts/slash-commands/SlashCommandParser.js');
+    const { SlashCommandArgument, SlashCommandNamedArgument } = await import('/scripts/slash-commands/SlashCommandArgument.js');
+    const { SlashCommandEnumValue } = await import('/scripts/slash-commands/SlashCommandEnumValue.js');
+    const { t } = await import('/scripts/i18n.js');
+    const hint = new SlashCommandEnumValue('any number', null, 'number', '#', () => true, input => input);
+    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+        name: 'typed-x', aliases: ['syntax-alias'], callback: () => '', helpString: t`The name of the character`,
+        namedArgumentList: [
+            SlashCommandNamedArgument.fromProps({ name: 'description', isRequired: true, defaultValue: 'name' }),
+            SlashCommandNamedArgument.fromProps({ name: 'personality', enumList: ['string', hint] }),
+        ],
+        unnamedArgumentList: [
+            SlashCommandArgument.fromProps({ enumList: ['description', hint], defaultValue: 'personality' }),
+            SlashCommandArgument.fromProps({ typeList: ['string'] }),
+        ],
+    }));
+}
+
+async function mountHelpOptions() {
+    const { MacroAutoCompleteOption } = await import('/scripts/autocomplete/MacroAutoCompleteOption.js');
+    const { SlashCommandQuickReplyAutoCompleteOption } = await import('/scripts/slash-commands/SlashCommandQuickReplyAutoCompleteOption.js');
+    const { SlashCommandVariableAutoCompleteOption } = await import('/scripts/slash-commands/SlashCommandVariableAutoCompleteOption.js');
+    const { VariableNameAutoCompleteOption, VariableValueContextAutoCompleteOption, VariableOperatorDefinitions }
+        = await import('/scripts/autocomplete/EnhancedMacroAutoCompleteOption.js');
+    const { SlashCommandEnumAutoCompleteOption } = await import('/scripts/slash-commands/SlashCommandEnumAutoCompleteOption.js');
+    const { SlashCommandParser } = await import('/scripts/slash-commands/SlashCommandParser.js');
+    const { SlashCommandEnumValue } = await import('/scripts/slash-commands/SlashCommandEnumValue.js');
+    const command = SlashCommandParser.commands['typed-x'];
+    const folderValue = SlashCommandParser.commands['char-create'].namedArgumentList
+        .find(arg => arg.name === 'avatar').enumList.find(entry => entry.value === 'characters/...');
+    let callbackCalls = 0;
+    const overrideValue = new SlashCommandEnumValue('description', null, 'qr', 'QR', null, () => {
+        callbackCalls++;
+        return '42';
+    }, true);
+    const hint = SlashCommandEnumAutoCompleteOption.from(command, command.namedArgumentList[1].enumList[1]);
+    const folder = SlashCommandEnumAutoCompleteOption.from(command, folderValue);
+    const override = SlashCommandEnumAutoCompleteOption.from(command, overrideValue);
+    const root = document.createElement('section');
+    root.id = 'slash-option-examples';
+    for (const [id, option, showDetails] of [
+        ['hint', hint], ['folder', folder], ['override', override],
+        ['macro', new MacroAutoCompleteOption('description', '{{description}}', 'description'), true],
+        ['reply', new SlashCommandQuickReplyAutoCompleteOption('description'), true],
+        ['variable', new SlashCommandVariableAutoCompleteOption('description'), true],
+        ['local', new VariableNameAutoCompleteOption('description', 'local'), true],
+        ['global', new VariableNameAutoCompleteOption('description', 'global', true), true],
+        ['value', new VariableValueContextAutoCompleteOption(VariableOperatorDefinitions.get('='))],
+    ]) {
+        const example = document.createElement('div');
+        example.dataset.example = id;
+        example.append(option.renderItem());
+        if (showDetails) {
+            const details = document.createElement('div');
+            details.className = 'option-details';
+            details.append(option.renderDetails());
+            example.append(details);
+        }
+        root.append(example);
+    }
+    document.body.append(root);
+    return {
+        renderCalls: callbackCalls, hint: [hint.isSelectable, hint.valueProvider('17')],
+        folder: [folder.isSelectable, folder.valueProvider('char')],
+        override: [override.isSelectable, override.valueProvider('desc')],
+    };
+}
+
+durableTest.describe('Slash command help localisation', () => {
+    const test = durableTest;
+    // eslint-disable-next-line playwright/no-skipped-test -- This fixture requires an owned disposable server.
+    test.skip(process.env.NECONYAN_CONVERSATION_TEST_DISPOSABLE !== '1', 'Requires an owned disposable server.');
+
+    test('slash help keeps typed syntax through the German observer', async ({ app }) => {
+        test.setTimeout(180000);
+        const page = await openGermanSlashHelp(app);
+        const input = page.locator('#send_textarea');
+        const suggestions = page.locator('body > .autoComplete-wrap');
+        const card = page.locator('body > .autoComplete-detailsWrap .autoComplete-details');
+        // Once the control has translated, keep individual spelling failures quick to report.
+        const observed = { timeout: 1000 };
+        const waitForObserver = async () => {
+            await page.evaluate(() => {
+                document.getElementById('slash-help-localisation-control')?.remove();
+                const caption = document.createElement('span');
+                caption.id = 'slash-help-localisation-control';
+                caption.hidden = true;
+                caption.textContent = 'description';
+                document.body.append(caption);
+            });
+            await expect(page.locator('#slash-help-localisation-control')).toHaveText('Beschreibung');
+        };
+        await input.fill('/char-creat');
+        await expect(suggestions.locator('li[data-name="char-create"]')).toBeVisible();
+        await suggestions.locator('.nn-ac-details-toggle').click();
+        await expect(card).toBeVisible();
+        await waitForObserver();
+        const firstNames = (await card.locator('.argument-name').allTextContents()).slice(0, 4);
+        expect(firstNames).toHaveLength(4);
+        expect.soft(firstNames).toEqual(['name', 'description', 'firstMessage', 'personality']);
+        await expect.soft(card.locator('.argument-name').first()).toHaveAttribute('title', 'Benanntes Argument - Name', observed);
+        await expect.soft(card.locator('.argument-description').first()).toHaveText('Der Name des Charakters', observed);
+        await expect.soft(card.locator('.returns')).toHaveText('der Avatar-Schlüssel (eindeutige Kennung) des erstellten Charakters', observed);
+        await input.press('Escape');
+
+        await input.fill('/char-create na');
+        const nameOption = suggestions.locator('li[data-name="name="]');
+        await expect(nameOption).toBeVisible();
+        await waitForObserver();
+        await expect.soft(nameOption.locator('.name')).toHaveText('name=', observed);
+        await input.press('Tab');
+        await expect(input).toHaveValue('/char-create name=');
+
+        // One command puts the same spellings in typed and descriptive roles on every help surface.
+        await page.evaluate(registerHelpExample);
+        const checkTokens = async (container, selector, expected) => {
+            const texts = await container.locator(selector).allTextContents();
+            expect(texts, selector).toHaveLength(expected.length);
+            expect.soft(texts, selector).toEqual(expected);
+        };
+        const checkSignature = async container => {
+            await expect(container).toBeVisible();
+            await waitForObserver();
+            await checkTokens(container, '.name', ['/typed-x']);
+            await checkTokens(container, '.argument-name', ['description', 'personality']);
+            await checkTokens(container, '.namedArgument .argument-type', ['Zeichenfolge']);
+            await checkTokens(container, '.unnamedArgument .argument-type', ['Zeichenfolge']);
+            await checkTokens(container, '.namedArgument .argument-enum', ['string', 'Beliebige Zahl']);
+            await checkTokens(container, '.unnamedArgument .argument-enum', ['description', 'Beliebige Zahl']);
+            await checkTokens(container, '.returns', ['Ohne Rückgabe']);
+            await checkTokens(container, '.help', ['Der Name des Charakters']);
+        };
+        const checkDetails = async container => {
+            await checkSignature(container);
+            await checkTokens(container, '.argument-default', ['name', 'personality']);
+            await checkTokens(container, '.alias', ['/syntax-alias']);
+            await expect.soft(container.locator('.argument-name').first()).toHaveAttribute('title', 'Benanntes Argument - Name', observed);
+            await expect.soft(container.locator('.argument-default').first()).toHaveAttribute('title', 'Standardwert', observed);
+        };
+        await input.fill('/typed-');
+        const commandRow = suggestions.locator('li[data-name="typed-x"]');
+        await checkSignature(commandRow);
+        await suggestions.locator('.nn-ac-details-toggle').click();
+        await checkDetails(card);
+        await input.press('Escape');
+
+        await input.fill('/description');
+        const blank = suggestions.locator('li.blank');
+        await expect(blank).toBeVisible();
+        await waitForObserver();
+        await expect.soft(blank).toHaveText('Keine passenden Slash-Befehle für "/description"', observed);
+
+        // /send appends an ordinary user message without requesting a model reply.
+        const submit = async text => {
+            await input.fill(text);
+            await input.blur();
+            await page.locator('#send_but').click();
+        };
+        await submit('/send description');
+        const userText = page.locator('#chat .mes[is_user="true"] .mes_text').last();
+        await expect(userText).toHaveText('description');
+        await submit('/help slash');
+        const browser = page.locator('#chat .slashCommandBrowser').last();
+        const filter = browser.locator('.searchInput');
+        await filter.fill('"typed-x"');
+        await filter.blur();
+        // The chat browser clones the same cached templates the composer already used.
+        const chatRow = browser.locator('li[data-name="typed-x"]');
+        await checkSignature(chatRow);
+        await chatRow.click();
+        await checkDetails(browser.locator('.autoComplete-details'));
+        await expect(userText).toHaveText('description');
+
+        // Mount representative options in the live document so the same observer sees their
+        // split list labels, full detail names, human descriptions and variable message frame.
+        const completion = await page.evaluate(mountHelpOptions);
+        expect(completion).toEqual({ renderCalls: 0, hint: [false, '17'], folder: [false, 'characters/'], override: [true, '42'] });
+        await waitForObserver();
+        const examples = page.locator('#slash-option-examples');
+        const example = key => examples.locator(`[data-example="${key}"]`);
+        for (const [key, expected] of [
+            ['hint', 'Beliebige Zahl'], ['folder', 'characters/...'], ['override', 'description'],
+            ['macro', '{{description}}'], ['reply', 'description'], ['variable', 'description'], ['value', '<Wert>'],
+        ]) {
+            const name = example(key).locator('li .name');
+            await expect.soft(name, key).toHaveText(expected, observed);
+            expect.soft(await name.locator(':scope > span').allTextContents(), key).toEqual([...expected]);
+        }
+        await checkTokens(example('macro'), '.option-details .name', ['{{description}}']);
+        await checkTokens(example('macro'), '.option-details .help', ['Beschreibung']);
+        await checkTokens(example('reply'), '.option-details .name', ['description']);
+        await checkTokens(example('variable'), '.option-details .name', ['description']);
+        await checkTokens(example('variable'), '.option-details .help', ['bereichsbezogene Variable']);
+        await expect.soft(example('value').locator('li')).toHaveAttribute('data-name', 'value', observed);
+        await expect.soft(example('local').locator('.option-details p').first())
+            .toHaveText('Auf die Lokal-Variable „description“ zugreifen oder diese ändern. Lokale Variablen gelten nur für den aktuellen Chat.', observed);
+        await expect.soft(example('global').locator('.option-details p').first())
+            .toHaveText('Erstellt eine neue Global-Variable namens „description“. Globale Variablen werden über alle Chats hinweg geteilt.', observed);
+    });
+});
+
 durableTest.describe('Group name localisation', () => {
     const test = durableTest;
     // eslint-disable-next-line playwright/no-skipped-test -- This fixture must use an explicitly disposable server.

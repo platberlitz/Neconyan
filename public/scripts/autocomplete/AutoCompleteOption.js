@@ -1,3 +1,4 @@
+import { renderArgumentValues } from '../slash-commands/SlashCommandHelp.js';
 import { AutoCompleteFuzzyScore } from './AutoCompleteFuzzyScore.js';
 
 
@@ -56,7 +57,7 @@ export class AutoCompleteOption {
     }
 
 
-    makeItem(key, typeIcon, noSlash, namedArguments = [], unnamedArguments = [], returnType = 'void', helpString = '', aliasList = []) {
+    makeItem(displayName, typeIcon, noSlash, namedArguments = [], unnamedArguments = [], returnType = 'void', helpString = '', aliasList = []) {
         const li = document.createElement('li'); {
             li.classList.add('item');
             const type = document.createElement('span'); {
@@ -70,8 +71,9 @@ export class AutoCompleteOption {
                 const name = document.createElement('span'); {
                     name.classList.add('name');
                     name.classList.add('monospace');
+                    name.setAttribute('data-i18n-ignore', '');
                     name.textContent = noSlash ? '' : '/';
-                    key.split('').forEach(char => {
+                    displayName.split('').forEach(char => {
                         const span = document.createElement('span'); {
                             span.textContent = char;
                             name.append(span);
@@ -91,34 +93,11 @@ export class AutoCompleteOption {
                                 if (arg.acceptsMultiple) argItem.classList.add('multiple');
                                 const name = document.createElement('span'); {
                                     name.classList.add('argument-name');
+                                    name.setAttribute('data-i18n-ignore', '');
                                     name.textContent = arg.name;
                                     argItem.append(name);
                                 }
-                                if (arg.enumList.length > 0) {
-                                    const enums = document.createElement('span'); {
-                                        enums.classList.add('argument-enums');
-                                        for (const e of arg.enumList) {
-                                            const enumItem = document.createElement('span'); {
-                                                enumItem.classList.add('argument-enum');
-                                                enumItem.textContent = e;
-                                                enums.append(enumItem);
-                                            }
-                                        }
-                                        argItem.append(enums);
-                                    }
-                                } else {
-                                    const types = document.createElement('span'); {
-                                        types.classList.add('argument-types');
-                                        for (const t of arg.typeList) {
-                                            const type = document.createElement('span'); {
-                                                type.classList.add('argument-type');
-                                                type.textContent = t;
-                                                types.append(type);
-                                            }
-                                        }
-                                        argItem.append(types);
-                                    }
-                                }
+                                argItem.append(renderArgumentValues(arg));
                                 args.append(argItem);
                             }
                         }
@@ -128,31 +107,7 @@ export class AutoCompleteOption {
                                 argItem.classList.add('unnamedArgument');
                                 if (!arg.isRequired || (arg.defaultValue ?? false)) argItem.classList.add('optional');
                                 if (arg.acceptsMultiple) argItem.classList.add('multiple');
-                                if (arg.enumList.length > 0) {
-                                    const enums = document.createElement('span'); {
-                                        enums.classList.add('argument-enums');
-                                        for (const e of arg.enumList) {
-                                            const enumItem = document.createElement('span'); {
-                                                enumItem.classList.add('argument-enum');
-                                                enumItem.textContent = e;
-                                                enums.append(enumItem);
-                                            }
-                                        }
-                                        argItem.append(enums);
-                                    }
-                                } else {
-                                    const types = document.createElement('span'); {
-                                        types.classList.add('argument-types');
-                                        for (const t of arg.typeList) {
-                                            const type = document.createElement('span'); {
-                                                type.classList.add('argument-type');
-                                                type.textContent = t;
-                                                types.append(type);
-                                            }
-                                        }
-                                        argItem.append(types);
-                                    }
-                                }
+                                argItem.append(renderArgumentValues(arg));
                                 args.append(argItem);
                             }
                         }
@@ -191,6 +146,7 @@ export class AutoCompleteOption {
                     for (const aliasName of aliasList) {
                         const alias = document.createElement('span'); {
                             alias.classList.add('monospace');
+                            alias.setAttribute('data-i18n-ignore', '');
                             alias.textContent = `/${aliasName}`;
                             aliases.append(alias);
                         }
@@ -228,6 +184,7 @@ export class AutoCompleteOption {
             const name = document.createElement('div'); {
                 name.classList.add('name');
                 name.classList.add('monospace');
+                name.setAttribute('data-i18n-ignore', '');
                 name.textContent = this.name;
                 specs.append(name);
             }

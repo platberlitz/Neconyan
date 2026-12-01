@@ -774,12 +774,10 @@ export class AutoComplete {
                 return this.hide();
             }
             // otherwise add "no match" notice
-            const option = new BlankAutoCompleteOption(
-                this.name.length ?
-                    this.effectiveParserResult.makeNoMatchText()
-                    : this.effectiveParserResult.makeNoOptionsText()
-                ,
-            );
+            const message = this.name.length
+                ? this.effectiveParserResult.makeNoMatchText()
+                : this.effectiveParserResult.makeNoOptionsText();
+            const option = new BlankAutoCompleteOption(i18n.localizeMessage(message));
             this.result.push(option);
         } else if (this.result.length == 1 && this.effectiveParserResult && this.effectiveParserResult != this.secondaryParserResult && this.result[0].name == this.effectiveParserResult.name) {
             // only one result that is exactly the current value? just show hint, no autocomplete

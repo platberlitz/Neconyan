@@ -19,17 +19,7 @@ export class SlashCommandQuickReplyAutoCompleteOption extends AutoCompleteOption
 
 
     renderDetails() {
-        const frag = document.createDocumentFragment();
-        const specs = document.createElement('div'); {
-            specs.classList.add('specs');
-            const name = document.createElement('div'); {
-                name.classList.add('name');
-                name.classList.add('monospace');
-                name.textContent = this.name;
-                specs.append(name);
-            }
-            frag.append(specs);
-        }
+        const frag = super.renderDetails();
         const help = document.createElement('span'); {
             help.classList.add('help');
             help.textContent = 'Quick Reply';

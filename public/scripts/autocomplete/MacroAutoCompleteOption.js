@@ -29,6 +29,7 @@ export class MacroAutoCompleteOption extends AutoCompleteOption {
             const name = document.createElement('div'); {
                 name.classList.add('name');
                 name.classList.add('monospace');
+                name.setAttribute('data-i18n-ignore', '');
                 name.textContent = this.fullName;
                 specs.append(name);
             }

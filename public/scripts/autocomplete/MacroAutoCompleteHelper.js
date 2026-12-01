@@ -655,7 +655,13 @@ export function buildEnhancedMacroOptions(context, textUpToCursor, { isForced = 
                 name: context.identifier,
                 symbol: '❌',
                 description: `No macro found: "${context.identifier}"`,
-                detailedDescription: `The macro name <code>${context.identifier}</code> does not exist.<br><br>Check spelling or use a different macro name.`,
+                detailedDescription: () => {
+                    const detail = document.createDocumentFragment();
+                    const code = document.createElement('code');
+                    code.textContent = context.identifier;
+                    detail.append('The macro name ', code, ' does not exist.', document.createElement('br'), document.createElement('br'), 'Check spelling or use a different macro name.');
+                    return detail;
+                },
                 type: 'error',
             });
             noMatchOption.valueProvider = () => '';
