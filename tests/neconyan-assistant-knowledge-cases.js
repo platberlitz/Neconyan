@@ -400,6 +400,8 @@ export const refreshedKnowledgeCases = [
     ['How do I stop Dialogue Colors from colouring a scenario card or Narrator?', 'appearance.dialogue-exclusions', 'Add this card\'s name'],
     ['Do I have to add Your Wife Will Divorce You to Not characters in Dialogue Colors?', 'appearance.dialogue-exclusions', 'automatically skips obvious titles'],
     ['How do I clean [COLORS: ...] lines and colour tags from messages?', 'appearance.dialogue-clean', 'Color lines and tags'],
+    ['Why are sound effects like BOOM bold and coloured in my chat?', 'appearance.dialogue-sound-effects', '[Dialogue Colors] Sound Effects rule'],
+    ['I deleted the Dialogue Colors sound effects regex, will it come back after a reload?', 'appearance.dialogue-sound-effects', 'deleting or switching one off on the Regex page sticks'],
     ['What does Low-memory mode change and how does Use automatic recommendations work?', 'settings.device', 'Use automatic recommendations'],
     ['What happens to Stay open in the background when another app stops the sound while I am away?', 'settings.device', 'a plain pause is never retried'],
     ['How do I switch Chat Completion Tabs on or off from the sidebar?', 'tools.completion-tabs', 'switches Chat Completion Tabs on and off directly'],
