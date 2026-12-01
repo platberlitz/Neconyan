@@ -36,6 +36,7 @@
 - PR #1070 (2026-11-30) `fix(scroll): steady viewports on WebKit during generation and Agents`
 - PR #1071 (2026-11-30) `fix(creator): keep Purrk fields on rename and fix nightly 782 checks`
 - PR #1072 (2026-12-01) `fix(scratchpad): keep untouched keywords and check edited ones in Review`
+- PR #1074 (2026-12-01) `fix(scratchpad): keep slash keywords separate when editing Review keys`
 
 ## v1.6.1
 
