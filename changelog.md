@@ -28,6 +28,7 @@
 - When **Catelier** finds a previous local version it can't open, **Download it first** now saves that copy to your device exactly as it was kept before you press **Clear previous local recovery**, and a notice asking you to clear it now goes away once you do.
 - Tapping one chat and then quickly another now opens the one you tapped last, instead of sometimes leaving an empty chat or an error when the first one was still opening or could not be loaded.
 - When **Catelier** starts writing a field suggestion, an **Interview** reply or another live answer, the page no longer jumps on iPhone or when you're near the top of the page; the button you tapped stays where it was while **Live model output** fills in at the top of the section, and a finished **Interview** reply no longer flicks the page to the top and back.
+- **Purrks** fields in **Catelier** now keep your text as you type, like every other Catelier field, so nothing is lost if the page closes or reloads before you leave the field.
 
 ### Merged Staging PRs
 - PR #1053 (2026-11-29) `fix(i18n): localise dynamic interface captions`
@@ -67,6 +68,7 @@
 - PR #1087 (2026-12-02) `fix(i18n): translate Scratchpad interface across all 17 non-English locales`
 - PR #1088 (2026-12-02) `feat(catelier): save a damaged previous recovery copy before clearing it`
 - PR #1089 (2026-12-02) `fix(catelier): keep the page still when live output opens`
+- PR #1090 (2026-12-02) `fix(catelier): save purrks fields as you type`
 
 ## v1.6.1
 
