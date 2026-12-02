@@ -350,6 +350,30 @@ test('a damaged local recovery copy can be read exactly as stored without discar
     expect(() => session.recoveryText()).toThrow();
 });
 
+test('a damaged previous local recovery copy can be read exactly as stored without clearing it, and Clear still works', () => {
+    const session = new CreatorSession();
+    const current = JSON.stringify({ draft: createCreatorDraft({ id: 'current', card: { data: { name: 'Mira' } } }), revision: null, pending: null });
+    const damaged = '{"draft": {"schema": 1, "id": "older", "card": {"data": {"name": "Mïra\u00a0\ud83d\udc31';
+    const previousKey = `${session.recoveryKey}:previous`;
+    globalThis.localStorage.setItem(session.recoveryKey, current);
+    globalThis.localStorage.setItem(previousKey, damaged);
+    expect(session.recoveryText(true)).toBe(damaged);
+    expect(session.recoveryText(true)).toBe(damaged);
+    expect(session.recovery(true)).toMatchObject({ damaged: true, previous: true });
+    expect(globalThis.localStorage.getItem(previousKey)).toBe(damaged);
+    expect(session.recoveryText()).toBe(current);
+    session.discardRecovery(true);
+    expect(session.recoveryText(true)).toBeNull();
+    expect(session.recovery(true)).toBeNull();
+    expect(globalThis.localStorage.getItem(session.recoveryKey)).toBe(current);
+    expect(session.recovery()).toMatchObject({ draft: { id: 'current' } });
+    globalThis.localStorage.setItem(previousKey, damaged);
+    globalThis.localStorage.getItem = () => { throw new Error('Storage is blocked.'); };
+    expect(session.recoveryText(true)).toBeNull();
+    owner = 'someone-else';
+    expect(() => session.recoveryText(true)).toThrow();
+});
+
 test('ordinary drafts are saved and kept on the device in the plain format older versions read', async () => {
     const session = new CreatorSession();
     session.draft = createCreatorDraft({ id: 'plain', card: { data: { name: 'Mira' } } });

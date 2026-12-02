@@ -17,8 +17,8 @@ export function downloadCreatorJson(value, filename) {
     downloadCreatorFile(JSON.stringify(value, null, 2), filename);
 }
 
-/** Name a saved copy of damaged local recovery text after its draft where any of it can still be read. */
-export function creatorRecoveryFileName(text, now = new Date()) {
+/** Name a saved copy of damaged local recovery text after its draft where any of it can still be read; the previous copy gets its own prefix. */
+export function creatorRecoveryFileName(text, now = new Date(), previous = false) {
     let label = '';
     try {
         const draft = JSON.parse(text)?.draft;
@@ -30,7 +30,7 @@ export function creatorRecoveryFileName(text, now = new Date()) {
     }
     const slug = Array.from(label.normalize('NFC').replace(/[^\p{L}\p{N}]+/gu, '-')).slice(0, 60).join('').replace(/^-+|-+$/g, '').toLowerCase();
     const date = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
-    return `${['catelier-damaged-recovery', slug, date].filter(Boolean).join('-')}.json`;
+    return `${[previous ? 'catelier-damaged-previous-recovery' : 'catelier-damaged-recovery', slug, date].filter(Boolean).join('-')}.json`;
 }
 
 export function renderCreatorPreview(workspace, main) {

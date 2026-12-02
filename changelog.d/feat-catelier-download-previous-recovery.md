@@ -1,0 +1,1 @@
+When **Catelier** finds a previous local version it can't open, **Download it first** now saves that copy to your device exactly as it was kept before you press **Clear previous local recovery**, and a notice asking you to clear it now goes away once you do.

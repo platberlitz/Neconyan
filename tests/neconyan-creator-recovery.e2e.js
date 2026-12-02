@@ -91,4 +91,60 @@ for (const phone of [false, true]) {
         await expect(creator.locator('.creator-status')).toBeHidden();
         expect(await page.evaluate(key => localStorage.getItem(key), key)).toBeNull();
     });
+
+    test(`Creator downloads a damaged previous local recovery copy exactly as stored and can still clear it on ${phone ? 'phone' : 'desktop'}`, async ({ app }) => {
+        test.setTimeout(120000);
+        const account = await app.account({ phone });
+        const key = 'neconyan.creator.recovery:default-user';
+        const damaged = '{"draft": {"schema": 1, "id": "old_draft", "card": {"data": {"name": "Mira\u00a0Vale 🐾", "description": "cut off';
+        const page = await account.open({ workspace: false });
+        // A draft saved to the account, a local-only draft as the current copy and a damaged previous copy.
+        const current = await page.evaluate(async ([key, damaged]) => {
+            const { CreatorSession } = await import('/scripts/creator/session.js');
+            const { createCreatorDraft } = await import('/scripts/creator/model.js');
+            const session = new CreatorSession();
+            await session.create();
+            await session.save();
+            const draft = createCreatorDraft({ id: 'local_only_draft' });
+            draft.card.data.name = 'Local Mira';
+            const current = JSON.stringify({ draft, revision: null, pending: null });
+            localStorage.setItem(key, current);
+            localStorage.setItem(`${key}:previous`, damaged);
+            return current;
+        }, [key, damaged]);
+        const stored = () => page.evaluate(key => [localStorage.getItem(key), localStorage.getItem(`${key}:previous`)], key);
+        await page.getByRole('button', { name: 'Choose a character', exact: true }).click();
+        await page.locator('#sb_character_tab_creator').click();
+        const creator = page.locator('#sb_character_creator_panel');
+        const clear = creator.getByRole('button', { name: 'Clear previous local recovery', exact: true });
+        const download = creator.getByRole('button', { name: 'Download it first', exact: true });
+        await expect(download).toBeVisible();
+        await expect(creator.getByRole('button', { name: 'Recover previous local version', exact: true })).toHaveCount(0);
+        const actions = await creator.locator('.creator-welcome-actions > *').evaluateAll(nodes => nodes.map(node => node.textContent.trim()));
+        expect(actions.indexOf('Download it first')).toBe(actions.indexOf('Clear previous local recovery') + 1);
+        // As tall as Clear beside it, and a full touch target on phones.
+        const [downloadBox, clearBox] = [await download.boundingBox(), await clear.boundingBox()];
+        expect(downloadBox.height).toBeCloseTo(clearBox.height, 0);
+        expect(downloadBox.height).toBeGreaterThanOrEqual(phone ? 44 : 0);
+        await page.screenshot({ path: screenshot(`creator-damaged-previous-recovery-${phone ? 'phone' : 'desktop'}`) });
+        const downloaded = page.waitForEvent('download');
+        await download.click();
+        const file = await downloaded;
+        expect(file.suggestedFilename()).toMatch(/^catelier-damaged-previous-recovery-old-draft-\d{4}-\d{2}-\d{2}\.json$/);
+        expect((await fs.readFile(await file.path())).equals(Buffer.from(damaged, 'utf8'))).toBe(true);
+        // Downloading keeps both copies; only Clear removes the previous one.
+        expect(await stored()).toEqual([current, damaged]);
+        // Opening another draft while the previous copy is kept asks for it to be cleared first.
+        await creator.locator('.creator-draft-open').first().click();
+        const status = creator.locator('.creator-status');
+        await expect(status).toContainText('clear the previous local version');
+        await clear.click();
+        await creator.getByRole('button', { name: 'Confirm clear previous local recovery', exact: true }).click();
+        await expect(download).toHaveCount(0);
+        await expect(clear).toHaveCount(0);
+        await expect(creator.getByRole('button', { name: 'Recover Local Mira', exact: true })).toBeVisible();
+        // The notice that asked for the previous copy to be cleared goes with it.
+        await expect(status).toBeHidden();
+        expect(await stored()).toEqual([current, null]);
+    });
 }
