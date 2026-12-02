@@ -1,1 +1,0 @@
-When **Catelier** finds a local recovery copy it can't open, **Download it first** now saves that copy to your device exactly as it was kept before you press **Discard damaged local recovery**, and the damaged-copy notice now goes away once you discard it.

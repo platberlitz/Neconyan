@@ -23,6 +23,7 @@
 - Character cards now support a separate **Display name** for your library and an optional **Character name ({{char}})** for chats, prompts, greetings, groups, **Conversation**, **Agents**, **Catelier** and **Chub** or **JanitorAI** imports.
 - A chat save interrupted while the Android or iPhone app is in the background now waits until you return instead of failing, and closing and reopening a chat after a save error loads it again instead of staying blank.
 - **Catelier** now saves, reopens and writes with very large lorebooks, so **Interview** and server writing no longer stop with 'This writing request is too large' or Safari's 'The string did not match the expected pattern'; library cards keep their own **Creator** name, the depth prompt reads **Depth prompt / Character’s Note**, and phone buttons and text boxes are easier to tap.
+- When **Catelier** finds a local recovery copy it can't open, **Download it first** now saves that copy to your device exactly as it was kept before you press **Discard damaged local recovery**, and the damaged-copy notice now goes away once you discard it.
 
 ### Merged Staging PRs
 - PR #1053 (2026-11-29) `fix(i18n): localise dynamic interface captions`
@@ -56,6 +57,7 @@
 - PR #1081 (2026-12-02) `feat(characters): separate display name and character name`
 - PR #1082 (2026-12-02) `test(chat): pin that a failed group open leaves a newer open alone`
 - PR #1083 (2026-12-02) `fix(catelier): keep huge lorebooks working and fix audit bugs`
+- PR #1085 (2026-12-02) `feat(catelier): save a damaged local recovery copy before discarding it`
 
 ## v1.6.1
 
