@@ -1,6 +1,8 @@
+/* global localStorage */
 import { expect } from '@playwright/test';
 import { test, MODEL } from './neconyan-conversation-durable-fixture.js';
 import { fileURLToPath } from 'node:url';
+import fs from 'node:fs/promises';
 
 const screenshot = name => fileURLToPath(new URL(`../screenshots/${name}.png`, import.meta.url));
 
@@ -61,5 +63,32 @@ for (const phone of [false, true]) {
         await convert.click();
         await expect(creator.getByRole('button', { name: 'Accept all fields', exact: true })).toBeVisible({ timeout: 30000 });
         await page.screenshot({ path: screenshot(`creator-retry-${phone ? 'phone' : 'desktop'}`) });
+    });
+
+    test(`Creator downloads a damaged local recovery copy exactly as stored and can still discard it on ${phone ? 'phone' : 'desktop'}`, async ({ app }) => {
+        test.setTimeout(120000);
+        const account = await app.account({ phone });
+        const key = 'neconyan.creator.recovery:default-user';
+        const damaged = '{"draft": {"schema": 1, "id": "broken_draft", "card": {"data": {"name": "Mira\u00a0Vale 🐾", "description": "cut off';
+        const page = await account.open({ workspace: false });
+        await page.evaluate(([key, damaged]) => localStorage.setItem(key, damaged), [key, damaged]);
+        await page.getByRole('button', { name: 'Choose a character', exact: true }).click();
+        await page.locator('#sb_character_tab_creator').click();
+        const creator = page.locator('#sb_character_creator_panel');
+        await expect(creator.locator('.creator-status')).toContainText('damaged and cannot be opened');
+        await page.screenshot({ path: screenshot(`creator-damaged-recovery-${phone ? 'phone' : 'desktop'}`) });
+        const downloaded = page.waitForEvent('download');
+        await creator.getByRole('button', { name: 'Download it first', exact: true }).click();
+        const download = await downloaded;
+        expect(download.suggestedFilename()).toMatch(/^catelier-damaged-recovery-broken-draft-\d{4}-\d{2}-\d{2}\.json$/);
+        expect((await fs.readFile(await download.path())).equals(Buffer.from(damaged, 'utf8'))).toBe(true);
+        // Downloading keeps the copy; only Discard removes it.
+        expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(damaged);
+        await creator.getByRole('button', { name: 'Discard damaged local recovery', exact: true }).click();
+        await expect(creator.getByRole('button', { name: 'Download it first', exact: true })).toHaveCount(0);
+        await expect(creator.getByRole('button', { name: 'Create a character', exact: true })).toBeVisible();
+        // The damaged-copy notice goes with the copy.
+        await expect(creator.locator('.creator-status')).toBeHidden();
+        expect(await page.evaluate(key => localStorage.getItem(key), key)).toBeNull();
     });
 }

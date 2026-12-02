@@ -241,3 +241,19 @@ test('Design a display and the Simple Mode library restore respect newer choices
     assert.match(list, /await setCharacterListEntityView\(normalizedView\);\s+\/\/[^\n]*\n\s+if \(panel instanceof HTMLElement && panel\.dataset\.menuType !== normalizedView\) \{\s+return false;/);
     assert.match(tabs, /toggleCharacterPanel\(\{ restoreView: !restoreCreator \}\);/);
 });
+
+test('a downloaded damaged recovery copy is named after its draft where any of it can be read, with the local date', async () => {
+    const { creatorRecoveryFileName } = await import('../public/scripts/creator/export.js');
+    const { packCreatorDraft } = await import('../public/scripts/creator/draft-pack.js');
+    const lateEvening = new Date(2026, 11, 2, 23, 59);
+    assert.equal(creatorRecoveryFileName('{"draft": {"schema": 1, "id": "broken_draft-7", "card": {"data": {"name": "Mi', lateEvening), 'catelier-damaged-recovery-broken-draft-7-2026-12-02.json');
+    assert.equal(creatorRecoveryFileName(JSON.stringify({ draft: { schema: 99, id: 'newer', card: { data: { name: ' Mïra / Vale! ' } } } }), lateEvening), 'catelier-damaged-recovery-mïra-vale-2026-12-02.json');
+    assert.equal(creatorRecoveryFileName(JSON.stringify({ draft: { schema: 99, id: 'unnamed', card: { data: { name: '' } } } }), lateEvening), 'catelier-damaged-recovery-unnamed-2026-12-02.json');
+    const packed = packCreatorDraft(createCreatorDraft({ id: 'packed', card: { data: { name: 'Packed Mira' } } }));
+    assert.equal(creatorRecoveryFileName(JSON.stringify({ draft: packed, revision: null }), new Date(2027, 0, 5)), 'catelier-damaged-recovery-packed-mira-2027-01-05.json');
+    assert.equal(creatorRecoveryFileName(JSON.stringify({ draft: { name: 'x'.repeat(200) } }), lateEvening), 'catelier-damaged-recovery-2026-12-02.json');
+    assert.equal(creatorRecoveryFileName(JSON.stringify({ draft: { id: '🐱'.repeat(100) } }), lateEvening), 'catelier-damaged-recovery-2026-12-02.json');
+    assert.equal(creatorRecoveryFileName(JSON.stringify({ draft: { id: 'ネコ'.repeat(40) } }), lateEvening), `catelier-damaged-recovery-${'ネコ'.repeat(30)}-2026-12-02.json`);
+    assert.equal(creatorRecoveryFileName('\u0000not json at all', lateEvening), 'catelier-damaged-recovery-2026-12-02.json');
+    assert.equal(creatorRecoveryFileName('null', lateEvening), 'catelier-damaged-recovery-2026-12-02.json');
+});

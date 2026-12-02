@@ -1,15 +1,36 @@
 import { creatorPublicationCard } from './embedded-book.js';
 import { element, button } from './fields.js';
+import { readPackedCreatorValue } from './draft-pack.js';
 
 export function creatorCardExport(draft) {
     return creatorPublicationCard(draft, { ccv3: true });
 }
 
-export function downloadCreatorJson(value, filename) {
-    const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }));
+export function downloadCreatorFile(text, filename) {
+    const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
     const link = element('a'); link.href = url; link.download = filename;
     document.body.append(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function downloadCreatorJson(value, filename) {
+    downloadCreatorFile(JSON.stringify(value, null, 2), filename);
+}
+
+/** Name a saved copy of damaged local recovery text after its draft where any of it can still be read. */
+export function creatorRecoveryFileName(text, now = new Date()) {
+    let label = '';
+    try {
+        const draft = JSON.parse(text)?.draft;
+        const name = readPackedCreatorValue(draft, ['card', 'data', 'name']);
+        const id = readPackedCreatorValue(draft, ['id']);
+        label = typeof name === 'string' && name.trim() ? name : typeof id === 'string' ? id : '';
+    } catch {
+        label = /^\s*\{\s*"draft"\s*:\s*\{\s*"schema"\s*:\s*\d+\s*,\s*"id"\s*:\s*"([\w-]{1,64})"/.exec(String(text))?.[1] ?? '';
+    }
+    const slug = Array.from(label.normalize('NFC').replace(/[^\p{L}\p{N}]+/gu, '-')).slice(0, 60).join('').replace(/^-+|-+$/g, '').toLowerCase();
+    const date = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
+    return `${['catelier-damaged-recovery', slug, date].filter(Boolean).join('-')}.json`;
 }
 
 export function renderCreatorPreview(workspace, main) {
