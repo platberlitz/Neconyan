@@ -44,7 +44,7 @@ function setup() {
         getChatGeneration: () => generation, incrementChatGeneration: () => { generation++; },
         onlyUnique: (value, index, array) => array.indexOf(value) === index,
         groupChatExists: async id => { await pause('info', id); return 'present'; },
-        editGroup: jest.fn(async () => true),
+        editGroup: jest.fn(async id => { await pause('save', id); return true; }),
         unshallowGroupMembers: async () => {}, loadItemizedPrompts: async () => {},
         loadGroupChat: async id => {
             await pause('get', id);
@@ -83,10 +83,11 @@ function setup() {
     const hold = (stage, id) => {
         let arrive;
         let release;
+        let fail;
         const reached = new Promise(resolve => { arrive = resolve; });
-        const released = new Promise(resolve => { release = resolve; });
+        const released = new Promise((resolve, reject) => { release = resolve; fail = reject; });
         holds.set(`${stage}:${id}`, { arrive, released });
-        return { reached, release };
+        return { reached, release, fail };
     };
     const messages = () => runtime.chat.map(message => message.mes);
     const visible = () => visibleMessages;
@@ -373,15 +374,20 @@ test('a saved group chat that fails to load still rolls back its selection', asy
 });
 
 const nothingOpenYet = async () => {};
+const lastChatted = 1700000000000;
+// openGroupChat stamps the chat it opens as last chatted, so its rollback has to put the old time back.
+// openGroupById never stamps it, so there is nothing to check there.
+const putsLastChattedBack = runtime => expect(runtime.groups[0].date_last_chat).toBe(lastChatted);
 
 test.each([
-    ['openGroupById', nothingOpenYet, runtime => runtime.openGroupById('A')],
-    ['openGroupChat', nothingOpenYet, runtime => runtime.openGroupChat('A', 'A2')],
-    ['openGroupChat on the group already open', runtime => runtime.openGroupById('A'), runtime => runtime.openGroupChat('A', 'A2')],
-])('a group open that throws while checking the group (%s) rolls back so the next tap loads it', async (_name, before, open) => {
+    ['openGroupById', nothingOpenYet, runtime => runtime.openGroupById('A'), []],
+    ['openGroupChat', nothingOpenYet, runtime => runtime.openGroupChat('A', 'A2'), [putsLastChattedBack]],
+    ['openGroupChat on the group already open', runtime => runtime.openGroupById('A'),
+        runtime => runtime.openGroupChat('A', 'A2'), [putsLastChattedBack]],
+])('a group open that throws while checking the group (%s) rolls back so the next tap loads it', async (_name, before, open, rollbackChecks) => {
     const { runtime, messages } = setup();
     await before(runtime);
-    const dateBefore = runtime.groups[0].date_last_chat;
+    runtime.groups[0].date_last_chat = lastChatted;
     // A member that no longer exists makes the check save the group, and that save fails.
     runtime.groups[0].members.push('gone.png');
     runtime.editGroup = jest.fn(async () => { throw new Error('group save failed'); });
@@ -390,10 +396,71 @@ test.each([
     expect(runtime.editGroup).toHaveBeenCalledWith('A', true, false);
     expect(runtime.selected_group).toBeNull();
     expect(runtime.groups[0].chat_id).toBe('A1');
-    expect(runtime.groups[0].date_last_chat).toBe(dateBefore);
+    for (const check of rollbackChecks) check(runtime);
 
     runtime.editGroup = jest.fn(async () => true);
     await expect(runtime.openGroupById('A')).resolves.toBe(true);
     expect(runtime.selected_group).toBe('A');
     expect(messages()).toEqual(['Hello from A1']);
 });
+
+// The older open waits at the point where it throws; the newer open of the same group either finishes first
+// or is still reading its chat when the older one fails.
+const newerOpenStates = [
+    ['has opened', async newer => {
+        await newer();
+        return async () => {};
+    }],
+    ['is still loading', async (newer, hold) => {
+        const loading = hold('get', 'A2');
+        const opening = newer();
+        await loading.reached;
+        return async () => {
+            loading.release();
+            await opening;
+        };
+    }],
+];
+// A member that no longer exists makes the group check save the group, and that save fails.
+const memberGone = runtime => { runtime.groups[0].members.push('gone.png'); };
+const groupSaveFails = ['save', 'A', 'group save failed'];
+// The saved-chat route passes a failed chat read on to its caller instead of showing it.
+const chatReadFails = ['get', 'A2', 'chat read failed'];
+
+for (const [newerState, startNewer] of newerOpenStates) {
+    test.each([
+        ['openGroupById', memberGone, groupSaveFails, runtime => runtime.openGroupById('A'),
+            runtime => runtime.openGroupChat('A', 'A2')],
+        ['openGroupChat', memberGone, groupSaveFails, runtime => runtime.openGroupChat('A', 'A2'),
+            runtime => runtime.openGroupChat('A', 'A2')],
+        ['openSavedGroupChat', () => {}, chatReadFails, runtime => runtime.openSavedGroupChat('A', 'A2'),
+            runtime => runtime.openSavedGroupChat('A', 'A2')],
+    ])(`a group open that throws after a newer open of the same group ${newerState} leaves the newer open alone (%s)`,
+        async (_name, prepare, [stage, id, reason], older, newer) => {
+            const { runtime, hold, messages, visible } = setup();
+            prepare(runtime);
+            const failing = hold(stage, id);
+            const olderOpen = older(runtime);
+            await failing.reached;
+            const finishNewer = await startNewer(() => newer(runtime), hold);
+
+            failing.fail(new Error(reason));
+            await expect(olderOpen).rejects.toThrow(reason);
+            await finishNewer();
+
+            expect({
+                selected: runtime.selected_group,
+                chatName: runtime.groups[0].chat_id,
+                currentChat: runtime.getCurrentChatId(),
+                messages: messages(),
+                visible: visible(),
+            }).toEqual({
+                selected: 'A',
+                chatName: 'A2',
+                currentChat: 'A2',
+                messages: ['Hello from A2'],
+                visible: ['Hello from A2'],
+            });
+        },
+    );
+}
