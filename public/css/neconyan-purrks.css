@@ -270,6 +270,22 @@
     color: var(--neco-ink, var(--SmartThemeBodyColor));
 }
 
+/* The label sits on the bottom edge, as the other field labels do, so every label stays the same distance above its control. */
+.neconyan-purrk-field-heading {
+    display: flex;
+    align-items: flex-end;
+    gap: 6px;
+}
+
+.neconyan-purrk-field-heading label {
+    margin-inline-end: auto;
+}
+
+/* A field with an expand button has a taller heading; line the controls up instead of the labels. */
+.neconyan-purrk-grid:has(.neconyan-purrk-field-heading) {
+    align-items: end;
+}
+
 .neconyan-purrk-field input,
 .neconyan-purrk-field select,
 .neconyan-purrk-field textarea {

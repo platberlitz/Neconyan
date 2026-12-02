@@ -392,7 +392,10 @@ test('M136-B both Purrks editors localise generated Orb names and retain explici
     await label.press('Tab');
     await expect(directive.locator('.neconyan-purrk-label-btn')).toHaveText('Directive 1');
     await expect(directive.getByRole('checkbox')).toHaveAccessibleName('Enable Directive 1');
-    const retained = await page.evaluate(() => JSON.parse(window.localStorage.getItem('neconyan.creator.recovery:default-user')).draft.card.data.extensions.neconyan_purrks.items);
+    const retained = await page.evaluate(async () => {
+        const { unpackCreatorDraft } = await import('/scripts/creator/draft-pack.js');
+        return unpackCreatorDraft(JSON.parse(window.localStorage.getItem('neconyan.creator.recovery:default-user')).draft).card.data.extensions.neconyan_purrks.items;
+    });
     expect(retained[2]).toMatchObject({ id: 'directive-1', label: 'Directive 1', prompt: '[Directive 1: Close the shutters.]' });
     expect(retained[2]).not.toHaveProperty('labelOrigin');
 });

@@ -1,11 +1,13 @@
 import { appendInterviewExchange } from './interview-turns.js';
-import { element, button, textField } from './fields.js';
+import { actionFeedback, element, button, textField } from './fields.js';
 import { updateCreatorLiveReply } from './live-reply.js';
 import { creatorTargetsSignature } from './formats.js';
 import { acceptCreatorField } from './field-generation.js';
 import { editCreatorDraft } from './model.js';
 import { parseCreatorLoreProposal, acceptCreatorLoreProposal } from './lore-proposals.js';
 import { stripCreatorCodeFence } from './code-fence.js';
+import { mergeCreatorServerProposal } from './server-merge.js';
+import { anyAbortSignal } from './abort-signals.js';
 
 const finished = job => ['completed', 'failed', 'interrupted', 'cancelled', 'conflict'].includes(job.state);
 
@@ -35,14 +37,41 @@ export async function creatorUsesServer() {
     return prefersServerReplies();
 }
 
-export function importCreatorServerProposal(draft, result) {
-    const index = draft.proposals.findIndex(item => item.id === result.proposal?.id);
-    if (index < 0 || JSON.stringify(draft.proposals[index]) !== JSON.stringify(result.before)) throw new Error('This proposal changed while the server was writing. The saved server result is still available.');
-    const proposal = result.proposal;
+function assertServerSources(draft, proposal) {
     if ((proposal.dossierBefore !== undefined && proposal.dossierBefore !== draft.dossier)
         || (proposal.formatBefore !== undefined && proposal.formatBefore !== draft.style)
         || (proposal.targetsBefore !== undefined && proposal.targetsBefore !== creatorTargetsSignature(draft))) throw new Error('The Dossier or writing format changed. The saved server result is still available.');
-    draft.proposals[index] = structuredClone(proposal);
+}
+
+export function importCreatorServerProposal(draft, result) {
+    const index = draft.proposals.findIndex(item => item.id === result.proposal?.id);
+    if (index < 0) throw new Error('This proposal changed while the server was writing. The saved server result is still available.');
+    const proposal = result.proposal;
+    assertServerSources(draft, proposal);
+    // Results saved before field regeneration named its field can only replace an untouched proposal.
+    draft.proposals[index] = mergeCreatorServerProposal(draft.proposals[index], result.before, proposal, { field: result.reviseField ?? null, exact: Boolean(result.workingProposal && !result.reviseField) });
+}
+
+function holdsServerResult(current, result) {
+    const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+    const written = result.proposal;
+    if (same(current, written)) return true;
+    if (result.reviseField) {
+        const change = proposal => proposal?.changes?.find(item => item.field === result.reviseField);
+        return same(change(current), change(written)) && !same(change(written), change(result.before));
+    }
+    const progress = proposal => ({ phase: proposal?.plan?.phase, next: proposal?.plan?.next, steps: proposal?.plan?.steps });
+    return same(progress(current), progress(written)) && !same(progress(written), progress(result.before));
+}
+
+/** A result already in the draft is left as it is, and one whose proposal is gone comes back for review. */
+export function recoverCreatorServerProposal(draft, result) {
+    const proposal = result.proposal;
+    const current = draft.proposals.find(item => item.id === proposal?.id);
+    if (current && holdsServerResult(current, result)) return;
+    if (current) return importCreatorServerProposal(draft, result);
+    assertServerSources(draft, proposal);
+    draft.proposals.push(structuredClone(proposal));
 }
 
 /** Closing the page only drops observation; Cancel explicitly stops the saved job. */
@@ -97,7 +126,7 @@ export async function continueCreatorServerWriting(workspace, id, signal, revise
     workspace.writingProposal = id;
     workspace.syncRequestControls();
     try {
-        await requestCreatorServer(workspace, source, { proposalId: id, reviseField }, { signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal });
+        await requestCreatorServer(workspace, source, { proposalId: id, reviseField }, { signal: anyAbortSignal([signal, controller.signal]) });
         workspace.status('Server writing finished. Review the proposal before accepting it.');
     } finally {
         workspace.requestController = null;
@@ -119,7 +148,7 @@ export function renderCreatorServerRequests(workspace, actions) {
             toggle.setAttribute('aria-expanded', 'false');
             return;
         }
-        if (!main || workspace.busy) return;
+        if (!main) return;
         return workspace.run(async () => {
             const id = workspace.session.draft.id;
             const panel = element('section', 'creator-review-item');
@@ -146,15 +175,19 @@ export function renderCreatorServerRequests(workspace, actions) {
             }
             panel.removeAttribute('aria-busy');
             if (!jobs.length) panel.append(element('p', 'creator-muted', 'No saved requests for this draft. Choose On the server in Where replies are written to use server generation.'));
-            for (const job of jobs.toReversed()) {
+            for (const job of [...jobs].reverse()) {
                 const row = element('section', 'creator-review-item');
+                // Errors from this request's actions, including a failed run, show here with Dismiss.
+                const { box: rowFeedback } = actionFeedback();
+                const near = { near: rowFeedback };
                 row.append(element('h4', '', `${job.label}: ${job.state}`));
                 row.append(button('Check result', () => workspace.run(async () => {
                     const state = await workspace.session.request('generation', { id, jobId: job.id });
                     if (workspace.session.draft.id !== id || !row.isConnected) return;
                     row.querySelector('[data-creator-server-result]')?.remove();
                     const result = element('div'); result.dataset.creatorServerResult = '';
-                    result.append(element('p', 'creator-muted', state.job.error?.message || state.job.stage || state.job.state));
+                    const failure = state.job.error?.message;
+                    if (!failure) result.append(element('p', 'creator-muted', state.job.stage || state.job.state));
                     const text = state.result?.text ?? (state.result?.proposal ? JSON.stringify(state.result.proposal, null, 2) : state.preview?.text);
                     if (text) {
                         const field = textField('Saved server output', text, () => {}, { rows: 8 });
@@ -162,22 +195,25 @@ export function renderCreatorServerRequests(workspace, actions) {
                         result.append(field);
                     }
                     if (state.result?.proposal && finished(state.job)) result.append(button('Recover proposal for review', () => workspace.run(async () => {
-                        if (!workspace.edit(next => importCreatorServerProposal(next, state.result))) return;
+                        if (!workspace.edit(next => recoverCreatorServerProposal(next, state.result))) return;
                         clearTimeout(workspace.timer); await workspace.session.save();
-                        workspace.proposal(state.result.proposal);
-                    }), true));
+                        const merged = workspace.session.draft.proposals.find(item => item.id === state.result.proposal.id);
+                        workspace.proposal(merged ?? state.result.proposal);
+                    }, near), true));
                     if (state.result?.recovery && state.result.complete) result.append(button(state.result.recovery.kind === 'field' ? 'Use saved suggestion' : 'Recover saved reply', () => workspace.run(async () => {
                         if (!workspace.change(next => recoverCreatorServerReply(next, state.result), false, { shareCreator: true })) return;
                         clearTimeout(workspace.timer); await workspace.session.save();
                         workspace.render();
                         workspace.status('Saved reply recovered. Your library has not changed.');
-                    }), true));
-                    row.append(result);
-                }), false, 'creator-chip-btn'));
+                    }, near), true));
+                    rowFeedback.before(result);
+                    if (failure) workspace.status(failure, true, false, rowFeedback);
+                }, near), false, 'creator-chip-btn'));
                 if (!finished(job)) row.append(button('Cancel server request', () => workspace.run(async () => {
                     await workspace.session.request('generation', { id, jobId: job.id, cancel: true });
                     workspace.status('Cancellation requested. Finished work stays available.');
-                }), false, 'creator-chip-btn'));
+                }, near), false, 'creator-chip-btn'));
+                row.append(rowFeedback);
                 panel.append(row);
             }
         });

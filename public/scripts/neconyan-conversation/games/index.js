@@ -36,7 +36,7 @@ import { createMinesweeperView } from './views/minesweeper.js';
 import { createPicrossView } from './views/picross.js';
 
 const SECTION_ID = 'neconyan-conversation-games';
-const STYLESHEET = 'css/neconyan-conversation-games.css?v=20261218-character-display-name';
+const STYLESHEET = 'css/neconyan-conversation-games.css?v=20261218-catelier-fixes';
 const STYLESHEET_ID = 'neconyan-conversation-games-css';
 const PREFS_KEY = 'neconyanConversationGames.v1';
 const PHONE_QUERY = '(max-width: 768px)';

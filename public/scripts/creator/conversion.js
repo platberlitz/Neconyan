@@ -85,3 +85,21 @@ export function mergeCreatorStep(draft, proposal, output) {
     next.plan.next++;
     return next;
 }
+
+/** A regenerated field also keeps the answers it settled and the questions and notes it raised. */
+export function mergeCreatorFieldRevision(proposal, revised, field) {
+    const next = structuredClone(proposal);
+    const change = revised.changes.find(item => item.field === field);
+    next.changes = next.changes.map(item => item.field === field && change ? structuredClone(change) : item);
+    const resolved = [...(next.resolved ?? [])];
+    for (const answer of revised.resolved ?? []) {
+        if (!resolved.some(item => item.question === answer.question && item.answer === answer.answer)) resolved.push(structuredClone(answer));
+    }
+    if (resolved.length) next.resolved = resolved;
+    if (next.answers) next.answers = Object.fromEntries(Object.entries(next.answers).filter(([question, answer]) => !resolved.some(item => item.question === question && item.answer === answer)));
+    const questions = [...new Set([...(next.questions ?? []), ...(revised.questions ?? [])])].filter(question => !resolved.some(item => item.question === question));
+    if (questions.length || next.questions) next.questions = questions;
+    const coverage = [...new Set([...(next.coverage ?? []), ...(revised.coverage ?? [])])];
+    if (coverage.length || next.coverage) next.coverage = coverage;
+    return next;
+}

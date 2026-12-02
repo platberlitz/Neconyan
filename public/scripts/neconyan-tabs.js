@@ -178,16 +178,18 @@ const NN_SHORTCUT_LABELS = Object.freeze({
     slot5: 'Slot 5 (Desktop)',
     slot6: 'Slot 6 (Desktop)',
 });
+const NN_SHELL_STYLE_STYLESHEET_VERSION = '20261218-catelier-fixes';
 const NN_PANEL_STYLESHEETS = Object.freeze({
     'characters:world-info': [
-        { href: 'css/world-info.css?v=20261218-character-display-name', id: 'deferred-world-info-css' },
+        { href: 'css/world-info.css?v=20261218-catelier-fixes', id: 'deferred-world-info-css' },
     ],
     'characters:persona': [
         { href: 'css/personas.css?v=20261117-persona-label-wrap', id: 'deferred-personas-css' },
         { href: 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan', id: 'deferred-tool-pages-css' },
     ],
     'characters:creator': [
-        { href: 'css/neconyan-creator.css?v=20261103-catelier-format-pills', id: 'deferred-creator-css' },
+        // Same URL as the deferred preload in index.html, which moves with every cache bump.
+        { href: `css/neconyan-creator.css?v=${NN_SHELL_STYLE_STYLESHEET_VERSION}`, id: 'deferred-creator-css' },
     ],
     'left:api': [
         { href: 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan', id: 'deferred-tool-pages-css' },
@@ -548,7 +550,6 @@ const NN_SHELL_TOGGLE_GUARD_MS = 260;
 const NN_INIT_RETRY_DELAY_MS = 150;
 const NN_INIT_MAX_RETRIES = 30;
 
-const NN_SHELL_STYLE_STYLESHEET_VERSION = '20261218-character-display-name';
 const NN_THEMES = Object.freeze([
     {
         id: 'calico',
@@ -10737,6 +10738,11 @@ async function showCharacterListView(view = 'characters') {
     syncCharacterListControls(normalizedView);
     await setCharacterListEntityView(normalizedView);
 
+    // A tab opened while the library loads, such as Catelier, wins over this restore.
+    if (panel instanceof HTMLElement && panel.dataset.menuType !== normalizedView) {
+        return false;
+    }
+
     const backButton = document.getElementById('rm_button_back');
 
     if (backButton instanceof HTMLElement) {
@@ -11890,7 +11896,8 @@ function queuePinnedCharacterPanelRestore() {
         nnState.characterDrawer.displacedWhilePinned = false;
         nnState.characterDrawer.displacedCreator = false;
         if (shouldRestore) {
-            toggleCharacterPanel();
+            // Catelier is still mounted; a library restore would replace it in Simple Mode.
+            toggleCharacterPanel({ restoreView: !restoreCreator });
         }
     });
 }

@@ -27,14 +27,18 @@ export function renderPrettyHtml(workspace, main) {
     designBar.append(button('Design a display', () => workspace.run(async () => {
         if (!instruction.trim()) throw new Error('Describe the display first.');
         const source = structuredClone(workspace.session.draft);
+        const kitBefore = JSON.stringify(source.displayKit ?? null);
+        // Display edits made while the model writes belong to the author, so a late design never replaces them.
+        const isCurrent = () => workspace.session.draft?.id === source.id && JSON.stringify(workspace.session.draft.displayKit ?? null) === kitBefore;
         controller = new AbortController(); cancel.hidden = false;
         try {
             const output = await requestCreatorReply(workspace, source, [
                 { role: 'system', content: `Design one character-scoped regex display. Return only JSON {"name":"...","pattern":"/.../g","replacement":"HTML with $1 captures","sample":"example raw output","instructions":"exact output format to add to the character prompt"}. Keep the format and regex consistent. Use inline HTML/CSS, no scripts, frames, event handlers or external assets. Use var(--neco-*) theme colours with readable fallbacks, flexible widths, wrapping text and phone-safe layouts. Preserve captured text as text; avoid broad catch-all matching. Use plain class names in HTML, custom-prefixed names in any CSS selectors because chat sanitisation prefixes classes. Avoid macro evaluation in the pattern or replacement. ${creatorGuidance(source)}` },
                 { role: 'user', content: instruction },
-            ], { signal: controller.signal });
+            ], { signal: controller.signal, isCurrent });
             const kit = JSON.parse(stripCreatorCodeFence(output));
             if (['name', 'pattern', 'replacement', 'sample', 'instructions'].some(key => typeof kit[key] !== 'string' || kit[key].length > 100000)) throw new Error('The model returned an incomplete display. Nothing was applied.');
+            if (!isCurrent()) throw new Error('The display changed while Catelier was designing it. Your edits are kept and nothing was applied.');
             workspace.edit(next => { next.displayKit = kit; }, true);
         } finally { cancel.hidden = true; }
     }), true), cancel);

@@ -1,8 +1,12 @@
 import { getRequestHeaders, adoptServerSettingsWrite, saveSettings } from '../../script.js';
 import { getCurrentUserHandle } from '../user.js';
 import { extension_settings } from '../extensions.js';
-import { createCreatorDraft, validateCreatorDraft } from './model.js';
+import { createCreatorDraft, normalizeCreatorDraft, validateCreatorDraft } from './model.js';
 import { applyCreatorGlobalSettings, creatorGlobalSettings } from './settings.js';
+import { compactCreatorDraft, unpackCreatorDraft } from './draft-pack.js';
+import { readJsonResponse, responseErrorMessage } from '../json-response.js';
+
+const openDraft = value => validateCreatorDraft(normalizeCreatorDraft(unpackCreatorDraft(value)));
 
 /** Each workspace owns its account, source and request queue, independently of the active chat. */
 export class CreatorSession {
@@ -14,6 +18,7 @@ export class CreatorSession {
         this.queue = Promise.resolve();
         this.settingsRevision = 0;
         this.savedSettingsRevision = 0;
+        this.unsavedSince = null;
     }
 
     assertOwner() {
@@ -27,16 +32,18 @@ export class CreatorSession {
         applyCreatorGlobalSettings(this.draft, extension_settings.neconyan_creator);
     }
 
-    updateGlobalSettings(draft) {
+    updateGlobalSettings(draft, { shareCreator = !draft.source?.avatar } = {}) {
         this.assertOwner();
-        extension_settings.neconyan_creator = creatorGlobalSettings(draft);
+        extension_settings.neconyan_creator = creatorGlobalSettings(draft, { previous: extension_settings.neconyan_creator, shareCreator });
         this.settingsRevision++;
     }
 
     migrateGlobalSettings() {
         this.assertOwner();
         // Seed once from the first existing draft opened, never from a library import.
-        if (!this.pending && !extension_settings.neconyan_creator) this.updateGlobalSettings(this.draft);
+        // A card Catelier itself saved to the library (it has a journal) still counts as the author's own draft.
+        const own = !this.draft?.source?.avatar || Boolean(this.draft?.journal);
+        if (!this.pending && !extension_settings.neconyan_creator && own) this.updateGlobalSettings(this.draft);
         this.applyGlobalSettings();
     }
 
@@ -57,30 +64,57 @@ export class CreatorSession {
             body: JSON.stringify(body),
         });
         this.assertOwner();
-        const result = await response.json();
-        if (!response.ok) throw Object.assign(new Error(result.message || 'Catelier could not finish this request.'), { status: response.status, code: result.code });
+        // Proxies and body-size limits can answer with HTML; Safari reports a bare
+        // JSON parse failure as 'The string did not match the expected pattern.'
+        const { data: result, readable } = await readJsonResponse(response);
+        if (!response.ok) throw Object.assign(new Error(responseErrorMessage(response, result, 'Catelier could not finish this request.')), { status: response.status, code: result?.code ?? (response.status === 413 ? 'PAYLOAD_TOO_LARGE' : undefined) });
+        if (!readable || !result || typeof result !== 'object') throw Object.assign(new Error('Catelier could not read the server’s answer. Your local draft is still available. Try again.'), { status: response.status, code: 'CREATOR_UNREADABLE' });
         if (result.owner !== this.owner) throw new Error('The account changed. Reopen Catelier.');
         return result;
     }
 
+    /** Drafts travel compactly; repeated lorebook copies are stored once. */
+    async requestDraft(path, body) {
+        const result = await this.request(path, { ...body, packed: true });
+        return { ...result, draft: openDraft(result.draft) };
+    }
+
     get recoveryKey() { return `neconyan.creator.recovery:${encodeURIComponent(this.owner)}`; }
 
-    remember() {
+    remember(stored = this.draft ? compactCreatorDraft(this.draft) : this.draft) {
         this.assertOwner();
         // A browser quota failure must not prevent the account-scoped server save.
         try {
-            localStorage.setItem(this.recoveryKey, JSON.stringify({ draft: this.draft, revision: this.revision, pending: this.pending }));
+            localStorage.setItem(this.recoveryKey, JSON.stringify({ draft: stored, revision: this.revision, pending: this.pending }));
             this.localRecoveryError = false;
         } catch {
             this.localRecoveryError = true;
         }
+        return stored;
     }
 
     recovery(previous = false) {
         this.assertOwner();
-        const value = JSON.parse(localStorage.getItem(`${this.recoveryKey}${previous ? ':previous' : ''}`) || 'null');
-        if (value?.draft) validateCreatorDraft(value.draft);
-        return value;
+        let text;
+        try {
+            text = localStorage.getItem(`${this.recoveryKey}${previous ? ':previous' : ''}`);
+        } catch {
+            return null;
+        }
+        if (!text) return null;
+        // One damaged local copy must not block Catelier; it is reported and can be discarded.
+        try {
+            const value = JSON.parse(text);
+            if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('The local recovery copy is not a draft.');
+            return value.draft ? { ...value, draft: openDraft(value.draft) } : value;
+        } catch (error) {
+            return { damaged: true, previous, message: error instanceof Error ? error.message : String(error) };
+        }
+    }
+
+    discardRecovery(previous = false) {
+        this.assertOwner();
+        try { localStorage.removeItem(`${this.recoveryKey}${previous ? ':previous' : ''}`); } catch { /* Storage is unavailable; nothing remains to discard. */ }
     }
 
     async open(id) {
@@ -88,11 +122,12 @@ export class CreatorSession {
         await this.saveGlobalSettings();
         const openingDraft = this.draft;
         const openingRevision = this.revision;
-        const recovery = this.draft ? { draft: this.draft, revision: this.revision, pending: this.pending } : this.recovery();
-        const result = await this.request('get', { id });
+        const stored = this.draft ? null : this.recovery();
+        const recovery = this.draft ? { draft: this.draft, revision: this.revision, pending: this.pending } : stored?.damaged ? null : stored;
+        const result = await this.requestDraft('get', { id });
         let savedRecovery = result;
         if (recovery?.draft && recovery.draft.id !== id) {
-            try { savedRecovery = await this.request('get', { id: recovery.draft.id }); } catch (error) { if (error.status !== 404) throw error; savedRecovery = null; }
+            try { savedRecovery = await this.requestDraft('get', { id: recovery.draft.id }); } catch (error) { if (error.status !== 404) throw error; savedRecovery = null; }
         }
         const content = draft => JSON.stringify(draft ? { ...draft, view: undefined } : null);
         if (this.draft !== openingDraft || this.revision !== openingRevision) throw new Error('Your local draft changed while opening another version. Save it or export a backup, then try again.');
@@ -102,7 +137,7 @@ export class CreatorSession {
             try {
                 const previous = this.recovery(true);
                 if (previous && JSON.stringify(previous) !== JSON.stringify(recovery)) throw new Error('A previous local version is already retained.');
-                localStorage.setItem(`${this.recoveryKey}:previous`, JSON.stringify(recovery));
+                localStorage.setItem(`${this.recoveryKey}:previous`, JSON.stringify({ ...recovery, draft: compactCreatorDraft(recovery.draft) }));
             } catch { throw new Error('Export your local draft and recover or clear the previous local version before opening another version; recovery storage could not retain both.'); }
         }
         this.draft = result.draft;
@@ -160,7 +195,7 @@ export class CreatorSession {
 
     restore(value) {
         this.assertOwner();
-        this.draft = validateCreatorDraft(structuredClone(value.draft));
+        this.draft = openDraft(structuredClone(value.draft));
         this.revision = value.revision;
         this.pending = value.pending;
         this.migrateGlobalSettings();
@@ -169,10 +204,13 @@ export class CreatorSession {
     save() {
         this.assertOwner();
         this.applyGlobalSettings();
-        this.remember();
-        const draft = structuredClone(this.draft);
+        const id = this.draft.id;
+        // Every save starts the autosave wait afresh, including saves made outside the autosave timer.
+        this.unsavedSince = null;
+        // The stored copy is also the frozen snapshot this queued save sends.
+        const draft = this.remember();
         const action = async () => {
-            if (this.draft?.id !== draft.id) throw new Error('The draft changed before it could be saved.');
+            if (this.draft?.id !== id) throw new Error('The draft changed before it could be saved.');
             await this.saveGlobalSettings();
             const result = await this.request('save', { draft, expectedRevision: this.revision });
             this.revision = result.revision;
@@ -202,7 +240,7 @@ export class CreatorSession {
     async recoverPublication() {
         if (!this.pending || this.publishing) throw new Error('Wait for the current save before recovering it.');
         await this.queue;
-        const result = await this.request('recover', { id: this.draft.id, operationId: this.pending.operationId, expectedRevision: this.revision });
+        const result = await this.requestDraft('recover', { id: this.draft.id, operationId: this.pending.operationId, expectedRevision: this.revision });
         this.draft = result.draft;
         this.revision = result.revision;
         await this.refreshPublishedResources(result.draft.journal);
@@ -296,7 +334,7 @@ export class CreatorSession {
         next.future = [];
         // Conditional server adoption happens before replacing local work. A remote
         // edit during readback remains recoverable and cannot acquire our receipt.
-        const adopted = await this.request('save', { draft: next, expectedRevision: adoptingRevision });
+        const adopted = await this.request('save', { draft: compactCreatorDraft(next), expectedRevision: adoptingRevision });
         this.draft = next;
         this.revision = adopted.revision;
         this.remember();

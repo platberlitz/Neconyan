@@ -1,6 +1,6 @@
 import { getCharacterChatName } from '../character-names.js';
 import { roleplayAccountStamp, roleplayError, roleplayHash, withRoleplayAccount } from '../roleplay-store.js';
-import { getCreatorDraft } from './store.js';
+import { getCreatorDraft, requireCreatorDraft } from './store.js';
 import { acceptJob, getJob, listJobs, releaseJob, requestCancellation } from '../jobs/store.js';
 import { abortJob, noteOwner, registerHandler } from '../jobs/runner.js';
 import { readArtifact, writeArtifact } from '../jobs/artifacts.js';
@@ -11,13 +11,27 @@ import { creatorConnection, creatorConnectionError } from '../../public/scripts/
 import { creatorPrefill, joinCreatorPrefill } from '../../public/scripts/creator/prefill.js';
 import { assertCreatorReplyNotRefused } from '../../public/scripts/creator/refusal.js';
 import { isGenerationLengthFinish } from '../../public/scripts/generation-request-controls.js';
-import { creatorStepMessages, mergeCreatorStep, reviseCreatorConversion } from '../../public/scripts/creator/conversion.js';
+import { creatorStepMessages, mergeCreatorFieldRevision, mergeCreatorStep, reviseCreatorConversion } from '../../public/scripts/creator/conversion.js';
 import { creatorQuestionMessages, mergeCreatorQuestions } from '../../public/scripts/creator/questions.js';
 import { creatorAgentMessages, creatorAgentStepInput, finishCreatorAgentStep } from '../../public/scripts/creator/agent-processing.js';
 
 export const CREATOR_JOB_TYPE = 'creator.reply';
 const fail = message => roleplayError('CREATOR_GENERATION', message, 409);
 const terminal = job => ['completed', 'failed', 'cancelled', 'interrupted', 'conflict'].includes(job.state);
+
+/**
+ * Writing only reads the character text, settings and answers, so lorebooks, the imported card and
+ * undo history stay on disk. Lore recovery keeps the one book its saved reply is checked against.
+ */
+const GENERATION_OMITTED = new Set(['history', 'future', 'media', 'selectedMedia', 'journal', 'proposals', 'books', 'source', 'card']);
+
+export function creatorGenerationSource(draft, recovery = null) {
+    const rest = Object.fromEntries(Object.entries(draft).filter(([key]) => !GENERATION_OMITTED.has(key)));
+    const data = Object.fromEntries(Object.entries(draft.card.data ?? {}).filter(([key]) => key !== 'character_book'));
+    const target = recovery?.kind === 'lore' ? draft.books.find(book => book.id === recovery.bookId) : null;
+    const books = target ? [Object.fromEntries(Object.entries(target).filter(([key]) => key !== 'original'))] : [];
+    return structuredClone({ ...rest, card: { ...draft.card, data }, source: { avatar: draft.source?.avatar ?? null }, books, proposals: [], history: [], future: [], media: [] });
+}
 
 function connectionFor(draft, agent) {
     const connection = { ...draft.writing?.connection };
@@ -36,13 +50,14 @@ export function acceptCreatorGeneration(base, body) {
             if (prior.type !== CREATOR_JOB_TYPE || prior.intent.requestHash !== requestHash) throw fail('This request identity belongs to different work.');
             return { job: prior };
         }
-        if (listJobs(base.directories, { owner: base.owner }).some(job => job.type === CREATOR_JOB_TYPE && job.intent.draftId === body.id && !terminal(job))) throw fail('This draft already has a server request. Open Server requests to check it before starting another.');
+        // A request the author already cancelled is only winding down, so it does not block a fresh one.
+        if (listJobs(base.directories, { owner: base.owner }).some(job => job.type === CREATOR_JOB_TYPE && job.intent.draftId === body.id && !terminal(job) && !job.cancellation?.requested)) throw fail('This draft already has a server request. Open Server requests to check it before starting another.');
         const saved = getCreatorDraft(lease, body.id);
         if (saved.revision !== body.expectedRevision) throw fail('Save the current draft before asking the server to write.');
-        const draft = structuredClone(saved.draft);
-        // Authoring history and images never enter the generation snapshot.
-        draft.history = []; draft.future = []; draft.media = []; draft.source = { avatar: draft.source.avatar };
-        const proposal = body.proposalId ? draft.proposals.find(item => item.id === body.proposalId) : null;
+        // Authoring history, images and lorebooks never enter the generation snapshot.
+        const draft = creatorGenerationSource(saved.draft, body.recovery);
+        const found = body.proposalId ? saved.draft.proposals.find(item => item.id === body.proposalId) : null;
+        const proposal = found ? structuredClone(found) : null;
         if (body.proposalId && (!proposal?.plan || !Array.isArray(proposal.plan.steps) || proposal.plan.steps.length > 500)) throw fail('Choose an unfinished writing proposal.');
         if (body.reviseField && !proposal?.changes.some(change => change.field === body.reviseField)) throw fail('Choose a proposed field to regenerate.');
         if (!proposal && (!Array.isArray(body.messages) || !body.messages.length || body.messages.length > 100 || body.messages.some(message => !['system', 'user', 'assistant'].includes(message.role) || typeof message.content !== 'string'))) throw fail('The writing request is invalid.');
@@ -55,7 +70,7 @@ export function acceptCreatorGeneration(base, body) {
             for (const profile of profiles) if (!Object.hasOwn(bindings, profile)) bindings[profile] = captureGenerationBinding(base.directories, profile ? { kind: 'profile', profileId: profile } : { kind: 'active' }, body.acknowledgement);
         }
         if (body.recovery && !['field', 'interview', 'lore'].includes(body.recovery.kind)) throw fail('The saved result type is invalid.');
-        const input = { account, draft, proposal, reviseField: body.reviseField, messages: body.messages, connection, bindings, recovery: body.recovery };
+        const input = { account, draftId: draft.id, revision: saved.revision, draft, proposal, reviseField: body.reviseField, messages: body.messages, connection, bindings, recovery: body.recovery };
         if (Buffer.byteLength(JSON.stringify(input)) > 8 * 1024 * 1024) throw fail('This writing request is too large. Split it into smaller requests.');
         const { job } = acceptJob(base.directories, { owner: base.owner, type: CREATOR_JOB_TYPE, submissionKey: body.submissionKey,
             intent: { draftId: draft.id, requestHash }, target: { kind: 'creator', id: draft.id }, paused: true,
@@ -84,7 +99,7 @@ export async function runCreatorGeneration(context, { generate = runChatProfile 
     const base = { directories, owner: job.owner };
     const check = () => {
         signal.throwIfAborted();
-        withRoleplayAccount(base, input.account, lease => getCreatorDraft(lease, input.draft.id));
+        withRoleplayAccount(base, input.account, lease => requireCreatorDraft(lease, input.draftId ?? input.draft.id));
     };
     const reply = async (messages, connection, namespace) => {
         const { profiles, maxTokens } = creatorConnection({ writing: { connection } });
@@ -143,9 +158,8 @@ export async function runCreatorGeneration(context, { generate = runChatProfile 
         ? reviseCreatorConversion(input.draft, input.proposal, { field: input.reviseField, note: input.proposal.fieldNotes?.[input.reviseField] ?? '', regenerate: true })
         : structuredClone(input.proposal));
     const save = complete => {
-        const review = input.reviseField ? structuredClone(input.proposal) : proposal;
-        if (input.reviseField) review.changes = review.changes.map(change => change.field === input.reviseField ? proposal.changes.find(item => item.field === input.reviseField) : change);
-        writeArtifact(directories, job.id, 'result', { proposal: review, before: input.proposal, complete, ...(input.reviseField ? { workingProposal: proposal } : {}) });
+        const review = input.reviseField ? mergeCreatorFieldRevision(input.proposal, proposal, input.reviseField) : proposal;
+        writeArtifact(directories, job.id, 'result', { proposal: review, before: input.proposal, complete, ...(input.reviseField ? { workingProposal: proposal, reviseField: input.reviseField } : {}) });
     };
     while (proposal.plan.phase !== 'answers' && proposal.plan.next < proposal.plan.steps.length) {
         check();

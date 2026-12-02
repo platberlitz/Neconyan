@@ -11,6 +11,7 @@ import { normalizeContentText as normalizeContentTextPure, extractMessageFromDat
 import { instructSettings, promptMessages, expectedPrompts, providerDependencies } from './fixtures/text-generation-baseline.js';
 import { createTextProviderParameters } from '../public/scripts/text-provider-parameters.js';
 import { getLocalPromptCacheValue, isLikelyLocalServerUrl } from '../public/scripts/local-url-utils.js';
+import { parseJsonResponse } from '../public/scripts/json-response.js';
 
 function load(context, file, names) {
     const source = readFileSync(new URL(`../public/${file}`, import.meta.url), 'utf8');
@@ -35,7 +36,7 @@ function runtime() {
         getGenerateUrl: () => '/generate', getRequestHeaders: () => ({}),
         getNanoGptServiceTier: async () => '',
         extractReasoningFromData: () => 'reasoning stays separate',
-        fetchResumable: jest.fn(), recordProviderFailure: jest.fn(), recordRequestFailure, requestText, watchTextBackend,
+        fetchResumable: jest.fn(), recordProviderFailure: jest.fn(), recordRequestFailure, requestText, watchTextBackend, parseJsonResponse,
         chat_completion_sources: { OPENAI: 'openai', NANOGPT: 'nanogpt' },
         settingsToUpdate: { openai_max_tokens: [null, 'openai_max_tokens'] },
         oai_settings: { openai_max_tokens: 8192, auto_append_reasoning_tags: false },

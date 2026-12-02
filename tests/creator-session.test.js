@@ -20,7 +20,7 @@ beforeEach(() => {
     invalidateWorldInfoCache.mockClear();
     updateWorldInfoList.mockReset().mockResolvedValue(true);
     const storage = new Map();
-    globalThis.localStorage = { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) };
+    globalThis.localStorage = { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) };
 });
 
 test.each([true, false])('canonical book readback acknowledges saved work even when list refresh succeeds: %s', async refreshed => {
@@ -56,7 +56,7 @@ test('explicit recovery adopts the server draft before unlocking local edits', a
     recovered.journal = { operationId: 'operation', recovered: true, books: [] };
     session.request = jest.fn(async () => ({ draft: recovered, revision: 'recovered' }));
     await session.recoverPublication();
-    expect(session.request).toHaveBeenCalledWith('recover', { id: 'draft', operationId: 'operation', expectedRevision: 'draft-revision' });
+    expect(session.request).toHaveBeenCalledWith('recover', { id: 'draft', operationId: 'operation', expectedRevision: 'draft-revision', packed: true });
     expect(session.draft.source.avatar).toBe('AlreadySaved.png');
     expect(session.pending).toBeNull();
     expect(session.revision).toBe('recovered');
@@ -233,6 +233,34 @@ test('global preferences migrate once, survive opening old drafts and save to th
     expect(session.draft.writing.askQuestionsFirst).toBe(true);
 });
 
+test('opening a library card keeps its author and never seeds the account Creator name from it', async () => {
+    const session = new CreatorSession();
+    const library = createCreatorDraft({ id: 'library', avatar: 'Mira.png', card: { data: { name: 'Mira', creator: 'Card author' } } });
+    library.writing = { userInstructions: 'Card instructions' };
+    session.request = jest.fn(async () => ({ draft: structuredClone(library), revision: 'library-revision' }));
+    await session.open('library');
+    expect(extension_settings.neconyan_creator).toBeUndefined();
+    expect(session.draft.card.data.creator).toBe('Card author');
+    session.updateGlobalSettings(createCreatorDraft({ id: 'account', card: { data: { creator: 'Account author' } } }));
+    session.draft = null;
+    globalThis.localStorage.setItem(session.recoveryKey, 'null');
+    await session.open('library');
+    expect(session.draft.card.data.creator).toBe('Card author');
+    // A writing preference changed on a library card does not share that card's author.
+    session.draft.writing.askQuestionsFirst = true;
+    session.updateGlobalSettings(session.draft);
+    expect(extension_settings.neconyan_creator).toMatchObject({ creator: 'Account author', writing: { askQuestionsFirst: true } });
+    // Picking the author on purpose still shares it.
+    session.updateGlobalSettings(session.draft, { shareCreator: true });
+    expect(extension_settings.neconyan_creator.creator).toBe('Card author');
+    const blank = createCreatorDraft({ id: 'blank', avatar: 'Blank.png', card: { data: { name: 'Blank', creator: '' } } });
+    session.request = jest.fn(async () => ({ draft: structuredClone(blank), revision: 'blank-revision' }));
+    session.draft = null;
+    globalThis.localStorage.setItem(session.recoveryKey, 'null');
+    await session.open('blank');
+    expect(session.draft.card.data.creator).toBe('Card author');
+});
+
 test('restored backups use account preferences but pending publications stay frozen', () => {
     const session = new CreatorSession();
     const draft = createCreatorDraft({ id: 'backup' });
@@ -258,4 +286,95 @@ test('failed account settings saves remain retryable and never report draft succ
     owner = 'other-account';
     expect(() => session.updateGlobalSettings(session.draft)).toThrow('account changed');
     expect(() => session.applyGlobalSettings()).toThrow('account changed');
+});
+
+test.each([
+    [413, '<html><body>PayloadTooLargeError: request entity too large</body></html>', 'This request is too large for the server. Make it smaller and try again.', 'PAYLOAD_TOO_LARGE'],
+    [502, '<html><body>Bad gateway</body></html>', 'Catelier could not finish this request. The server answered with HTTP 502.', undefined],
+    [200, '<!doctype html><title>Login</title>', 'Catelier could not read the server’s answer. Your local draft is still available. Try again.', 'CREATOR_UNREADABLE'],
+])('a %s answer that is not JSON becomes a plain error instead of a parse failure', async (status, body, message, code) => {
+    const session = new CreatorSession();
+    const fetch = jest.fn(async () => new Response(body, { status, headers: { 'Content-Type': 'text/html' } }));
+    globalThis.fetch = fetch;
+    try {
+        const error = await session.request('save', { draft: {} }).catch(caught => caught);
+        expect(error).toBeInstanceOf(Error);
+        expect(error.message).toBe(message);
+        expect(error.code).toBe(code);
+        expect(error.status).toBe(status);
+    } finally {
+        delete globalThis.fetch;
+    }
+});
+
+test('JSON errors from the server keep their message and code', async () => {
+    const session = new CreatorSession();
+    globalThis.fetch = jest.fn(async () => Response.json({ error: 'This request is too large for the server. Make it smaller and try again.', code: 'PAYLOAD_TOO_LARGE' }, { status: 413 }));
+    try {
+        await expect(session.request('save')).rejects.toMatchObject({ code: 'PAYLOAD_TOO_LARGE', status: 413, message: 'This request is too large for the server. Make it smaller and try again.' });
+    } finally {
+        delete globalThis.fetch;
+    }
+});
+
+test('a damaged local recovery copy is reported, does not block opening and can be discarded', async () => {
+    const session = new CreatorSession();
+    globalThis.localStorage.setItem(session.recoveryKey, '{"draft": {"schema": 1, "id": "broken"');
+    expect(session.recovery()).toMatchObject({ damaged: true, previous: false });
+    globalThis.localStorage.setItem(`${session.recoveryKey}:previous`, JSON.stringify({ draft: { schema: 99 } }));
+    expect(session.recovery(true)).toMatchObject({ damaged: true, previous: true });
+    const draft = createCreatorDraft({ id: 'saved', card: { data: { name: 'Mira' } } });
+    session.request = jest.fn(async () => ({ draft: structuredClone(draft), revision: 'saved-revision', publication: null }));
+    await session.open('saved');
+    expect(session.draft.id).toBe('saved');
+    session.discardRecovery(true);
+    expect(session.recovery(true)).toBeNull();
+    expect(session.recovery().draft.id).toBe('saved');
+});
+
+test('ordinary drafts are saved and kept on the device in the plain format older versions read', async () => {
+    const session = new CreatorSession();
+    session.draft = createCreatorDraft({ id: 'plain', card: { data: { name: 'Mira' } } });
+    session.revision = 'before';
+    const sent = [];
+    session.request = jest.fn(async (route, body) => { sent.push(body); return { revision: 'after' }; });
+    const saving = session.save();
+    session.draft.card.data.name = 'Changed after the click';
+    await saving;
+    expect(sent[0].draft.$creatorPack).toBeUndefined();
+    expect(sent[0].draft.card.data.name).toBe('Mira');
+    const stored = JSON.parse(globalThis.localStorage.getItem(session.recoveryKey));
+    expect(stored.draft.$creatorPack).toBeUndefined();
+    expect(stored.draft.card.data.name).toBe('Changed after the click');
+});
+
+test('any save restarts the autosave wait, so the next edit does not save at once', async () => {
+    const { creatorAutosaveDelay, CREATOR_AUTOSAVE_DELAY } = await import('../public/scripts/creator/autosave.js');
+    const session = new CreatorSession();
+    session.draft = createCreatorDraft({ id: 'waiting', card: { data: { name: 'Mira' } } });
+    session.request = jest.fn(async () => ({ revision: 'after' }));
+    // Typing began long ago, then a server request saved the draft directly and cleared the autosave timer.
+    session.unsavedSince = Date.now() - 60000;
+    await session.save();
+    expect(session.unsavedSince).toBeNull();
+    const now = Date.now();
+    session.unsavedSince ??= now;
+    expect(creatorAutosaveDelay(session.unsavedSince, now)).toBe(CREATOR_AUTOSAVE_DELAY);
+});
+
+test('local recovery and saves carry the compact draft and open it unchanged', async () => {
+    const session = new CreatorSession();
+    const entries = Object.fromEntries(Array.from({ length: 1200 }, (_, uid) => [uid, { uid, key: [`key ${uid}`], comment: `Entry ${uid}`, content: `Lore ${uid} `.repeat(240) }]));
+    session.draft = createCreatorDraft({ id: 'packed', card: { data: { name: 'Mira' } } });
+    session.draft.books.push({ id: 'book', name: 'City', mode: 'linked', data: { entries }, original: structuredClone({ entries }), revision: 'book-revision' });
+    session.revision = 'before';
+    const sent = [];
+    session.request = jest.fn(async (route, body) => { sent.push(body); return { revision: 'after' }; });
+    await session.save();
+    expect(sent[0].draft.$creatorPack).toBe(1);
+    expect(JSON.stringify(sent[0].draft).length).toBeLessThan(JSON.stringify(session.draft).length * 0.7);
+    const stored = JSON.parse(globalThis.localStorage.getItem(session.recoveryKey));
+    expect(stored.draft.$creatorPack).toBe(1);
+    expect(session.recovery().draft).toEqual(session.draft);
+    expect(session.revision).toBe('after');
 });

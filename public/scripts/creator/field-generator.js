@@ -1,25 +1,22 @@
 import { localizeMessage, translate } from '../i18n.js';
 import { formatLocaleSlots } from '../localization-format.js';
-import { element, button, textField } from './fields.js';
+import { actionFeedback, element, button, textField } from './fields.js';
 import { requestCreatorReply } from './assistant.js';
 import { buildCreatorFieldRequest, acceptCreatorField } from './field-generation.js';
 import { stripCreatorCodeFence } from './code-fence.js';
 
 export function attachCreatorGenerator(workspace, node, target) {
     let controller;
-    const feedback = element('p', 'creator-muted');
-    feedback.setAttribute('role', 'status');
-    feedback.hidden = true;
+    const { box: feedback, say } = actionFeedback();
     const cancel = button('Cancel', () => controller?.abort(), false, 'creator-chip-btn');
     cancel.hidden = true;
     const generate = button('Generate', () => workspace.run(async () => {
         try {
-            feedback.hidden = false;
             if (workspace.session.pending || workspace.session.publishing) throw new Error('Finish saving before generating.');
             const source = structuredClone(workspace.session.draft);
             const messages = buildCreatorFieldRequest(source, target);
             controller = new AbortController(); generate.disabled = true; cancel.hidden = false;
-            feedback.textContent = 'Generating a suggestion…';
+            say('Generating a suggestion…');
             const output = await requestCreatorReply(workspace, source, messages, { signal: controller.signal, recovery: { kind: 'field', target } });
             const parsed = JSON.parse(stripCreatorCodeFence(output));
             // Validate against the current draft before showing, and again when accepted.
@@ -32,12 +29,12 @@ export function attachCreatorGenerator(workspace, node, target) {
                 button('Use suggestion', () => workspace.change(current => acceptCreatorField(current, source, target, value), true), true, 'creator-chip-btn'),
                 button('Discard suggestion', () => review.remove(), false, 'creator-chip-btn'));
             node.append(review);
-            feedback.textContent = 'Suggestion ready. Review it before applying.';
+            say('Suggestion ready. Review it before applying.');
         } catch (error) {
-            feedback.textContent = error?.message || String(error);
-            throw error;
+            say('');
+            throw error?.message ? error : new Error(String(error));
         } finally { generate.disabled = false; cancel.hidden = true; }
-    }), false, 'creator-chip-btn');
+    }, { near: feedback }), false, 'creator-chip-btn');
     const field = node.querySelector('label');
     if (field) {
         field.textContent = localizeMessage(field.textContent);

@@ -747,7 +747,8 @@ async function preparePlan(change, source, { sharedAvatar = '', sharedPersona, p
     }
     if (change.type === 'creator') {
         const { CreatorSession } = await import('../creator/session.js');
-        const { scratchpadCreatorDraft } = await import('../creator/scratchpad-draft.js');
+        const { scratchpadCreatorDraft, reviseScratchpadCreatorDraft } = await import('../creator/scratchpad-draft.js');
+        const { compactCreatorDraft } = await import('../creator/draft-pack.js');
         const client = new CreatorSession();
         if (!creatorKey) fail('This Catelier proposal needs its original Scratchpad message.');
         const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(creatorKey));
@@ -760,12 +761,25 @@ async function preparePlan(change, source, { sharedAvatar = '', sharedPersona, p
                 let value;
                 try { value = JSON.parse(edited); } catch { fail('The Catelier proposal must be valid JSON.'); }
                 const draft = scratchpadCreatorDraft(value, id);
+                let existing = null;
                 try {
-                    await client.request('get', { id });
-                    requireSource(source);
-                    return { creatorDraftId: id };
+                    existing = await client.requestDraft('get', { id });
                 } catch (error) { if (error.status !== 404) throw error; }
                 requireSource(source);
+                if (existing) {
+                    // Edits made in this review reach the existing draft; the revision check keeps newer Catelier work safe.
+                    const revised = reviseScratchpadCreatorDraft(existing.draft, change, value);
+                    if (revised) {
+                        try {
+                            await client.request('save', { draft: compactCreatorDraft(revised), expectedRevision: existing.revision });
+                        } catch (error) {
+                            if (error.code === 'CREATOR_CONFLICT') fail('The Catelier draft changed during this review. Apply the proposal again to use the latest draft.');
+                            throw error;
+                        }
+                        requireSource(source);
+                    }
+                    return { creatorDraftId: id };
+                }
                 await client.request('save', { draft, expectedRevision: null });
                 requireSource(source);
                 return { creatorDraftId: id };
