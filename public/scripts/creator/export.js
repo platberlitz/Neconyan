@@ -33,6 +33,13 @@ export function creatorRecoveryFileName(text, now = new Date(), previous = false
     return `${[previous ? 'catelier-damaged-previous-recovery' : 'catelier-damaged-recovery', slug, date].filter(Boolean).join('-')}.json`;
 }
 
+/** The notice for damaged local recovery copies, which share Catelier's one status line, or '' when neither copy is damaged. */
+export function creatorDamagedRecoveryNotice(current, previous) {
+    if (current && previous) return 'The current and previous local recovery copies on this device are damaged and cannot be opened. Download each first to keep a copy as a file, then discard or clear it to remove it. Drafts saved to your account are not affected.';
+    if (current) return 'The local recovery copy on this device is damaged and cannot be opened. Drafts saved to your account are not affected.';
+    return previous ? 'The previous local recovery copy on this device is damaged and cannot be opened. Download it first to keep a copy as a file, then clear it to remove it. Drafts saved to your account are not affected.' : '';
+}
+
 export function renderCreatorPreview(workspace, main) {
     const draft = workspace.session.draft;
     const card = creatorCardExport(draft);
