@@ -88,7 +88,7 @@ import {
 
 const { t, translate } = i18n;
 
-const STYLESHEET = 'css/neconyan-scratchpad.css?v=20261218-catelier-fixes';
+const STYLESHEET = 'css/neconyan-scratchpad.css?v=20261219-catelier-empty-reasoning';
 const PHONE_QUERY = '(max-width: 768px)';
 const PREFS_KEY = 'neconyanScratchpad';
 const DEFAULT_WIDTH = 420;

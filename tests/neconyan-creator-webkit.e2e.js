@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { expectFieldSuggestionsKeepPlace, openStreamingCatelier } from './neconyan-creator-live-output-helpers.js';
+import { expectFieldSuggestionsKeepPlace, expectReasoningOnlyWithText, openStreamingCatelier } from './neconyan-creator-live-output-helpers.js';
 
 // Safari reports 'The string did not match the expected pattern.' when an HTML error page is read as JSON.
 test.use({ browserName: 'webkit' });
@@ -41,4 +41,20 @@ test('Catelier keeps an iPhone reader in place while live output streams in WebK
     test.setTimeout(300000);
     const { creator } = await openStreamingCatelier(app, { phone: true, anchoring: false });
     await expectFieldSuggestionsKeepPlace(app, creator);
+});
+
+// eslint-disable-next-line playwright/expect-expect -- The shared live-output helper holds the assertions.
+test('Catelier shows Model reasoning on an iPhone only once the model sends reasoning in WebKit', async ({ app }) => {
+    test.setTimeout(300000);
+    const { creator } = await openStreamingCatelier(app, { phone: true, anchoring: false });
+    await expectReasoningOnlyWithText(app, creator, 'interview');
+    await expectReasoningOnlyWithText(app, creator, 'suggestion');
+});
+
+// eslint-disable-next-line playwright/expect-expect -- The shared live-output helper holds the assertions.
+test('Catelier shows Model reasoning on desktop only once the model sends reasoning in WebKit', async ({ app }) => {
+    test.setTimeout(300000);
+    const { creator } = await openStreamingCatelier(app);
+    await expectReasoningOnlyWithText(app, creator, 'interview');
+    await expectReasoningOnlyWithText(app, creator, 'suggestion');
 });

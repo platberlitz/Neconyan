@@ -1,6 +1,7 @@
 /* global CSS, document, getComputedStyle, globalThis, requestAnimationFrame */
 import { expect } from '@playwright/test';
 import { applyIOSOnlyCss, installIPhoneSafari, IPHONE_SAFARI_CONTEXT } from './ios-safari-emulation.js';
+import { MODEL } from './neconyan-conversation-durable-fixture.js';
 
 /**
  * Opens a new Catelier draft that streams live output from the fixture provider.
@@ -85,6 +86,85 @@ export async function expectFieldSuggestionsKeepPlace(app, creator) {
         await expectInPlace(generate, top, `${value} reply finished`);
     }
     expect(await creator.locator('[data-creator-live-reply]').evaluate(node => node === node.parentElement.firstElementChild)).toBe(true);
+}
+
+const REASONING_ACTIONS = {
+    suggestion: {
+        section: 'identity',
+        button: 'Generate Scenario',
+        reply: value => ({ first: `{"value":"${value.slice(0, 12)}`, rest: `${value.slice(12)}"}` }),
+        finished: (creator, value) => expect(creator.getByLabel('Generated suggestion', { exact: true })).toHaveValue(value, { timeout: 60000 }),
+    },
+    interview: {
+        section: 'interview',
+        button: 'Ask the character',
+        prepare: creator => creator.getByLabel('Ask or direct the conversation', { exact: true }).fill('What do you build?'),
+        reply: value => ({ first: value.slice(0, 12), rest: value.slice(12) }),
+        finished: (creator, value) => expect(creator.locator('.creator-interview-text').filter({ hasText: value })).toHaveCount(1, { timeout: 60000 }),
+    },
+};
+
+/** Model reasoning keeps the live output's usual field layout: full width, with the same spacing either side. */
+async function expectReasoningLook(creator) {
+    const look = await creator.locator('[data-creator-live-reply]').evaluate(panel => {
+        const box = node => node.getBoundingClientRect();
+        const [reasoning, reply] = ['reasoning', 'text'].map(key => panel.querySelector(`[data-creator-live-field="${key}"]`).closest('.creator-field'));
+        const status = box(panel.querySelector('[data-creator-live-status]'));
+        return {
+            display: getComputedStyle(reasoning).display,
+            width: box(reasoning).width - box(reply).width,
+            above: box(reasoning).top - status.bottom,
+            below: box(reply).top - box(reasoning).bottom,
+            rows: reasoning.querySelector('textarea').rows,
+            height: box(reasoning.querySelector('textarea')).height,
+        };
+    });
+    expect(look.display).toBe('flex');
+    expect(look.width).toBe(0);
+    expect(look.rows).toBe(4);
+    expect(look.height).toBeGreaterThan(40);
+    expect(Math.abs(look.above - look.below), `space around Model reasoning: ${JSON.stringify(look)}`).toBeLessThanOrEqual(0.5);
+}
+
+/**
+ * A reply without reasoning, then one that streams reasoning. Model reasoning stays out of the live output until the
+ * model sends reasoning text, then opens with its usual look while the control that started the request stays put.
+ */
+export async function expectReasoningOnlyWithText(app, creator, name) {
+    const action = REASONING_ACTIONS[name];
+    await creator.locator(`[data-creator-section="${action.section}"]`).click();
+    const start = creator.getByRole('button', { name: action.button, exact: true });
+    const status = creator.locator('[data-creator-live-status]');
+    const reasoning = creator.getByLabel('Model reasoning', { exact: true });
+    const reply = creator.getByLabel('Model reply', { exact: true });
+    for (const [thought, value] of [['', 'Boats, mostly. Slow ones.'], ['Weighing the tide tables.', 'Rope, when the tide allows.']]) {
+        const moment = `${name} ${thought ? 'with' : 'without'} reasoning`;
+        const parts = action.reply(value);
+        await action.prepare?.(creator);
+        const top = await placeInView(start, 0.55);
+        app.provider.mode.hold = MODEL;
+        app.provider.mode.streamReply = { ...parts, ...(thought ? { reasoning: thought, holdReasoning: true } : {}) };
+        await start.click();
+        await expect(status).toHaveText(/^Waiting for /, { timeout: 60000 });
+        await expect(reasoning, `${moment}: Model reasoning while waiting`).toBeHidden();
+        await expectInPlace(start, top, `${moment} waiting`);
+        await app.release();
+        if (thought) {
+            await expect(reasoning).toHaveValue(thought, { timeout: 60000 });
+            await expect(reasoning).toBeVisible();
+            await expectInPlace(start, top, `${moment} reasoning arrived`);
+            await expectReasoningLook(creator);
+            app.provider.mode.finishReasoning();
+        }
+        await expect(reply).toHaveValue(parts.first, { timeout: 60000 });
+        if (!thought) await expect(reasoning, `${moment}: Model reasoning while the reply streams`).toBeHidden();
+        await expectInPlace(start, top, `${moment} reply streaming`);
+        app.provider.mode.finishStream();
+        await action.finished(creator, value);
+        await expect(reply).toHaveValue(parts.first + parts.rest);
+        if (thought) await expect(reasoning).toHaveValue(thought);
+        else await expect(reasoning, `${moment}: Model reasoning after the reply`).toBeHidden();
+    }
 }
 
 /** An interview question asked while the view still starts above the section. */
