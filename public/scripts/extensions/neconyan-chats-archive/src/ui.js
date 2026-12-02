@@ -1,6 +1,6 @@
 import { mountSavedArchiveWork } from './saved-work.js';
 import { foldSearchText } from '../../../util/fuzzy-search.js';
-import { watchChatOpen } from '../../../chat-open-requests.js';
+import { markChatOpenRequests } from '../../../chat-open-requests.js';
 import {
     createDefaultOrganization,
     filterRows,
@@ -3128,10 +3128,11 @@ async function runDeepSearch(ctx, state, ui) {
 /**
  * Stops the jump like a cancelled one once a chat opened after the host was asked took over, so the archive neither
  * reopens the previous chat over it nor says the jump failed.
- * @param {{ overtaken: () => boolean }} opening From watchChatOpen(), taken just before asking the host
+ * @param {{ claimedSince: () => boolean }} opening From markChatOpenRequests(), taken right after asking the host,
+ * so it counts the host's own claim (if any) as before and every later claim as newer
  */
 export function stopIfOvertaken(opening) {
-    if (opening.overtaken()) {
+    if (opening.claimedSince()) {
         throw new DOMException('A newer chat open took over.', 'AbortError');
     }
 }
@@ -3142,7 +3143,7 @@ export function stopIfOvertaken(opening) {
  * the jump stops quietly; failed, it fails, so the previous chat comes back.
  * @param {boolean|null} selected The host's answer
  * @param {string} failure Error message for a refused or failed selection
- * @param {{ overtaken: () => boolean }} opening From watchChatOpen(), taken just before asking the host
+ * @param {{ claimedSince: () => boolean }} opening From markChatOpenRequests(), taken right after asking the host
  */
 export function requireHostSelection(selected, failure, opening) {
     stopIfOvertaken(opening);
@@ -3285,13 +3286,16 @@ async function jumpToChat(ctx, state, row, control) {
             if (!alreadyOpen) {
                 navigationStarted = true;
                 await navigateAndConfirm(ctx, row.file_id, signal => runHostAction(async () => {
-                    const opening = watchChatOpen();
-                    const selected = await groupChats.openGroupById(row.groupId);
+                    // An owner that is already selected claims nothing, so the mark comes after the call starts.
+                    const selecting = groupChats.openGroupById(row.groupId);
+                    const opening = markChatOpenRequests();
+                    const selected = await selecting;
                     signal.throwIfAborted();
                     requireHostSelection(selected, 'Failed to select group', opening);
                     if (String(ctx.getCurrentChatId()) !== String(row.file_id)) {
-                        const switching = watchChatOpen();
-                        await ctx.openGroupChat(row.groupId, row.file_id);
+                        const opened = ctx.openGroupChat(row.groupId, row.file_id);
+                        const switching = markChatOpenRequests();
+                        await opened;
                         signal.throwIfAborted();
                         stopIfOvertaken(switching);
                     }
@@ -3308,13 +3312,16 @@ async function jumpToChat(ctx, state, row, control) {
             if (!alreadyOpen) {
                 navigationStarted = true;
                 await navigateAndConfirm(ctx, row.file_id, signal => runHostAction(async () => {
-                    const opening = watchChatOpen();
-                    const selected = await ctx.selectCharacterById(index);
+                    // An owner that is already selected claims nothing, so the mark comes after the call starts.
+                    const selecting = ctx.selectCharacterById(index);
+                    const opening = markChatOpenRequests();
+                    const selected = await selecting;
                     signal.throwIfAborted();
                     requireHostSelection(selected, 'Failed to select character', opening);
                     if (String(ctx.getCurrentChatId()) !== String(row.file_id)) {
-                        const switching = watchChatOpen();
-                        await ctx.openCharacterChat(row.file_id);
+                        const opened = ctx.openCharacterChat(row.file_id);
+                        const switching = markChatOpenRequests();
+                        await opened;
                         signal.throwIfAborted();
                         stopIfOvertaken(switching);
                     }

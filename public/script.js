@@ -462,7 +462,7 @@ import { bindPortraitUrls } from './scripts/portrait-urls.js';
 import { installToastMinimumDuration } from './scripts/toast-duration.js';
 import { appendComposerSendAdditions, discardComposerSend, prepareComposerSend } from './scripts/composer-send-hooks.js';
 import { registerBackgroundMemoryHandler } from './scripts/background-memory-saver.js';
-import { claimChatOpenRequest, followRenamedCharacter, markChatOpenRequests, noteRenamedCharacter } from './scripts/chat-open-requests.js';
+import { claimChatOpenRequest, followRenamedCharacter, forgetRenamedCharacter, markChatOpenRequests, noteRenamedCharacter } from './scripts/chat-open-requests.js';
 
 const DEFERRED_STARTUP_STYLESHEETS = Object.freeze([
     { href: 'css/bright.min.css', id: 'deferred-highlight-theme-css' },
@@ -1858,6 +1858,8 @@ export async function selectCharacterById(id, { switchMenu = true } = {}) {
             return false;
         }
 
+        // Neconyan: a rename or delete while this waits can move characters in the list, so remember who was tapped.
+        const avatar = characters[id].avatar;
         const request = claimChatOpenRequest();
         if (!await flushPendingChatSavesForNavigation()) {
             return false;
@@ -1872,6 +1874,14 @@ export async function selectCharacterById(id, { switchMenu = true } = {}) {
         await clearChat({ clearData: true });
         if (!request.isLatest()) {
             return null;
+        }
+        const listed = followRenamedCharacter(avatar, tapped => characters.some(character => character.avatar === tapped));
+        id = characters.findIndex(character => character.avatar === listed);
+        if (id < 0) {
+            syncCharacterMenuActiveEntity();
+            toastr.error(t`Character not found.`);
+            await eventSource.emit(event_types.CHAT_CHANGED, getCurrentChatId());
+            return false;
         }
         cancelTtsPlay();
         this_edit_mes_id = undefined;
@@ -14248,7 +14258,6 @@ export async function renameCharacter(name = null, { silent = false, renameChats
     // Neconyan: renaming reopens the character, so an open still waiting does not reselect the old name. A chat
     // tapped while the rename waits for the server is newer and wins.
     const request = claimChatOpenRequest();
-    const renamedId = this_chid;
     const body = JSON.stringify({ avatar_url: oldAvatar, new_name: newValue });
     const response = await fetch('/api/characters/rename', {
         method: 'POST',
@@ -14298,11 +14307,15 @@ export async function renameCharacter(name = null, { silent = false, renameChats
             const reopen = request.isLatest();
             if (reopen) {
                 setCharacterId(undefined);
-            } else if (!selected_group && String(this_chid) === String(renamedId) && characters[renamedId]) {
-                characters[renamedId].avatar = newAvatar;
+            } else if (!selected_group && characters[this_chid]?.avatar === oldAvatar) {
+                characters[this_chid].avatar = newAvatar;
             }
             // Reload characters list
             await getCharacters();
+            // The list reload names the character on screen only when no character save is pending.
+            if (!reopen && !selected_group && characters[this_chid]?.avatar === newAvatar) {
+                setCharacterName(getCharacterChatName(characters[this_chid]));
+            }
 
             // Find newly renamed character
             const newChId = characters.findIndex(c => c.avatar == data.avatar);
@@ -21528,6 +21541,8 @@ export async function deleteCharacter(characterKey, { deleteChats = true } = {})
         accountStorage.removeItem(`AlertRegex_${character.avatar}`);
         accountStorage.removeItem(`mediaWarningShown:${character.avatar}`);
         delete tag_map[character.avatar];
+        // A chat list drawn before this character was renamed must not reach a new character with its file name.
+        forgetRenamedCharacter(character.avatar);
         select_rm_info('char_delete', character.name);
 
         if (deleteChats) {

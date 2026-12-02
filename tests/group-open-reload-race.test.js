@@ -16,7 +16,7 @@ const groupOpens = extract(groupSource, ['validateGroup', 'reportVanishedGroupOp
     'captureGroupGreetingValidity', 'emitGroupGreetingMessageEvents', 'openGroupById', 'openGroupChat',
     'openSavedGroupChat', 'deleteGroup']);
 const characterOpens = extract(scriptSource, ['selectCharacterById', 'openCharacterChat', 'openSavedCharacterChat',
-    'closeCurrentChat', 'renameCharacter']);
+    'closeCurrentChat', 'renameCharacter', 'getCharacters', 'deleteCharacter']);
 const welcomeSource = fs.readFileSync(new URL('../public/scripts/welcome-screen.js', import.meta.url), 'utf8');
 const recentOpens = extract(welcomeSource, ['openRecentCharacterChat', 'openPermanentAssistantChat']);
 const powerUserSource = fs.readFileSync(new URL('../public/scripts/power-user.js', import.meta.url), 'utf8');
@@ -99,7 +99,7 @@ function setup() {
         flushCharacterSaveDebounced: async () => true, unshallowCharacter: async () => {},
         getCharacterChatName: character => character?.name, select_selected_character() {},
         setCharacterId: id => { runtime.this_chid = id; },
-        setCharacterName() {}, setEditedMessageId() {}, cancelTtsPlay() {},
+        setCharacterName: name => { runtime.name2 = name; }, name2: '', setEditedMessageId() {}, cancelTtsPlay() {},
         resetSelectedGroup: () => { runtime.selected_group = null; },
         // Like the real clearChat, the chat generation moves only after the itemized prompts are saved.
         clearChat: async () => {
@@ -132,7 +132,8 @@ function setup() {
         setActiveCharacter() {}, setActiveGroup() {}, select_rm_characters() {},
         event_types: { CHAT_CHANGED: 'chat_changed', GROUP_CHAT_CREATED: 'group_chat_created',
             MESSAGE_RECEIVED: 'message_received', CHARACTER_MESSAGE_RENDERED: 'character_message_rendered',
-            GROUP_CHAT_DELETED: 'group_chat_deleted', CHARACTER_RENAMED: 'character_renamed' },
+            GROUP_CHAT_DELETED: 'group_chat_deleted', CHARACTER_RENAMED: 'character_renamed',
+            CHAT_DELETED: 'chat_deleted', CHARACTER_DELETED: 'character_deleted' },
         eventSource: { emit: async (...args) => { events.push(args); } },
         getCurrentChatId: () => (runtime.selected_group
             ? runtime.groups.find(x => x.id === runtime.selected_group)?.chat_id
@@ -143,11 +144,27 @@ function setup() {
         // Deleting groups, renaming a character, /random, /go and the assistant's new chat.
         sendRoleplayLifecycle: async () => { await pause('delete', 'all'); return { ok: true }; },
         uuidv4: () => randomUUID(), getRequestHeaders: () => ({}),
-        fetch: async () => { await pause('rename', 'all'); return { ok: true, json: async () => ({ avatar: 'kit.png' }) }; },
+        // The server's character list is `serverCharacters` when a test changes it, or else the list on screen.
+        fetch: async url => {
+            if (url === '/api/characters/all') {
+                await pause('chars', 'all');
+                return { ok: true, json: async () => structuredClone(runtime.serverCharacters ?? runtime.characters) };
+            }
+            if (url === '/api/characters/delete') {
+                await pause('chardelete', 'all');
+                return { ok: true };
+            }
+            await pause('rename', 'all');
+            return { ok: true, json: async () => ({ avatar: 'kit.png' }) };
+        },
+        serverCharacters: null, structuredClone, startupCharacterListPromise: null, pendingCharacterSaveTimer: null,
+        queuedCharacterSaveRevision: null, readCharacterName: character => character.name, getGroups: async () => {},
+        printCharacters: async () => {}, neutralCharacterName: 'Assistant', getPastCharacterChats: async () => [],
+        accountStorage: { removeItem() {} },
+        removeCharacterFromUI: async () => { runtime.this_chid = undefined; await runtime.getCharacters(); },
         tag_map: {}, select_rm_info() {}, findTagIdByName: name => (name === 'pets' ? 'pets' : undefined),
         resetChatState: () => { runtime.this_chid = undefined; },
-        getCharacters: async () => { await pause('chars', 'all'); },
-        callGenericPopup: async () => '', POPUP_TYPE: {}, Popup: { show: {} }, POPUP_RESULT: {},
+        callGenericPopup: async () => '', POPUP_TYPE: {}, Popup: { show: { text: jest.fn(async () => {}) } }, POPUP_RESULT: {},
         getCharaFilename: (_, { manualAvatarKey }) => manualAvatarKey, renameTagKey() {},
         world_info: {}, extension_settings: { note: {} }, active_character: 'cat.png',
         delay: async () => {}, getCharacterNickname: () => '', renameGroupMember: async () => {},
@@ -876,8 +893,7 @@ test('renaming the open character ends a chat switch for it that is still waitin
     await reloading.reached;
     saving.release();
     await switching;
-    // The reloaded list has the character under its new avatar.
-    runtime.characters[0] = { avatar: 'kit.png', name: 'Kit', chat: 'cat-1' };
+    renamedOnServer(runtime);
     reloading.release();
     await expect(renaming).resolves.toBe(true);
 
@@ -1017,7 +1033,9 @@ test('a new assistant chat asked for while a reply is still coming says why it d
 
 // A chat tapped while a delete or rename waits for the server is newer than it, so it opens; the delete or rename
 // closes the chat only while what it changed is still on screen.
-const renamedOnServer = runtime => { runtime.characters[0] = { avatar: 'kit.png', name: 'Kit', chat: 'cat-1' }; };
+const renamedOnServer = runtime => {
+    runtime.serverCharacters = [{ avatar: 'kit.png', name: 'Kit', chat: 'cat-1' }, { avatar: 'dog.png', name: 'Dog', chat: 'dog-1' }];
+};
 test.each([
     ['deleting the open group', runtime => runtime.openGroupById('A'), runtime => runtime.deleteGroup('A'), 'delete', () => {}],
     ['deleting the open group in the bulk editor', runtime => runtime.openGroupById('A'),
@@ -1111,17 +1129,17 @@ test('a missing chat also ends a plain open of its group, but not an open of ano
 
 // Ending an open is not a newer request, so whoever started it sees a failure rather than being overtaken.
 test('an open ended because its group vanished counts as failed, a newer claim as overtaken', () => {
-    const { claimChatOpenRequest, endChatOpensFor, watchChatOpen } = chatOpenRequests;
-    const ended = watchChatOpen();
+    const { claimChatOpenRequest, endChatOpensFor, markChatOpenRequests } = chatOpenRequests;
     claimChatOpenRequest({ group: 'A' });
+    const ended = markChatOpenRequests();
     endChatOpensFor('A');
-    expect(ended.overtaken()).toBe(false);
+    expect(ended.claimedSince()).toBe(false);
 
-    const replaced = watchChatOpen();
     claimChatOpenRequest({ group: 'A' });
-    expect(replaced.overtaken()).toBe(false);
+    const replaced = markChatOpenRequests();
+    expect(replaced.claimedSince()).toBe(false);
     claimChatOpenRequest();
-    expect(replaced.overtaken()).toBe(true);
+    expect(replaced.claimedSince()).toBe(true);
 });
 
 test('a renamed character is followed only while its old avatar is gone from the list', () => {
@@ -1491,4 +1509,167 @@ test('an archive jump whose chat cannot be read puts the previous chat back and 
     expect({ group: runtime.selected_group, character: runtime.this_chid, messages: messages() })
         .toEqual({ group: null, character: 0, messages: ['Hello from cat-1'] });
     expect(runtime.toastr.error.mock.calls.map(([text]) => text)).toEqual(['Error: chat read failed', archiveError]);
+});
+
+// The list reload after a rename sorts by file name, so the renamed character can move past the one tapped.
+test('a character tapped while the open one is renamed opens even when the rename moves it in the list', async () => {
+    const { runtime, hold, messages } = setup();
+    await expect(runtime.selectCharacterById(0)).resolves.toBe(true);
+    const answering = hold('rename', 'all');
+    const renaming = runtime.renameCharacter('Kit', { silent: true, renameChats: false });
+    await answering.reached;
+    const saving = hold('flush', 'all');
+    const tapped = runtime.selectCharacterById(1);
+    await saving.reached;
+    runtime.serverCharacters = [{ avatar: 'dog.png', name: 'Dog', chat: 'dog-1' }, { avatar: 'kit.png', name: 'Kit', chat: 'cat-1' }];
+    answering.release();
+    await expect(renaming).resolves.toBe(true);
+    saving.release();
+    await expect(tapped).resolves.toBe(true);
+
+    expect({ character: runtime.this_chid, avatar: runtime.characters[runtime.this_chid]?.avatar, messages: messages() })
+        .toEqual({ character: 0, avatar: 'dog.png', messages: ['Hello from dog-1'] });
+    expect(runtime.location.reload).not.toHaveBeenCalled();
+});
+
+test('a character deleted while its open waits says so and leaves nothing half open', async () => {
+    const { runtime, hold, messages } = setup();
+    await expect(runtime.selectCharacterById(0)).resolves.toBe(true);
+    const saving = hold('flush', 'all');
+    const tapped = runtime.selectCharacterById(1);
+    await saving.reached;
+    runtime.characters.splice(1, 1);
+    saving.release();
+    await expect(tapped).resolves.toBe(false);
+
+    expect(runtime.toastr.error).toHaveBeenCalledWith('Character not found.');
+    expect({ character: runtime.this_chid, group: runtime.selected_group, messages: messages() })
+        .toEqual({ character: undefined, group: null, messages: [] });
+});
+
+// A rename that finds a newer open waiting keeps the renamed character on screen until that open takes over.
+// The list reload names it only when no character save is pending, so the rename does it if that open fails.
+test('a renamed character keeps its new name when a chat tapped during the rename cannot open', async () => {
+    const { runtime, hold, messages } = setup();
+    await expect(runtime.selectCharacterById(0)).resolves.toBe(true);
+    runtime.pendingCharacterSaveTimer = 1;
+    const answering = hold('rename', 'all');
+    const renaming = runtime.renameCharacter('Kit', { silent: true, renameChats: false });
+    await answering.reached;
+    let saveStarted;
+    let answerSave;
+    const started = new Promise(resolve => { saveStarted = resolve; });
+    const saved = new Promise(resolve => { answerSave = resolve; });
+    runtime.flushPendingChatSavesForNavigation = async () => { saveStarted(); return saved; };
+    const tapped = runtime.selectCharacterById(1);
+    await started;
+    renamedOnServer(runtime);
+    answering.release();
+    await expect(renaming).resolves.toBe(true);
+    answerSave(false);
+    await expect(tapped).resolves.toBe(false);
+
+    expect({ character: runtime.this_chid, avatar: runtime.characters[runtime.this_chid]?.avatar, name: runtime.name2, messages: messages() })
+        .toEqual({ character: 0, avatar: 'kit.png', name: 'Kit', messages: ['Hello from cat-1'] });
+    expect(runtime.location.reload).not.toHaveBeenCalled();
+});
+
+// A delete ends only opens of the group it deleted, and closes only that group's own chat.
+for (const [waitName, wait] of earlyWaits) {
+    test.each([
+        ['deleting a group', runtime => runtime.deleteGroup('A')],
+        ['deleting a group in the bulk editor', runtime => runtime.bulkDeleteGroups(['A'])],
+    ])(`%s leaves a chat of something else that is ${waitName} alone`, async (_name, deleting) => {
+        const { runtime, hold, messages } = setup();
+        await expect(runtime.openGroupById('A')).resolves.toBe(true);
+        const waiting = hold(wait, 'all');
+        const tapped = runtime.selectCharacterById(1);
+        await waiting.reached;
+        await deleting(runtime);
+        waiting.release();
+        await expect(tapped).resolves.toBe(true);
+
+        expect({ group: runtime.selected_group, character: runtime.this_chid, messages: messages() })
+            .toEqual({ group: null, character: 1, messages: ['Hello from dog-1'] });
+        expect(runtime.toastr.error).not.toHaveBeenCalled();
+    });
+}
+
+test.each([
+    ['deleting a group', runtime => runtime.deleteGroup('A')],
+    ['deleting a group in the bulk editor', runtime => runtime.bulkDeleteGroups(['A'])],
+])('%s that is not on screen leaves the open chat alone', async (_name, deleting) => {
+    const { runtime, messages, visible } = setup();
+    await expect(runtime.selectCharacterById(0)).resolves.toBe(true);
+    await deleting(runtime);
+
+    expect({ character: runtime.this_chid, group: runtime.selected_group, messages: messages(), visible: visible() })
+        .toEqual({ character: 0, group: null, messages: ['Hello from cat-1'], visible: ['Hello from cat-1'] });
+});
+
+test('a chat list drawn before a rename does not reach a new character that took the renamed one\'s file name', async () => {
+    const { runtime, messages } = setup();
+    await expect(runtime.selectCharacterById(0)).resolves.toBe(true);
+    renamedOnServer(runtime);
+    await expect(runtime.renameCharacter('Kit', { silent: true, renameChats: false })).resolves.toBe(true);
+    runtime.serverCharacters = [{ avatar: 'dog.png', name: 'Dog', chat: 'dog-1' }];
+    await expect(runtime.deleteCharacter('kit.png')).resolves.toBe(true);
+    runtime.serverCharacters = [{ avatar: 'kit.png', name: 'Other Kit', chat: 'other-1' }, { avatar: 'dog.png', name: 'Dog', chat: 'dog-1' }];
+    await runtime.getCharacters();
+    await runtime.openCharacterChat('cat-3', { avatar: 'cat.png' });
+
+    expect(runtime.toastr.error).toHaveBeenCalledWith('Character not found.');
+    expect({ character: runtime.this_chid, messages: messages(), chats: runtime.characters.map(character => character.chat) })
+        .toEqual({ character: undefined, messages: [], chats: ['other-1', 'dog-1'] });
+});
+
+// When the archive's owner is already on screen its first step claims nothing, so a tap meanwhile still counts as newer.
+function gateOnce(runtime, name, fallback) {
+    let arrive;
+    let answer;
+    const reached = new Promise(resolve => { arrive = resolve; });
+    const answered = new Promise(resolve => { answer = resolve; });
+    let first = true;
+    runtime[name] = async () => {
+        if (!first) return fallback;
+        first = false;
+        arrive();
+        return answered;
+    };
+    return { reached, answer };
+}
+
+test.each([
+    ['finishes', true],
+    ['fails to save', false],
+])('an archive jump to the open character that %s after a newer tap leaves the newer chat open', async (_name, answer) => {
+    const { runtime, messages } = setup();
+    await expect(runtime.selectCharacterById(0)).resolves.toBe(true);
+    const jump = archiveJumper(runtime);
+    const saving = gateOnce(runtime, 'flushCharacterSaveDebounced', true);
+    const jumping = jump({ kind: 'character', avatar: 'cat.png', file_id: 'cat-2' });
+    await saving.reached;
+    await expect(runtime.selectCharacterById(1)).resolves.toBe(true);
+    saving.answer(answer);
+    await jumping;
+
+    expect({ group: runtime.selected_group, character: runtime.this_chid, messages: messages(), chats: runtime.characters.map(character => character.chat) })
+        .toEqual({ group: null, character: 1, messages: ['Hello from dog-1'], chats: ['cat-1', 'dog-1'] });
+    expect(runtime.toastr.error).not.toHaveBeenCalled();
+});
+
+test('an archive jump to the open group that finishes after a newer tap leaves the newer chat open', async () => {
+    const { runtime, messages } = setup();
+    await expect(runtime.openGroupById('A')).resolves.toBe(true);
+    const jump = archiveJumper(runtime);
+    const scrolling = gateOnce(runtime, 'scrollReopenedChatToBottom', undefined);
+    const jumping = jump({ kind: 'group', groupId: 'A', file_id: 'A2' });
+    await scrolling.reached;
+    await expect(runtime.selectCharacterById(1)).resolves.toBe(true);
+    scrolling.answer();
+    await jumping;
+
+    expect({ group: runtime.selected_group, character: runtime.this_chid, messages: messages(), groupChat: runtime.groups[0].chat_id })
+        .toEqual({ group: null, character: 1, messages: ['Hello from dog-1'], groupChat: 'A1' });
+    expect(runtime.toastr.error).not.toHaveBeenCalled();
 });

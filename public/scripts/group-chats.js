@@ -148,7 +148,7 @@ import { importPresenceRecords } from './group-chat-heard-tools.js';
 import { buildNarratorReminder, getGroupMemberRole } from './group-chat-roles.js';
 import { renameGroupMemberFields, renameGroupSceneRecords } from './group-member-rename.js';
 import { appendComposerSendAdditions } from './composer-send-hooks.js';
-import { claimChatOpenRequest, endChatOpensFor, markChatOpenRequests } from './chat-open-requests.js';
+import { claimChatOpenRequest, endChatOpensFor } from './chat-open-requests.js';
 
 export {
     selected_group,
@@ -3212,9 +3212,6 @@ function activateNaturalOrder(members, input, lastMessage, allowSelfResponses, i
  */
 async function deleteGroup(id) {
     const group = groups.find((x) => x.id === id);
-    // A chat tapped while the delete waits for the server is newer and wins, whether the delete then succeeds or
-    // fails. A delete the server refuses changes nothing, so it claims nothing either.
-    const asked = markChatOpenRequests();
 
     const response = await sendRoleplayLifecycle('/api/groups/delete', { id }, uuidv4(),
         (body, signal) => fetch('/api/groups/delete', { method: 'POST', headers: getRequestHeaders(), body, signal }));
@@ -3226,13 +3223,10 @@ async function deleteGroup(id) {
     }
 
     if (response.ok) {
-        // Deleting closes the chat, so an open still waiting does not reopen the deleted group over it. After a
-        // newer tap the group is closed only while it is still on screen.
-        const tappedMeanwhile = asked.claimedSince();
-        if (!tappedMeanwhile) {
-            claimChatOpenRequest();
-        }
-        const closeChat = !tappedMeanwhile || selected_group === id;
+        // An open of the deleted group still waiting ends here; opens of anything else go on. Only the deleted
+        // group's own chat is closed.
+        endChatOpensFor(id);
+        const closeChat = selected_group === id;
         if (closeChat) {
             await clearChat();
             selected_group = null;

@@ -18,18 +18,9 @@ export function claimChatOpenRequest(target = null) {
 }
 
 /**
- * Marks the moment just before something asks for one chat open, so it can tell afterwards whether that open was
- * overtaken by a newer one or ended on its own.
- * @returns {{ overtaken: () => boolean }} `overtaken()` turns true once anything after that open claims a request.
- */
-export function watchChatOpen() {
-    const before = latestChatOpenRequest;
-    return { overtaken: () => latestChatOpenRequest > before + 1 };
-}
-
-/**
- * Marks the moment something that may end up closing the chat starts waiting, without claiming anything yet, so
- * work the server can still refuse (such as a delete) cancels no open when it fails.
+ * Marks a moment without claiming anything, so work can tell afterwards whether a chat open or close was asked for
+ * since. Taken right after starting an open, it tells that open's own claim from newer ones, even when the open
+ * claimed nothing because its chat was already on screen.
  * @returns {{ claimedSince: () => boolean }} `claimedSince()` turns true once anything claims a request.
  */
 export function markChatOpenRequests() {
@@ -47,6 +38,26 @@ const renamedCharacters = new Map();
 export function noteRenamedCharacter(oldAvatar, newAvatar) {
     if (oldAvatar && newAvatar && oldAvatar !== newAvatar) {
         renamedCharacters.set(oldAvatar, newAvatar);
+    }
+}
+
+/**
+ * Forgets the renames that lead to a deleted character, so a chat list drawn before them never reaches another
+ * character that later takes the same file name.
+ * @param {string} avatar Avatar of the deleted character
+ */
+export function forgetRenamedCharacter(avatar) {
+    const gone = new Set([avatar]);
+    let forgot = true;
+    while (forgot) {
+        forgot = false;
+        for (const [from, to] of renamedCharacters) {
+            if (gone.has(to)) {
+                renamedCharacters.delete(from);
+                gone.add(from);
+                forgot = true;
+            }
+        }
     }
 }
 

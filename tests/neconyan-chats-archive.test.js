@@ -775,8 +775,8 @@ describe('Neconyan Chats Archive navigation', () => {
     // comes back.
     test('a jump overtaken by a newer chat open stops quietly, a failed one still fails', async () => {
         const ctx = context();
-        const overtaken = { overtaken: () => true };
-        const alone = { overtaken: () => false };
+        const overtaken = { claimedSince: () => true };
+        const alone = { claimedSince: () => false };
         await expect(navigateAndConfirm(ctx, 'wanted', async () => {
             requireHostSelection(null, 'Failed to select character', overtaken);
         })).rejects.toMatchObject({ name: 'AbortError' });
@@ -799,9 +799,10 @@ describe('Neconyan Chats Archive navigation', () => {
         const ui = await readFile(new URL('src/ui.js', extensionRoot), 'utf8');
         expect(ui).toContain('requireHostSelection(selected, \'Failed to select group\', opening);');
         expect(ui).toContain('requireHostSelection(selected, \'Failed to select character\', opening);');
-        expect(ui.match(/const opening = watchChatOpen\(\);\n\s*const selected = await/g)).toHaveLength(2);
+        // The mark comes right after the host call starts, so an owner already on screen (no claim) is covered too.
+        expect(ui.match(/const selecting = [^\n]*\n\s*const opening = markChatOpenRequests\(\);\n\s*const selected = await selecting;/g)).toHaveLength(2);
         // Switching to the chat afterwards stops the same way when a newer chat took over meanwhile.
-        expect(ui.match(/const switching = watchChatOpen\(\);\n\s*await ctx\.open(Group|Character)Chat\([^\n]*\n\s*signal\.throwIfAborted\(\);\n\s*stopIfOvertaken\(switching\);/g)).toHaveLength(2);
+        expect(ui.match(/const opened = ctx\.open(Group|Character)Chat\([^\n]*\n\s*const switching = markChatOpenRequests\(\);\n\s*await opened;\n\s*signal\.throwIfAborted\(\);\n\s*stopIfOvertaken\(switching\);/g)).toHaveLength(2);
         expect(ui).not.toMatch(/if \(!selected\) \{\s*throw new Error\('Failed to select/);
     });
 });
