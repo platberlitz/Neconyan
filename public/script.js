@@ -462,7 +462,7 @@ import { bindPortraitUrls } from './scripts/portrait-urls.js';
 import { installToastMinimumDuration } from './scripts/toast-duration.js';
 import { appendComposerSendAdditions, discardComposerSend, prepareComposerSend } from './scripts/composer-send-hooks.js';
 import { registerBackgroundMemoryHandler } from './scripts/background-memory-saver.js';
-import { claimChatOpenRequest } from './scripts/chat-open-requests.js';
+import { claimChatOpenRequest, followRenamedCharacter, markChatOpenRequests, noteRenamedCharacter } from './scripts/chat-open-requests.js';
 
 const DEFERRED_STARTUP_STYLESHEETS = Object.freeze([
     { href: 'css/bright.min.css', id: 'deferred-highlight-theme-css' },
@@ -14288,14 +14288,18 @@ export async function renameCharacter(name = null, { silent = false, renameChats
                 saveSettingsDebounced();
             }
 
+            // A chat list drawn before the rename still opens this character's chats.
+            noteRenamedCharacter(oldAvatar, newAvatar);
             await eventSource.emit(event_types.CHARACTER_RENAMED, oldAvatar, newAvatar);
 
-            // Unload current character. The list reload would take its old avatar for a deleted character, so it is
-            // unloaded while it is still on screen even when a newer chat is about to replace it.
+            // Unload current character, unless a chat asked for during the rename is about to replace it. Then the
+            // renamed character keeps its place under its new avatar, so the list reload keeps it selected for as long
+            // as it is on screen, and lets it go once that chat or a close has taken over.
             const reopen = request.isLatest();
-            const renamedOnScreen = !selected_group && String(this_chid) === String(renamedId);
-            if (reopen || renamedOnScreen) {
+            if (reopen) {
                 setCharacterId(undefined);
+            } else if (!selected_group && String(this_chid) === String(renamedId) && characters[renamedId]) {
+                characters[renamedId].avatar = newAvatar;
             }
             // Reload characters list
             await getCharacters();
@@ -14308,11 +14312,8 @@ export async function renameCharacter(name = null, { silent = false, renameChats
                 let selected = true;
                 if (reopen) {
                     selected = await selectCharacterById(newChId);
-                } else if (renamedOnScreen && this_chid === undefined && !selected_group) {
-                    // The newer chat is still saving the previous one; keep the renamed character until it takes over.
-                    setCharacterId(newChId);
-                    await selectCharacterById(newChId, { switchMenu: false });
                 }
+                const asked = markChatOpenRequests();
 
                 // Async delay to update UI
                 await delay(1);
@@ -14340,7 +14341,10 @@ export async function renameCharacter(name = null, { silent = false, renameChats
 
                 if (renamePastChatsConfirm) {
                     await renamePastChats(oldAvatar, newAvatar, newValue);
-                    await reloadCurrentChat();
+                    // A chat asked for during the rename owns the screen; reloading would cancel it.
+                    if (reopen && !asked.claimedSince()) {
+                        await reloadCurrentChat();
+                    }
                     toastr.success(t`Character renamed and past chats updated!`, t`Rename Character`);
                 } else {
                     toastr.success(t`Character renamed!`, t`Rename Character`);
@@ -15447,8 +15451,11 @@ export async function openCharacterChat(file_name, { avatar = characters[this_ch
     if (!avatar) {
         return;
     }
-    // A list drawn for a character that was deleted or renamed since opens nothing and leaves the open chat alone.
-    if (!characters.some(character => character.avatar === avatar)) {
+    // A list drawn before a rename still opens the renamed character; one drawn for a character that was deleted
+    // since opens nothing and leaves the open chat alone.
+    const isListed = listed => characters.some(character => character.avatar === listed);
+    avatar = followRenamedCharacter(avatar, isListed);
+    if (!isListed(avatar)) {
         toastr.error(t`Character not found.`);
         return;
     }
@@ -15462,6 +15469,7 @@ export async function openCharacterChat(file_name, { avatar = characters[this_ch
         return;
     }
     let characterId = this_chid;
+    avatar = followRenamedCharacter(avatar, isListed);
     if (selected_group || characters[characterId]?.avatar !== avatar) {
         characterId = characters.findIndex(character => character.avatar === avatar);
         if (characterId < 0) {

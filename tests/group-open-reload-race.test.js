@@ -33,7 +33,8 @@ const bulkDeletes = `var bulkDeleteGroups = (function () { return ${
 const archiveSource = fs.readFileSync(new URL('../public/scripts/extensions/neconyan-chats-archive/src/ui.js',
     import.meta.url), 'utf8');
 const archiveJumps = `var popup = null; var hostNavigationPending = null; var NAVIGATION_TIMEOUT_MS = 15000;
-${extract(archiveSource, ['tr', 'requireHostSelection', 'navigateAndConfirm', 'restorePreviousChat', 'jumpToChat'])
+${extract(archiveSource, ['tr', 'stopIfOvertaken', 'requireHostSelection', 'navigateAndConfirm',
+        'restorePreviousChat', 'jumpToChat'])
         .replace('import(\'../../../../script.js\')', 'archiveHost()')
         .replace('import(\'../../../group-chats.js\')', 'archiveGroupChats()')}`;
 
@@ -1123,6 +1124,19 @@ test('an open ended because its group vanished counts as failed, a newer claim a
     expect(replaced.overtaken()).toBe(true);
 });
 
+test('a renamed character is followed only while its old avatar is gone from the list', () => {
+    const { noteRenamedCharacter, followRenamedCharacter } = chatOpenRequests;
+    noteRenamedCharacter('fern.png', 'fern-2.png');
+    noteRenamedCharacter('fern-2.png', 'fern-3.png');
+    noteRenamedCharacter('loop-a.png', 'loop-b.png');
+    noteRenamedCharacter('loop-b.png', 'loop-a.png');
+
+    expect(followRenamedCharacter('fern.png', avatar => avatar === 'fern-3.png')).toBe('fern-3.png');
+    // A new character took the old file name, so a list drawn for that name means the new one.
+    expect(followRenamedCharacter('fern.png', avatar => ['fern.png', 'fern-3.png'].includes(avatar))).toBe('fern.png');
+    expect(followRenamedCharacter('loop-a.png', () => false)).toBe('loop-a.png');
+});
+
 // The character open's own check after the previous chat closed, with a character as the newer open.
 test('a character open stops when another character opens while it closes the previous chat', async () => {
     const { runtime, hold, messages } = setup();
@@ -1205,4 +1219,276 @@ test('a group the archive opens that a newer tap overtakes stops quietly and lea
     expect({ group: runtime.selected_group, character: runtime.this_chid, messages: messages() })
         .toEqual({ group: null, character: 1, messages: ['Hello from dog-1'] });
     expect(runtime.toastr.error).not.toHaveBeenCalled();
+});
+
+// A group delete the server refuses or never answers changes nothing, so it must not cancel a chat asked for before
+// or during it. The server's answer comes when the test says so.
+function serverAnswers(runtime, answer) {
+    let arrive;
+    let reply;
+    const reached = new Promise(resolve => { arrive = resolve; });
+    const replied = new Promise(resolve => { reply = resolve; });
+    runtime.sendRoleplayLifecycle = async () => {
+        arrive();
+        await replied;
+        return answer();
+    };
+    return { reached, reply };
+}
+const failedDeletes = [
+    ['refuses it', () => ({ ok: false }), {
+        single: deleting => expect(deleting).resolves.toBeUndefined(),
+        bulk: deleting => expect(deleting).rejects.toThrow('Could not delete group A'),
+    }],
+    ['cannot be reached', () => { throw new Error('Network down'); }, {
+        single: deleting => expect(deleting).rejects.toThrow('Network down'),
+        bulk: deleting => expect(deleting).rejects.toThrow('Network down'),
+    }],
+];
+const groupDeleteKinds = [
+    ['deleting the open group', 'single', runtime => runtime.deleteGroup('A')],
+    ['deleting the open group in the bulk editor', 'bulk', runtime => runtime.bulkDeleteGroups(['A'])],
+];
+const waitingTaps = [['saving the previous chat', 'flush', 'all'], ['closing the previous chat', 'clear', 'all'],
+    ['loading its chat', 'char', 'dog-1']];
+
+test.each(failedDeletes.flatMap(([answerName, answer, outcomes]) => groupDeleteKinds.flatMap(([kind, shape, remove]) =>
+    waitingTaps.map(([waitName, stage, id]) => [`${kind} (the server ${answerName})`, waitName, answer,
+        outcomes[shape], remove, stage, id]))))(
+    '%s leaves a chat that is %s alone',
+    async (_name, _waitName, answer, outcome, remove, stage, id) => {
+        const { runtime, hold, messages, visible } = setup();
+        await expect(runtime.openGroupById('A')).resolves.toBe(true);
+        const waiting = hold(stage, id);
+        const tapped = runtime.selectCharacterById(1);
+        await waiting.reached;
+        const server = serverAnswers(runtime, answer);
+        const deleting = remove(runtime);
+        await server.reached;
+        server.reply();
+        await outcome(deleting);
+        waiting.release();
+        await expect(tapped).resolves.toBe(true);
+
+        expect({ group: runtime.selected_group, character: runtime.this_chid, messages: messages(), visible: visible() })
+            .toEqual({ group: null, character: 1, messages: ['Hello from dog-1'], visible: ['Hello from dog-1'] });
+        expect(runtime.toastr.error).not.toHaveBeenCalled();
+    });
+
+test.each(failedDeletes.flatMap(([answerName, answer, outcomes]) => groupDeleteKinds.map(([kind, shape, remove]) =>
+    [`${kind} (the server ${answerName})`, answer, outcomes[shape], remove])))(
+    'a chat tapped while %s still opens',
+    async (_name, answer, outcome, remove) => {
+        const { runtime, hold, messages } = setup();
+        await expect(runtime.openGroupById('A')).resolves.toBe(true);
+        const server = serverAnswers(runtime, answer);
+        const deleting = remove(runtime);
+        await server.reached;
+        const saving = hold('flush', 'all');
+        const tapped = runtime.selectCharacterById(1);
+        await saving.reached;
+        server.reply();
+        await outcome(deleting);
+        saving.release();
+        await expect(tapped).resolves.toBe(true);
+
+        expect({ group: runtime.selected_group, character: runtime.this_chid, messages: messages() })
+            .toEqual({ group: null, character: 1, messages: ['Hello from dog-1'] });
+    });
+
+test('a group opened while the bulk editor deletes it is left open when its delete fails', async () => {
+    const { runtime, messages } = setup();
+    await expect(runtime.openGroupById('A')).resolves.toBe(true);
+    let arrive;
+    let reply;
+    const reached = new Promise(resolve => { arrive = resolve; });
+    const replied = new Promise(resolve => { reply = resolve; });
+    runtime.sendRoleplayLifecycle = async (_url, { id }) => {
+        if (id === 'A') return { ok: true };
+        arrive();
+        await replied;
+        throw new Error('Network down');
+    };
+    const deleting = runtime.bulkDeleteGroups(['A', 'B']);
+    await reached;
+    await expect(runtime.openGroupById('B')).resolves.toBe(true);
+    reply();
+    await expect(deleting).rejects.toThrow('Network down');
+
+    expect({ group: runtime.selected_group, messages: messages() })
+        .toEqual({ group: 'B', messages: ['Hello from B1'] });
+});
+
+// A rename only reselects the character when nothing newer was asked for while the server renamed it.
+test('closing the chat while the open character is renamed keeps it closed', async () => {
+    const { runtime, hold, messages } = setup();
+    await expect(runtime.selectCharacterById(0)).resolves.toBe(true);
+    const answering = hold('rename', 'all');
+    const renaming = runtime.renameCharacter('Kit', { silent: true, renameChats: false });
+    await answering.reached;
+    const saving = hold('flush', 'all');
+    const closing = runtime.closeCurrentChat();
+    await saving.reached;
+    const listing = hold('chars', 'all');
+    renamedOnServer(runtime);
+    answering.release();
+    await listing.reached;
+    saving.release();
+    await expect(closing).resolves.toBe(true);
+    listing.release();
+    await expect(renaming).resolves.toBe(true);
+
+    expect({ group: runtime.selected_group, character: runtime.this_chid, messages: messages() })
+        .toEqual({ group: null, character: undefined, messages: [] });
+    expect(runtime.location.reload).not.toHaveBeenCalled();
+});
+
+test('renaming past chats does not reload over a chat that started loading during the rename', async () => {
+    const { runtime, hold, messages } = setup();
+    await expect(runtime.selectCharacterById(0)).resolves.toBe(true);
+    const reloading = jest.spyOn(runtime, 'reloadCurrentChat');
+    const answering = hold('rename', 'all');
+    const renaming = runtime.renameCharacter('Kit', { silent: true, renameChats: true });
+    await answering.reached;
+    const loading = hold('char', 'dog-1');
+    const tapped = runtime.selectCharacterById(1);
+    await loading.reached;
+    renamedOnServer(runtime);
+    answering.release();
+    await expect(renaming).resolves.toBe(true);
+    loading.release();
+    await expect(tapped).resolves.toBe(true);
+
+    expect({ group: runtime.selected_group, character: runtime.this_chid, messages: messages() })
+        .toEqual({ group: null, character: 1, messages: ['Hello from dog-1'] });
+    expect(reloading).not.toHaveBeenCalled();
+});
+
+test('a chat tapped while a rename updates past chats is not reloaded over', async () => {
+    const { runtime, hold, messages } = setup();
+    await expect(runtime.selectCharacterById(0)).resolves.toBe(true);
+    const reloading = jest.spyOn(runtime, 'reloadCurrentChat');
+    let enter;
+    let finish;
+    const entered = new Promise(resolve => { enter = resolve; });
+    const finished = new Promise(resolve => { finish = resolve; });
+    runtime.renamePastChats = async () => {
+        enter();
+        await finished;
+    };
+    const answering = hold('rename', 'all');
+    const renaming = runtime.renameCharacter('Kit', { silent: true, renameChats: true });
+    await answering.reached;
+    renamedOnServer(runtime);
+    answering.release();
+    await entered;
+    const loading = hold('char', 'dog-1');
+    const tapped = runtime.selectCharacterById(1);
+    await loading.reached;
+    finish();
+    await expect(renaming).resolves.toBe(true);
+    loading.release();
+    await expect(tapped).resolves.toBe(true);
+
+    expect({ character: runtime.this_chid, messages: messages() })
+        .toEqual({ character: 1, messages: ['Hello from dog-1'] });
+    expect(reloading).not.toHaveBeenCalled();
+});
+
+test('a chat of the character tapped in its list while the character is renamed opens for the renamed character', async () => {
+    const { runtime, hold, messages } = setup();
+    await expect(runtime.selectCharacterById(0)).resolves.toBe(true);
+    const answering = hold('rename', 'all');
+    const renaming = runtime.renameCharacter('Kit', { silent: true, renameChats: false });
+    await answering.reached;
+    const saving = hold('flush', 'all');
+    const tapped = runtime.openCharacterChat('cat-3', { avatar: 'cat.png' });
+    await saving.reached;
+    renamedOnServer(runtime);
+    answering.release();
+    await expect(renaming).resolves.toBe(true);
+    saving.release();
+    await tapped;
+
+    expect({ character: runtime.this_chid, chats: runtime.characters.map(character => character.chat), messages: messages() })
+        .toEqual({ character: 0, chats: ['cat-3', 'dog-1'], messages: ['Hello from cat-3'] });
+    expect(runtime.toastr.error).not.toHaveBeenCalled();
+});
+
+test('a chat list drawn before a rename still opens the renamed character\'s chat', async () => {
+    const { runtime, hold, messages } = setup();
+    await expect(runtime.selectCharacterById(0)).resolves.toBe(true);
+    const answering = hold('rename', 'all');
+    const renaming = runtime.renameCharacter('Kit', { silent: true, renameChats: false });
+    await answering.reached;
+    renamedOnServer(runtime);
+    answering.release();
+    await expect(renaming).resolves.toBe(true);
+    await runtime.openCharacterChat('cat-3', { avatar: 'cat.png' });
+
+    expect({ character: runtime.this_chid, chats: runtime.characters.map(character => character.chat), messages: messages() })
+        .toEqual({ character: 0, chats: ['cat-3', 'dog-1'], messages: ['Hello from cat-3'] });
+    expect(runtime.toastr.error).not.toHaveBeenCalled();
+});
+
+// After the archive selects a chat's group or character it may still switch to the chat itself, and its own save
+// can fail while a newer chat waits. Either way a chat asked for meanwhile stays, with no archive error.
+test.each([
+    ['group', ['get', 'A2'], { kind: 'group', groupId: 'A', file_id: 'A2' }],
+    ['character', ['char', 'cat-2'], { kind: 'character', avatar: 'cat.png', file_id: 'cat-2' }],
+])('an archive jump whose %s chat switch a newer tap overtakes leaves the newer chat open', async (_kind, [stage, id], row) => {
+    const { runtime, hold, messages } = setup();
+    await expect(runtime.selectCharacterById(0)).resolves.toBe(true);
+    const jump = archiveJumper(runtime);
+    const loading = hold(stage, id);
+    const jumping = jump(row);
+    await loading.reached;
+    await expect(runtime.selectCharacterById(1)).resolves.toBe(true);
+    loading.release();
+    await jumping;
+
+    expect({ group: runtime.selected_group, character: runtime.this_chid, messages: messages() })
+        .toEqual({ group: null, character: 1, messages: ['Hello from dog-1'] });
+    expect(runtime.toastr.error).not.toHaveBeenCalled();
+});
+
+test('an archive jump whose save fails after a newer tap leaves the newer chat open', async () => {
+    const { runtime, messages } = setup();
+    await expect(runtime.selectCharacterById(1)).resolves.toBe(true);
+    let arrive;
+    let answerSave;
+    const reached = new Promise(resolve => { arrive = resolve; });
+    const answered = new Promise(resolve => { answerSave = resolve; });
+    let first = true;
+    runtime.flushPendingChatSavesForNavigation = async () => {
+        if (!first) return true;
+        first = false;
+        arrive();
+        return answered;
+    };
+    const jump = archiveJumper(runtime);
+    const jumping = jump({ kind: 'character', avatar: 'cat.png', file_id: 'cat-1' });
+    await reached;
+    await expect(runtime.openGroupById('A')).resolves.toBe(true);
+    answerSave(false);
+    await jumping;
+
+    expect({ group: runtime.selected_group, character: runtime.this_chid, messages: messages() })
+        .toEqual({ group: 'A', character: undefined, messages: ['Hello from A1'] });
+    expect(runtime.toastr.error).not.toHaveBeenCalled();
+});
+
+test('an archive jump whose chat cannot be read puts the previous chat back and says so', async () => {
+    const { runtime, hold, messages } = setup();
+    await expect(runtime.selectCharacterById(0)).resolves.toBe(true);
+    const jump = archiveJumper(runtime);
+    const loading = hold('get', 'A2');
+    const jumping = jump({ kind: 'group', groupId: 'A', file_id: 'A2' });
+    await loading.reached;
+    loading.fail(new Error('chat read failed'));
+    await jumping;
+
+    expect({ group: runtime.selected_group, character: runtime.this_chid, messages: messages() })
+        .toEqual({ group: null, character: 0, messages: ['Hello from cat-1'] });
+    expect(runtime.toastr.error.mock.calls.map(([text]) => text)).toEqual(['Error: chat read failed', archiveError]);
 });

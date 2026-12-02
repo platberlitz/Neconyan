@@ -3126,17 +3126,26 @@ async function runDeepSearch(ctx, state, ui) {
 }
 
 /**
+ * Stops the jump like a cancelled one once a chat opened after the host was asked took over, so the archive neither
+ * reopens the previous chat over it nor says the jump failed.
+ * @param {{ overtaken: () => boolean }} opening From watchChatOpen(), taken just before asking the host
+ */
+export function stopIfOvertaken(opening) {
+    if (opening.overtaken()) {
+        throw new DOMException('A newer chat open took over.', 'AbortError');
+    }
+}
+
+/**
  * Checks what the host answered when asked to select a chat's owner. The host answers null both when a newer chat
- * open took over and when the open failed. Overtaken, the jump stops like a cancelled one instead of reopening the
- * previous chat over the newer one or saying it failed; failed, it fails, so the previous chat comes back.
+ * open took over and when the open failed, and a save that fails while a newer chat waits answers false. Overtaken,
+ * the jump stops quietly; failed, it fails, so the previous chat comes back.
  * @param {boolean|null} selected The host's answer
  * @param {string} failure Error message for a refused or failed selection
  * @param {{ overtaken: () => boolean }} opening From watchChatOpen(), taken just before asking the host
  */
 export function requireHostSelection(selected, failure, opening) {
-    if (selected === null && opening.overtaken()) {
-        throw new DOMException('A newer chat open took over.', 'AbortError');
-    }
+    stopIfOvertaken(opening);
     if (!selected) {
         throw new Error(failure);
     }
@@ -3281,8 +3290,10 @@ async function jumpToChat(ctx, state, row, control) {
                     signal.throwIfAborted();
                     requireHostSelection(selected, 'Failed to select group', opening);
                     if (String(ctx.getCurrentChatId()) !== String(row.file_id)) {
+                        const switching = watchChatOpen();
                         await ctx.openGroupChat(row.groupId, row.file_id);
                         signal.throwIfAborted();
+                        stopIfOvertaken(switching);
                     }
                 }), { signal: controller.signal });
             }
@@ -3302,8 +3313,10 @@ async function jumpToChat(ctx, state, row, control) {
                     signal.throwIfAborted();
                     requireHostSelection(selected, 'Failed to select character', opening);
                     if (String(ctx.getCurrentChatId()) !== String(row.file_id)) {
+                        const switching = watchChatOpen();
                         await ctx.openCharacterChat(row.file_id);
                         signal.throwIfAborted();
+                        stopIfOvertaken(switching);
                     }
                 }), { signal: controller.signal });
             }

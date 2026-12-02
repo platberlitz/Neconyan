@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
-import { claimChatOpenRequest } from '../public/scripts/chat-open-requests.js';
+import { claimChatOpenRequest, followRenamedCharacter } from '../public/scripts/chat-open-requests.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (...parts) => readFileSync(path.join(repoRoot, ...parts), 'utf8').replace(/\r\n/g, '\n');
@@ -64,7 +64,7 @@ function characterOpenContext() {
         is_send_press: false,
         chat_metadata: {},
         flushPendingChatSavesForNavigation: jest.fn(async () => true),
-        claimChatOpenRequest,
+        claimChatOpenRequest, followRenamedCharacter,
         setCharacterId: jest.fn(id => { context.this_chid = id; }),
         setCharacterName: jest.fn(),
         resetSelectedGroup: jest.fn(),
@@ -185,7 +185,7 @@ describe('Neconyan save behaviour', () => {
                 characters: [{ avatar: 'a.png' }, { avatar: 'b.png' }], this_chid: 0, chatGeneration: 0,
                 selected_group: null, selected_button: 'characters', is_group_generating: false, is_send_press: false,
                 hasPendingChatSave: () => false, waitForQueuedChatSaves: jest.fn(), waitForQueuedGroupChatSaves: jest.fn(),
-                getPendingChatNameCommit: () => null, claimChatOpenRequest,
+                getPendingChatNameCommit: () => null, claimChatOpenRequest, followRenamedCharacter,
                 toastr: { error: jest.fn() }, t: strings => strings.join(''),
                 setCharacterId: jest.fn(id => { context.this_chid = id; }), setCharacterName: jest.fn(),
                 resetSelectedGroup: jest.fn(), clearChat: jest.fn(), cancelTtsPlay: jest.fn(), getChat: jest.fn(),
@@ -219,7 +219,7 @@ describe('Neconyan save behaviour', () => {
             waitForQueuedChatSaves: jest.fn(),
             waitForQueuedGroupChatSaves: jest.fn(),
             getPendingChatNameCommit: () => null,
-            claimChatOpenRequest,
+            claimChatOpenRequest, followRenamedCharacter,
             toastr: { error: jest.fn() },
             t: strings => strings.join(''),
             setCharacterId: jest.fn(id => { context.this_chid = id; }),
@@ -259,7 +259,7 @@ describe('Neconyan save behaviour', () => {
             is_group_generating: false,
             chat_metadata: { old: true },
             flushPendingChatSavesForNavigation: jest.fn(async () => true),
-            claimChatOpenRequest,
+            claimChatOpenRequest, followRenamedCharacter,
             setCharacterId: jest.fn(id => { context.this_chid = id; }),
             setCharacterName: jest.fn(),
             resetSelectedGroup: jest.fn(),

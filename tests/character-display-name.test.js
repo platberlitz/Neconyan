@@ -449,6 +449,8 @@ describe('Renaming a character', () => {
             eventSource: { emit: async () => {} },
             setCharacterId: value => { ctx.this_chid = value; },
             claimChatOpenRequest: () => ({ isLatest: () => true }),
+            markChatOpenRequests: () => ({ claimedSince: () => false }),
+            noteRenamedCharacter() {},
             getCharacters: async () => { ctx.characters = [renamedCard]; },
             selectCharacterById: async id => { ctx.this_chid = id; },
             delay: async () => {},

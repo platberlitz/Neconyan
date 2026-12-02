@@ -28,6 +28,45 @@ export function watchChatOpen() {
 }
 
 /**
+ * Marks the moment something that may end up closing the chat starts waiting, without claiming anything yet, so
+ * work the server can still refuse (such as a delete) cancels no open when it fails.
+ * @returns {{ claimedSince: () => boolean }} `claimedSince()` turns true once anything claims a request.
+ */
+export function markChatOpenRequests() {
+    const before = latestChatOpenRequest;
+    return { claimedSince: () => latestChatOpenRequest > before };
+}
+
+const renamedCharacters = new Map();
+
+/**
+ * Records a character's new avatar after a rename, so a chat list drawn before the rename still finds it.
+ * @param {string} oldAvatar Avatar before the rename
+ * @param {string} newAvatar Avatar after the rename
+ */
+export function noteRenamedCharacter(oldAvatar, newAvatar) {
+    if (oldAvatar && newAvatar && oldAvatar !== newAvatar) {
+        renamedCharacters.set(oldAvatar, newAvatar);
+    }
+}
+
+/**
+ * Follows a character's renames to its current avatar. An avatar still in the character list is kept as it is, since
+ * a new character can take the file name a renamed one left behind.
+ * @param {string} avatar Avatar a chat list was drawn for
+ * @param {(avatar: string) => boolean} isListed Whether a character with that avatar exists now
+ * @returns {string} The avatar the character has now
+ */
+export function followRenamedCharacter(avatar, isListed) {
+    const seen = new Set();
+    while (!isListed(avatar) && renamedCharacters.has(avatar) && !seen.has(avatar)) {
+        seen.add(avatar);
+        avatar = renamedCharacters.get(avatar);
+    }
+    return avatar;
+}
+
+/**
  * Ends the latest open when it is for a group, or a chat of it, that no longer exists. Opens of anything else go on.
  * Nothing newer was asked for, so this claims no request: whoever started that open still sees it fail.
  * @param {string} groupId The group that vanished, or whose chat did

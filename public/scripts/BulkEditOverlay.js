@@ -28,7 +28,7 @@ import * as i18n from './i18n.js';
 import { formatInterfaceCount } from './localization-format.js';
 import { sendRoleplayLifecycle } from './roleplay-save-chain.js';
 import { uuidv4 } from './utils.js';
-import { claimChatOpenRequest } from './chat-open-requests.js';
+import { claimChatOpenRequest, markChatOpenRequests } from './chat-open-requests.js';
 
 const { t } = i18n;
 
@@ -905,9 +905,10 @@ class BulkEditOverlay {
     };
 
     #deleteGroups = async (groupIds) => {
-        // Deleting the open group closes its chat, so an open still waiting does not reopen it. A chat tapped while
-        // the deletes wait for the server is newer and wins; the group is then closed only while still on screen.
-        const request = groupIds.includes(String(selected_group)) ? claimChatOpenRequest() : null;
+        // A chat tapped while the deletes wait for the server is newer and wins, whether they then succeed or fail.
+        // Deletes the server refuses change nothing, so they claim nothing either.
+        const asked = markChatOpenRequests();
+        const deletedIds = new Set();
         let deletedSelectedGroup = false;
 
         try {
@@ -927,15 +928,24 @@ class BulkEditOverlay {
                 }
 
                 delete tag_map[id];
+                deletedIds.add(id);
                 deletedSelectedGroup ||= String(selected_group) === id;
             }
         } finally {
-            if (deletedSelectedGroup && (request?.isLatest() || groupIds.includes(String(selected_group)))) {
-                await clearChat();
-                resetSelectedGroup();
-                resetChatState();
-                await printMessages();
-                $('#rm_button_selected_ch').children('h2').text('');
+            if (deletedSelectedGroup) {
+                // Deleting the open group closes its chat, so an open still waiting does not reopen it. After a newer
+                // tap the group is closed only while it is still on screen.
+                const tappedMeanwhile = asked.claimedSince();
+                if (!tappedMeanwhile) {
+                    claimChatOpenRequest();
+                }
+                if (!tappedMeanwhile || deletedIds.has(String(selected_group))) {
+                    await clearChat();
+                    resetSelectedGroup();
+                    resetChatState();
+                    await printMessages();
+                    $('#rm_button_selected_ch').children('h2').text('');
+                }
             }
 
             await getCharacters();
