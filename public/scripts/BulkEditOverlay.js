@@ -28,6 +28,7 @@ import * as i18n from './i18n.js';
 import { formatInterfaceCount } from './localization-format.js';
 import { sendRoleplayLifecycle } from './roleplay-save-chain.js';
 import { uuidv4 } from './utils.js';
+import { endChatOpensFor } from './chat-open-requests.js';
 
 const { t } = i18n;
 
@@ -904,7 +905,7 @@ class BulkEditOverlay {
     };
 
     #deleteGroups = async (groupIds) => {
-        let deletedSelectedGroup = false;
+        const deletedIds = new Set();
 
         try {
             for (const id of groupIds) {
@@ -923,10 +924,13 @@ class BulkEditOverlay {
                 }
 
                 delete tag_map[id];
-                deletedSelectedGroup ||= String(selected_group) === id;
+                deletedIds.add(id);
+                // An open of this group still waiting ends here; opens of anything else go on.
+                endChatOpensFor(id);
             }
         } finally {
-            if (deletedSelectedGroup) {
+            // Only a deleted group's own chat is closed, and only if that group is still on screen.
+            if (deletedIds.has(String(selected_group))) {
                 await clearChat();
                 resetSelectedGroup();
                 resetChatState();

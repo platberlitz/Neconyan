@@ -440,6 +440,10 @@ async function applyCharacter(hostRef, avatar, { signal } = {}) {
     if (ok === false) {
         throw new Error('Neconyan would not switch character, usually because a reply is still being generated. Wait for it to finish and run the tests again.');
     }
+    // null: a chat opened after this switch started took over, so the character is not on screen.
+    if (ok === null) {
+        throw new Error('Another chat was opened while Neconyan was switching to this test case\'s character. Run the tests again.');
+    }
     await settled;
     // Let Neconyan's own reactions to the chat change finish before the
     // persona and preset below are applied, or they will be overwritten.
@@ -748,6 +752,11 @@ async function restoreConversation(hostRef, snapshot, problems) {
                 const selected = await current.selectCharacterById(index, { switchMenu: false });
                 if (selected === false) {
                     problems.push('character: Neconyan refused to restore the original character.');
+                    return;
+                }
+                // null: a chat opened after the restore started took over, so the original is not on screen.
+                if (selected === null) {
+                    problems.push('character: another chat was opened before the original character was restored.');
                     return;
                 }
                 await settled;

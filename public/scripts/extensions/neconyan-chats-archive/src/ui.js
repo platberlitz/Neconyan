@@ -1,5 +1,6 @@
 import { mountSavedArchiveWork } from './saved-work.js';
 import { foldSearchText } from '../../../util/fuzzy-search.js';
+import { followRenamedCharacter, markChatOpenRequests } from '../../../chat-open-requests.js';
 import {
     createDefaultOrganization,
     filterRows,
@@ -3124,6 +3125,33 @@ async function runDeepSearch(ctx, state, ui) {
     }
 }
 
+/**
+ * Stops the jump like a cancelled one once a chat opened after the host was asked took over, so the archive neither
+ * reopens the previous chat over it nor says the jump failed.
+ * @param {{ claimedSince: () => boolean }} opening From markChatOpenRequests(), taken right after asking the host,
+ * so it counts the host's own claim (if any) as before and every later claim as newer
+ */
+export function stopIfOvertaken(opening) {
+    if (opening.claimedSince()) {
+        throw new DOMException('A newer chat open took over.', 'AbortError');
+    }
+}
+
+/**
+ * Checks what the host answered when asked to select a chat's owner. The host answers null both when a newer chat
+ * open took over and when the open failed, and a save that fails while a newer chat waits answers false. Overtaken,
+ * the jump stops quietly; failed, it fails, so the previous chat comes back.
+ * @param {boolean|null} selected The host's answer
+ * @param {string} failure Error message for a refused or failed selection
+ * @param {{ claimedSince: () => boolean }} opening From markChatOpenRequests(), taken right after asking the host
+ */
+export function requireHostSelection(selected, failure, opening) {
+    stopIfOvertaken(opening);
+    if (!selected) {
+        throw new Error(failure);
+    }
+}
+
 export function navigateAndConfirm(ctx, fileId, action, { signal, timeout = NAVIGATION_TIMEOUT_MS } = {}) {
     return new Promise((resolve, reject) => {
         let changed = false;
@@ -3179,6 +3207,17 @@ export function navigateAndConfirm(ctx, fileId, action, { signal, timeout = NAVI
     });
 }
 
+/**
+ * The avatar a character is listed under now, following renames made since it was read; '' once it is gone.
+ * @param {object} ctx Host context
+ * @param {string} [avatar] The avatar as it was read
+ */
+function currentCharacterAvatar(ctx, avatar) {
+    const isListed = candidate => ctx.characters.some(character => character.avatar === candidate);
+    const current = avatar ? followRenamedCharacter(avatar, isListed) : '';
+    return isListed(current) ? current : '';
+}
+
 async function restorePreviousChat(ctx, host, groupChats, previous) {
     try {
         if (previous.groupId != null) {
@@ -3189,13 +3228,16 @@ async function restorePreviousChat(ctx, host, groupChats, previous) {
                 host.setActiveGroup(previous.groupId);
             }
         } else {
-            const characterIndex = Number(previous.characterIndex);
-            if (Number.isInteger(characterIndex) && characterIndex >= 0) {
+            const characterAvatar = currentCharacterAvatar(ctx, previous.characterAvatar);
+            const characterIndex = characterAvatar
+                ? ctx.characters.findIndex(character => character.avatar === characterAvatar)
+                : -1;
+            if (characterIndex >= 0) {
                 if (await ctx.selectCharacterById(characterIndex)) {
                     if (previous.chatId) {
                         await ctx.openCharacterChat(previous.chatId);
                     }
-                    host.setActiveCharacter(ctx.characters[characterIndex]?.avatar);
+                    host.setActiveCharacter(characterAvatar);
                 }
             } else if (groupChats.selected_group != null || (Number.isInteger(Number(host.this_chid)) && Number(host.this_chid) >= 0)) {
                 await ctx.closeCurrentChat();
@@ -3223,6 +3265,7 @@ async function jumpToChat(ctx, state, row, control) {
     let host;
     let groupChats;
     let previous;
+    let ownerStillListed = null;
     let navigationStarted = false;
     let navigationConfirmed = false;
     let navigationFinished = false;
@@ -3249,23 +3292,32 @@ async function jumpToChat(ctx, state, row, control) {
         controller.signal.throwIfAborted();
         previous = {
             groupId: groupChats.selected_group,
-            characterIndex: host.this_chid,
+            // By avatar, not by place in the list: a delete while the jump runs moves the characters after it.
+            characterAvatar: host.this_chid === undefined ? undefined : ctx.characters[host.this_chid]?.avatar,
             chatId: ctx.getCurrentChatId(),
         };
         if (row.kind === 'group') {
+            const listed = () => (groupChats.groups ?? []).some(group => String(group.id) === String(row.groupId));
+            if (listed()) {
+                ownerStillListed = listed;
+            }
             const alreadyOpen = String(groupChats.selected_group) === String(row.groupId)
                 && String(ctx.getCurrentChatId()) === String(row.file_id);
             if (!alreadyOpen) {
                 navigationStarted = true;
                 await navigateAndConfirm(ctx, row.file_id, signal => runHostAction(async () => {
-                    const selected = await groupChats.openGroupById(row.groupId);
+                    // An owner that is already selected claims nothing, so the mark comes after the call starts.
+                    const selecting = groupChats.openGroupById(row.groupId);
+                    const opening = markChatOpenRequests();
+                    const selected = await selecting;
                     signal.throwIfAborted();
-                    if (!selected) {
-                        throw new Error('Failed to select group');
-                    }
+                    requireHostSelection(selected, 'Failed to select group', opening);
                     if (String(ctx.getCurrentChatId()) !== String(row.file_id)) {
-                        await ctx.openGroupChat(row.groupId, row.file_id);
+                        const opened = ctx.openGroupChat(row.groupId, row.file_id);
+                        const switching = markChatOpenRequests();
+                        await opened;
                         signal.throwIfAborted();
+                        stopIfOvertaken(switching);
                     }
                 }), { signal: controller.signal });
             }
@@ -3276,18 +3328,23 @@ async function jumpToChat(ctx, state, row, control) {
             if (index === -1) {
                 throw new Error(`Character not found for avatar: ${row.avatar}`);
             }
+            ownerStillListed = () => Boolean(currentCharacterAvatar(ctx, row.avatar));
             const alreadyOpen = String(host.this_chid) === String(index) && String(ctx.getCurrentChatId()) === String(row.file_id);
             if (!alreadyOpen) {
                 navigationStarted = true;
                 await navigateAndConfirm(ctx, row.file_id, signal => runHostAction(async () => {
-                    const selected = await ctx.selectCharacterById(index);
+                    // An owner that is already selected claims nothing, so the mark comes after the call starts.
+                    const selecting = ctx.selectCharacterById(index);
+                    const opening = markChatOpenRequests();
+                    const selected = await selecting;
                     signal.throwIfAborted();
-                    if (!selected) {
-                        throw new Error('Failed to select character');
-                    }
+                    requireHostSelection(selected, 'Failed to select character', opening);
                     if (String(ctx.getCurrentChatId()) !== String(row.file_id)) {
-                        await ctx.openCharacterChat(row.file_id);
+                        const opened = ctx.openCharacterChat(row.file_id);
+                        const switching = markChatOpenRequests();
+                        await opened;
                         signal.throwIfAborted();
+                        stopIfOvertaken(switching);
                     }
                 }), { signal: controller.signal });
             }
@@ -3314,7 +3371,11 @@ async function jumpToChat(ctx, state, row, control) {
         }
         if (error?.name !== 'AbortError') {
             console.error('[Chat Archive] failed to open chat:', error);
-            globalThis.toastr?.error(tr(ctx, 'Could not open this chat. The archive is still available.'));
+            // An owner deleted while the jump ran has already been reported by the host, as Home's recent chats show it.
+            const ownerGone = Boolean(ownerStillListed) && !ownerStillListed();
+            if (!ownerGone) {
+                globalThis.toastr?.error(tr(ctx, 'Could not open this chat. The archive is still available.'));
+            }
         }
     } finally {
         // ponytail: keep the lock until uncancellable timed-out host work settles.

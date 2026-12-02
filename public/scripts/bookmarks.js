@@ -688,6 +688,31 @@ function registerBookmarksSlashCommands() {
     }));
 }
 
+/**
+ * Opens a chat tapped in a chat list. The list records whose chats it shows, so a tap made while another open
+ * has cleared or replaced the selection still opens the chat for the right character or group.
+ * @param {string} fileName Chat file name
+ * @param {string} [ownerKey] The list's `data-neconyan-chat-owner` value
+ */
+async function openListedChat(fileName, ownerKey) {
+    let owner = null;
+    try {
+        owner = JSON.parse(ownerKey || 'null');
+    } catch {
+        owner = null;
+    }
+    const [kind, id] = Array.isArray(owner) ? owner : [];
+    if (kind === 'group' && id) {
+        await openGroupChat(String(id), fileName);
+    } else if (kind === 'character' && id) {
+        await openCharacterChat(fileName, { avatar: String(id) });
+    } else if (selected_group) {
+        await openGroupChat(selected_group, fileName);
+    } else {
+        await openCharacterChat(fileName);
+    }
+}
+
 export function initBookmarks() {
     $('#option_new_bookmark').on('click', saveBookmarkMenu);
     $('#option_back_to_main').on('click', backToMainChat);
@@ -717,12 +742,12 @@ export function initBookmarks() {
             toastMode: loader.ToastMode.STATIC,
         });
 
+        const ownerKey = $(this).hasClass('select_chat_block')
+            ? $(this).closest('.select_chat_block_wrapper').attr('data-neconyan-chat-owner')
+            : undefined;
+
         try {
-            if (selected_group) {
-                await openGroupChat(selected_group, fileName);
-            } else {
-                await openCharacterChat(fileName);
-            }
+            await openListedChat(fileName, ownerKey);
         } finally {
             await loaderHandle.hide();
         }

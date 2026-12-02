@@ -430,6 +430,7 @@ describe('Renaming a character', () => {
         const ctx = {
             characters: [{ avatar: 'old.png', name: 'Old Name', data: { name: 'Old Name' } }],
             this_chid: 0,
+            selected_group: null,
             active_character: null,
             world_info: {},
             extension_settings: { note: {} },
@@ -447,6 +448,9 @@ describe('Renaming a character', () => {
             saveSettingsDebounced: () => {},
             eventSource: { emit: async () => {} },
             setCharacterId: value => { ctx.this_chid = value; },
+            claimChatOpenRequest: () => ({ isLatest: () => true }),
+            markChatOpenRequests: () => ({ claimedSince: () => false }),
+            noteRenamedCharacter() {},
             getCharacters: async () => { ctx.characters = [renamedCard]; },
             selectCharacterById: async id => { ctx.this_chid = id; },
             delay: async () => {},

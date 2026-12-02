@@ -47,7 +47,7 @@ import {
     shapeChatRecords,
     sortRows,
 } from '../public/scripts/extensions/neconyan-chats-archive/src/core.js';
-const { navigateAndConfirm } = await import('../public/scripts/extensions/neconyan-chats-archive/src/ui.js');
+const { navigateAndConfirm, requireHostSelection, stopIfOvertaken } = await import('../public/scripts/extensions/neconyan-chats-archive/src/ui.js');
 
 const extensionRoot = new URL('../public/scripts/extensions/neconyan-chats-archive/', import.meta.url);
 const [entry, ui, manifestText, extensionsEndpoint] = await Promise.all([
@@ -767,6 +767,43 @@ describe('Neconyan Chats Archive navigation', () => {
         controller.abort();
         await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
         expect(ctx.eventSource.listenerCount(ctx.eventTypes.CHAT_CHANGED)).toBe(0);
+    });
+
+    // The host answers null both when a newer chat open took over and when the open failed, and false when a save
+    // fails while a newer chat waits. Overtaken, the jump stops like a cancelled one, without reopening the previous
+    // chat over the newer one or saying it failed. Refused or failed on its own, it still fails, so the previous chat
+    // comes back.
+    test('a jump overtaken by a newer chat open stops quietly, a failed one still fails', async () => {
+        const ctx = context();
+        const overtaken = { claimedSince: () => true };
+        const alone = { claimedSince: () => false };
+        await expect(navigateAndConfirm(ctx, 'wanted', async () => {
+            requireHostSelection(null, 'Failed to select character', overtaken);
+        })).rejects.toMatchObject({ name: 'AbortError' });
+        await expect(navigateAndConfirm(ctx, 'wanted', async () => {
+            requireHostSelection(false, 'Failed to select character', overtaken);
+        })).rejects.toMatchObject({ name: 'AbortError' });
+        await expect(navigateAndConfirm(ctx, 'wanted', async () => {
+            requireHostSelection(null, 'Failed to select group', alone);
+        })).rejects.toThrow('Failed to select group');
+        await expect(navigateAndConfirm(ctx, 'wanted', async () => {
+            requireHostSelection(false, 'Failed to select character', alone);
+        })).rejects.toThrow('Failed to select character');
+        expect(() => requireHostSelection(true, 'Failed to select group', alone)).not.toThrow();
+        expect(() => stopIfOvertaken(alone)).not.toThrow();
+        expect(() => stopIfOvertaken(overtaken)).toThrow(expect.objectContaining({ name: 'AbortError' }));
+        expect(ctx.eventSource.listenerCount(ctx.eventTypes.CHAT_CHANGED)).toBe(0);
+    });
+
+    test('both kinds of jump check the host selection the same way', async () => {
+        const ui = await readFile(new URL('src/ui.js', extensionRoot), 'utf8');
+        expect(ui).toContain('requireHostSelection(selected, \'Failed to select group\', opening);');
+        expect(ui).toContain('requireHostSelection(selected, \'Failed to select character\', opening);');
+        // The mark comes right after the host call starts, so an owner already on screen (no claim) is covered too.
+        expect(ui.match(/const selecting = [^\n]*\n\s*const opening = markChatOpenRequests\(\);\n\s*const selected = await selecting;/g)).toHaveLength(2);
+        // Switching to the chat afterwards stops the same way when a newer chat took over meanwhile.
+        expect(ui.match(/const opened = ctx\.open(Group|Character)Chat\([^\n]*\n\s*const switching = markChatOpenRequests\(\);\n\s*await opened;\n\s*signal\.throwIfAborted\(\);\n\s*stopIfOvertaken\(switching\);/g)).toHaveLength(2);
+        expect(ui).not.toMatch(/if \(!selected\) \{\s*throw new Error\('Failed to select/);
     });
 });
 

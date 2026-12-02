@@ -1335,7 +1335,10 @@ async function activateInstalledAssistant(assistantId, result, origin) {
         shortcutAssigned = true;
         if (await saveSettings(0, { returnResult: true }) !== true) throw new Error('The assistant was installed, but its shortcut could not be saved.');
         assertAssistantOpeningCurrent(origin);
-        if (!await selectCharacterById(characterId, { switchMenu: false })) throw new Error('The assistant was installed, but its chat could not be opened.');
+        const selected = await selectCharacterById(characterId, { switchMenu: false });
+        // null: a newer chat open took over, which is the workspace changing rather than the chat failing to open.
+        if (selected === null) throw new Error('The workspace changed. Your installed assistant is available in Characters.');
+        if (!selected) throw new Error('The assistant was installed, but its chat could not be opened.');
         opened = true;
         if (origin.account !== getCurrentUserHandle() || characters[this_chid]?.avatar !== result.avatar || origin.isCurrent?.() === false) {
             throw new Error('The workspace changed before the assistant finished opening.');
@@ -2903,7 +2906,10 @@ async function openRecentCharacterChat(avatarId, fileName) {
     try {
         const selected = await selectCharacterById(characterId);
         if (!selected) {
-            toastr.warning(t`Could not open that recent chat. Try again.`);
+            // null: a newer open took over, so nothing failed. A character deleted while it opened has already said
+            // 'Character not found.', and trying again would not help.
+            const stillListed = characters.some(character => character.avatar === avatarId);
+            if (selected === false && stillListed) toastr.warning(t`Could not open that recent chat. Try again.`);
             return false;
         }
         setActiveCharacter(avatarId);
@@ -3582,7 +3588,15 @@ export async function openPermanentAssistantChat() {
         await newAssistantChat({ temporary: true });
         return;
     }
-    await selectCharacterById(characterId);
+    // Switching character is refused without a word while a reply is coming, so say why here.
+    if (is_send_press || is_group_generating) {
+        toastr.info(t`Stop the current reply before starting a new chat.`);
+        return;
+    }
+    // A newer open, or one that failed and already said so, leaves no assistant to start a chat for.
+    if (!await selectCharacterById(characterId)) {
+        return;
+    }
     await doNewChat({ deleteCurrentChat: false });
 }
 

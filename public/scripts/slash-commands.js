@@ -108,6 +108,7 @@ import { t, translate } from './i18n.js';
 import { kai_settings } from './kai-settings.js';
 import { instruct_presets, selectContextPreset, selectInstructPreset } from './instruct-mode.js';
 import { debounce_timeout, SWIPE_DIRECTION, SWIPE_SOURCE } from './constants.js';
+import { claimChatOpenRequest } from './chat-open-requests.js';
 export {
     executeSlashCommands, executeSlashCommandsWithOptions, getSlashCommandsHelp, registerSlashCommand,
 };
@@ -5227,6 +5228,7 @@ async function goToCharacterCallback(_, name) {
 }
 
 async function openChat(chid) {
+    claimChatOpenRequest();
     resetSelectedGroup();
     setCharacterId(chid);
     await delay(1);

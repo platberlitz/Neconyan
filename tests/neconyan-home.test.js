@@ -534,6 +534,7 @@ describe('assistant shortcuts without shipped characters', () => {
         const context = vm.createContext({
             characters: [{ avatar: 'my-character.png' }], assistantAvatarKey: 'assistant',
             accountStorage: { getItem: () => 'my-character.png' },
+            is_send_press: false, is_group_generating: false,
             selectCharacterById: async id => calls.push(['select', id]),
             doNewChat: async options => calls.push(['new', options]),
         });
@@ -655,6 +656,26 @@ describe('assistant shortcuts without shipped characters', () => {
         expect(durable).toEqual({ assistant: 'old.png', neconyanAssistantVariant: 'miso-male' });
         expect(extensionSettings.expressionOverrides).toEqual([]);
         expect(selected).toBe(false);
+    });
+
+    // null: a chat tapped while the assistant was opening took over, so nothing failed to open.
+    test.each([
+        ['taken over by a newer chat open', null, 'The workspace changed. Your installed assistant is available in Characters.'],
+        ['that fails', false, 'The assistant was installed, but its chat could not be opened.'],
+    ])('an assistant open %s says so', async (_name, answer, message) => {
+        const values = new Map();
+        const context = vm.createContext({
+            getCurrentUserHandle: () => 'one', getChatGeneration: () => 1, is_send_press: false, is_group_generating: false,
+            assistantAvatarKey: 'assistant', assistantVariantKey: 'neconyanAssistantVariant',
+            accountStorage: { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key) },
+            extension_settings: {}, characters: [{ avatar: 'new.png' }],
+            flushCharacterSaveDebounced: async () => true, getCharacters: async () => {}, saveSettings: async () => true,
+            selectCharacterById: async () => answer,
+        });
+        vm.runInContext(extract('assertAssistantOpeningCurrent') + '\n' + extract('activateInstalledAssistant'), context);
+        await expect(context.activateInstalledAssistant('nori-male', { avatar: 'new.png', spriteFolder: 'new-sprites' }, { account: 'one', generation: 1 }))
+            .rejects.toThrow(message);
+        expect(Object.fromEntries(values)).toEqual({});
     });
 });
 
