@@ -256,6 +256,7 @@ describe('localizeString', () => {
             'Turn on only',
             'Show the cats in Termeownal UI',
         ]) {
+            delete turkish[caption];
             expect(localizeString(caption, turkish)).toBe(caption);
         }
     });
