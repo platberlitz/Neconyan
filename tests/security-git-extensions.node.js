@@ -13,7 +13,7 @@ setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.ur
 
 const gitClient = await import('../src/git/client.js');
 const { PUBLIC_DIRECTORIES } = await import('../src/constants.js');
-const { router: extensionsRouter } = await import('../src/endpoints/extensions.js');
+const { router: extensionsRouter, describeCloneFailure } = await import('../src/endpoints/extensions.js');
 
 const NOT_MANAGED = 'This extension is not managed with Git.';
 const EXISTING_METADATA = 'The extension has existing Git metadata that could not be opened.';
@@ -333,6 +333,24 @@ describe('Git transport hardening against a live smart HTTP server', () => {
         assert.equal(fs.readFileSync(path.join(allowed, 'lib', 'util.js'), 'utf8'), 'export {};\n');
     });
 
+    test('both backends clone a relative destination into the folder it names', async () => {
+        // All-users extensions live at the relative path public/scripts/extensions/third-party.
+        const workingFolder = process.cwd();
+        process.chdir(root);
+        try {
+            for (const backend of ['system', 'builtin']) {
+                const client = gitClient.createGitClient({ backend });
+                fs.mkdirSync(path.join(root, 'relative', backend), { recursive: true });
+                const destination = path.join('relative', backend, 'Safe');
+                await client.clone(server.url('safe'), destination, { depth: 1, remotePolicy: { allowPrivate: true } });
+                assert.equal(fs.readFileSync(path.join(root, 'relative', backend, 'Safe', 'index.js'), 'utf8'), 'export const safe = true;\n', backend);
+                assert.equal(fs.existsSync(path.join(root, 'relative', backend, 'relative')), false, `${backend} must not nest the clone`);
+            }
+        } finally {
+            process.chdir(workingFolder);
+        }
+    });
+
     test('built-in backend clones through the validated HTTP client and checks out files', async () => {
         const client = gitClient.createGitClient({ backend: 'builtin' });
         const destination = path.join(root, 'builtin-safe');
@@ -370,6 +388,28 @@ describe('Git transport hardening against a live smart HTTP server', () => {
             /submodule: nested/,
         );
         assert.equal(fs.existsSync(submoduleDestination), false);
+    });
+
+    test('built-in backend reports a branch list cut off part way instead of an empty repository', async () => {
+        const cutOff = http.createServer((_req, res) => {
+            res.writeHead(200, { 'Content-Type': 'application/x-git-upload-pack-advertisement' });
+            res.write('001e# service=git-upload-pack\n', () => setTimeout(() => res.socket?.destroy(), 50));
+        });
+        await new Promise(resolve => cutOff.listen(0, '127.0.0.1', resolve));
+        const address = cutOff.address();
+        const port = typeof address === 'object' && address ? address.port : 0;
+        const destination = path.join(root, 'builtin-cut-off');
+        try {
+            const client = gitClient.createGitClient({ backend: 'builtin' });
+            await assert.rejects(
+                client.clone(`http://127.0.0.1:${port}/cut.git`, destination, { depth: 1, remotePolicy: { allowPrivate: true } }),
+                error => error?.code !== 'NotFoundError' && /premature close|socket hang up|ECONNRESET/i.test(`${error?.code} ${error?.message}`),
+            );
+            assert.equal(fs.existsSync(destination), false);
+        } finally {
+            cutOff.closeAllConnections();
+            await new Promise(resolve => cutOff.close(() => resolve()));
+        }
     });
 });
 
@@ -505,5 +545,172 @@ describe('extension routes only run Git on the extension\'s own repository', () 
         const update = await callExtensions('/update', admin(), { extensionName: 'Served' });
         assert.equal(update.status, 200, update.text);
         assert.equal(update.json.isUpToDate, true);
+    });
+});
+
+describe('installing an extension from a Git address', () => {
+    let root;
+    let server;
+    let userExtensions;
+    let globalExtensions;
+    const workingFolder = process.cwd();
+    const originalGlobalExtensions = PUBLIC_DIRECTORIES.globalExtensions;
+    const admin = () => ({ profile: { handle: 'admin', admin: true }, directories: { extensions: userExtensions } });
+
+    before(async () => {
+        root = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-git-install-'));
+        fs.mkdirSync(path.join(root, 'served'), { recursive: true });
+        publishRepo(root, 'Wrapped', dir => {
+            fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ display_name: 'Wrapped', author: 'Test', version: '0.9.1', js: 'index.js' }));
+            fs.writeFileSync(path.join(dir, 'index.js'), 'export const wrapped = true;\n');
+        });
+        publishRepo(root, 'NoManifest', dir => {
+            fs.writeFileSync(path.join(dir, 'index.js'), 'export {};\n');
+        });
+        publishRepo(root, 'BadManifest', dir => {
+            fs.writeFileSync(path.join(dir, 'manifest.json'), '{ "display_name": ');
+        });
+        publishRepo(root, 'ListManifest', dir => {
+            fs.writeFileSync(path.join(dir, 'manifest.json'), '[]');
+        });
+        publishRepo(root, 'LinkedFile', dir => {
+            fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ display_name: 'Linked', version: '1.0.0' }));
+            fs.symlinkSync('/etc/passwd', path.join(dir, 'escape.json'));
+        });
+        server = await startGitHttpServer(path.join(root, 'served'));
+
+        // The server runs from its own folder and keeps all-users extensions at a relative path.
+        process.chdir(root);
+        fs.mkdirSync(path.join(root, 'public', 'scripts', 'extensions'), { recursive: true });
+        PUBLIC_DIRECTORIES.globalExtensions = path.join('public', 'scripts', 'extensions', 'third-party');
+        globalExtensions = path.join(root, PUBLIC_DIRECTORIES.globalExtensions);
+        userExtensions = path.join(root, 'data', 'default-user', 'extensions');
+        fs.mkdirSync(path.dirname(userExtensions), { recursive: true });
+    });
+
+    after(async () => {
+        process.chdir(workingFolder);
+        PUBLIC_DIRECTORIES.globalExtensions = originalGlobalExtensions;
+        await server?.close();
+        if (root) {
+            fs.rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    test('an install for all users lands in the third-party folder and can be repeated after removal', async () => {
+        const installed = await callExtensions('/install', admin(), { url: server.url('Wrapped'), global: true });
+        assert.equal(installed.status, 200, installed.text);
+        assert.equal(installed.json.display_name, 'Wrapped');
+        assert.equal(installed.json.version, '0.9.1');
+        assert.equal(installed.json.folderName, 'Wrapped');
+        assert.equal(fs.readFileSync(path.join(globalExtensions, 'Wrapped', 'index.js'), 'utf8'), 'export const wrapped = true;\n');
+        assert.deepEqual(fs.readdirSync(globalExtensions), ['Wrapped'], 'Nothing is cloned anywhere else');
+
+        const version = await callExtensions('/version', admin(), { extensionName: 'Wrapped', global: true });
+        assert.equal(version.status, 200, version.text);
+        assert.equal(version.json.isUpToDate, true);
+        const update = await callExtensions('/update', admin(), { extensionName: 'Wrapped', global: true });
+        assert.equal(update.status, 200, update.text);
+
+        const again = await callExtensions('/install', admin(), { url: server.url('Wrapped'), global: true });
+        assert.equal(again.status, 409, again.text);
+
+        fs.rmSync(path.join(globalExtensions, 'Wrapped'), { recursive: true, force: true });
+        const reinstalled = await callExtensions('/install', admin(), { url: server.url('Wrapped'), global: true });
+        assert.equal(reinstalled.status, 200, reinstalled.text);
+    });
+
+    test('a second install of a name that is being installed is refused and the first copy survives', async () => {
+        fs.rmSync(path.join(globalExtensions, 'Wrapped'), { recursive: true, force: true });
+        const results = await Promise.all(Array.from({ length: 4 }, () => callExtensions('/install', admin(), { url: server.url('Wrapped'), global: true })));
+        assert.deepEqual(results.map(result => result.status).sort(), [200, 409, 409, 409], results.map(result => result.text).join(' | '));
+        assert.equal(fs.readFileSync(path.join(globalExtensions, 'Wrapped', 'index.js'), 'utf8'), 'export const wrapped = true;\n');
+    });
+
+    test('an install just for me lands in the user extensions folder', async () => {
+        const installed = await callExtensions('/install', admin(), { url: server.url('Wrapped'), global: false });
+        assert.equal(installed.status, 200, installed.text);
+        assert.equal(installed.json.extensionPath, path.join(userExtensions, 'Wrapped'));
+        assert.equal(fs.readFileSync(path.join(userExtensions, 'Wrapped', 'index.js'), 'utf8'), 'export const wrapped = true;\n');
+    });
+
+    test('a repository that is not a usable extension gets a reason and leaves nothing behind', async () => {
+        const cases = [
+            ['NoManifest', 'That repository has no manifest.json in its top folder, so it is not an extension that can be installed.'],
+            ['BadManifest', 'The extension\'s manifest.json is not valid JSON, so it was not installed.'],
+            ['ListManifest', 'The extension\'s manifest.json is not a JSON object, so it was not installed.'],
+            ['LinkedFile', 'The extension contains symbolic links or special files, so it was not installed.'],
+        ];
+        for (const [name, message] of cases) {
+            for (const global of [true, false]) {
+                const response = await callExtensions('/install', admin(), { url: server.url(name), global });
+                assert.equal(response.status, 422, `${name} global=${global}: ${response.text}`);
+                assert.equal(response.text, message);
+                assert.equal(fs.existsSync(path.join(global ? globalExtensions : userExtensions, name)), false, `${name} global=${global} was removed`);
+            }
+        }
+    });
+
+    test('an address or branch that cannot be cloned says so instead of asking to try again later', async () => {
+        const message = 'Could not download the extension. Check the address, and the branch or tag name if you gave one, then try again.';
+        const cases = [
+            ['Missing', { url: server.url('Missing') }],
+            ['Wrapped', { url: server.url('Wrapped'), branch: 'no-such-branch' }],
+        ];
+        for (const [name, body] of cases) {
+            for (const global of [true, false]) {
+                const folder = path.join(global ? globalExtensions : userExtensions, name);
+                fs.rmSync(folder, { recursive: true, force: true });
+                const response = await callExtensions('/install', admin(), { ...body, global });
+                assert.equal(response.status, 502, `${name} global=${global}: ${response.text}`);
+                assert.equal(response.text, message);
+                assert.equal(fs.existsSync(folder), false, `${name} global=${global} left nothing behind`);
+            }
+        }
+    });
+
+    test('a folder the server cannot write keeps the generic message instead of blaming the address', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {
+        fs.rmSync(userExtensions, { recursive: true, force: true });
+        fs.mkdirSync(userExtensions, { recursive: true });
+        fs.chmodSync(userExtensions, 0o555);
+        try {
+            const response = await callExtensions('/install', admin(), { url: server.url('Wrapped'), global: false });
+            assert.equal(response.status, 500, response.text);
+            assert.equal(response.text, 'Could not install the extension. Try again in a moment.');
+        } finally {
+            fs.chmodSync(userExtensions, 0o755);
+        }
+        assert.deepEqual(fs.readdirSync(userExtensions), []);
+    });
+
+    test('clone failures on the server\'s side are not reported as a bad address', () => {
+        const local = [
+            Object.assign(new Error('EACCES: permission denied, mkdir'), { code: 'EACCES' }),
+            new Error('spawn git ENOENT'),
+            new Error('fatal: could not create work tree dir \'Wrapped\': Permission denied'),
+            new Error('fatal: write error: No space left on device'),
+        ];
+        for (const error of local) {
+            assert.equal(describeCloneFailure(error), error, error.message);
+        }
+
+        const tooLarge = describeCloneFailure(Object.assign(new Error('Response body exceeded the limit'), { status: 413 }));
+        assert.equal(tooLarge.publicStatus, 413);
+        assert.equal(tooLarge.message, 'That repository is too large to install.');
+
+        const stalled = [
+            new Error('block timeout reached'),
+            Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' }),
+            Object.assign(new Error('The operation timed out.'), { name: 'TimeoutError' }),
+        ];
+        for (const error of stalled) {
+            const described = describeCloneFailure(error);
+            assert.equal(described.publicStatus, 504, error.message);
+            assert.equal(described.message, 'The download took too long and was stopped. Try again, or check the address if it keeps happening.');
+        }
+
+        const missing = describeCloneFailure(new Error('fatal: repository \'https://example.com/a.git/\' not found'));
+        assert.equal(missing.publicStatus, 502);
+        assert.match(missing.message, /^Could not download the extension\./);
     });
 });

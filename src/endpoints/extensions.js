@@ -237,6 +237,65 @@ function publicGitError(status, message, cause) {
 }
 
 /**
+ * Checks a freshly cloned extension and reads its manifest. Problems with the repository itself
+ * are reported to the user, because trying again cannot fix them.
+ * @param {string} extensionPath
+ * @returns {Promise<Record<string, any>>}
+ */
+async function readClonedExtensionManifest(extensionPath) {
+    // File system errors carry a code; they are Neconyan's problem, not the repository's.
+    try {
+        assertSafeExtensionTree(extensionPath);
+    } catch (error) {
+        if (error?.code) {
+            throw error;
+        }
+        throw publicGitError(422, 'The extension contains symbolic links or special files, so it was not installed.', error);
+    }
+
+    let manifest;
+    try {
+        manifest = await getManifest(extensionPath);
+    } catch (error) {
+        if (error?.code) {
+            throw error;
+        }
+        if (error instanceof SyntaxError) {
+            throw publicGitError(422, 'The extension\'s manifest.json is not valid JSON, so it was not installed.', error);
+        }
+        throw publicGitError(422, 'That repository has no manifest.json in its top folder, so it is not an extension that can be installed.', error);
+    }
+    if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
+        throw publicGitError(422, 'The extension\'s manifest.json is not a JSON object, so it was not installed.');
+    }
+    return manifest;
+}
+
+const LOCAL_CLONE_ERROR_CODES = new Set(['EACCES', 'EPERM', 'ENOSPC', 'EDQUOT', 'EROFS', 'EIO', 'EMFILE', 'ENFILE', 'ENOENT', 'ENOTDIR', 'EISDIR', 'EEXIST', 'ENAMETOOLONG']);
+const LOCAL_CLONE_ERROR_TEXT = /spawn \S+ ENOENT|No space left on device|Disk quota exceeded|Read-only file system|Permission denied/i;
+
+/**
+ * Turns a failed extension clone into the reason shown to the user. Problems on the server's
+ * side (a missing Git binary, a full disk, a folder it cannot write) keep the original error,
+ * which the caller reports as a generic failure.
+ * @param {any} cloneError
+ * @returns {Error}
+ */
+export function describeCloneFailure(cloneError) {
+    if (LOCAL_CLONE_ERROR_CODES.has(cloneError?.code) || LOCAL_CLONE_ERROR_TEXT.test(String(cloneError?.message ?? ''))) {
+        return cloneError;
+    }
+    if (cloneError?.status === 413) {
+        return publicGitError(413, 'That repository is too large to install.', cloneError);
+    }
+    // The install passes no abort signal, so an aborted download is the built-in Git's time limit.
+    if (['TimeoutError', 'AbortError'].includes(cloneError?.name) || /block timeout reached/i.test(String(cloneError?.message ?? ''))) {
+        return publicGitError(504, 'The download took too long and was stopped. Try again, or check the address if it keeps happening.', cloneError);
+    }
+    return publicGitError(502, 'Could not download the extension. Check the address, and the branch or tag name if you gave one, then try again.', cloneError);
+}
+
+/**
  * Whether the extension folder has its own real `.git` directory (not a file, a symbolic link
  * or a parent repository found by Git's discovery).
  * @param {string} extensionPath
@@ -608,8 +667,14 @@ router.post('/install', async (request, response) => {
         const extensionPath = path.join(basePath, extensionNameSanitized);
         const folderName = path.basename(extensionPath);
 
-        if (fs.existsSync(extensionPath)) {
-            return response.status(409).send('An extension with that name already exists.');
+        // Claiming the folder first stops two installs of the same name from removing each other's copy.
+        try {
+            await fs.promises.mkdir(extensionPath);
+        } catch (claimError) {
+            if (claimError?.code === 'EEXIST') {
+                return response.status(409).send('An extension with that name already exists.');
+            }
+            throw claimError;
         }
 
         // The clone validates the address again and connects only to the validated address.
@@ -624,17 +689,12 @@ router.post('/install', async (request, response) => {
             if (cloneError?.status === 403) {
                 return response.status(403).send(cloneError.message);
             }
-            throw cloneError;
+            throw describeCloneFailure(cloneError);
         }
         console.info(`Extension has been cloned to ${extensionPath} from ${parsedUrl.href} at ${branch || '(default)'} branch`);
 
         try {
-            assertSafeExtensionTree(extensionPath);
-            const manifest = await getManifest(extensionPath);
-            if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
-                throw new Error('Manifest is not a valid JSON object.');
-            }
-            const { version, author, display_name } = manifest;
+            const { version, author, display_name } = await readClonedExtensionManifest(extensionPath);
             return response.send({ version, author, display_name, extensionPath, folderName });
         } catch (manifestError) {
             await fs.promises.rm(extensionPath, { recursive: true, force: true });
@@ -642,6 +702,9 @@ router.post('/install', async (request, response) => {
         }
     } catch (error) {
         console.error('Importing extension failed', error);
+        if (error?.publicStatus) {
+            return response.status(error.publicStatus).send(error.message);
+        }
         return response.status(500).send('Could not install the extension. Try again in a moment.');
     }
 });
