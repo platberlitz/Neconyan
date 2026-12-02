@@ -1871,9 +1871,11 @@ export async function selectCharacterById(id, { switchMenu = true } = {}) {
         }
         setCharacterId(id);
         chat_metadata = {};
+        const generation = chatGeneration;
         const loaded = await getChat({ switchMenu });
         if (loaded === false) {
-            if (String(this_chid) === String(id)) {
+            // Neconyan: getChat claims one generation; any more means a newer open of this character owns it.
+            if (String(this_chid) === String(id) && chatGeneration === generation + 1) {
                 setCharacterId(undefined);
                 setCharacterName('');
                 chat_metadata = {};
@@ -15339,8 +15341,9 @@ export async function openSavedCharacterChat(avatar, chatName, navigationGuard =
     cancelTtsPlay();
     setCharacterId(id);
     chat_metadata = {};
+    const generation = chatGeneration;
     const rollback = () => {
-        if (String(this_chid) === String(id)) {
+        if (String(this_chid) === String(id) && chatGeneration === generation + 1) {
             setCharacterId(undefined);
             setCharacterName('');
             chat_metadata = {};
@@ -15399,18 +15402,26 @@ export async function openCharacterChat(file_name) {
     }
 
     await clearChat({ clearData: true });
-    const previousChatName = characters[this_chid].chat;
-    characters[this_chid].chat = file_name;
+    const characterId = this_chid;
+    const previousChatName = characters[characterId].chat;
+    characters[characterId].chat = file_name;
     chat_metadata = {};
     $('#selected_chat_pole').val(file_name);
+    const generation = chatGeneration;
     if (!await getChat()) {
-        if (characters[this_chid]) {
-            characters[this_chid].chat = previousChatName;
+        // Neconyan: a newer open of this character took over while this one loaded; leave it alone.
+        if (String(this_chid) === String(characterId) && chatGeneration !== generation + 1) {
+            return;
         }
-        $('#selected_chat_pole').val(previousChatName);
-        setCharacterId(undefined);
-        setCharacterName('');
-        chat_metadata = {};
+        if (characters[characterId]?.chat === file_name) {
+            characters[characterId].chat = previousChatName;
+        }
+        if (String(this_chid) === String(characterId)) {
+            $('#selected_chat_pole').val(previousChatName);
+            setCharacterId(undefined);
+            setCharacterName('');
+            chat_metadata = {};
+        }
         syncCharacterMenuActiveEntity();
         return;
     }

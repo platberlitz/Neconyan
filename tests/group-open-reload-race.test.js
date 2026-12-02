@@ -78,7 +78,8 @@ function setup() {
         t: (strings, ...values) => strings.reduce((text, part, i) => text + part + (i < values.length ? values[i] : ''), ''),
     });
     vm.runInContext(extract(groupSource, ['validateGroup', 'reportVanishedGroupOpen', 'getGroupChat',
-        'captureGroupGreetingValidity', 'emitGroupGreetingMessageEvents', 'openGroupById', 'openGroupChat']), runtime);
+        'captureGroupGreetingValidity', 'emitGroupGreetingMessageEvents', 'openGroupById', 'openGroupChat',
+        'openSavedGroupChat']), runtime);
     const hold = (stage, id) => {
         let arrive;
         let release;
@@ -314,4 +315,59 @@ test('failed group open rolls back selection so reopening the same group retries
     await runtime.openGroupChat('A', 'A2');
     expect(runtime.editGroup).toHaveBeenCalledWith('A', true, false);
     expect(runtime.groups[0].chat_id).toBe('A2');
+});
+
+test.each([['another chat', 'A1'], ['the same chat again', 'A2']])(
+    'an older group chat open that ends after %s opened leaves the newer one in place', async (_moment, newerChat) => {
+        const { runtime, hold, messages } = setup();
+        await expect(runtime.openGroupById('A')).resolves.toBe(true);
+        const held = hold('get', 'A2');
+        const older = runtime.openGroupChat('A', 'A2');
+        await held.reached;
+        await runtime.openGroupChat('A', newerChat);
+        held.release();
+        await older;
+
+        expect(runtime.selected_group).toBe('A');
+        expect(runtime.groups[0].chat_id).toBe(newerChat);
+        expect(runtime.getCurrentChatId()).toBe(newerChat);
+        expect(messages()).toEqual([`Hello from ${newerChat}`]);
+    },
+);
+
+test('a group open replaced by a chat of the same group does not undo that chat', async () => {
+    const { runtime, hold, messages } = setup();
+    const held = hold('get', 'A1');
+    const first = runtime.openGroupById('A');
+    await held.reached;
+    await runtime.openGroupChat('A', 'A2');
+    held.release();
+
+    await expect(first).resolves.toBeNull();
+    expect(runtime.selected_group).toBe('A');
+    expect(runtime.groups[0].chat_id).toBe('A2');
+    expect(messages()).toEqual(['Hello from A2']);
+});
+
+test('a repeated openSavedGroupChat keeps the newer open when the older load ends', async () => {
+    const { runtime, hold, messages } = setup();
+    const held = hold('get', 'A2');
+    const older = runtime.openSavedGroupChat('A', 'A2');
+    await held.reached;
+    await expect(runtime.openSavedGroupChat('A', 'A2')).resolves.toBe(true);
+    held.release();
+
+    await expect(older).resolves.toBe(false);
+    expect(runtime.selected_group).toBe('A');
+    expect(runtime.groups[0].chat_id).toBe('A2');
+    expect(messages()).toEqual(['Hello from A2']);
+});
+
+test('a saved group chat that fails to load still rolls back its selection', async () => {
+    const { runtime } = setup();
+    runtime.rememberRoleplayRead = () => false;
+
+    await expect(runtime.openSavedGroupChat('A', 'A2')).resolves.toBe(false);
+    expect(runtime.selected_group).toBeNull();
+    expect(runtime.groups[0].chat_id).toBe('A1');
 });

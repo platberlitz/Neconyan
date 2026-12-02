@@ -1608,7 +1608,12 @@ export async function openSavedGroupChat(groupId, chatName, navigationGuard = ()
     selected_group = group.id;
     group.chat_id = chatName;
     updateChatMetadata({}, true);
+    const generation = getChatGeneration();
     const rollback = () => {
+        // getGroupChat claims one generation; any more means a newer open of this group owns it.
+        if (selected_group === group.id && getChatGeneration() !== generation + 1) {
+            return;
+        }
         if (selected_group === group.id) {
             resetSelectedGroup();
         }
@@ -4123,9 +4128,10 @@ export async function openGroupById(groupId, { switchMenu = true } = {}) {
     selected_group = groupId;
     setEditedMessageId(undefined);
     updateChatMetadata({}, true);
+    const generation = getChatGeneration();
     const opened = await getGroupChat(groupId, false, { switchMenu });
     if (!opened) {
-        if (selected_group === groupId) {
+        if (selected_group === groupId && getChatGeneration() === generation + 1) {
             resetSelectedGroup();
         }
         syncCharacterMenuActiveEntity();
@@ -4422,9 +4428,11 @@ export async function openGroupChat(groupId, chatId) {
     }
     updateChatMetadata({}, true);
 
+    const generation = getChatGeneration();
     const opened = await getGroupChat(groupId);
     if (superseded()) return;
     if (!opened) {
+        if (selected_group === groupId && getChatGeneration() !== generation + 1) return;
         if (group.chat_id === chatId) {
             group.chat_id = previousChatId;
             group.date_last_chat = previousDateLastChat;
