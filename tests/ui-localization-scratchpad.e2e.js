@@ -242,7 +242,7 @@ for (const phone of [false, true]) {
         await page.locator('#scratchpad-tab-chat').click();
         await seedCards(account, page);
         await check(card(page, 0).locator('.scratchpad-change-title span')).toHaveText('Beschreibung von Durable Nova geändert');
-        await check(card(page, 1).locator('.scratchpad-change-title span')).toHaveText('talkativeness von Durable Nova geändert');
+        await check(card(page, 1).locator('.scratchpad-change-title span')).toHaveText('Gesprächigkeit von Durable Nova geändert');
         await check(card(page, 2).locator('.scratchpad-change-title span')).toHaveText('Lorebucheintrag 1 in Harbour L10n bearbeiten');
         await check(card(page, 3).locator('.scratchpad-change-reason')).toContainText('Lorebook scanDepth muss eine ganze Zahl von 0 bis 1000 sein oder null für den Buchstandard.');
 
@@ -269,7 +269,7 @@ for (const phone of [false, true]) {
         popup = dialog(page);
         await popup.locator('.scratchpad-review-editor').fill('2');
         await popup.locator('.popup-button-ok').click();
-        await check(page.locator('#toast-container')).toContainText('Verwende eine Zahl von 0 bis 1 für talkativeness.');
+        await check(page.locator('#toast-container')).toContainText('Verwende eine Zahl von 0 bis 1 für Gesprächigkeit.');
 
         // A client failure is shown in the interface language, not as an English fragment.
         await page.route('**/api/scratchpad/send', route => route.fulfill({ status: 418, contentType: 'application/json', body: '{}' }), { times: 1 });
