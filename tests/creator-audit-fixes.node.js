@@ -257,3 +257,14 @@ test('a downloaded damaged recovery copy is named after its draft where any of i
     assert.equal(creatorRecoveryFileName('\u0000not json at all', lateEvening), 'catelier-damaged-recovery-2026-12-02.json');
     assert.equal(creatorRecoveryFileName('null', lateEvening), 'catelier-damaged-recovery-2026-12-02.json');
 });
+
+test('a downloaded damaged previous recovery copy gets its own name, so it never replaces the current copy\'s file', async () => {
+    const { creatorRecoveryFileName } = await import('../public/scripts/creator/export.js');
+    const lateEvening = new Date(2026, 11, 2, 23, 59);
+    const damaged = '{"draft": {"schema": 1, "id": "broken_draft-7", "card": {"data": {"name": "Mi';
+    assert.equal(creatorRecoveryFileName(damaged, lateEvening, true), 'catelier-damaged-previous-recovery-broken-draft-7-2026-12-02.json');
+    assert.notEqual(creatorRecoveryFileName(damaged, lateEvening, true), creatorRecoveryFileName(damaged, lateEvening));
+    assert.equal(creatorRecoveryFileName(JSON.stringify({ draft: { schema: 99, id: 'newer', card: { data: { name: ' Mïra / Vale! ' } } } }), lateEvening, true), 'catelier-damaged-previous-recovery-mïra-vale-2026-12-02.json');
+    assert.equal(creatorRecoveryFileName('\u0000not json at all', lateEvening, true), 'catelier-damaged-previous-recovery-2026-12-02.json');
+    assert.equal(creatorRecoveryFileName(damaged, lateEvening, false), 'catelier-damaged-recovery-broken-draft-7-2026-12-02.json');
+});

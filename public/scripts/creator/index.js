@@ -203,8 +203,15 @@ class CreatorWorkspace {
                 return;
             }
             this.session.discardRecovery(true);
+            // Any notice about the copy just cleared is out of date; home() shows the current copy's notice again if it still applies.
+            this.status('');
             void this.run(() => this.home());
         }, false, 'creator-chip-btn'));
+        if (previousRecovery?.damaged) welcomeActions.append(button('Download it first', () => this.run(() => {
+            const text = this.session.recoveryText(true);
+            if (!text) throw new Error('The damaged previous local recovery copy is no longer on this device.');
+            downloadCreatorFile(text, creatorRecoveryFileName(text, new Date(), true));
+        }), false, 'creator-chip-btn'));
         welcome.append(welcomeCopy, welcomeActions);
         hub.append(welcome);
 
