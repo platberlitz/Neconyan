@@ -53,6 +53,7 @@
 - PR #1079 (2026-12-02) `fix(extensions): install for all users into the right folder`
 - PR #1080 (2026-12-02) `fix(chat): unblock reopened chats and hold saves while backgrounded`
 - PR #1081 (2026-12-02) `feat(characters): separate display name and character name`
+- PR #1082 (2026-12-02) `test(chat): pin that a failed group open leaves a newer open alone`
 
 ## v1.6.1
 
