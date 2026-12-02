@@ -43,6 +43,7 @@ export const SAFE_GIT_ENVIRONMENT_KEYS = Object.freeze([
 const STRIPPED_ENVIRONMENT_KEYS = new Set(['EDITOR', 'VISUAL', 'PAGER', 'SSH_ASKPASS', 'PREFIX']);
 const PROXY_ENVIRONMENT_KEYS = ['http_proxy', 'https_proxy', 'all_proxy'];
 const DEFAULT_GIT_HTTP_TIMEOUT_MS = 5 * 60 * 1000;
+const DEFAULT_GIT_CLONE_STALL_TIMEOUT_MS = 5 * 60 * 1000;
 const DEFAULT_GIT_HTTP_MAX_BYTES = 512 * 1024 * 1024;
 
 /**
@@ -146,8 +147,22 @@ async function collectRequestBody(body) {
 async function* emptyBody() {}
 
 /**
+ * @param {AsyncIterable<Uint8Array>} body
+ * @param {(error: unknown) => void} onError
+ */
+async function* rememberBodyError(body, onError) {
+    try {
+        yield* body;
+    } catch (error) {
+        onError(error);
+        throw error;
+    }
+}
+
+/**
  * HTTP client for isomorphic-git that validates every request, connects only to the validated
- * address and refuses redirects.
+ * address and refuses redirects. `transportError` keeps the first failed response body, because
+ * isomorphic-git reads a branch list that fails part way as an empty repository.
  * @param {{ target: { url: URL, hostname: string, addresses: string[] }, allowPrivate?: boolean, timeoutMs?: number, maxBytes?: number }} options
  */
 export function createSafeGitHttpClient({
@@ -156,7 +171,9 @@ export function createSafeGitHttpClient({
     timeoutMs = DEFAULT_GIT_HTTP_TIMEOUT_MS,
     maxBytes = DEFAULT_GIT_HTTP_MAX_BYTES,
 }) {
-    return {
+    const client = {
+        /** @type {unknown} */
+        transportError: null,
         /**
          * @param {{ url: string, method?: string, headers?: Record<string, string>, body?: AsyncIterable<Uint8Array> | Uint8Array[], signal?: AbortSignal }} request
          */
@@ -187,10 +204,13 @@ export function createSafeGitHttpClient({
                 statusCode: response.status,
                 statusMessage: response.statusText,
                 headers: Object.fromEntries(response.headers.entries()),
-                body: response.body ?? emptyBody(),
+                body: response.body
+                    ? rememberBodyError(response.body, (error) => { client.transportError ??= error; })
+                    : emptyBody(),
             };
         },
     };
+    return client;
 }
 
 const WINDOWS_RESERVED_NAMES = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]|conin\$|conout\$)(?:\..*)?$/i;
@@ -358,9 +378,16 @@ class SimpleGitClient {
         }
 
         const target = await validateGitRemote(url, remotePolicy);
-        const git = createSafeSimpleGit(path.dirname(path.resolve(localPath)), { resolve: getGitCurlResolveEntry(target) });
+        // Git runs in the destination's parent folder, so a relative destination would be resolved twice.
+        const destination = path.resolve(localPath);
+        const git = createSafeSimpleGit(path.dirname(destination), {
+            resolve: getGitCurlResolveEntry(target),
+            timeout: { block: DEFAULT_GIT_CLONE_STALL_TIMEOUT_MS },
+        });
         cloneOptions['--no-recurse-submodules'] = null;
-        await git.clone(target.url.href, localPath, cloneOptions);
+        // Progress output keeps a slow download alive; a stalled one stops at the block timeout.
+        cloneOptions['--progress'] = null;
+        await git.clone(target.url.href, destination, cloneOptions);
     }
 }
 
@@ -411,6 +438,9 @@ class IsomorphicGitClient {
                 singleBranch: depth !== undefined || Boolean(branch),
                 noCheckout: true,
             });
+            if (http.transportError) {
+                throw http.transportError;
+            }
 
             const headOid = await git.resolveRef({ fs, dir: localPath, ref: 'HEAD' });
             await assertSafeIsomorphicGitTree(git, localPath, headOid);
@@ -420,7 +450,7 @@ class IsomorphicGitClient {
             if (!existedBefore) {
                 fs.rmSync(localPath, { recursive: true, force: true });
             }
-            throw error;
+            throw http.transportError ?? error;
         }
     }
 }

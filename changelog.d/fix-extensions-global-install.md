@@ -1,0 +1,1 @@
+**Install for all users** works again for extensions from a Git address, instead of failing with 'Could not install the extension. Try again in a moment.', and a failed install now tells you why, such as a wrong address or branch, or a repository with no manifest.json.
