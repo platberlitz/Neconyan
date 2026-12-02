@@ -37,15 +37,41 @@ export async function creatorUsesServer() {
     return prefersServerReplies();
 }
 
+function assertServerSources(draft, proposal) {
+    if ((proposal.dossierBefore !== undefined && proposal.dossierBefore !== draft.dossier)
+        || (proposal.formatBefore !== undefined && proposal.formatBefore !== draft.style)
+        || (proposal.targetsBefore !== undefined && proposal.targetsBefore !== creatorTargetsSignature(draft))) throw new Error('The Dossier or writing format changed. The saved server result is still available.');
+}
+
 export function importCreatorServerProposal(draft, result) {
     const index = draft.proposals.findIndex(item => item.id === result.proposal?.id);
     if (index < 0) throw new Error('This proposal changed while the server was writing. The saved server result is still available.');
     const proposal = result.proposal;
-    if ((proposal.dossierBefore !== undefined && proposal.dossierBefore !== draft.dossier)
-        || (proposal.formatBefore !== undefined && proposal.formatBefore !== draft.style)
-        || (proposal.targetsBefore !== undefined && proposal.targetsBefore !== creatorTargetsSignature(draft))) throw new Error('The Dossier or writing format changed. The saved server result is still available.');
+    assertServerSources(draft, proposal);
     // Results saved before field regeneration named its field can only replace an untouched proposal.
     draft.proposals[index] = mergeCreatorServerProposal(draft.proposals[index], result.before, proposal, { field: result.reviseField ?? null, exact: Boolean(result.workingProposal && !result.reviseField) });
+}
+
+function holdsServerResult(current, result) {
+    const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+    const written = result.proposal;
+    if (same(current, written)) return true;
+    if (result.reviseField) {
+        const change = proposal => proposal?.changes?.find(item => item.field === result.reviseField);
+        return same(change(current), change(written)) && !same(change(written), change(result.before));
+    }
+    const progress = proposal => ({ phase: proposal?.plan?.phase, next: proposal?.plan?.next, steps: proposal?.plan?.steps });
+    return same(progress(current), progress(written)) && !same(progress(written), progress(result.before));
+}
+
+/** A result already in the draft is left as it is, and one whose proposal is gone comes back for review. */
+export function recoverCreatorServerProposal(draft, result) {
+    const proposal = result.proposal;
+    const current = draft.proposals.find(item => item.id === proposal?.id);
+    if (current && holdsServerResult(current, result)) return;
+    if (current) return importCreatorServerProposal(draft, result);
+    assertServerSources(draft, proposal);
+    draft.proposals.push(structuredClone(proposal));
 }
 
 /** Closing the page only drops observation; Cancel explicitly stops the saved job. */
@@ -169,7 +195,7 @@ export function renderCreatorServerRequests(workspace, actions) {
                         result.append(field);
                     }
                     if (state.result?.proposal && finished(state.job)) result.append(button('Recover proposal for review', () => workspace.run(async () => {
-                        if (!workspace.edit(next => importCreatorServerProposal(next, state.result))) return;
+                        if (!workspace.edit(next => recoverCreatorServerProposal(next, state.result))) return;
                         clearTimeout(workspace.timer); await workspace.session.save();
                         const merged = workspace.session.draft.proposals.find(item => item.id === state.result.proposal.id);
                         workspace.proposal(merged ?? state.result.proposal);

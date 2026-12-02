@@ -1,6 +1,7 @@
 /* global document, window */
 import { expect } from '@playwright/test';
 import { test, MODEL } from './neconyan-conversation-durable-fixture.js';
+import { createCreatorDraft } from '../public/scripts/creator/model.js';
 
 const KIT = { name: 'Model design', pattern: '/\\[S: ([^\\]]+)\\]/g', replacement: '<b>$1</b>', sample: '[S: ready]', instructions: 'Append [S: a short status].' };
 
@@ -201,4 +202,46 @@ test('Catelier fields, scroll restore and server errors behave in the page', asy
     expect(await request({ path: 'save', body: { draft: null } })).toEqual({ message: 'This request is too large for the server. Make it smaller and try again.', code: 'PAYLOAD_TOO_LARGE', status: 413 });
     await page.unroute(saves);
     expect(await request({ path: 'macro-preview', size: 25 * 1024 * 1024 })).toEqual({ message: 'This request is too large for the server. Make it smaller and try again.', code: 'PAYLOAD_TOO_LARGE', status: 413 });
+});
+
+test('Catelier Undo keeps a Creator name typed after the step it undoes', async ({ app }) => {
+    test.setTimeout(180000);
+    const account = await app.account();
+    const headers = { ...account.headers, 'X-Neconyan-Account': 'default-user' };
+    const draft = createCreatorDraft({ id: 'undo-author', avatar: account.avatar, revision: 'library-revision', card: {
+        spec: 'chara_card_v3', spec_version: '3.0', data: { name: 'Undo Mira', creator: 'Alice', description: 'Old description.' },
+    } });
+    const saved = await account.context.request.post('/api/creator/save', { headers, data: { draft, expectedRevision: null } });
+    expect(saved.ok(), await saved.text()).toBe(true);
+    const stored = async () => (await (await account.context.request.post('/api/creator/get', { headers, data: { id: draft.id } })).json()).draft;
+
+    const page = await account.open({ workspace: false });
+    await page.getByRole('button', { name: 'Choose a character', exact: true }).click();
+    await page.locator('#sb_character_tab_creator').click();
+    const creator = page.locator('#sb_character_creator_panel');
+    await creator.locator('.creator-draft-list').getByRole('button', { name: 'Undo Mira', exact: true }).click();
+    await creator.getByRole('button', { name: 'Identity', exact: true }).click();
+    const description = creator.getByLabel('Description', { exact: true });
+    await description.fill('New description.');
+    await description.blur();
+    await creator.getByRole('button', { name: 'Details', exact: true }).click();
+    const author = creator.getByLabel('Creator', { exact: true });
+    await expect(author).toHaveValue('Alice');
+    await author.fill('Bob');
+    await author.blur();
+    await expect.poll(async () => (await stored()).card.data.creator, { timeout: 20000 }).toBe('Bob');
+
+    await creator.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(author).toHaveValue('Bob');
+    await expect.poll(async () => (await stored()).card.data.description, { timeout: 20000 }).toBe('Old description.');
+    expect((await stored()).card.data.creator).toBe('Bob');
+    await creator.getByRole('button', { name: 'Identity', exact: true }).click();
+    await expect(description).toHaveValue('Old description.');
+
+    await creator.getByRole('button', { name: 'Redo', exact: true }).click();
+    await expect(description).toHaveValue('New description.');
+    await creator.getByRole('button', { name: 'Details', exact: true }).click();
+    await expect(author).toHaveValue('Bob');
+    await expect.poll(async () => (await stored()).card.data.description, { timeout: 20000 }).toBe('New description.');
+    expect((await stored()).card.data.creator).toBe('Bob');
 });

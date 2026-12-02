@@ -334,14 +334,87 @@ export function normalizeCreatorDraft(draft) {
     return { ...draft, history, future };
 }
 
-function rebaseUndo(entries, before, after) {
-    if (!entries.length) return entries;
-    try {
-        const patch = diffValue(after, applyPatch(before, entries.at(-1)));
-        return boundedUndo(patch ? [...entries.slice(0, -1), mark(patch)] : entries.slice(0, -1));
-    } catch {
-        return [];
+const hasIds = list => list.every(item => isRecord(item) && typeof item.id === 'string') && new Set(list.map(item => item.id)).size === list.length;
+
+/**
+ * `undone` is what an undo step restores from `base`; `change` is an edit made after that step without
+ * a step of its own. The result restores the step but keeps the edit. Where both touch the same value,
+ * the later edit wins.
+ */
+function keepChange(undone, base, change) {
+    if (!change) return undone;
+    if (undone === base || sameValue(undone, base)) return applyPatch(base, change);
+    if (isRecord(change.o) && isRecord(undone) && isRecord(base)) {
+        const result = {};
+        for (const key of definedKeys(undone)) if (!own(change.o, key)?.d) setKey(result, key, undone[key]);
+        for (const key of Object.keys(change.o)) {
+            if (!change.o[key].d) setKey(result, key, keepChange(own(undone, key), own(base, key), change.o[key]));
+        }
+        if (!Array.isArray(change.k)) return result;
+        const ordered = {};
+        for (const key of [...change.k, ...Object.keys(result)]) if (Object.hasOwn(result, key) && !Object.hasOwn(ordered, key)) setKey(ordered, key, result[key]);
+        return ordered;
     }
+    const changed = applyPatch(base, change);
+    if (Array.isArray(undone) && Array.isArray(base) && Array.isArray(changed)) {
+        if (hasIds(undone) && hasIds(base) && hasIds(changed)) return keepListChange(undone, base, changed);
+        if (Array.isArray(change.e) && undone.length === base.length) {
+            const [start, end] = change.a;
+            return undone.map((item, index) => index < start || index >= base.length - end || !change.e[index - start] ? item : keepChange(item ?? null, base[index] ?? null, change.e[index - start]));
+        }
+    }
+    return changed;
+}
+
+/**
+ * Lists of items with ids, such as proposals, merge item by item. An item the later edit added or
+ * rewrote stays even where the undo step would remove it, so Undo never drops writing that arrived after it.
+ */
+function keepListChange(undone, base, changed) {
+    const before = new Map(base.map(item => [item.id, item]));
+    const after = new Map(changed.map(item => [item.id, item]));
+    const result = [];
+    for (const item of undone) {
+        if (!after.has(item.id)) {
+            if (!before.has(item.id)) result.push(item);
+            continue;
+        }
+        const old = before.get(item.id);
+        result.push(old ? keepChange(item, old, diffValue(old, after.get(item.id))) : after.get(item.id));
+    }
+    const placed = new Set(result.map(item => item.id));
+    changed.forEach((item, index) => {
+        if (placed.has(item.id) || (before.has(item.id) && sameValue(before.get(item.id), item))) return;
+        const previous = changed.slice(0, index).reverse().find(other => placed.has(other.id));
+        result.splice(previous ? result.findIndex(other => other.id === previous.id) + 1 : 0, 0, item);
+        placed.add(item.id);
+    });
+    return result;
+}
+
+/** Rewrites each step so it still restores only the author's own edit after `change`, an edit without a step of its own. */
+function rebaseUndo(entries, before, change) {
+    if (!entries.length || !change) return entries;
+    const rebased = [];
+    let base = before;
+    let moved = applyPatch(before, change);
+    let delta = change;
+    let index = entries.length - 1;
+    for (; index >= 0 && delta; index--) {
+        let undone;
+        try {
+            undone = applyPatch(base, entries[index]);
+        } catch {
+            return boundedUndo(rebased);
+        }
+        const kept = keepChange(undone, base, delta);
+        const patch = diffValue(moved, kept);
+        if (patch) rebased.unshift(mark(patch));
+        delta = diffValue(undone, kept);
+        base = undone;
+        moved = kept;
+    }
+    return boundedUndo([...entries.slice(0, index + 1), ...rebased]);
 }
 
 /** 'undo' when the edit that produced this draft was too large to keep as an undo step, 'redo' when an undo could not keep its redo step, otherwise null. */
@@ -374,9 +447,11 @@ export function editCreatorDraft(draft, operation, { record = true } = {}) {
         // A change too large to undo goes in without wiping the steps before it.
         history = skipped ? applicableUndo(after, kept, entry) : entry ? boundedUndo([...kept, entry]) : kept;
         if (patch || merge) future = [];
-    } else if (diffValue(after, before)) {
-        history = rebaseUndo(history, before, after);
-        future = rebaseUndo(future, before, after);
+    } else {
+        // Catelier's own writing, account settings and server results have no step, and Undo and Redo keep them.
+        const change = diffValue(before, after);
+        history = rebaseUndo(history, before, change);
+        future = rebaseUndo(future, before, change);
     }
     next.history = history;
     next.future = future;
