@@ -26,6 +26,7 @@
 - When **Catelier** finds a local recovery copy it can't open, **Download it first** now saves that copy to your device exactly as it was kept before you press **Discard damaged local recovery**, and the damaged-copy notice now goes away once you discard it.
 - In all 17 languages, **Scratchpad** now appears translated, including its change cards, **Review**, the **Context** tab, quick prompts, counts and error messages.
 - When **Catelier** finds a previous local version it can't open, **Download it first** now saves that copy to your device exactly as it was kept before you press **Clear previous local recovery**, and a notice asking you to clear it now goes away once you do.
+- Tapping one chat and then quickly another now opens the one you tapped last, instead of sometimes leaving an empty chat or an error when the first one was still opening or could not be loaded.
 
 ### Merged Staging PRs
 - PR #1053 (2026-11-29) `fix(i18n): localise dynamic interface captions`
@@ -59,6 +60,7 @@
 - PR #1081 (2026-12-02) `feat(characters): separate display name and character name`
 - PR #1082 (2026-12-02) `test(chat): pin that a failed group open leaves a newer open alone`
 - PR #1083 (2026-12-02) `fix(catelier): keep huge lorebooks working and fix audit bugs`
+- PR #1084 (2026-12-02) `fix(chat): keep the last tapped chat when an older open fails`
 - PR #1085 (2026-12-02) `feat(catelier): save a damaged local recovery copy before discarding it`
 - PR #1086 (2026-12-02) `docs(agents): correct the catelier text input note`
 - PR #1087 (2026-12-02) `fix(i18n): translate Scratchpad interface across all 17 non-English locales`
