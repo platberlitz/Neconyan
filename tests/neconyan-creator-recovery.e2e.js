@@ -1,4 +1,4 @@
-/* global localStorage */
+/* global document, localStorage */
 import { expect } from '@playwright/test';
 import { test, MODEL } from './neconyan-conversation-durable-fixture.js';
 import { fileURLToPath } from 'node:url';
@@ -154,7 +154,7 @@ for (const phone of [false, true]) {
         expect(await stored()).toEqual([current, null]);
     });
 
-    test(`Creator explains two damaged local recovery copies in one notice and updates it as each goes on ${phone ? 'phone' : 'desktop'}`, async ({ app }) => {
+    test(`Creator explains two damaged local recovery copies in one notice, names the copy each download saves and updates both as each goes on ${phone ? 'phone' : 'desktop'}`, async ({ app }) => {
         test.setTimeout(120000);
         const account = await app.account({ phone });
         const key = 'neconyan.creator.recovery:default-user';
@@ -175,11 +175,50 @@ for (const phone of [false, true]) {
         await expect(status).toHaveAttribute('data-error', 'true');
         await expect(creator.getByRole('button', { name: 'Discard damaged local recovery', exact: true })).toBeVisible();
         await expect(creator.getByRole('button', { name: 'Clear previous local recovery', exact: true })).toBeVisible();
+        // Two download buttons each say which copy they save, beside the button that removes that copy.
+        const downloadCurrent = creator.getByRole('button', { name: 'Download current copy', exact: true });
+        const downloadPrevious = creator.getByRole('button', { name: 'Download previous copy', exact: true });
+        await expect(downloadCurrent).toBeVisible();
+        await expect(downloadPrevious).toBeVisible();
+        await expect(creator.getByRole('button', { name: 'Download it first', exact: true })).toHaveCount(0);
+        const actions = creator.locator('.creator-welcome-actions');
+        const labels = await actions.locator(':scope > *').evaluateAll(nodes => nodes.map(node => node.textContent.trim()));
+        expect(labels.indexOf('Download current copy')).toBe(labels.indexOf('Discard damaged local recovery') + 1);
+        expect(labels.indexOf('Download previous copy')).toBe(labels.indexOf('Clear previous local recovery') + 1);
+        // Each label stays on one line, unclipped and inside the card, at full touch height on phones.
+        const fit = await actions.evaluate(root => {
+            const area = root.getBoundingClientRect();
+            return [...root.children].filter(node => node.textContent.trim().startsWith('Download')).map(node => {
+                const box = node.getBoundingClientRect();
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                return { lines: new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size, clipped: node.scrollWidth > node.clientWidth, inside: box.left >= area.left - 0.5 && box.right <= area.right + 0.5, height: box.height };
+            });
+        });
+        expect(fit).toHaveLength(2);
+        for (const button of fit) {
+            expect(button).toMatchObject({ lines: 1, clipped: false, inside: true });
+            expect(button.height).toBeGreaterThanOrEqual(phone ? 44 : 0);
+        }
+        await downloadPrevious.scrollIntoViewIfNeeded();
         await page.screenshot({ path: screenshot(`creator-damaged-both-recovery-${phone ? 'phone' : 'desktop'}`) });
+        const currentDownload = page.waitForEvent('download');
+        await downloadCurrent.click();
+        const currentFile = await currentDownload;
+        expect(currentFile.suggestedFilename()).toMatch(/^catelier-damaged-recovery-broken-draft-\d{4}-\d{2}-\d{2}\.json$/);
+        expect((await fs.readFile(await currentFile.path())).equals(Buffer.from(damaged.replace('old_draft', 'broken_draft'), 'utf8'))).toBe(true);
+        const previousDownload = page.waitForEvent('download');
+        await downloadPrevious.click();
+        const previousFile = await previousDownload;
+        expect(previousFile.suggestedFilename()).toMatch(/^catelier-damaged-previous-recovery-old-draft-\d{4}-\d{2}-\d{2}\.json$/);
+        expect((await fs.readFile(await previousFile.path())).equals(Buffer.from(damaged, 'utf8'))).toBe(true);
         await creator.getByRole('button', { name: 'Discard damaged local recovery', exact: true }).click();
         await expect(creator.getByRole('button', { name: 'Discard damaged local recovery', exact: true })).toHaveCount(0);
-        // With the current copy gone, the notice describes only the previous copy.
+        // With the current copy gone, the notice describes only the previous copy and its button goes back to the short label.
         await expect(status.locator('span')).toHaveText(/^The previous local recovery copy on this device is damaged/);
+        await expect(downloadCurrent).toHaveCount(0);
+        await expect(downloadPrevious).toHaveCount(0);
+        await expect(creator.getByRole('button', { name: 'Download it first', exact: true })).toHaveCount(1);
         expect(await stored()).toEqual([null, damaged]);
         await creator.getByRole('button', { name: 'Clear previous local recovery', exact: true }).click();
         await creator.getByRole('button', { name: 'Confirm clear previous local recovery', exact: true }).click();

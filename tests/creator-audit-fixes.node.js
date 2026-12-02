@@ -280,3 +280,15 @@ test('a damaged previous recovery copy gets its own notice, and one notice cover
     // A failed save keeps the status line for its own message, so home() passes no previous notice then.
     assert.match(source('../public/scripts/creator/index.js'), /creatorDamagedRecoveryNotice\(stored\?\.damaged, previousRecovery\?\.damaged && !saveFailed\)/);
 });
+
+test('two damaged recovery copies get download buttons that name their copy, and one damaged copy keeps the short label', async () => {
+    const { creatorDamagedRecoveryDownloadLabel } = await import('../public/scripts/creator/export.js');
+    assert.equal(creatorDamagedRecoveryDownloadLabel(false, false), 'Download it first');
+    assert.equal(creatorDamagedRecoveryDownloadLabel(true, false), 'Download it first');
+    assert.equal(creatorDamagedRecoveryDownloadLabel(false, true), 'Download current copy');
+    assert.equal(creatorDamagedRecoveryDownloadLabel(true, true), 'Download previous copy');
+    const home = source('../public/scripts/creator/index.js');
+    assert.match(home, /const bothDamaged = Boolean\(stored\?\.damaged && previousRecovery\?\.damaged\);/);
+    assert.match(home, /button\(creatorDamagedRecoveryDownloadLabel\(false, bothDamaged\), \(\) => this\.run\(\(\) => \{\s+const text = this\.session\.recoveryText\(\);/);
+    assert.match(home, /button\(creatorDamagedRecoveryDownloadLabel\(true, bothDamaged\), \(\) => this\.run\(\(\) => \{\s+const text = this\.session\.recoveryText\(true\);/);
+});
