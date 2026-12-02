@@ -1,1 +1,0 @@
-When **Catelier** finds a previous local version it can't open, a notice now says so and explains that **Download it first** keeps a copy as a file and **Clear previous local recovery** removes it, and when both local copies are damaged one notice covers both.
