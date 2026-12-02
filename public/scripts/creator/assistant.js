@@ -7,7 +7,7 @@ import { element, button, textField } from './fields.js';
 import { requestCreatorConnection, withCreatorAbort } from './connection.js';
 import { creatorPrefill, joinCreatorPrefill } from './prefill.js';
 import { collectGenerationStream } from '../generation-stream-result.js';
-import { updateCreatorLiveReply } from './live-reply.js';
+import { clearCreatorLiveReply, updateCreatorLiveReply } from './live-reply.js';
 import { assertCreatorReplyNotRefused } from './refusal.js';
 import { anyAbortSignal } from './abort-signals.js';
 
@@ -26,8 +26,7 @@ export async function requestCreatorReply(workspace, draft, messages, { signal, 
     const controller = new AbortController();
     const requestSignal = anyAbortSignal([signal, controller.signal]);
     workspace.requestController = controller;
-    workspace.liveReply = null;
-    workspace.host?.querySelector('[data-creator-live-reply]')?.remove();
+    clearCreatorLiveReply(workspace);
     workspace.syncRequestControls?.();
     try {
         const reply = await withCreatorAbort(() => sendCreatorReply(workspace, draft, messages, { signal: requestSignal, isCurrent, recovery }), requestSignal);

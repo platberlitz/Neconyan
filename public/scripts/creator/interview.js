@@ -30,9 +30,23 @@ export function interviewExample(draft, turnId) {
     return `Interviewer: ${question.text}\n{{char}}: ${reply.text}`;
 }
 
+// Miso, Taro and Nori ship with Neconyan, so the redraw after each reply does not wait for the server again.
+const bundledCollaborators = new WeakMap();
+
+function collaborators(session) {
+    session.assertOwner();
+    if (!bundledCollaborators.has(session)) {
+        bundledCollaborators.set(session, session.request('collaborators').catch(error => {
+            bundledCollaborators.delete(session);
+            throw error;
+        }));
+    }
+    return bundledCollaborators.get(session);
+}
+
 export async function renderInterview(workspace, main) {
     const id = workspace.session.draft.id;
-    const { assistants: defaults } = await workspace.session.request('collaborators');
+    const { assistants: defaults } = await collaborators(workspace.session);
     if (!main.isConnected || workspace.session.draft.id !== id) return;
     const translate = globalThis.SillyTavern?.getContext?.()?.translate ?? (text => text);
     const copyAssistant = profile => ({ id: profile.id, name: profile.name, instructions: [profile.personality, profile.summary].filter(Boolean).join('\n\n'), examples: profile.examples || '', avatar: profile.avatar || '' });

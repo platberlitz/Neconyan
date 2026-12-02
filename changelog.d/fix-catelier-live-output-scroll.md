@@ -1,0 +1,1 @@
+When **Catelier** starts writing a field suggestion, an **Interview** reply or another live answer, the page no longer jumps on iPhone or when you're near the top of the page; the button you tapped stays where it was while **Live model output** fills in at the top of the section, and a finished **Interview** reply no longer flicks the page to the top and back.

@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
+import { expectFieldSuggestionsKeepPlace, openStreamingCatelier } from './neconyan-creator-live-output-helpers.js';
 
 // Safari reports 'The string did not match the expected pattern.' when an HTML error page is read as JSON.
 test.use({ browserName: 'webkit' });
@@ -32,4 +33,12 @@ test('Catelier turns oversized and HTML server answers into plain errors in WebK
     await page.unroute(saves);
 
     expect(await request({ path: 'macro-preview', size: 25 * 1024 * 1024 })).toEqual(TOO_LARGE);
+});
+
+// iPhones before Safari 27 have no scroll anchoring, so live output opening above the reader moved the page.
+// eslint-disable-next-line playwright/expect-expect -- The shared live-output helper holds the assertions.
+test('Catelier keeps an iPhone reader in place while live output streams in WebKit', async ({ app }) => {
+    test.setTimeout(300000);
+    const { creator } = await openStreamingCatelier(app, { phone: true, anchoring: false });
+    await expectFieldSuggestionsKeepPlace(app, creator);
 });

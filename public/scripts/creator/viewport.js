@@ -23,6 +23,48 @@ export function rememberCreatorViewport(host) {
     return restore;
 }
 
+const SCROLLING = new Set(['auto', 'scroll', 'overlay']);
+// Scroll positions are whole pixels (WebKit rounds down), so what a correction could not scroll joins the next one.
+const unscrolled = new WeakMap();
+
+/**
+ * Output that appears, grows or goes away at the top of `container` leaves the text below it where the reader sees it.
+ * Safari before 27 has no scroll anchoring, and other browsers skip it when the view starts above `container`.
+ */
+export function keepCreatorPlace(container, skip, change) {
+    const anchor = [...container.children].find(node => !node.matches(skip) && node.getClientRects().length);
+    const before = anchor?.getBoundingClientRect().top;
+    // Checked before the change, which can clamp the scroll position when the page gets shorter.
+    const carried = unscrolled.get(container);
+    const rest = carried && carried.node.scrollTop === carried.top ? carried.rest : 0;
+    change();
+    if (before === undefined || !anchor.isConnected) return;
+    let shift = anchor.getBoundingClientRect().top - before;
+    // Browser scroll anchoring may already have kept the place.
+    if (Math.abs(shift) < 1) return;
+    const doc = container.ownerDocument;
+    const scrollers = [];
+    let bottom = doc.defaultView.innerHeight;
+    for (let node = container.parentElement; node; node = node.parentElement) {
+        if (node !== doc.scrollingElement && !SCROLLING.has(getComputedStyle(node).overflowY)) continue;
+        scrollers.push(node);
+        if (node !== doc.scrollingElement) bottom = Math.min(bottom, node.getBoundingClientRect().bottom);
+    }
+    // A change below the view moves nothing the reader can see.
+    if (before >= bottom) return;
+    shift += rest;
+    unscrolled.delete(container);
+    for (const node of scrollers) {
+        const top = node.scrollTop;
+        node.scrollTop = top + shift;
+        shift -= node.scrollTop - top;
+        if (Math.abs(shift) < 1) {
+            unscrolled.set(container, { node, top: node.scrollTop, rest: shift });
+            return;
+        }
+    }
+}
+
 const FOCUSABLE = 'button, input, textarea, select, summary, a[href], [tabindex]:not([tabindex="-1"])';
 
 function focusName(node) {
