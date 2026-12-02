@@ -1617,7 +1617,8 @@ export async function openSavedGroupChat(groupId, chatName, navigationGuard = ()
     const rollback = () => {
         // getGroupChat claims one generation. A further bump while this group is still selected means later
         // work owns the chat (another open, a new chat or a reload, or a swipe once it shows), so leave it be.
-        // reportVanishedGroupOpen deselects the group before its bump, so it never stops a rollback here.
+        // This open passes readOnlyRoute, so getGroupChat reports a vanished group or chat quietly: it only logs
+        // and returns before deselecting or bumping the generation, so it never stops a rollback here.
         if (selected_group === group.id && getChatGeneration() !== generation + 1) {
             return;
         }
