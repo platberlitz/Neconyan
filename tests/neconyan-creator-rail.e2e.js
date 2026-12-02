@@ -47,7 +47,7 @@ for (const phone of [false, true]) {
         await expect(creator.locator('.creator-proposal')).toContainText('Character’s Note');
         await creator.getByRole('button', { name: 'Accept all fields', exact: true }).click();
         await rail.getByRole('button', { name: 'Prompts', exact: true }).click();
-        await expect(creator.getByLabel('Depth prompt', { exact: true })).toHaveValue('[Work: ship repairs]');
+        await expect(creator.getByLabel('Depth prompt / Character’s Note', { exact: true })).toHaveValue('[Work: ship repairs]');
         expect(app.provider.calls.some(call => call.messages?.some(message => message.content?.includes('Use bracketed categories.')))).toBe(true);
     });
 }
