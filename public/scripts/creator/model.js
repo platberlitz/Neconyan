@@ -430,6 +430,7 @@ export function editCreatorDraft(draft, operation, { record = true } = {}) {
     let history = current.history;
     let future = current.future;
     let skipped = false;
+    let stepped = false;
     if (record) {
         let merge = Boolean(textEditKey && previous?.key === textEditKey && Date.now() - previous.time < 1500 && history.length);
         let base = before;
@@ -446,6 +447,7 @@ export function editCreatorDraft(draft, operation, { record = true } = {}) {
         skipped = Boolean(entry) && entryBytes(entry) > CREATOR_UNDO_STEP_LIMIT;
         // A change too large to undo goes in without wiping the steps before it.
         history = skipped ? applicableUndo(after, kept, entry) : entry ? boundedUndo([...kept, entry]) : kept;
+        stepped = Boolean(entry) && !skipped;
         if (patch || merge) future = [];
     } else {
         // Catelier's own writing, account settings and server results have no step, and Undo and Redo keep them.
@@ -456,7 +458,8 @@ export function editCreatorDraft(draft, operation, { record = true } = {}) {
     next.history = history;
     next.future = future;
     if (skipped) skippedUndo.set(next, 'undo');
-    if (textEditKey) textEdits.set(next, { key: textEditKey, time: Date.now() });
+    // The next keystroke merges into the newest step, so only a keystroke that left a step of its own may claim it.
+    if (textEditKey && stepped) textEdits.set(next, { key: textEditKey, time: Date.now() });
     return validateCreatorDraft(next);
 }
 

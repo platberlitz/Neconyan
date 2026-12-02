@@ -16,7 +16,8 @@ import { translate, rendered } from './captions.js';
 import { formatLocaleSlots } from '../localization-format.js';
 import { purrkDepthCaption, purrkDisplayLabel } from '../purrks/captions.js';
 import { requestCreatorReply } from './assistant.js';
-import { button, element, expandButton } from './fields.js';
+import { button, commitTextInput, element, expandButton } from './fields.js';
+import { withCreatorTextEdit } from './model.js';
 
 const MODE_LABELS = Object.freeze({
     always: 'Always active',
@@ -226,6 +227,47 @@ function renderCreatorPurrkCard(workspace, item, index, expandedIds) {
         if (normalized) current.items[position] = { ...normalized, id: itemId };
         writeDraftPurrks(next, current);
     }, redraw);
+    const savedItem = () => getDraftPurrks(workspace.session.draft).items.find(entry => entry.id === itemId);
+
+    // Fields save as you type. The draft keeps Purrk text trimmed and keywords parsed, so a redraw mid-typing
+    // (an AI run finishing, say) shows the text as typed while it still matches what was saved.
+    const typedField = (input, prop, shown, commit) => {
+        const key = `${workspace.session.draft?.id}:${itemId}:${prop}`;
+        const typed = workspace._typedPurrkText;
+        input.value = typed?.key === key && typed.shown === shown(item) ? typed.text : shown(item);
+        input.id = `neconyan-purrk-field-${++fieldIds}`;
+        commitTextInput(input, value => {
+            const changed = commit(value);
+            const saved = savedItem();
+            if (changed !== false && saved) workspace._typedPurrkText = { key, text: value, shown: shown(saved) };
+            return changed;
+        });
+        return key;
+    };
+    // Number fields save each complete value and leave a blank or partial one alone until the field is left,
+    // which then settles it as before: blank counts as 0 and out-of-range values are clamped.
+    const numberField = (input, prop, shown, onSaved = () => {}) => {
+        const key = typedField(input, prop, shown, value => {
+            if (value === '' || input.validity.badInput) return true;
+            const changed = updateItem(target => { target[prop] = Number(value); });
+            onSaved();
+            return changed;
+        });
+        const settle = () => {
+            if (input.value !== shown(savedItem() ?? item)) {
+                withCreatorTextEdit(input.id, () => updateItem(target => { target[prop] = Number(input.value); }));
+            }
+            const saved = savedItem();
+            if (!saved) return;
+            if (workspace._typedPurrkText?.key === key) workspace._typedPurrkText = null;
+            if (input.value !== shown(saved)) input.value = shown(saved);
+            onSaved();
+        };
+        input.addEventListener('change', settle);
+        // A field redrawn while blank fires no change when left, so leaving it settles it too
+        // (switching to another app keeps it focused and leaves it alone).
+        input.addEventListener('blur', () => { if (document.activeElement !== input) settle(); });
+    };
 
     const toggleExpanded = () => {
         if (expandedIds.has(itemId)) expandedIds.delete(itemId);
@@ -289,15 +331,20 @@ function renderCreatorPurrkCard(workspace, item, index, expandedIds) {
 
     const labelInput = element('input', 'text_pole');
     labelInput.type = 'text';
-    labelInput.value = item.label;
-    if (item.labelOrigin) labelInput.addEventListener('input', () => {
-        updateItem(target => { delete target.labelOrigin; });
-        showLabel(item.label);
-    }, { once: true });
-    labelInput.addEventListener('change', () => {
-        // Update the caption in place: a redraw here would swap out the field the user just clicked into.
-        updateItem(target => { delete target.labelOrigin; target.label = labelInput.value; });
-        showLabel(labelInput.value.trim() || itemId);
+    typedField(labelInput, 'label', entry => entry.label, value => {
+        const changed = updateItem(target => {
+            delete target.labelOrigin;
+            target.label = value;
+            // A Purrk needs a label or a prompt, so a blank label on a blank Purrk keeps the label it opened with.
+            if (!value.trim() && !String(target.prompt ?? '').trim()) {
+                target.label = item.label;
+                if (item.labelOrigin) target.labelOrigin = item.labelOrigin;
+            }
+        });
+        // Update the caption in place: a redraw here would swap out the field being typed into.
+        const saved = savedItem();
+        if (saved) showLabel(purrkDisplayLabel(saved, translate));
+        return changed;
     });
 
     const modeSelect = selectControl(PURRK_MODES.map(mode => [mode, MODE_LABELS[mode] || mode]), item.mode);
@@ -313,8 +360,10 @@ function renderCreatorPurrkCard(workspace, item, index, expandedIds) {
         depthInput.type = 'number';
         depthInput.min = '0';
         depthInput.max = '9999';
-        depthInput.value = String(item.depth ?? 4);
-        depthInput.addEventListener('change', () => updateItem(target => { target.depth = Number(depthInput.value); }, true));
+        numberField(depthInput, 'depth', entry => String(entry.depth ?? 4), () => {
+            const saved = savedItem();
+            if (saved) placeBadge.textContent = purrkDepthCaption(saved, translate);
+        });
 
         const roleSelect = selectControl(PURRK_ROLES.map(role => [role, role.charAt(0).toUpperCase() + role.slice(1)]), item.role);
         roleSelect.addEventListener('change', () => updateItem(target => { target.role = roleSelect.value; }, true));
@@ -325,8 +374,7 @@ function renderCreatorPurrkCard(workspace, item, index, expandedIds) {
     cooldownInput.type = 'number';
     cooldownInput.min = '0';
     cooldownInput.max = '50';
-    cooldownInput.value = String(item.cooldownTurns ?? 0);
-    cooldownInput.addEventListener('change', () => updateItem(target => { target.cooldownTurns = Number(cooldownInput.value); }));
+    numberField(cooldownInput, 'cooldownTurns', entry => String(entry.cooldownTurns ?? 0));
     grid.append(field('Cooldown turns', cooldownInput));
     details.append(grid);
 
@@ -334,8 +382,7 @@ function renderCreatorPurrkCard(workspace, item, index, expandedIds) {
         const kwInput = element('input', 'text_pole');
         kwInput.type = 'text';
         kwInput.placeholder = 'flustered, blush, compliment';
-        kwInput.value = (item.keywords || []).join(', ');
-        kwInput.addEventListener('change', () => updateItem(target => { target.keywords = kwInput.value; }));
+        typedField(kwInput, 'keywords', entry => (entry.keywords || []).join(', '), value => updateItem(target => { target.keywords = value; }));
         details.append(field('Keywords (comma-separated)', kwInput, { expand: true }));
     }
 
@@ -343,23 +390,20 @@ function renderCreatorPurrkCard(workspace, item, index, expandedIds) {
         const condInput = element('input', 'text_pole');
         condInput.type = 'text';
         condInput.placeholder = 'Activate when the conversation becomes tense or defensive';
-        condInput.value = item.condition || '';
-        condInput.addEventListener('change', () => updateItem(target => { target.condition = condInput.value; }));
+        typedField(condInput, 'condition', entry => entry.condition || '', value => updateItem(target => { target.condition = value; }));
         details.append(field('Scene trigger condition (when Scene AI switches this on)', condInput, { expand: true }));
     }
 
     const promptArea = element('textarea', 'text_pole');
     promptArea.rows = 3;
     promptArea.placeholder = 'Instructions added to the prompt while this Purrk is on...';
-    promptArea.value = item.prompt || '';
-    promptArea.addEventListener('change', () => updateItem(target => { target.prompt = promptArea.value; }));
+    typedField(promptArea, 'prompt', entry => entry.prompt || '', value => updateItem(target => { target.prompt = value; }));
     details.append(field('Prompt directive', promptArea, { expand: true }));
 
     const negArea = element('textarea', 'text_pole');
     negArea.rows = 2;
     negArea.placeholder = 'Optional transition note for the turn right after this Purrk switches off...';
-    negArea.value = item.negativePrompt || '';
-    negArea.addEventListener('change', () => updateItem(target => { target.negativePrompt = negArea.value; }));
+    typedField(negArea, 'negativePrompt', entry => entry.negativePrompt || '', value => updateItem(target => { target.negativePrompt = value; }));
     details.append(field('Aftermath prompt (optional, used for one turn after it switches off)', negArea, { expand: true }));
 
     const actionsRow = element('div', 'neconyan-purrk-actions-row');

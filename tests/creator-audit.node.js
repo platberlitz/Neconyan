@@ -32,6 +32,26 @@ test('Portrait bytes stay out of undo and consecutive typing is one undo step', 
     assert.ok(!JSON.stringify(removed).includes('dataUrl'));
 });
 
+test('Typing that changes nothing does not fold the next keystrokes into an earlier step', () => {
+    let draft = editCreatorDraft(createCreatorDraft({ id: 'no-op-typing' }), next => { next.card.data.name = 'Mira'; });
+    const type = value => { draft = withCreatorTextEdit('prompt', () => editCreatorDraft(draft, next => { next.card.data.description = value.trim(); })); };
+    // A trailing space is trimmed away, so the first keystroke leaves the draft as it was.
+    type(' ');
+    assert.equal(draft.history.length, 1);
+    type(' B');
+    type(' Bl');
+    assert.equal(draft.history.length, 2);
+    // Typing back to the starting text drops the run's step; what comes next starts a new one.
+    type(' B');
+    type('');
+    assert.equal(draft.history.length, 1);
+    type('C');
+    assert.equal(draft.history.length, 2);
+    const undone = undoCreatorDraft(draft);
+    assert.equal(undone.card.data.description, '');
+    assert.equal(undone.card.data.name, 'Mira');
+});
+
 test('Collaborator prompts omit avatars and unknown profile properties', () => {
     const draft = createCreatorDraft({ id: 'interview' });
     const prompt = JSON.stringify(buildCreatorInterview(draft, 'Who are you?', { speaker: 'collaborator', assistant: { name: 'Editor', instructions: 'Be concise.', examples: 'Hello.', avatar: 'data:image/png;base64,AVATAR', secret: 'UNRELATED' } }));
