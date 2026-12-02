@@ -110,6 +110,7 @@ import {
 import { createBackgroundKeepAlive, isBackgroundKeepAliveDevice } from './background-keep-alive.js';
 import { getBackgroundMemorySaver } from './background-memory-saver.js';
 import { saveFailureKind, settingsSaveFailureMessage } from './save-failure-wording.js';
+import { claimChatOpenRequest } from './chat-open-requests.js';
 
 export const toastPositionClasses = [
     'toast-top-left',
@@ -4678,6 +4679,7 @@ async function doRandomChat(_, tagName) {
         return randomIndex.toString();
     }
 
+    claimChatOpenRequest();
     resetSelectedGroup();
     const characterId = getRandomCharacterId();
     if (!characterId) {

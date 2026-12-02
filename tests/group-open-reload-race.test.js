@@ -5,11 +5,18 @@ import { parse } from 'acorn';
 import { expect, jest, test } from '@jest/globals';
 import { bindRoleplayAccount, roleplayAccountStamp, rememberRoleplayRead } from '../public/scripts/roleplay-save-chain.js';
 import { fingerprintMessages, rememberChatPatchBase } from '../public/scripts/chat-patch-save.js';
+import { claimChatOpenRequest } from '../public/scripts/chat-open-requests.js';
 
 const groupSource = fs.readFileSync(new URL('../public/scripts/group-chats.js', import.meta.url), 'utf8');
+const scriptSource = fs.readFileSync(new URL('../public/script.js', import.meta.url), 'utf8');
 const extract = (source, names) => parse(source, { ecmaVersion: 'latest', sourceType: 'module' }).body
     .map(row => row.declaration ?? row).filter(row => names.includes(row.id?.name))
     .map(row => source.slice(row.start, row.end)).join('\n');
+const groupOpens = extract(groupSource, ['validateGroup', 'reportVanishedGroupOpen', 'getGroupChat',
+    'captureGroupGreetingValidity', 'emitGroupGreetingMessageEvents', 'openGroupById', 'openGroupChat',
+    'openSavedGroupChat']);
+const characterOpens = extract(scriptSource, ['selectCharacterById', 'openCharacterChat', 'openSavedCharacterChat',
+    'closeCurrentChat']);
 
 // A group list reload (getGroups) replaces every unchanged group with a fresh object holding the same data.
 const freshGroups = () => [
@@ -35,7 +42,9 @@ function setup() {
     let visibleMessages = [];
     const runtime = vm.createContext({
         console: { info() {}, log() {}, error: jest.fn(), warn: jest.fn() },
-        groups: freshGroups(), characters: [{ avatar: 'cat.png', name: 'Cat' }],
+        groups: freshGroups(),
+        characters: [{ avatar: 'cat.png', name: 'Cat', chat: 'cat-1' }, { avatar: 'dog.png', name: 'Dog', chat: 'dog-1' }],
+        this_chid: undefined, selected_button: 'characters', this_edit_mes_id: undefined,
         selected_group: null, chat: [], chat_metadata: {}, groupChatQueueOrder: new Map(),
         is_send_press: false, is_group_generating: false, Date,
         roleplayAccountStamp, rememberRoleplayRead, rememberChatPatchBase, fingerprintMessages,
@@ -67,19 +76,47 @@ function setup() {
         addFreshGroupGreeting: () => -1, saveGroupChat: async () => true,
         select_group_chats() {}, syncCharacterMenuActiveEntity() {}, scrollReopenedChatToBottom: async () => {},
         flushPendingChatSavesForNavigation: async () => { await pause('flush', 'all'); return true; },
-        setCharacterId() {}, setCharacterName() {}, setEditedMessageId() {}, cancelTtsPlay() {},
+        setCharacterId: id => { runtime.this_chid = id; },
+        setCharacterName() {}, setEditedMessageId() {}, cancelTtsPlay() {},
         resetSelectedGroup: () => { runtime.selected_group = null; },
-        clearChat: async () => { runtime.chat.splice(0, runtime.chat.length); visibleMessages = []; generation++; },
+        // Like the real clearChat, the chat generation moves only after the itemized prompts are saved.
+        clearChat: async () => {
+            runtime.chat.splice(0, runtime.chat.length);
+            visibleMessages = [];
+            await pause('clear', 'all');
+            generation++;
+        },
+        // Character chats load like the real getChat: claim a generation, then give up if anything else moved.
+        getChat: async ({ exactChat } = {}) => {
+            try {
+                const opened = ++generation;
+                const characterId = runtime.this_chid;
+                const character = runtime.characters[characterId];
+                const chatName = exactChat || character.chat;
+                await pause('char', chatName);
+                if (runtime.this_chid !== characterId || generation !== opened || runtime.selected_group) return false;
+                if (exactChat) character.chat = exactChat;
+                runtime.chat.splice(0, runtime.chat.length, { name: character.name, mes: `Hello from ${chatName}` });
+                visibleMessages = messages();
+                return true;
+            } catch (error) {
+                if (exactChat) throw error;
+                runtime.toastr.error(String(error));
+                return false;
+            }
+        },
+        claimChatOpenRequest, window: { dispatchEvent() {} }, CustomEvent: class { constructor(type) { this.type = type; } },
+        $: () => ({ val() {}, children: () => ({ text() {} }) }), updateRemoteChatName: async () => {},
+        setActiveCharacter() {}, setActiveGroup() {}, select_rm_characters() {},
         event_types: { CHAT_CHANGED: 'chat_changed', GROUP_CHAT_CREATED: 'group_chat_created',
             MESSAGE_RECEIVED: 'message_received', CHARACTER_MESSAGE_RENDERED: 'character_message_rendered' },
         eventSource: { emit: async (...args) => { events.push(args); } },
         getCurrentChatId: () => runtime.groups.find(x => x.id === runtime.selected_group)?.chat_id,
-        toastr: { error: jest.fn(), warning: jest.fn() },
+        toastr: { error: jest.fn(), warning: jest.fn(), info: jest.fn() },
         t: (strings, ...values) => strings.reduce((text, part, i) => text + part + (i < values.length ? values[i] : ''), ''),
     });
-    vm.runInContext(extract(groupSource, ['validateGroup', 'reportVanishedGroupOpen', 'getGroupChat',
-        'captureGroupGreetingValidity', 'emitGroupGreetingMessageEvents', 'openGroupById', 'openGroupChat',
-        'openSavedGroupChat']), runtime);
+    Object.defineProperty(runtime, 'chatGeneration', { get: () => generation });
+    vm.runInContext(`${groupOpens}\n${characterOpens}`, runtime);
     const hold = (stage, id) => {
         let arrive;
         let release;
@@ -464,3 +501,150 @@ for (const [newerState, startNewer] of newerOpenStates) {
         },
     );
 }
+
+
+// The chat the user asked for last has to open. Each newer open below is still waiting for the previous chat to
+// save or close (it has not touched the selection yet) when an older open gives up and puts things back.
+const earlyWaits = [['saving the previous chat', 'flush'], ['closing the previous chat', 'clear']];
+const openGroupA = async runtime => {
+    await runtime.openGroupById('A');
+    runtime.groups[0].chats.push('A3');
+};
+const failsWith = reason => [reason, opened => expect(opened).rejects.toThrow(reason)];
+const showsReadError = (runtime, reason) => [reason, async opened => {
+    await expect(opened).resolves.toBeFalsy();
+    expect(runtime.toastr.error).toHaveBeenCalledWith(`Error: ${reason}`);
+}];
+const olderGroupOpens = [
+    ['a group open that throws', memberGone, runtime => runtime.openGroupById('A'), ['save', 'A'],
+        () => failsWith('group save failed')],
+    ['a group open that cannot read its chat', () => {}, runtime => runtime.openGroupById('A'), ['get', 'A1'],
+        runtime => showsReadError(runtime, 'chat read failed')],
+    ['a chat switch that throws', async runtime => { await openGroupA(runtime); memberGone(runtime); },
+        runtime => runtime.openGroupChat('A', 'A3'), ['save', 'A'], () => failsWith('group save failed')],
+    ['a chat switch that cannot read its chat', openGroupA, runtime => runtime.openGroupChat('A', 'A3'),
+        ['get', 'A3'], runtime => showsReadError(runtime, 'chat read failed')],
+];
+const olderCharacterOpens = [
+    ['a character open that cannot read its chat', () => {}, runtime => runtime.selectCharacterById(0),
+        ['char', 'cat-1'], runtime => showsReadError(runtime, 'chat read failed')],
+    ['a chat switch that cannot read its chat', async runtime => { await runtime.selectCharacterById(0); },
+        runtime => runtime.openCharacterChat('cat-2'), ['char', 'cat-2'],
+        runtime => showsReadError(runtime, 'chat read failed')],
+];
+
+async function failOlderWhileNewerWaits({ runtime, hold }, [prepare, older, [stage, id], outcome], wait, newer) {
+    await prepare(runtime);
+    const failing = hold(stage, id);
+    const olderOpen = older(runtime);
+    await failing.reached;
+    const waiting = hold(wait, 'all');
+    const newerOpen = newer(runtime);
+    await waiting.reached;
+
+    const [reason, check] = outcome(runtime);
+    failing.fail(new Error(reason));
+    await check(olderOpen);
+    waiting.release();
+    await newerOpen;
+}
+
+for (const [waitName, wait] of earlyWaits) {
+    test.each(olderGroupOpens)(
+        `%s does not cancel a newer chat switch in the same group that is ${waitName}`,
+        async (_name, ...older) => {
+            const harness = setup();
+            const { runtime, messages, visible } = harness;
+            await failOlderWhileNewerWaits(harness, older, wait, runtime => runtime.openGroupChat('A', 'A2'));
+
+            expect({
+                selected: runtime.selected_group,
+                chatName: runtime.groups[0].chat_id,
+                currentChat: runtime.getCurrentChatId(),
+                messages: messages(),
+                visible: visible(),
+            }).toEqual({
+                selected: 'A',
+                chatName: 'A2',
+                currentChat: 'A2',
+                messages: ['Hello from A2'],
+                visible: ['Hello from A2'],
+            });
+        },
+    );
+
+    test.each(olderCharacterOpens)(
+        `%s does not cancel a newer chat switch for the same character that is ${waitName}`,
+        async (_name, ...older) => {
+            const harness = setup();
+            const { runtime, messages, visible } = harness;
+            await failOlderWhileNewerWaits(harness, older, wait, runtime => runtime.openCharacterChat('cat-3'));
+
+            expect({
+                character: runtime.this_chid,
+                selected: runtime.selected_group,
+                chatName: runtime.characters[0].chat,
+                messages: messages(),
+                visible: visible(),
+            }).toEqual({
+                character: 0,
+                selected: null,
+                chatName: 'cat-3',
+                messages: ['Hello from cat-3'],
+                visible: ['Hello from cat-3'],
+            });
+        },
+    );
+}
+
+// Two taps in a row while the previous chat is still saving: both opens wait for the same save and carry on in
+// the order they were asked for. The one asked for last has to end up open, alone.
+test.each([
+    ['a character after a group', () => {}, runtime => runtime.openGroupById('A'),
+        runtime => runtime.selectCharacterById(0), { group: null, character: 0, messages: ['Hello from cat-1'] }],
+    ['a group after a character', () => {}, runtime => runtime.selectCharacterById(0),
+        runtime => runtime.openGroupById('A'), { group: 'A', character: undefined, messages: ['Hello from A1'] }],
+    ['a chat of the open character after a group', async runtime => { await runtime.selectCharacterById(0); },
+        runtime => runtime.openGroupById('A'), runtime => runtime.openCharacterChat('cat-3'),
+        { group: null, character: 0, messages: ['Hello from cat-3'] }],
+    ['a chat of the open character after another character', async runtime => { await runtime.selectCharacterById(0); },
+        runtime => runtime.selectCharacterById(1), runtime => runtime.openCharacterChat('cat-3'),
+        { group: null, character: 0, messages: ['Hello from cat-3'] }],
+    ['a chat of the open group after a character', async runtime => { await runtime.openGroupById('A'); },
+        runtime => runtime.selectCharacterById(1), runtime => runtime.openGroupChat('A', 'A2'),
+        { group: 'A', character: undefined, messages: ['Hello from A2'] }],
+    ['a chat of the open group after another group', async runtime => { await runtime.openGroupById('A'); },
+        runtime => runtime.openGroupById('B'), runtime => runtime.openGroupChat('A', 'A2'),
+        { group: 'A', character: undefined, messages: ['Hello from A2'] }],
+])('opening %s while the previous chat saves opens the one asked for last', async (_name, prepare, older, newer, expected) => {
+    const { runtime, messages } = setup();
+    await prepare(runtime);
+    let finishSaving;
+    const saved = new Promise(resolve => { finishSaving = resolve; });
+    runtime.flushPendingChatSavesForNavigation = async () => { await saved; return true; };
+
+    const olderOpen = older(runtime);
+    const newerOpen = newer(runtime);
+    finishSaving();
+    await olderOpen;
+    await newerOpen;
+
+    expect({ group: runtime.selected_group, character: runtime.this_chid, messages: messages() }).toEqual(expected);
+    expect(runtime.characters.map(character => character.chat)).toEqual(
+        expected.messages[0] === 'Hello from cat-3' ? ['cat-3', 'dog-1'] : ['cat-1', 'dog-1']);
+});
+
+test('closing the chat while a chat switch waits for the previous chat to save keeps it closed', async () => {
+    const { runtime, hold, messages } = setup();
+    await runtime.openGroupById('A');
+    const saving = hold('flush', 'all');
+    const switching = runtime.openGroupChat('A', 'A2');
+    await saving.reached;
+
+    await expect(runtime.closeCurrentChat()).resolves.toBe(true);
+    saving.release();
+    await switching;
+
+    expect({ selected: runtime.selected_group, chatName: runtime.groups[0].chat_id, messages: messages() })
+        .toEqual({ selected: null, chatName: 'A1', messages: [] });
+});

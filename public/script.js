@@ -462,6 +462,7 @@ import { bindPortraitUrls } from './scripts/portrait-urls.js';
 import { installToastMinimumDuration } from './scripts/toast-duration.js';
 import { appendComposerSendAdditions, discardComposerSend, prepareComposerSend } from './scripts/composer-send-hooks.js';
 import { registerBackgroundMemoryHandler } from './scripts/background-memory-saver.js';
+import { claimChatOpenRequest } from './scripts/chat-open-requests.js';
 
 const DEFERRED_STARTUP_STYLESHEETS = Object.freeze([
     { href: 'css/bright.min.css', id: 'deferred-highlight-theme-css' },
@@ -1856,7 +1857,8 @@ export async function selectCharacterById(id, { switchMenu = true } = {}) {
             return false;
         }
 
-        if (!await flushPendingChatSavesForNavigation()) {
+        const request = claimChatOpenRequest();
+        if (!await flushPendingChatSavesForNavigation() || !request.isLatest()) {
             return false;
         }
 
@@ -1864,6 +1866,9 @@ export async function selectCharacterById(id, { switchMenu = true } = {}) {
         setCharacterName('');
         resetSelectedGroup();
         await clearChat({ clearData: true });
+        if (!request.isLatest()) {
+            return false;
+        }
         cancelTtsPlay();
         this_edit_mes_id = undefined;
         const previousSelectedButton = switchMenu ? selected_button : undefined;
@@ -15344,12 +15349,13 @@ async function getChatResult({ emitCreated = false, switchMenu = true, readOnlyR
 export async function openSavedCharacterChat(avatar, chatName, navigationGuard = () => true, { expectedSourceId = '', verifyTarget = () => true } = {}) {
     const id = characters.findIndex(character => character.avatar === avatar);
     if (id < 0 || is_send_press || is_group_generating || !navigationGuard()) return false;
-    if (!await flushPendingChatSavesForNavigation() || !navigationGuard()) return false;
+    const request = claimChatOpenRequest();
+    if (!await flushPendingChatSavesForNavigation() || !navigationGuard() || !request.isLatest()) return false;
     setCharacterId(undefined);
     setCharacterName('');
     resetSelectedGroup();
     await clearChat({ clearData: true, navigationGuard });
-    if (!navigationGuard()) return false;
+    if (!navigationGuard() || !request.isLatest()) return false;
     cancelTtsPlay();
     setCharacterId(id);
     chat_metadata = {};
@@ -15409,12 +15415,29 @@ function getFirstMessage() {
 }
 
 export async function openCharacterChat(file_name) {
-    if (!await flushPendingChatSavesForNavigation()) {
+    // Neconyan: remember whose chat this is before waiting, so an older open giving up meanwhile cannot change it.
+    const avatar = characters[this_chid]?.avatar;
+    if (!avatar) {
+        return;
+    }
+    const request = claimChatOpenRequest();
+    if (!await flushPendingChatSavesForNavigation() || !request.isLatest()) {
         return;
     }
 
     await clearChat({ clearData: true });
-    const characterId = this_chid;
+    if (!request.isLatest()) {
+        return;
+    }
+    let characterId = this_chid;
+    if (characters[characterId]?.avatar !== avatar) {
+        characterId = characters.findIndex(character => character.avatar === avatar);
+        if (selected_group || characterId < 0) {
+            return;
+        }
+        setCharacterId(characterId);
+        syncCharacterMenuActiveEntity();
+    }
     const previousChatName = characters[characterId].chat;
     characters[characterId].chat = file_name;
     chat_metadata = {};
@@ -21320,6 +21343,8 @@ export async function renameChat(oldFileName, newName) {
  */
 export async function closeCurrentChat() {
     if (is_send_press == false) {
+        // Neconyan: closing counts as the latest chat request, so an open still waiting does not reopen over it.
+        claimChatOpenRequest();
         if (!await flushPendingChatSavesForNavigation()) {
             return false;
         }

@@ -148,6 +148,7 @@ import { importPresenceRecords } from './group-chat-heard-tools.js';
 import { buildNarratorReminder, getGroupMemberRole } from './group-chat-roles.js';
 import { renameGroupMemberFields, renameGroupSceneRecords } from './group-member-rename.js';
 import { appendComposerSendAdditions } from './composer-send-hooks.js';
+import { claimChatOpenRequest } from './chat-open-requests.js';
 
 export {
     selected_group,
@@ -1599,12 +1600,13 @@ export async function getGroupChat(groupId, reload = false, { switchMenu = true,
 export async function openSavedGroupChat(groupId, chatName, navigationGuard = () => true, { expectedSourceId = '', verifyTarget = () => true } = {}) {
     const findGroup = () => groups.find(item => String(item.id) === groupId && item.chats?.map(String).includes(chatName));
     if (!findGroup() || is_send_press || is_group_generating || !navigationGuard()) return false;
-    if (!await flushPendingChatSavesForNavigation() || !navigationGuard()) return false;
+    const request = claimChatOpenRequest();
+    if (!await flushPendingChatSavesForNavigation() || !navigationGuard() || !request.isLatest()) return false;
     setCharacterId(undefined);
     setCharacterName('');
     resetSelectedGroup();
     await clearChat({ clearData: true, navigationGuard });
-    if (!navigationGuard()) return false;
+    if (!navigationGuard() || !request.isLatest()) return false;
     // The group list may have reloaded while the old chat closed; open the chat on the fresh copy.
     const group = findGroup();
     if (!group) return false;
@@ -4133,8 +4135,12 @@ export async function openGroupById(groupId, { switchMenu = true } = {}) {
         return true;
     }
 
+    const request = claimChatOpenRequest();
     if (!await flushPendingChatSavesForNavigation()) {
         return false;
+    }
+    if (!request.isLatest()) {
+        return null;
     }
 
     groupChatQueueOrder = new Map();
@@ -4142,6 +4148,9 @@ export async function openGroupById(groupId, { switchMenu = true } = {}) {
     setCharacterName('');
     resetSelectedGroup();
     await clearChat({ clearData: true });
+    if (!request.isLatest()) {
+        return null;
+    }
     cancelTtsPlay();
     selected_group = groupId;
     setEditedMessageId(undefined);
@@ -4430,15 +4439,17 @@ export async function openGroupChat(groupId, chatId) {
         return;
     }
 
-    // Opening another chat while this one waits wins; do not reopen this one over it.
+    // Opening or closing another chat while this one waits wins; do not reopen this one over it. An older open
+    // that gives up meanwhile and puts the group back does not count: this chat was asked for after it.
     const wasSelected = selected_group === groupId;
     const superseded = () => wasSelected && selected_group !== groupId;
-    if (!await flushPendingChatSavesForNavigation() || superseded()) {
+    const request = claimChatOpenRequest();
+    if (!await flushPendingChatSavesForNavigation() || !request.isLatest()) {
         return;
     }
 
     await clearChat({ clearData: true });
-    if (superseded()) return;
+    if (!request.isLatest()) return;
     // A group list reload while the old chat closed swaps in a fresh copy of this group.
     const groupName = String(group.name || groupId);
     group = groups.find(x => x.id === groupId);
@@ -4452,6 +4463,9 @@ export async function openGroupChat(groupId, chatId) {
     group.date_last_chat = Date.now();
     if (!selected_group) {
         selected_group = groupId;
+        if (wasSelected) {
+            syncCharacterMenuActiveEntity();
+        }
     }
     updateChatMetadata({}, true);
 
