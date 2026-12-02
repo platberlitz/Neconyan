@@ -8,6 +8,7 @@ import { assertRoleplaySourceLocked, readRoleplayEntityLocked } from './roleplay
 import { captureSavedRoleplayImages, selectSavedRoleplayPersona } from './world-info.js';
 import { captureRoleplayCaptions, prepareRoleplayCaptions } from './roleplay-captions.js';
 import { roleplayNativeHost } from '../endpoints/chats.js';
+import { getCharacterChatName } from '../character-names.js';
 
 const fail = message => roleplayError('ROLEPLAY_CAPTION_INVALID', message, 409);
 const text = value => typeof value === 'string' ? value : '';
@@ -40,7 +41,7 @@ export function captureCaptionRequest(base, account, source, { avatar, mediaInde
         const captions = captureRoleplayCaptions(base.directories, settings, { records: saved.records, images, automatic: false,
             selection: [{ index, mediaIndex, imageIndex: 0 }], reviewedPrompt, reviewed });
         if (!captions) throw fail('Enable captions before accepting this operation.');
-        const macros = { names: { char: card.name || path.parse(avatar).name, user: persona.name || settings.username || 'User' },
+        const macros = { names: { char: getCharacterChatName(card) || path.parse(avatar).name, user: persona.name || settings.username || 'User' },
             macroEnhanced: captureEnhancedMacros(settings, card.extensions, { personaAvatar: persona.evidence?.avatar, group: Boolean(source.locator.group) }),
             character: { description: text(card.description), personality: text(card.personality), scenario: text(card.scenario), persona: persona.description || '' },
             variables: { local: saved.records[0].chat_metadata?.variables ?? {}, global: settings.extension_settings?.variables?.global ?? {} },

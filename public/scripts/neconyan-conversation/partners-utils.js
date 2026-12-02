@@ -1,4 +1,6 @@
 import { escapeRegex } from '../util/escape-regex.js';
+import { getCharacterChatName, getCharacterNames } from '../character-names.js';
+import { foldSearchText } from '../util/fuzzy-search.js';
 
 export function isConversationGroupSpeakerEligible(group, avatar) {
     return Boolean(group?.members?.includes(avatar) && !group.disabled_members?.includes(avatar));
@@ -53,7 +55,8 @@ export function selectChimePartners({ settings = {}, branch, partners = [], grou
 export const CHIME_DIRECTIVE_MARKER = 'chiming in on a private group DM conversation between';
 
 export function buildPartnerChimeDirective(partner, hostName, userName) {
-    return `[System directive: You are ${partner.name}, ${CHIME_DIRECTIVE_MARKER} ${hostName} and ${userName}. You are currently ${partner.activity || 'free'} (status: ${partner.status || 'online'}). If you were mentioned recently, answer naturally. Otherwise add one short message only if you have something distinct to contribute. Other people may be typing at the same time; do not wait for them. Output only your message body, without a name prefix.]`;
+    const partnerName = getCharacterChatName(partner) || String(partner?.name || 'Character');
+    return `[System directive: You are ${partnerName}, ${CHIME_DIRECTIVE_MARKER} ${hostName} and ${userName}. You are currently ${partner.activity || 'free'} (status: ${partner.status || 'online'}). If you were mentioned recently, answer naturally. Otherwise add one short message only if you have something distinct to contribute. Other people may be typing at the same time; do not wait for them. Output only your message body, without a name prefix.]`;
 }
 
 export function escapeRegExp(value) {
@@ -70,24 +73,34 @@ export function hasMentionBoundaryMatch(messageText, mention) {
     return pattern.test(messageText);
 }
 
+/** Search text for a character picker row, so typing the Display name or the Character name finds it. */
+export function getCharacterSearchText(character, fallback = '') {
+    const names = getCharacterNames(character);
+    return (names.length ? names : [fallback]).map(name => foldSearchText(name)).join('\n');
+}
+
 export function getCharacterMentionHandles(character) {
-    const charName = String(character?.name || '').trim();
-    if (!charName) {
+    const names = getCharacterNames(character);
+    if (!names.length) {
         return [];
     }
 
-    const parts = charName.split(/[\s_-]+/).filter(part => part.length > 2);
-    return Array.from(new Set([
-        `@${charName}`,
-        `@${charName.replace(/[\s_-]+/g, '')}`,
-        ...parts.map(part => `@${part}`),
-    ].map(handle => handle.trim()).filter(handle => handle.length > 1)));
+    const handles = [];
+    for (const charName of names) {
+        const parts = charName.split(/[\s_-]+/).filter(part => part.length > 2);
+        handles.push(
+            `@${charName}`,
+            `@${charName.replace(/[\s_-]+/g, '')}`,
+            ...parts.map(part => `@${part}`),
+        );
+    }
+    return Array.from(new Set(handles.map(handle => handle.trim()).filter(handle => handle.length > 1)));
 }
 
 export function isCharacterMentionedInText(character, text, candidates = []) {
     const messageText = String(text || '').toLowerCase();
-    const charName = String(character?.name || '').toLowerCase().trim();
-    if (!messageText || !charName) {
+    const names = getCharacterNames(character).map(name => name.toLowerCase());
+    if (!messageText || !names.length) {
         return false;
     }
 
@@ -95,16 +108,16 @@ export function isCharacterMentionedInText(character, text, candidates = []) {
         return true;
     }
 
-    if (hasMentionBoundaryMatch(messageText, charName)) {
+    if (names.some(name => hasMentionBoundaryMatch(messageText, name))) {
         return true;
     }
 
     const candidateList = Array.isArray(candidates) && candidates.length ? candidates : [character];
-    return charName
-        .split(/[\s_-]+/)
-        .filter(part => part.length > 2)
+    const parts = Array.from(new Set(names.flatMap(name => name.split(/[\s_-]+/).filter(part => part.length > 2))));
+    return parts
         .filter((part) => {
-            const partMatches = candidateList.filter(candidate => String(candidate?.name || '').toLowerCase().split(/[\s_-]+/).includes(part));
+            const partMatches = candidateList.filter(candidate =>
+                getCharacterNames(candidate).some(name => name.toLowerCase().split(/[\s_-]+/).includes(part)));
             return partMatches.length === 1;
         })
         .some(part => hasMentionBoundaryMatch(messageText, part));
@@ -167,7 +180,7 @@ export function stripSpeakerPrefixText(messageText, speakerName, normalize = val
 export function getSpeakerPrefixMatch(messageText, speakers = []) {
     const text = String(messageText || '');
     const candidates = (Array.isArray(speakers) ? speakers : [])
-        .map(speaker => ({ speaker, name: String(speaker?.name || '').trim() }))
+        .flatMap(speaker => getCharacterNames(speaker).map(name => ({ speaker, name })))
         .filter(candidate => candidate.name)
         .sort((left, right) => right.name.length - left.name.length);
 

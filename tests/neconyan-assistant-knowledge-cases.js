@@ -772,4 +772,7 @@ export const refreshedKnowledgeCases = [
     ['What does Chat could not be saved mean?', 'chat.save-failed', 'Neconyan tries again with your next change'],
     ['I deleted a message and it came back with Message not deleted, why?', 'chat.save-failed', 'so the screen matches the saved chat'],
     ['My Edit sidebar drag got interrupted by an alert, where did the button go?', 'navigation.reorder-sidebar', 'the button goes back to where it was'],
+    ['How do I give a character a different Display name from its {{char}} name?', 'characters.display-name', 'optional Character name ({{char}}) for chat'],
+    ['Does renaming a character Display name overwrite messages when Character name ({{char}}) is set?', 'characters.display-name', 'keeps chat messages under Character name ({{char}}) intact'],
+    ['Do Chub and JanitorAI imports fill both Display name and Character name ({{char}})?', 'characters.display-name', 'fill both fields automatically when the source has separate listing and character names'],
 ];

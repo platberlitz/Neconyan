@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setImmediate as yieldTurn } from 'node:timers/promises';
 import { read as readCard } from './character-card-parser.js';
+import { getCharacterNickname } from './character-names.js';
 import { readRoleplayFile, roleplayAccountStamp, roleplayHash, roleplayLease, roleplayPathKey, withRoleplayAccount } from './roleplay-store.js';
 import { listNotebookIdsLocked, prepareNotebook, loadNotebookLocked } from './notebooks/store.js';
 import { createSearchMatcher, searchSnippet } from '../public/scripts/util/fuzzy-search.js';
@@ -38,9 +39,9 @@ export async function searchAccount(base, query, { offset = 0, signal } = {}) {
     const unavailable = new Set();
     let total = 0;
     const keep = offset + PAGE_SIZE;
-    const add = (kind, id, title, text, target, location = '') => {
-        const titleScore = matcher(title);
-        const bodyScore = matcher(strings([title, location, text]));
+    const add = (kind, id, title, text, target, location = '', altTitle = '') => {
+        const titleScore = Math.max(matcher(title), altTitle ? matcher(altTitle) : 0);
+        const bodyScore = matcher(strings([title, altTitle, location, text]));
         if (!titleScore && !bodyScore) return;
         total++;
         matches.push({ kind, id, title: String(title).slice(0, 160), detail: strings([location, searchSnippet(text, query)]),
@@ -72,11 +73,12 @@ export async function searchAccount(base, query, { offset = 0, signal } = {}) {
             const card = JSON.parse(readCard(read(path.join(dirs.characters, file.name))));
             const data = card.data || card;
             const title = data.name || file.name.slice(0, -4);
+            const nickname = getCharacterNickname(card);
             characterNames.set(file.name, title);
-            add('character', `character:${file.name}`, title, strings([data.description, data.personality, data.scenario,
+            add('character', `character:${file.name}`, title, strings([nickname, data.description, data.personality, data.scenario,
                 data.first_mes, data.alternate_greetings, data.mes_example, data.creator_notes, data.tags, data.creator,
                 data.system_prompt, data.post_history_instructions, data.extensions?.depth_prompt?.prompt,
-                Object.values(data.character_book?.entries || {}).map(entry => [entry.name, entry.keys, entry.content])]), { avatar: file.name });
+                Object.values(data.character_book?.entries || {}).map(entry => [entry.name, entry.keys, entry.content])]), { avatar: file.name }, '', nickname);
         });
     }
     let settings = {};

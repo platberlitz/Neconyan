@@ -309,15 +309,23 @@ export function captureAssistantToolSourceLocked(lease, source, { avatar, name, 
         if (tool === 'character') response = toResult({ character: projected });
         else {
             const field = requireText(args.field, 'character field');
-            if (!EDITABLE_CHARACTER_FIELDS.includes(field) || !Object.hasOwn(projected, field)) throw invalid('This character field cannot be edited.');
+            if (!EDITABLE_CHARACTER_FIELDS.includes(field) || (field !== 'nickname' && !Object.hasOwn(projected, field))) throw invalid('This character field cannot be edited.');
             const value = requireText(args.value, 'character replacement', false);
             if (field === 'name' && !value.trim()) throw invalid('A character name cannot be empty.');
-            change = { avatar: args.avatar, field, before: projected[field], after: field === 'name' ? value.trim() : value };
+            if (field === 'nickname' && (value.trim().length > 200 || /[\x00-\x1f]/.test(value.trim()))) {
+                throw invalid('A character nickname must be up to 200 characters without control characters.');
+            }
+            const before = field === 'nickname' ? (projected.nickname ?? '') : projected[field];
+            const after = field === 'name' || field === 'nickname' ? value.trim() : value;
+            change = { avatar: args.avatar, field, before, after };
         }
     } else if (tool === 'create-character') {
+        const trimmedNickname = typeof args.character?.nickname === 'string' ? args.character.nickname.trim() : '';
         if (!args.character || typeof args.character !== 'object' || Array.isArray(args.character)
             || typeof args.character.name !== 'string' || !args.character.name.trim() || args.character.name.length > 200
             || /[\\/\x00-\x1f]/.test(args.character.name) || /^\.+$/.test(args.character.name)
+            || (args.character.nickname !== undefined && (typeof args.character.nickname !== 'string'
+                || trimmedNickname.length > 200 || /[\x00-\x1f]/.test(trimmedNickname)))
             || Object.entries(args.character).some(([key, value]) => !EDITABLE_CHARACTER_FIELDS.includes(key)
                 || typeof value !== 'string' || value.length > 100000)
             || args.characterNote !== undefined && (typeof args.characterNote !== 'string' || args.characterNote.length > 100000)
@@ -326,7 +334,10 @@ export function captureAssistantToolSourceLocked(lease, source, { avatar, name, 
                 || args.alternateGreetings.some(item => typeof item !== 'string' || item.length > 100000))) {
             throw invalid('The proposed character exceeds its accepted fields or limits.');
         }
-        change = { character: { ...args.character, name: args.character.name.trim() }, characterNote: args.characterNote ?? '',
+        const nextCharacter = { ...args.character, name: args.character.name.trim() };
+        if (trimmedNickname) nextCharacter.nickname = trimmedNickname;
+        else delete nextCharacter.nickname;
+        change = { character: nextCharacter, characterNote: args.characterNote ?? '',
             alternateGreetings: args.alternateGreetings ?? [], avatarPrompt: args.avatarPrompt?.trim() ?? '' };
         const name = sanitize(change.character.name);
         if (!name || name === '.' || name === '..') throw invalid('The character name cannot be used for a saved avatar.');

@@ -18,6 +18,7 @@ import { collapseNewlines, power_user } from './power-user.js';
 import { debounce_timeout } from './constants.js';
 import { canonicalJannyCharacterUrl, fetchJannyCardThroughBrowser, jannyBridgeGuidance } from './janny-import.js';
 import { Popup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
+import { getCharacterNames } from './character-names.js';
 import { SlashCommandClosure } from './slash-commands/SlashCommandClosure.js';
 import { getTagsList } from './tags.js';
 import { groups, selected_group } from './group-chats.js';
@@ -2589,7 +2590,9 @@ export function findPersona({ name = null, allowAvatar = true, insensitive = tru
  * @returns {Character?} - The found character or null if not found
  */
 export function findChar({ name = null, allowAvatar = true, insensitive = true, filteredByTags = null, preferCurrentChar = true, quiet = false } = {}) {
-    const matches = (char) => !name || (allowAvatar && char.avatar === name) || (insensitive ? equalsIgnoreCaseAndAccents(char.name, name) : char.name === name);
+    const matches = (char) => !name
+        || (allowAvatar && char.avatar === name)
+        || getCharacterNames(char).some(candidate => (insensitive ? equalsIgnoreCaseAndAccents(candidate, name) : candidate === name));
 
     // Filter characters by tags if provided
     let filteredCharacters = characters;

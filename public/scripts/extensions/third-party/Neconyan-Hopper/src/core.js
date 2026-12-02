@@ -427,11 +427,12 @@ export function deriveAccounts({ characters = [], invited = [], persona = null, 
             continue;
         }
         const data = isPlainObject(character.data) ? character.data : {};
+        const nickname = typeof data.nickname === 'string' ? data.nickname.trim() : '';
         push({
             key: accountKey(KIND_CHARACTER, entityId),
             kind: KIND_CHARACTER,
             entityId,
-            name: character.name || data.name || 'Character',
+            name: nickname || character.name || data.name || 'Character',
             description: data.description ?? character.description ?? '',
             personality: data.personality ?? character.personality ?? '',
             scenario: data.scenario ?? character.scenario ?? '',

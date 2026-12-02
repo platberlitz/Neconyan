@@ -18,12 +18,13 @@ import { creatorProposalDiff } from './proposal-diff.js';
 import { renderCreatorPurrks } from './purrks.js';
 import { creatorUsesServer, continueCreatorServerWriting, renderCreatorServerRequests } from './server-generation.js';
 import { foldSearchText } from '../util/fuzzy-search.js';
+import { getCharacterNickname } from '../character-names.js';
 import { isSafeCreatorImageDataUrl } from './media-url.js';
 import { translate } from '../i18n.js';
 import { formatInterfaceCount, formatLocaleSlots } from '../localization-format.js';
 
 const sections = [['dossier', 'Dossier'], ['notebooks', 'Notebook sources'], ['identity', 'Identity'], ['facts', 'Guided facts'], ['greetings', 'Greetings & examples'], ['interview', 'Interview'], ['prompts', 'Prompts'], ['lore', 'Lorebooks'], ['macros', 'Macros & pronouns'], ['regex', 'Pretty HTML'], ['game', 'Gamify'], ['portrait', 'Portrait'], ['helper', 'Writing partner'], ['agents', 'Post-process with agents'], ['instructions', 'Writing instructions'], ['metadata', 'Details'], ['preview', 'Preview & export']];
-const labels = { name: 'Display name', description: 'Description', personality: 'Personality', scenario: 'Scenario', first_mes: 'First greeting', mes_example: 'Interviewer examples', creator_notes: 'Public creator notes', system_prompt: 'Main prompt', post_history_instructions: 'Post-history instructions', creator: 'Creator', character_version: 'Card version' };
+const labels = { name: 'Display name', nickname: 'Character name ({{char}})', description: 'Description', personality: 'Personality', scenario: 'Scenario', first_mes: 'First greeting', mes_example: 'Interviewer examples', creator_notes: 'Public creator notes', system_prompt: 'Main prompt', post_history_instructions: 'Post-history instructions', creator: 'Creator', character_version: 'Card version' };
 const MACRO_TEXT_FIELDS = new Set(['description', 'personality', 'scenario', 'first_mes', 'mes_example', 'system_prompt', 'post_history_instructions']);
 let app;
 
@@ -240,10 +241,16 @@ class CreatorWorkspace {
         library.append(libHeader);
         const list = element('div', 'creator-library-grid');
         const search = textField('Find a character', '', value => {
-            for (const item of list.children) item.hidden = !foldSearchText(item.textContent).includes(foldSearchText(value));
+            const needle = foldSearchText(value);
+            for (const item of list.children) {
+                const haystack = item.dataset.creatorSearch || item.textContent;
+                item.hidden = !foldSearchText(haystack).includes(needle);
+            }
         }, { rows: 1, placeholder: 'Type a name to filter...' });
         for (const card of characters) {
             const open = button(card.name || card.avatar, () => this.run(async () => { await this.session.create(card.avatar); this.render(); }), false, 'creator-library-item');
+            const nickname = getCharacterNickname(card);
+            open.dataset.creatorSearch = [card.name || card.avatar, nickname].filter(Boolean).join(' ');
             list.append(open);
         }
         library.append(search, list);
@@ -295,11 +302,18 @@ class CreatorWorkspace {
 
     field(field) {
         const draft = this.session.draft;
-        const node = textField(labels[field] || field, draft.card.data[field], value => field === 'creator'
+        const isNameField = field === 'name' || field === 'nickname';
+        const node = textField(labels[field] || field, draft.card.data[field] ?? '', value => field === 'creator'
             ? this.editGlobal(next => { next.card.data.creator = value; })
-            : this.change(current => setCreatorField(current, field, value)), { name: field === 'name', rows: field === 'creator' || field === 'character_version' ? 1 : 4, macros: MACRO_TEXT_FIELDS.has(field), hint: field === 'creator' ? 'Shared across Catelier drafts on your account. Saved library cards change only after Review & save.' : field === 'mes_example' ? 'Use Interviewer: for questions and {{char}}: for the character’s replies.' : '' });
+            : this.change(current => setCreatorField(current, field, value)), {
+            name: isNameField,
+            rows: field === 'creator' || field === 'character_version' ? 1 : 4,
+            macros: MACRO_TEXT_FIELDS.has(field),
+            placeholder: field === 'nickname' ? 'Optional - defaults to display name' : '',
+            hint: field === 'creator' ? 'Shared across Catelier drafts on your account. Saved library cards change only after Review & save.' : field === 'mes_example' ? 'Use Interviewer: for questions and {{char}}: for the character’s replies.' : '',
+        });
         if (field === 'creator') return node;
-        if (field !== 'name') {
+        if (!isNameField) {
             const locked = draft.locks.includes(field);
             const lock = button(locked ? 'Locked for AI' : 'Lock for AI', () => this.edit(next => {
                 next.locks = locked ? next.locks.filter(item => item !== field) : [...next.locks, field];
@@ -379,7 +393,7 @@ class CreatorWorkspace {
         const section = draft.view.section;
         if (section === 'identity') {
             renderCreatorFormat(this, main);
-            main.append(element('div', 'creator-section-intro', 'Core character profile sent to the model in chat.'), this.field('name'), this.field('description'), this.field('personality'), this.field('scenario'));
+            main.append(element('div', 'creator-section-intro', 'Core character profile sent to the model in chat.'), this.field('name'), this.field('nickname'), this.field('description'), this.field('personality'), this.field('scenario'));
         } else if (section === 'dossier') this.dossier(main);
         else if (section === 'facts') this.facts(main);
         else if (section === 'greetings') {
@@ -808,11 +822,15 @@ class CreatorWorkspace {
         const content = this.host.querySelector('.creator-content');
         content.replaceChildren(element('h3', '', 'Review your library changes'));
         content.append(element('p', 'creator-muted', 'Lorebooks save first, then the character. If a later step fails, resume this save to finish the remaining steps.'));
-        for (const [key, value] of Object.entries(creatorPublicationCard(draft).data)) {
-            const before = draft.source.original?.data?.[key];
+        const pubData = creatorPublicationCard(draft).data;
+        const originalData = draft.source.original?.data ?? {};
+        const reviewKeys = new Set([...Object.keys(pubData), ...Object.keys(originalData)]);
+        for (const key of reviewKeys) {
+            const before = originalData[key];
+            const value = pubData[key];
             if (JSON.stringify(before) === JSON.stringify(value)) continue;
             const item = element('details', 'creator-review-item');
-            item.append(element('summary', '', labels[key] || key), element('pre', '', `Before\n${typeof before === 'string' ? before : JSON.stringify(before ?? null, null, 2)}\n\nAfter\n${typeof value === 'string' ? value : JSON.stringify(value, null, 2)}`));
+            item.append(element('summary', '', labels[key] || key), element('pre', '', `Before\n${typeof before === 'string' ? before : JSON.stringify(before ?? null, null, 2)}\n\nAfter\n${typeof value === 'string' ? value : JSON.stringify(value ?? null, null, 2)}`));
             content.append(item);
         }
         for (const book of draft.books) {

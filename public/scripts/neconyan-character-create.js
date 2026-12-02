@@ -1,4 +1,5 @@
 import { getOneCharacter, getRequestHeaders, printCharactersDebounced } from '../script.js';
+import { getCharacterChatName } from './character-names.js';
 import { getExtensionCapability } from './neconyan-conversation/extension-capabilities.js';
 import { normaliseCharacterDraft } from './neconyan-character-draft.js';
 
@@ -11,7 +12,7 @@ export async function saveCharacterDraft(input, guard, enqueue = task => task())
     if (avatarPrompt) {
         const qig = getExtensionCapability('quick-image-gen');
         if (!qig?.generateImage) throw new Error('Enable Quick Image Gen and configure an image provider first.');
-        const entry = await qig.generateImage(avatarPrompt, '', { character: { ...fields, data: fields }, characterName: name, signal: guard.signal });
+        const entry = await qig.generateImage(avatarPrompt, '', { character: { ...fields, data: fields }, characterName: getCharacterChatName({ data: fields }), signal: guard.signal });
         guard.assert();
         if (!entry?.url) throw new Error('Quick Image Gen returned no avatar.');
         const url = new URL(entry.url, location.href);
@@ -24,7 +25,10 @@ export async function saveCharacterDraft(input, guard, enqueue = task => task())
     return enqueue(async () => {
         guard.assert();
         const form = new FormData();
-        for (const [key, value] of Object.entries(fields)) form.set(key === 'name' ? 'ch_name' : key, value);
+        for (const [key, value] of Object.entries(fields)) {
+            const formKey = key === 'name' ? 'ch_name' : key === 'nickname' ? 'ch_nickname' : key;
+            form.set(formKey, value);
+        }
         if (characterNote) {
             form.set('depth_prompt_prompt', characterNote);
             form.set('depth_prompt_depth', '4');

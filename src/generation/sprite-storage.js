@@ -7,22 +7,13 @@ import { assertUntrackedRoleplayFiles, createRoleplayDirectory, readRoleplayFile
 import { tryWriteFileSync } from '../util.js';
 import { assertNativeMediaTargetIdle } from './media-jobs.js';
 import { expressionLabelFromFilename } from '../../public/scripts/extensions/expressions/expression-labels.js';
+import { spriteFolderParts } from '../../public/scripts/extensions/expressions/sprite-folder.js';
+
+export { spriteFolderParts };
 
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 
 function invalid(message) { throw roleplayError('SPRITE_INVALID', message, 409); }
-
-/**
- * Maps a sprite folder name to the parts stored on disk. Character names may hold characters a
- * filename cannot (Re:Zero), so each part is sanitised the same way for reads, writes and URLs.
- * @param {unknown} name Folder name, optionally with one subfolder (Bob/formal).
- * @returns {string[]|null} The safe parts, or null when the name cannot map to a folder.
- */
-export function spriteFolderParts(name) {
-    const parts = typeof name === 'string' && !name.includes('\\') ? name.split('/').map(part => sanitize(part)) : [];
-    if (!parts.length || parts.length > 2 || parts.some(part => !part || part === '.' || part === '..')) return null;
-    return parts;
-}
 
 function folderParts(name) {
     return spriteFolderParts(name) ?? invalid('The sprite folder name is invalid.');

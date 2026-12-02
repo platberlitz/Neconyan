@@ -810,6 +810,8 @@
   "About Token 'Limits'": "About Token 'Limits'",
   "Toggle character info panel": "Toggle character info panel",
   "Name this character": "Name this character",
+  "Character name ({{char}})": "Character name ({{char}})",
+  "Optional - defaults to display name": "Optional - defaults to display name",
   "Click to select a new avatar for this character": "Click to select a new avatar for this character",
   "Add to Favorites": "Add to Favorites",
   "Advanced Definition": "Advanced Definition",

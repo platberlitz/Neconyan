@@ -25,6 +25,8 @@ import { isExpressionLabel, isExpressionSpriteName, parseExpressionLabels, expre
 import { splitSpriteBitmap } from './sprite-pixels.js';
 import { getExpressionSpriteBackground, getExpressionSpriteSheetGrid, TRANSPARENT_DEFAULT_EXPRESSION_SPRITE_PROMPT } from './sprite-prompts.js';
 import { readExpressionSets, resolveExpressionMember, applyExpressionMemberPrompt } from './expression-sets.js';
+import { defaultSpriteFolderName } from './sprite-folder.js';
+import { getCharacterChatName } from '../../character-names.js';
 import { bindExpressionSets, renderExpressionSets } from './expression-sets-ui.js';
 import { personaExpressionFolder, personaExpressionSelection } from './persona-expressions.js';
 import { isAgentWorkPending } from '../in-chat-agents/agent-work-state.js';
@@ -662,7 +664,7 @@ async function moduleWorker({ newChat = false } = {}) {
     } else {
         target = needsExpression(currentLastMessage) ? captureExpressionTarget(currentLastMessage) : null;
     }
-    let spriteFolderName = getSpriteFolderName(currentLastMessage, currentLastMessage.name, agentState?.speaker);
+    const spriteFolderName = getSpriteFolderName(currentLastMessage, currentLastMessage.name, agentState?.speaker);
 
     // A shared card can change speaker without changing the chat or card avatar.
     await validateImages(spriteFolderName, true);
@@ -734,11 +736,6 @@ async function moduleWorker({ newChat = false } = {}) {
         if (!isExpressionTargetCurrent(target)) return;
         currentLastMessage = target.message;
 
-        // If we're not already overriding the folder name, account for group chats.
-        if (spriteFolderName === currentLastMessage.name && !context.groupId) {
-            spriteFolderName = context.name2;
-        }
-
         const force = !!context.groupId;
 
         // Neconyan divergence: the agent classifier is asynchronous. If it has not
@@ -799,7 +796,7 @@ function getExpressionFolderCharacter(folder, message = getLastCharacterMessage(
         const stem = character.avatar?.replace(/\.[^/.]+$/, '');
         const override = extension_settings.expressionOverrides.find(item => item.name === stem)?.path;
         return readExpressionSets(character).members.some(member => member.folder === folder)
-            || (override || character.name || stem) === folder;
+            || (override || defaultSpriteFolderName(character.name, character.avatar)) === folder;
     };
     // Imported copies can share a set folder. Prefer the actual message author.
     return (matches(current) ? current : context.characters.find(matches)) ?? current;
@@ -813,19 +810,21 @@ function getManagedExpressionCharacter() {
 
 function getSpriteFolderName(characterMessage = null, characterName = null, speaker = '') {
     const context = getContext();
-    let spriteFolderName = characterName ?? context.name2;
     const message = characterMessage ?? getLastCharacterMessage();
     const savedSrc = message && !message.is_user ? getSavedMessageExpression(message)?.src : '';
-    const member = resolveExpressionMember(getExpressionCharacter(message), message, { speaker, savedSrc });
+    const character = getExpressionCharacter(message);
+    const member = resolveExpressionMember(character, message, { speaker, savedSrc });
     if (member) return member.folder;
     const avatarFileName = getFolderNameByMessage(message);
     const expressionOverride = extension_settings.expressionOverrides.find(e => e.name == avatarFileName);
 
     if (expressionOverride && expressionOverride.path) {
-        spriteFolderName = expressionOverride.path;
+        return expressionOverride.path;
     }
 
-    return spriteFolderName;
+    // Uploads, sprite generation and server jobs use this folder too, whichever name the chat shows.
+    if (character?.avatar) return defaultSpriteFolderName(character.name, character.avatar);
+    return characterName ?? context.name2;
 }
 
 function getFolderNameByMessage(message) {
@@ -1046,7 +1045,7 @@ function spriteFolderNameFromCharacter(char) {
     if (member) return member.folder;
     const avatarFileName = char.avatar.replace(/\.[^/.]+$/, '');
     const expressionOverride = extension_settings.expressionOverrides.find(e => e.name === avatarFileName);
-    return expressionOverride?.path || char.name || avatarFileName;
+    return expressionOverride?.path || defaultSpriteFolderName(char.name, char.avatar);
 }
 
 /**
@@ -1104,7 +1103,7 @@ async function uploadSpriteCommand({ name, label, folder = null, spriteName = nu
             toastr.error(t`Character not found. Check the name= value, or send a character message first.`, t`Error Uploading Sprite`);
             return '';
         }
-        folder = folder ? `${char.name}/${folder.slice(1)}` : spriteFolderNameFromCharacter(char);
+        folder = folder ? `${defaultSpriteFolderName(char.name, char.avatar)}/${folder.slice(1)}` : spriteFolderNameFromCharacter(char);
     }
 
     try {
@@ -1187,7 +1186,7 @@ function getExpressionGenerationTarget(spriteFolderName, currentLastMessage = ge
     const folderCharacterName = String(spriteFolderName || '').split('/')[0];
     const character = getExpressionFolderCharacter(spriteFolderName, currentLastMessage);
 
-    const characterName = character?.name || currentLastMessage.name || context.name2 || folderCharacterName || 'character';
+    const characterName = getCharacterChatName(character) || currentLastMessage.name || context.name2 || folderCharacterName || 'character';
     const characterAvatar = character?.avatar || currentLastMessage.original_avatar || null;
     const member = readExpressionSets(character).members.find(item => item.folder === spriteFolderName);
     return { characterName, characterAvatar, uploadName: characterAvatar || characterName,
@@ -2918,8 +2917,8 @@ async function onClickExpressionOverrideButton() {
             delete spriteCache[existingOverride.name];
         } else {
             const characterOverride = { name: avatarFileName, path: overridePath };
+            delete spriteCache[getSpriteFolderName(currentLastMessage, currentLastMessage.name)];
             extension_settings.expressionOverrides.push(characterOverride);
-            delete spriteCache[currentLastMessage.name];
         }
 
         console.debug(`Added/edited expression override for character with filename ${avatarFileName} to folder ${overridePath}`);
@@ -2931,8 +2930,8 @@ async function onClickExpressionOverrideButton() {
     try {
         inApiCall = true;
         $('#visual-novel-wrapper').empty();
-        await validateImages(overridePath.length === 0 ? currentLastMessage.name : overridePath, true);
-        const name = overridePath.length === 0 ? currentLastMessage.name : overridePath;
+        const name = overridePath.length === 0 ? getSpriteFolderName(currentLastMessage, currentLastMessage.name) : overridePath;
+        await validateImages(name, true);
         const expression = await getExpressionLabel(currentLastMessage.mes, extension_settings.expressions.api, { target });
         await sendExpressionCall(name, expression, { force: true, target });
         forceUpdateVisualNovelMode();
@@ -2960,9 +2959,10 @@ async function onClickExpressionOverrideRemoveAllButton() {
         const currentLastMessage = getLastCharacterMessage();
         const target = captureExpressionTarget(currentLastMessage);
         rememberExpressionMessage(currentLastMessage);
-        await validateImages(currentLastMessage.name, true);
+        const name = getSpriteFolderName(currentLastMessage, currentLastMessage.name);
+        await validateImages(name, true);
         const expression = await getExpressionLabel(currentLastMessage.mes, extension_settings.expressions.api, { target });
-        await sendExpressionCall(currentLastMessage.name, expression, { force: true, target });
+        await sendExpressionCall(name, expression, { force: true, target });
         forceUpdateVisualNovelMode();
 
         console.debug(extension_settings.expressionOverrides);

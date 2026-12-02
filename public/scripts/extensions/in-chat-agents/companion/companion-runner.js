@@ -12,6 +12,7 @@ import {
     substituteParamsExtended,
 } from '../../../../script.js';
 import { withReadOnlyVariables } from '../../../variable-read-only.js';
+import { characterMatchesName, getCharacterChatName } from '../../../character-names.js';
 import { canGroupTargetSee, readGroupSceneRules, withGroupTargetPrompt } from '../../../group-chat-visibility.js';
 import { power_user } from '../../../power-user.js';
 import { extension_settings, getContext } from '../../../extensions.js';
@@ -282,7 +283,7 @@ function getActiveChatroomCharacterAvatarKeys(context = getContext()) {
 }
 
 function getChatroomCharacterName(character = {}, index = 0) {
-    return normalizeText(character?.name || character?.data?.name || character?.avatar || `Character ${index + 1}`);
+    return normalizeText(getCharacterChatName(character) || character?.avatar || `Character ${index + 1}`);
 }
 
 function getChatroomCharacterCardFields(context, characterIndex, character = {}) {
@@ -1059,7 +1060,7 @@ function getCharacterCardSection(companion, messageIndex) {
     const avatar = message?.original_avatar;
     let characterIndex = avatar ? characters.findIndex(character => character.avatar === avatar) : -1;
     if (characterIndex < 0 && message?.name) {
-        const matches = characters.flatMap((character, index) => character.name === message.name ? [index] : []);
+        const matches = characters.flatMap((character, index) => characterMatchesName(character, message.name) ? [index] : []);
         if (matches.length === 1) characterIndex = matches[0];
     }
     const fields = typeof context?.getCharacterCardFields === 'function'

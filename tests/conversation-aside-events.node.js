@@ -164,6 +164,29 @@ test('a group mention event is answered by the member the message names, and rep
     assert.equal(readStore(directories).characters['nova.png'].branches.main.messages.length, 0);
 });
 
+test('a group mention of a member by Display name is answered by that member', async () => {
+    const { directories, request } = setup();
+    const png = fs.readFileSync(new URL('../default/content/backgrounds/__transparent.png', import.meta.url));
+    fs.writeFileSync(path.join(directories.characters, 'lyra.png'), writeCard(png, JSON.stringify({
+        spec: 'chara_card_v2',
+        spec_version: '2.0',
+        name: 'Captain Solenne Vega',
+        data: { name: 'Captain Solenne Vega', nickname: 'Lyra', description: 'x' },
+    })));
+    const group = { id: 'g1', name: 'Crew', members: ['nova.png', 'lyra.png'], disabled_members: [], chats: ['crew'] };
+    fs.writeFileSync(path.join(directories.groups, 'g1.json'), JSON.stringify(group));
+    const messages = [
+        { id: 'm0', role: 'user', name: 'User', mes: 'Captain Solenne Vega, are you awake?' },
+        { id: 'm1', role: 'character', name: 'Nova', mes: 'Still here.', original_avatar: 'nova.png' },
+    ];
+    writeChat(path.join(directories.groupChats, 'crew.jsonl'), messages);
+
+    const decided = await acceptConversationAsideEvent(request, groupEvent(directories, { group, messages }));
+    assert.equal(decided.accepted, true);
+    assert.equal(decided.avatar, 'lyra.png');
+    assert.equal(decided.reason, 'mention');
+});
+
 test('a rendered group event is sampled by the server, answers for the only member left, and repeats as the same job', async () => {
     const { directories, request } = setup();
     const group = { id: 'g2', name: 'Crew', members: ['nova.png', 'lyra.png'], disabled_members: ['lyra.png'], chats: ['crew'] };

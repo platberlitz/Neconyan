@@ -1,3 +1,4 @@
+import { getCharacterChatName } from '../character-names.js';
 import { roleplayAccountStamp, roleplayError, roleplayHash, withRoleplayAccount } from '../roleplay-store.js';
 import { getCreatorDraft } from './store.js';
 import { acceptJob, getJob, listJobs, releaseJob, requestCancellation } from '../jobs/store.js';
@@ -97,7 +98,7 @@ export async function runCreatorGeneration(context, { generate = runChatProfile 
                 const prompt = structuredClone(messages);
                 const chat = !binding.backend || binding.backend === 'chat';
                 if (prefill.text && (chat || binding.kind !== 'active')) prompt.push({ role: 'assistant', content: prefill.text, ...(prefill.partial ? { partial: true } : {}) });
-                const names = { user: 'Interviewer', char: input.draft.card.data.name || 'Character' };
+                const names = { user: 'Interviewer', char: getCharacterChatName(input.draft.card) || 'Character' };
                 let previewAt = 0;
                 let previewText = '';
                 const preview = value => {

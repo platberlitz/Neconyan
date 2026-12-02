@@ -10,7 +10,8 @@ import { router as characterRouter } from '../src/endpoints/characters.js';
 import { router as avatarRouter } from '../src/endpoints/avatars.js';
 import { router as worldRouter } from '../src/endpoints/worldinfo.js';
 import { router as chatRouter } from '../src/endpoints/chats.js';
-import { read as readCard } from '../src/character-card-parser.js';
+import { read as readCard, write as writeCard } from '../src/character-card-parser.js';
+import ByafParser from '../src/byaf.js';
 
 async function server(t) {
     const f = fixture(t, false, 'standalone-import');
@@ -18,7 +19,7 @@ async function server(t) {
     fs.mkdirSync(avatars);
     const worlds = path.join(f.scope.directories.root, 'worlds');
     fs.mkdirSync(worlds);
-    const directories = { ...f.scope.directories, avatars, worlds, thumbnailsAvatar: path.join(f.root, 'thumbs'), thumbnailsAvatarMobile: path.join(f.root, 'thumbs-mobile') };
+    const directories = { ...f.scope.directories, avatars, worlds, userImages: path.join(f.scope.directories.root, 'user', 'images'), thumbnailsAvatar: path.join(f.root, 'thumbs'), thumbnailsAvatarMobile: path.join(f.root, 'thumbs-mobile') };
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => {
@@ -147,4 +148,79 @@ test('BYAF reads only the uploaded buffer slice, including small pooled uploads'
     const card = JSON.parse(readCard(fs.readFileSync(path.join(s.directories.characters, 'Pooled.png'))));
     assert.equal(card.description, 'Original BYAF description');
     assert.equal(fs.existsSync(result.filename), false);
+});
+
+const DISPLAY_NAME = 'Kris | The One Who Purrs';
+const FILE_SAFE_NAME = 'Kris  The One Who Purrs';
+
+async function zip(entries) {
+    const archive = archiver('zip');
+    const chunks = [];
+    archive.on('data', chunk => chunks.push(chunk));
+    for (const [name, bytes] of Object.entries(entries)) archive.append(bytes, { name });
+    await archive.finalize();
+    return Buffer.concat(chunks);
+}
+
+function savedCard(s, fileName) {
+    return JSON.parse(readCard(fs.readFileSync(path.join(s.directories.characters, `${fileName}.png`))));
+}
+
+test('PNG and CharX imports keep a Display name with a pipe and name only the files safely', async t => {
+    const s = await server(t);
+    const warnings = t.mock.method(console, 'warn', () => {});
+    t.mock.method(console, 'info', () => {});
+    t.mock.method(console, 'log', () => {});
+    const data = { name: DISPLAY_NAME, nickname: 'Kris', description: 'A ginger cat.' };
+
+    const v2 = await s.post('/characters/import', writeCard(png, JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name: DISPLAY_NAME, description: 'A ginger cat.', data })), { file_type: 'png' });
+    const v1 = await s.post('/characters/import', writeCard(png, JSON.stringify({ name: DISPLAY_NAME, description: 'A ginger cat.' })), { file_type: 'png' });
+    const charx = await s.post('/characters/import', await zip({
+        'card.json': JSON.stringify({ spec: 'chara_card_v3', spec_version: '3.0', data: { ...data,
+            assets: [{ type: 'emotion', uri: 'embeded://assets/emotion/joy.png', name: 'joy', ext: 'png' }] } }),
+        'assets/emotion/joy.png': png,
+    }), { file_type: 'charx' });
+
+    assert.deepEqual([v2, v1, charx].map(row => row.result.file_name), [FILE_SAFE_NAME, `${FILE_SAFE_NAME}1`, `${FILE_SAFE_NAME}2`]);
+    for (const row of [v2, v1, charx]) {
+        const card = savedCard(s, row.result.file_name);
+        assert.equal(card.name, DISPLAY_NAME, row.result.file_name);
+        assert.equal(card.data.name, DISPLAY_NAME, row.result.file_name);
+    }
+    for (const row of [v2, v1]) assert.match(savedCard(s, row.result.file_name).chat, /^Kris {2}The One Who Purrs - /);
+    assert.equal(savedCard(s, v2.result.file_name).data.nickname, 'Kris');
+    assert.equal(savedCard(s, charx.result.file_name).data.nickname, 'Kris');
+    // CharX sprites land in the folder the sprite system reads for this card by default.
+    assert.ok(fs.existsSync(path.join(s.directories.characters, FILE_SAFE_NAME, 'joy.png')));
+    assert.deepEqual(warnings.mock.calls.map(call => String(call.arguments[0])).filter(text => text.includes('mismatch')), []);
+});
+
+test('BYAF chats speak under the Character name of the imported card', async t => {
+    const s = await server(t);
+    t.mock.method(console, 'info', () => {});
+    t.mock.method(console, 'log', () => {});
+    const getCharacterCard = ByafParser.prototype.getCharacterCard;
+    t.mock.method(ByafParser.prototype, 'getCharacterCard', function (...args) {
+        const card = getCharacterCard.apply(this, args);
+        card.data.nickname = 'Kris';
+        return card;
+    });
+    const archive = await zip({
+        'manifest.json': JSON.stringify({ characters: ['character.json'], scenarios: ['scenario.json'] }),
+        'character.json': JSON.stringify({ name: DISPLAY_NAME, persona: 'A ginger cat.' }),
+        'scenario.json': JSON.stringify({
+            firstMessages: [{ text: 'Mrrp.' }],
+            messages: [
+                { type: 'human', text: 'Hello, Kris.', createdAt: '2026-01-01T00:00:00.000Z' },
+                { type: 'ai', outputs: [{ text: 'Purr.', createdAt: '2026-01-01T00:00:01.000Z', activeTimestamp: '2026-01-01T00:00:01.000Z' }] },
+            ],
+        }),
+    });
+    const result = await s.post('/characters/import', archive, { file_type: 'byaf', user_name: 'User' });
+    assert.equal(result.status, 200);
+    const card = savedCard(s, result.result.file_name);
+    assert.equal(card.data.name, DISPLAY_NAME);
+    const records = fs.readFileSync(path.join(s.directories.chats, result.result.file_name, `${card.chat}.jsonl`), 'utf8')
+        .trim().split('\n').slice(1).map(line => JSON.parse(line));
+    assert.deepEqual(records.map(message => message.name), ['Kris', 'User', 'Kris']);
 });

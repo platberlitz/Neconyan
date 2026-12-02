@@ -3990,6 +3990,7 @@ export function performFuzzySearch(type, data, keys, searchValue, fuzzySearchCac
 export function fuzzySearchCharacters(searchValue, fuzzySearchCaches = null) {
     const keys = [
         { name: 'data.name', weight: 20 },
+        { name: 'data.nickname', weight: 20 },
         { name: '#tags', weight: 10, getFn: (character) => getTagsList(character.avatar).map(x => x.name).join('||') },
         { name: 'data.description', weight: 3 },
         { name: 'data.mes_example', weight: 3 },

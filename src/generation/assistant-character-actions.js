@@ -50,12 +50,13 @@ export function assertApprovedCharacterEffectLocked(lease, context, request, pla
 function createdCard(change, createdAt) {
     const data = change.character;
     const name = data.name;
+    const nickname = typeof data.nickname === 'string' ? data.nickname.trim() : '';
     const fields = Object.fromEntries(['description', 'personality', 'scenario', 'first_mes', 'mes_example']
         .map(key => [key, data[key] ?? '']));
     const card = { name, ...fields, creatorcomment: data.creator_notes ?? '', avatar: 'none',
         chat: `${name} - ${new Date(createdAt).toISOString()}`, talkativeness: 0.5, fav: false, tags: [],
         spec: 'chara_card_v2', spec_version: '2.0',
-        data: { name, ...fields, creator_notes: data.creator_notes ?? '', system_prompt: data.system_prompt ?? '',
+        data: { name, ...(nickname ? { nickname } : {}), ...fields, creator_notes: data.creator_notes ?? '', system_prompt: data.system_prompt ?? '',
             post_history_instructions: data.post_history_instructions ?? '', tags: [], creator: '', character_version: '',
             alternate_greetings: change.alternateGreetings,
             extensions: { talkativeness: 0.5, fav: false, world: '',
@@ -121,11 +122,19 @@ function characterBytes(lease, context, request, plan, imageBytes) {
             || selected.contentHash !== request.resource.contentHash) throw invalid('The original character card changed before publication.');
         card = structuredClone(selected.data);
         const field = request.change.field;
-        if (projectAssistantCharacter(card, request.resource.id)[field] !== request.change.before) throw invalid('The character field changed.');
-        card[field] = request.change.after;
+        const currentProjected = projectAssistantCharacter(card, request.resource.id);
+        const currentValue = field === 'nickname' ? (currentProjected.nickname ?? '') : currentProjected[field];
+        if (currentValue !== request.change.before) throw invalid('The character field changed.');
         card.data ??= {};
-        card.data[field] = request.change.after;
-        if (field === 'creator_notes') card.creatorcomment = request.change.after;
+        if (field === 'nickname') {
+            if (request.change.after) card.data.nickname = request.change.after;
+            else delete card.data.nickname;
+            delete card.nickname;
+        } else {
+            card[field] = request.change.after;
+            card.data[field] = request.change.after;
+            if (field === 'creator_notes') card.creatorcomment = request.change.after;
+        }
         sourceImage = file.bytes;
     } else {
         const filename = path.join(scope.directories.characters, request.resource.id);

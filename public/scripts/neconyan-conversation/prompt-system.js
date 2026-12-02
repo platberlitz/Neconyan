@@ -1,9 +1,10 @@
 import { DEFAULT_CHATROOM_PROMPT } from './constants.js';
+import { getCharacterChatName } from '../character-names.js';
 import { compileChatroomPrompt, formatPromptText, getGroundedDialogueRulesPrompt } from './shared-helpers.js';
 
 /** Explicit, captured context only: both hosts use this prompt without reading live selection. */
 export function composeConversationSystemPrompt({
-    settings, character = {}, charName = character.name || 'Character', userName = 'User', groupId = '',
+    settings, character = {}, charName = getCharacterChatName(character) || 'Character', userName = 'User', groupId = '',
     partnerNames = [], threadCharacter = null, timeContext = '', participantContext = '',
     authorNote = '', availability = '', personaStatus = '', personaContext = '', memorySummary = '',
     soloMemory = null, groupMemories = [], lifeContext = '', gamesContext = '', lorebook = null,
@@ -12,7 +13,7 @@ export function composeConversationSystemPrompt({
     if (groupId) {
         opening = `You are ${charName} in a private group direct-message conversation with ${[userName, ...partnerNames].join(', ')}. You are one equal participant in this group DM and should reply only as ${charName}.`;
     } else if (threadCharacter) {
-        opening = `You are ${charName} in a private group direct-message conversation with ${userName} and ${threadCharacter.name || 'another character'}.`;
+        opening = `You are ${charName} in a private group direct-message conversation with ${userName} and ${getCharacterChatName(threadCharacter) || 'another character'}.`;
     }
     const fields = [
         opening,

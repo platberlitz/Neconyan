@@ -703,7 +703,7 @@ function greetingsOf(meta) {
     return values;
 }
 
-function buildPublicCard(meta) {
+export function buildPublicCard(meta) {
     const greetings = greetingsOf(meta);
     const personality = text(meta?.personality).trim();
     const scenario = text(meta?.scenario).trim();
@@ -711,11 +711,15 @@ function buildPublicCard(meta) {
         throw new JannyBrowserError('janny_private_card_unsupported', 422);
     }
 
+    const name = text(meta?.name, 200).trim() || 'Unnamed';
+    const chatName = text(meta?.chat_name, 200).trim();
+
     return {
         spec: 'chara_card_v2',
         spec_version: '2.0',
         data: {
-            name: text(meta?.name, 200) || 'Unnamed',
+            name,
+            ...(chatName && chatName !== name ? { nickname: chatName } : {}),
             description: personality,
             personality: '',
             scenario,
@@ -839,9 +843,11 @@ export function buildPrivateCard(payload, meta, { personaNames = [] } = {}) {
     if (!captured?.text) {
         throw new JannyBrowserError('janny_private_capture_failed', 502);
     }
-    const name = text(meta?.name, 200) || captured.name || 'Unnamed';
+    const name = text(meta?.name, 200).trim() || captured.name || 'Unnamed';
+    const chatName = text(meta?.chat_name, 200).trim();
+    const rpName = chatName || name;
     const names = [...personaNames, ...personaNamesFromCapture(payload)];
-    const fromCapture = (value) => restoreUserMacro(withoutUserPersona(value), names, name);
+    const fromCapture = (value) => restoreUserMacro(withoutUserPersona(value), names, rpName);
     const greetings = greetingsOf(meta);
     const firstMessage = greetings[0] ?? fromCapture(assistantText(payload));
     return {
@@ -849,6 +855,7 @@ export function buildPrivateCard(payload, meta, { personaNames = [] } = {}) {
         spec_version: '2.0',
         data: {
             name,
+            ...(chatName && chatName !== name ? { nickname: chatName } : {}),
             description: fromCapture(captured.text),
             personality: '',
             scenario: text(meta?.scenario) || fromCapture(taggedText(payload, 'Scenario')),

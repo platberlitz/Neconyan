@@ -1,4 +1,5 @@
 import { normalizeChatroomPromptSettings } from './shared-helpers.js';
+import { getCharacterChatName } from '../character-names.js';
 import { characters, this_chid } from '../../script.js';
 import { persistConversationStoreDebounced } from './store-sync.js';
 import { extension_settings } from '../extensions.js';
@@ -63,7 +64,7 @@ export function getCurrentCharAvatar() {
 }
 
 export function getCurrentCharName(fallback = 'Character') {
-    return getCurrentCharacter()?.name || fallback;
+    return getCharacterChatName(getCurrentCharacter()) || fallback;
 }
 
 export function getConversationPersonaId(personaId = user_avatar) {

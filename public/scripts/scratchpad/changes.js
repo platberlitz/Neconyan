@@ -17,6 +17,7 @@ import {
     updateMessageBlock,
 } from '../../script.js';
 import { hideChatMessageRange } from '../chats.js';
+import { characterMatchesName, getCharacterChatName } from '../character-names.js';
 import { event_types, eventSource } from '../events.js';
 import { t, translate } from '../i18n.js';
 import { saveCharacterDraft } from '../neconyan-character-create.js';
@@ -528,10 +529,10 @@ function buildInsertedMessage(change, source, edited) {
         if (user_avatar in power_user.personas) message.force_avatar = getThumbnailUrl('persona', user_avatar);
     } else {
         const people = sourceCharacters(source);
-        const wanted = (change.name || '').trim().toLowerCase();
-        const character = people.find(item => String(item?.name ?? '').trim().toLowerCase() === wanted) || people[0];
+        const wanted = (change.name || '').trim();
+        const character = people.find(item => characterMatchesName(item, wanted, { caseInsensitive: true })) || people[0];
         if (!character) fail('There is no character in this chat to speak this message.');
-        const { name, force_avatar, original_avatar } = getNameAndAvatarForMessage(character, character.name);
+        const { name, force_avatar, original_avatar } = getNameAndAvatarForMessage(character, getCharacterChatName(character));
         message = { name, is_user: false, is_system: false, send_date: sendDate, mes: edited, force_avatar, original_avatar, extra: {} };
     }
     message.extra = { api: 'manual', model: 'Scratchpad', gen_id: Date.now() };

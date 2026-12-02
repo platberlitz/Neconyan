@@ -90,6 +90,7 @@ export function publishCreatorDraft(lease, { id, expectedRevision, operationId, 
         const draft = item.draft;
         const card = creatorPublicationCard(draft, { ccv3: true });
         if (typeof card.data.name !== 'string' || !card.data.name.trim() || card.data.name.length > 200) throw roleplayError('CREATOR_NAME', 'Give your character a name of up to 200 characters.', 400);
+        if (card.data.nickname !== undefined && (typeof card.data.nickname !== 'string' || card.data.nickname.length > 200)) throw roleplayError('CREATOR_NICKNAME', 'Keep the character name ({{char}}) within 200 characters.', 400);
         const source = draft.source.avatar ? creatorCharacterSource(lease, draft.source.avatar) : null;
         if (source && !copy && source.revision !== draft.source.revision) throw conflict('The original character changed. Compare changes or save a copy.');
         const creating = copy || !source;

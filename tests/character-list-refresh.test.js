@@ -1,15 +1,17 @@
 import { expect, jest, test } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { getCharacterChatName } from '../public/scripts/character-names.js';
 
 function runtime() {
     const source = readFileSync(new URL('../public/script.js', import.meta.url), 'utf8');
     const body = source.match(/^export async function getOneCharacter\([\s\S]*?^}/m)[0];
     const card = { avatar: 'New card.png', name: '<b>New card</b>', chat: 123, data: { description: 'Saved definition' } };
     const context = vm.createContext({
-        characters: [{ avatar: 'Assistant.png', name: 'Assistant' }], this_chid: 0,
+        characters: [{ avatar: 'Assistant.png', name: 'Assistant' }], this_chid: 0, selected_group: null,
         fetch: jest.fn(async () => ({ ok: true, json: async () => structuredClone(card) })),
         getRequestHeaders: () => ({}), readCharacterName: card => card.name.replace(/<[^>]*>/g, ''),
+        getCharacterChatName, setCharacterName: jest.fn(),
         toastr: { error: jest.fn() }, t: (parts, value) => parts[0] + (value ?? '') + (parts[1] ?? ''),
     });
     vm.runInContext(body.replace(/^export /, ''), context);

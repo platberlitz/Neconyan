@@ -19,6 +19,21 @@ body.neconyan #right-nav-panel #avatar-and-name-block #tagList .tag {
     padding-inline: 8px;
 }
 
+#right-nav-panel #avatar_div > #nickname_div {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+}
+
+#right-nav-panel #avatar_div > #nickname_div > #character_nickname_pole {
+    width: 100%;
+    min-height: var(--sb-mobile-touch-target, 40px);
+    height: var(--sb-mobile-touch-target, 40px);
+    margin: 0;
+}
+
 /* Character & group library filter bar, card anatomy, grid view, and import panel. */
 body.neconyan:not(.sbterm) #right-nav-panel #neconyan-character-library .neconyan-character-filters {
     padding: 0 12px;

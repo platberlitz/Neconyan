@@ -1,4 +1,5 @@
 import { name1, name2, characters, getCharacterCardFieldsLazy, getGeneratingModel } from '../../../script.js';
+import { getCharacterChatName } from '../../character-names.js';
 import { groups, selected_group } from '../../../scripts/group-chats.js';
 import { logMacroGeneralError } from './macro-console.js';
 import { getStringHash } from '../../macro-primitives.js';
@@ -203,9 +204,10 @@ function getGroupValue(ctx, { currentChar = null, includeMuted = false, filterOu
         ? members
             .filter(((id) => includeMuted ? true : !disabledMembers.includes(id)))
             .map(m => Array.isArray(characters) ? characters.find(c => c && c.avatar === m) : null)
-            .filter(c => !!c && typeof c.name === 'string')
-            .filter(c => !filterOutChar || c.name !== currentChar)
-            .map(c => c.name)
+            .filter(c => !!c)
+            .map(c => getCharacterChatName(c))
+            .filter(Boolean)
+            .filter(name => !filterOutChar || name !== currentChar)
             .join(', ')
         : '';
 

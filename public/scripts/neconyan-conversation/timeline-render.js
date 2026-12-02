@@ -1,4 +1,5 @@
 import { renderGenerationOutcome } from '../generation-outcome-ui.js';
+import { getCharacterChatName } from '../character-names.js';
 import { normalizeScenarioAvatar } from '../persona-appendix-avatar.js';
 import {
     characters,
@@ -26,7 +27,7 @@ import {
     SAFE_TOAST_OPTIONS,
     SELFIE_COMMAND_RE,
 } from './constants.js';
-import { isConversationGroupSpeakerEligible } from './partners-utils.js';
+import { getCharacterSearchText, isConversationGroupSpeakerEligible } from './partners-utils.js';
 import { truncateConversationReplyPreview } from './preview-utils.js';
 import {
     createConversationBranch,
@@ -1437,7 +1438,7 @@ export function buildPartnerOptions(selectedNames, emptyText = 'Enable more char
         const checked = selectedSet.has(charAvatar) ? ' checked' : '';
         const thumbUrl = getThumbnailUrlForViewport('avatar', charAvatar);
         rows.push(`
-            <div class="sb-conversation-partner-option" data-char-name="${escapeHtmlAttribute(charName.toLowerCase())}">
+            <div class="sb-conversation-partner-option" data-char-name="${escapeHtmlAttribute(getCharacterSearchText(character, charName))}">
                 <label class="sb-conversation-partner-pick">
                     <input type="checkbox" class="sb-conversation-partner-checkbox" value="${escapeHtmlAttribute(charAvatar)}"${checked} />
                     <img class="sb-conversation-partner-avatar" src="${escapeHtmlAttribute(thumbUrl)}" alt="${escapeHtmlAttribute(charName)}" width="24" height="24" loading="lazy" decoding="async" />
@@ -1633,7 +1634,7 @@ export async function regenerateConversationMessage(messageId) {
     }
 
     const speakerAvatar = context.message.extra?.partner_avatar || context.avatar;
-    const speakerName = context.message.name || getCharacterForAvatar(speakerAvatar)?.name || getCurrentCharName();
+    const speakerName = context.message.name || getCharacterChatName(getCharacterForAvatar(speakerAvatar)) || getCurrentCharName();
     // A pal who left the group does not answer again: say how to bring them back and send nothing.
     const group = context.groupId ? getConversationGroupById(context.groupId, { personaId: context.personaId }) : null;
     if (group?.is_conversation_group && !isConversationGroupSpeakerEligible(group, speakerAvatar)) {

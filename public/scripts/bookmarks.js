@@ -17,6 +17,7 @@ import {
     saveRoleplayChatRequest,
 } from '../script.js';
 import { humanizedDateTime } from './RossAscends-mods.js';
+import { getCharacterChatName } from './character-names.js';
 import {
     group_activation_strategy,
     group_generation_mode,
@@ -422,7 +423,7 @@ export async function convertSoloToGroupChat() {
         }
 
         // Set force fields for solo character
-        message.name = character.name;
+        message.name = getCharacterChatName(character);
         message.original_avatar = character.avatar;
         message.force_avatar = getThumbnailUrl('avatar', character.avatar);
         // Allow regens of a single message in group

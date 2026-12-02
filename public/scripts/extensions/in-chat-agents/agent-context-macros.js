@@ -1,4 +1,5 @@
 import { cleanMewmoryCountView } from '../../mewmory/prompt-proof.js';
+import { getCharacterChatName } from '../../character-names.js';
 // Shared by the browser runner and the server Roleplay runner, so keep it free of DOM and app imports.
 
 import { getTrackerMetadataKey } from './tracker-state.js';
@@ -88,7 +89,7 @@ function cardField(card, key) {
 /** Collects the card fields {{group-cards}} needs from every member of a group chat. */
 export function captureGroupCards(members) {
     return (Array.isArray(members) ? members : []).map(member => ({
-        name: String(member?.card?.data?.name ?? member?.card?.name ?? '').trim(),
+        name: getCharacterChatName(member?.card),
         muted: Boolean(member?.muted),
         fields: Object.fromEntries(GROUP_CARD_FIELDS.map(([key]) => [key, cardField(member?.card, key)])),
     })).filter(member => member.name);

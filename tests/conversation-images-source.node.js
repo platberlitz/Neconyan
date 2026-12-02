@@ -12,11 +12,13 @@ const { acceptJob, getJob } = await import('../src/jobs/store.js');
 const { readArtifact, writeArtifact } = await import('../src/jobs/artifacts.js');
 const { resetRoleplayAccount } = await import('../src/roleplay-store.js');
 const { cancelAutoSaves } = await import('../src/endpoints/settings.js');
+const { write: writeCard } = await import('../src/character-card-parser.js');
 
-async function prepared(t, { group = false } = {}) {
+async function prepared(t, { group = false, card = null } = {}) {
     const f = fixture(t);
     t.after(cancelAutoSaves);
     const directories = f.scope.directories;
+    if (card) fs.writeFileSync(path.join(directories.characters, 'Nova.png'), writeCard(png, JSON.stringify(card)));
     directories.userImages = path.join(directories.root, 'user/images');
     fs.mkdirSync(directories.userImages, { recursive: true });
     if (group) fs.copyFileSync(path.join(directories.characters, 'Nova.png'), path.join(directories.characters, 'Kit.png'));
@@ -61,6 +63,23 @@ test('new Conversation images bind the accepted account and checkpoint before pa
     assert.ok(stored.characters[f.thread].branches.main.messages[1].extra.image_url.startsWith('/user/images/'));
     assert.equal(await generate(f.context(), f.snapshot, 'A selfie in a coat', f.snapshot.speaker), true);
     assert.equal(paid, 1);
+});
+
+test('Conversation images go to the Display name folder Quick Image Gen uses, safely named', async t => {
+    const displayName = 'Kris | The One Who Purrs';
+    const f = await prepared(t, { card: { spec: 'chara_card_v2', spec_version: '2.0', name: displayName,
+        data: { name: displayName, nickname: 'Kris', description: 'A ginger cat.' } } });
+    const generate = createConversationImageGenerator({ fetchImpl: async () => new Response(
+        JSON.stringify({ data: [{ b64_json: png.toString('base64') }] }), { headers: { 'Content-Type': 'application/json' } }) });
+    assert.equal(await generate(f.context(), f.snapshot, 'A selfie in a coat', f.snapshot.speaker), true);
+    const posted = JSON.parse(fs.readFileSync(f.filename, 'utf8')).extension_settings.neconyan_conversation
+        .characters[f.thread].branches.main.messages[1];
+    assert.equal(posted.name, 'Kris');
+    // Browser Quick Image Gen saves this card's images to sanitizeServerSubfolder(Display name).
+    assert.deepEqual(fs.readdirSync(f.directories.userImages), ['Kris _ The One Who Purrs']);
+    const saved = fs.readdirSync(path.join(f.directories.userImages, 'Kris _ The One Who Purrs'));
+    assert.equal(saved.length, 1);
+    assert.equal(decodeURIComponent(posted.extra.image_url), `/user/images/Kris _ The One Who Purrs/${saved[0]}`);
 });
 
 test('a Conversation history edit or disabled selected group speaker prevents paid image work', async t => {

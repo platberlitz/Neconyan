@@ -1,5 +1,5 @@
 /** Character drafts shared by assistant tools and Scratchpad review cards. */
-export const CHARACTER_DRAFT_FIELDS = Object.freeze(['name', 'description', 'personality', 'scenario', 'first_mes',
+export const CHARACTER_DRAFT_FIELDS = Object.freeze(['name', 'nickname', 'description', 'personality', 'scenario', 'first_mes',
     'mes_example', 'creator_notes', 'system_prompt', 'post_history_instructions']);
 
 const COMPATIBILITY_FIELDS = ['characterNote', 'alternateGreetings', 'alternate_greetings'];
@@ -25,6 +25,10 @@ export function normaliseCharacterDraft(input) {
     if (!name || name.length > 200 || /[\\/\x00-\x1f]/.test(name) || /^\.+$/.test(name)) {
         throw new Error('Use a character name of 1-200 characters without path separators.');
     }
+    const nickname = typeof card.nickname === 'string' ? card.nickname.trim() : '';
+    if (card.nickname !== undefined && (typeof card.nickname !== 'string' || nickname.length > 200 || /[\x00-\x1f]/.test(nickname))) {
+        throw new Error('Use a character nickname of up to 200 characters without control characters.');
+    }
     for (const [key, value] of Object.entries(card)) {
         if (COMPATIBILITY_FIELDS.includes(key)) continue;
         if (!CHARACTER_DRAFT_FIELDS.includes(key) || typeof value !== 'string' || value.length > 100000) throw new Error(`Invalid character field: ${key}`);
@@ -38,6 +42,7 @@ export function normaliseCharacterDraft(input) {
         ...ownValues(input, ['alternateGreetings', 'alternate_greetings']), ...ownValues(card, ['alternateGreetings', 'alternate_greetings']),
     ], [], value => Array.isArray(value) && value.length <= 20 && value.every(item => typeof item === 'string' && item.length <= 100000),
     'alternateGreetings must be a list of up to 20 strings.', 'alternateGreetings');
-    const character = Object.fromEntries(Object.entries(card).filter(([key]) => CHARACTER_DRAFT_FIELDS.includes(key)));
+    const character = Object.fromEntries(Object.entries(card).filter(([key]) => CHARACTER_DRAFT_FIELDS.includes(key) && key !== 'nickname'));
+    if (nickname) character.nickname = nickname;
     return { character: { ...character, name }, characterNote, alternateGreetings: [...alternateGreetings], avatarPrompt: avatarPrompt.trim() };
 }

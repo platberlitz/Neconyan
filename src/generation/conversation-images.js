@@ -3,6 +3,7 @@ import { DEFAULT_SETTINGS } from '../../public/scripts/neconyan-conversation/con
 import { formatPromptText } from '../../public/scripts/neconyan-conversation/shared-helpers.js';
 import { buildSelfieImagePromptTemplate } from '../../public/scripts/neconyan-conversation/generation-utils.js';
 import { isConversationGroupSpeakerEligible } from '../../public/scripts/neconyan-conversation/partners-utils.js';
+import { sanitizeServerSubfolder } from '../../public/scripts/extensions/quick-image-gen/lib/image-metadata.js';
 import { parsePositiveInt } from '../endpoints/conversation-utils.js';
 import { readArtifact, writeArtifact } from '../jobs/artifacts.js';
 import { appendConversationJobMessage, applyConversationBookkeeping, assertConversationEffectSource, commitConversationEffect, readConversationEffectReceipt, readConversationTarget } from './conversation-effects.js';
@@ -47,6 +48,16 @@ export function buildConversationImagePrompt(template, scene, character, details
 }
 
 /**
+ * The user images folder for a speaker's pictures: the one Quick Image Gen saves that card's
+ * images to in the browser, named after the Display name rather than the Character name.
+ */
+function conversationImageFolder(snapshot, speaker) {
+    const extra = snapshot.macros?.extra;
+    const character = extra?.characterAvatar === speaker.avatar ? extra.character : null;
+    return sanitizeServerSubfolder(character?.displayName || character?.name || speaker.name);
+}
+
+/**
  * Render one image through the account's Quick Image Gen provider, save it to
  * the user's images and keep its address as a job artifact named `effectName`.
  * The provider input and result are saved by the Quick Image Gen job helper, so
@@ -78,7 +89,7 @@ export async function renderConversationImage(context, snapshot, { effectName, p
     const imageUrl = await saveQuickImageToUserImages(directories, {
         base64: image.base64,
         format: image.format,
-        chName: speaker.name,
+        chName: conversationImageFolder(snapshot, speaker),
         filename: `qig-${createHash('sha256').update(JSON.stringify([context.job.id, effectName])).digest('hex')}`,
         account: accepted.account, owner: context.owner,
         assertSourceLocked,

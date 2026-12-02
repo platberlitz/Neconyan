@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import express from 'express';
+import sanitize from 'sanitize-filename';
 import { fixture } from './roleplay-transactions-fixture.js';
+import { sanitizeSpriteFolderPart } from '../public/scripts/extensions/expressions/sprite-folder.js';
 
 const { deleteSpriteFiles, exportSpriteFiles, listSpriteFiles, saveSpriteFiles, spriteFolderParts } = await import('../src/generation/sprite-storage.js');
 const { importRisuSprites, router, selectZipSprites } = await import('../src/endpoints/sprites.js');
@@ -57,6 +59,12 @@ test('character names with filename-unsafe characters map to one sanitised folde
     assert.equal(listed.label, 'joy');
     assert.match(listed.path, /^\/characters\/ReZero\/joy\.png\?t=/);
     assert.equal(deleteSpriteFiles(f.scope.directories, 'Re:Zero', 'joy'), 1);
+});
+
+test('the browser and server sprite folder sanitiser matches sanitize-filename exactly', () => {
+    const names = ['Kris | The One Who Purrs', 'Re:Zero', 'a?b<c>d"e*f', 'tab\there', 'c1\u0085', 'CON', 'lpt1.txt', 'com5',
+        'trailing. . ', '...', '.', 'dot.', 'Ámélie 🐱', '🐱'.repeat(70), 'é'.repeat(200), `${'a'.repeat(254)}🐱`, 'lone\ud800', '  spaced  '];
+    for (const name of names) assert.equal(sanitizeSpriteFolderPart(name), sanitize(name), JSON.stringify(name));
 });
 
 test('sprite folder names reject traversal and SVG files are refused', t => {

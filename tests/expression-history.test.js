@@ -6,6 +6,8 @@ import { expressionLabelFromFilename, isExpressionLabel, nextExpressionSpriteNam
 import { applyExpressionMemberPrompt, readExpressionSets, resolveExpressionMember } from '../public/scripts/extensions/expressions/expression-sets.js';
 import { EventEmitter } from '../public/lib/eventemitter.js';
 import { isLocalCompanionAgent } from '../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
+import { defaultSpriteFolderName } from '../public/scripts/extensions/expressions/sprite-folder.js';
+import { getCharacterChatName } from '../public/scripts/character-names.js';
 
 const core = readFileSync(new URL('../public/script.js', import.meta.url), 'utf8');
 const expressions = readFileSync(new URL('../public/scripts/extensions/expressions/index.js', import.meta.url), 'utf8');
@@ -211,7 +213,7 @@ describe('expression asset snapshots', () => {
         const runtime = vm.createContext({ getContext: () => ({ characters, groupId: 'group' }), getLastCharacterMessage: () => message,
             getExpressionCharacter: (target = message) => characters.find(character => character.avatar === target.original_avatar),
             readExpressionSets, applyExpressionMemberPrompt, extension_settings: { expressionOverrides: [] }, personaTargets: new Map(),
-            getExpressionSpritePromptContext: name => ({ characterName: name, characterCard: name }),
+            getExpressionSpritePromptContext: name => ({ characterName: name, characterCard: name }), defaultSpriteFolderName, getCharacterChatName,
         });
         const helpers = ['getExpressionFolderCharacter', 'getExpressionGenerationTarget'];
         vm.runInContext(helpers.map(name => extract(expressions, name)).join('\n'), runtime);
@@ -245,12 +247,36 @@ describe('expression asset snapshots', () => {
 
     test('uploads and the last-expression lookup use the displayed card name, including folder overrides', () => {
         const overrides = [];
-        const runtime = vm.createContext({ resolveExpressionMember, extension_settings: { expressionOverrides: overrides } });
+        const runtime = vm.createContext({ resolveExpressionMember, defaultSpriteFolderName, extension_settings: { expressionOverrides: overrides } });
         vm.runInContext(extract(expressions, 'spriteFolderNameFromCharacter'), runtime);
         const character = { name: 'Mira and Sol', avatar: 'cast-2.png' };
         expect(runtime.spriteFolderNameFromCharacter(character)).toBe('Mira and Sol');
         overrides.push({ name: 'cast-2', path: 'cast/formal' });
         expect(runtime.spriteFolderNameFromCharacter(character)).toBe('cast/formal');
+    });
+
+    test('a solo chat, uploads and generation share the server sprite folder when the Character name differs', () => {
+        const character = { name: 'Kris | The One Who Purrs', avatar: 'kris.png', data: { name: 'Kris | The One Who Purrs', nickname: 'Kris' } };
+        const message = { name: 'Kris', is_user: false };
+        const context = { characters: [character], characterId: 0, groupId: null, name2: 'Kris' };
+        const runtime = vm.createContext({ getContext: () => context, getLastCharacterMessage: () => message, getSavedMessageExpression: () => null,
+            getCharaFilename: () => 'kris', resolveExpressionMember, readExpressionSets, applyExpressionMemberPrompt, defaultSpriteFolderName, getCharacterChatName,
+            extension_settings: { expressionOverrides: [] }, personaTargets: new Map(),
+            getExpressionSpritePromptContext: name => ({ characterName: name, characterCard: name }),
+        });
+        const helpers = ['getExpressionCharacter', 'getFolderNameByMessage', 'getSpriteFolderName', 'spriteFolderNameFromCharacter', 'getExpressionFolderCharacter', 'getExpressionGenerationTarget'];
+        vm.runInContext(helpers.map(name => extract(expressions, name)).join('\n'), runtime);
+        const folder = defaultSpriteFolderName(character.name, character.avatar);
+        expect(folder).toBe('Kris  The One Who Purrs');
+        expect(runtime.getSpriteFolderName(message, message.name)).toBe(folder);
+        expect(runtime.spriteFolderNameFromCharacter(character)).toBe(folder);
+        const target = runtime.getExpressionGenerationTarget(folder, message);
+        expect(target.characterAvatar).toBe('kris.png');
+        expect(target.characterName).toBe('Kris');
+        character.name = '...';
+        expect(runtime.getSpriteFolderName(message, message.name)).toBe('kris');
+        expect(runtime.spriteFolderNameFromCharacter(character)).toBe('kris');
+        expect(runtime.getExpressionGenerationTarget('kris', message).characterAvatar).toBe('kris.png');
     });
 
     test('a newly added custom label wins over a stale server label before settings finish saving', () => {
@@ -272,7 +298,7 @@ describe('expression asset snapshots', () => {
         const upload = jest.fn(async () => 'joy');
         const runtime = vm.createContext({ getContext: () => context, getLastCharacterMessage: () => ({ name: 'Mira and Sol', original_avatar: 'cast.png' }),
             getExpressionCharacter: () => context.characters[context.characterId],
-            readExpressionSets, applyExpressionMemberPrompt, getExpressionSpritePromptContext: () => ({ characterName: 'Mira and Sol', characterCard: 'Shared history' }),
+            readExpressionSets, applyExpressionMemberPrompt, getExpressionSpritePromptContext: () => ({ characterName: 'Mira and Sol', characterCard: 'Shared history' }), defaultSpriteFolderName, getCharacterChatName,
             spriteCache: {}, extension_settings: { expressions: {}, expressionOverrides: [] }, personaTargets: new Map(), nextExpressionSpriteName, maybeGenerateExpressionSprite: generate, uploadSpriteCommand: upload,
             throwIfExpressionGenerationStopped: () => {}, setExpressionGenerationBusy: () => {}, shouldRemoveSpriteBackground: () => false, inSpriteGeneration: true,
         });

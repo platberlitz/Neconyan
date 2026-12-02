@@ -7,7 +7,7 @@ import { stripCreatorCodeFence } from './code-fence.js';
 
 export function creatorWritingSteps(draft, fields, alternateCount = Number(creatorTargetValue(draft.writing?.targets, 'greetingCount')) - 1) {
     const steps = [];
-    const labels = { name: 'Display name', description: 'Description', personality: 'Personality', scenario: 'Scenario', first_mes: 'First greeting', mes_example: 'Interviewer examples', depth_prompt: 'Character’s Note' };
+    const labels = { name: 'Display name', nickname: 'Character name ({{char}})', description: 'Description', personality: 'Personality', scenario: 'Scenario', first_mes: 'First greeting', mes_example: 'Interviewer examples', depth_prompt: 'Character’s Note' };
     for (const field of fields) {
         if (field === 'alternate_greetings') {
             for (let start = 0; start < Math.max(1, alternateCount); start++) steps.push({ fields: [field], label: `Alternate greeting ${start + 1}`, start, count: 1 });

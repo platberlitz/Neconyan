@@ -15,6 +15,7 @@ import { MAX_GENERATION_STREAM_BYTES, PROVIDER_IDLE_TIMEOUT_MS } from '../genera
 import sanitize from 'sanitize-filename';
 
 import { parse as parseCharacterCard } from '../character-card-parser.js';
+import { getCharacterDisplayName, getCharacterNickname } from '../character-names.js';
 import { recoverFileWriteSync } from '../util.js';
 import { handleChatCompletionsGenerate } from './backends/chat-completions.js';
 import { handleTextCompletionsGenerate } from './backends/text-completions.js';
@@ -52,8 +53,12 @@ export function normalizeCharacterData(rawCharacter, avatar = '') {
     const data = getObject(raw.data);
     const extensions = getObject(data.extensions || raw.extensions);
     const fallbackName = path.parse(String(avatar || '')).name || 'Character';
+    const displayName = getCharacterDisplayName(raw) || fallbackName;
+    const nickname = getCharacterNickname(raw);
     return {
-        name: data.name || raw.name || fallbackName,
+        name: nickname || displayName,
+        displayName,
+        ...(nickname ? { nickname } : {}),
         description: data.description || raw.description || '',
         personality: data.personality || raw.personality || '',
         scenario: data.scenario || raw.scenario || '',

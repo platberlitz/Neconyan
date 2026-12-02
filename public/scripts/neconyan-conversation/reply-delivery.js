@@ -1,5 +1,6 @@
 import { extractCharacterReplyCommandParts, getCharacterReplyCommandMetadata, normalizeConversationOutputText } from './generation-utils.js';
 import { getSpeakerPrefixMatch, stripSpeakerPrefixText } from './partners-utils.js';
+import { getCharacterChatName } from '../character-names.js';
 
 export function splitChatroomMessages(text) {
     const parts = String(text || '').split(/\n\s*\n+/).map(part => part.trim()).filter(Boolean);
@@ -51,7 +52,7 @@ export async function deliverConversationReply(rawText, settings, {
         const match = groupId ? getSpeakerPrefixMatch(chunks[chunk], getSpeakers()) : null;
         const speaker = match?.speaker || fallbackSpeaker;
         // Command arguments still need their quotes when the command parser reads them.
-        const text = match ? match.text : stripSpeakerPrefixText(chunks[chunk], speaker.name || fallbackSpeaker.name || 'Character');
+        const text = match ? match.text : stripSpeakerPrefixText(chunks[chunk], getCharacterChatName(speaker) || getCharacterChatName(fallbackSpeaker) || 'Character');
         const commands = extractCharacterReplyCommandParts(text, settings, { preserveCommandOnlyText: false });
         const messages = splitChatroomMessages(commands.text).map(normalizeConversationOutputText).filter(Boolean);
         const speakerAvatar = speaker.avatar || fallbackSpeaker.avatar;

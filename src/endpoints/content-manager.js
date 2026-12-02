@@ -20,6 +20,7 @@ import { commitRoleplayLifecycleLocked, roleplayTrackedInstance } from '../rolep
 import { writeAuthoringFileLocked } from '../authoring-store.js';
 import { assertNativeMediaTargetIdle } from '../generation/media-jobs.js';
 import { isLocalOrInternalHostname, safeFetchFollowRedirects } from '../safe-http.js';
+import { normalizeCharacterNickname } from '../character-names.js';
 
 const MAX_CONTENT_IMPORT_BYTES = 50 * 1024 * 1024;
 const CHUB_ALLOWED_HOSTS = new Set([
@@ -126,6 +127,20 @@ function getFileNameFromContentDisposition(contentDisposition) {
     } catch {
         return fileName.replace(/^"|"$/g, '');
     }
+}
+
+/**
+ * Builds an attachment Content-Disposition header that stays valid for any file name,
+ * including non-ASCII character names. `filename*` (RFC 5987) carries the exact UTF-8
+ * name and comes first because the import clients read the first filename parameter;
+ * `filename` is a percent-encoded ASCII fallback.
+ * @param {string} fileName File name to send
+ * @returns {string} Content-Disposition header value
+ */
+export function getAttachmentContentDisposition(fileName) {
+    const name = String(fileName || '').toWellFormed() || 'file';
+    const encoded = encodeURIComponent(name).replace(/['()*]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+    return `attachment; filename*=UTF-8''${encoded}; filename="${encoded}"`;
 }
 
 /**
@@ -1850,25 +1865,140 @@ async function downloadChubLorebook(id) {
     return { buffer, fileName, fileType };
 }
 
+const CHUB_METADATA_ENRICH_TIMEOUT_MS = 3500;
+
+/**
+ * Resolves Display name (`data.name`) and optional Character name (`data.nickname`)
+ * from a Chub API metadata node.
+ * @param {any} node Chub API character metadata node
+ * @param {string} fallbackName Fallback name when both listing and definition names are absent
+ * @returns {{ name: string, nickname: string }}
+ */
+export function resolveChubCharacterNames(node, fallbackName = '') {
+    const listingName = typeof node?.name === 'string' ? node.name.trim() : '';
+    const definition = node?.definition && typeof node.definition === 'object' ? node.definition : null;
+    const definitionName = typeof definition?.name === 'string' ? definition.name.trim() : '';
+    const explicitNickname = normalizeCharacterNickname(definition?.nickname);
+
+    if (listingName && definitionName && listingName !== definitionName) {
+        return {
+            name: listingName,
+            nickname: explicitNickname || definitionName,
+        };
+    }
+
+    return {
+        name: listingName || definitionName || String(fallbackName || '').trim(),
+        nickname: explicitNickname,
+    };
+}
+
+/**
+ * Enriches a downloaded Chub character card PNG with Display name (`node.name`) and
+ * Character name (`data.nickname`) when the listing name differs from the card's RP name
+ * and the PNG does not already specify an explicit `data.nickname`.
+ * Never throws: returns the original card unchanged if parsing fails or no update is needed.
+ * @param {{ buffer: Buffer, fileName: string, fileType: string }} card Downloaded PNG card payload
+ * @param {any} node Chub API character metadata node
+ * @returns {{ buffer: Buffer, fileName: string, fileType: string }}
+ */
+export function enrichChubCharacterCardPng(card, node) {
+    if (!card?.buffer || !node || typeof node !== 'object') {
+        return card;
+    }
+
+    const listingName = typeof node.name === 'string' ? node.name.trim() : '';
+    if (!listingName) {
+        return card;
+    }
+
+    try {
+        const rawJson = readCharacterCard(card.buffer, 'png');
+        const parsed = JSON.parse(rawJson);
+        if (!parsed || typeof parsed !== 'object') {
+            return card;
+        }
+
+        const hasDataObject = Boolean(parsed.data && typeof parsed.data === 'object');
+        const existingNickname = normalizeCharacterNickname(hasDataObject ? parsed.data.nickname : parsed.nickname);
+        if (existingNickname) {
+            return card;
+        }
+
+        const existingCardName = typeof (hasDataObject ? parsed.data.name : parsed.name) === 'string'
+            ? (hasDataObject ? parsed.data.name : parsed.name).trim()
+            : '';
+        const definitionName = typeof node.definition?.name === 'string' ? node.definition.name.trim() : '';
+        const effectiveRpName = existingCardName && existingCardName !== listingName
+            ? existingCardName
+            : (definitionName && definitionName !== listingName ? definitionName : '');
+
+        if (!effectiveRpName) {
+            return card;
+        }
+
+        let updatedCard;
+        if (hasDataObject) {
+            updatedCard = {
+                ...parsed,
+                name: listingName,
+                data: {
+                    ...parsed.data,
+                    name: listingName,
+                    nickname: effectiveRpName,
+                },
+            };
+        } else {
+            updatedCard = {
+                ...parsed,
+                name: listingName,
+                spec: 'chara_card_v2',
+                spec_version: '2.0',
+                data: {
+                    name: listingName,
+                    nickname: effectiveRpName,
+                    description: parsed.description ?? '',
+                    personality: parsed.personality ?? '',
+                    scenario: parsed.scenario ?? '',
+                    first_mes: parsed.first_mes ?? '',
+                    mes_example: parsed.mes_example ?? '',
+                },
+            };
+        }
+
+        const buffer = write(card.buffer, JSON.stringify(updatedCard));
+        const safeName = sanitize(listingName);
+        const fileName = safeName ? `${safeName}.png` : card.fileName;
+        return { ...card, buffer, fileName };
+    } catch (error) {
+        console.warn('Could not enrich Chub character PNG with listing metadata', getErrorMessage(error));
+        return card;
+    }
+}
+
 /**
  * @param {string} url URL of a Chub character card PNG
  * @param {string} name Base name for the returned file
+ * @param {{ fetchImpl?: typeof import('node-fetch').default }} [options]
  * @returns {Promise<{buffer: Buffer, fileName: string, fileType: string} | null>}
  */
-async function tryDownloadChubCharacterCard(url, name) {
+async function tryDownloadChubCharacterCard(url, name, options = {}) {
     try {
         const downloadResult = await safeFetchFollowRedirects(url, {
             method: 'GET',
             headers: { 'Accept': 'image/png,image/*;q=0.8,*/*;q=0.5', 'User-Agent': USER_AGENT },
             maxBytes: MAX_CONTENT_IMPORT_BYTES,
             isAllowedHost: (host) => isHostInSetOrWhitelisted(host, CHUB_ALLOWED_HOSTS),
+            ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+            ...(options.lookupAddresses ? { lookupAddresses: options.lookupAddresses } : {}),
         });
 
         if (downloadResult.ok) {
             const buffer = Buffer.from(await downloadResult.arrayBuffer());
 
             if (isPngBuffer(buffer)) {
-                const fileName = `${sanitize(name)}.png`;
+                const safeName = sanitize(name) || 'character';
+                const fileName = `${safeName}.png`;
                 const fileType = 'image/png';
 
                 return { buffer, fileName, fileType };
@@ -1886,20 +2016,22 @@ async function tryDownloadChubCharacterCard(url, name) {
     return null;
 }
 
-async function downloadChubCharacter(id) {
-    const [creatorName, projectName] = id.split('/');
-
-    const directCardUrl = `https://avatars.charhub.io/avatars/${[creatorName, projectName].map(encodeURIComponent).join('/')}/chara_card_v2.png`;
-    const directCard = await tryDownloadChubCharacterCard(directCardUrl, projectName);
-    if (directCard) {
-        return directCard;
-    }
-
-    const result = await safeFetchFollowRedirects(`https://api.chub.ai/api/characters/${creatorName}/${projectName}?full=true`, {
+/**
+ * Fetches Chub character API metadata.
+ * @param {string} creatorName
+ * @param {string} projectName
+ * @param {{ timeoutMs?: number, fetchImpl?: typeof import('node-fetch').default }} [options]
+ */
+async function fetchChubCharacterMetadata(creatorName, projectName, options = {}) {
+    const metadataUrl = `https://api.chub.ai/api/characters/${encodeURIComponent(creatorName)}/${encodeURIComponent(projectName)}?full=true`;
+    const result = await safeFetchFollowRedirects(metadataUrl, {
         method: 'GET',
         headers: { 'Accept': 'application/json', 'User-Agent': USER_AGENT },
         maxBytes: MAX_CONTENT_IMPORT_BYTES,
         isAllowedHost: (host) => isHostInSetOrWhitelisted(host, CHUB_ALLOWED_HOSTS),
+        ...(options.timeoutMs ? { timeoutMs: options.timeoutMs } : {}),
+        ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+        ...(options.lookupAddresses ? { lookupAddresses: options.lookupAddresses } : {}),
     });
 
     if (!result.ok) {
@@ -1910,18 +2042,37 @@ async function downloadChubCharacter(id) {
 
     /** @type {any} */
     const metadata = await result.json();
-    const node = metadata.node;
+    const node = metadata?.node;
 
     if (!node || typeof node !== 'object') {
         throw new Error('Chub returned invalid character metadata');
     }
 
+    return node;
+}
+
+export async function downloadChubCharacter(id, options = {}) {
+    const [creatorName, projectName] = id.split('/');
+
+    const directCardUrl = `https://avatars.charhub.io/avatars/${[creatorName, projectName].map(encodeURIComponent).join('/')}/chara_card_v2.png`;
+    const metadataTimeoutMs = options.metadataTimeoutMs ?? CHUB_METADATA_ENRICH_TIMEOUT_MS;
+    const [directCard, bestEffortNode] = await Promise.all([
+        tryDownloadChubCharacterCard(directCardUrl, projectName, options),
+        fetchChubCharacterMetadata(creatorName, projectName, { ...options, timeoutMs: metadataTimeoutMs }).catch(() => null),
+    ]);
+
+    if (directCard) {
+        return enrichChubCharacterCardPng(directCard, bestEffortNode);
+    }
+
+    const node = bestEffortNode || await fetchChubCharacterMetadata(creatorName, projectName, options);
+
     const imageUrl = node?.max_res_url;
 
     if (imageUrl && imageUrl !== directCardUrl) {
-        const card = await tryDownloadChubCharacterCard(imageUrl, node?.name || projectName);
+        const card = await tryDownloadChubCharacterCard(imageUrl, node?.name || projectName, options);
         if (card) {
-            return card;
+            return enrichChubCharacterCardPng(card, node);
         }
     }
 
@@ -1931,13 +2082,13 @@ async function downloadChubCharacter(id) {
         throw new Error('Chub returned character metadata without definition');
     }
 
-    // Chub does not always include definition.name; fall back to the project/card name.
-    const characterName = definition.name || node?.name || projectName;
+    const { name: characterName, nickname: characterNickname } = resolveChubCharacterNames(node, projectName);
 
     /** @type {TavernCardV2} */
     const characterCard = {
         data: {
             name: characterName,
+            ...(characterNickname ? { nickname: characterNickname } : {}),
             description: definition.personality,
             personality: definition.tavern_personality,
             scenario: definition.scenario,
@@ -1971,6 +2122,8 @@ async function downloadChubCharacter(id) {
                 headers: { 'Accept': 'image/png,image/*;q=0.8,*/*;q=0.5', 'User-Agent': USER_AGENT },
                 maxBytes: MAX_CONTENT_IMPORT_BYTES,
                 isAllowedHost: (host) => isHostInSetOrWhitelisted(host, CHUB_ALLOWED_HOSTS),
+                ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+                ...(options.lookupAddresses ? { lookupAddresses: options.lookupAddresses } : {}),
             });
             if (downloadResult.ok) {
                 const avatarBuffer = Buffer.from(await downloadResult.arrayBuffer());
@@ -1986,7 +2139,8 @@ async function downloadChubCharacter(id) {
     }
 
     const buffer = write(imageBuffer, JSON.stringify(characterCard));
-    const fileName = `${sanitize(characterCard.data.name)}.png`;
+    const safeFileName = sanitize(characterCard.data.name) || sanitize(projectName) || 'character';
+    const fileName = `${safeFileName}.png`;
     const fileType = 'image/png';
 
     return { buffer, fileName, fileType };
@@ -2831,7 +2985,7 @@ router.post('/importURL', async (request, response) => {
         }
 
         if (result.fileType) response.set('Content-Type', result.fileType);
-        response.set('Content-Disposition', `attachment; filename="${encodeURI(result.fileName)}"`);
+        response.set('Content-Disposition', getAttachmentContentDisposition(result.fileName));
         response.set('X-Custom-Content-Type', type);
         return response.send(result.buffer);
     } catch (error) {
@@ -2896,7 +3050,7 @@ router.post('/importUUID', async (request, response) => {
         }
 
         if (result.fileType) response.set('Content-Type', result.fileType);
-        response.set('Content-Disposition', `attachment; filename="${result.fileName}"`);
+        response.set('Content-Disposition', getAttachmentContentDisposition(result.fileName));
         response.set('X-Custom-Content-Type', uuidType);
         return response.send(result.buffer);
     } catch (error) {
