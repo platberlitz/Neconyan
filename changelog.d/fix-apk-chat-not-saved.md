@@ -1,0 +1,1 @@
+A chat save interrupted while the Android or iPhone app is in the background now waits until you return instead of failing, and closing and reopening a chat after a save error loads it again instead of staying blank.

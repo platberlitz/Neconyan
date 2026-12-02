@@ -1,4 +1,5 @@
 import { chatPatchBaseFor, composeFullBody, composePatchBody, markChatPatchUnsupported, planChatPatch, refuseChatPatchBase, rememberChatPatchBase, savedMessageFingerprints, savedMessagesOf } from './chat-patch-save.js';
+import { isNativeAppBackgrounded, onNativeAppLifecycle } from './native-app-lifecycle.js';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const HASH = /^[a-f0-9]{64}$/;
@@ -15,8 +16,142 @@ const missingRead = () => failure('ROLEPLAY_READ_REQUIRED', 'Reload the chat bef
 const uncertainSave = (reason = 'verifying') => Object.assign(failure('ROLEPLAY_SAVE_UNCERTAIN', 'The save could not be confirmed. Keep a copy of your edits before reloading.'), { reason });
 // Waits between resends of one unconfirmed save, long enough to ride out a server restart or a dropped connection.
 const DEFAULT_RETRY_DELAYS = Object.freeze([250, 500, 1000, 2000, 3000, 5000]);
+// Generous per-attempt timeout so multi-megabyte chat saves and disk flushes are never cut short,
+// while a socket wedged by a mobile OS freeze still settles and retries instead of blocking forever.
+const DEFAULT_ATTEMPT_TIMEOUT_MS = 45000;
+const MAX_BACKGROUND_RETRY_ATTEMPTS = 64;
 let retryDelays = DEFAULT_RETRY_DELAYS;
-const wait = delay => new Promise(resolve => setTimeout(resolve, delay));
+let attemptTimeoutMs = DEFAULT_ATTEMPT_TIMEOUT_MS;
+const foregroundWaiters = new Set();
+
+function wakeForegroundWaiters() {
+    for (const wake of [...foregroundWaiters]) wake();
+}
+
+function onNativeAppResume(callback) {
+    return onNativeAppLifecycle(({ state }) => {
+        if (state === 'resumed') callback();
+    });
+}
+
+function createAttemptAbortError(reason) {
+    const error = new Error(reason === 'resume'
+        ? 'Chat save request was interrupted while the app was in the background.'
+        : reason === 'binding'
+            ? 'Chat save request was interrupted because the account changed.'
+            : 'Chat save request timed out before the server replied.');
+    error.name = 'AbortError';
+    error.code = 'ROLEPLAY_SAVE_ABORTED';
+    error.reason = reason;
+    error.roleplayAbortReason = reason;
+    return error;
+}
+
+async function runAttemptWithSignal(task, { timeoutMs = attemptTimeoutMs, onBackground = null } = {}) {
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    let sawBackground = isNativeAppBackgrounded();
+    if (sawBackground) onBackground?.();
+    let abortError = null;
+    let settled = false;
+    let timer = null;
+    let rejectAbort = null;
+
+    const triggerAbort = reason => {
+        if (settled || abortError) return;
+        abortError = createAttemptAbortError(reason);
+        try {
+            controller?.abort(abortError);
+        } catch {
+            // Ignore AbortController implementations without reason support.
+        }
+        rejectAbort?.(abortError);
+    };
+
+    const onBindingReset = () => triggerAbort('binding');
+    foregroundWaiters.add(onBindingReset);
+
+    const stopLifecycle = onNativeAppLifecycle(({ state }) => {
+        if (state === 'stopped') {
+            sawBackground = true;
+            onBackground?.();
+            if (timer !== null) {
+                clearTimeout(timer);
+                timer = null;
+            }
+            return;
+        }
+        if (state === 'resumed' && sawBackground) {
+            // A fetch opened before the app was frozen can stay hung on a dead loopback socket after resume.
+            // Retrying with the same operationKey is idempotent on the server.
+            triggerAbort('resume');
+        }
+    });
+
+    if (Number.isFinite(timeoutMs) && timeoutMs > 0 && !sawBackground) {
+        timer = setTimeout(() => triggerAbort('timeout'), timeoutMs);
+    }
+
+    const abortPromise = new Promise((_, reject) => {
+        rejectAbort = reject;
+    });
+    abortPromise.catch(() => {});
+
+    try {
+        const taskPromise = Promise.resolve().then(() => task(controller?.signal));
+        taskPromise.catch(() => {});
+        return await Promise.race([
+            taskPromise,
+            abortPromise,
+        ]);
+    } catch (error) {
+        const failureError = abortError || error;
+        const wrapped = failureError instanceof Error ? failureError : new Error(String(failureError));
+        wrapped.sawBackground = sawBackground;
+        throw wrapped;
+    } finally {
+        settled = true;
+        if (timer !== null) {
+            clearTimeout(timer);
+            timer = null;
+        }
+        stopLifecycle();
+        foregroundWaiters.delete(onBindingReset);
+    }
+}
+
+function waitUntilForeground() {
+    if (!isNativeAppBackgrounded()) return Promise.resolve();
+    return new Promise(resolve => {
+        let settled = false;
+        const finish = () => {
+            if (settled) return;
+            settled = true;
+            stop();
+            foregroundWaiters.delete(finish);
+            resolve();
+        };
+        const stop = onNativeAppResume(finish);
+        foregroundWaiters.add(finish);
+        if (!isNativeAppBackgrounded()) finish();
+    });
+}
+
+function wait(delay) {
+    return new Promise(resolve => {
+        let settled = false;
+        const finish = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            stop();
+            foregroundWaiters.delete(finish);
+            resolve();
+        };
+        const stop = onNativeAppResume(finish);
+        foregroundWaiters.add(finish);
+        const timer = setTimeout(finish, delay);
+    });
+}
 
 function validAccount(value) {
     return object(value) && typeof value.accountId === 'string' && UUID.test(value.accountId)
@@ -49,11 +184,15 @@ function readEvidence(value, account) {
 export function bindRoleplayAccount(owner, account) {
     if (typeof owner !== 'string' || !owner) throw changedAccount();
     if (binding?.stamp.owner === owner) {
-        if (!sameAccount(binding.stamp.account, account)) binding.available = false;
+        if (!sameAccount(binding.stamp.account, account)) {
+            binding.available = false;
+            wakeForegroundWaiters();
+        }
         return binding.available;
     }
     const valid = validAccount(account);
     binding = { stamp: Object.freeze({ owner, account: Object.freeze(valid ? { ...account } : {}) }), available: valid, chains: new Map() };
+    wakeForegroundWaiters();
     // Neconyan Stage 9: a bound account is what makes saved Roleplay work readable,
     // so discovery of accepted workflows and receipts may start now.
     if (valid) globalThis.dispatchEvent?.(new CustomEvent('sb:roleplay-account-bound', { detail: { owner } }));
@@ -86,10 +225,24 @@ function chainFor(locator) {
 }
 
 /** False means the caller must not apply this late read to its editable chat either. */
-export function rememberRoleplayRead(locator, evidence) {
+export function rememberRoleplayRead(locator, evidence, { resetBlocked = false } = {}) {
     const entry = chainFor(locator);
     const checked = readEvidence(evidence, binding.stamp.account);
-    if (entry.blocked || (entry.tail && !entry.tail.complete)) return false;
+    if ((entry.tail && !entry.tail.complete) || entry.recovering) return false;
+    if (entry.blocked) {
+        if (!resetBlocked) return false;
+        // A deliberate fresh open replaces the view with the server's copy; drop stale unconfirmed payloads so they cannot replay later.
+        for (const record of entry.unsettled) {
+            if (record.status === 'unknown') {
+                record.status = 'refused';
+                record.source = checked;
+            }
+            record.attempt = record.attemptKind = record.attemptSaved = record.attemptWhole = record.conflict = null;
+        }
+        entry.unsettled = [];
+        entry.blocked = false;
+        entry.recoveryFailure = null;
+    }
     entry.head = checked;
     entry.editorTail = null;
     entry.lineage = {};
@@ -146,7 +299,11 @@ async function sourceFor(record) {
         if (previous.status === 'unknown') throw uncertainSave();
         return previous.source;
     }
-    return record.initial;
+    if (record.initial) return record.initial;
+    if (!record.background && !record.create && record.lineage === record.entry.lineage && record.entry.head) {
+        return record.entry.head;
+    }
+    return null;
 }
 
 function acceptResult(record, data) {
@@ -203,9 +360,10 @@ function patchRefused(response, data) {
 }
 
 function definitiveRefusal(response, data) {
-    return object(data) && typeof data.error === 'string'
-        && ((response.status >= 400 && response.status < 500 && ![408, 429].includes(response.status))
-            || (response.status === 507 && data.error === 'roleplay_store_full'));
+    if (response.status >= 400 && response.status < 500 && ![408, 429].includes(response.status)) {
+        return true;
+    }
+    return response.status === 507 && object(data) && data.error === 'roleplay_store_full';
 }
 
 /** Why one attempt went unconfirmed. A proxy's 502/503/504 page carries no JSON error, so Neconyan's server never answered. */
@@ -224,28 +382,61 @@ export function setRoleplaySaveRetryDelays(delays = DEFAULT_RETRY_DELAYS) {
     return previous;
 }
 
+/** Sets the per-attempt request timeout, for tests. Returns the previous timeout in milliseconds. */
+export function setRoleplaySaveAttemptTimeoutMs(ms = DEFAULT_ATTEMPT_TIMEOUT_MS) {
+    if (!Number.isFinite(ms) || ms <= 0) throw new TypeError('Attempt timeout must be a positive number.');
+    const previous = attemptTimeoutMs;
+    attemptTimeoutMs = Number(ms);
+    return previous;
+}
+
 /**
  * Sends the record's one serialised attempt, then resends exactly the same body and key after each wait.
  * True means acknowledged, an object is a definitive refusal, and null means the outcome is still unknown.
  */
 async function deliver(record, send, delays) {
-    for (let attempt = 0; attempt <= delays.length; attempt++) {
+    let foregroundAttempt = 0;
+    let backgroundAttempts = 0;
+    while (foregroundAttempt <= delays.length) {
+        if (isNativeAppBackgrounded() && backgroundAttempts < MAX_BACKGROUND_RETRY_ATTEMPTS) {
+            await waitUntilForeground();
+        }
         assertCurrent(record);
+        const startedInBackground = isNativeAppBackgrounded();
+        let sawBackground = startedInBackground;
         let response = null;
         let data;
         try {
-            response = await send(record.attempt, record.binding.stamp, record.attemptKind);
-            if (record.attemptKind === 'patch' && (response.status === 404 || response.status === 405)) {
+            const outcome = await runAttemptWithSignal(async signal => {
+                const reply = await send(record.attempt, record.binding.stamp, record.attemptKind, signal);
+                if (record.attemptKind === 'patch' && (reply.status === 404 || reply.status === 405)) {
+                    return { response: reply, data: undefined, patchUnsupported: true };
+                }
+                let parsed;
+                if (reply.ok) {
+                    parsed = await reply.json();
+                } else {
+                    try {
+                        parsed = await reply.json();
+                    } catch (parseError) {
+                        if (signal?.aborted) throw parseError;
+                        parsed = null;
+                    }
+                }
+                return { response: reply, data: parsed, patchUnsupported: false };
+            }, { onBackground: () => { sawBackground = true; } });
+            response = outcome.response;
+            data = outcome.data;
+            assertCurrent(record);
+            if (outcome.patchUnsupported) {
                 // An older server has no patch route. Nothing was written: send the whole chat, as before.
                 markChatPatchUnsupported();
                 record.attempt = record.attemptWhole();
                 record.attemptKind = 'save';
                 record.attemptWhole = null;
-                attempt = -1;
+                foregroundAttempt = 0;
                 continue;
             }
-            data = await response.json();
-            assertCurrent(record);
             if (data?.error === 'account_changed' || data?.code === 'ROLEPLAY_ACCOUNT_CHANGED') {
                 binding.available = false;
                 throw changedAccount();
@@ -256,7 +447,7 @@ async function deliver(record, send, delays) {
                 record.attempt = record.attemptWhole();
                 record.attemptKind = 'save';
                 record.attemptWhole = null;
-                attempt = -1;
+                foregroundAttempt = 0;
                 continue;
             }
             if (response.ok) {
@@ -272,10 +463,28 @@ async function deliver(record, send, delays) {
             if (definitiveRefusal(response, data)) return { status: response.status, data };
             record.failure = unconfirmedReason(response, data);
         } catch (error) {
-            if (error.code === 'ROLEPLAY_ACCOUNT_CHANGED') throw error;
+            if (error?.code === 'ROLEPLAY_ACCOUNT_CHANGED' || error?.roleplayAbortReason === 'binding') {
+                throw error?.code === 'ROLEPLAY_ACCOUNT_CHANGED' ? error : changedAccount();
+            }
             record.failure = unconfirmedReason(response, data, error);
+            if (error?.roleplayAbortReason === 'resume' && backgroundAttempts < MAX_BACKGROUND_RETRY_ATTEMPTS) {
+                backgroundAttempts++;
+                continue;
+            }
         }
-        if (attempt < delays.length) await wait(delays[attempt]);
+        // While the native Android/iOS app is off screen, WebView or the local server may be frozen;
+        // wait for the app to resume instead of exhausting the foreground retry budget.
+        if ((startedInBackground || sawBackground || isNativeAppBackgrounded()) && backgroundAttempts < MAX_BACKGROUND_RETRY_ATTEMPTS) {
+            backgroundAttempts++;
+            if (isNativeAppBackgrounded()) {
+                await waitUntilForeground();
+            } else if (delays.length > 0) {
+                await wait(delays[Math.min(foregroundAttempt, delays.length - 1)]);
+            }
+            continue;
+        }
+        if (foregroundAttempt < delays.length) await wait(delays[foregroundAttempt]);
+        foregroundAttempt++;
     }
     return null;
 }
@@ -289,11 +498,40 @@ function sameEvidence(a, b) {
     return a.vacancy === b.vacancy;
 }
 
+/** Reads a chat head/vacancy while respecting app background pause/resume and abort signals. */
+async function loadRoleplayVacancyRead(record, loadVacancy) {
+    let backgroundAttempts = 0;
+    while (true) {
+        if (isNativeAppBackgrounded() && backgroundAttempts < MAX_BACKGROUND_RETRY_ATTEMPTS) {
+            await waitUntilForeground();
+        }
+        assertCurrent(record);
+        const startedInBackground = isNativeAppBackgrounded();
+        let sawBackground = false;
+        try {
+            const response = await runAttemptWithSignal(
+                signal => loadVacancy(record.locator, record.binding.stamp, signal),
+                { onBackground: () => { sawBackground = true; } },
+            );
+            assertCurrent(record);
+            return response;
+        } catch (error) {
+            if (error?.roleplayAbortReason === 'binding') throw changedAccount();
+            if ((startedInBackground || sawBackground || isNativeAppBackgrounded() || error?.roleplayAbortReason === 'resume')
+                && backgroundAttempts < MAX_BACKGROUND_RETRY_ATTEMPTS) {
+                backgroundAttempts++;
+                if (isNativeAppBackgrounded()) await waitUntilForeground();
+                continue;
+            }
+            throw error;
+        }
+    }
+}
+
 /** True only when the server still holds exactly the version this chain last knew. */
 async function serverStillHolds(record, expected, loadVacancy) {
     if (!expected || typeof loadVacancy !== 'function') return false;
-    assertCurrent(record);
-    const response = await loadVacancy(record.locator, record.binding.stamp);
+    const response = await loadRoleplayVacancyRead(record, loadVacancy);
     return sameEvidence(parseRoleplayRead(response, record.locator, record.binding.stamp), expected);
 }
 
@@ -301,7 +539,11 @@ function settleRecovered(record, status, source) {
     record.status = status;
     record.source = source;
     record.attempt = record.attemptKind = record.attemptSaved = record.attemptWhole = record.conflict = null;
-    if (!record.background && !record.create && record.lineage === record.entry.lineage && source) record.entry.head = source;
+    if (!record.background && !record.create && record.lineage === record.entry.lineage && source) {
+        record.entry.head = source;
+    } else if (record.create && status === 'ok' && !record.entry.head && source) {
+        record.entry.head = source;
+    }
 }
 
 /**
@@ -351,8 +593,8 @@ async function recoverRoleplayChain(record, send, loadVacancy) {
         entry.recoveryFailure = null;
         entry.recovering = recoverChain(record, send, loadVacancy).catch(error => {
             if (error.code === 'ROLEPLAY_ACCOUNT_CHANGED') throw error;
-            // A read that never reached the server fails with a bare network error, not one of this chain's codes.
-            if (!error.code) entry.recoveryFailure = 'unreachable';
+            // A read that never reached the server fails with a bare network error or timeout/abort, not a chain refusal.
+            if (!error.code || error.code === 'ROLEPLAY_SAVE_ABORTED') entry.recoveryFailure = 'unreachable';
             return false;
         }).finally(() => { entry.recovering = null; });
     }
@@ -374,7 +616,7 @@ export async function sendRoleplaySave(token, payload, send, loadVacancy) {
             record.source = record.source || await sourceFor(record);
             assertCurrent(record);
             if (!record.source && record.create && typeof loadVacancy === 'function') {
-                const response = await loadVacancy(record.locator, record.binding.stamp);
+                const response = await loadRoleplayVacancyRead(record, loadVacancy);
                 record.source = parseRoleplayRead(response, record.locator, record.binding.stamp);
             }
             if (!record.source) throw missingRead();
@@ -438,17 +680,50 @@ export async function finishRoleplaySave(token) {
  * @param {string} url
  * @param {object} body
  * @param {string} operationKey
- * @param {(body: string) => Promise<Response>} send
+ * @param {(body: string, signal?: AbortSignal) => Promise<Response>} send
  */
 export async function sendRoleplayLifecycle(url, body, operationKey, send) {
+    const expectedBinding = binding;
     const payload = JSON.stringify({ ...body, roleplay: { account: roleplayAccountStamp().account, operationKey } });
-    for (let attempt = 0; ; attempt++) {
-        try {
-            const response = await send(payload);
-            if (response.status < 500 || response.status === 507 || attempt === 2) return response;
-        } catch (error) {
-            if (attempt === 2) throw error;
+    let foregroundAttempt = 0;
+    let backgroundAttempts = 0;
+    while (foregroundAttempt < 3) {
+        if (isNativeAppBackgrounded() && backgroundAttempts < MAX_BACKGROUND_RETRY_ATTEMPTS) {
+            await waitUntilForeground();
         }
-        await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)));
+        if (binding !== expectedBinding || !binding.available) throw changedAccount();
+        const startedInBackground = isNativeAppBackgrounded();
+        let sawBackground = false;
+        try {
+            const response = await runAttemptWithSignal(
+                signal => send(payload, signal),
+                { onBackground: () => { sawBackground = true; } },
+            );
+            if (binding !== expectedBinding || !binding.available) throw changedAccount();
+            if (response.status < 500 || response.status === 507 || (foregroundAttempt === 2 && !startedInBackground && !sawBackground && !isNativeAppBackgrounded())) {
+                return response;
+            }
+        } catch (error) {
+            if (error?.code === 'ROLEPLAY_ACCOUNT_CHANGED' || error?.roleplayAbortReason === 'binding') {
+                throw error?.code === 'ROLEPLAY_ACCOUNT_CHANGED' ? error : changedAccount();
+            }
+            if (error?.roleplayAbortReason === 'resume' && backgroundAttempts < MAX_BACKGROUND_RETRY_ATTEMPTS) {
+                backgroundAttempts++;
+                continue;
+            }
+            if (foregroundAttempt === 2 && !startedInBackground && !sawBackground && !isNativeAppBackgrounded()) throw error;
+        }
+        if ((startedInBackground || sawBackground || isNativeAppBackgrounded()) && backgroundAttempts < MAX_BACKGROUND_RETRY_ATTEMPTS) {
+            backgroundAttempts++;
+            if (isNativeAppBackgrounded()) {
+                await waitUntilForeground();
+            } else {
+                await wait(250 * (foregroundAttempt + 1));
+            }
+            continue;
+        }
+        await wait(250 * (foregroundAttempt + 1));
+        foregroundAttempt++;
     }
+    throw uncertainSave('unreachable');
 }

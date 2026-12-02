@@ -39,6 +39,7 @@ function setup() {
         selected_group: null, chat: [], chat_metadata: {}, groupChatQueueOrder: new Map(),
         is_send_press: false, is_group_generating: false, Date,
         roleplayAccountStamp, rememberRoleplayRead, rememberChatPatchBase, fingerprintMessages,
+        clearSaveFailureNotice: () => {}, groupChatSaveNoticeKey: id => `group:${id}`,
         getCurrentUserHandle: () => owner,
         getChatGeneration: () => generation, incrementChatGeneration: () => { generation++; },
         onlyUnique: (value, index, array) => array.indexOf(value) === index,
@@ -276,4 +277,41 @@ test('switching chats inside a group does not reopen it over a newer group open'
     expect(runtime.selected_group).toBe('B');
     expect(messages()).toEqual(['Hello from B1']);
     expect(runtime.groups[0].chat_id).toBe('A1');
+});
+
+test('failed group open rolls back selection so reopening the same group retries loading', async () => {
+    const { runtime, messages } = setup();
+    let allowRead = false;
+    runtime.rememberRoleplayRead = () => allowRead;
+
+    await expect(runtime.openGroupById('A')).resolves.toBeNull();
+    expect(runtime.selected_group).toBeNull();
+    expect(messages()).toEqual([]);
+
+    allowRead = true;
+    await expect(runtime.openGroupById('A')).resolves.toBe(true);
+    expect(runtime.selected_group).toBe('A');
+    expect(messages()).toEqual(['Hello from A1']);
+
+    allowRead = false;
+    await runtime.openGroupChat('A', 'A2');
+    expect(runtime.groups[0].chat_id).toBe('A1');
+    expect(runtime.selected_group).toBeNull();
+
+    allowRead = true;
+    await expect(runtime.openGroupById('A')).resolves.toBe(true);
+    expect(runtime.selected_group).toBe('A');
+    expect(messages()).toEqual(['Hello from A1']);
+
+    allowRead = false;
+    runtime.editGroup.mockClear();
+    await runtime.openGroupChat('A', 'A2');
+    expect(runtime.selected_group).toBeNull();
+    expect(runtime.groups[0].chat_id).toBe('A1');
+    expect(runtime.editGroup).not.toHaveBeenCalled();
+
+    allowRead = true;
+    await runtime.openGroupChat('A', 'A2');
+    expect(runtime.editGroup).toHaveBeenCalledWith('A', true, false);
+    expect(runtime.groups[0].chat_id).toBe('A2');
 });

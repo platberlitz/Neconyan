@@ -39,6 +39,7 @@ function createSaveRuntime(group = false) {
         name2: 'Bunny', neutralCharacterName: 'Assistant',
         getQueuedChatSaveAbortReason,
         getPendingChatNameCommit,
+        normalizeCharacterChatName: value => String(value ?? '').trim().replace(/\.jsonl$/i, ''),
         getChatBackupSaveOptions, uuidv4: randomUUID,
         beginRoleplaySave, confirmRoleplayOverwrite, finishRoleplaySave, parseRoleplayRead, roleplayAccountStamp, sendRoleplaySave,
         getCurrentChatId: () => runtime.characters[runtime.this_chid]?.chat,
@@ -242,6 +243,49 @@ describe('real chat save queue', () => {
             expect(message).not.toMatch(/connection/i);
         });
     }
+
+    test('normalizes .jsonl-suffixed character chat names consistently across locator, file_name, and failure notices', async () => {
+        const sent = [];
+        const clearNotices = jest.fn();
+        const { runtime, releaseQueue } = createSaveRuntime(false);
+        releaseQueue();
+        runtime.characters[0].chat = 'original-chat.jsonl';
+        runtime.clearSaveFailureNotice = clearNotices;
+        runtime.saveRoleplayChatRequest = async (token, payload) => {
+            sent.push(payload);
+            return sendRoleplaySave(token, payload, async body => {
+                const parsed = JSON.parse(body);
+                return {
+                    ok: true,
+                    status: 200,
+                    json: async () => ({
+                        ok: true,
+                        integrity: 'fresh-integrity',
+                        roleplay: {
+                            account: parsed.roleplay.account,
+                            operationKey: parsed.roleplay.operationKey,
+                            changed: true,
+                            source: {
+                                locator: { group: false, avatar: 'bunny.png', chat: 'original-chat' },
+                                instanceId: parsed.roleplay.source.instanceId,
+                                revision: parsed.roleplay.source.revision + 1,
+                                rawHash: String(parsed.roleplay.source.revision + 1).padStart(64, 'b'),
+                            },
+                        },
+                    }),
+                };
+            });
+        };
+
+        await expect(runtime.saveChat()).resolves.toBe(true);
+        expect(sent).toHaveLength(1);
+        expect(sent[0].file_name).toBe('original-chat');
+        expect(clearNotices).toHaveBeenCalledWith(chatSaveNoticeKey('bunny.png', 'original-chat'));
+
+        await expect(runtime.saveChat({ chatName: null })).resolves.toBe(true);
+        expect(sent).toHaveLength(2);
+        expect(sent[1].file_name).toBe('original-chat');
+    });
 });
 
 for (const change of ['different chat in one group', 'superseding load of the same chat', 'account binding']) {
@@ -261,6 +305,7 @@ for (const change of ['different chat in one group', 'superseding load of the sa
         const runtime = vm.createContext({
             console, groups: [group], selected_group: 'group', chat: [], chat_metadata: {}, owner,
             roleplayAccountStamp, rememberRoleplayRead, rememberChatPatchBase, fingerprintMessages,
+            clearSaveFailureNotice: () => {}, groupChatSaveNoticeKey: id => `group:${id}`,
             getCurrentUserHandle: () => runtime.owner,
             getChatGeneration: () => generation, incrementChatGeneration: () => { generation++; },
             validateGroup: async () => {}, unshallowGroupMembers: async () => {},

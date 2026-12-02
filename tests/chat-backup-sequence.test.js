@@ -76,6 +76,7 @@ function createClient(group) {
         activeGenerationRun: null,
         console, structuredClone, getChatBackupSaveOptions, uuidv4: randomUUID, getQueuedChatSaveAbortReason,
         getPendingChatNameCommit,
+        normalizeCharacterChatName: value => String(value ?? '').trim().replace(/\.jsonl$/i, ''),
         beginRoleplaySave, confirmRoleplayOverwrite, finishRoleplaySave, parseRoleplayRead, roleplayAccountStamp, sendRoleplaySave,
         getCurrentUserHandle: () => handle,
         chatSaveQueue: Promise.resolve(), groupChatSaveQueue: Promise.resolve(),

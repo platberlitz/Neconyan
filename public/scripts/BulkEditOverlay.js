@@ -910,7 +910,7 @@ class BulkEditOverlay {
             for (const id of groupIds) {
                 const group = groups.find(item => String(item.id) === id);
                 const response = await sendRoleplayLifecycle('/api/groups/delete', { id }, uuidv4(),
-                    body => fetch('/api/groups/delete', { method: 'POST', headers: getRequestHeaders(), body }));
+                    (body, signal) => fetch('/api/groups/delete', { method: 'POST', headers: getRequestHeaders(), body, signal }));
 
                 if (!response.ok) {
                     throw new Error(`Could not delete group ${id}`);

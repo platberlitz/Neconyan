@@ -1,9 +1,17 @@
 import { afterAll, beforeEach, describe, expect, jest, test } from '@jest/globals';
+import { getNativeAppLifecycle, NATIVE_APP_LIFECYCLE_EVENT } from '../public/scripts/native-app-lifecycle.js';
 import {
     beginRoleplaySave, bindRoleplayAccount, confirmRoleplayOverwrite, finishRoleplaySave,
-    getRoleplaySourceId, parseRoleplayRead, rememberRoleplayRead, roleplayAccountStamp, sendRoleplaySave,
-    setRoleplaySaveRetryDelays,
+    getRoleplaySourceId, parseRoleplayRead, rememberRoleplayRead, roleplayAccountStamp, sendRoleplayLifecycle,
+    sendRoleplaySave, setRoleplaySaveAttemptTimeoutMs, setRoleplaySaveRetryDelays,
 } from '../public/scripts/roleplay-save-chain.js';
+
+const mockWindow = typeof global.window === 'undefined' ? new EventTarget() : null;
+if (mockWindow) global.window = mockWindow;
+const setNativeAppState = state => {
+    getNativeAppLifecycle();
+    global.window.dispatchEvent(new CustomEvent(NATIVE_APP_LIFECYCLE_EVENT, { detail: { state } }));
+};
 
 const account = { accountId: '11111111-1111-4111-8111-111111111111', dataEpoch: 1 };
 const locator = { group: false, avatar: 'Nova.png', chat: 'Source' };
@@ -548,5 +556,432 @@ describe('unconfirmed save recovery', () => {
         const send = jest.fn(async () => response(409, { error: 'account_changed', code: 'ROLEPLAY_ACCOUNT_CHANGED' }));
         await expect(sendRoleplaySave(token, payload(), send)).rejects.toMatchObject({ code: 'ROLEPLAY_ACCOUNT_CHANGED' });
         await finishRoleplaySave(token);
+    });
+
+    test('a deliberate fresh open resets a settled blocked chain while default refresh reads still refuse', async () => {
+        await blockedChain('reopen-after-block');
+        const freshSource = { ...source, revision: 2, rawHash: hashFor(2) };
+        const freshRead = { account, source: freshSource };
+
+        // Background refreshes must still refuse while blocked so unsaved edits are never overwritten.
+        expect(rememberRoleplayRead(locator, freshRead)).toBe(false);
+        expect(getRoleplaySourceId(locator)).toBeNull();
+
+        // A deliberate fresh open (after close/reopen) adopts the server head and discards stale unsettled attempts.
+        expect(rememberRoleplayRead(locator, freshRead, { resetBlocked: true })).toBe(true);
+        expect(getRoleplaySourceId(locator)).toBe(freshSource.instanceId);
+
+        const next = beginRoleplaySave(locator, { operationKey: 'after-reopen' });
+        const send = jest.fn(async body => ackNext(body));
+        await expect(sendRoleplaySave(next, payload(), send)).resolves.toMatchObject({ ok: true });
+        await finishRoleplaySave(next);
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(keyOf(send.mock.calls[0][0])).toBe('after-reopen');
+        expect(JSON.parse(send.mock.calls[0][0]).roleplay.source).toEqual(freshSource);
+    });
+
+    test('a fresh open still refuses while a save is actively in flight', async () => {
+        rememberRoleplayRead(locator, evidence);
+        let release;
+        const token = beginRoleplaySave(locator, { operationKey: 'in-flight-reopen' });
+        const save = sendRoleplaySave(token, payload(), () => new Promise(resolve => { release = resolve; }));
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(rememberRoleplayRead(locator, evidence, { resetBlocked: true })).toBe(false);
+        release(acknowledged(JSON.stringify({ roleplay: { account, operationKey: 'in-flight-reopen', source } })));
+        await expect(save).resolves.toMatchObject({ ok: true });
+        await finishRoleplaySave(token);
+        expect(rememberRoleplayRead(locator, evidence, { resetBlocked: true })).toBe(true);
+    });
+
+    test('pauses save retries while the native app is backgrounded and confirms immediately on resume', async () => {
+        rememberRoleplayRead(locator, evidence);
+        setRoleplaySaveRetryDelays([0, 0]);
+        const token = beginRoleplaySave(locator, { operationKey: 'bg-save' });
+        let attempts = 0;
+        const send = jest.fn(async body => {
+            attempts++;
+            if (attempts === 1) {
+                setNativeAppState('stopped');
+                throw new TypeError('Failed to fetch');
+            }
+            return ackNext(body);
+        });
+        try {
+            const pending = sendRoleplaySave(token, payload(), send);
+            await new Promise(resolve => setTimeout(resolve, 25));
+            // Still paused off-screen: must not burn foreground retries or fail the save.
+            expect(send).toHaveBeenCalledTimes(1);
+            setNativeAppState('resumed');
+            await expect(pending).resolves.toMatchObject({ ok: true });
+            await finishRoleplaySave(token);
+            expect(send).toHaveBeenCalledTimes(2);
+            expect(getRoleplaySourceId(locator)).toBe(source.instanceId);
+
+            // Follow-up save (second reply / swipe / regen) succeeds without blocking.
+            const followUp = beginRoleplaySave(locator, { operationKey: 'bg-follow-up' });
+            const nextSend = jest.fn(async body => ackNext(body));
+            await expect(sendRoleplaySave(followUp, payload(), nextSend)).resolves.toMatchObject({ ok: true });
+            await finishRoleplaySave(followUp);
+            expect(JSON.parse(nextSend.mock.calls[0][0]).roleplay.source.revision).toBe(2);
+        } finally {
+            setNativeAppState('resumed');
+        }
+    });
+
+    test('wakes a sleeping retry backoff early when the native app returns to the foreground', async () => {
+        rememberRoleplayRead(locator, evidence);
+        setRoleplaySaveRetryDelays([5000]);
+        const token = beginRoleplaySave(locator, { operationKey: 'wake-backoff' });
+        let attempts = 0;
+        const send = jest.fn(async body => {
+            attempts++;
+            if (attempts === 1) throw new TypeError('Failed to fetch');
+            return ackNext(body);
+        });
+        try {
+            const started = Date.now();
+            const pending = sendRoleplaySave(token, payload(), send);
+            await new Promise(resolve => setTimeout(resolve, 20));
+            expect(send).toHaveBeenCalledTimes(1);
+            setNativeAppState('paused');
+            await new Promise(resolve => setTimeout(resolve, 40));
+            expect(send).toHaveBeenCalledTimes(1);
+            setNativeAppState('resumed');
+            await expect(pending).resolves.toMatchObject({ ok: true });
+            await finishRoleplaySave(token);
+            expect(Date.now() - started).toBeLessThan(1500);
+        } finally {
+            setNativeAppState('resumed');
+        }
+    });
+
+    test('recovering an unconfirmed create save establishes the head for the follow-up save', async () => {
+        const createdLocator = { group: false, avatar: 'Nova.png', chat: 'FreshChat' };
+        const createdId = '44444444-4444-4444-8444-444444444444';
+        const vacancy = { account, locator: createdLocator, vacancy: 0 };
+        setRoleplaySaveRetryDelays([0]);
+
+        const createToken = beginRoleplaySave(createdLocator, { operationKey: 'create-first', create: true });
+        await expect(sendRoleplaySave(
+            createToken,
+            { avatar_url: createdLocator.avatar, file_name: createdLocator.chat, chat: [{ chat_metadata: {} }, { mes: 'hello' }] },
+            async () => { throw new TypeError('Failed to fetch'); },
+            async () => readResponse(vacancy),
+        )).rejects.toMatchObject({ code: 'ROLEPLAY_SAVE_UNCERTAIN' });
+        await finishRoleplaySave(createToken);
+
+        const followUp = beginRoleplaySave(createdLocator, { operationKey: 'after-create-recovery' });
+        const send = jest.fn(async body => {
+            const request = JSON.parse(body);
+            const rev = request.roleplay.source ? request.roleplay.source.revision + 1 : 1;
+            return response(200, {
+                ok: true,
+                integrity: `i-${rev}`,
+                roleplay: {
+                    account: request.roleplay.account,
+                    operationKey: request.roleplay.operationKey,
+                    changed: true,
+                    source: { instanceId: createdId, revision: rev, rawHash: hashFor(rev) },
+                },
+            });
+        });
+        await expect(sendRoleplaySave(
+            followUp,
+            { avatar_url: createdLocator.avatar, file_name: createdLocator.chat, chat: [{ chat_metadata: {} }, { mes: 'hello' }, { mes: 'second' }] },
+            send,
+            async () => readResponse(vacancy),
+        )).resolves.toMatchObject({ ok: true });
+        await finishRoleplaySave(followUp);
+        expect(send.mock.calls.map(([body]) => keyOf(body))).toEqual(['create-first', 'after-create-recovery']);
+        expect(JSON.parse(send.mock.calls[1][0]).roleplay.source.revision).toBe(1);
+    });
+
+    test('aborts a hung save request after the per-attempt timeout, retries with the same key, and never blocks reopen', async () => {
+        const previousTimeout = setRoleplaySaveAttemptTimeoutMs(30);
+        const previousDelays = setRoleplaySaveRetryDelays([0]);
+        rememberRoleplayRead(locator, evidence);
+
+        try {
+            const first = beginRoleplaySave(locator, { operationKey: 'hung-timeout-retry' });
+            const signals = [];
+            let attempts = 0;
+            const send = jest.fn((body, _stamp, _kind, signal) => {
+                attempts++;
+                signals.push(signal);
+                if (attempts === 1) return new Promise(() => {});
+                return Promise.resolve(acknowledged(body));
+            });
+
+            await expect(sendRoleplaySave(first, payload(), send)).resolves.toMatchObject({ ok: true });
+            await finishRoleplaySave(first);
+            expect(send).toHaveBeenCalledTimes(2);
+            expect(signals[0]?.aborted).toBe(true);
+            expect(keyOf(send.mock.calls[0][0])).toBe('hung-timeout-retry');
+            expect(keyOf(send.mock.calls[1][0])).toBe('hung-timeout-retry');
+
+            // Even if every attempt hangs, the chain settles cleanly so a fresh reopen can reset it.
+            const stuck = beginRoleplaySave(locator, { operationKey: 'hung-all-attempts' });
+            const hangSend = jest.fn(() => new Promise(() => {}));
+            await expect(sendRoleplaySave(stuck, payload(), hangSend)).rejects.toMatchObject({
+                code: 'ROLEPLAY_SAVE_UNCERTAIN',
+                reason: 'unreachable',
+            });
+            await finishRoleplaySave(stuck);
+            expect(hangSend).toHaveBeenCalledTimes(2);
+
+            const reloaded = { ...source, revision: 2, rawHash: 'e'.repeat(64) };
+            expect(rememberRoleplayRead(locator, { account, source: reloaded })).toBe(false);
+            expect(rememberRoleplayRead(locator, { account, source: reloaded }, { resetBlocked: true })).toBe(true);
+        } finally {
+            setRoleplaySaveAttemptTimeoutMs(previousTimeout);
+            setRoleplaySaveRetryDelays(previousDelays);
+        }
+    });
+
+    test('aborts a hung save socket when returning from background without burning a foreground retry attempt', async () => {
+        const previousTimeout = setRoleplaySaveAttemptTimeoutMs(5000);
+        const previousDelays = setRoleplaySaveRetryDelays([]);
+        rememberRoleplayRead(locator, evidence);
+
+        try {
+            const first = beginRoleplaySave(locator, { operationKey: 'hung-across-stop-resume' });
+            const signals = [];
+            let attempts = 0;
+            const send = jest.fn((body, _stamp, _kind, signal) => {
+                attempts++;
+                signals.push(signal);
+                if (attempts === 1) return new Promise(() => {});
+                return Promise.resolve(acknowledged(body));
+            });
+
+            const pending = sendRoleplaySave(first, payload(), send);
+            await new Promise(resolve => setTimeout(resolve, 15));
+            expect(send).toHaveBeenCalledTimes(1);
+            expect(signals[0]?.aborted).toBe(false);
+
+            setNativeAppState('stopped');
+            await new Promise(resolve => setTimeout(resolve, 15));
+            setNativeAppState('resumed');
+
+            await expect(pending).resolves.toMatchObject({ ok: true });
+            await finishRoleplaySave(first);
+            expect(signals[0]?.aborted).toBe(true);
+            expect(send).toHaveBeenCalledTimes(2);
+            expect(keyOf(send.mock.calls[0][0])).toBe('hung-across-stop-resume');
+            expect(keyOf(send.mock.calls[1][0])).toBe('hung-across-stop-resume');
+        } finally {
+            setRoleplaySaveAttemptTimeoutMs(previousTimeout);
+            setRoleplaySaveRetryDelays(previousDelays);
+            setNativeAppState('resumed');
+        }
+    });
+
+    test('treats non-JSON 4xx responses (except 408 and 429) as definitive refusals without locking the chat', async () => {
+        rememberRoleplayRead(locator, evidence);
+        const htmlRefusal = status => ({ ok: false, status, json: async () => { throw new SyntaxError('Unexpected token <'); } });
+
+        for (const status of [401, 403, 404, 413]) {
+            const token = beginRoleplaySave(locator, { operationKey: `html-${status}` });
+            const send = jest.fn(async () => htmlRefusal(status));
+            await expect(sendRoleplaySave(token, payload(), send)).resolves.toEqual({ ok: false, status, data: null });
+            await finishRoleplaySave(token);
+            expect(send).toHaveBeenCalledTimes(1);
+        }
+
+        // Chat remains unblocked so a normal follow-up save still succeeds immediately.
+        const next = beginRoleplaySave(locator, { operationKey: 'after-html-4xx' });
+        const sendNext = jest.fn(async body => acknowledged(body));
+        await expect(sendRoleplaySave(next, payload(), sendNext)).resolves.toMatchObject({ ok: true });
+        await finishRoleplaySave(next);
+        expect(sendNext).toHaveBeenCalledTimes(1);
+
+        // 408 and 429 stay retriable even without JSON error bodies.
+        for (const status of [408, 429]) {
+            rememberRoleplayRead(locator, { account, source: { ...source, revision: status, rawHash: `${status}`.padEnd(64, 'a') } });
+            const token = beginRoleplaySave(locator, { operationKey: `retriable-${status}` });
+            let calls = 0;
+            const send = jest.fn(async body => {
+                calls++;
+                return calls === 1 ? htmlRefusal(status) : acknowledged(body);
+            });
+            await expect(sendRoleplaySave(token, payload(), send)).resolves.toMatchObject({ ok: true });
+            await finishRoleplaySave(token);
+            expect(send).toHaveBeenCalledTimes(2);
+        }
+    });
+
+    test('sendRoleplayLifecycle waits for resume while backgrounded before retrying and forwards signal', async () => {
+        setNativeAppState('stopped');
+        try {
+            const seenSignals = [];
+            const send = jest.fn(async (_body, signal) => {
+                seenSignals.push(signal);
+                return response(200, { ok: true });
+            });
+            const pending = sendRoleplayLifecycle('/api/chats/rename', { file: 'x' }, 'lifecycle-pause', send);
+            await new Promise(resolve => setTimeout(resolve, 25));
+            expect(send).not.toHaveBeenCalled();
+
+            setNativeAppState('resumed');
+            await expect(pending).resolves.toMatchObject({ ok: true });
+            expect(send).toHaveBeenCalledTimes(1);
+            expect(seenSignals[0]).toBeInstanceOf(AbortSignal);
+            expect(seenSignals[0].aborted).toBe(false);
+        } finally {
+            setNativeAppState('resumed');
+        }
+    });
+
+    test('create-save vacancy read waits for foreground and retries cleanly across stopped to resumed', async () => {
+        setRoleplaySaveRetryDelays([0]);
+        const newLocator = { group: false, avatar: 'alice.png', chat: 'created-across-pause' };
+        let loadCalls = 0;
+        let firstSignal = null;
+        const load = jest.fn((_loc, _stamp, signal) => {
+            loadCalls++;
+            if (loadCalls === 1) {
+                firstSignal = signal;
+                return new Promise(() => {});
+            }
+            return Promise.resolve(readResponse({ account, locator: newLocator, vacancy: 0 }));
+        });
+        const send = jest.fn(async body => acknowledged(body, { locator: newLocator }));
+
+        const token = beginRoleplaySave(newLocator, { operationKey: 'create-pause-resume', create: true });
+        try {
+            const pending = sendRoleplaySave(token, { file_name: newLocator.chat, avatar_url: newLocator.avatar, chat: [{}] }, send, load);
+            await new Promise(resolve => setTimeout(resolve, 15));
+            expect(load).toHaveBeenCalledTimes(1);
+            expect(firstSignal?.aborted).toBe(false);
+
+            setNativeAppState('stopped');
+            setNativeAppState('resumed');
+
+            await expect(pending).resolves.toMatchObject({ ok: true });
+            expect(firstSignal?.aborted).toBe(true);
+            expect(load).toHaveBeenCalledTimes(2);
+            expect(send).toHaveBeenCalledTimes(1);
+        } finally {
+            setNativeAppState('resumed');
+            await finishRoleplaySave(token);
+        }
+
+        // Also wait for foreground when a create-save begins while already stopped.
+        const secondLocator = { group: false, avatar: 'alice.png', chat: 'created-while-stopped' };
+        const bgLoad = jest.fn(async () => readResponse({ account, locator: secondLocator, vacancy: 0 }));
+        const bgSend = jest.fn(async body => acknowledged(body, { locator: secondLocator }));
+        setNativeAppState('stopped');
+        const bgToken = beginRoleplaySave(secondLocator, { operationKey: 'create-while-stopped', create: true });
+        try {
+            const pending = sendRoleplaySave(bgToken, { file_name: secondLocator.chat, avatar_url: secondLocator.avatar, chat: [{}] }, bgSend, bgLoad);
+            await new Promise(resolve => setTimeout(resolve, 25));
+            expect(bgLoad).not.toHaveBeenCalled();
+
+            setNativeAppState('resumed');
+            await expect(pending).resolves.toMatchObject({ ok: true });
+            expect(bgLoad).toHaveBeenCalledTimes(1);
+            expect(bgSend).toHaveBeenCalledTimes(1);
+        } finally {
+            setNativeAppState('resumed');
+            await finishRoleplaySave(bgToken);
+        }
+    });
+
+    test('recovery read (serverStillHolds) retries across stopped to resumed and reports unreachable on timeout', async () => {
+        setRoleplaySaveRetryDelays([0]);
+        rememberRoleplayRead(locator, { account, source });
+
+        const first = beginRoleplaySave(locator, { operationKey: 'recover-read-first' });
+        await expect(sendRoleplaySave(first, payload(), jest.fn(async () => response(503, { error: 'roleplay_recovery_required' }))))
+            .rejects.toMatchObject({ code: 'ROLEPLAY_SAVE_UNCERTAIN' });
+        await finishRoleplaySave(first);
+
+        let loadCalls = 0;
+        let firstLoadSignal = null;
+        const load = jest.fn((_loc, _stamp, signal) => {
+            loadCalls++;
+            if (loadCalls === 1) {
+                firstLoadSignal = signal;
+                return new Promise(() => {});
+            }
+            return Promise.resolve(readResponse({ account, locator, source }));
+        });
+        let sendCalls = 0;
+        const send = jest.fn(async body => {
+            sendCalls++;
+            if (sendCalls === 1) return response(409, { error: 'destructive' });
+            return acknowledged(body);
+        });
+
+        const second = beginRoleplaySave(locator, { operationKey: 'recover-read-second' });
+        try {
+            const pending = sendRoleplaySave(second, payload(), send, load);
+            await new Promise(resolve => setTimeout(resolve, 15));
+            expect(load).toHaveBeenCalledTimes(1);
+            expect(firstLoadSignal?.aborted).toBe(false);
+
+            setNativeAppState('stopped');
+            setNativeAppState('resumed');
+
+            await expect(pending).resolves.toMatchObject({ ok: true });
+            expect(firstLoadSignal?.aborted).toBe(true);
+            expect(load).toHaveBeenCalledTimes(2);
+        } finally {
+            setNativeAppState('resumed');
+            await finishRoleplaySave(second);
+        }
+
+        // A timeout during serverStillHolds reports unreachable rather than verifying.
+        const third = beginRoleplaySave(locator, { operationKey: 'recover-read-timeout-first' });
+        await expect(sendRoleplaySave(third, payload(), jest.fn(async () => response(503, { error: 'roleplay_recovery_required' }))))
+            .rejects.toMatchObject({ code: 'ROLEPLAY_SAVE_UNCERTAIN' });
+        await finishRoleplaySave(third);
+
+        const prevTimeout = setRoleplaySaveAttemptTimeoutMs(25);
+        const fourth = beginRoleplaySave(locator, { operationKey: 'recover-read-timeout-second' });
+        try {
+            await expect(sendRoleplaySave(
+                fourth,
+                payload(),
+                jest.fn(async () => response(409, { error: 'destructive' })),
+                jest.fn(() => new Promise(() => {})),
+            )).rejects.toMatchObject({ code: 'ROLEPLAY_SAVE_UNCERTAIN', reason: 'unreachable' });
+        } finally {
+            setRoleplaySaveAttemptTimeoutMs(prevTimeout);
+            await finishRoleplaySave(fourth);
+        }
+    });
+
+    test('paused lifecycle state leaves an in-flight save attempt undisturbed', async () => {
+        setRoleplaySaveRetryDelays([0]);
+        rememberRoleplayRead(locator, { account, source });
+        let finishSend;
+        let seenSignal = null;
+        const send = jest.fn((body, _stamp, _kind, signal) => {
+            seenSignal = signal;
+            return new Promise(resolve => {
+                finishSend = () => resolve(acknowledged(body));
+            });
+        });
+
+        const token = beginRoleplaySave(locator, { operationKey: 'paused-inflight' });
+        try {
+            const pending = sendRoleplaySave(token, payload(), send);
+            await new Promise(resolve => setTimeout(resolve, 15));
+            expect(send).toHaveBeenCalledTimes(1);
+            expect(seenSignal?.aborted).toBe(false);
+
+            setNativeAppState('paused');
+            await new Promise(resolve => setTimeout(resolve, 25));
+            expect(seenSignal?.aborted).toBe(false);
+            expect(send).toHaveBeenCalledTimes(1);
+
+            finishSend();
+            await expect(pending).resolves.toMatchObject({ ok: true });
+            expect(send).toHaveBeenCalledTimes(1);
+        } finally {
+            setNativeAppState('resumed');
+            await finishRoleplaySave(token);
+        }
     });
 });

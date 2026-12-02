@@ -1222,9 +1222,9 @@ async function _save(job) {
         }
         try {
             if (account !== getCurrentUserHandle()) throw new Error('account_changed');
-            const response = await sendRoleplaySave(token, snapshot, (body, stamp) => fetchWithCsrfRetry('/api/groups/edit', () => ({
-                method: 'POST', headers: { ...getRequestHeaders(), 'X-Neconyan-Account': stamp.owner }, body,
-            }), { refreshCsrfToken }));
+            const response = await sendRoleplaySave(token, snapshot, (body, stamp, _kind, signal) => fetchWithCsrfRetry('/api/groups/edit', () => ({
+                method: 'POST', headers: { ...getRequestHeaders(), 'X-Neconyan-Account': stamp.owner }, body, signal,
+            }), { refreshCsrfToken, signal }));
             // Neconyan: surface metadata-save failures so chat rename can roll back consistently.
             if (!response.ok || account !== getCurrentUserHandle()) {
                 throw new Error(`Could not save group ${groupId}.`);
@@ -1542,10 +1542,11 @@ export async function getGroupChat(groupId, reload = false, { switchMenu = true,
     if (!stillCurrent(chat_id)) return giveUp();
     if (readOnlyRoute && !await verifyTarget()) return false;
     if (!stillCurrent(chat_id)) return giveUp();
-    if (!rememberRoleplayRead({ group: true, chat: String(chat_id) }, loaded.evidence)) {
+    if (!rememberRoleplayRead({ group: true, chat: String(chat_id) }, loaded.evidence, { resetBlocked: true })) {
         toastr.error(t`The last save has not finished yet. Your current edits are kept, so try again in a moment.`);
         return false;
     }
+    clearSaveFailureNotice(groupChatSaveNoticeKey(chat_id));
     if (savedFingerprints) rememberChatPatchBase(loaded.evidence.source, savedFingerprints);
 
     let freshGroupGreetingMessageId = -1;
@@ -1603,10 +1604,29 @@ export async function openSavedGroupChat(groupId, chatName, navigationGuard = ()
     const group = findGroup();
     if (!group) return false;
     cancelTtsPlay();
+    const previousChatId = group.chat_id;
     selected_group = group.id;
     group.chat_id = chatName;
     updateChatMetadata({}, true);
-    return getGroupChat(group.id, false, { switchMenu: false, readOnlyRoute: true, navigationGuard, expectedSourceId, verifyTarget });
+    const rollback = () => {
+        if (selected_group === group.id) {
+            resetSelectedGroup();
+        }
+        if (group.chat_id === chatName) {
+            group.chat_id = previousChatId;
+        }
+        syncCharacterMenuActiveEntity();
+    };
+    try {
+        const opened = await getGroupChat(group.id, false, { switchMenu: false, readOnlyRoute: true, navigationGuard, expectedSourceId, verifyTarget });
+        if (!opened) {
+            rollback();
+        }
+        return opened;
+    } catch (error) {
+        rollback();
+        throw error;
+    }
 }
 
 /**
@@ -3167,7 +3187,7 @@ async function deleteGroup(id) {
     const group = groups.find((x) => x.id === id);
 
     const response = await sendRoleplayLifecycle('/api/groups/delete', { id }, uuidv4(),
-        body => fetch('/api/groups/delete', { method: 'POST', headers: getRequestHeaders(), body }));
+        (body, signal) => fetch('/api/groups/delete', { method: 'POST', headers: getRequestHeaders(), body, signal }));
 
     if (group && Array.isArray(group.chats)) {
         for (const chatId of group.chats) {
@@ -4104,8 +4124,15 @@ export async function openGroupById(groupId, { switchMenu = true } = {}) {
     setEditedMessageId(undefined);
     updateChatMetadata({}, true);
     const opened = await getGroupChat(groupId, false, { switchMenu });
+    if (!opened) {
+        if (selected_group === groupId) {
+            resetSelectedGroup();
+        }
+        syncCharacterMenuActiveEntity();
+        return null;
+    }
     syncCharacterMenuActiveEntity();
-    return opened ? true : null;
+    return true;
 }
 
 /**
@@ -4270,7 +4297,7 @@ async function createGroup() {
     };
 
     const createGroupResponse = await sendRoleplayLifecycle('/api/groups/create', groupCreateModel, uuidv4(),
-        body => fetch('/api/groups/create', { method: 'POST', headers: getRequestHeaders(), body }));
+        (body, signal) => fetch('/api/groups/create', { method: 'POST', headers: getRequestHeaders(), body, signal }));
 
     if (createGroupResponse.ok) {
         newGroupMembers = [];
@@ -4386,13 +4413,29 @@ export async function openGroupChat(groupId, chatId) {
         await reportVanishedGroupOpen(groupId, groupName, group ? chatId : '');
         return;
     }
+    const previousChatId = group.chat_id;
+    const previousDateLastChat = group.date_last_chat;
     group.chat_id = chatId;
     group.date_last_chat = Date.now();
+    if (!selected_group) {
+        selected_group = groupId;
+    }
     updateChatMetadata({}, true);
 
-    await editGroup(groupId, true, false);
+    const opened = await getGroupChat(groupId);
     if (superseded()) return;
-    await getGroupChat(groupId);
+    if (!opened) {
+        if (group.chat_id === chatId) {
+            group.chat_id = previousChatId;
+            group.date_last_chat = previousDateLastChat;
+        }
+        if (selected_group === groupId) {
+            resetSelectedGroup();
+            syncCharacterMenuActiveEntity();
+        }
+        return;
+    }
+    await editGroup(groupId, true, false);
 }
 
 /**
@@ -4453,7 +4496,7 @@ export async function deleteGroupChatByName(groupId, chatName) {
     let response;
     try {
         response = await sendRoleplayLifecycle('/api/chats/group/delete', { id: chatName }, uuidv4(),
-            body => fetch('/api/chats/group/delete', { method: 'POST', headers: getRequestHeaders(), body }));
+            (body, signal) => fetch('/api/chats/group/delete', { method: 'POST', headers: getRequestHeaders(), body, signal }));
     } catch (error) {
         keepChat(error, null);
         throw error;
@@ -4497,7 +4540,7 @@ export async function deleteGroupChat(groupId, chatId, { jumpToNewChat = true } 
     }
 
     const response = await sendRoleplayLifecycle('/api/chats/group/delete', { id: chatId }, uuidv4(),
-        body => fetch('/api/chats/group/delete', { method: 'POST', headers: getRequestHeaders(), body }));
+        (body, signal) => fetch('/api/chats/group/delete', { method: 'POST', headers: getRequestHeaders(), body, signal }));
 
     if (response.ok) {
         if (jumpToNewChat) {

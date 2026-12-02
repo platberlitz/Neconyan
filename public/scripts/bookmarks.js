@@ -389,7 +389,7 @@ export async function convertSoloToGroupChat() {
     };
 
     const createGroupResponse = await sendRoleplayLifecycle('/api/groups/create', groupCreateModel, uuidv4(),
-        body => fetch('/api/groups/create', { method: 'POST', headers: getRequestHeaders(), body }));
+        (body, signal) => fetch('/api/groups/create', { method: 'POST', headers: getRequestHeaders(), body, signal }));
 
     if (!createGroupResponse.ok) {
         console.error('Group creation unsuccessful');

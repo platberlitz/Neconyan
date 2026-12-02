@@ -144,7 +144,7 @@ describe('Neconyan save behaviour', () => {
             const pending = deferred();
             Object.assign(context, {
                 characters: [{ avatar: 'a.png' }, { avatar: 'b.png' }], this_chid: 0,
-                selected_group: null, is_group_generating: false, is_send_press: false,
+                selected_group: null, selected_button: 'characters', is_group_generating: false, is_send_press: false,
                 hasPendingChatSave: () => false, waitForQueuedChatSaves: jest.fn(), waitForQueuedGroupChatSaves: jest.fn(),
                 getPendingChatNameCommit: () => null,
                 toastr: { error: jest.fn() }, t: strings => strings.join(''),
@@ -164,6 +164,79 @@ describe('Neconyan save behaviour', () => {
             expect(context.getChat).toHaveBeenCalledTimes(saved ? 1 : 0);
         });
     }
+
+    test('selectCharacterById rolls back selection state when getChat returns false', async () => {
+        const { context } = saveContext();
+        Object.assign(context, {
+            characters: [{ avatar: 'a.png', chat: 'chat-a' }, { avatar: 'b.png', chat: 'chat-b' }],
+            this_chid: 0,
+            selected_group: null,
+            selected_button: 'characters',
+            is_group_generating: false,
+            is_send_press: false,
+            chat_metadata: { stale: true },
+            hasPendingChatSave: () => false,
+            waitForQueuedChatSaves: jest.fn(),
+            waitForQueuedGroupChatSaves: jest.fn(),
+            getPendingChatNameCommit: () => null,
+            toastr: { error: jest.fn() },
+            t: strings => strings.join(''),
+            setCharacterId: jest.fn(id => { context.this_chid = id; }),
+            setCharacterName: jest.fn(),
+            resetSelectedGroup: jest.fn(),
+            clearChat: jest.fn(),
+            cancelTtsPlay: jest.fn(),
+            getChat: jest.fn(async () => {
+                context.characters[1].chat = 'mutated-b';
+                return false;
+            }),
+            window: { dispatchEvent: jest.fn() },
+            CustomEvent: class CustomEvent {},
+            syncCharacterMenuActiveEntity: jest.fn(),
+        });
+        loadFunctions(context, script, ['flushPendingChatSavesForNavigation', 'selectCharacterById']);
+        await expect(context.selectCharacterById(1)).resolves.toBe(false);
+        expect(context.this_chid).toBeUndefined();
+        expect(context.selected_button).toBe('characters');
+        expect(context.characters[1].chat).toBe('chat-b');
+        expect(context.chat_metadata).toEqual({});
+        expect(context.window.dispatchEvent).not.toHaveBeenCalled();
+
+        context.getChat.mockResolvedValueOnce(true);
+        await expect(context.selectCharacterById(1)).resolves.toBe(true);
+        expect(context.this_chid).toBe(1);
+    });
+
+    test('openSavedCharacterChat and openCharacterChat roll back selection when loading fails', async () => {
+        const context = vm.createContext({
+            characters: [{ name: 'Alice', avatar: 'alice.png', chat: 'chat-a' }],
+            this_chid: undefined,
+            is_send_press: false,
+            is_group_generating: false,
+            chat_metadata: { old: true },
+            flushPendingChatSavesForNavigation: jest.fn(async () => true),
+            setCharacterId: jest.fn(id => { context.this_chid = id; }),
+            setCharacterName: jest.fn(),
+            resetSelectedGroup: jest.fn(),
+            clearChat: jest.fn(async () => {}),
+            cancelTtsPlay: jest.fn(),
+            getChat: jest.fn(async () => false),
+            syncCharacterMenuActiveEntity: jest.fn(),
+            updateRemoteChatName: jest.fn(),
+            $: jest.fn(() => ({ val: jest.fn() })),
+        });
+        loadFunctions(context, script, ['openSavedCharacterChat', 'openCharacterChat']);
+
+        await expect(context.openSavedCharacterChat('alice.png', 'chat-other')).resolves.toBe(false);
+        expect(context.this_chid).toBeUndefined();
+        expect(context.chat_metadata).toEqual({});
+
+        context.this_chid = 0;
+        await context.openCharacterChat('chat-failed');
+        expect(context.characters[0].chat).toBe('chat-a');
+        expect(context.this_chid).toBeUndefined();
+        expect(context.syncCharacterMenuActiveEntity).toHaveBeenCalled();
+    });
 
     test('reopening after a failed save shows the existing form without reloading or resetting it', async () => {
         const { context, status } = saveContext();
