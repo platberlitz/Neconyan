@@ -39,7 +39,11 @@ async function openCatelier(page) {
 }
 
 async function currentDraft(page) {
-    return page.evaluate(() => JSON.parse(localStorage.getItem('neconyan.creator.recovery:default-user')).draft);
+    // The local recovery copy is stored packed, with repeated lorebook text written once.
+    return page.evaluate(async () => {
+        const { unpackCreatorDraft } = await import('/scripts/creator/draft-pack.js');
+        return unpackCreatorDraft(JSON.parse(localStorage.getItem('neconyan.creator.recovery:default-user')).draft);
+    });
 }
 
 async function savedPreferences(account) {

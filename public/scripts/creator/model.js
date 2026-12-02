@@ -113,38 +113,303 @@ function snapshot(draft) {
     return copy(Object.fromEntries(Object.entries(draft).filter(([key]) => !['history', 'future', 'journal', 'media', 'selectedMedia'].includes(key))));
 }
 
-function textHistory(entries) {
-    return entries.map(entry => Object.hasOwn(entry, 'media') || Object.hasOwn(entry, 'selectedMedia') ? snapshot(entry) : entry);
+/*
+ * Undo and redo keep reverse patches instead of whole drafts, so a large lorebook is never copied into
+ * every step. The newest step on each stack may be as large as CREATOR_UNDO_STEP_LIMIT, so removing or
+ * adding a big lorebook can still be undone and redone; the older steps share CREATOR_UNDO_LIMIT and
+ * the oldest go first. Undo top, redo top and both tails together stay below the 24 MB save limit.
+ * The open tab, portraits and the publication journal are not part of undo.
+ */
+export const CREATOR_UNDO_LIMIT = 1024 * 1024;
+export const CREATOR_UNDO_STEP_LIMIT = 8 * 1024 * 1024;
+const UNDO_DEPTH = 50;
+const UNDO_EXCLUDED = new Set(['history', 'future', 'journal', 'media', 'selectedMedia', 'view']);
+const undoBytes = new WeakMap();
+const skippedUndo = new WeakMap();
+const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const own = (value, key) => Object.hasOwn(value, key) ? value[key] : undefined;
+const definedKeys = value => Object.keys(value).filter(key => value[key] !== undefined);
+const isUndoPatch = entry => isRecord(entry) && entry.$creatorPatch === 1 && isRecord(entry.o);
+const mark = patch => ({ $creatorPatch: 1, ...patch });
+
+function setKey(target, key, value) {
+    if (key === '__proto__') Object.defineProperty(target, key, { value, writable: true, enumerable: true, configurable: true });
+    else target[key] = value;
+    return target;
 }
 
-function boundedHistory(entries) {
+function undoState(draft) {
+    const state = {};
+    for (const key of definedKeys(draft)) if (!UNDO_EXCLUDED.has(key)) setKey(state, key, draft[key]);
+    return state;
+}
+
+function sameKeys(a, b) {
+    const keys = definedKeys(a);
+    const other = definedKeys(b);
+    return keys.length === other.length && keys.every((key, index) => key === other[index]);
+}
+
+function sameValue(a, b) {
+    if (a === b) return true;
+    if (Array.isArray(a)) {
+        if (!Array.isArray(b) || a.length !== b.length) return false;
+        for (let index = 0; index < a.length; index++) if (!sameValue(a[index] ?? null, b[index] ?? null)) return false;
+        return true;
+    }
+    if (!isRecord(a) || !isRecord(b)) return false;
+    // Typing in a large draft compares every lorebook entry, so the common case avoids extra arrays.
+    const keys = Object.keys(a);
+    const other = Object.keys(b);
+    let plain = keys.length === other.length;
+    for (let index = 0; plain && index < keys.length; index++) {
+        const key = keys[index];
+        if (key !== other[index] || a[key] === undefined || b[key] === undefined) plain = false;
+        else if (!sameValue(a[key], b[key])) return false;
+    }
+    if (plain) return true;
+    if (!sameKeys(a, b)) return false;
+    for (const key of definedKeys(a)) if (!sameValue(a[key], b[key])) return false;
+    return true;
+}
+
+function diffObject(from, to) {
+    const fromKeys = Object.keys(from);
+    const toKeys = Object.keys(to);
+    let changes = null;
+    let resized = false;
+    for (const key of fromKeys) {
+        if (from[key] === undefined) continue;
+        const target = own(to, key);
+        if (target === undefined) {
+            setKey(changes ??= {}, key, { d: 1 });
+            resized = true;
+            continue;
+        }
+        const patch = diffValue(from[key], target);
+        if (patch) setKey(changes ??= {}, key, patch);
+    }
+    for (const key of toKeys) {
+        if (to[key] === undefined || own(from, key) !== undefined) continue;
+        setKey(changes ??= {}, key, { v: copy(to[key]) });
+        resized = true;
+    }
+    // Key order is preserved because several checks compare serialised records.
+    let reorder = false;
+    if (resized) {
+        const order = {};
+        for (const key of fromKeys) if (from[key] !== undefined && own(to, key) !== undefined) setKey(order, key, 1);
+        for (const key of toKeys) if (to[key] !== undefined) setKey(order, key, 1);
+        const keys = definedKeys(to);
+        reorder = Object.keys(order).some((key, index) => key !== keys[index]);
+    } else if (fromKeys.length !== toKeys.length || fromKeys.some((key, index) => key !== toKeys[index])) {
+        reorder = !sameKeys(from, to);
+    }
+    if (!changes && !reorder) return undefined;
+    return reorder ? { o: changes ?? {}, k: definedKeys(to) } : { o: changes };
+}
+
+function diffArray(from, to) {
+    const limit = Math.min(from.length, to.length);
+    let start = 0;
+    while (start < limit && sameValue(from[start] ?? null, to[start] ?? null)) start++;
+    if (start === from.length && start === to.length) return undefined;
+    let end = 0;
+    while (end < limit - start && sameValue(from[from.length - 1 - end] ?? null, to[to.length - 1 - end] ?? null)) end++;
+    const count = from.length - start - end;
+    if (count === to.length - start - end) {
+        return { a: [start, end, count], e: Array.from({ length: count }, (_, index) => diffValue(from[start + index] ?? null, to[start + index] ?? null) ?? 0) };
+    }
+    return { a: [start, end, count], r: copy(to.slice(start, to.length - end).map(item => item ?? null)) };
+}
+
+function diffValue(from, to) {
+    if (from === to) return undefined;
+    if (Array.isArray(from) && Array.isArray(to)) return diffArray(from, to);
+    if (isRecord(from) && isRecord(to)) return diffObject(from, to);
+    return { v: copy(to ?? null) };
+}
+
+function mismatch() {
+    throw new Error('This undo step no longer matches the draft.');
+}
+
+function applyPatch(value, patch) {
+    if (!isRecord(patch)) mismatch();
+    if (Object.hasOwn(patch, 'v')) return copy(patch.v);
+    if (isRecord(patch.o)) {
+        if (!isRecord(value)) mismatch();
+        const result = {};
+        for (const key of definedKeys(value)) {
+            const change = own(patch.o, key);
+            if (!change) setKey(result, key, value[key]);
+            else if (!change.d) setKey(result, key, applyPatch(value[key], change));
+        }
+        for (const key of Object.keys(patch.o)) {
+            const change = patch.o[key];
+            if (own(value, key) !== undefined || change?.d) continue;
+            if (!isRecord(change) || !Object.hasOwn(change, 'v')) mismatch();
+            setKey(result, key, copy(change.v));
+        }
+        if (!Array.isArray(patch.k)) return result;
+        const ordered = {};
+        for (const key of [...patch.k, ...Object.keys(result)]) if (Object.hasOwn(result, key) && !Object.hasOwn(ordered, key)) setKey(ordered, key, result[key]);
+        return ordered;
+    }
+    if (Array.isArray(patch.a)) {
+        const [start, end, count] = patch.a;
+        if (!Array.isArray(value) || ![start, end, count].every(Number.isInteger) || start + end + count !== value.length) mismatch();
+        const middle = Array.isArray(patch.r) ? copy(patch.r) : Array.isArray(patch.e) && patch.e.length === count
+            ? patch.e.map((change, index) => change ? applyPatch(value[start + index] ?? null, change) : value[start + index])
+            : mismatch();
+        return [...value.slice(0, start), ...middle, ...value.slice(value.length - end)];
+    }
+    return mismatch();
+}
+
+function entryBytes(entry) {
+    if (!undoBytes.has(entry)) undoBytes.set(entry, new TextEncoder().encode(JSON.stringify(entry)).length);
+    return undoBytes.get(entry);
+}
+
+/** Keeps the newest step up to its own limit and the older steps up to the shared cap, dropping the oldest first. */
+function boundedUndo(entries) {
+    const recent = entries.slice(-UNDO_DEPTH);
+    if (!recent.length || entryBytes(recent.at(-1)) > CREATOR_UNDO_STEP_LIMIT) return [];
     let bytes = 0;
-    const kept = [];
-    for (const entry of entries.slice(-50).reverse()) {
-        bytes += JSON.stringify(entry).length;
-        if (kept.length && bytes > 1024 * 1024) break;
+    const kept = [recent.at(-1)];
+    for (const entry of recent.slice(0, -1).reverse()) {
+        bytes += entryBytes(entry);
+        if (bytes > CREATOR_UNDO_LIMIT) break;
         kept.unshift(entry);
     }
     return kept;
 }
 
+/**
+ * The steps that still apply after a change too large to keep as a step went in. A step that touches
+ * the same part of the draft as that change would undo the wrong thing, so it and older steps go.
+ */
+function applicableUndo(state, entries, change) {
+    const touched = new Set(Object.keys(change.o));
+    const kept = [];
+    let current = state;
+    for (const entry of [...entries].reverse()) {
+        if (Object.keys(entry.o).some(key => touched.has(key))) break;
+        try {
+            current = applyPatch(current, entry);
+        } catch {
+            break;
+        }
+        kept.unshift(entry);
+    }
+    return boundedUndo(kept);
+}
+
+function undoChain(draft, entries) {
+    let state = undoState(draft);
+    const patches = [];
+    for (const entry of [...entries].reverse()) {
+        if (!isRecord(entry)) break;
+        let target;
+        try {
+            target = isUndoPatch(entry) ? applyPatch(state, entry) : undoState(entry);
+        } catch {
+            break;
+        }
+        const patch = diffValue(state, target);
+        if (patch) patches.unshift(mark(patch));
+        state = target;
+    }
+    return boundedUndo(patches);
+}
+
+/** Converts older whole-draft undo steps into patches and applies the undo byte cap. */
+export function normalizeCreatorDraft(draft) {
+    if (!isRecord(draft) || !Array.isArray(draft.history) || !Array.isArray(draft.future)) return draft;
+    const legacy = entries => entries.some(entry => !isUndoPatch(entry));
+    const history = legacy(draft.history) ? undoChain(draft, draft.history) : boundedUndo(draft.history);
+    const future = legacy(draft.future) ? undoChain(draft, draft.future) : boundedUndo(draft.future);
+    if (history.length === draft.history.length && future.length === draft.future.length && history.every((entry, index) => entry === draft.history[index]) && future.every((entry, index) => entry === draft.future[index])) return draft;
+    return { ...draft, history, future };
+}
+
+function rebaseUndo(entries, before, after) {
+    if (!entries.length) return entries;
+    try {
+        const patch = diffValue(after, applyPatch(before, entries.at(-1)));
+        return boundedUndo(patch ? [...entries.slice(0, -1), mark(patch)] : entries.slice(0, -1));
+    } catch {
+        return [];
+    }
+}
+
+/** 'undo' when the edit that produced this draft was too large to keep as an undo step, 'redo' when an undo could not keep its redo step, otherwise null. */
+export const creatorUndoSkipped = draft => skippedUndo.get(draft) ?? null;
+
 export function editCreatorDraft(draft, operation, { record = true } = {}) {
-    const next = { ...snapshot(draft), journal: draft.journal, media: (draft.media ?? []).map(item => ({ ...item })), selectedMedia: draft.selectedMedia };
+    const current = normalizeCreatorDraft(draft);
+    const next = { ...snapshot(current), journal: current.journal, media: (current.media ?? []).map(item => ({ ...item })), selectedMedia: current.selectedMedia };
     operation(next);
+    const before = undoState(current);
+    const after = undoState(next);
     const previous = textEdits.get(draft);
-    const merge = textEditKey && previous?.key === textEditKey && Date.now() - previous.time < 1500;
-    const history = textHistory(draft.history);
-    next.history = record && !merge ? boundedHistory([...history, snapshot(draft)]) : history;
-    next.future = record ? [] : textHistory(draft.future);
+    let history = current.history;
+    let future = current.future;
+    let skipped = false;
+    if (record) {
+        let merge = Boolean(textEditKey && previous?.key === textEditKey && Date.now() - previous.time < 1500 && history.length);
+        let base = before;
+        if (merge) {
+            try {
+                base = applyPatch(before, history.at(-1));
+            } catch {
+                merge = false;
+            }
+        }
+        const kept = merge ? history.slice(0, -1) : history;
+        const patch = diffValue(after, base);
+        const entry = patch && mark(patch);
+        skipped = Boolean(entry) && entryBytes(entry) > CREATOR_UNDO_STEP_LIMIT;
+        // A change too large to undo goes in without wiping the steps before it.
+        history = skipped ? applicableUndo(after, kept, entry) : entry ? boundedUndo([...kept, entry]) : kept;
+        if (patch || merge) future = [];
+    } else if (diffValue(after, before)) {
+        history = rebaseUndo(history, before, after);
+        future = rebaseUndo(future, before, after);
+    }
+    next.history = history;
+    next.future = future;
+    if (skipped) skippedUndo.set(next, 'undo');
     if (textEditKey) textEdits.set(next, { key: textEditKey, time: Date.now() });
     return validateCreatorDraft(next);
 }
 
 export function undoCreatorDraft(draft, redo = false) {
+    const current = normalizeCreatorDraft(draft);
     const from = redo ? 'future' : 'history';
     const to = redo ? 'history' : 'future';
-    if (!draft[from].length) return draft;
-    return { ...snapshot(draft[from].at(-1)), media: draft.media, selectedMedia: draft.selectedMedia, journal: draft.journal, [from]: textHistory(draft[from].slice(0, -1)), [to]: boundedHistory([...textHistory(draft[to]), snapshot(draft)]) };
+    if (!current[from].length) return draft;
+    const state = undoState(current);
+    let target;
+    try {
+        target = applyPatch(state, current[from].at(-1));
+    } catch {
+        throw new Error(`This ${redo ? 'redo' : 'undo'} step no longer matches the draft. Your current text is unchanged.`);
+    }
+    const inverse = diffValue(target, state);
+    const entry = inverse && mark(inverse);
+    const tooLarge = Boolean(entry) && entryBytes(entry) > CREATOR_UNDO_STEP_LIMIT;
+    const stacks = { [from]: current[from].slice(0, -1), [to]: tooLarge ? applicableUndo(target, current[to], entry) : entry ? boundedUndo([...current[to], entry]) : current[to] };
+    const result = {};
+    for (const key of Object.keys(current)) {
+        if (Object.hasOwn(stacks, key)) setKey(result, key, stacks[key]);
+        else if (UNDO_EXCLUDED.has(key)) setKey(result, key, current[key]);
+        else if (own(target, key) !== undefined) setKey(result, key, copy(target[key]));
+    }
+    for (const key of Object.keys(target)) if (!Object.hasOwn(result, key)) setKey(result, key, copy(target[key]));
+    if (tooLarge) skippedUndo.set(result, redo ? 'undo' : 'redo');
+    return result;
 }
 
 export function setCreatorField(draft, field, value, { generated = false } = {}) {
@@ -286,11 +551,137 @@ export function acceptCreatorGreeting(draft, proposal, index) {
     return result;
 }
 
-export function creatorAssistantContext(draft, { includePrivate = false } = {}) {
+const loreText = value => String(value ?? '').replace(/\s+/g, ' ').trim();
+const loreSignature = entry => JSON.stringify([loreText(entry.content), [...new Set((Array.isArray(entry.key) ? entry.key : []).map(key => loreText(key).toLocaleLowerCase()))].sort()]);
+
+/** Characters of full lorebook entries an assistant prompt carries before large books are trimmed. */
+export const CREATOR_LORE_BUDGET = 64000;
+/** Characters of title-and-keys listings for the entries a trimmed prompt leaves out. */
+export const CREATOR_LORE_INDEX_BUDGET = 16000;
+const LORE_INDEX_KEYS = 5;
+const LORE_NOTE = 'The lorebooks are too large to send whole. "entries" holds always-on entries and the ones that match the character or the current request; "index" lists the other entries by title and keys only; "unlisted" counts entries left out entirely.';
+// Marks belong to the word they sit on, as in Devanagari vowel signs.
+const loreBoundary = /[\p{L}\p{M}\p{N}_]/u;
+const loreUnspaced = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u;
+const loreFold = value => loreText(value).normalize('NFKC').toLocaleLowerCase();
+const loreSize = value => JSON.stringify(value).length;
+
+function loreTerms(entry) {
+    const terms = [...(Array.isArray(entry.key) ? entry.key : []), entry.comment]
+        .filter(term => typeof term === 'string' && !/^\/.+\/[a-z]*$/.test(term.trim()))
+        .map(loreFold)
+        // One character is a whole word in Chinese, Japanese, Korean and Thai, such as '猫'.
+        .filter(term => term.length >= 2 || loreUnspaced.test(term));
+    return [...new Set(terms)];
+}
+
+/** Whole-word match; scripts written without spaces match anywhere. */
+function loreMentions(text, term) {
+    for (let index = text.indexOf(term); index >= 0; index = text.indexOf(term, index + 1)) {
+        const before = text[index - 1] ?? ' ';
+        const after = text[index + term.length] ?? ' ';
+        const open = loreUnspaced.test(term[0]) || !loreBoundary.test(before);
+        const close = loreUnspaced.test(term.at(-1)) || !loreBoundary.test(after);
+        if (open && close) return true;
+    }
+    return false;
+}
+
+function loreCandidates(draft, skipBooks) {
+    const seen = new Set();
+    const books = new Map();
+    const candidates = [];
+    for (const book of draft.books.filter(book => !book.detached && skipBooks.includes(book.id))) {
+        for (const entry of Object.values(book.data?.entries ?? {})) if (entry) seen.add(loreSignature(entry));
+    }
+    for (const book of draft.books) {
+        if (book.detached || skipBooks.includes(book.id)) continue;
+        const name = String(book.name ?? '');
+        const id = loreText(name).toLocaleLowerCase();
+        if (!books.has(id)) books.set(id, { name });
+        for (const entry of Object.values(book.data?.entries ?? {})) {
+            if (!entry || entry.agentBlacklisted) continue;
+            const signature = loreSignature(entry);
+            if (seen.has(signature)) continue;
+            seen.add(signature);
+            const item = { uid: entry.uid, comment: entry.comment, key: entry.key, content: entry.content };
+            candidates.push({ book: id, entry, item, order: candidates.length, size: loreSize(item) });
+        }
+    }
+    return { books, candidates };
+}
+
+/**
+ * Lorebook entries for assistant prompts. A book linked to the card and its portable copy usually share a name and
+ * entries, so books with the same name are listed once and repeated entries appear once.
+ * Books that fit `budget` (characters of the listed entries) go in whole. Larger ones keep their always-on entries,
+ * then the entries whose keys or titles appear in `focus` (the request at hand) or the character text, and list
+ * the rest by title and keys within `indexBudget`. A budget of Infinity always sends every entry.
+ */
+export function creatorAssistantLorebooks(draft, { budget = CREATOR_LORE_BUDGET, indexBudget = CREATOR_LORE_INDEX_BUDGET, skipBooks = [], focus = '' } = {}) {
+    const { books, candidates } = loreCandidates(draft, skipBooks);
+    const total = candidates.reduce((sum, candidate) => sum + candidate.size, 0);
+    if (total <= budget) {
+        const whole = new Map([...books].map(([id, book]) => [id, { name: book.name, entries: [] }]));
+        for (const candidate of candidates) whole.get(candidate.book).entries.push(candidate.item);
+        return [...whole.values()].filter(book => book.entries.length);
+    }
+    const focusText = loreFold(focus);
+    const characterText = loreFold(ALL_TEXT_FIELDS.map(field => draft.card.data[field] ?? '').join('\n'));
+    const chosen = new Set();
+    let used = 0;
+    const take = candidate => {
+        if (used + candidate.size > budget) return;
+        chosen.add(candidate);
+        used += candidate.size;
+    };
+    candidates.filter(candidate => candidate.entry.constant === true).forEach(take);
+    candidates
+        .filter(candidate => !chosen.has(candidate))
+        .map(candidate => {
+            const terms = loreTerms(candidate.entry);
+            const asked = terms.filter(term => focusText && loreMentions(focusText, term)).length;
+            const known = terms.filter(term => loreMentions(characterText, term)).length;
+            return { candidate, score: asked * 4 + known };
+        })
+        .filter(item => item.score > 0)
+        .sort((a, b) => b.score - a.score || a.candidate.order - b.candidate.order)
+        .forEach(item => take(item.candidate));
+    const result = new Map([...books].map(([id, book]) => [id, { name: book.name, entries: [], index: [], unlisted: 0 }]));
+    let indexed = 0;
+    for (const candidate of candidates) {
+        const book = result.get(candidate.book);
+        if (chosen.has(candidate)) {
+            book.entries.push(candidate.item);
+            continue;
+        }
+        const keys = (Array.isArray(candidate.entry.key) ? candidate.entry.key : []).filter(key => typeof key === 'string' && key.trim()).slice(0, LORE_INDEX_KEYS);
+        const listing = { uid: candidate.entry.uid, comment: candidate.entry.comment, key: keys };
+        const size = loreSize(listing);
+        if (indexed + size > indexBudget) {
+            book.unlisted++;
+            continue;
+        }
+        indexed += size;
+        book.index.push(listing);
+    }
+    return [...result.values()]
+        .filter(book => book.entries.length || book.index.length || book.unlisted)
+        .map(({ name, entries, index, unlisted }) => ({ name, entries, ...(index.length ? { index } : {}), ...(unlisted ? { unlisted } : {}) }));
+}
+
+/**
+ * `focus` is the text of the request being written, such as an Interview question and the turns before it,
+ * so trimmed lorebooks keep the entries it mentions.
+ */
+export function creatorAssistantContext(draft, { includePrivate = false, loreBudget = CREATOR_LORE_BUDGET, skipBooks = [], focus = '' } = {}) {
+    const lorebooks = creatorAssistantLorebooks(draft, { budget: loreBudget, skipBooks, focus });
+    const trimmed = lorebooks.some(book => book.index || book.unlisted);
     return {
         character: Object.fromEntries(ALL_TEXT_FIELDS.map(field => [field, draft.card.data[field] ?? ''])),
         facts: copy(draft.facts.filter(fact => includePrivate || fact.visibility !== 'private')),
-        lorebooks: draft.books.filter(book => !book.detached).map(book => ({ name: book.name, entries: Object.values(book.data?.entries ?? {}).filter(entry => !entry.agentBlacklisted).map(entry => ({ uid: entry.uid, comment: entry.comment, key: entry.key, content: entry.content })) })),
+        lorebooks,
+        ...(trimmed ? { lorebookNote: LORE_NOTE } : {}),
         ...(includePrivate ? { privateNotes: draft.privateNotes } : {}),
     };
 }

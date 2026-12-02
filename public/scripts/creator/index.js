@@ -2,7 +2,7 @@ import { rendered, writingProgress } from './captions.js';
 import { characters, getOneCharacter } from '../../script.js';
 import { CreatorSession } from './session.js';
 import { element, button, textField } from './fields.js';
-import { editCreatorDraft, setCreatorField, undoCreatorDraft, renderCreatorFacts, creatorProposal, acceptCreatorProposal, acceptCreatorGreeting, FACT_SECTIONS, STYLES, creatorTextEditKey } from './model.js';
+import { editCreatorDraft, setCreatorField, undoCreatorDraft, renderCreatorFacts, creatorProposal, acceptCreatorProposal, acceptCreatorGreeting, FACT_SECTIONS, STYLES, creatorTextEditKey, creatorUndoSkipped } from './model.js';
 import { DOSSIER_FIELDS } from './dossier.js';
 import { startCreatorConversion, reviseCreatorConversion, creatorStepMessages, mergeCreatorStep } from './conversion.js';
 import { renderCreatorQuestionsOption, creatorQuestionMessages, mergeCreatorQuestions, generateCreatorProposal } from './questions.js';
@@ -278,11 +278,12 @@ class CreatorWorkspace {
             if (undo) undo.disabled = !this.session.draft.history.length;
             if (redo) redo.disabled = !this.session.draft.future.length;
             clearTimeout(this.timer);
-            this.status(creatorTextEditKey() ? 'Saving draft changes…' : this.session.localRecoveryError ? 'Device recovery storage is full. Saving to your account…' : 'Draft changes saved on this device.', this.session.localRecoveryError);
+            const undoSkipped = creatorUndoSkipped(next);
+            this.status(undoSkipped === 'undo' ? 'This change is too large to undo. Catelier kept it in the draft.' : undoSkipped === 'redo' ? 'Undone. This step is too large to redo.' : creatorTextEditKey() ? 'Saving draft changes…' : this.session.localRecoveryError ? 'Device recovery storage is full. Saving to your account…' : 'Draft changes saved on this device.', this.session.localRecoveryError);
             const statusRevision = this.statusRevision;
             this.timer = setTimeout(() => {
                 void Promise.resolve().then(() => this.session.save()).then(() => {
-                    if (this.statusRevision === statusRevision) this.status(this.session.localRecoveryError ? 'Draft saved to your account. Device recovery storage is full.' : 'Draft saved. Your library has not changed.', this.session.localRecoveryError);
+                    if (!undoSkipped && this.statusRevision === statusRevision) this.status(this.session.localRecoveryError ? 'Draft saved to your account. Device recovery storage is full.' : 'Draft saved. Your library has not changed.', this.session.localRecoveryError);
                 }).catch(error => { if (this.statusRevision === statusRevision) this.status(error.message, true); });
             }, 500);
             if (redraw) this.render();

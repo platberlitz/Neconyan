@@ -3,11 +3,15 @@ import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { roleplayLease, roleplayError, createRoleplayDirectory } from '../roleplay-store.js';
 import { readAuthoringFileLocked, writeAuthoringFileLocked } from '../authoring-store.js';
-import { validateCreatorDraft } from '../../public/scripts/creator/model.js';
+import { normalizeCreatorDraft, validateCreatorDraft } from '../../public/scripts/creator/model.js';
+import { CREATOR_PACK_THRESHOLD, compactCreatorDraft, isPackedCreatorDraft, readPackedCreatorValue, unpackCreatorDraft } from '../../public/scripts/creator/draft-pack.js';
 
 const LIMIT = 24 * 1024 * 1024;
 const MAX_DRAFTS = 40;
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
+// Saved drafts keep repeated lorebooks once; callers that send the draft on reuse that compact form.
+const storedDrafts = new WeakMap();
+const storedSizes = new WeakMap();
 
 function filename(lease) {
     return path.join(roleplayLease(lease).scope.directories.root, 'creator', 'drafts.json');
@@ -32,16 +36,64 @@ function draftPath(lease, id) {
     return path.join(roleplayLease(lease).scope.directories.root, 'creator', 'drafts', `${requireId(id)}.json`);
 }
 
-function readItem(lease, id) {
+function readStored(lease, id) {
     const file = readAuthoringFileLocked(lease, draftPath(lease, id), LIMIT);
     if (!file) return null;
     const item = JSON.parse(file.bytes.toString('utf8'));
-    return item.deleted ? null : item;
+    if (item.deleted) return null;
+    storedSizes.set(item, file.bytes.length);
+    return item;
+}
+
+function openDraft(value, status) {
+    try {
+        const unpacked = unpackCreatorDraft(value);
+        const draft = normalizeCreatorDraft(unpacked);
+        return { draft, changed: draft !== unpacked };
+    } catch (error) {
+        throw roleplayError('CREATOR_DOCUMENT', error.message || 'This Catelier draft is damaged.', status);
+    }
+}
+
+function write(lease, item, stored) {
+    const bytes = JSON.stringify({ ...item, draft: stored });
+    if (Buffer.byteLength(bytes) > LIMIT) throw roleplayError('CREATOR_DRAFT_SIZE', `The draft “${item.draft.card.data.name || item.draft.id}” is too large. Remove portraits or shorten its lorebooks, then save again. Other drafts are unaffected.`, 413);
+    writeAuthoringFileLocked(lease, draftPath(lease, item.draft.id), bytes, { limit: LIMIT });
+    storedDrafts.set(item, stored);
+}
+
+function readItem(lease, id, { migrate = true } = {}) {
+    const stored = readStored(lease, id);
+    if (!stored) return null;
+    const { draft, changed: normalized } = openDraft(stored.draft, 422);
+    const item = { draft, revision: stored.revision, updatedAt: stored.updatedAt };
+    // Huge drafts saved before compaction repeat every lorebook and undo snapshot. Rewrite them once,
+    // keeping the stored revision so open tabs and devices can still save without a conflict.
+    const huge = !isPackedCreatorDraft(stored.draft) && storedSizes.get(stored) > CREATOR_PACK_THRESHOLD;
+    if (!normalized && !huge) storedDrafts.set(item, stored.draft);
+    if (migrate && (normalized || huge)) {
+        const compact = compactCreatorDraft(draft);
+        // A draft that packs poorly, such as one made large by portraits, stays as it is.
+        if (normalized || isPackedCreatorDraft(compact)) {
+            try { write(lease, item, compact); } catch { /* Opening still works; the next save compacts it. */ }
+        } else storedDrafts.set(item, stored.draft);
+    }
+    return item;
 }
 
 function requireId(id) {
     if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(id) || ['__proto__', 'constructor', 'prototype'].includes(id)) throw roleplayError('CREATOR_ID', 'Choose a valid Creator draft.', 400);
     return id;
+}
+
+/** The saved item with its draft as stored (packed only when very large), for responses that carry the whole draft. */
+export function packedCreatorItem(item) {
+    let stored = storedDrafts.get(item);
+    if (!stored) {
+        stored = compactCreatorDraft(item.draft);
+        storedDrafts.set(item, stored);
+    }
+    return { ...item, draft: stored };
 }
 
 export function listCreatorDrafts(lease) {
@@ -51,16 +103,17 @@ export function listCreatorDrafts(lease) {
     createRoleplayDirectory(directory, root);
     return fs.readdirSync(directory).filter(name => /^[a-zA-Z0-9_-]{1,64}\.json$/.test(name))
         .map(name => {
-            const item = readItem(lease, name.slice(0, -5));
+            const item = readStored(lease, name.slice(0, -5));
             if (!item) return null;
-            const draftName = item.draft.card.data.name;
+            const value = key => readPackedCreatorValue(item.draft, key);
+            const draftName = value(['card', 'data', 'name']);
             return {
-                id: item.draft.id,
+                id: value(['id']),
                 name: draftName || 'Untitled character',
                 ...(!draftName ? { unnamed: true } : {}),
                 updatedAt: item.updatedAt,
                 revision: item.revision,
-                avatar: item.draft.source?.avatar ?? null,
+                avatar: value(['source', 'avatar']) ?? null,
             };
         }).filter(Boolean);
 }
@@ -72,25 +125,30 @@ export function getCreatorDraft(lease, id) {
     return item;
 }
 
-export function saveCreatorDraft(lease, draft, expectedRevision) {
+/** Running server requests only need to know the draft was not discarded, so they skip unpacking it. */
+export function requireCreatorDraft(lease, id) {
+    read(lease);
+    if (!readStored(lease, id)) throw roleplayError('CREATOR_NOT_FOUND', 'This Creator draft no longer exists.', 404);
+}
+
+export function saveCreatorDraft(lease, value, expectedRevision) {
+    const { draft } = openDraft(value, 400);
     requireId(draft?.id);
     try { validateCreatorDraft(draft); } catch (error) { throw roleplayError('CREATOR_DOCUMENT', error.message, 400); }
     read(lease);
-    const previous = readItem(lease, draft.id);
+    const previous = readItem(lease, draft.id, { migrate: false });
     const revision = hash(JSON.stringify(draft));
     if (previous?.revision === revision) return previous;
     if ((previous?.revision ?? null) !== expectedRevision) throw roleplayError('CREATOR_CONFLICT', 'This draft changed elsewhere. Export your local draft as a private backup before opening the saved version.', 409);
     if (!previous && listCreatorDrafts(lease).length >= MAX_DRAFTS) throw roleplayError('CREATOR_LIMIT', 'Remove an old draft before creating another.', 409);
     const item = { draft, revision, updatedAt: new Date().toISOString() };
-    const bytes = JSON.stringify(item);
-    if (Buffer.byteLength(bytes) > LIMIT) throw roleplayError('CREATOR_DRAFT_SIZE', `The draft “${draft.card.data.name || draft.id}” is too large. Remove portraits or shorten its lorebooks, then save again. Other drafts are unaffected.`, 413);
-    writeAuthoringFileLocked(lease, draftPath(lease, draft.id), bytes, { limit: LIMIT });
+    write(lease, item, compactCreatorDraft(draft));
     return item;
 }
 
 export function deleteCreatorDraft(lease, id, expectedRevision) {
     read(lease);
-    const previous = readItem(lease, id);
+    const previous = readStored(lease, id);
     if (!previous) return { deleted: true };
     if (previous.revision !== expectedRevision) throw roleplayError('CREATOR_CONFLICT', 'This draft changed elsewhere. Reload it before discarding.', 409);
     writeAuthoringFileLocked(lease, draftPath(lease, id), JSON.stringify({ deleted: true }), { limit: LIMIT });

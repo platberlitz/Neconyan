@@ -20,7 +20,7 @@ beforeEach(() => {
     invalidateWorldInfoCache.mockClear();
     updateWorldInfoList.mockReset().mockResolvedValue(true);
     const storage = new Map();
-    globalThis.localStorage = { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) };
+    globalThis.localStorage = { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) };
 });
 
 test.each([true, false])('canonical book readback acknowledges saved work even when list refresh succeeds: %s', async refreshed => {
@@ -56,7 +56,7 @@ test('explicit recovery adopts the server draft before unlocking local edits', a
     recovered.journal = { operationId: 'operation', recovered: true, books: [] };
     session.request = jest.fn(async () => ({ draft: recovered, revision: 'recovered' }));
     await session.recoverPublication();
-    expect(session.request).toHaveBeenCalledWith('recover', { id: 'draft', operationId: 'operation', expectedRevision: 'draft-revision' });
+    expect(session.request).toHaveBeenCalledWith('recover', { id: 'draft', operationId: 'operation', expectedRevision: 'draft-revision', packed: true });
     expect(session.draft.source.avatar).toBe('AlreadySaved.png');
     expect(session.pending).toBeNull();
     expect(session.revision).toBe('recovered');
@@ -258,4 +258,81 @@ test('failed account settings saves remain retryable and never report draft succ
     owner = 'other-account';
     expect(() => session.updateGlobalSettings(session.draft)).toThrow('account changed');
     expect(() => session.applyGlobalSettings()).toThrow('account changed');
+});
+
+test.each([
+    [413, '<html><body>PayloadTooLargeError: request entity too large</body></html>', 'This request is too large for the server. Make it smaller and try again.', 'PAYLOAD_TOO_LARGE'],
+    [502, '<html><body>Bad gateway</body></html>', 'Catelier could not finish this request. The server answered with HTTP 502.', undefined],
+    [200, '<!doctype html><title>Login</title>', 'Catelier could not read the server’s answer. Your local draft is still available. Try again.', 'CREATOR_UNREADABLE'],
+])('a %s answer that is not JSON becomes a plain error instead of a parse failure', async (status, body, message, code) => {
+    const session = new CreatorSession();
+    const fetch = jest.fn(async () => new Response(body, { status, headers: { 'Content-Type': 'text/html' } }));
+    globalThis.fetch = fetch;
+    try {
+        const error = await session.request('save', { draft: {} }).catch(caught => caught);
+        expect(error).toBeInstanceOf(Error);
+        expect(error.message).toBe(message);
+        expect(error.code).toBe(code);
+        expect(error.status).toBe(status);
+    } finally {
+        delete globalThis.fetch;
+    }
+});
+
+test('JSON errors from the server keep their message and code', async () => {
+    const session = new CreatorSession();
+    globalThis.fetch = jest.fn(async () => Response.json({ error: 'This request is too large for the server. Make it smaller and try again.', code: 'PAYLOAD_TOO_LARGE' }, { status: 413 }));
+    try {
+        await expect(session.request('save')).rejects.toMatchObject({ code: 'PAYLOAD_TOO_LARGE', status: 413, message: 'This request is too large for the server. Make it smaller and try again.' });
+    } finally {
+        delete globalThis.fetch;
+    }
+});
+
+test('a damaged local recovery copy is reported, does not block opening and can be discarded', async () => {
+    const session = new CreatorSession();
+    globalThis.localStorage.setItem(session.recoveryKey, '{"draft": {"schema": 1, "id": "broken"');
+    expect(session.recovery()).toMatchObject({ damaged: true, previous: false });
+    globalThis.localStorage.setItem(`${session.recoveryKey}:previous`, JSON.stringify({ draft: { schema: 99 } }));
+    expect(session.recovery(true)).toMatchObject({ damaged: true, previous: true });
+    const draft = createCreatorDraft({ id: 'saved', card: { data: { name: 'Mira' } } });
+    session.request = jest.fn(async () => ({ draft: structuredClone(draft), revision: 'saved-revision', publication: null }));
+    await session.open('saved');
+    expect(session.draft.id).toBe('saved');
+    session.discardRecovery(true);
+    expect(session.recovery(true)).toBeNull();
+    expect(session.recovery().draft.id).toBe('saved');
+});
+
+test('ordinary drafts are saved and kept on the device in the plain format older versions read', async () => {
+    const session = new CreatorSession();
+    session.draft = createCreatorDraft({ id: 'plain', card: { data: { name: 'Mira' } } });
+    session.revision = 'before';
+    const sent = [];
+    session.request = jest.fn(async (route, body) => { sent.push(body); return { revision: 'after' }; });
+    const saving = session.save();
+    session.draft.card.data.name = 'Changed after the click';
+    await saving;
+    expect(sent[0].draft.$creatorPack).toBeUndefined();
+    expect(sent[0].draft.card.data.name).toBe('Mira');
+    const stored = JSON.parse(globalThis.localStorage.getItem(session.recoveryKey));
+    expect(stored.draft.$creatorPack).toBeUndefined();
+    expect(stored.draft.card.data.name).toBe('Changed after the click');
+});
+
+test('local recovery and saves carry the compact draft and open it unchanged', async () => {
+    const session = new CreatorSession();
+    const entries = Object.fromEntries(Array.from({ length: 1200 }, (_, uid) => [uid, { uid, key: [`key ${uid}`], comment: `Entry ${uid}`, content: `Lore ${uid} `.repeat(240) }]));
+    session.draft = createCreatorDraft({ id: 'packed', card: { data: { name: 'Mira' } } });
+    session.draft.books.push({ id: 'book', name: 'City', mode: 'linked', data: { entries }, original: structuredClone({ entries }), revision: 'book-revision' });
+    session.revision = 'before';
+    const sent = [];
+    session.request = jest.fn(async (route, body) => { sent.push(body); return { revision: 'after' }; });
+    await session.save();
+    expect(sent[0].draft.$creatorPack).toBe(1);
+    expect(JSON.stringify(sent[0].draft).length).toBeLessThan(JSON.stringify(session.draft).length * 0.7);
+    const stored = JSON.parse(globalThis.localStorage.getItem(session.recoveryKey));
+    expect(stored.draft.$creatorPack).toBe(1);
+    expect(session.recovery().draft).toEqual(session.draft);
+    expect(session.revision).toBe('after');
 });

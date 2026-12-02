@@ -11,6 +11,7 @@ import { worldInfoRevision } from '../world-info-history.js';
 import { getCreatorDraft, saveCreatorDraft, deleteCreatorDraft } from './store.js';
 import { creatorCharacterSource, creatorBookSource } from './resources.js';
 import { creatorPublicationCard } from '../../public/scripts/creator/embedded-book.js';
+import { compactCreatorDraft } from '../../public/scripts/creator/draft-pack.js';
 import { creatorAdditionalBooks, publishCreatorBindings } from './bindings.js';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -262,13 +263,14 @@ export function recoverCreatorPublication(lease, { id, operationId, expectedRevi
         draft.journal = { ...result(receipt), recovered: true };
         draft.history = []; draft.future = [];
         // Keep the snapshot separate so a valid large draft does not double the receipt.
-        writeAuthoringFileLocked(lease, recoveryFilename, JSON.stringify(draft));
+        writeAuthoringFileLocked(lease, recoveryFilename, JSON.stringify(compactCreatorDraft(draft)));
         receipt.recoveryPrepared = true;
         receipt.recoveryRevision = expectedRevision;
         receipt.state = 'recovering';
         persist();
     }
     if (item.draft.journal?.operationId !== operationId || !item.draft.journal?.recovered) {
+        // saveCreatorDraft unpacks the compact snapshot; older receipts hold the plain draft.
         const recovered = receipt.recoveryDraft ?? JSON.parse(readAuthoringFileLocked(lease, recoveryFilename).bytes.toString('utf8'));
         item = saveCreatorDraft(lease, recovered, receipt.recoveryRevision);
     }

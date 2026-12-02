@@ -1,6 +1,6 @@
 import express from 'express';
 import { roleplayAccountBase, roleplayAccountStamp, roleplayError, withRoleplayAccount } from '../roleplay-store.js';
-import { listCreatorDrafts, getCreatorDraft, saveCreatorDraft } from '../creator/store.js';
+import { listCreatorDrafts, getCreatorDraft, saveCreatorDraft, packedCreatorItem } from '../creator/store.js';
 import { creatorCharacterSource, creatorBookSource } from '../creator/resources.js';
 import { publishCreatorDraft, getCreatorReceipt, getCreatorPublication, acknowledgeCreatorPublication, recoverCreatorPublication, discardCreatorDraft } from '../creator/publish.js';
 import { previewCreatorMacros } from '../creator/macro-preview.js';
@@ -41,9 +41,13 @@ router.post('/collaborators', route(() => ({ assistants: ['miso', 'taro', 'nori'
 router.post('/get', route((lease, body) => {
     const item = getCreatorDraft(lease, body.id);
     const publication = getCreatorPublication(lease, body.id);
-    return { ...item, publication: publication?.acknowledged ? null : publication };
+    return { ...(body.packed ? packedCreatorItem(item) : item), publication: publication?.acknowledged ? null : publication };
 }));
-router.post('/save', route((lease, body) => saveCreatorDraft(lease, body.draft, body.expectedRevision)));
+// The browser already holds the draft it saved, so only the new revision travels back.
+router.post('/save', route((lease, body) => {
+    const { revision, updatedAt } = saveCreatorDraft(lease, body.draft, body.expectedRevision);
+    return { revision, updatedAt };
+}));
 router.post('/delete', route((lease, body) => discardCreatorDraft(lease, body)));
 router.post('/character', route((lease, body) => creatorCharacterSource(lease, body.avatar)));
 router.post('/book', route((lease, body) => {
@@ -52,7 +56,10 @@ router.post('/book', route((lease, body) => {
 }));
 router.post('/publish', route((lease, body) => publishCreatorDraft(lease, body)));
 router.post('/acknowledge', route((lease, body) => acknowledgeCreatorPublication(lease, body)));
-router.post('/recover', route((lease, body) => recoverCreatorPublication(lease, body)));
+router.post('/recover', route((lease, body) => {
+    const item = recoverCreatorPublication(lease, body);
+    return body.packed ? packedCreatorItem(item) : item;
+}));
 router.post('/receipt', route((lease, body) => {
     const publication = body.id ? getCreatorPublication(lease, body.id) : null;
     const operationId = publication?.expectedRevision === body.expectedRevision && publication?.copy === body.copy ? publication.operationId : body.operationId;
@@ -66,6 +73,6 @@ router.post('/macro-preview', async (request, response) => {
         const result = await previewCreatorMacros(request.body ?? {});
         response.json({ owner, ...result });
     } catch (error) {
-        response.status(error.status || 500).json({ message: error.status ? error.message : 'The macro preview could not finish.' });
+        response.status(error.status || 500).json({ code: error.code || 'CREATOR_FAILED', message: error.status ? error.message : 'The macro preview could not finish.' });
     }
 });

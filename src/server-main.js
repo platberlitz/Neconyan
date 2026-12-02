@@ -58,6 +58,7 @@ import { FRONTEND_ASSET_PREFIX, readRewrittenFrontendHtml, validateBundledFronte
 import { blockServerOnlyFrontendFiles, getFrontendAssetMiddleware, redirectLegacyFrontendAsset, setPublicAssetHeaders, shouldServeFrontendAssets } from './middleware/frontend-assets.js';
 import getResponseCompressionMiddleware from './middleware/response-compression.js';
 import basicAuthMiddleware from './middleware/basicAuth.js';
+import apiBodyErrorMiddleware from './middleware/api-body-errors.js';
 import { createImageReferenceHandler } from './generation/image-reference-links.js';
 import { renderRegisteredDocsPage } from './docs-reader.js';
 import { serveCardScriptSandbox } from './card-script-sandbox.js';
@@ -947,6 +948,7 @@ function apply404Middleware() {
  * Browser navigations receive the themed HTML page instead.
  */
 function applyHtmlErrorMiddleware() {
+    app.use(apiBodyErrorMiddleware());
     app.use((error, request, response, next) => {
         if (response.headersSent) {
             return next(error);

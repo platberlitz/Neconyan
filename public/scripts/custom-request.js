@@ -15,6 +15,7 @@ import { fetchResumable } from './resumable-generation.js';
 import { buildChatPresetPayload, createChatRequestData } from './chat-preset-request.js';
 import { isGenerationLengthFinish } from './generation-request-controls.js';
 import { recordRequestFailure, requestText, watchTextBackend } from './text-backend-failures.js';
+import { parseJsonResponse } from './json-response.js';
 
 // #region Type Definitions
 /**
@@ -150,7 +151,7 @@ export class TextCompletionService {
 
             let json;
             try {
-                json = await response.json();
+                json = await parseJsonResponse(response);
             } catch (error) {
                 watch.fail(error, response.ok ? 0 : response.status);
                 throw error;
@@ -407,7 +408,15 @@ export class ChatCompletionService {
         });
 
         if (!data.stream) {
-            const json = await response.json();
+            let json;
+            try {
+                json = await parseJsonResponse(response);
+            } catch (error) {
+                if (error?.code === 'UNREADABLE_RESPONSE' || error?.code === 'PAYLOAD_TOO_LARGE') {
+                    recordRequestFailure({ provider: data.chat_completion_source, model: data.model, status: error.status, message: error.message, request: requestText(data) });
+                }
+                throw error;
+            }
             const blocked = classifyGenerationOutcome(json);
             if (blocked) throw providerBlockedError(blocked);
             if (!response.ok || json.error) {
