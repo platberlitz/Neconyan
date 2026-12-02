@@ -8,7 +8,7 @@ import { startCreatorConversion, reviseCreatorConversion, creatorStepMessages, m
 import { renderCreatorQuestionsOption, creatorQuestionMessages, mergeCreatorQuestions, generateCreatorProposal } from './questions.js';
 import { compareCreatorChanges } from './conflicts.js';
 import { restoreCreatorBackup } from './backup.js';
-import { downloadCreatorFile, creatorRecoveryFileName, creatorDamagedRecoveryNotice } from './export.js';
+import { downloadCreatorFile, creatorRecoveryFileName, creatorDamagedRecoveryNotice, creatorDamagedRecoveryDownloadLabel } from './export.js';
 import { creatorPublicationCard, adoptCreatorComparedCard } from './embedded-book.js';
 import { rememberCreatorFocus, rememberCreatorViewport } from './viewport.js';
 import { creatorAutosaveDelay } from './autosave.js';
@@ -169,13 +169,14 @@ class CreatorWorkspace {
         // Damaged copies share the one status line, which a failed save above keeps for its own message.
         const notice = creatorDamagedRecoveryNotice(stored?.damaged, previousRecovery?.damaged && !saveFailed);
         if (notice) this.status(notice, true);
+        const bothDamaged = Boolean(stored?.damaged && previousRecovery?.damaged);
         if (stored?.damaged) {
             welcomeActions.append(button('Discard damaged local recovery', () => {
                 this.session.discardRecovery();
                 // The notice described the copy just discarded; home() shows whichever notice still applies.
                 this.status('');
                 void this.run(() => this.home());
-            }, false, 'creator-chip-btn'), button('Download it first', () => this.run(() => {
+            }, false, 'creator-chip-btn'), button(creatorDamagedRecoveryDownloadLabel(false, bothDamaged), () => this.run(() => {
                 const text = this.session.recoveryText();
                 if (!text) throw new Error('The damaged local recovery copy is no longer on this device.');
                 downloadCreatorFile(text, creatorRecoveryFileName(text));
@@ -211,7 +212,7 @@ class CreatorWorkspace {
             this.status('');
             void this.run(() => this.home());
         }, false, 'creator-chip-btn'));
-        if (previousRecovery?.damaged) welcomeActions.append(button('Download it first', () => this.run(() => {
+        if (previousRecovery?.damaged) welcomeActions.append(button(creatorDamagedRecoveryDownloadLabel(true, bothDamaged), () => this.run(() => {
             const text = this.session.recoveryText(true);
             if (!text) throw new Error('The damaged previous local recovery copy is no longer on this device.');
             downloadCreatorFile(text, creatorRecoveryFileName(text, new Date(), true));

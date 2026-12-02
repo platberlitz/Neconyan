@@ -6102,6 +6102,8 @@
   "The current and previous local recovery copies on this device are damaged and cannot be opened. Download each first to keep a copy as a file, then discard or clear it to remove it. Drafts saved to your account are not affected.": "The current and previous local recovery copies on this device are damaged and cannot be opened. Download each first to keep a copy as a file, then discard or clear it to remove it. Drafts saved to your account are not affected.",
   "Discard damaged local recovery": "Discard damaged local recovery",
   "Download it first": "Download it first",
+  "Download current copy": "Download current copy",
+  "Download previous copy": "Download previous copy",
   "Confirm clear previous local recovery": "Confirm clear previous local recovery",
   "Your drafts": "Your drafts",
   "Your drafts will appear here, including work saved on another device.": "Your drafts will appear here, including work saved on another device.",

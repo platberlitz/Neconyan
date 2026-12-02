@@ -40,6 +40,12 @@ export function creatorDamagedRecoveryNotice(current, previous) {
     return previous ? 'The previous local recovery copy on this device is damaged and cannot be opened. Download it first to keep a copy as a file, then clear it to remove it. Drafts saved to your account are not affected.' : '';
 }
 
+/** The download button for a damaged local recovery copy names its copy only when both copies are damaged, so the two buttons differ. */
+export function creatorDamagedRecoveryDownloadLabel(previous, bothDamaged) {
+    if (!bothDamaged) return 'Download it first';
+    return previous ? 'Download previous copy' : 'Download current copy';
+}
+
 export function renderCreatorPreview(workspace, main) {
     const draft = workspace.session.draft;
     const card = creatorCardExport(draft);
