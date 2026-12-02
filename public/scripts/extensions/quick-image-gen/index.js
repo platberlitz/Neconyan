@@ -27,6 +27,7 @@ import {
 } from "./lib/generation.js";
 import { revealUi, setUiVisibility } from "../../ui-motion.js";
 import { foldSearchText } from "../../util/fuzzy-search.js";
+import { getCharacterChatName, getCharacterDisplayName } from "../../character-names.js";
 import { GenerationRunManager, OwnedTransientValue, snapshotGenerationRunSettings, snapshotGenerationSettings } from "./lib/generation-run.js";
 import { normalizeProviderResult, sanitizeEffectiveRequest } from "./lib/provider-contract.js";
 import {
@@ -5556,7 +5557,7 @@ function getContextCharactersList(ctx) {
             const id = String(index);
             entries.push({
                 id,
-                name: String(charData.name || charData.avatar || `Character ${id}`).trim(),
+                name: String(getCharacterChatName(charData) || charData.avatar || `Character ${id}`).trim(),
                 avatar: String(charData.avatar || "").trim(),
                 data: charData,
             });
@@ -5569,7 +5570,7 @@ function getContextCharactersList(ctx) {
             const id = String(key);
             entries.push({
                 id,
-                name: String(charData.name || charData.avatar || `Character ${id}`).trim(),
+                name: String(getCharacterChatName(charData) || charData.avatar || `Character ${id}`).trim(),
                 avatar: String(charData.avatar || "").trim(),
                 data: charData,
             });
@@ -5595,7 +5596,7 @@ function createScopedCharacterGenerationContext({ avatar = "", character = null,
     const existing = entries.find(entry =>
         (character && entry.data === character) ||
         (targetAvatar && normalizeContextLookupValue(entry.avatar) === normalizeContextLookupValue(targetAvatar)) ||
-        (targetName && normalizeContextLookupValue(entry.name) === normalizeContextLookupValue(targetName))
+        (targetName && [entry.name, getCharacterDisplayName(entry.data)].some(name => normalizeContextLookupValue(name) === normalizeContextLookupValue(targetName)))
     );
     const sourceCharacter = character || existing?.data || null;
     if (!sourceCharacter) return null;
@@ -5615,7 +5616,7 @@ function createScopedCharacterGenerationContext({ avatar = "", character = null,
         groupId: null,
         groups: Object.freeze([]),
         name1: String(baseContext.name1 || "").trim(),
-        name2: String(targetCharacter.name || existing?.name || targetName).trim(),
+        name2: String(getCharacterChatName(targetCharacter) || existing?.name || targetName).trim(),
         persona: personaDescription,
         powerUserSettings,
         ConnectionManagerRequestService: baseContext.ConnectionManagerRequestService,
@@ -5652,7 +5653,7 @@ function getCurrentCardScopeInfo(ctx = getContext()) {
         entry,
         cardKey: normalizedCardKey || null,
         cardLabel: normalizedCardKey
-            ? (normalizeScopeLabel(entry?.name || entry?.avatar || entry?.data?.name) || formatCardScopeFallbackLabel(rawCardKey))
+            ? (normalizeScopeLabel(getCharacterDisplayName(entry?.data) || entry?.name || entry?.avatar) || formatCardScopeFallbackLabel(rawCardKey))
             : null,
     };
 }
@@ -16208,7 +16209,7 @@ function getKnownFilterScopeCardMap(ctx = getContext()) {
         const rawCardKey = String(entry?.avatar || entry?.data?.avatar || "").trim();
         const cardKey = normalizeCardScopeKey(rawCardKey);
         if (!cardKey || known.has(cardKey)) continue;
-        known.set(cardKey, normalizeScopeLabel(entry?.name || entry?.avatar) || formatCardScopeFallbackLabel(rawCardKey));
+        known.set(cardKey, normalizeScopeLabel(getCharacterDisplayName(entry?.data) || entry?.name || entry?.avatar) || formatCardScopeFallbackLabel(rawCardKey));
     }
 
     const currentCard = getCurrentCardScopeInfo(ctx);

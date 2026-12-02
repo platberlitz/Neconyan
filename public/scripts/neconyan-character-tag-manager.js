@@ -543,7 +543,7 @@ function matchesTagTerm(record, term) {
     let haystack;
 
     if (term.prefix === 'c') {
-        haystack = record.entities.map(entity => entity.name).join('\n');
+        haystack = record.entities.map(entity => [entity.name, entity.nickname].filter(Boolean).join('\n')).join('\n');
     } else {
         haystack = `${record.tag.name ?? ''}\n${getTagNoteValue(record.tag)}`;
     }
@@ -685,6 +685,7 @@ function buildEntityHaystack(entity, assignedTags, note) {
     return [
         ...textFields,
         entity.name,
+        entity.nickname,
         note,
         ...assignedTags.map(tag => tag.name),
     ].map(collectText).filter(Boolean).join('\n').toLowerCase();
@@ -707,7 +708,8 @@ function entityMatchesTerm(entity, term) {
             result = contains(entity.note, term.value.toLowerCase());
             break;
         default:
-            result = contains(entity.name, term.value.toLowerCase());
+            result = contains(entity.name, term.value.toLowerCase())
+                || contains(entity.nickname, term.value.toLowerCase());
             break;
     }
 
@@ -751,6 +753,7 @@ export function filterAndSortEntities(entities, tags, tagMap, charNotes, {
             ...entity,
             key,
             name: String(entity.name ?? ''),
+            nickname: String(entity.nickname ?? ''),
             fav: entity.fav === true || entity.fav === 'true',
             note,
             tagIds,

@@ -13,7 +13,7 @@ export const assistantToolMutates = tool => typeof tool === 'string'
     && (tool.startsWith('edit-') || tool === 'create-character' || tool === 'create-agent'
         || tool === 'browser-macro' || NOTE_MUTATING_KINDS.includes(tool));
 
-export const EDITABLE_CHARACTER_FIELDS = Object.freeze(['name', 'description', 'personality', 'scenario', 'first_mes',
+export const EDITABLE_CHARACTER_FIELDS = Object.freeze(['name', 'nickname', 'description', 'personality', 'scenario', 'first_mes',
     'mes_example', 'creator_notes', 'system_prompt', 'post_history_instructions']);
 export const EDITABLE_AGENT_FIELDS = Object.freeze(['name', 'description', 'prompt', 'tags', 'favorite', 'connectionProfile', 'modelOverride']);
 export const PRESET_FIELDS = Object.freeze({
@@ -77,6 +77,11 @@ export function projectAssistantAgent(agent) {
 export function projectAssistantCharacter(character, avatar) {
     const result = { avatar };
     for (const field of EDITABLE_CHARACTER_FIELDS) {
+        if (field === 'nickname') {
+            const nickname = typeof character.data?.nickname === 'string' ? character.data.nickname.trim() : '';
+            if (nickname) result.nickname = nickname;
+            continue;
+        }
         const value = character.data?.[field] ?? character[field];
         if (value !== undefined) result[field] = String(value ?? '');
     }

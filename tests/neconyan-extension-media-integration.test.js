@@ -10,6 +10,7 @@ import { normalizeProviderResult } from '../public/scripts/extensions/quick-imag
 import { buildTextAIRequestMessages } from '../public/scripts/extensions/quick-image-gen/lib/prompt-pipeline.js';
 import { MAX_IMAGE_BYTES } from '../public/scripts/extensions/quick-image-gen/lib/security.js';
 import { coerceSettingsFieldValue } from '../public/scripts/extensions/quick-image-gen/lib/settings-transfer.js';
+import { getCharacterChatName, getCharacterDisplayName } from '../public/scripts/character-names.js';
 
 const capabilityRegistryKey = Symbol.for('neconyan.extensionCapabilities');
 const qigSource = readFileSync(fileURLToPath(new URL('../public/scripts/extensions/quick-image-gen/index.js', import.meta.url)), 'utf8');
@@ -57,6 +58,8 @@ function createQigContext(values = {}) {
         Symbol,
         WeakSet,
         clearTimeout,
+        getCharacterChatName,
+        getCharacterDisplayName,
         setTimeout,
         ...values,
     });
@@ -199,6 +202,33 @@ describe('Conversation extension media integration', () => {
         // cannot leak into an in-flight scoped run.
         expect(scopedContext.characters['1']).not.toBe(target);
         expect(baseContext).toMatchObject({ characterId: 0, groupId: 'roleplay-group', name2: 'Roleplay' });
+    });
+
+    test('image prompts name a character by its Character name and card labels keep the Display name', () => {
+        const kris = {
+            name: 'Kris | The One Who Purrs',
+            avatar: 'kris.png',
+            description: 'A ginger cat.',
+            data: { name: 'Kris | The One Who Purrs', nickname: 'Kris', description: 'A ginger cat.' },
+        };
+        const baseContext = { characterId: 0, characters: [kris], name1: 'Traveler', name2: 'Kris' };
+        const context = createQigContext({
+            getContext: () => baseContext,
+            snapshotGenerationSettings: value => JSON.parse(JSON.stringify(value)),
+        });
+        for (const name of ['normalizeContextLookupValue', 'normalizeCardScopeKey', 'normalizeScopeLabel', 'formatCardScopeFallbackLabel',
+            'uniqueStringList', 'truncateForContext', 'getCharacterCardTags', 'getContextCharactersList', 'getCharacterEntryById',
+            'getCurrentCharacterEntry', 'getCurrentCardScopeInfo', 'freezeContextSnapshot']) {
+            evaluateInContext(name, context);
+        }
+        const createContext = evaluateInContext('createScopedCharacterGenerationContext', context);
+        const resolveProfile = evaluateInContext('resolveChatProfileContext', context);
+
+        expect(context.getContextCharactersList(baseContext).map(entry => entry.name)).toEqual(['Kris']);
+        expect(createContext({ avatar: 'kris.png' }).name2).toBe('Kris');
+        expect(createContext({ characterName: 'Kris | The One Who Purrs' }).name2).toBe('Kris');
+        expect(resolveProfile(baseContext)).toMatchObject({ charNames: ['Kris'], primaryCharName: 'Kris', charDescCombined: 'Kris: A ginger cat.' });
+        expect(context.getCurrentCardScopeInfo(baseContext).cardLabel).toBe('Kris | The One Who Purrs');
     });
 
     test('scoped character settings use explicit target records without touching roleplay settings', () => {

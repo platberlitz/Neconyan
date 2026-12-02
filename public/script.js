@@ -1,4 +1,5 @@
 import { classifyGenerationOutcome, isBlockedGeneration, applyGenerationOutcome, suppressAutomaticGeneration, GENERATION_CONNECTION_LOST, truncatedGenerationOutcome } from './scripts/generation-outcome.js';
+import { getCharacterChatName, getCharacterNickname } from './scripts/character-names.js';
 import { generationBlockedNotice, renderGenerationOutcome } from './scripts/generation-outcome-ui.js';
 import { initPromptMediaControls, projectBrowserPromptMedia, validatePromptImageCopies, reportBrowserImageRefusal, isReportedImageRefusal } from './scripts/prompt-media-client.js';
 import { promptMediaText, promptImageCopyDescriptor } from './scripts/prompt-media-policy.js';
@@ -1285,6 +1286,7 @@ export let selected_button = ''; //which button pressed
 //create pole save
 export let create_save = {
     name: '',
+    nickname: '',
     description: '',
     creator_notes: '',
     post_history_instructions: '',
@@ -1882,6 +1884,7 @@ export async function selectCharacterById(id, { switchMenu = true } = {}) {
         }
         switchMenu && (selected_button = 'character_edit');
         await unshallowCharacter(this_chid);
+        setCharacterName(getCharacterChatName(characters[this_chid]));
         select_selected_character(this_chid, { switchMenu });
         syncCharacterMenuActiveEntity();
         await scrollReopenedChatToBottom();
@@ -2321,6 +2324,9 @@ export async function getOneCharacter(avatarUrl, { isCurrent = () => true, allow
 
         if (indexOf !== -1) {
             characters[indexOf] = getData;
+            if (!selected_group && this_chid !== undefined && String(this_chid) === String(indexOf)) {
+                setCharacterName(getCharacterChatName(getData));
+            }
             return true;
         } else if (allowInsert) {
             // A newly created card is not in the list yet; append it without changing active character IDs.
@@ -8046,8 +8052,9 @@ export function getStoppingStrings(isImpersonate, isContinue, api = main_api) {
             if (group && Array.isArray(group.members)) {
                 const names = group.members
                     .map(x => characters.find(y => y.avatar == x))
-                    .filter(x => x && x.name && x.name !== name2)
-                    .map(x => `\n${x.name}:`);
+                    .map(x => getCharacterChatName(x))
+                    .filter(x => x && x !== name2)
+                    .map(x => `\n${x}:`);
                 result.push(...names);
             }
         }
@@ -14270,16 +14277,20 @@ export async function renameCharacter(name = null, { silent = false, renameChats
                 }
 
                 // Also rename as a group member
-                await renameGroupMember(oldAvatar, newAvatar, newValue.toString());
-                const renamePastChatsConfirm = renameChats !== null
-                    ? renameChats
-                    : silent
-                        ? false
-                        : await Popup.show.confirm(
-                            t`Character renamed!`,
-                            `<p>${t`Past chats will still contain the old character name. Would you like to update the character name in previous chats as well?`}</p>
-                            <i><b>${t`Sprites folder (if any) should be renamed manually.`}</b></i>`,
-                        ) == POPUP_RESULT.AFFIRMATIVE;
+                const hasCharacterNickname = Boolean(getCharacterNickname(characters[this_chid]));
+                await renameGroupMember(oldAvatar, newAvatar, newValue.toString(), { preserveMessageName: hasCharacterNickname });
+                // Past messages speak under the Character name, which a Display name rename leaves as it is
+                const renamePastChatsConfirm = hasCharacterNickname
+                    ? false
+                    : renameChats !== null
+                        ? renameChats
+                        : silent
+                            ? false
+                            : await Popup.show.confirm(
+                                t`Character renamed!`,
+                                `<p>${t`Past chats will still contain the old character name. Would you like to update the character name in previous chats as well?`}</p>
+                                <i><b>${t`Sprites folder (if any) should be renamed manually.`}</b></i>`,
+                            ) == POPUP_RESULT.AFFIRMATIVE;
 
                 if (renamePastChatsConfirm) {
                     await renamePastChats(oldAvatar, newAvatar, newValue);
@@ -15275,7 +15286,7 @@ export async function getChat({ allowMissingPersisted = false, switchMenu = true
 
 async function getChatResult({ emitCreated = false, switchMenu = true, readOnlyRoute = false, navigationGuard = () => true } = {}) {
     if (!navigationGuard()) return;
-    name2 = characters[this_chid].name;
+    name2 = getCharacterChatName(characters[this_chid]);
     let freshChat = false;
     if (chat.length === 0 && !readOnlyRoute) {
         const message = getFirstMessage();
@@ -18767,6 +18778,7 @@ export function select_selected_character(chid, { switchMenu = true } = {}) {
     $('#avatar_div').css('display', 'flex');
 
     $('#character_name_pole').val(characterSourceNames.get(characters[chid]) ?? characters[chid].name);
+    $('#character_nickname_pole').val(getCharacterNickname(characters[chid]));
     $('#description_textarea').val(characters[chid].description);
     $('#character_world').val(characters[chid].data?.extensions?.world || '');
     $('#creator_notes_textarea').val(characters[chid].data?.creator_notes || characters[chid].creatorcomment);
@@ -18789,7 +18801,7 @@ export function select_selected_character(chid, { switchMenu = true } = {}) {
     $('#create_date_pole').val(timestampToMoment(characters[chid].create_date).toISOString());
     $('#avatar_url_pole').val(characters[chid].avatar);
     $('#chat_import_avatar_url').val(characters[chid].avatar);
-    $('#chat_import_character_name').val(characters[chid].name);
+    $('#chat_import_character_name').val(getCharacterChatName(characters[chid]));
     $('#character_json_data').val(characters[chid].json_data);
 
     updateFavButtonState(characters[chid].fav || characters[chid].fav == 'true');
@@ -18868,6 +18880,7 @@ function select_rm_create({ switchMenu = true, resetForm = true } = {}) {
     $('#rm_button_back span').text('Cancel').attr('data-i18n', 'Cancel');
     $('#character_import_button').css('display', '');
     $('#character_name_pole').val(create_save.name);
+    $('#character_nickname_pole').val(create_save.nickname);
     $('#description_textarea').val(create_save.description);
     $('#character_world').val(create_save.world);
     $('#creator_notes_textarea').val(create_save.creator_notes);
@@ -20052,6 +20065,7 @@ export async function createOrEditCharacter(e, { revision = characterSaveRevisio
 
             const fields = [
                 { id: '#character_name_pole', callback: value => create_save.name = value },
+                { id: '#character_nickname_pole', callback: value => create_save.nickname = value },
                 { id: '#description_textarea', callback: value => create_save.description = value },
                 { id: '#creator_notes_textarea', callback: value => create_save.creator_notes = value },
                 { id: '#character_version_textarea', callback: value => create_save.character_version = value },
@@ -22145,6 +22159,7 @@ jQuery(async function () {
     });
 
     const elementsToUpdate = {
+        '#character_nickname_pole': function () { create_save.nickname = String($('#character_nickname_pole').val()); },
         '#description_textarea': function () { create_save.description = String($('#description_textarea').val()); },
         '#creator_notes_textarea': function () { create_save.creator_notes = String($('#creator_notes_textarea').val()); },
         '#character_version_textarea': function () { create_save.character_version = String($('#character_version_textarea').val()); },
@@ -22965,7 +22980,7 @@ jQuery(async function () {
             return;
         }
         const importedFileNames = [];
-        const characterName = target.groupId ? String(formElement.elements.namedItem('character_name').value) : characters[target.characterId].name;
+        const characterName = target.groupId ? String(formElement.elements.namedItem('character_name').value) : getCharacterChatName(characters[target.characterId]);
 
         if (importAsNewInstance) {
             try {

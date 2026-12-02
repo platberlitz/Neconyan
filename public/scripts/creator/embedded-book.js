@@ -1,5 +1,5 @@
 import { serializeWorldInfoEntry } from '../world-info-character-book.js';
-import { creatorCardV3 } from './model.js';
+import { creatorCardV3, normalizeCreatorNickname } from './model.js';
 
 // Native World Info positions are part of the card interchange format.
 const POSITIONS = { before: 0, after: 1, ANTop: 2, ANBottom: 3, atDepth: 4, EMTop: 5, EMBottom: 6, outlet: 7 };
@@ -23,6 +23,7 @@ export function creatorPublicationCard(draft, { ccv3 = false } = {}) {
     if (embedded.length > 1) throw new Error('A character card can contain one portable lorebook. Combine or detach the others.');
     if (embedded.length) card.data.character_book = creatorEmbeddedBook(embedded[0]);
     else if (draft.books.some(book => book.mode === 'embedded' && book.detached)) delete card.data.character_book;
+    normalizeCreatorNickname(card);
     // Comparison must use the untouched imported shape, not format-only additions.
     if (!ccv3) return card;
     const result = creatorCardV3(card);

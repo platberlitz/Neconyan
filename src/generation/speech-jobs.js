@@ -13,6 +13,7 @@ import { resolveSpeechVoice } from './speech-voices.js';
 import { downloadSpeechOutput, prepareSpeechTransport, previousElevenLabsAudio, sendSpeechTransport, withSpeechEndpoint } from './speech-transports.js';
 import { DEFAULT_TTS_VOICE_MARKER, parseMessageSegments, prepareTtsNarrationText, resolveTtsVoiceMapEntry } from '../../public/scripts/extensions/tts/lib/text-prep.js';
 import { selectSavedRoleplayPersona } from './world-info.js';
+import { getCharacterChatName } from '../character-names.js';
 
 const HASH = /^[a-f0-9]{64}$/;
 const recover = () => speechError('The saved speech input or result needs recovery.', 'TTS_RESULT_RECOVERY', 503);
@@ -240,7 +241,7 @@ export function captureSpeechRequest(base, account, source, { avatar = source.lo
         return { account, policy, personaHash: roleplayHash({ ...persona, name: persona.name ?? null }),
             text: String(record.mes ?? ''), displayText: record.extra?.display_text || '',
             speaker: { name: record.name, avatar, isUser: Boolean(record.is_user) }, snapshot: { macros: {
-                names: { char: card.name, user: userName }, character: { description: card.description ?? '', personality: card.personality ?? '',
+                names: { char: getCharacterChatName(card), user: userName }, character: { description: card.description ?? '', personality: card.personality ?? '',
                     scenario: card.scenario ?? '', persona: persona.description ?? '' },
                 variables: { local: saved.records[0].chat_metadata?.variables ?? {}, global: data.extension_settings?.variables?.global ?? {} },
                 extra: { character: card, characterAvatar: avatar, chat: saved.records.slice(1), powerUser: data.power_user ?? {} },

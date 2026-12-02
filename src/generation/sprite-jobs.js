@@ -15,11 +15,13 @@ import { resolveCharacterImageSettings } from '../../public/scripts/extensions/q
 import { cleanSpriteBitmap, splitSpriteBitmap } from '../../public/scripts/extensions/expressions/sprite-pixels.js';
 import { expressionLabelFromFilename, isExpressionLabel, isExpressionSpriteName, nextExpressionSpriteName } from '../../public/scripts/extensions/expressions/expression-labels.js';
 import { readExpressionSets, resolveExpressionMember, applyExpressionMemberPrompt } from '../../public/scripts/extensions/expressions/expression-sets.js';
+import { defaultSpriteFolderName } from '../../public/scripts/extensions/expressions/sprite-folder.js';
 import { processSpriteModel } from './sprite-models.js';
 import { buildCharacterCardSpritePrompt, buildExpressionSpritePrompt, buildExpressionSpriteSheetPrompt,
     DEFAULT_EXPRESSION_SPRITE_PROMPT, getExpressionSpriteBackground, getExpressionSpriteNegative, getExpressionSpriteSheetGrid } from '../../public/scripts/extensions/expressions/sprite-prompts.js';
 import { admitNativeMediaJob, ensureNativeMediaDirectory, finishNativeMediaJob, mediaDirectoryEvidence, mediaFileEvidence,
     publishNativeMediaFile, removeReplacedMediaFile, withNativeMediaReceipt } from './media-jobs.js';
+import { getCharacterChatName } from '../character-names.js';
 
 const IMAGE_LIMIT = 25 * 1024 * 1024;
 const fail = (message, code = 'SPRITE_INVALID') => roleplayError(code, message);
@@ -74,7 +76,7 @@ export function captureSpriteRequest(base, account, source, { avatar, labels, fo
             : readExpressionSets(card).members.find(item => item.id === memberId);
         if (memberId && !member) throw fail('The selected character expression set is unavailable.');
         if (member && folder && member.folder !== folder) throw fail('The sprite folder does not belong to the selected character expression set.');
-        const configuredFolder = member?.folder || overrides.find(item => item?.name === stem)?.path || card.name || stem;
+        const configuredFolder = member?.folder || overrides.find(item => item?.name === stem)?.path || defaultSpriteFolderName(card.name, avatar);
         folder ??= configuredFolder;
         const parts = spriteFolderParts(folder);
         if (!parts || parts.some(part => !safePart(part))) throw fail('The sprite folder name is invalid.');
@@ -125,7 +127,7 @@ export function captureSpriteRequest(base, account, source, { avatar, labels, fo
             if (!file) throw fail('The saved sprite sheet is missing.');
             sheet = { relative: path.relative(base.directories.root, filename).split(path.sep).join('/'), before: physical(file) };
         }
-        const context = applyExpressionMemberPrompt({ characterName: card.name || stem, characterCard: buildCharacterCardSpritePrompt({
+        const context = applyExpressionMemberPrompt({ characterName: getCharacterChatName(card) || stem, characterCard: buildCharacterCardSpritePrompt({
             description: card.description, creatorNotes: card.creator_notes || saved.data.creatorcomment,
             personality: card.personality, scenario: card.scenario, charDepthPrompt: card.extensions?.depth_prompt?.prompt,
         }), framing: options.agentSpriteFraming || 'bust', promptTemplate: options.agentSpritePrompt || DEFAULT_EXPRESSION_SPRITE_PROMPT,

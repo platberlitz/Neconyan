@@ -1,4 +1,5 @@
 import { playMessageSound } from '../power-user.js';
+import { getCharacterChatName } from '../character-names.js';
 import { selectConversationThread } from './chrome.js';
 import { CHROME_IDS, SAFE_TOAST_OPTIONS } from './constants.js';
 import {
@@ -316,7 +317,7 @@ export function showConversationToast(avatar, message, { branchId = '', groupId 
     }
 
     const character = getCharacterForAvatar(avatar);
-    const title = `New DM from ${message.name || character?.name || 'Character'}`;
+    const title = `New DM from ${message.name || getCharacterChatName(character) || 'Character'}`;
     const preview = stripPreviewText(message.mes) || 'New Conversation message';
     toastr.info(preview, title, {
         ...SAFE_TOAST_OPTIONS,

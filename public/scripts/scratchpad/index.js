@@ -88,7 +88,7 @@ import {
 
 const { t, translate } = i18n;
 
-const STYLESHEET = 'css/neconyan-scratchpad.css?v=20261217-dialogue-sound-effects';
+const STYLESHEET = 'css/neconyan-scratchpad.css?v=20261218-character-display-name';
 const PHONE_QUERY = '(max-width: 768px)';
 const PREFS_KEY = 'neconyanScratchpad';
 const DEFAULT_WIDTH = 420;

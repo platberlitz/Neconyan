@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { canonicalPromptMedia, createPromptMediaContext } from '../public/scripts/prompt-media-policy.js';
+import { getCharacterChatName, getCharacterDisplayName } from '../public/scripts/character-names.js';
 /* global globalThis */
 import { afterEach, describe, expect, jest, test } from '@jest/globals';
 import { readFileSync } from 'node:fs';
@@ -690,6 +691,7 @@ describe('TTS Conversation integration', () => {
         const context = createTtsContext({
             DEFAULT_VOICE_MARKER: '[Default Voice]',
             extension_settings: { tts: { multi_voice_enabled: true } },
+            getCharacterChatName,
             getContext: () => ({
                 characters: [{ name: 'Roleplay' }],
                 groupId: null,
@@ -711,6 +713,61 @@ describe('TTS Conversation integration', () => {
         context.extension_settings.tts.multi_voice_enabled = false;
         const plain = getCharacters(true, ['Mona']);
         expect(plain).toEqual(expect.arrayContaining(['[Default Voice]', 'Roleplay', 'Traveler', 'Mona']));
+    });
+
+    test('voice map rows use the Character name the chat shows and keep voices saved under the Display name', async () => {
+        const kris = { name: 'Kris | The One Who Purrs', avatar: 'kris.png', data: { nickname: 'Kris' } };
+        const lyra = { name: 'Lyra', avatar: 'lyra.png', data: {} };
+        const provider = { checkReady: async () => {}, fetchTtsVoiceObjects: async () => [{ name: 'Alto' }, { name: 'Bass' }] };
+        const chat = { characters: [kris, lyra], groupId: null, groups: [{ id: 'g', members: ['kris.png', 'lyra.png'] }], name1: 'Traveler', name2: 'Kris' };
+        const context = createTtsContext({
+            DEFAULT_VOICE_MARKER: '[Default Voice]',
+            DISABLED_VOICE_MARKER: 'disabled',
+            LOCALIZED_DISABLED_VOICE_LABELS: new Set(),
+            MULTI_VOICE_SUFFIXES: [' ("Quotes")', ' (*Text inside asterisks*)', ' (Other text)'],
+            $: () => ({ empty() {} }),
+            Object, Set,
+            VoiceMapEntry: class { constructor(name, voiceId) { Object.assign(this, { name, voiceId }); } addUI() {} },
+            extension_settings: { tts: { enabled: true, multi_voice_enabled: false, Mock: { voiceMap: { 'Kris | The One Who Purrs': 'Alto' } } } },
+            getCharacterChatName,
+            getCharacterDisplayName,
+            getContext: () => chat,
+            onlyUnique: (value, index, array) => array.indexOf(value) === index,
+            setTtsStatus: () => {},
+            ttsProvider: provider,
+            ttsProviderName: 'Mock',
+            updateVoiceMap: () => {},
+            voiceMapEntries: [],
+        });
+        for (const name of ['expandCharactersForMultiVoice', 'normalizeSavedVoiceId', 'findSavedVoiceMapKey']) evaluateInContext(name, context);
+        const getCharacters = evaluateInContext('getCharacters', context);
+        const initVoiceMapInternal = evaluateInContext('initVoiceMapInternal', context);
+        const rows = async () => {
+            await initVoiceMapInternal(false, [], provider, 'Mock');
+            return Object.fromEntries(context.voiceMapEntries.map(entry => [entry.name, entry.voiceId]));
+        };
+
+        // Messages carry the Character name, so solo, group and unrestricted rows must too.
+        expect(getCharacters(false)).toEqual(['[Default Voice]', 'Traveler', 'Kris']);
+        expect(getCharacters(true)).toEqual(['[Default Voice]', 'Kris', 'Lyra', 'Traveler']);
+        chat.groupId = 'g';
+        expect(getCharacters(false)).toEqual(['[Default Voice]', 'Traveler', 'Kris', 'Lyra']);
+        chat.groupId = null;
+
+        // A voice saved before the card had a Character name still reaches the Character name row.
+        expect(await rows()).toEqual({ '[Default Voice]': 'disabled', Traveler: '[Default Voice]', Kris: 'Alto' });
+        const saved = context.extension_settings.tts.Mock.voiceMap;
+        saved.Kris = 'Bass';
+        expect((await rows()).Kris).toBe('Bass');
+
+        context.extension_settings.tts.multi_voice_enabled = true;
+        delete saved.Kris;
+        saved['Kris | The One Who Purrs ("Quotes")'] = 'Bass';
+        expect(await rows()).toMatchObject({ 'Kris ("Quotes")': 'Bass', 'Kris (*Text inside asterisks*)': '[Default Voice]' });
+
+        // Two cards sharing a Character name give no single older entry to borrow.
+        chat.characters = [kris, { name: 'Kris the Second', avatar: 'kris2.png', data: { nickname: 'Kris' } }];
+        expect((await rows())['Kris ("Quotes")']).toBe('[Default Voice]');
     });
 
     test('speaker mapping resolves expanded multivoice keys and gates enqueue', () => {

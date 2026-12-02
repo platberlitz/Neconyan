@@ -15,6 +15,7 @@ import {
 import { fileCollections } from '../operations/vector-sources.js';
 import { selectSavedRoleplayPersona } from '../generation/world-info.js';
 import { registerMemoryReclaimer } from '../memory-pressure.js';
+import { getCharacterChatName } from '../character-names.js';
 
 const cardTextCache = new Map();
 const CARD_TEXT_CACHE_MAX_ENTRIES = 128;
@@ -168,7 +169,7 @@ export function readContextSourcesSync(directories, locator, state, source = rea
         const entityId = 'npc:' + hash(canonicalAvatar).slice(0, 20);
         sources.push({
             id: 'character:' + hash(canonicalAvatar).slice(0, 32), type: 'character', entityId,
-            name: String(card.name || avatar),
+            name: String(getCharacterChatName(card) || avatar),
             text: [card.description, card.personality, card.scenario, card.mes_example].filter(Boolean).join('\n\n'),
             meta: { avatar },
         });

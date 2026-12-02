@@ -23,6 +23,7 @@ import { filterGroupPromptMessages, hasRestrictedGroupHistory, isGroupPromptMess
 import { getPreviewVariables } from '../../variable-preview.js';
 import { groups, selected_group } from '../../group-chats.js';
 import { heardBy } from '../../group-chat-heard-tools.js';
+import { getCharacterChatName } from '../../character-names.js';
 
 /**
  * Per-operation state shared by the state macros. The generation type is
@@ -81,7 +82,7 @@ function buildBrowserGroupScene() {
     const group = selected_group ? groups.find(item => item.id === selected_group) : null;
     if (!group || !Array.isArray(group.members)) return null;
     const scene = readGroupScene(chat_metadata, group.members);
-    const nameOf = avatar => characters.find(character => character.avatar === avatar)?.name || avatar.replace(/\.[^.]+$/, '');
+    const nameOf = avatar => getCharacterChatName(characters.find(character => character.avatar === avatar)) || avatar.replace(/\.[^.]+$/, '');
     const names = avatars => avatars.map(nameOf).join(', ');
     return {
         present: names(group.members.filter(avatar => !scene.away.includes(avatar))),

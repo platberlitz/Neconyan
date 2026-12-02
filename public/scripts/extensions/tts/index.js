@@ -13,6 +13,7 @@ import { enumIcons } from '../../slash-commands/SlashCommandCommonEnumsProvider.
 import { POPUP_TYPE, callGenericPopup } from '../../popup.js';
 import { applyLocale, localizeMessage, t } from '/scripts/i18n.js';
 import { registerExtensionCapability } from '../../neconyan-conversation/extension-capabilities.js';
+import { getCharacterChatName, getCharacterDisplayName } from '../../character-names.js';
 
 const UPDATE_INTERVAL = 1000;
 const wrapper = new ModuleWorkerWrapper(moduleWorker);
@@ -1665,7 +1666,7 @@ export function getCharacters(unrestricted, extraSpeakers = []) {
     if (unrestricted) {
         // Unrestricted maps still need the persona and any explicitly requested
         // speakers (e.g. Conversation partners) so their mapping can be edited.
-        const names = context.characters.map(char => char.name);
+        const names = context.characters.map(char => getCharacterChatName(char));
         names.unshift(DEFAULT_VOICE_MARKER);
         if (context.name1) names.push(context.name1);
         names.push(...requestedSpeakers);
@@ -1686,7 +1687,7 @@ export function getCharacters(unrestricted, extraSpeakers = []) {
         for (let member of group.members) {
             const character = context.characters.find(char => char.avatar == member);
             if (character) {
-                characters.push(character.name);
+                characters.push(getCharacterChatName(character));
             }
         }
     }
@@ -1694,6 +1695,29 @@ export function getCharacters(unrestricted, extraSpeakers = []) {
     characters = characters.filter(onlyUnique);
 
     return expandCharactersForMultiVoice(characters, extension_settings.tts.multi_voice_enabled);
+}
+
+const MULTI_VOICE_SUFFIXES = [' ("Quotes")', ' (*Text inside asterisks*)', ' (Other text)'];
+
+/**
+ * Finds the saved voice for a voice map row. Rows use the Character name the chat shows; maps saved
+ * before a card had its own Character name used the Display name, so that entry still applies.
+ * @param {string} row Voice map row, possibly with a multi-voice suffix.
+ * @param {Record<string, string>} savedVoiceMap Saved voice map.
+ * @param {object[]} characters Loaded characters.
+ * @returns {string|undefined} The saved key for this row.
+ */
+function findSavedVoiceMapKey(row, savedVoiceMap, characters) {
+    if (Object.hasOwn(savedVoiceMap, row)) return row;
+    const suffix = MULTI_VOICE_SUFFIXES.find(item => row.endsWith(item)) ?? '';
+    const chatName = suffix ? row.slice(0, -suffix.length) : row;
+    const displayNames = new Set(characters
+        .filter(character => getCharacterChatName(character) === chatName)
+        .map(character => getCharacterDisplayName(character)));
+    // Cards that share a Character name but not a Display name have no single older entry.
+    if (displayNames.size !== 1) return undefined;
+    const legacyKey = `${[...displayNames][0]}${suffix}`;
+    return legacyKey !== row && Object.hasOwn(savedVoiceMap, legacyKey) ? legacyKey : undefined;
 }
 
 export function sanitizeId(input) {
@@ -1857,6 +1881,7 @@ async function initVoiceMapInternal(unrestricted, speakers, provider, providerNa
     $('#tts_voicemap_block').empty();
     voiceMapEntries = [];
     const characters = getCharacters(unrestricted, speakers);
+    const loadedCharacters = getContext().characters ?? [];
 
     // Build UI using VoiceMapEntry objects
     for (const character of characters) {
@@ -1865,8 +1890,9 @@ async function initVoiceMapInternal(unrestricted, speakers, provider, providerNa
         }
         // Check provider settings for voiceIds
         let voiceId;
-        if (character in voiceMapFromSettings) {
-            voiceId = normalizeSavedVoiceId(voiceMapFromSettings[character], voiceIdsFromProvider);
+        const savedKey = findSavedVoiceMapKey(character, voiceMapFromSettings, loadedCharacters);
+        if (savedKey !== undefined) {
+            voiceId = normalizeSavedVoiceId(voiceMapFromSettings[savedKey], voiceIdsFromProvider);
         } else if (character === DEFAULT_VOICE_MARKER) {
             voiceId = DISABLED_VOICE_MARKER;
         } else {

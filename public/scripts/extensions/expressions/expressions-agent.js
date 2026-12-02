@@ -11,6 +11,7 @@
  */
 
 import { getContext, extension_settings } from '../../extensions.js';
+import { characterMatchesName, getCharacterChatName } from '../../character-names.js';
 import { system_message_types } from '../../../script.js';
 import { normalizeAgentExpressionLabel, parseAgentExpressionAnswer, resolveExpressionsAgentProfile as resolveProfile } from './expressions-agent-utils.js';
 import { DEFAULT_EXPRESSION_SPRITE_PROMPT, getExpressionSpriteBackground, TRANSPARENT_DEFAULT_EXPRESSION_SPRITE_PROMPT } from './sprite-prompts.js';
@@ -167,7 +168,7 @@ function findCharacterIndex(context, characterName, characterAvatar) {
     }
 
     if (nameKey) {
-        const nameIndex = characters.findIndex(character => String(character?.name || '').trim().toLowerCase() === nameKey);
+        const nameIndex = characters.findIndex(character => characterMatchesName(character, nameKey, { caseInsensitive: true }));
         if (nameIndex !== -1) return nameIndex;
     }
 
@@ -234,7 +235,7 @@ export function getExpressionSpritePromptContext(characterName, characterAvatar)
     const fields = getCharacterCardFieldsForSprite(context, characterIndex, character || {});
 
     return {
-        characterName: character?.name || characterName || context.name2 || 'character',
+        characterName: getCharacterChatName(character) || characterName || context.name2 || 'character',
         characterCard: buildCharacterCardPrompt(fields),
         framing: getExpressionSpriteFraming(),
         background: getExpressionSpriteBackground(extension_settings?.expressions?.agentSpriteBackground),

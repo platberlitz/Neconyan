@@ -1,5 +1,6 @@
 import { Fuse, DOMPurify } from '../lib.js';
 import { canUseNegativeLookbehind, copyText, escapeHtml, findPersona, flashHighlight, resolveAvatarData } from './utils.js';
+import { getCharacterChatName } from './character-names.js';
 
 import {
     Generate,
@@ -5942,7 +5943,7 @@ export function getNameAndAvatarForMessage(character, name = null) {
     }
 
     return {
-        name: character?.name || name,
+        name: getCharacterChatName(character) || name,
         force_avatar: force_avatar,
         original_avatar: original_avatar,
     };
@@ -6114,7 +6115,7 @@ export async function sendMessageAs(args, text) {
     const { name: avatarCharName, force_avatar, original_avatar } = getNameAndAvatarForMessage(avatarCharacter, name);
 
     const message = {
-        name: character?.name || name || avatarCharName,
+        name: getCharacterChatName(character) || name || avatarCharName,
         is_user: false,
         is_system: isSystem,
         send_date: getMessageTimeStamp(),

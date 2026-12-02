@@ -2,11 +2,14 @@
 export const CREATOR_SCHEMA = 1;
 import { creatorTargetsSignature } from './formats.js';
 import { isAcceptableCreatorMediaValue } from './media-url.js';
+import { getCharacterNickname } from '../character-names.js';
 export const TEXT_FIELDS = Object.freeze(['name', 'description', 'personality', 'scenario', 'first_mes', 'mes_example', 'creator_notes', 'system_prompt', 'post_history_instructions', 'creator', 'character_version']);
-export const PROPOSAL_FIELDS = Object.freeze([...TEXT_FIELDS, 'depth_prompt', 'alternate_greetings']);
+export const OPTIONAL_TEXT_FIELDS = Object.freeze(['nickname']);
+export const ALL_TEXT_FIELDS = Object.freeze(['name', ...OPTIONAL_TEXT_FIELDS, ...TEXT_FIELDS.slice(1)]);
+export const PROPOSAL_FIELDS = Object.freeze([...ALL_TEXT_FIELDS, 'depth_prompt', 'alternate_greetings']);
 export const validCreatorProposalValue = (field, value) => field === 'alternate_greetings'
     ? Array.isArray(value) && value.length <= 100 && value.every(item => typeof item === 'string' && item.length <= 100000) && value.join('').length <= 1000000
-    : typeof value === 'string' && value.length <= 100000;
+    : typeof value === 'string' && value.length <= (field === 'nickname' ? 200 : 100000);
 export const creatorTextValue = (draft, field) => field === 'depth_prompt' ? draft.card.data.extensions?.depth_prompt?.prompt ?? '' : draft.card.data[field] ?? (field === 'alternate_greetings' ? [] : '');
 export const FACT_SECTIONS = Object.freeze(['identity', 'appearance', 'traits', 'goals', 'limits', 'relationships', 'history', 'voice', 'scenario']);
 export const STYLES = Object.freeze(['purachina', 'plain', 'plist', 'alichat', 'hybrid', 'custom']);
@@ -30,6 +33,8 @@ export function creatorCardV3(card = {}) {
         if (document.data[field] === undefined) document.data[field] = String(document[field === 'creator_notes' ? 'creatorcomment' : field] ?? '');
         if (typeof document.data[field] !== 'string') throw new Error(`The character ${field} must be text.`);
     }
+    if (document.data.nickname !== undefined && typeof document.data.nickname !== 'string') throw new Error('The character nickname must be text.');
+    normalizeCreatorNickname(document);
     for (const field of ['alternate_greetings', 'group_only_greetings', 'tags']) {
         if (document.data[field] === undefined) document.data[field] = copy(document[field] ?? []);
         if (!Array.isArray(document.data[field]) || document.data[field].some(value => typeof value !== 'string')) throw new Error(`The character ${field} must be a list of text values.`);
@@ -43,6 +48,25 @@ export function creatorCardV3(card = {}) {
     return document;
 }
 
+/**
+ * Sets the Character name ({{char}}). A blank value removes it, along with the root-level
+ * copy older cards may carry, which readers would otherwise fall back to.
+ */
+export function setCreatorNickname(card, value) {
+    if (typeof value === 'string' && value.trim()) {
+        card.data.nickname = value;
+        if (Object.hasOwn(card, 'nickname')) card.nickname = value;
+        return;
+    }
+    delete card.data.nickname;
+    delete card.nickname;
+}
+
+/** Trims the Character name and keeps a legacy root-level copy in step with `data.nickname`. */
+export function normalizeCreatorNickname(card) {
+    if (card.data.nickname !== undefined || Object.hasOwn(card, 'nickname')) setCreatorNickname(card, getCharacterNickname(card));
+}
+
 export function createCreatorDraft({ id, card, avatar = null, revision = null, extraBooks = [] }) {
     // Imported comparison baselines keep their original format until publication.
     const original = copy(card ?? creatorCardV3());
@@ -51,6 +75,7 @@ export function createCreatorDraft({ id, card, avatar = null, revision = null, e
     for (const field of TEXT_FIELDS) {
         if (document.data[field] === undefined) document.data[field] = String(document[field === 'creator_notes' ? 'creatorcomment' : field] ?? '');
     }
+    normalizeCreatorNickname(document);
     return {
         schema: CREATOR_SCHEMA, id, source: { avatar, revision, original, extraBooks: copy(extraBooks) }, card: document, additionalBooks: copy(extraBooks),
         facts: [], style: 'plain', rawAhead: false, privateNotes: '', dossier: '', locks: [], books: [],
@@ -72,6 +97,9 @@ export function validateCreatorDraft(draft) {
     if (!draft.source || typeof draft.source !== 'object' || !draft.view || typeof draft.view.section !== 'string') throw new Error('The draft source or workspace settings are missing.');
     for (const field of TEXT_FIELDS) {
         if (typeof draft.card.data[field] !== 'string' || draft.card.data[field].length > 100000) throw new Error(`The character ${field} must be text within 100,000 characters.`);
+    }
+    if (draft.card.data.nickname !== undefined && (typeof draft.card.data.nickname !== 'string' || draft.card.data.nickname.length > 200)) {
+        throw new Error('Keep the character nickname within 200 characters.');
     }
     if (typeof draft.privateNotes !== 'string' || !draft.locks.every(field => PROPOSAL_FIELDS.includes(field))) throw new Error('The draft notes or field locks are invalid.');
     if (!draft.facts.every(fact => fact && typeof fact.id === 'string' && FACT_SECTIONS.includes(fact.section) && typeof fact.text === 'string' && ['decided', 'tentative', 'open'].includes(fact.status))) throw new Error('The guided facts are invalid.');
@@ -120,10 +148,14 @@ export function undoCreatorDraft(draft, redo = false) {
 }
 
 export function setCreatorField(draft, field, value, { generated = false } = {}) {
-    if (!TEXT_FIELDS.includes(field)) throw new Error('Choose a supported character field.');
+    if (!ALL_TEXT_FIELDS.includes(field)) throw new Error('Choose a supported character field.');
     if (generated && draft.locks.includes(field)) throw new Error('Unlock this field before accepting generated changes.');
     if (typeof value !== 'string') throw new Error('Character text must be a string.');
     return editCreatorDraft(draft, next => {
+        if (field === 'nickname') {
+            setCreatorNickname(next.card, value);
+            return;
+        }
         next.card.data[field] = value;
         const alias = field === 'creator_notes' ? 'creatorcomment' : field;
         if (Object.hasOwn(next.card, alias)) next.card[alias] = value;
@@ -148,7 +180,7 @@ export function renderCreatorFacts(draft, style = draft.style) {
     if (!STYLES.includes(style)) throw new Error('Choose a supported writing format.');
     if (style === 'custom') throw new Error('Use Generate or Dossier conversion to apply your custom instructions.');
     const facts = draft.facts.filter(fact => fact.visibility !== 'private' && fact.status === 'decided' && String(fact.text ?? '').trim());
-    const realName = String(draft.card.data.name ?? '').trim();
+    const realName = String(draft.card.data.nickname ?? '').trim() || String(draft.card.data.name ?? '').trim();
     const name = realName || '{{char}}';
     const capital = text => text.charAt(0).toLocaleUpperCase() + text.slice(1);
     const plain = FACT_SECTIONS.map(section => grouped(facts, [section])).map((items, index) => items.length ? `${capital(FACT_LABELS[FACT_SECTIONS[index]])}: ${items.join('. ')}.` : '').filter(Boolean).join('\n\n');
@@ -196,6 +228,10 @@ export function acceptCreatorProposal(draft, proposal, selected = proposal.chang
             if (change.field === 'depth_prompt') {
                 next.card.data.extensions ??= {};
                 next.card.data.extensions.depth_prompt = { depth: 4, role: 'system', ...next.card.data.extensions.depth_prompt, prompt: change.after };
+                continue;
+            }
+            if (change.field === 'nickname') {
+                setCreatorNickname(next.card, String(change.after ?? '').trim());
                 continue;
             }
             next.card.data[change.field] = copy(change.after);
@@ -252,7 +288,7 @@ export function acceptCreatorGreeting(draft, proposal, index) {
 
 export function creatorAssistantContext(draft, { includePrivate = false } = {}) {
     return {
-        character: Object.fromEntries(TEXT_FIELDS.map(field => [field, draft.card.data[field] ?? ''])),
+        character: Object.fromEntries(ALL_TEXT_FIELDS.map(field => [field, draft.card.data[field] ?? ''])),
         facts: copy(draft.facts.filter(fact => includePrivate || fact.visibility !== 'private')),
         lorebooks: draft.books.filter(book => !book.detached).map(book => ({ name: book.name, entries: Object.values(book.data?.entries ?? {}).filter(entry => !entry.agentBlacklisted).map(entry => ({ uid: entry.uid, comment: entry.comment, key: entry.key, content: entry.content })) })),
         ...(includePrivate ? { privateNotes: draft.privateNotes } : {}),

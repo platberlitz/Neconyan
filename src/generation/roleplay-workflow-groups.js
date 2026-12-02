@@ -1,4 +1,5 @@
 import { roleplayError, roleplayHash, withRoleplayAccount } from '../roleplay-store.js';
+import { characterMatchesName, getCharacterChatName, getCharacterNames } from '../character-names.js';
 import { assertRoleplaySourceLocked, readRoleplayEntityLocked } from './roleplay-source.js';
 import { savedGroupAwayMembers, savedGroupReplyAudience, savedGroupReplyTarget } from './roleplay-group-scene.js';
 import { groupScenePrompt, readGroupScene } from '../../public/scripts/group-chat-visibility.js';
@@ -35,7 +36,7 @@ function memberName(lease, cards, avatar) {
     if (cards.has(avatar)) return cards.get(avatar).name;
     try {
         const card = readRoleplayEntityLocked(lease, 'character', avatar).data;
-        return card.data?.name ?? card.name ?? avatar;
+        return getCharacterChatName(card) || avatar;
     } catch {
         return avatar;
     }
@@ -69,7 +70,7 @@ export function captureRoleplayGroupSpeakers(base, account, source, { effect, fo
         if (!enabled.length) invalid(whisper.length ? 'Nobody the whisper is for can answer it.' : 'The group has no enabled saved speakers.');
         const cards = new Map(enabled.map(avatar => {
             const card = readRoleplayEntityLocked(lease, 'character', avatar).data;
-            const name = card.data?.name ?? card.name;
+            const name = getCharacterChatName(card);
             if (typeof name !== 'string' || !name.trim()) invalid('An enabled group member has no saved name.');
             return [avatar, { name, card }];
         }));
@@ -86,14 +87,14 @@ export function captureRoleplayGroupSpeakers(base, account, source, { effect, fo
             selected = [...forcedAvatars];
         } else if (effect !== 'append') {
             const record = saved.records[(effect === 'replace' ? source.range?.start : source.message?.index) + 1];
-            const avatar = record?.original_avatar || enabled.find(member => cards.get(member).name === record?.name);
+            const avatar = record?.original_avatar || enabled.find(member => characterMatchesName(cards.get(member).card, record?.name));
             if (!avatar || !enabled.includes(avatar) || selectedSpeakerAvatar && selectedSpeakerAvatar !== avatar) {
                 invalid('The selected group message no longer belongs to an enabled speaker.');
             }
             selected = [avatar];
         } else if (wholeGroup || whisper.length) selected = [...enabled];
         else {
-            const addressed = enabled.find(avatar => mentions(cards.get(avatar).name, text));
+            const addressed = enabled.find(avatar => getCharacterNames(cards.get(avatar).card).some(candidate => mentions(candidate, text)));
             if (addressed) selected = [addressed];
             else if (selectedSpeakerAvatar !== undefined) {
                 if (!enabled.includes(selectedSpeakerAvatar)) invalid('The selected group speaker is disabled or missing.');
@@ -115,24 +116,26 @@ export function captureRoleplayGroupSpeakers(base, account, source, { effect, fo
                 } else if (strategy === 2 && !freshUser) selected = [shuffle(enabled, random)[0]];
                 else if (strategy === 0 || strategy === 4) {
                     const banned = !freshUser && !group.allow_self_responses && !last?.is_user ? last?.name : null;
-                    const mentioned = enabled.filter(avatar => cards.get(avatar).name !== banned
-                        && cards.get(avatar).name.split(/\W+/u).some(word => word && text.toLowerCase().includes(word.toLowerCase())));
+                    const isBanned = avatar => Boolean(banned && characterMatchesName(cards.get(avatar).card, banned, { caseInsensitive: true }));
+                    const mentioned = enabled.filter(avatar => !isBanned(avatar)
+                        && getCharacterNames(cards.get(avatar).card).some(candidate =>
+                            candidate.split(/\W+/u).some(word => word && text.toLowerCase().includes(word.toLowerCase()))));
                     const shuffled = shuffle(enabled, random);
-                    const chatty = shuffled.filter(avatar => cards.get(avatar).name !== banned
+                    const chatty = shuffled.filter(avatar => !isBanned(avatar)
                         && Number(cards.get(avatar).card.data?.extensions?.talkativeness
                             ?? cards.get(avatar).card.talkativeness ?? 0.5) >= draw(random));
                     const pool = [...new Set([...mentioned, ...chatty])];
-                    selected = [pool[0] ?? shuffled.find(avatar => cards.get(avatar).name !== banned) ?? shuffled[0]];
+                    selected = [pool[0] ?? shuffled.find(avatar => !isBanned(avatar)) ?? shuffled[0]];
                 } else invalid('Manual group selection needs an explicit saved speaker.');
             }
         }
         if (effect !== 'append' && selected.length !== 1) invalid('An anchored group edit needs its original speaker.');
         if (effect !== 'append') {
             const record = saved.records[(effect === 'replace' ? source.range?.start : source.message?.index) + 1];
-            const original = record?.original_avatar || enabled.find(member => cards.get(member).name === record?.name);
+            const original = record?.original_avatar || enabled.find(member => characterMatchesName(cards.get(member).card, record?.name));
             if (original !== selected[0]) invalid('A group edit cannot change the saved message speaker.');
         }
-        const targetName = selected.length === 1 && mentions(cards.get(selected[0]).name, text)
+        const targetName = selected.length === 1 && getCharacterNames(cards.get(selected[0]).card).some(candidate => mentions(candidate, text))
             ? last?.is_user ? 'the user' : last?.name || 'another character' : '';
         const sceneLine = groupSceneLine(lease, metadata, group.members, cards);
         const whisperNames = whisper.map(avatar => memberName(lease, cards, avatar));

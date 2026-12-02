@@ -2,6 +2,7 @@ import { Fuse } from '../lib.js';
 
 import { roleplayLoadErrorMessage } from './roleplay-load-error.js';
 import { getPendingChatNameCommit } from './chat-label.js';
+import { characterMatchesName, getCharacterChatName, getCharacterNames, getCharacterNickname } from './character-names.js';
 import {
     shuffle,
     onlyUnique,
@@ -565,9 +566,9 @@ function usesGroupSceneVisibility(speakerIds = []) {
 
 function getGroupScenePrompt(group) {
     if (!chat_metadata.group_scene) return '';
-    const prompt = groupScenePrompt(readGroupScene(chat_metadata, group.members), group.members.map(avatar => ({ avatar, name: characters[getCharacterIdByAvatar(avatar)]?.name || avatar })));
+    const prompt = groupScenePrompt(readGroupScene(chat_metadata, group.members), group.members.map(avatar => ({ avatar, name: getCharacterChatName(characters[getCharacterIdByAvatar(avatar)]) || avatar })));
     const targets = getGroupMessageAudience()?.whisper_to || [];
-    const whisper = groupWhisperPrompt(name1, targets.map(avatar => characters[getCharacterIdByAvatar(avatar)]?.name || avatar));
+    const whisper = groupWhisperPrompt(name1, targets.map(avatar => getCharacterChatName(characters[getCharacterIdByAvatar(avatar)]) || avatar));
     return prompt + (whisper ? `\n${whisper}` : '');
 }
 
@@ -657,11 +658,12 @@ function buildGroupGreetingMessage(avatarId) {
         return null;
     }
 
-    const prepareGreeting = greeting => substituteGroupGreetingMacros(getRegexedString(greeting, regex_placement.AI_OUTPUT), chid, character.name);
+    const chatName = getCharacterChatName(character);
+    const prepareGreeting = greeting => substituteGroupGreetingMacros(getRegexedString(greeting, regex_placement.AI_OUTPUT), chid, chatName);
     const firstMes = character.first_mes || '';
     const alternateGreetings = character.data?.alternate_greetings;
     const message = {
-        name: character.name,
+        name: chatName,
         is_user: false,
         is_system: false,
         force_avatar: getThumbnailUrl('avatar', character.avatar),
@@ -818,11 +820,14 @@ function findDirectlyAddressedMember(group, text) {
 
     for (const avatar of getGroupEnabledMembers(group)) {
         const character = characters.find(x => x.avatar === avatar);
-        if (!character?.name) continue;
-        const escapedName = character.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const directMention = new RegExp(`(^|[^\\p{L}\\p{N}_])@?${escapedName}([^\\p{L}\\p{N}_]|$)`, 'iu');
-        if (directMention.test(lowerText)) {
-            return getCharacterIdByAvatar(avatar);
+        const names = getCharacterNames(character);
+        if (!names.length) continue;
+        for (const candidate of names) {
+            const escapedName = candidate.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const directMention = new RegExp(`(^|[^\\p{L}\\p{N}_])@?${escapedName}([^\\p{L}\\p{N}_]|$)`, 'iu');
+            if (directMention.test(lowerText)) {
+                return getCharacterIdByAvatar(avatar);
+            }
         }
     }
 
@@ -1630,7 +1635,7 @@ export function getGroupNames() {
     }
     const groupMembers = groups.find(x => x.id == selected_group)?.members;
     return Array.isArray(groupMembers)
-        ? groupMembers.map(x => characters.find(y => y.avatar === x)?.name).filter(x => x)
+        ? groupMembers.map(x => getCharacterChatName(characters.find(y => y.avatar === x))).filter(x => x)
         : [];
 }
 
@@ -1659,12 +1664,16 @@ export function findGroupMemberId(arg, full = false) {
     const searchByString = isNaN(index);
 
     if (searchByString) {
-        const memberNames = group.members.map(x => ({
-            avatar: x,
-            name: characters.find(y => y.avatar === x)?.name,
-            index: characters.findIndex(y => y.avatar === x),
-        }));
-        const fuse = new Fuse(memberNames, { keys: ['avatar', 'name'] });
+        const memberNames = group.members.map(x => {
+            const character = characters.find(y => y.avatar === x);
+            return {
+                avatar: x,
+                name: character?.name,
+                nickname: getCharacterNickname(character),
+                index: characters.findIndex(y => y.avatar === x),
+            };
+        });
+        const fuse = new Fuse(memberNames, { keys: ['avatar', 'name', 'nickname'] });
         const result = fuse.search(arg);
 
         if (!result.length) {
@@ -1759,8 +1768,9 @@ export function getGroupDepthPrompts(groupId, characterId) {
                 characterKey: character.avatar || member,
             })
             : null;
+        const memberChatName = getCharacterChatName(character);
         const baseDepthText = character.data?.extensions?.depth_prompt?.prompt?.trim() || '';
-        const depthPromptText = baseChatReplace(baseDepthText, null, character.name) || '';
+        const depthPromptText = baseChatReplace(baseDepthText, null, memberChatName) || '';
         const depthPromptDepth = character.data?.extensions?.depth_prompt?.depth ?? depth_prompt_depth_default;
         const depthPromptRole = character.data?.extensions?.depth_prompt?.role ?? depth_prompt_role_default;
 
@@ -1768,7 +1778,7 @@ export function getGroupDepthPrompts(groupId, characterId) {
             depthPrompts.push({ text: depthPromptText, depth: depthPromptDepth, role: depthPromptRole });
         }
         for (const purrk of memberPurrks?.placements.depth ?? []) {
-            depthPrompts.push({ text: baseChatReplace(purrk.prompt, null, character.name), depth: purrk.depth, role: purrk.roleNumber });
+            depthPrompts.push({ text: baseChatReplace(purrk.prompt, null, memberChatName), depth: purrk.depth, role: purrk.roleNumber });
         }
     }
 
@@ -1865,7 +1875,7 @@ export function getGroupCharacterCardsLazy(groupId, characterId) {
             if (group.disabled_members.includes(member) && characterId !== index && group.generation_mode !== group_generation_mode.APPEND_DISABLED) {
                 continue;
             }
-            values.push(replaceAndPrepareForJoin(getter(character), character.name, fieldName, preprocess));
+            values.push(replaceAndPrepareForJoin(getter(character), getCharacterChatName(character), fieldName, preprocess));
         }
         return values.filter(x => x.length).join('\n');
     }
@@ -2116,8 +2126,9 @@ async function saveGroupChatImmediately({ groupId, shouldSaveGroup, force = fals
  * @param {string} oldAvatar Old avatar name
  * @param {string} newAvatar New avatar name
  * @param {string} newName New character name
+ * @param {{ preserveMessageName?: boolean }} [options] Rename options
  */
-export async function renameGroupMember(oldAvatar, newAvatar, newName) {
+export async function renameGroupMember(oldAvatar, newAvatar, newName, { preserveMessageName = false } = {}) {
     // Scan every group for our renamed character
     for (const group of groups) {
         try {
@@ -2158,9 +2169,11 @@ export async function renameGroupMember(oldAvatar, newAvatar, newName) {
                         }
 
                         // Message belonged to the old-named character:
-                        // Update name, avatar thumbnail URL and original avatar link
+                        // Update name (unless character speaks via a separate nickname), avatar thumbnail URL and original avatar link
                         if (message.force_avatar && message.force_avatar.indexOf(encodeURIComponent(oldAvatar)) !== -1) {
-                            message.name = newName;
+                            if (!preserveMessageName) {
+                                message.name = newName;
+                            }
                             message.force_avatar = message.force_avatar.replace(encodeURIComponent(oldAvatar), encodeURIComponent(newAvatar));
                             message.original_avatar = newAvatar;
                             hadChanges = true;
@@ -2727,9 +2740,10 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
             throwIfAborted();
             setSendButtonState(true);
             deactivateSendButtons();
+            const activeSpeakerName = getCharacterChatName(characters[chId]);
             setCharacterId(chId);
-            setCharacterName(characters[chId].name);
-            setGroupTypingIndicator(characters[chId].name, directorNote);
+            setCharacterName(activeSpeakerName);
+            setGroupTypingIndicator(activeSpeakerName, directorNote);
             if (power_user.show_group_chat_queue) {
                 printGroupMembers();
             }
@@ -2737,7 +2751,7 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
 
             // Wait for generation to finish
             const generateType = ['swipe', 'impersonate', 'quiet', 'continue'].includes(type) ? type : 'normal';
-            const speakerName = characters[chId]?.name || 'the selected speaker';
+            const speakerName = activeSpeakerName || 'the selected speaker';
             const contextPrompt = getGroupMemberRole(group, characters[chId]) === 'narrator' ? buildNarratorReminder(name1) : buildContextAwareGroupPrompt(speakerName, {
                 targetName: addressedMemberChid === chId ? getMessageSpeakerName(lastMessage) : '',
                 ownLines: isKeepOwnLinesEnabled(group),
@@ -2798,7 +2812,7 @@ async function generateGroupWrapper(byAutoMode, type = null, params = {}) {
 
 async function generateGroupEnsemble(group, chids, params) {
     const scope = { groupId: group.id, chatId: getCurrentChatId(), generation: getChatGeneration(),
-        members: chids.map(chid => ({ name: characters[chid].name, avatar: characters[chid].avatar })) };
+        members: chids.map(chid => ({ name: getCharacterChatName(characters[chid]), avatar: characters[chid].avatar })) };
     const before = chat.length;
     activeGroupEnsemble = scope;
     deactivateSendButtons();
@@ -2886,7 +2900,7 @@ function activateSwipe(members, { allowSystem = false } = {}) {
 
     // pre-update group chat swipe
     if (!lastMessage.original_avatar) {
-        const matches = characters.filter(x => x.name == lastMessage.name);
+        const matches = characters.filter(x => characterMatchesName(x, lastMessage.name));
 
         for (const match of matches) {
             if (members.includes(match.avatar)) {
@@ -2919,11 +2933,12 @@ function getGroupDirectorMembers(members) {
     return members.map(avatar => {
         const chid = getCharacterIdByAvatar(avatar);
         const character = characters[chid];
-        if (!character?.name) {
+        const chatName = getCharacterChatName(character);
+        if (!chatName) {
             return null;
         }
         const card = character.description || character.personality || '';
-        return { chid, avatar, name: character.name, role: getGroupMemberRole(getSelectedGroupRecord(), character), summary: summariseMemberCard(resolveCardMacros(card, character.name)) };
+        return { chid, avatar, name: chatName, role: getGroupMemberRole(getSelectedGroupRecord(), character), summary: summariseMemberCard(resolveCardMacros(card, chatName)) };
     }).filter(Boolean);
 }
 
@@ -3099,11 +3114,11 @@ function activateNaturalOrder(members, input, lastMessage, allowSelfResponses, i
             for (let member of members) {
                 const character = characters.find(x => x.avatar === member);
 
-                if (!character || character.name === bannedUser) {
+                if (!character || characterMatchesName(character, bannedUser, { caseInsensitive: true })) {
                     continue;
                 }
 
-                if (extractAllWords(character.name).includes(inputWord)) {
+                if (getCharacterNames(character).some(candidate => extractAllWords(candidate).includes(inputWord))) {
                     activatedMembers.push(member);
                     break;
                 }
@@ -3117,7 +3132,7 @@ function activateNaturalOrder(members, input, lastMessage, allowSelfResponses, i
     for (let member of shuffledMembers) {
         const character = characters.find((x) => x.avatar === member);
 
-        if (!character || character.name === bannedUser) {
+        if (!character || characterMatchesName(character, bannedUser, { caseInsensitive: true })) {
             continue;
         }
 

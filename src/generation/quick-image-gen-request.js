@@ -15,6 +15,7 @@ import { imageSceneMessage } from './quick-image-gen-scene.js';
 import { captureQuickImageReferenceSources } from './quick-image-gen-reference.js';
 import { assertQuickImageGenConfigured } from './quick-image-gen.js';
 import { buildSavedProxyImageContext } from './quick-image-gen-proxy.js';
+import { getCharacterChatName } from '../character-names.js';
 
 const fail = message => roleplayError('QIG_INPUT_INVALID', message, 409);
 const copyText = value => typeof value === 'string' ? value : '';
@@ -67,7 +68,7 @@ export function captureQuickImageRequest(base, account, source, { avatar, mode, 
         if (qig.confirmBeforeGenerate && !confirmed || qig.reviewBeforeGenerate && !reviewed) throw fail('Complete the configured image review before accepting generation.');
         if (reviewed && (typeof reviewed.positive !== 'string' || !reviewed.positive.trim() || typeof reviewed.negative !== 'string')) throw fail('The reviewed image prompts are invalid.');
         const persona = selectSavedRoleplayPersona(settings, saved, source, avatar, base.directories);
-        const name = card.name || path.parse(avatar).name;
+        const name = getCharacterChatName(card) || path.parse(avatar).name;
         const user = persona.name || settings.username || 'User';
         const groupEntity = source.locator.group ? readRoleplayEntityLocked(lease, 'group', source.groupId) : null;
         if (groupEntity?.changed) saveRoleplayAccount(lease);
@@ -76,7 +77,7 @@ export function captureQuickImageRequest(base, account, source, { avatar, mode, 
             const value = member === avatar ? entity : readRoleplayEntityLocked(lease, 'character', member);
             if (value.changed) saveRoleplayAccount(lease);
             const data = value.data.data ?? value.data;
-            return { avatar: member, name: data.name || path.parse(member).name, description: copyText(data.description),
+            return { avatar: member, name: getCharacterChatName(data) || path.parse(member).name, description: copyText(data.description),
                 scenario: copyText(data.scenario), tags: Array.isArray(data.tags) ? data.tags.filter(tag => typeof tag === 'string') : [] };
         }) : [{ avatar, name, description: copyText(card.description), scenario: copyText(card.scenario), tags: Array.isArray(card.tags) ? card.tags : [] }];
         const profile = { charNames: members.map(member => member.name), charNameJoined: members.map(member => member.name).join(', '), userName: user,

@@ -340,7 +340,8 @@ export class FilterHelper {
                 return score !== undefined;
             } else {
                 // Compare insensitive and without accents
-                return includesIgnoreCaseAndAccents(entity.item?.name, searchValue);
+                return includesIgnoreCaseAndAccents(entity.item?.name, searchValue)
+                    || includesIgnoreCaseAndAccents(entity.item?.data?.nickname, searchValue);
             }
         }
 

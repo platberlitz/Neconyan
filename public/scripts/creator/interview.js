@@ -4,6 +4,7 @@ import { creatorAssistantContext, creatorProposal } from './model.js';
 import { creatorGuidance } from './guidance.js';
 import { requestCreatorReply } from './assistant.js';
 import { element, button, textField } from './fields.js';
+import { getCharacterChatName } from '../character-names.js';
 import { formatLocaleSlots } from '../localization-format.js';
 
 export function buildCreatorInterview(draft, question, { speaker = 'character', assistant = null } = {}) {
@@ -47,7 +48,7 @@ export async function renderInterview(workspace, main) {
         const row = element('section', 'creator-review-item');
         const speaker = isInterviewQuestion(draft.interview, index)
             ? translate('Interviewer', 'scoped.creator.interview_questioner', { fallbackKey: 'Interviewer' })
-            : turn.speaker === 'character' ? draft.card.data.name || translate('Character') : turn.speaker;
+            : turn.speaker === 'character' ? getCharacterChatName(draft.card) || translate('Character') : turn.speaker;
         row.append(rendered(element('h4', '', speaker)), rendered(element('p', 'creator-interview-text', turn.text)));
         if (turn.speaker === 'character') {
             const turnActions = element('div', 'creator-actions');

@@ -1,4 +1,4 @@
-import { createCreatorDraft, TEXT_FIELDS } from './model.js';
+import { createCreatorDraft, ALL_TEXT_FIELDS } from './model.js';
 
 export const CREATOR_SCRATCHPAD_INSTRUCTIONS = `Catelier workspace integration: when the user wants to develop a character in Catelier, Neconyan's character creator, collect the facts from your discussion into a private draft, not a published card.
 Offer a scratchpad-change fence with {"type":"creator","action":"create","name":"Character name","dossier":"All agreed character information, unresolved questions labelled clearly","fields":{"description":"Optional drafted text","mes_example":"Interviewer: ...\\n{{char}}: ..."}}. fields is optional and accepts character text fields only. Keep macros literal. Include only information actually shared in this conversation; do not invent private notebook access. The user reviews this proposal before it creates a draft. Saving it does not publish a character, start a chat, generate an image or change a notebook. Prefer this over immediate character creation when the user asks to use Catelier or keep developing the card.`;
@@ -10,7 +10,8 @@ export function normaliseScratchpadCreator(value) {
     const fields = value.fields ?? {};
     if (!fields || typeof fields !== 'object' || Array.isArray(fields)) throw new Error('Character fields must be an object.');
     for (const [key, text] of Object.entries(fields)) {
-        if (!TEXT_FIELDS.includes(key) || key === 'name' || typeof text !== 'string' || text.length > 100000) throw new Error(`Unsupported Catelier field: ${key}`);
+        const maxLength = key === 'nickname' ? 200 : 100000;
+        if (!ALL_TEXT_FIELDS.includes(key) || key === 'name' || typeof text !== 'string' || text.length > maxLength) throw new Error(`Unsupported Catelier field: ${key}`);
     }
     return { type: 'creator', action: 'create', name: value.name.trim(), dossier: value.dossier, fields: structuredClone(fields) };
 }

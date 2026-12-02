@@ -725,6 +725,7 @@ describe('owned host generation flow', () => {
             runWithGroupMemberModelOverride: (group, avatar, task) => task(),
             setCharacterId: id => { context.this_chid = id; },
             setCharacterName: name => { context.name2 = name; },
+            getCharacterChatName: character => String(character?.data?.nickname ?? '').trim() || String(character?.name ?? character?.data?.name ?? ''),
             setSendButtonState: jest.fn(), setGroupTypingIndicator: jest.fn(),
             activeGroupTalkBurst: null,
             unshallowGroupMembers: jest.fn(),

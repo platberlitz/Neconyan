@@ -43,6 +43,8 @@ import { scratchpadAccountBase, withScratchpad } from '../scratchpad/store.js';
 import { createFileSummaryCache, createLimiter, fileStatIdentity, sameFileStatIdentity } from '../file-summary-cache.js';
 import { applyImportedCharacterPurrks } from '../purrks.js';
 import { decodeServerImage } from '../media-codecs.js';
+import { getCharacterChatName, getCharacterNickname, normalizeCharacterNickname } from '../character-names.js';
+import { defaultSpriteFolderName } from '../../public/scripts/extensions/expressions/sprite-folder.js';
 import { createEntityDateAdded, ensureEntityDateAdded, prepareEntityDateAddedMove, reconcileEntityDateAdded, removeEntityDateAdded, ENTITY_DATE_ADDED_FILE } from '../entity-date-added.js';
 import { getEntityLastChat, prepareEntityLastChatMove, readEntityLastChats, removeEntityLastChat, setEntityLastChat } from '../entity-last-chat.js';
 import {
@@ -1163,7 +1165,7 @@ function applyUnsetSentinels(target, update, prefix = '') {
     }
 }
 
-async function mergeCharacterUpdate(avatarPath, avatar, updateData, request, shouldSkip = () => false) {
+export async function mergeCharacterUpdate(avatarPath, avatar, updateData, request, shouldSkip = () => false) {
     const pngStringData = await readCharacterData(avatarPath);
 
     if (!pngStringData) {
@@ -1180,12 +1182,34 @@ async function mergeCharacterUpdate(avatarPath, avatar, updateData, request, sho
     _.unset(update, 'json_data');
     _.unset(update, 'avatar');
     _.unset(update, 'expected_revision');
+    if (update.ch_nickname !== undefined) {
+        update.data ??= {};
+        if (update.data.nickname === undefined) {
+            update.data.nickname = update.ch_nickname;
+        }
+        _.unset(update, 'ch_nickname');
+    }
+    if (update.nickname !== undefined) {
+        update.data ??= {};
+        if (update.data.nickname === undefined) {
+            update.data.nickname = update.nickname;
+        }
+        _.unset(update, 'nickname');
+    }
     _.unset(character, 'json_data');
 
     const beforeMerge = structuredClone(character);
     character = deepMerge(character, update);
     applyUnsetSentinels(character, update);
     deleteUnsetSentinels(character);
+    if (character.data && Object.hasOwn(character.data, 'nickname')) {
+        const trimmedNickname = normalizeCharacterNickname(character.data.nickname);
+        if (trimmedNickname) {
+            character.data.nickname = trimmedNickname;
+        } else {
+            delete character.data.nickname;
+        }
+    }
 
     // Neconyan: writing re-encodes the whole PNG and drops the character caches,
     // so a merge that changed nothing must not touch the file.
@@ -1339,7 +1363,8 @@ const calculateDataSize = (data) => {
  * @param {object} character Character object
  * @returns {{shallow: true, [key: string]: any}} Shallow character
  */
-const toShallow = (character) => {
+export const toShallow = (character) => {
+    const nickname = getCharacterNickname(character);
     return {
         shallow: true,
         name: character.name,
@@ -1354,6 +1379,7 @@ const toShallow = (character) => {
         tags: character.tags,
         data: {
             name: _.get(character, 'data.name', ''),
+            ...(nickname ? { nickname } : {}),
             character_version: _.get(character, 'data.character_version', ''),
             creator: _.get(character, 'data.creator', ''),
             creator_notes: _.get(character, 'data.creator_notes', ''),
@@ -1470,6 +1496,9 @@ function convertToV2(char, directories) {
     const result = charaFormatData({
         json_data: JSON.stringify(char),
         ch_name: char.name,
+        ...(char.data?.nickname !== undefined || char.nickname !== undefined
+            ? { ch_nickname: char.data?.nickname ?? char.nickname }
+            : {}),
         description: char.description,
         personality: char.personality,
         scenario: char.scenario,
@@ -1486,7 +1515,7 @@ function convertToV2(char, directories) {
         world: char.world ?? char.data?.extensions?.world,
     }, directories);
 
-    result.chat = char.chat ?? `${char.name} - ${humanizedDateTime()}`;
+    result.chat = char.chat ?? defaultCharacterChatName(char.name);
     result.create_date = char.create_date;
 
     return result;
@@ -1555,9 +1584,18 @@ function readFromV2(char) {
         char[charField] = v2Value;
     });
 
-    char.chat = char.chat ?? `${char.name} - ${humanizedDateTime()}`;
+    char.chat = char.chat ?? defaultCharacterChatName(char.name);
 
     return char;
+}
+
+/**
+ * Names a new character's first chat. Chat file names keep only file-safe characters, even when the card's Display name has others.
+ * @param {unknown} name Display name
+ * @returns {string}
+ */
+function defaultCharacterChatName(name) {
+    return `${sanitize(String(name ?? '')) || 'character'} - ${humanizedDateTime()}`;
 }
 
 /**
@@ -1566,7 +1604,7 @@ function readFromV2(char) {
  * @param {import('../users.js').UserDirectoryList} directories User directories
  * @returns
  */
-function charaFormatData(data, directories) {
+export function charaFormatData(data, directories) {
     // This is supposed to save all the foreign keys that ST doesn't care about
     const char = tryParse(data.json_data) || {};
 
@@ -1591,7 +1629,7 @@ function charaFormatData(data, directories) {
     // Old ST extension fields (for backward compatibility, will be deprecated)
     _.set(char, 'creatorcomment', data.creator_notes || '');
     _.set(char, 'avatar', 'none');
-    _.set(char, 'chat', data.ch_name + ' - ' + humanizedDateTime());
+    _.set(char, 'chat', defaultCharacterChatName(data.ch_name));
     _.set(char, 'talkativeness', data.talkativeness || 0.5);
     _.set(char, 'fav', data.fav == 'true');
     _.set(char, 'tags', typeof data.tags == 'string' ? (data.tags.split(',').map(x => x.trim()).filter(x => x)) : data.tags || []);
@@ -1600,6 +1638,24 @@ function charaFormatData(data, directories) {
     _.set(char, 'spec', 'chara_card_v2');
     _.set(char, 'spec_version', '2.0');
     _.set(char, 'data.name', data.ch_name);
+    const hasNicknameInput = data.ch_nickname !== undefined || data.nickname !== undefined;
+    if (hasNicknameInput) {
+        const rawNickname = data.ch_nickname !== undefined ? data.ch_nickname : data.nickname;
+        const trimmedNickname = normalizeCharacterNickname(rawNickname);
+        if (trimmedNickname) {
+            _.set(char, 'data.nickname', trimmedNickname);
+        } else {
+            _.unset(char, 'data.nickname');
+        }
+        _.unset(char, 'nickname');
+    } else {
+        const existingNickname = normalizeCharacterNickname(char.data?.nickname);
+        if (existingNickname) {
+            _.set(char, 'data.nickname', existingNickname);
+        } else {
+            _.unset(char, 'data.nickname');
+        }
+    }
     _.set(char, 'data.description', data.description || '');
     _.set(char, 'data.personality', data.personality || '');
     _.set(char, 'data.scenario', data.scenario || '');
@@ -1832,13 +1888,12 @@ async function importFromCharX(uploadPath, { request }, preservedFileName) {
     let processedCard = readFromV2(card);
     unsetPrivateFields(processedCard);
     processedCard.create_date = new Date().toISOString();
-    processedCard.name = sanitize(processedCard.name);
     applyImportedCharacterPurrks(processedCard, { autoExtract: shouldAutoExtractImportedPurrks(request) });
 
-    const fileName = preservedFileName || getPngName(processedCard.name, request.user.directories, request);
-    // Use the actual character name for asset folders, not the unique filename
-    // ST's sprite system looks up by character name, not PNG filename
-    const characterFolder = processedCard.name && !/^\.+$/.test(processedCard.name) ? processedCard.name : fileName;
+    const fileName = preservedFileName || getPngName(sanitize(String(processedCard.name ?? '')) || 'character', request.user.directories, request);
+    // Assets go where the sprite system looks for this card by default, not under the unique file name.
+    const spriteFolder = defaultSpriteFolderName(processedCard.name, `${fileName}.png`);
+    const characterFolder = spriteFolder.includes('/') ? fileName : spriteFolder;
 
     if (auxiliaryAssets.length > 0) {
         try {
@@ -1882,7 +1937,7 @@ async function importFromByaf(uploadPath, { request }, preservedFileName) {
         */
         const createChatAsCurrentPersona = (scenario) => {
             const chatName = sanitize(`${scenario.title || card.name} - ${humanizedDateTime()} imported.jsonl`, { replacement: sanitizeSafeCharacterReplacements });
-            const chat = ByafParser.getChatFromScenario(scenario, request.body.user_name, card.name, byafData.chatBackgrounds);
+            const chat = ByafParser.getChatFromScenario(scenario, request.body.user_name, getCharacterChatName(card), byafData.chatBackgrounds);
             publishByafChat(request, fileName, chatName, chat);
             console.log(`Created ${chatName} chat from BYAF import`);
             return chatName;
@@ -2064,8 +2119,7 @@ async function importFromPng(uploadPath, { request }, preservedFileName, { prese
 
     let jsonData = JSON.parse(imgData);
 
-    jsonData.name = sanitize(jsonData.data?.name || jsonData.name);
-    const pngName = preservedFileName || getPngName(jsonData.name, request.user.directories, request);
+    const pngName = preservedFileName || getPngName(sanitize(String(jsonData.data?.name || jsonData.name || '')) || 'character', request.user.directories, request);
 
     if (jsonData.spec !== undefined) {
         console.info(`Found a ${jsonData.spec} character file.`);
@@ -2092,7 +2146,7 @@ async function importFromPng(uploadPath, { request }, preservedFileName, { prese
             'personality': jsonData.personality ?? '',
             'first_mes': jsonData.first_mes ?? '',
             'avatar': 'none',
-            'chat': jsonData.name + ' - ' + humanizedDateTime(),
+            'chat': defaultCharacterChatName(jsonData.name),
             'mes_example': jsonData.mes_example ?? '',
             'scenario': jsonData.scenario ?? '',
             'create_date': new Date().toISOString(),
@@ -2169,18 +2223,35 @@ router.post('/assistants/update-copy', async function (request, response) {
     }
 });
 
+/**
+ * Trims a Display name sent by the browser. Returns '' when the name has no file-safe characters
+ * left, such as a name made only of spaces or dots.
+ * @param {unknown} value Requested name
+ * @returns {string} Trimmed name, or '' when it cannot be used
+ */
+function requestedCharacterName(value) {
+    const name = typeof value === 'string' ? value.trim() : '';
+    const fileSafeName = sanitize(name);
+    return fileSafeName && !/^\.+$/.test(fileSafeName) ? name : '';
+}
+
 router.post('/create', getFileNameValidationFunction('file_name'), async function (request, response) {
     try {
         if (!request.body) return response.sendStatus(400);
 
-        request.body.ch_name = sanitize(request.body.ch_name);
+        const rawName = requestedCharacterName(request.body.ch_name);
+        if (!rawName) {
+            return response.sendStatus(400);
+        }
+        const sanitizedName = sanitize(rawName);
+        request.body.ch_name = rawName;
 
         const char = JSON.stringify(charaFormatData(request.body, request.user.directories));
         const requestedInternalName = typeof request.body.file_name === 'string' ? sanitize(request.body.file_name) : '';
         if (request.body.file_name && !requestedInternalName) {
             return response.sendStatus(400);
         }
-        const internalName = requestedInternalName || getPngName(request.body.ch_name, request.user.directories);
+        const internalName = requestedInternalName || getPngName(sanitizedName, request.user.directories);
         if (!internalName) {
             return response.sendStatus(400);
         }
@@ -2336,11 +2407,11 @@ router.post('/rename', validateAvatarUrlMiddleware, async function (request, res
     }
 
     const oldAvatarName = request.body.avatar_url;
-    const newName = sanitize(request.body.new_name);
-    if (!newName || /^\.+$/.test(newName)) {
+    const newName = requestedCharacterName(request.body.new_name);
+    if (!newName) {
         return response.status(400).send('Error: invalid name.');
     }
-    const newInternalName = getPngName(newName, request.user.directories);
+    const newInternalName = getPngName(sanitize(newName), request.user.directories);
     const newAvatarName = `${newInternalName}.png`;
 
     const oldAvatarPath = path.join(request.user.directories.characters, oldAvatarName);
@@ -2403,11 +2474,13 @@ router.post('/edit', validateAvatarUrlMiddleware, async function (request, respo
         return;
     }
 
-    if (request.body.ch_name === '' || request.body.ch_name === undefined || request.body.ch_name === '.') {
+    const name = requestedCharacterName(request.body.ch_name);
+    if (!name) {
         console.warn('Error: invalid name.');
         response.status(400).send('Error: invalid name.');
         return;
     }
+    request.body.ch_name = name;
 
     if (typeof request.body.avatar_url !== 'string' || !request.body.avatar_url) {
         response.status(400).send('Error: invalid avatar.');
@@ -2554,14 +2627,25 @@ router.post('/edit-attribute', validateAvatarUrlMiddleware, async function (requ
         if (typeof charJSON !== 'string') throw new Error('Failed to read character file');
 
         const char = JSON.parse(charJSON);
-        //check if the field exists
-        if (char[request.body.field] === undefined && char.data[request.body.field] === undefined) {
-            console.warn('Error: invalid field.');
-            response.status(400).send('Error: invalid field.');
-            return;
+        if (request.body.field === 'nickname') {
+            const trimmedNickname = normalizeCharacterNickname(request.body.value);
+            char.data ??= {};
+            if (trimmedNickname) {
+                char.data.nickname = trimmedNickname;
+            } else {
+                delete char.data.nickname;
+            }
+            delete char.nickname;
+        } else {
+            //check if the field exists
+            if (char[request.body.field] === undefined && char.data[request.body.field] === undefined) {
+                console.warn('Error: invalid field.');
+                response.status(400).send('Error: invalid field.');
+                return;
+            }
+            char[request.body.field] = request.body.value;
+            char.data[request.body.field] = request.body.value;
         }
-        char[request.body.field] = request.body.value;
-        char.data[request.body.field] = request.body.value;
         let newCharJSON = JSON.stringify(char);
         const targetFile = request.body.avatar_url;
         const writeSucceeded = await writeCharacterData(avatarPath, newCharJSON, targetFile, request, undefined, { preserveFileIdentity: true });

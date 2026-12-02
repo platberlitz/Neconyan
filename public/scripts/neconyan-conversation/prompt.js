@@ -1,4 +1,5 @@
 import { browserPromptMediaContext, promptAttachmentHash, validatePromptImageCopies } from '../prompt-media-client.js';
+import { getCharacterChatName } from '../character-names.js';
 import { projectConversationImageInput } from './prompt-media.js';
 import { composeConversationPromptMessages } from './prompt-messages.js';
 import { composeConversationSystemPrompt } from './prompt-system.js';
@@ -22,7 +23,7 @@ import { requestConversationBinding } from './bindings.js';
 import { observeJob } from '../jobs.js';
 import { refreshConversationStore } from './store-sync.js';
 import { createConversationSubmissionKey } from './message-identity-utils.js';
-import { getCharacterAuthorNote, getCharacterForAvatar, getConversationParticipants, getParticipantNamesForDisplay } from './media.js';
+import { getCharacterAuthorNote, getCharacterForAvatar, getConversationParticipants } from './media.js';
 import {
     composeConversationPersonaDescription,
     getAvailabilityCopy,
@@ -338,12 +339,12 @@ export async function fetchConversationLorebook(settings, avatar, messages, { pe
 
 export function buildConversationSystemPrompt(settings, avatar = getCurrentCharAvatar(), { threadAvatar = avatar, branchId = '', groupId = getConversationGroupIdForAvatar(threadAvatar), personaId = getConversationPersonaId(), lorebook = null } = {}) {
     const character = getCharacterForAvatar(avatar);
-    const charName = character?.name || getCurrentCharName();
+    const charName = getCharacterChatName(character) || getCurrentCharName();
     const userName = getConversationPersonaName(personaId, 'User');
     const threadSettings = threadAvatar === avatar ? settings : getSettings(threadAvatar, { groupId, personaId });
     const threadCharacter = threadAvatar !== avatar ? getCharacterForAvatar(threadAvatar) : null;
     const partners = getConversationParticipants(threadAvatar, threadSettings, { branchId, groupId, personaId }).filter(participant => participant?.avatar && participant.avatar !== avatar);
-    const partnerNames = getParticipantNamesForDisplay(partners);
+    const partnerNames = partners.map(participant => getCharacterChatName(participant)).filter(Boolean);
     const gamesBranch = getActiveConversationBranch(threadAvatar, { branchId, create: false, groupId, personaId });
     const savedGames = gamesBranch?.games;
     const now = new Date();

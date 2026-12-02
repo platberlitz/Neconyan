@@ -1,9 +1,10 @@
 import { stripCreatorCodeFence } from './code-fence.js';
+import { getCharacterChatName } from '../character-names.js';
 /** Use public card details, never draft notes or provider instructions, as image reference. */
 export function buildCreatorPortraitPrompt(draft) {
     const card = draft.card?.data ?? {};
     const sections = [
-        ['Name', card.name],
+        ['Name', getCharacterChatName(draft.card)],
         ['Description and appearance', card.description],
         ['Personality and expression', card.personality],
         ['Setting', card.scenario],

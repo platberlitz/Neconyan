@@ -12,6 +12,7 @@ const { readArtifact } = await import('../src/jobs/artifacts.js');
 const { decodeServerImage, encodeServerImage } = await import('../src/media-codecs.js');
 const { cleanSpriteBitmap, splitSpriteBitmap } = await import('../public/scripts/extensions/expressions/sprite-pixels.js');
 const { write: writeCard } = await import('../src/character-card-parser.js');
+const { defaultSpriteFolderName } = await import('../public/scripts/extensions/expressions/sprite-folder.js');
 
 function bitmap(width = 16, height = 16, colour = [255, 20, 30, 255]) {
     const data = new Uint8ClampedArray(width * height * 4);
@@ -123,6 +124,29 @@ test('shared-card jobs capture the selected member, custom label and independent
     assert.equal(sol.targets[0].name, 'joy-soft');
     assert.throws(() => capture({ memberId: 'missing' }), /unavailable/);
     assert.throws(() => capture({ memberId: 'sol', folder: 'cast/mira' }), /does not belong/);
+});
+
+test('the default sprite folder is the Display name as stored on disk, and the prompt uses the Character name', t => {
+    const capture = data => {
+        const f = fixture(t);
+        const directories = f.scope.directories;
+        fs.writeFileSync(path.join(directories.root, 'settings.json'), JSON.stringify({ extension_settings: {
+            'quick-image-gen': { provider: 'together', togetherKey: 'fixture-key' },
+        } }));
+        fs.writeFileSync(path.join(directories.characters, 'Nova.png'), writeCard(png, JSON.stringify({ data: { description: 'A ginger cat.', ...data } })));
+        const account = { accountId: f.scope.accountId, dataEpoch: f.scope.dataEpoch };
+        return captureSpriteRequest(f.scope, account, f.source(), { avatar: 'Nova.png', labels: ['joy'] });
+    };
+
+    const kris = capture({ name: 'Kris | The One Who Purrs', nickname: 'Kris' });
+    assert.equal(kris.folder, 'Kris  The One Who Purrs');
+    assert.equal(kris.folder, defaultSpriteFolderName('Kris | The One Who Purrs', 'Nova.png'));
+    assert.match(kris.prompts[0], /\bKris\b/);
+    assert.doesNotMatch(kris.prompts[0], /The One Who Purrs/);
+    assert.equal(capture({ name: 'Re:Zero/formal' }).folder, 'ReZero/formal');
+    for (const name of ['...', ' | ', 'Ka\\ri', 'a/b/c', 'x'.repeat(201), 'constructor', '']) {
+        assert.equal(capture({ name }).folder, 'Nova', JSON.stringify(name));
+    }
 });
 
 test('new variants cannot overwrite another custom expression or take its empty slot', async t => {

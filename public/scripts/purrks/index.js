@@ -138,6 +138,7 @@ function getEditorCharacterOrDraft() {
     const value = (id, fallback) => String(document.getElementById(id)?.value || fallback || '');
     const data = {
         name: value('character_name_pole', create_save.name),
+        nickname: value('character_nickname_pole', create_save.nickname),
         description: value('description_textarea', create_save.description),
         personality: value('personality_textarea', create_save.personality),
         scenario: value('scenario_pole', create_save.scenario),

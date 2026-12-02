@@ -87,7 +87,7 @@ export function chooseGroupReplyCandidates({ candidates = [], threadAvatar = '',
 
     // Mentions are matched inside the pool the browser would consider: an
     // offline member named by the user must not win over an available one.
-    const mentioned = pool.filter(candidate => isCharacterMentionedInText({ name: candidate.name }, latestUserText, pool));
+    const mentioned = pool.filter(candidate => isCharacterMentionedInText(candidate, latestUserText, pool));
     for (const candidate of mentioned.slice(0, 2)) add(candidate);
     if (!selected.length && String(latestUserText).trim() && !isBroadGroupAddress(latestUserText)) {
         for (let index = messages.length - 1; index >= 0; index -= 1) {
@@ -158,6 +158,15 @@ export function buildDelayedReplyNoticeText(speakerName, activity) {
     return `${speakerName} is ${activity} right now. Replies may take a little longer.`;
 }
 
+/** Chat name plus both card names, so mentions of either name find the participant. */
+function participantNames(character) {
+    return {
+        name: character.name,
+        ...(character.displayName ? { displayName: character.displayName } : {}),
+        ...(character.nickname ? { nickname: character.nickname } : {}),
+    };
+}
+
 function localCharacters(current, personaId) {
     const characters = {};
     for (const [key, value] of Object.entries(current.store.characters || {})) {
@@ -192,7 +201,7 @@ export async function resolveConversationPartners(request, current, target, now 
         try { character = await getCharacterData(request, avatar, { allowOverride: false, requireExisting: true }); } catch { continue; }
         const partnerSettings = getParticipantSettings(request, current, target, avatar);
         const activity = resolveParticipantActivity(characters, avatar, target.personaId, current.store.runtimeStatusOverrides, now, timeZone) || manualActivity(partnerSettings);
-        partners.push({ avatar, name: character.name, status: activity.status, activity: activity.activity });
+        partners.push({ ...participantNames(character), avatar, status: activity.status, activity: activity.activity });
     }
     return partners;
 }
@@ -240,7 +249,7 @@ export async function buildConversationParticipantPlan(request, current, target,
         }
         const settings = getConversationSettings(request, current.store, avatar, target.groupId, {}, { personaId: target.personaId });
         const activity = resolveParticipantActivity(characters, avatar, target.personaId, current.store.runtimeStatusOverrides, now, timeZone) || manualActivity(settings);
-        candidates.push({ avatar, name: character.name, status: activity.status });
+        candidates.push({ ...participantNames(character), avatar, status: activity.status });
     }
     // Coalesced sends append several user bubbles; the browser matches mentions
     // across the whole batch, so join the trailing run of user messages.

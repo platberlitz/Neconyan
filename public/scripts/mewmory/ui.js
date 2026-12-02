@@ -3115,7 +3115,7 @@ function loadMewmoryStyles() {
     if (!style) {
         style = document.createElement('link');
         style.id = 'mewmory-css';
-        style.href = 'css/mewmory.css?v=20261217-dialogue-sound-effects';
+        style.href = 'css/mewmory.css?v=20261218-character-display-name';
         document.head.append(style);
     }
     if (style.rel !== 'stylesheet') {

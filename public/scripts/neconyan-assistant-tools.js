@@ -36,7 +36,7 @@ const TOOL_PREFIX = 'Neconyan_Assistant_';
 const SAVE_BROWSER_MACRO_GUIDE = 'Draft the macro with the user, show the exact name, template and arguments in chat, and end that message by asking whether to make the tool call now. Call only after the user confirms.';
 const registeredTools = new Set();
 const editableCharacterFields = Object.freeze([
-    'name', 'description', 'personality', 'scenario', 'first_mes', 'mes_example',
+    'name', 'nickname', 'description', 'personality', 'scenario', 'first_mes', 'mes_example',
     'creator_notes', 'system_prompt', 'post_history_instructions',
 ]);
 const editableAgentFields = Object.freeze([
@@ -693,6 +693,11 @@ async function editPreset(input, guard) {
 function projectCharacter(character) {
     const result = { avatar: String(character.avatar || '') };
     for (const field of editableCharacterFields) {
+        if (field === 'nickname') {
+            const nickname = typeof character.data?.nickname === 'string' ? character.data.nickname.trim() : '';
+            if (nickname) result.nickname = nickname;
+            continue;
+        }
         const value = character.data?.[field] ?? character[field];
         if (value !== undefined) result[field] = String(value ?? '');
     }
@@ -749,15 +754,19 @@ async function editCharacter(input, guard) {
     const field = requiredString(input, 'field');
     if (!editableCharacterFields.includes(field)) throw new Error(`Character field "${field}" cannot be edited.`);
     const rawValue = requiredString(input, 'value', { nonempty: false });
-    const value = field === 'name' ? rawValue.trim() : rawValue;
+    const value = field === 'name' || field === 'nickname' ? rawValue.trim() : rawValue;
     if (field === 'name' && !value) throw new Error('Character name must not be empty.');
+    if (field === 'nickname' && (value.length > 200 || /[\x00-\x1f]/.test(value))) {
+        throw new Error('Character nickname must be up to 200 characters without control characters.');
+    }
     const initialCharacter = await refreshCharacter(avatar, guard);
     guard.assert();
     const before = projectCharacter(initialCharacter);
-    if (!Object.hasOwn(before, field)) throw new Error(`Character field "${field}" is not present.`);
+    if (field !== 'nickname' && !Object.hasOwn(before, field)) throw new Error(`Character field "${field}" is not present.`);
+    const beforeValue = field === 'nickname' ? (before.nickname ?? '') : before[field];
     const assistantId = initialCharacter.data?.extensions?.neconyan_assistant?.id;
-    if (before[field] === value) return { status: 'success', committed: false, character: before };
-    if (!await confirmEdit({ resource: 'character', target: avatar, field, before: before[field], after: value }, guard)) {
+    if (beforeValue === value) return { status: 'success', committed: false, character: before };
+    if (!await confirmEdit({ resource: 'character', target: avatar, field, before: beforeValue, after: value }, guard)) {
         return { status: 'cancelled', reason: 'The edit was declined.' };
     }
 
@@ -766,9 +775,12 @@ async function editCharacter(input, guard) {
         const latestCharacter = await refreshCharacter(avatar, guard);
         guard.assert();
         const latest = projectCharacter(latestCharacter);
-        if (latest[field] !== before[field] || latestCharacter.data?.extensions?.neconyan_assistant?.id !== assistantId) throw new AssistantConflictError('The character changed while the edit was waiting for its save turn.');
+        const latestValue = field === 'nickname' ? (latest.nickname ?? '') : latest[field];
+        if (latestValue !== beforeValue || latestCharacter.data?.extensions?.neconyan_assistant?.id !== assistantId) throw new AssistantConflictError('The character changed while the edit was waiting for its save turn.');
         await postJson('/api/characters/edit-attribute', { avatar_url: avatar, ch_name: latest.name, field, value });
-        let refreshed = { ...latest, [field]: value };
+        let refreshed = { ...latest };
+        if (field === 'nickname' && !value) delete refreshed.nickname;
+        else refreshed[field] = value;
         const form = document.getElementById?.('form_create');
         const editingTarget = () => currentCharacter()?.avatar === avatar && form?.getAttribute('actiontype') === 'editcharacter' && form.getClientRects().length > 0;
         const dirtyEditor = () => editingTarget() && ['unsaved', 'saving', 'error'].includes(document.getElementById('sb_character_save_status')?.dataset.saveStatus);

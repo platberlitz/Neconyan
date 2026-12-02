@@ -1,4 +1,5 @@
 import { translate } from '../../../i18n.js';
+import { characterMatchesName } from '../../../character-names.js';
 import { DOMPurify, showdown } from '../../../../lib.js';
 import { chat, chat_metadata, characters, this_chid, changeMessageBelowReader, changeMessagesBelowReader, runWhenChatScrollSettles, saveChatDebounced, substituteParams, substituteParamsExtended } from '../../../../script.js';
 import { encodeStyleTags, decodeStyleTags, isExternalMediaAllowed } from '../../../chats.js';
@@ -232,11 +233,11 @@ function getCompanionPortraitCharacter(message) {
 
     const current = characters?.[this_chid];
     const messageName = String(message?.name ?? '').trim();
-    if (!messageName || current?.name === messageName) {
+    if (!messageName || characterMatchesName(current, messageName)) {
         return current;
     }
 
-    return characters?.find(character => character?.name === messageName) ?? current;
+    return characters?.find(character => characterMatchesName(character, messageName)) ?? current;
 }
 
 export function formatCompanionContent(agentId, result = {}, message = null, stylePrefix = '.ica--companion-body ') {

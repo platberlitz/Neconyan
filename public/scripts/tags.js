@@ -3294,6 +3294,7 @@ function getTagManagerEntityDescriptors() {
         key: String(character.avatar),
         id: index,
         name: character.name || t`Unnamed character`,
+        nickname: character.data?.nickname ?? '',
         fav: character.fav === true || character.fav === 'true',
         avatar: character.avatar,
         description: character.description ?? '',
@@ -3303,6 +3304,7 @@ function getTagManagerEntityDescriptors() {
         creator_notes: character.creator_notes ?? character.creatorcomment ?? '',
         allText: [
             character.name,
+            character.data?.nickname,
             character.description,
             character.personality,
             character.scenario,

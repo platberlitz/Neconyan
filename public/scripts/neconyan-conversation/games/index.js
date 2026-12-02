@@ -8,6 +8,7 @@
  * the chat's connection profile when it has one and by the main API otherwise.
  * Picross and Minesweeper are solo puzzles, so no model is asked for anything.
  */
+import { getCharacterChatName } from '../../character-names.js';
 import { loadStylesheetAsync } from '../../dynamic-styles.js';
 import { eventSource, event_types } from '../../events.js';
 import { getCurrentLocale, t, translate } from '../../i18n.js';
@@ -35,7 +36,7 @@ import { createMinesweeperView } from './views/minesweeper.js';
 import { createPicrossView } from './views/picross.js';
 
 const SECTION_ID = 'neconyan-conversation-games';
-const STYLESHEET = 'css/neconyan-conversation-games.css?v=20261217-dialogue-sound-effects';
+const STYLESHEET = 'css/neconyan-conversation-games.css?v=20261218-character-display-name';
 const STYLESHEET_ID = 'neconyan-conversation-games-css';
 const PREFS_KEY = 'neconyanConversationGames.v1';
 const PHONE_QUERY = '(max-width: 768px)';
@@ -175,6 +176,8 @@ function resolveTarget({ create = false } = {}) {
         lifetimeSeed: branch.lifetimeSeed || '',
         createdAt: branch.createdAt,
         names,
+        // The pal's prompt uses the Character name ({{char}}), as Conversation replies do.
+        chatNames: participants.map(participant => getCharacterChatName(participant)).filter(Boolean),
         profileName: String(settings?.connection_profile || '').trim(),
         userName: getConversationPersonaName(personaId, 'the human player'),
     };
@@ -764,7 +767,7 @@ async function palTurn() {
             state: record.state,
             difficulty: record.difficulty || 'normal',
             profileName: target.profileName,
-            palNames: target.names,
+            palNames: target.chatNames,
             userName: target.userName,
         });
     } catch (error) {

@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { getCharacterChatName } from '../public/scripts/character-names.js';
 
 describe('group chat greetings QoL', () => {
     test('seeds fresh group chats with a member greeting before the first save', async () => {
@@ -46,6 +47,7 @@ describe('group chat greetings QoL', () => {
             getThumbnailUrl: (_type, avatar) => `/thumb/${avatar}`,
             getMessageTimeStamp: () => 'now',
             getGroupMessageAudience: () => null,
+            getCharacterChatName,
         };
 
         expect(start).toBeGreaterThanOrEqual(0);
