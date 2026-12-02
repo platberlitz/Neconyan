@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createCreatorDraft, editCreatorDraft, undoCreatorDraft } from '../public/scripts/creator/model.js';
-import { applyCreatorGlobalSettings, creatorGlobalSettings } from '../public/scripts/creator/settings.js';
+import { applyCreatorGlobalSettings, creatorGlobalSettings, creatorUsesAccountName } from '../public/scripts/creator/settings.js';
 import { creatorGuidance } from '../public/scripts/creator/guidance.js';
 import { buildCreatorImagePromptRequest } from '../public/scripts/creator/portrait-prompt.js';
 
@@ -42,6 +42,27 @@ test('only account preferences cross drafts, with independent request snapshots'
     assert.equal(settings.writing.connection.maxTokens, 12345);
     assert.deepEqual(settings.writing.dossierFields, []);
     assert.equal(source.writing.connection.maxTokens, 12345);
+});
+
+test('library cards keep their own author while new and blank drafts use the account Creator name', () => {
+    const settings = { ...creatorGlobalSettings(createCreatorDraft({ id: 'account' })), creator: 'Account author' };
+    const library = createCreatorDraft({ id: 'library', avatar: 'Mira.png', card: { creator: 'Card author', data: { name: 'Mira', creator: 'Card author' } } });
+    applyCreatorGlobalSettings(library, settings);
+    assert.equal(creatorUsesAccountName(library), false);
+    assert.equal(library.card.data.creator, 'Card author');
+    assert.equal(library.card.creator, 'Card author');
+    const blank = createCreatorDraft({ id: 'blank', avatar: 'Blank.png', card: { creator: ' ', data: { name: 'Blank', creator: ' ' } } });
+    applyCreatorGlobalSettings(blank, settings);
+    assert.equal(blank.card.data.creator, 'Account author');
+    assert.equal(blank.card.creator, 'Account author');
+    const fresh = createCreatorDraft({ id: 'fresh', card: { data: { name: 'Fresh', creator: 'Scratchpad author' } } });
+    applyCreatorGlobalSettings(fresh, settings);
+    assert.equal(fresh.card.data.creator, 'Account author');
+    // A library card's author reaches the account only when it is picked on purpose.
+    assert.equal(creatorGlobalSettings(library, { previous: settings }).creator, 'Account author');
+    assert.equal(creatorGlobalSettings(library).creator, '');
+    assert.equal(creatorGlobalSettings(library, { previous: settings, shareCreator: true }).creator, 'Card author');
+    assert.equal(creatorGlobalSettings(fresh, { previous: settings }).creator, 'Account author');
 });
 
 test('cleared settings and default resets replace stale values, including after Undo', () => {

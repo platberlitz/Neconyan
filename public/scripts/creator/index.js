@@ -279,7 +279,7 @@ class CreatorWorkspace {
         if (this.session.pending || this.session.publishing) { this.status('Finish the previous save before changing this draft.', true); return false; }
         try {
             const next = operation(this.session.draft);
-            if (shareCreator && next.card.data.creator !== this.session.draft.card.data.creator) this.session.updateGlobalSettings(next);
+            if (shareCreator && next.card.data.creator !== this.session.draft.card.data.creator) this.session.updateGlobalSettings(next, { shareCreator: true });
             this.session.draft = next;
             this.session.applyGlobalSettings();
             clearTimeout(this.recoveryTimer);
@@ -313,10 +313,10 @@ class CreatorWorkspace {
 
     edit(operation, redraw = false, options) { return this.change(draft => editCreatorDraft(draft, operation, options), redraw, options); }
 
-    editGlobal(operation, redraw = false) {
+    editGlobal(operation, redraw = false, { shareCreator = false } = {}) {
         return this.change(draft => {
             const next = editCreatorDraft(draft, operation, { record: false });
-            this.session.updateGlobalSettings(next);
+            this.session.updateGlobalSettings(next, shareCreator ? { shareCreator } : undefined);
             return next;
         }, redraw);
     }
@@ -325,7 +325,7 @@ class CreatorWorkspace {
         const draft = this.session.draft;
         const isNameField = field === 'name' || field === 'nickname';
         const node = textField(labels[field] || field, draft.card.data[field] ?? '', value => field === 'creator'
-            ? this.editGlobal(next => { next.card.data.creator = value; })
+            ? this.editGlobal(next => { next.card.data.creator = value; }, false, { shareCreator: true })
             : this.change(current => setCreatorField(current, field, value)), {
             name: isNameField,
             rows: field === 'creator' || field === 'character_version' ? 1 : 4,

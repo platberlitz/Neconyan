@@ -32,16 +32,18 @@ export class CreatorSession {
         applyCreatorGlobalSettings(this.draft, extension_settings.neconyan_creator);
     }
 
-    updateGlobalSettings(draft) {
+    updateGlobalSettings(draft, { shareCreator = !draft.source?.avatar } = {}) {
         this.assertOwner();
-        extension_settings.neconyan_creator = creatorGlobalSettings(draft);
+        extension_settings.neconyan_creator = creatorGlobalSettings(draft, { previous: extension_settings.neconyan_creator, shareCreator });
         this.settingsRevision++;
     }
 
     migrateGlobalSettings() {
         this.assertOwner();
         // Seed once from the first existing draft opened, never from a library import.
-        if (!this.pending && !extension_settings.neconyan_creator) this.updateGlobalSettings(this.draft);
+        // A card Catelier itself saved to the library (it has a journal) still counts as the author's own draft.
+        const own = !this.draft?.source?.avatar || Boolean(this.draft?.journal);
+        if (!this.pending && !extension_settings.neconyan_creator && own) this.updateGlobalSettings(this.draft);
         this.applyGlobalSettings();
     }
 

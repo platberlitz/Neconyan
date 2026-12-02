@@ -254,6 +254,8 @@ for (const phone of [true, false]) {
         } });
         const draft = privateDraft('compare-mira', 'Compare Mira');
         Object.assign(draft.source, { avatar: account.avatar, revision: 'original-library-revision' });
+        // The draft changed the author it imported, so the library's new author is a real conflict to resolve.
+        draft.source.original.data.creator = 'Library author when imported';
         const response = await account.context.request.post('/api/creator/save', {
             headers: { ...account.headers, 'X-Neconyan-Account': 'default-user' }, data: { draft, expectedRevision: null },
         });
@@ -267,7 +269,8 @@ for (const phone of [true, false]) {
         const creator = await openCatelier(page);
         await creator.locator('.creator-draft-list').getByRole('button', { name: 'Compare Mira', exact: true }).click();
         await creator.getByRole('button', { name: 'Details', exact: true }).click();
-        await expect(creator.getByLabel('Creator', { exact: true })).toHaveValue(preferences.creator);
+        // A card from the library keeps its own author rather than the account's Creator name.
+        await expect(creator.getByLabel('Creator', { exact: true })).toHaveValue(draft.card.data.creator);
         await creator.getByRole('button', { name: 'Review & save', exact: true }).click();
         await creator.getByRole('button', { name: 'Compare with library', exact: true }).click();
         const conflict = creator.locator('.creator-review-item').filter({ has: page.getByRole('heading', { name: 'data / creator', exact: true }) });
@@ -276,7 +279,8 @@ for (const phone of [true, false]) {
         await expect(creator.getByLabel('Creator', { exact: true })).toHaveValue(remoteCard.data.creator);
         await expect.poll(async () => (await savedPreferences(account)).creator, { timeout: 20000 }).toBe(remoteCard.data.creator);
         await creator.getByRole('button', { name: 'Undo', exact: true }).click();
-        await expect(creator.getByLabel('Creator', { exact: true })).toHaveValue(remoteCard.data.creator);
+        await expect(creator.getByLabel('Creator', { exact: true })).toHaveValue(draft.card.data.creator);
+        expect((await savedPreferences(account)).creator).toBe(remoteCard.data.creator);
         await creator.getByRole('button', { name: 'Drafts', exact: true }).click();
         await creator.getByRole('button', { name: 'Create a character', exact: true }).click();
         await creator.getByRole('button', { name: 'Details', exact: true }).click();

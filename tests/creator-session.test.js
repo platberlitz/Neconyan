@@ -233,6 +233,34 @@ test('global preferences migrate once, survive opening old drafts and save to th
     expect(session.draft.writing.askQuestionsFirst).toBe(true);
 });
 
+test('opening a library card keeps its author and never seeds the account Creator name from it', async () => {
+    const session = new CreatorSession();
+    const library = createCreatorDraft({ id: 'library', avatar: 'Mira.png', card: { data: { name: 'Mira', creator: 'Card author' } } });
+    library.writing = { userInstructions: 'Card instructions' };
+    session.request = jest.fn(async () => ({ draft: structuredClone(library), revision: 'library-revision' }));
+    await session.open('library');
+    expect(extension_settings.neconyan_creator).toBeUndefined();
+    expect(session.draft.card.data.creator).toBe('Card author');
+    session.updateGlobalSettings(createCreatorDraft({ id: 'account', card: { data: { creator: 'Account author' } } }));
+    session.draft = null;
+    globalThis.localStorage.setItem(session.recoveryKey, 'null');
+    await session.open('library');
+    expect(session.draft.card.data.creator).toBe('Card author');
+    // A writing preference changed on a library card does not share that card's author.
+    session.draft.writing.askQuestionsFirst = true;
+    session.updateGlobalSettings(session.draft);
+    expect(extension_settings.neconyan_creator).toMatchObject({ creator: 'Account author', writing: { askQuestionsFirst: true } });
+    // Picking the author on purpose still shares it.
+    session.updateGlobalSettings(session.draft, { shareCreator: true });
+    expect(extension_settings.neconyan_creator.creator).toBe('Card author');
+    const blank = createCreatorDraft({ id: 'blank', avatar: 'Blank.png', card: { data: { name: 'Blank', creator: '' } } });
+    session.request = jest.fn(async () => ({ draft: structuredClone(blank), revision: 'blank-revision' }));
+    session.draft = null;
+    globalThis.localStorage.setItem(session.recoveryKey, 'null');
+    await session.open('blank');
+    expect(session.draft.card.data.creator).toBe('Card author');
+});
+
 test('restored backups use account preferences but pending publications stay frozen', () => {
     const session = new CreatorSession();
     const draft = createCreatorDraft({ id: 'backup' });
