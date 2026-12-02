@@ -1341,8 +1341,8 @@ describe('chat integrity rotation', () => {
     test('adopts returned integrity only for the active chat file', async () => {
         const scriptSource = await fs.readFile(fileURLToPath(new URL('../public/script.js', import.meta.url)), 'utf8');
 
-        expect(scriptSource).toContain('const currentActiveChatName = characters[this_chid]?.chat;');
-        expect(scriptSource).toContain('const isActiveChatSave = fileName === currentActiveChatName;');
+        expect(scriptSource).toContain('const currentActiveChatName = normalizeCharacterChatName(characters[this_chid]?.chat);');
+        expect(scriptSource).toContain('const isActiveChatSave = Boolean(fileName) && fileName === currentActiveChatName;');
         expect(scriptSource).toContain('if (isActiveChatSave && typeof responseData?.integrity === \'string\' && responseData.integrity)');
     });
 
@@ -1353,7 +1353,8 @@ describe('chat integrity rotation', () => {
         expect(scriptSource).toContain('export function saveChat(...saveChatArguments)');
         expect(scriptSource).toContain('const metadataSnapshot = structuredClone({ ...chat_metadata, ...(options.withMetadata || {}) });');
         expect(scriptSource).toContain('const chatData = cloneChatSavePayload(sourceChatData);');
-        expect(scriptSource).toContain('activeChatName: activeCharacter?.chat');
+        expect(scriptSource).toContain('const activeChatName = normalizeCharacterChatName(activeCharacter?.chat);');
+        expect(scriptSource).toContain('activeChatName,');
         expect(scriptSource).toContain('characterName: activeCharacter?.name');
         expect(scriptSource).toContain('avatarUrl: activeCharacter?.avatar');
         expect(scriptSource).toContain('wasGroupChat: Boolean(selected_group)');

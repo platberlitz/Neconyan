@@ -65,4 +65,25 @@ describe('CSRF token refresh retry helper', () => {
         expect(fetchFn).toHaveBeenCalledTimes(2);
         expect(buildInit).toHaveBeenCalledTimes(2);
     });
+
+    test('forwards AbortSignal and does not refresh or retry once aborted', async () => {
+        const controller = new AbortController();
+        const fetchFn = jest.fn(async (_url, init) => {
+            expect(init.signal).toBe(controller.signal);
+            controller.abort();
+            return responseWith(403, 'ForbiddenError: Invalid CSRF token.');
+        });
+        const refreshCsrfToken = jest.fn(async () => {});
+        const buildInit = jest.fn(() => ({ method: 'POST' }));
+
+        await expect(fetchWithCsrfRetry('/api/test', buildInit, {
+            refreshCsrfToken,
+            fetchFn,
+            signal: controller.signal,
+        })).rejects.toMatchObject({ name: 'AbortError' });
+
+        expect(fetchFn).toHaveBeenCalledTimes(1);
+        expect(refreshCsrfToken).not.toHaveBeenCalled();
+        expect(buildInit).toHaveBeenCalledTimes(1);
+    });
 });

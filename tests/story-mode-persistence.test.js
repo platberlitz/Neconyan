@@ -123,6 +123,7 @@ describe('strict host chat saves', () => {
         const context = saveContext();
         Object.assign(context, {
             structuredClone,
+            normalizeCharacterChatName: value => String(value ?? '').trim().replace(/\.jsonl$/i, ''),
             chatSaveQueue: Promise.resolve(),
             chat: [{ mes: 'original', extra: {} }],
             chat_metadata: {},

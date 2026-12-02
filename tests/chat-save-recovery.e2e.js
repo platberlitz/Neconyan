@@ -112,8 +112,11 @@ async function reply(app, page, action, answer, text = '') {
     app.provider.mode.reply = { choices: [{ message: { content: answer } }] };
     if (text) await page.locator('#send_textarea').fill(text);
     // Started without waiting on it, so a long save retry cannot outlive the evaluate call.
-    await page.evaluate(action => { void import('/script.js').then(core => core.Generate(action)); }, action);
+    await page.evaluate(action => {
+        void import('/script.js').then(core => (action === 'swipe' ? core.swipe_right() : core.Generate(action)));
+    }, action);
     await expect(page.locator('#chat .mes[mesid]').last().locator('.mes_text')).toHaveText(answer, { timeout: 30000 });
+    await expect.poll(() => page.evaluate(() => import('/script.js').then(core => core.isGenerating())), { timeout: 15000 }).toBe(false);
 }
 
 // Edits the reply in memory and starts its save without waiting, as the message editor does.
@@ -262,4 +265,157 @@ test('a deletion that cannot be saved puts the message back with one notice, and
     const reopened = await openChat(account);
     await expect(lastMessage(reopened.page).locator('.mes_text')).toHaveText('Hello, Nova.');
     expect(await chatTexts(reopened.page)).toEqual(before.slice(0, -1));
+});
+
+test('closing and reopening a chat after an unconfirmed save loads it cleanly and lets follow-up replies save', async ({ app }) => {
+    const account = await app.account({ activeConnection: true });
+    const { page, file, saves, notices } = await firstReply(app, account);
+    expect(await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))).toEqual({ width: 1280, height: 900 });
+    await page.evaluate(async () => {
+        const chain = await import('/scripts/roleplay-save-chain.js');
+        chain.setRoleplaySaveRetryDelays([10, 10]);
+    });
+    saves.down = true;
+    await editLastMessage(page, 'Unsaved edit.');
+    await expect.poll(() => locked(page, account, file), { timeout: 20000 }).toBe(true);
+    await expect.poll(() => notices.notices(), { timeout: 20000 }).toHaveLength(1);
+    saves.down = false;
+
+    // Close and reopen the chat in the same page (without restarting or reloading the app).
+    const chid = await page.evaluate(async () => {
+        const core = await import('/script.js');
+        const id = core.this_chid;
+        await core.closeCurrentChat();
+        return id;
+    });
+    await expect(page.locator('#chat .mes[mesid]')).toHaveCount(0);
+
+    const reopened = await page.evaluate(async id => {
+        const core = await import('/script.js');
+        return core.selectCharacterById(id);
+    }, chid);
+    expect(reopened).toBe(true);
+    await expect(lastMessage(page).locator('.mes_text')).toHaveText('First answer.', { timeout: 20000 });
+    expect(await locked(page, account, file)).toBe(false);
+
+    // Follow-up reply, swipe and regenerate all save cleanly on the reopened chat.
+    await reply(app, page, 'normal', 'Second answer.', 'Follow-up.');
+    await expect.poll(() => savedMessages(account, file), { timeout: 20000 }).toContain('Second answer.');
+    await reply(app, page, 'swipe', 'Swiped answer.');
+    await expect.poll(() => savedMessages(account, file), { timeout: 20000 }).toContain('Swiped answer.');
+    await reply(app, page, 'regenerate', 'Regenerated answer.');
+    await expect.poll(() => savedMessages(account, file), { timeout: 20000 }).toContain('Regenerated answer.');
+    expect(await notices.toasts()).toHaveLength(1);
+});
+
+test('a save interrupted while the native app is backgrounded waits for resume and lets the next reply save', async ({ app }) => {
+    const account = await app.account({ activeConnection: true });
+    const { page, file, saves, notices } = await firstReply(app, account);
+    await page.evaluate(async () => {
+        const chain = await import('/scripts/roleplay-save-chain.js');
+        chain.setRoleplaySaveRetryDelays([10, 10]);
+    });
+    saves.down = true;
+    await page.evaluate(() => {
+        window.dispatchEvent(new CustomEvent('neconyan:app-lifecycle', { detail: { state: 'stopped' } }));
+    });
+
+    const beforeCount = saves.saves.length;
+    await editLastMessage(page, 'Saved after resume.');
+    await expect.poll(async () => ({
+        localText: await page.evaluate(() => import('/script.js').then(core => core.chat.at(-1)?.mes ?? '')),
+        sourceId: await page.evaluate(({ avatar, chat }) => import('/scripts/roleplay-save-chain.js').then(chain => (
+            chain.getRoleplaySourceId({ group: false, avatar, chat })
+        )), { avatar: account.avatar, chat: file }),
+        isLocked: await locked(page, account, file),
+        noticeCount: (await notices.notices()).length,
+        saveCount: saves.saves.length,
+    }), { timeout: 5000 }).toEqual({
+        localText: 'Saved after resume.',
+        sourceId: expect.any(String),
+        isLocked: false,
+        noticeCount: 0,
+        saveCount: beforeCount,
+    });
+    expect(await notices.notices()).toEqual([]);
+
+    // Returning to the foreground immediately lets the waiting save complete.
+    saves.down = false;
+    await page.evaluate(() => {
+        window.dispatchEvent(new CustomEvent('neconyan:app-lifecycle', { detail: { state: 'resumed' } }));
+    });
+    await expect.poll(() => savedMessages(account, file), { timeout: 20000 }).toContain('Saved after resume.');
+    expect(await locked(page, account, file)).toBe(false);
+    expect(await notices.notices()).toEqual([]);
+
+    // Follow-up reply, swipe and regenerate all save cleanly with zero error notices.
+    await reply(app, page, 'normal', 'Second answer.', 'Next turn.');
+    await expect.poll(() => savedMessages(account, file), { timeout: 20000 }).toContain('Second answer.');
+    await reply(app, page, 'swipe', 'Swiped answer.');
+    await expect.poll(() => savedMessages(account, file), { timeout: 20000 }).toContain('Swiped answer.');
+    await reply(app, page, 'regenerate', 'Third answer.');
+    await expect.poll(() => savedMessages(account, file), { timeout: 20000 }).toContain('Third answer.');
+    expect(await notices.toasts()).toEqual([]);
+});
+
+test('phone viewport (393x852 touch) recovers backgrounded saves and reloads cleanly after close and reopen', async ({ app }) => {
+    const account = await app.account({ activeConnection: true, phone: true });
+    const { page, file, saves, notices } = await firstReply(app, account);
+    await page.evaluate(async () => {
+        const chain = await import('/scripts/roleplay-save-chain.js');
+        chain.setRoleplaySaveRetryDelays([10, 10]);
+    });
+    const viewportInfo = await page.evaluate(() => ({
+        width: window.innerWidth,
+        height: window.innerHeight,
+        touch: window.navigator.maxTouchPoints,
+    }));
+    expect(viewportInfo.width).toBe(393);
+    expect(viewportInfo.height).toBe(852);
+    expect(viewportInfo.touch).toBeGreaterThan(0);
+
+    // 1. Background pause holds the save until resume, with zero error notices.
+    saves.down = true;
+    const beforePauseSaves = saves.saves.length;
+    await page.evaluate(() => {
+        window.dispatchEvent(new CustomEvent('neconyan:app-lifecycle', { detail: { state: 'stopped' } }));
+    });
+    await editLastMessage(page, 'Phone saved after resume.');
+    await expect.poll(() => page.evaluate(async () => {
+        const core = await import('/script.js');
+        return core.chat.at(-1)?.mes;
+    }), { timeout: 10000 }).toBe('Phone saved after resume.');
+    expect(saves.saves.length).toBe(beforePauseSaves);
+    expect(await locked(page, account, file)).toBe(false);
+
+    saves.down = false;
+    await page.evaluate(() => {
+        window.dispatchEvent(new CustomEvent('neconyan:app-lifecycle', { detail: { state: 'resumed' } }));
+    });
+    await expect.poll(() => savedMessages(account, file), { timeout: 20000 }).toContain('Phone saved after resume.');
+    expect(await notices.notices()).toEqual([]);
+
+    // 2. An unconfirmed foreground save blocks the chat, then closing and reopening loads it cleanly.
+    saves.down = true;
+    await editLastMessage(page, 'Phone unsaved draft.');
+    await expect.poll(() => locked(page, account, file), { timeout: 20000 }).toBe(true);
+    await expect.poll(() => notices.toasts(), { timeout: 20000 }).toHaveLength(1);
+
+    saves.down = false;
+    await page.evaluate(async () => {
+        const core = await import('/script.js');
+        const chid = core.this_chid;
+        await core.closeCurrentChat();
+        await core.selectCharacterById(chid);
+    });
+    await expect.poll(() => chatTexts(page), { timeout: 20000 }).toEqual(['Hello.', 'Hello, Nova.', 'Phone saved after resume.']);
+    expect(await locked(page, account, file)).toBe(false);
+
+    await reply(app, page, 'normal', 'Phone second answer.', 'Phone next turn.');
+    await expect.poll(() => savedMessages(account, file), { timeout: 20000 }).toContain('Phone second answer.');
+    await reply(app, page, 'swipe', 'Phone swiped answer.');
+    await expect.poll(() => savedMessages(account, file), { timeout: 20000 }).toContain('Phone swiped answer.');
+    await reply(app, page, 'regenerate', 'Phone regenerated answer.');
+    await expect.poll(() => savedMessages(account, file), { timeout: 20000 }).toContain('Phone regenerated answer.');
+    expect(await notices.toasts()).toHaveLength(1);
 });

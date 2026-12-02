@@ -37,7 +37,7 @@ describe('chat file hardening wiring', () => {
 
         expect(getChatBody).toContain('loadRoleplayChat(locator, { allowCreate: resolvedChat.created })');
         expect(source).toContain('allow_create: allowCreate');
-        expect(getChatBody).toContain('!rememberRoleplayRead(locator, evidence)');
+        expect(getChatBody).toContain('!rememberRoleplayRead(locator, evidence, { resetBlocked: true })');
         expect(getChatBody).toContain('return false;');
         expect(getChatBody.match(/getChatResult/g)).toHaveLength(1);
     });

@@ -1439,10 +1439,10 @@ export async function loadRoleplayChat(locator, { allowCreate = false, signal } 
 /** The shared transport keeps retries byte-identical while refreshing only CSRF and compression. */
 export function saveRoleplayChatRequest(token, payload) {
     return sendRoleplaySave(token, payload,
-        (body, stamp, kind) => fetchWithCsrfRetry(`/api/chats/${token.locator.group ? 'group/' : ''}${kind === 'patch' ? 'patch' : 'save'}`, () => compressRequest({
-            method: 'POST', cache: 'no-cache', headers: roleplayRequestHeaders(stamp), body,
-        }), { refreshCsrfToken }),
-        (locator, stamp) => requestRoleplayChat(locator, stamp, true));
+        (body, stamp, kind, signal) => fetchWithCsrfRetry(`/api/chats/${token.locator.group ? 'group/' : ''}${kind === 'patch' ? 'patch' : 'save'}`, () => compressRequest({
+            method: 'POST', cache: 'no-cache', headers: roleplayRequestHeaders(stamp), body, signal,
+        }), { refreshCsrfToken, signal }),
+        (locator, stamp, signal) => requestRoleplayChat(locator, stamp, true, signal));
 }
 
 /**
@@ -1866,12 +1866,32 @@ export async function selectCharacterById(id, { switchMenu = true } = {}) {
         await clearChat({ clearData: true });
         cancelTtsPlay();
         this_edit_mes_id = undefined;
+        const previousSelectedButton = switchMenu ? selected_button : undefined;
+        const previousCharacterChat = characters[id]?.chat;
         if (switchMenu) {
             selected_button = 'character_edit';
         }
         setCharacterId(id);
         chat_metadata = {};
-        await getChat({ switchMenu });
+        const generation = chatGeneration;
+        const loaded = await getChat({ switchMenu });
+        if (loaded === false) {
+            // Neconyan: getChat claims one generation. A further bump while this character is still selected means
+            // later work owns the chat (another open, a new chat or a reload, or a swipe once it shows), so leave it be.
+            if (String(this_chid) === String(id) && chatGeneration === generation + 1) {
+                setCharacterId(undefined);
+                setCharacterName('');
+                chat_metadata = {};
+                if (switchMenu) {
+                    selected_button = previousSelectedButton;
+                }
+                if (characters[id] && previousCharacterChat !== undefined) {
+                    characters[id].chat = previousCharacterChat;
+                }
+            }
+            syncCharacterMenuActiveEntity();
+            return false;
+        }
         window.dispatchEvent(new CustomEvent('sb:roleplay-character-selected', {
             detail: { avatar: characters[this_chid]?.avatar || '' },
         }));
@@ -2527,7 +2547,7 @@ async function resolveCharacterChatForLoad(characterId, { allowCreate = false, a
 
 async function delChat(chatfile) {
     const response = await sendRoleplayLifecycle('/api/chats/delete', { chatfile: chatfile, avatar_url: characters[this_chid].avatar },
-        uuidv4(), body => fetch('/api/chats/delete', { method: 'POST', headers: getRequestHeaders(), body }));
+        uuidv4(), (body, signal) => fetch('/api/chats/delete', { method: 'POST', headers: getRequestHeaders(), body, signal }));
     if (response.ok === true) {
         // choose another chat if current was deleted
         const name = chatfile.replace('.jsonl', '');
@@ -2559,7 +2579,7 @@ export async function deleteCharacterChatByName(characterId, fileName) {
     }
 
     const response = await sendRoleplayLifecycle('/api/chats/delete', { chatfile: `${fileName}.jsonl`, avatar_url: character.avatar },
-        uuidv4(), body => fetch('/api/chats/delete', { method: 'POST', headers: getRequestHeaders(), body }));
+        uuidv4(), (body, signal) => fetch('/api/chats/delete', { method: 'POST', headers: getRequestHeaders(), body, signal }));
 
     if (!response.ok) {
         console.error('Failed to delete chat for character.');
@@ -14538,12 +14558,14 @@ export function saveChat(...saveChatArguments) {
         const activeCharacter = characters[this_chid];
         const currentGeneration = chatGeneration;
         const account = options.account ?? getCurrentUserHandle();
-        const fileName = options.chatName ?? activeCharacter?.chat;
+        const activeChatName = normalizeCharacterChatName(activeCharacter?.chat);
+        const normalizedChatName = options.chatName == null ? undefined : normalizeCharacterChatName(options.chatName);
+        const fileName = normalizedChatName ?? activeChatName;
         let roleplaySave;
         if (fileName && activeCharacter?.avatar && !selected_group) {
             try {
                 roleplaySave = beginRoleplaySave({ group: false, avatar: activeCharacter.avatar, chat: fileName }, {
-                    operationKey: uuidv4(), owner: account, create: fileName !== activeCharacter.chat,
+                    operationKey: uuidv4(), owner: account, create: fileName !== activeChatName,
                 });
             } catch (error) {
                 console.error(error);
@@ -14554,11 +14576,12 @@ export function saveChat(...saveChatArguments) {
         }
         queuedSaveArguments = [{
             ...options,
+            ...(normalizedChatName !== undefined ? { chatName: normalizedChatName } : {}),
             account,
             roleplaySave,
             chatData,
             metadataSnapshot,
-            activeChatName: activeCharacter?.chat,
+            activeChatName,
             characterName: activeCharacter?.name,
             avatarUrl: activeCharacter?.avatar,
             wasGroupChat: Boolean(selected_group),
@@ -14643,9 +14666,9 @@ async function saveChatImmediately(...args) {
     }
 
     const metadata = structuredClone(metadataSnapshot || { ...chat_metadata, ...(withMetadata || {}) });
-    const fileName = chatName ?? activeChatName;
-    const currentActiveChatName = characters[this_chid]?.chat;
-    const isActiveChatSave = fileName === currentActiveChatName;
+    const fileName = normalizeCharacterChatName(chatName ?? activeChatName);
+    const currentActiveChatName = normalizeCharacterChatName(characters[this_chid]?.chat);
+    const isActiveChatSave = Boolean(fileName) && fileName === currentActiveChatName;
     const fallbackCharacter = characters[this_chid] || {};
     const resolvedCharacterName = characterName || fallbackCharacter.name;
     const resolvedAvatarUrl = avatarUrl || fallbackCharacter.avatar;
@@ -15240,7 +15263,8 @@ export async function getChat({ allowMissingPersisted = false, switchMenu = true
         if (!navigationGuard() || account !== getCurrentUserHandle()) return false;
         if (this_chid !== characterId || chatGeneration !== generation || selected_group) return false;
         if (exactChat) characters[characterId].chat = exactChat;
-        if (!rememberRoleplayRead(locator, evidence)) throw new Error('A chat save is still in progress. Keep your current edits.');
+        if (!rememberRoleplayRead(locator, evidence, { resetBlocked: true })) throw new Error('A chat save is still in progress. Keep your current edits.');
+        clearSaveFailureNotice(chatSaveNoticeKey(locator.avatar, locator.chat));
         // What the server holds for this file version, taken before the page changes any message.
         if (Array.isArray(data) && data.length > 0) rememberChatPatchBase(evidence.source, fingerprintMessages(data, 1));
         if (Array.isArray(data) && data.length > 0) {
@@ -15329,7 +15353,25 @@ export async function openSavedCharacterChat(avatar, chatName, navigationGuard =
     cancelTtsPlay();
     setCharacterId(id);
     chat_metadata = {};
-    return getChat({ switchMenu: false, exactChat: chatName, navigationGuard, expectedSourceId, verifyTarget });
+    const generation = chatGeneration;
+    const rollback = () => {
+        if (String(this_chid) === String(id) && chatGeneration === generation + 1) {
+            setCharacterId(undefined);
+            setCharacterName('');
+            chat_metadata = {};
+        }
+    };
+    try {
+        const loaded = await getChat({ switchMenu: false, exactChat: chatName, navigationGuard, expectedSourceId, verifyTarget });
+        if (loaded === false) {
+            rollback();
+            return false;
+        }
+        return loaded;
+    } catch (error) {
+        rollback();
+        throw error;
+    }
 }
 
 function getFirstMessage() {
@@ -15372,13 +15414,27 @@ export async function openCharacterChat(file_name) {
     }
 
     await clearChat({ clearData: true });
-    const previousChatName = characters[this_chid].chat;
-    characters[this_chid].chat = file_name;
+    const characterId = this_chid;
+    const previousChatName = characters[characterId].chat;
+    characters[characterId].chat = file_name;
     chat_metadata = {};
     $('#selected_chat_pole').val(file_name);
+    const generation = chatGeneration;
     if (!await getChat()) {
-        characters[this_chid].chat = previousChatName;
-        $('#selected_chat_pole').val(previousChatName);
+        // Neconyan: as in selectCharacterById, a further generation bump means later work owns this chat now.
+        if (String(this_chid) === String(characterId) && chatGeneration !== generation + 1) {
+            return;
+        }
+        if (characters[characterId]?.chat === file_name) {
+            characters[characterId].chat = previousChatName;
+        }
+        if (String(this_chid) === String(characterId)) {
+            $('#selected_chat_pole').val(previousChatName);
+            setCharacterId(undefined);
+            setCharacterName('');
+            chat_metadata = {};
+        }
+        syncCharacterMenuActiveEntity();
         return;
     }
     // Neconyan: reopening the chat that is already recorded has nothing to persist.
@@ -21114,7 +21170,7 @@ export async function renameGroupOrCharacterChat({ characterId, groupId, oldFile
 
         const sendRenameRequest = async (requestBody) => {
             const response = await sendRoleplayLifecycle('/api/chats/rename', requestBody, uuidv4(),
-                payload => fetch('/api/chats/rename', { method: 'POST', body: payload, headers: getRequestHeaders() }));
+                (payload, signal) => fetch('/api/chats/rename', { method: 'POST', body: payload, headers: getRequestHeaders(), signal }));
             if (!response.ok) {
                 // A damaged Scratchpad file is refused with its own explanation; keep it for the popup below.
                 const refusal = await response.json().catch(() => null);

@@ -48,6 +48,43 @@ function saveContext() {
     return { context, status, timers };
 }
 
+// Character opens whose chat loads finish when the test says so. Like the real getChat, each load
+// claims a new chat generation at once and reports false when a newer open replaced it.
+function characterOpenContext() {
+    const loads = [];
+    const poles = [];
+    const context = vm.createContext({
+        characters: [{ name: 'Alice', avatar: 'alice.png', chat: 'chat-a' }, { name: 'Bob', avatar: 'bob.png', chat: 'chat-b' }],
+        this_chid: 0,
+        chatGeneration: 0,
+        selected_group: null,
+        selected_button: 'characters',
+        is_group_generating: false,
+        is_send_press: false,
+        chat_metadata: {},
+        flushPendingChatSavesForNavigation: jest.fn(async () => true),
+        setCharacterId: jest.fn(id => { context.this_chid = id; }),
+        setCharacterName: jest.fn(),
+        resetSelectedGroup: jest.fn(),
+        clearChat: jest.fn(async () => { context.chatGeneration++; }),
+        cancelTtsPlay: jest.fn(),
+        getChat: jest.fn(() => {
+            const generation = ++context.chatGeneration;
+            const characterId = context.this_chid;
+            const load = deferred();
+            loads.push(load);
+            return load.promise.then(ok => ok && context.this_chid === characterId && context.chatGeneration === generation);
+        }),
+        syncCharacterMenuActiveEntity: jest.fn(),
+        updateRemoteChatName: jest.fn(async () => {}),
+        window: { dispatchEvent: jest.fn() },
+        CustomEvent: class CustomEvent {},
+        $: jest.fn(() => ({ val: value => poles.push(value) })),
+    });
+    loadFunctions(context, script, ['selectCharacterById', 'openSavedCharacterChat', 'openCharacterChat']);
+    return { context, loads, poles };
+}
+
 describe('Neconyan save behaviour', () => {
     test('keeps character actions beside the identity in Basics across repeated layout setup', () => {
         class HTMLElement {
@@ -143,8 +180,8 @@ describe('Neconyan save behaviour', () => {
             const { context } = saveContext();
             const pending = deferred();
             Object.assign(context, {
-                characters: [{ avatar: 'a.png' }, { avatar: 'b.png' }], this_chid: 0,
-                selected_group: null, is_group_generating: false, is_send_press: false,
+                characters: [{ avatar: 'a.png' }, { avatar: 'b.png' }], this_chid: 0, chatGeneration: 0,
+                selected_group: null, selected_button: 'characters', is_group_generating: false, is_send_press: false,
                 hasPendingChatSave: () => false, waitForQueuedChatSaves: jest.fn(), waitForQueuedGroupChatSaves: jest.fn(),
                 getPendingChatNameCommit: () => null,
                 toastr: { error: jest.fn() }, t: strings => strings.join(''),
@@ -164,6 +201,168 @@ describe('Neconyan save behaviour', () => {
             expect(context.getChat).toHaveBeenCalledTimes(saved ? 1 : 0);
         });
     }
+
+    test('selectCharacterById rolls back selection state when getChat returns false', async () => {
+        const { context } = saveContext();
+        Object.assign(context, {
+            characters: [{ avatar: 'a.png', chat: 'chat-a' }, { avatar: 'b.png', chat: 'chat-b' }],
+            this_chid: 0,
+            chatGeneration: 0,
+            selected_group: null,
+            selected_button: 'characters',
+            is_group_generating: false,
+            is_send_press: false,
+            chat_metadata: { stale: true },
+            hasPendingChatSave: () => false,
+            waitForQueuedChatSaves: jest.fn(),
+            waitForQueuedGroupChatSaves: jest.fn(),
+            getPendingChatNameCommit: () => null,
+            toastr: { error: jest.fn() },
+            t: strings => strings.join(''),
+            setCharacterId: jest.fn(id => { context.this_chid = id; }),
+            setCharacterName: jest.fn(),
+            resetSelectedGroup: jest.fn(),
+            clearChat: jest.fn(),
+            cancelTtsPlay: jest.fn(),
+            getChat: jest.fn(async () => {
+                context.chatGeneration++;
+                context.characters[1].chat = 'mutated-b';
+                return false;
+            }),
+            window: { dispatchEvent: jest.fn() },
+            CustomEvent: class CustomEvent {},
+            syncCharacterMenuActiveEntity: jest.fn(),
+        });
+        loadFunctions(context, script, ['flushPendingChatSavesForNavigation', 'selectCharacterById']);
+        await expect(context.selectCharacterById(1)).resolves.toBe(false);
+        expect(context.this_chid).toBeUndefined();
+        expect(context.selected_button).toBe('characters');
+        expect(context.characters[1].chat).toBe('chat-b');
+        expect(context.chat_metadata).toEqual({});
+        expect(context.window.dispatchEvent).not.toHaveBeenCalled();
+
+        context.getChat.mockResolvedValueOnce(true);
+        await expect(context.selectCharacterById(1)).resolves.toBe(true);
+        expect(context.this_chid).toBe(1);
+    });
+
+    test('openSavedCharacterChat and openCharacterChat roll back selection when loading fails', async () => {
+        const context = vm.createContext({
+            characters: [{ name: 'Alice', avatar: 'alice.png', chat: 'chat-a' }],
+            this_chid: undefined,
+            chatGeneration: 0,
+            is_send_press: false,
+            is_group_generating: false,
+            chat_metadata: { old: true },
+            flushPendingChatSavesForNavigation: jest.fn(async () => true),
+            setCharacterId: jest.fn(id => { context.this_chid = id; }),
+            setCharacterName: jest.fn(),
+            resetSelectedGroup: jest.fn(),
+            clearChat: jest.fn(async () => {}),
+            cancelTtsPlay: jest.fn(),
+            getChat: jest.fn(async () => {
+                context.chatGeneration++;
+                return false;
+            }),
+            syncCharacterMenuActiveEntity: jest.fn(),
+            updateRemoteChatName: jest.fn(),
+            $: jest.fn(() => ({ val: jest.fn() })),
+        });
+        loadFunctions(context, script, ['openSavedCharacterChat', 'openCharacterChat']);
+
+        await expect(context.openSavedCharacterChat('alice.png', 'chat-other')).resolves.toBe(false);
+        expect(context.this_chid).toBeUndefined();
+        expect(context.chat_metadata).toEqual({});
+
+        context.this_chid = 0;
+        await context.openCharacterChat('chat-failed');
+        expect(context.characters[0].chat).toBe('chat-a');
+        expect(context.this_chid).toBeUndefined();
+        expect(context.syncCharacterMenuActiveEntity).toHaveBeenCalled();
+    });
+
+    for (const order of ['the old chat fails first', 'the new character opens first']) {
+        test(`a failed openCharacterChat leaves a character picked during its load selected (${order})`, async () => {
+            const { context, loads, poles } = characterOpenContext();
+            const opening = context.openCharacterChat('chat-a2');
+            await tick();
+            const selecting = context.selectCharacterById(1);
+            await tick();
+            expect(loads).toHaveLength(2);
+            if (order === 'the old chat fails first') {
+                loads[0].resolve(false);
+                await opening;
+                loads[1].resolve(true);
+            } else {
+                loads[1].resolve(true);
+                await selecting;
+                loads[0].resolve(false);
+                await opening;
+            }
+            await expect(selecting).resolves.toBe(true);
+            expect(context.this_chid).toBe(1);
+            expect(context.characters[1].chat).toBe('chat-b');
+            expect(context.characters[0].chat).toBe('chat-a');
+            expect(poles).toEqual(['chat-a2']);
+        });
+    }
+
+    for (const [first, second] of [['chat-x', 'chat-y'], ['chat-x', 'chat-x']]) {
+        for (const order of ['older load ends first', 'older load ends last']) {
+            test(`a superseded openCharacterChat leaves the newer open of the same character alone (${first} then ${second}, ${order})`, async () => {
+                const { context, loads, poles } = characterOpenContext();
+                const older = context.openCharacterChat(first);
+                await tick();
+                const newer = context.openCharacterChat(second);
+                await tick();
+                expect(loads).toHaveLength(2);
+                if (order === 'older load ends first') {
+                    loads[0].resolve(true);
+                    await older;
+                    loads[1].resolve(true);
+                    await newer;
+                } else {
+                    loads[1].resolve(true);
+                    await newer;
+                    loads[0].resolve(true);
+                    await older;
+                }
+                expect(context.this_chid).toBe(0);
+                expect(context.characters[0].chat).toBe(second);
+                expect(poles.at(-1)).toBe(second);
+            });
+        }
+    }
+
+    test('a character open replaced by a chat of the same character does not undo that chat', async () => {
+        const { context, loads } = characterOpenContext();
+        const selecting = context.selectCharacterById(1);
+        await tick();
+        const opening = context.openCharacterChat('chat-b2');
+        await tick();
+        expect(loads).toHaveLength(2);
+        loads[0].resolve(true);
+        await expect(selecting).resolves.toBe(false);
+        loads[1].resolve(true);
+        await opening;
+        expect(context.this_chid).toBe(1);
+        expect(context.characters[1].chat).toBe('chat-b2');
+        expect(context.selected_button).toBe('character_edit');
+    });
+
+    test('a repeated openSavedCharacterChat keeps the newer open when the older load ends', async () => {
+        const { context, loads } = characterOpenContext();
+        const older = context.openSavedCharacterChat('bob.png', 'chat-b2');
+        await tick();
+        const newer = context.openSavedCharacterChat('bob.png', 'chat-b2');
+        await tick();
+        expect(loads).toHaveLength(2);
+        loads[1].resolve(true);
+        await expect(newer).resolves.toBe(true);
+        loads[0].resolve(true);
+        await expect(older).resolves.toBe(false);
+        expect(context.this_chid).toBe(1);
+    });
 
     test('reopening after a failed save shows the existing form without reloading or resetting it', async () => {
         const { context, status } = saveContext();
