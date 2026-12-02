@@ -1,1 +1,0 @@
-Character cards now support a separate **Display name** for your library and an optional **Character name ({{char}})** for chats, prompts, greetings, groups, **Conversation**, **Agents**, **Catelier** and **Chub** or **JanitorAI** imports.
