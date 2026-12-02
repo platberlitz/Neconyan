@@ -58,6 +58,7 @@
 - PR #1082 (2026-12-02) `test(chat): pin that a failed group open leaves a newer open alone`
 - PR #1083 (2026-12-02) `fix(catelier): keep huge lorebooks working and fix audit bugs`
 - PR #1085 (2026-12-02) `feat(catelier): save a damaged local recovery copy before discarding it`
+- PR #1086 (2026-12-02) `docs(agents): correct the catelier text input note`
 
 ## v1.6.1
 
