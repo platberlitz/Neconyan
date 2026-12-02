@@ -730,8 +730,14 @@ body.neconyan #right-nav-panel.openDrawer[data-menu-type="creator"] #sb_characte
 }
 
 #right-nav-panel #sb_character_creator_panel .creator-inline-status[hidden],
-#right-nav-panel #sb_character_creator_panel .creator-conversion-status[hidden] {
+#right-nav-panel #sb_character_creator_panel .creator-conversion-status[hidden],
+#right-nav-panel #sb_character_creator_panel .creator-action-feedback[hidden],
+#right-nav-panel #sb_character_creator_panel .creator-action-feedback > p[hidden] {
     display: none;
+}
+
+#right-nav-panel #sb_character_creator_panel .creator-action-feedback > .creator-status {
+    margin: 0 0 8px;
 }
 
 #right-nav-panel #sb_character_creator_panel .creator-targets-panel {

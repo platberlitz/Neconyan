@@ -1,4 +1,4 @@
-import { element, button, textField } from './fields.js';
+import { actionFeedback, element, button, textField } from './fields.js';
 import { requestCreatorReply } from './assistant.js';
 import { buildCreatorLoreRequest, parseCreatorLoreProposal, acceptCreatorLoreProposal } from './lore-proposals.js';
 
@@ -59,22 +59,21 @@ export function renderLoreWriter(workspace, panel, book) {
     let controller;
     const cancel = button('Cancel request', () => controller?.abort()); cancel.hidden = true;
     const actionBar = element('div', 'creator-actions');
-    const feedback = element('p', 'creator-muted');
-    feedback.setAttribute('role', 'status');
+    const { box: feedback, say } = actionFeedback();
     actionBar.append(button('Create entries from Dossier', () => workspace.run(async () => {
         const draft = structuredClone(workspace.session.draft);
         controller = new AbortController(); cancel.hidden = false;
         try {
             const messages = buildCreatorLoreRequest(draft, book.id, instruction || 'Extract useful setting, people, places and background from the Dossier. Generate precise activation keywords.', 'keep', 'dossier');
-            feedback.textContent = 'Creating entries and keywords from the Dossier…';
+            say('Creating entries and keywords from the Dossier…');
             const output = await requestCreatorReply(workspace, draft, messages, { signal: controller.signal, recovery: { kind: 'lore', bookId: book.id, mode: 'keep', source: 'dossier' } });
             const proposal = parseCreatorLoreProposal(draft, book.id, output, 'keep', 'dossier');
             acceptCreatorLoreProposal(workspace.session.draft, proposal);
             if (!workspace.edit(next => { next.proposals.push(proposal); })) return;
             if (reviews.isConnected) show(structuredClone(proposal));
-            feedback.textContent = 'Review the titles, keywords and content before accepting.';
-        } catch (error) { feedback.textContent = error.message || String(error); throw error; } finally { cancel.hidden = true; }
-    }), true));
+            say('Review the titles, keywords and content before accepting.');
+        } catch (error) { say(''); throw error?.message ? error : new Error(String(error)); } finally { cancel.hidden = true; }
+    }, { near: feedback }), true));
     actionBar.append(button('Propose lorebook changes', () => workspace.run(async () => {
         const draft = structuredClone(workspace.session.draft);
         const selectedMode = mode;
@@ -87,7 +86,7 @@ export function renderLoreWriter(workspace, panel, book) {
             if (reviews.isConnected) show(proposal);
             workspace.status('Lorebook proposal saved for review. Your source background is unchanged.');
         } finally { cancel.hidden = true; }
-    }), true), cancel);
+    }, { near: feedback }), true), cancel);
     details.append(actionBar, feedback, reviews);
     for (const proposal of workspace.session.draft.proposals.filter(item => item.kind === 'lore' && item.bookId === book.id)) show(structuredClone(proposal));
     panel.append(details);

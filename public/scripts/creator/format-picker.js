@@ -1,4 +1,4 @@
-import { element, button, textField } from './fields.js';
+import { actionFeedback, element, button, textField } from './fields.js';
 import { CREATOR_FORMATS, CREATOR_TENSES, CREATOR_POVS, CREATOR_CANON_MODES, CREATOR_NSFW_GUIDANCE, CREATOR_TARGET_DEFAULTS, creatorTargetValue } from './formats.js';
 
 export function renderCreatorTargets(workspace, host, { open = false } = {}) {
@@ -177,15 +177,12 @@ export function renderCreatorFormat(workspace, main) {
         wrap.append(label, toggle, tip);
         row.append(wrap);
     }
-    const feedback = element('p', 'creator-muted creator-inline-status');
-    feedback.setAttribute('role', 'status');
-    feedback.hidden = true;
+    const { box: feedback, say } = actionFeedback('creator-inline-status');
     let controller;
     const cancel = button('Cancel conversion', () => controller?.abort(), false, 'creator-chip-btn');
     cancel.hidden = true;
     const convert = button('Review conversion of existing text', () => workspace.run(async () => {
         try {
-            feedback.hidden = false;
             const source = structuredClone(workspace.session.draft);
             const fields = ['description', 'personality', 'scenario', 'mes_example'].filter(field => source.card.data[field]?.trim() && !source.locks.includes(field));
             if (!fields.length) throw new Error('Add descriptive text or example dialogue first, or convert your Dossier into fields. Locked fields are left alone.');
@@ -194,17 +191,21 @@ export function renderCreatorFormat(workspace, main) {
             const instruction = 'Convert the selected existing fields to the selected writing format. Preserve every established fact, literal macro, secret boundary and meaningful voice detail. Do not add new facts. In coverage, identify what was kept, reworded or omitted; questions must identify anything that cannot be converted faithfully.';
             const request = buildCreatorWritingRequest(source, instruction, fields);
             convert.disabled = true; cancel.hidden = false; controller = new AbortController();
-            feedback.textContent = 'Converting existing text. Your fields stay unchanged until you accept the proposal.';
+            say('Converting existing text. Your fields stay unchanged until you accept the proposal.');
             const proposal = startCreatorWriting(source, request, `${CREATOR_FORMATS[source.style]?.label || 'Natural description'} conversion`);
-            if (!workspace.edit(next => { next.proposals.push(proposal); })) return;
+            if (!workspace.edit(next => { next.proposals.push(proposal); })) {
+                say('');
+                workspace.status(workspace.message, workspace.messageError, false, feedback);
+                return;
+            }
             await workspace.continueWriting(proposal.id, controller.signal);
-            feedback.textContent = workspace.message;
+            say('');
+            workspace.status(workspace.message, workspace.messageError, workspace.messageProjected, feedback);
         } catch (error) {
-            feedback.hidden = false;
-            feedback.textContent = error?.message || String(error);
-            throw error;
+            say('');
+            throw error?.message ? error : new Error(String(error));
         } finally { convert.disabled = false; cancel.hidden = true; }
-    }), false, 'creator-chip-btn');
+    }, { near: feedback }), false, 'creator-chip-btn');
     const convertActions = element('div', 'creator-actions');
     convertActions.append(convert, cancel);
     group.append(row, convertActions, element('p', 'creator-muted', 'Shared across your Catelier drafts. Used by Dossier conversion, Generate and the Writing partner. Choosing a format does not replace existing text.'), feedback);

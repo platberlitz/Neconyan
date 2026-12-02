@@ -78,6 +78,43 @@ test('Catelier keeps display edits made while it designs a display', async ({ ap
     await expect(creator.getByLabel('Find pattern', { exact: true })).not.toHaveValue(KIT.pattern);
 });
 
+test('Catelier shows an action error once, beside the action, with Dismiss', async ({ app }) => {
+    test.setTimeout(240000);
+    const account = await app.account({ activeConnection: true, configureSettings(saved) { saved.power_user.reply_generation_location = 'server'; } });
+    const page = await account.open({ workspace: false });
+    await page.getByRole('button', { name: 'Choose a character', exact: true }).click();
+    await page.locator('#sb_character_tab_creator').click();
+    const creator = page.locator('#sb_character_creator_panel');
+    await creator.getByRole('button', { name: 'Create a character', exact: true }).click();
+    await creator.getByRole('button', { name: 'Dossier', exact: true }).click();
+    await creator.getByLabel('Character dossier', { exact: true }).fill('A shipwright who repairs old boats.');
+    app.provider.mode.fail = true;
+    await creator.getByRole('button', { name: 'Convert dossier to card', exact: true }).click();
+    const status = creator.locator('.creator-status');
+    const conversion = creator.locator('.creator-conversion-status');
+    await expect(conversion.locator('.creator-status')).toBeVisible({ timeout: 60000 });
+    await expect(creator).not.toHaveAttribute('aria-busy', 'true');
+    await expect(status).toHaveCount(1);
+    await expect(status).toHaveAttribute('data-error', 'true');
+    await expect(conversion.locator(':scope > p')).toBeHidden();
+    const message = (await status.locator(':scope > span').textContent()).trim();
+    expect(message.length).toBeGreaterThan(0);
+    await status.getByRole('button', { name: 'Dismiss', exact: true }).click();
+    await expect(status).toBeHidden();
+    await expect(conversion).toBeHidden();
+
+    await creator.getByRole('button', { name: 'Server requests', exact: true }).click();
+    const row = creator.locator('[data-creator-server-requests] section.creator-review-item').first();
+    await row.getByRole('button', { name: 'Check result', exact: true }).click();
+    await expect(row.locator('.creator-status')).toBeVisible();
+    await expect(row.locator('.creator-status')).toHaveAttribute('data-error', 'true');
+    await expect(row.locator('.creator-status').locator(':scope > span')).not.toHaveText('');
+    await expect(status).toHaveCount(1);
+    await row.locator('.creator-status').getByRole('button', { name: 'Dismiss', exact: true }).click();
+    await expect(status).toBeHidden();
+    app.provider.mode.fail = false;
+});
+
 test('Catelier closes the format note when the keyboard leaves it', async ({ app }) => {
     test.setTimeout(180000);
     const { page, creator } = await openCreator(app);

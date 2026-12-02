@@ -17,6 +17,25 @@ export function button(text, action, primary = false, extraClass = '') {
     return node;
 }
 
+/**
+ * The progress line under an action. When that action fails, Catelier moves its one status
+ * message (with Dismiss) into this box, so the error shows once, beside the button that caused it.
+ */
+export function actionFeedback(className = '') {
+    const box = element('div', ['creator-action-feedback', className].filter(Boolean).join(' '));
+    const line = element('p', 'creator-muted');
+    line.setAttribute('role', 'status');
+    line.hidden = true;
+    box.hidden = true;
+    box.append(line);
+    const say = text => {
+        line.textContent = text || '';
+        line.hidden = !text;
+        box.hidden = !text && ![...box.children].some(child => child !== line && !child.hidden);
+    };
+    return { box, say };
+}
+
 /** `writing: false` keeps the editor plain, for fields such as searches that take no macros. */
 export function expandField(input, label, { writing = true } = {}) {
     const i18n = globalThis.SillyTavern?.getContext?.();

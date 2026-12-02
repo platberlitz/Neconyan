@@ -1,5 +1,5 @@
 import { appendInterviewExchange } from './interview-turns.js';
-import { element, button, textField } from './fields.js';
+import { actionFeedback, element, button, textField } from './fields.js';
 import { updateCreatorLiveReply } from './live-reply.js';
 import { creatorTargetsSignature } from './formats.js';
 import { acceptCreatorField } from './field-generation.js';
@@ -151,13 +151,17 @@ export function renderCreatorServerRequests(workspace, actions) {
             if (!jobs.length) panel.append(element('p', 'creator-muted', 'No saved requests for this draft. Choose On the server in Where replies are written to use server generation.'));
             for (const job of [...jobs].reverse()) {
                 const row = element('section', 'creator-review-item');
+                // Errors from this request's actions, including a failed run, show here with Dismiss.
+                const { box: rowFeedback } = actionFeedback();
+                const near = { near: rowFeedback };
                 row.append(element('h4', '', `${job.label}: ${job.state}`));
                 row.append(button('Check result', () => workspace.run(async () => {
                     const state = await workspace.session.request('generation', { id, jobId: job.id });
                     if (workspace.session.draft.id !== id || !row.isConnected) return;
                     row.querySelector('[data-creator-server-result]')?.remove();
                     const result = element('div'); result.dataset.creatorServerResult = '';
-                    result.append(element('p', 'creator-muted', state.job.error?.message || state.job.stage || state.job.state));
+                    const failure = state.job.error?.message;
+                    if (!failure) result.append(element('p', 'creator-muted', state.job.stage || state.job.state));
                     const text = state.result?.text ?? (state.result?.proposal ? JSON.stringify(state.result.proposal, null, 2) : state.preview?.text);
                     if (text) {
                         const field = textField('Saved server output', text, () => {}, { rows: 8 });
@@ -169,19 +173,21 @@ export function renderCreatorServerRequests(workspace, actions) {
                         clearTimeout(workspace.timer); await workspace.session.save();
                         const merged = workspace.session.draft.proposals.find(item => item.id === state.result.proposal.id);
                         workspace.proposal(merged ?? state.result.proposal);
-                    }), true));
+                    }, near), true));
                     if (state.result?.recovery && state.result.complete) result.append(button(state.result.recovery.kind === 'field' ? 'Use saved suggestion' : 'Recover saved reply', () => workspace.run(async () => {
                         if (!workspace.change(next => recoverCreatorServerReply(next, state.result), false, { shareCreator: true })) return;
                         clearTimeout(workspace.timer); await workspace.session.save();
                         workspace.render();
                         workspace.status('Saved reply recovered. Your library has not changed.');
-                    }), true));
-                    row.append(result);
-                }), false, 'creator-chip-btn'));
+                    }, near), true));
+                    rowFeedback.before(result);
+                    if (failure) workspace.status(failure, true, false, rowFeedback);
+                }, near), false, 'creator-chip-btn'));
                 if (!finished(job)) row.append(button('Cancel server request', () => workspace.run(async () => {
                     await workspace.session.request('generation', { id, jobId: job.id, cancel: true });
                     workspace.status('Cancellation requested. Finished work stays available.');
-                }), false, 'creator-chip-btn'));
+                }, near), false, 'creator-chip-btn'));
+                row.append(rowFeedback);
                 panel.append(row);
             }
         });
