@@ -21,6 +21,7 @@
 - Sending a message or getting a reply no longer reloads the avatars, **Ripple** portraits, expression sprites and sleeping cats already on screen in **Roleplay** and **Conversation**, so they stop blinking with every new message. Replies written on the server get their character's expression again instead of going blank, and **Plot Compass** objectives you switch on or off straight after **Save and run** no longer snap back.
 - **Install for all users** works again for extensions from a Git address, instead of failing with 'Could not install the extension. Try again in a moment.', and a failed install now tells you why, such as a wrong address or branch, or a repository with no manifest.json.
 - Character cards now support a separate **Display name** for your library and an optional **Character name ({{char}})** for chats, prompts, greetings, groups, **Conversation**, **Agents**, **Catelier** and **Chub** or **JanitorAI** imports.
+- A chat save interrupted while the Android or iPhone app is in the background now waits until you return instead of failing, and closing and reopening a chat after a save error loads it again instead of staying blank.
 
 ### Merged Staging PRs
 - PR #1053 (2026-11-29) `fix(i18n): localise dynamic interface captions`
@@ -50,6 +51,7 @@
 - PR #1077 (2026-12-01) `fix(scratchpad): keep names as typed in translated captions`
 - PR #1078 (2026-12-01) `fix(i18n): keep slash command syntax as typed`
 - PR #1079 (2026-12-02) `fix(extensions): install for all users into the right folder`
+- PR #1080 (2026-12-02) `fix(chat): unblock reopened chats and hold saves while backgrounded`
 - PR #1081 (2026-12-02) `feat(characters): separate display name and character name`
 
 ## v1.6.1
