@@ -3217,13 +3217,15 @@ async function restorePreviousChat(ctx, host, groupChats, previous) {
                 host.setActiveGroup(previous.groupId);
             }
         } else {
-            const characterIndex = Number(previous.characterIndex);
-            if (Number.isInteger(characterIndex) && characterIndex >= 0) {
+            const characterIndex = previous.characterAvatar
+                ? ctx.characters.findIndex(character => character.avatar === previous.characterAvatar)
+                : -1;
+            if (characterIndex >= 0) {
                 if (await ctx.selectCharacterById(characterIndex)) {
                     if (previous.chatId) {
                         await ctx.openCharacterChat(previous.chatId);
                     }
-                    host.setActiveCharacter(ctx.characters[characterIndex]?.avatar);
+                    host.setActiveCharacter(previous.characterAvatar);
                 }
             } else if (groupChats.selected_group != null || (Number.isInteger(Number(host.this_chid)) && Number(host.this_chid) >= 0)) {
                 await ctx.closeCurrentChat();
@@ -3251,6 +3253,7 @@ async function jumpToChat(ctx, state, row, control) {
     let host;
     let groupChats;
     let previous;
+    let ownerStillListed = null;
     let navigationStarted = false;
     let navigationConfirmed = false;
     let navigationFinished = false;
@@ -3277,10 +3280,15 @@ async function jumpToChat(ctx, state, row, control) {
         controller.signal.throwIfAborted();
         previous = {
             groupId: groupChats.selected_group,
-            characterIndex: host.this_chid,
+            // By avatar, not by place in the list: a delete while the jump runs moves the characters after it.
+            characterAvatar: host.this_chid === undefined ? undefined : ctx.characters[host.this_chid]?.avatar,
             chatId: ctx.getCurrentChatId(),
         };
         if (row.kind === 'group') {
+            const listed = () => (groupChats.groups ?? []).some(group => String(group.id) === String(row.groupId));
+            if (listed()) {
+                ownerStillListed = listed;
+            }
             const alreadyOpen = String(groupChats.selected_group) === String(row.groupId)
                 && String(ctx.getCurrentChatId()) === String(row.file_id);
             if (!alreadyOpen) {
@@ -3308,6 +3316,7 @@ async function jumpToChat(ctx, state, row, control) {
             if (index === -1) {
                 throw new Error(`Character not found for avatar: ${row.avatar}`);
             }
+            ownerStillListed = () => ctx.characters.some(character => character.avatar === row.avatar);
             const alreadyOpen = String(host.this_chid) === String(index) && String(ctx.getCurrentChatId()) === String(row.file_id);
             if (!alreadyOpen) {
                 navigationStarted = true;
@@ -3348,7 +3357,9 @@ async function jumpToChat(ctx, state, row, control) {
         if (!cancelled && navigationStarted && !navigationConfirmed && host && groupChats && previous) {
             await restorePreviousChat(ctx, host, groupChats, previous);
         }
-        if (error?.name !== 'AbortError') {
+        // An owner deleted while the jump ran has already been reported by the host, as Home's recent chats show it.
+        const ownerGone = Boolean(ownerStillListed) && !ownerStillListed();
+        if (error?.name !== 'AbortError' && !ownerGone) {
             console.error('[Chat Archive] failed to open chat:', error);
             globalThis.toastr?.error(tr(ctx, 'Could not open this chat. The archive is still available.'));
         }

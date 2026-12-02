@@ -1181,6 +1181,7 @@ function archiveJumper(runtime) {
         }),
         archiveGroupChats: async () => ({
             get selected_group() { return runtime.selected_group; },
+            get groups() { return runtime.groups; },
             openGroupById: id => runtime.openGroupById(id),
         }),
     });
@@ -1203,12 +1204,14 @@ function archiveJumper(runtime) {
 const archiveError = 'Could not open this chat. The archive is still available.';
 const groupRow = { kind: 'group', groupId: 'A', file_id: 'A1' };
 
+// A group that still exists but cannot open gets the archive's own message too; a deleted one has already said so.
 test.each([
-    ['cannot read its chat', hold => hold.fail(new Error('chat read failed')), () => {}, 'Error: chat read failed'],
+    ['cannot read its chat', hold => hold.fail(new Error('chat read failed')), () => {},
+        ['Error: chat read failed', archiveError]],
     ['finds its group deleted', hold => hold.release(), runtime => { runtime.groups.splice(0, 1); },
-        'The group \'Alpha\' no longer exists, so it could not open.'],
+        ['The group \'Alpha\' no longer exists, so it could not open.']],
 ])('a group the archive opens that %s puts the previous chat back and says so',
-    async (_name, answer, meanwhile, reason) => {
+    async (_name, answer, meanwhile, toasts) => {
         const { runtime, hold, messages } = setup();
         await expect(runtime.selectCharacterById(0)).resolves.toBe(true);
         const jump = archiveJumper(runtime);
@@ -1221,7 +1224,7 @@ test.each([
 
         expect({ group: runtime.selected_group, character: runtime.this_chid, messages: messages() })
             .toEqual({ group: null, character: 0, messages: ['Hello from cat-1'] });
-        expect(runtime.toastr.error.mock.calls.map(([text]) => text)).toEqual([reason, archiveError]);
+        expect(runtime.toastr.error.mock.calls.map(([text]) => text)).toEqual(toasts);
     });
 
 test('a group the archive opens that a newer tap overtakes stops quietly and leaves the newer chat open', async () => {
@@ -1705,4 +1708,44 @@ test('a recent chat whose character is deleted while it opens says so once', asy
     expect(runtime.toastr.error.mock.calls).toEqual([['Character not found.']]);
     expect(runtime.toastr.warning).not.toHaveBeenCalled();
     expect({ character: runtime.this_chid, messages: messages() }).toEqual({ character: undefined, messages: [] });
+});
+
+// The archive remembers the chat it came from by character, not by place in the list: a character deleted while a
+// jump runs moves every character after it, and the jump must still put back the one that was open.
+test.each([
+    ['the character that moved up', () => {}, 1, { character: 0, avatar: 'dog.png', messages: ['Hello from dog-1'] }],
+    ['the character that was open, not the one now in its place',
+        runtime => { runtime.characters.unshift({ avatar: 'ant.png', name: 'Ant', chat: 'ant-1' }); }, 1,
+        { character: 0, avatar: 'cat.png', messages: ['Hello from cat-1'] }],
+])('an archive jump whose character is deleted on the way puts back %s and says so once',
+    async (_name, prepare, previous, expected) => {
+        const { runtime, hold, messages } = setup();
+        prepare(runtime);
+        await expect(runtime.selectCharacterById(previous)).resolves.toBe(true);
+        const jump = archiveJumper(runtime);
+        const target = runtime.characters[0];
+        const saving = hold('flush', 'all');
+        const jumping = jump({ kind: 'character', avatar: target.avatar, file_id: `${target.chat}-2` });
+        await saving.reached;
+        runtime.characters.splice(0, 1);
+        saving.release();
+        await jumping;
+
+        expect({ character: runtime.this_chid, avatar: runtime.characters[runtime.this_chid]?.avatar, messages: messages() })
+            .toEqual(expected);
+        expect(runtime.toastr.error.mock.calls.map(([text]) => text)).toEqual(['Character not found.']);
+    });
+
+test('an archive jump to a character whose chat cannot be read puts the previous chat back and says so', async () => {
+    const { runtime, hold, messages } = setup();
+    await expect(runtime.selectCharacterById(1)).resolves.toBe(true);
+    const jump = archiveJumper(runtime);
+    const reading = hold('char', 'cat-1');
+    const jumping = jump({ kind: 'character', avatar: 'cat.png', file_id: 'cat-1' });
+    await reading.reached;
+    reading.fail(new Error('chat read failed'));
+    await jumping;
+
+    expect({ character: runtime.this_chid, messages: messages() }).toEqual({ character: 1, messages: ['Hello from dog-1'] });
+    expect(runtime.toastr.error.mock.calls.map(([text]) => text)).toEqual(['Error: chat read failed', archiveError]);
 });
