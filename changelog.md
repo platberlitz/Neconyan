@@ -24,6 +24,7 @@
 - A chat save interrupted while the Android or iPhone app is in the background now waits until you return instead of failing, and closing and reopening a chat after a save error loads it again instead of staying blank.
 - **Catelier** now saves, reopens and writes with very large lorebooks, so **Interview** and server writing no longer stop with 'This writing request is too large' or Safari's 'The string did not match the expected pattern'; library cards keep their own **Creator** name, the depth prompt reads **Depth prompt / Character’s Note**, and phone buttons and text boxes are easier to tap.
 - When **Catelier** finds a local recovery copy it can't open, **Download it first** now saves that copy to your device exactly as it was kept before you press **Discard damaged local recovery**, and the damaged-copy notice now goes away once you discard it.
+- In all 17 languages, **Scratchpad** now appears translated, including its change cards, **Review**, the **Context** tab, quick prompts, counts and error messages.
 
 ### Merged Staging PRs
 - PR #1053 (2026-11-29) `fix(i18n): localise dynamic interface captions`
@@ -59,6 +60,7 @@
 - PR #1083 (2026-12-02) `fix(catelier): keep huge lorebooks working and fix audit bugs`
 - PR #1085 (2026-12-02) `feat(catelier): save a damaged local recovery copy before discarding it`
 - PR #1086 (2026-12-02) `docs(agents): correct the catelier text input note`
+- PR #1087 (2026-12-02) `fix(i18n): translate Scratchpad interface across all 17 non-English locales`
 
 ## v1.6.1
 
