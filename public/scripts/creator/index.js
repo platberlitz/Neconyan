@@ -385,6 +385,7 @@ class CreatorWorkspace {
         const key = `${draft.id}:${draft.view.section}`;
         const railLeft = this.renderKey?.startsWith(`${draft.id}:`) ? this.host.querySelector('.creator-sections')?.scrollLeft ?? 0 : 0;
         const restore = this.renderKey === key ? rememberCreatorViewport(this.host) : null;
+        const height = restore ? this.host.querySelector('.creator-content')?.getBoundingClientRect().height ?? 0 : 0;
         const refocus = rememberCreatorFocus(this.host, { samePlace: this.renderKey === key });
         this.renderKey = key;
         this.shell();
@@ -447,6 +448,9 @@ class CreatorWorkspace {
         });
         const main = element('div', 'creator-content creator-card');
         const section = draft.view.section;
+        const tool = !['dossier', 'identity', 'facts', 'greetings', 'prompts', 'metadata'].includes(section);
+        // A tool section fills in after a short wait, so its redraw keeps the old height and the page does not jump up and back.
+        if (tool && height) main.style.minHeight = `${height}px`;
         if (section === 'identity') {
             renderCreatorFormat(this, main);
             main.append(element('div', 'creator-section-intro', 'Core character profile sent to the model in chat.'), this.field('name'), this.field('nickname'), this.field('description'), this.field('personality'), this.field('scenario'));
@@ -481,7 +485,7 @@ class CreatorWorkspace {
         nav.scrollLeft = railLeft;
         restore?.();
         const focused = refocus();
-        if (!['dossier', 'identity', 'facts', 'greetings', 'prompts', 'metadata'].includes(section)) {
+        if (tool) {
             void this.renderTool(section, main).then(() => {
                 if (!main.isConnected) return;
                 restore?.settle();
@@ -491,10 +495,19 @@ class CreatorWorkspace {
     }
 
     async renderTool(section, main) {
-        const module = await import('./tools.js');
-        if (main.isConnected) {
-            await module.renderCreatorTool(this, section, main);
-            renderCreatorLiveReply(this, main);
+        try {
+            // A second import of the same module still waits a moment, which a redraw would show as an empty section.
+            this.tools ??= import('./tools.js').catch(error => {
+                this.tools = null;
+                throw error;
+            });
+            const module = await this.tools;
+            if (main.isConnected) {
+                await module.renderCreatorTool(this, section, main);
+                renderCreatorLiveReply(this, main);
+            }
+        } finally {
+            main.style.removeProperty('min-height');
         }
     }
 
