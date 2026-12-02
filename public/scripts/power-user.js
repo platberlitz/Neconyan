@@ -4679,13 +4679,13 @@ async function doRandomChat(_, tagName) {
         return randomIndex.toString();
     }
 
-    claimChatOpenRequest();
-    resetSelectedGroup();
     const characterId = getRandomCharacterId();
     if (!characterId) {
         toastr.error('No characters found');
         return;
     }
+    claimChatOpenRequest();
+    resetSelectedGroup();
     setCharacterId(characterId);
     setActiveCharacter(characters[characterId]?.avatar);
     setActiveGroup(null);

@@ -14286,7 +14286,8 @@ export async function renameCharacter(name = null, { silent = false, renameChats
 
             await eventSource.emit(event_types.CHARACTER_RENAMED, oldAvatar, newAvatar);
 
-            // Unload current character
+            // Unload current character. Renaming closes the chat, so an open still waiting does not reselect the old name.
+            claimChatOpenRequest();
             setCharacterId(undefined);
             // Reload characters list
             await getCharacters();

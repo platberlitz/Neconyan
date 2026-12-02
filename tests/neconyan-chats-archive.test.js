@@ -47,7 +47,7 @@ import {
     shapeChatRecords,
     sortRows,
 } from '../public/scripts/extensions/neconyan-chats-archive/src/core.js';
-const { navigateAndConfirm } = await import('../public/scripts/extensions/neconyan-chats-archive/src/ui.js');
+const { navigateAndConfirm, requireHostSelection } = await import('../public/scripts/extensions/neconyan-chats-archive/src/ui.js');
 
 const extensionRoot = new URL('../public/scripts/extensions/neconyan-chats-archive/', import.meta.url);
 const [entry, ui, manifestText, extensionsEndpoint] = await Promise.all([
@@ -767,6 +767,27 @@ describe('Neconyan Chats Archive navigation', () => {
         controller.abort();
         await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
         expect(ctx.eventSource.listenerCount(ctx.eventTypes.CHAT_CHANGED)).toBe(0);
+    });
+
+    // The host answers null when a newer chat open took over: the jump stops like a cancelled one, without
+    // reopening the previous chat over the newer one or saying it failed. A refused or failed open still fails.
+    test('a jump overtaken by a newer chat open stops quietly, a failed one still fails', async () => {
+        const ctx = context();
+        await expect(navigateAndConfirm(ctx, 'wanted', async () => {
+            requireHostSelection(null, 'Failed to select character');
+        })).rejects.toMatchObject({ name: 'AbortError' });
+        await expect(navigateAndConfirm(ctx, 'wanted', async () => {
+            requireHostSelection(false, 'Failed to select character');
+        })).rejects.toThrow('Failed to select character');
+        expect(() => requireHostSelection(true, 'Failed to select group')).not.toThrow();
+        expect(ctx.eventSource.listenerCount(ctx.eventTypes.CHAT_CHANGED)).toBe(0);
+    });
+
+    test('both kinds of jump check the host selection the same way', async () => {
+        const ui = await readFile(new URL('src/ui.js', extensionRoot), 'utf8');
+        expect(ui).toContain('requireHostSelection(selected, \'Failed to select group\');');
+        expect(ui).toContain('requireHostSelection(selected, \'Failed to select character\');');
+        expect(ui).not.toMatch(/if \(!selected\) \{\s*throw new Error\('Failed to select/);
     });
 });
 

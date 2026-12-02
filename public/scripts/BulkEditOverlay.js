@@ -28,6 +28,7 @@ import * as i18n from './i18n.js';
 import { formatInterfaceCount } from './localization-format.js';
 import { sendRoleplayLifecycle } from './roleplay-save-chain.js';
 import { uuidv4 } from './utils.js';
+import { claimChatOpenRequest } from './chat-open-requests.js';
 
 const { t } = i18n;
 
@@ -923,7 +924,11 @@ class BulkEditOverlay {
                 }
 
                 delete tag_map[id];
-                deletedSelectedGroup ||= String(selected_group) === id;
+                if (String(selected_group) === id) {
+                    // Deleting closes the chat, so an open still waiting does not reopen the deleted group over it.
+                    deletedSelectedGroup = true;
+                    claimChatOpenRequest();
+                }
             }
         } finally {
             if (deletedSelectedGroup) {

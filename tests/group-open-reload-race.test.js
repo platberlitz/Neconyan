@@ -5,7 +5,7 @@ import { parse } from 'acorn';
 import { expect, jest, test } from '@jest/globals';
 import { bindRoleplayAccount, roleplayAccountStamp, rememberRoleplayRead } from '../public/scripts/roleplay-save-chain.js';
 import { fingerprintMessages, rememberChatPatchBase } from '../public/scripts/chat-patch-save.js';
-import { claimChatOpenRequest } from '../public/scripts/chat-open-requests.js';
+import * as chatOpenRequests from '../public/scripts/chat-open-requests.js';
 
 const groupSource = fs.readFileSync(new URL('../public/scripts/group-chats.js', import.meta.url), 'utf8');
 const scriptSource = fs.readFileSync(new URL('../public/script.js', import.meta.url), 'utf8');
@@ -14,11 +14,21 @@ const extract = (source, names) => parse(source, { ecmaVersion: 'latest', source
     .map(row => source.slice(row.start, row.end)).join('\n');
 const groupOpens = extract(groupSource, ['validateGroup', 'reportVanishedGroupOpen', 'getGroupChat',
     'captureGroupGreetingValidity', 'emitGroupGreetingMessageEvents', 'openGroupById', 'openGroupChat',
-    'openSavedGroupChat']);
+    'openSavedGroupChat', 'deleteGroup']);
 const characterOpens = extract(scriptSource, ['selectCharacterById', 'openCharacterChat', 'openSavedCharacterChat',
-    'closeCurrentChat']);
+    'closeCurrentChat', 'renameCharacter']);
 const welcomeSource = fs.readFileSync(new URL('../public/scripts/welcome-screen.js', import.meta.url), 'utf8');
-const recentOpens = extract(welcomeSource, ['openRecentCharacterChat']);
+const recentOpens = extract(welcomeSource, ['openRecentCharacterChat', 'openPermanentAssistantChat']);
+const powerUserSource = fs.readFileSync(new URL('../public/scripts/power-user.js', import.meta.url), 'utf8');
+const slashSource = fs.readFileSync(new URL('../public/scripts/slash-commands.js', import.meta.url), 'utf8');
+const commandOpens = `${extract(powerUserSource, ['doRandomChat'])}\n${extract(slashSource, ['openChat'])}`;
+// The bulk editor deletes groups in a private class field; run it on its own with a stand-in for the editor.
+const bulkSource = fs.readFileSync(new URL('../public/scripts/BulkEditOverlay.js', import.meta.url), 'utf8');
+const bulkEditor = parse(bulkSource, { ecmaVersion: 'latest', sourceType: 'module' }).body
+    .map(row => row.declaration ?? row).find(row => row.id?.name === 'BulkEditOverlay');
+const bulkDeleteGroups = bulkEditor.body.body.find(member => member.key?.name === 'deleteGroups').value;
+const bulkDeletes = `var bulkDeleteGroups = (function () { return ${
+    bulkSource.slice(bulkDeleteGroups.start, bulkDeleteGroups.end)}; }).call({ browseState() {} });`;
 
 // A group list reload (getGroups) replaces every unchanged group with a fresh object holding the same data.
 const freshGroups = () => [
@@ -78,6 +88,8 @@ function setup() {
         addFreshGroupGreeting: () => -1, saveGroupChat: async () => true,
         select_group_chats() {}, syncCharacterMenuActiveEntity() {}, scrollReopenedChatToBottom: async () => {},
         flushPendingChatSavesForNavigation: async () => { await pause('flush', 'all'); return true; },
+        flushCharacterSaveDebounced: async () => true, unshallowCharacter: async () => {},
+        getCharacterChatName: character => character?.name, select_selected_character() {},
         setCharacterId: id => { runtime.this_chid = id; },
         setCharacterName() {}, setEditedMessageId() {}, cancelTtsPlay() {},
         resetSelectedGroup: () => { runtime.selected_group = null; },
@@ -107,21 +119,40 @@ function setup() {
                 return false;
             }
         },
-        claimChatOpenRequest, window: { dispatchEvent() {} }, CustomEvent: class { constructor(type) { this.type = type; } },
+        ...chatOpenRequests, window: { dispatchEvent() {} }, CustomEvent: class { constructor(type) { this.type = type; } },
         $: () => ({ val() {}, children: () => ({ text() {} }) }), updateRemoteChatName: async () => {},
         setActiveCharacter() {}, setActiveGroup() {}, select_rm_characters() {},
         event_types: { CHAT_CHANGED: 'chat_changed', GROUP_CHAT_CREATED: 'group_chat_created',
-            MESSAGE_RECEIVED: 'message_received', CHARACTER_MESSAGE_RENDERED: 'character_message_rendered' },
+            MESSAGE_RECEIVED: 'message_received', CHARACTER_MESSAGE_RENDERED: 'character_message_rendered',
+            GROUP_CHAT_DELETED: 'group_chat_deleted', CHARACTER_RENAMED: 'character_renamed' },
         eventSource: { emit: async (...args) => { events.push(args); } },
         getCurrentChatId: () => (runtime.selected_group
             ? runtime.groups.find(x => x.id === runtime.selected_group)?.chat_id
             : runtime.characters[runtime.this_chid]?.chat),
         saveSettingsDebounced() {}, hideWelcomeHome() {},
-        toastr: { error: jest.fn(), warning: jest.fn(), info: jest.fn() },
+        toastr: { error: jest.fn(), warning: jest.fn(), info: jest.fn(), success: jest.fn() },
         t: (strings, ...values) => strings.reduce((text, part, i) => text + part + (i < values.length ? values[i] : ''), ''),
+        // Deleting groups, renaming a character, /random, /go and the assistant's new chat.
+        sendRoleplayLifecycle: async () => ({ ok: true }), uuidv4: () => randomUUID(), getRequestHeaders: () => ({}),
+        fetch: async () => ({ ok: true, json: async () => ({ avatar: 'kit.png' }) }),
+        tag_map: {}, select_rm_info() {}, findTagIdByName: name => (name === 'pets' ? 'pets' : undefined),
+        resetChatState: () => { runtime.this_chid = undefined; },
+        getCharacters: async () => { await pause('chars', 'all'); },
+        callGenericPopup: async () => '', POPUP_TYPE: {}, Popup: { show: {} }, POPUP_RESULT: {},
+        getCharaFilename: (_, { manualAvatarKey }) => manualAvatarKey, renameTagKey() {},
+        world_info: {}, extension_settings: { note: {} }, active_character: 'cat.png',
+        delay: async () => {}, getCharacterNickname: () => '', renameGroupMember: async () => {},
+        renamePastChats: async () => {}, location: { reload: jest.fn() },
+        reloadCurrentChat: async () => {
+            generation++;
+            const character = runtime.characters[runtime.this_chid];
+            runtime.chat.splice(0, runtime.chat.length, { name: character.name, mes: `Hello from ${character.chat}` });
+            visibleMessages = messages();
+        },
+        getPermanentAssistantAvatar: () => 'cat.png', newAssistantChat: async () => {}, doNewChat: jest.fn(async () => {}),
     });
     Object.defineProperty(runtime, 'chatGeneration', { get: () => generation });
-    vm.runInContext(`${groupOpens}\n${characterOpens}\n${recentOpens}`, runtime);
+    vm.runInContext(`${groupOpens}\n${characterOpens}\n${recentOpens}\n${commandOpens}\n${bulkDeletes}`, runtime);
     const hold = (stage, id) => {
         let arrive;
         let release;
@@ -747,4 +778,220 @@ test('a recent chat that cannot be read still says so', async () => {
     await expect(opening).resolves.toBe(false);
     expect(runtime.toastr.warning).toHaveBeenCalledWith('Could not open that recent chat. Try again.');
     expect({ character: runtime.this_chid, messages: messages() }).toEqual({ character: undefined, messages: [] });
+});
+
+// Deleting the open group is the latest thing asked for, so a chat switch in it that is still waiting gives up quietly.
+const groupDeletes = [
+    ['deleting it', runtime => runtime.deleteGroup('A')],
+    ['deleting it in the bulk editor', runtime => runtime.bulkDeleteGroups(['A'])],
+];
+for (const [listing, removeFromList] of [['still listed', () => {}], ['gone', runtime => { runtime.groups.splice(0, 1); }]]) {
+    test.each(groupDeletes)(`a chat switch waiting in the open group ends quietly after %s (group ${listing})`, async (_name, remove) => {
+        const { runtime, hold, messages, visible } = setup();
+        await runtime.openGroupById('A');
+        runtime.editGroup.mockClear();
+        const saving = hold('flush', 'all');
+        const switching = runtime.openGroupChat('A', 'A2');
+        await saving.reached;
+        const reloading = hold('chars', 'all');
+        const deleting = remove(runtime);
+        await reloading.reached;
+        removeFromList(runtime);
+        reloading.release();
+        await deleting;
+        saving.release();
+        await switching;
+
+        expect({ selected: runtime.selected_group, messages: messages(), visible: visible() })
+            .toEqual({ selected: null, messages: [], visible: [] });
+        expect(runtime.editGroup).not.toHaveBeenCalled();
+        expect(runtime.toastr.error).not.toHaveBeenCalled();
+    });
+}
+
+// A group or chat that vanished is reported once, by the open that found it gone; a newer open of the same chat stops
+// there, while a newer open of anything else still opens.
+test.each([
+    ['the group', runtime => { runtime.groups.splice(0, 1); }, 'A2'],
+    // A group list reload brings a fresh copy of the group without the chat.
+    ['the chat', runtime => { runtime.groups[0] = { ...runtime.groups[0], chats: ['A2'] }; }, 'A1'],
+])('%s vanishing while two opens of it wait is reported once', async (_name, vanish, chatId) => {
+    const { runtime, hold, messages } = setup();
+    const loading = hold('get', 'A1');
+    const olderOpen = runtime.openGroupById('A');
+    await loading.reached;
+    const saving = hold('flush', 'all');
+    const newerOpen = runtime.openGroupChat('A', chatId);
+    await saving.reached;
+    vanish(runtime);
+    loading.release();
+    await expect(olderOpen).resolves.toBeNull();
+    saving.release();
+    await newerOpen;
+
+    expect(runtime.toastr.error).toHaveBeenCalledTimes(1);
+    expect({ selected: runtime.selected_group, messages: messages() }).toEqual({ selected: null, messages: [] });
+});
+
+test.each([
+    ['the group', runtime => { runtime.groups.splice(0, 1); }, runtime => runtime.selectCharacterById(1),
+        { selected: null, character: 1, messages: ['Hello from dog-1'] }],
+    ['the chat', runtime => { runtime.groups[0] = { ...runtime.groups[0], chats: ['A2'] }; }, runtime => runtime.openGroupChat('A', 'A2'),
+        { selected: 'A', character: undefined, messages: ['Hello from A2'] }],
+])('%s vanishing does not stop a newer open of something else', async (_name, vanish, newer, expected) => {
+    const { runtime, hold, messages } = setup();
+    const loading = hold('get', 'A1');
+    const olderOpen = runtime.openGroupById('A');
+    await loading.reached;
+    const saving = hold('flush', 'all');
+    const newerOpen = newer(runtime);
+    await saving.reached;
+    vanish(runtime);
+    loading.release();
+    await expect(olderOpen).resolves.toBeNull();
+    saving.release();
+    await newerOpen;
+
+    expect(runtime.toastr.error).toHaveBeenCalledTimes(1);
+    expect({ selected: runtime.selected_group, character: runtime.this_chid, messages: messages() }).toEqual(expected);
+});
+
+test('renaming the open character ends a chat switch for it that is still waiting', async () => {
+    const { runtime, hold, messages } = setup();
+    await runtime.selectCharacterById(0);
+    const saving = hold('flush', 'all');
+    const switching = runtime.openCharacterChat('cat-3');
+    await saving.reached;
+    const reloading = hold('chars', 'all');
+    const renaming = runtime.renameCharacter('Kit', { silent: true, renameChats: false });
+    await reloading.reached;
+    saving.release();
+    await switching;
+    // The reloaded list has the character under its new avatar.
+    runtime.characters[0] = { avatar: 'kit.png', name: 'Kit', chat: 'cat-1' };
+    reloading.release();
+    await expect(renaming).resolves.toBe(true);
+
+    expect({ character: runtime.this_chid, messages: messages() }).toEqual({ character: 0, messages: ['Hello from cat-1'] });
+    expect(runtime.location.reload).not.toHaveBeenCalled();
+});
+
+// /random and /go open a chat like a tap; a /random that finds nobody changes nothing.
+test('a /random that finds no character leaves a waiting open and the open group alone', async () => {
+    const { runtime, hold, messages } = setup();
+    await runtime.openGroupById('B');
+    const saving = hold('flush', 'all');
+    const opening = runtime.openGroupById('A');
+    await saving.reached;
+    await expect(runtime.doRandomChat(null, 'nobody')).resolves.toBeUndefined();
+    expect(runtime.selected_group).toBe('B');
+    saving.release();
+    await expect(opening).resolves.toBe(true);
+
+    expect(runtime.toastr.error).toHaveBeenCalledWith('No characters found');
+    expect({ selected: runtime.selected_group, messages: messages() }).toEqual({ selected: 'A', messages: ['Hello from A1'] });
+});
+
+test.each([
+    ['/random', runtime => { runtime.tag_map['dog.png'] = ['pets']; return runtime.doRandomChat(null, 'pets'); }],
+    ['/go', runtime => runtime.openChat(1)],
+])('%s replaces an open that is still waiting', async (_name, command) => {
+    const { runtime, hold, messages } = setup();
+    const saving = hold('flush', 'all');
+    const opening = runtime.openGroupById('A');
+    await saving.reached;
+    await command(runtime);
+    saving.release();
+    await expect(opening).resolves.toBeNull();
+
+    expect({ selected: runtime.selected_group, character: Number(runtime.this_chid), messages: messages() })
+        .toEqual({ selected: null, character: 1, messages: ['Hello from dog-1'] });
+});
+
+// Each open checks after saving the previous chat and again after closing it that nothing newer was asked for.
+const overtakenOpens = [
+    ['openSavedCharacterChat', async () => {}, runtime => runtime.openSavedCharacterChat('cat.png', 'cat-2'),
+        runtime => runtime.selectCharacterById(1),
+        { group: null, character: 1, chats: ['cat-1', 'dog-1'], groupChats: ['A1', 'B1'], messages: ['Hello from dog-1'] }],
+    ['openCharacterChat', runtime => runtime.selectCharacterById(0), runtime => runtime.openCharacterChat('cat-2'),
+        runtime => runtime.openCharacterChat('cat-3'),
+        { group: null, character: 0, chats: ['cat-3', 'dog-1'], groupChats: ['A1', 'B1'], messages: ['Hello from cat-3'] }],
+    ['selectCharacterById', async () => {}, runtime => runtime.selectCharacterById(0), runtime => runtime.openGroupById('B'),
+        { group: 'B', character: undefined, chats: ['cat-1', 'dog-1'], groupChats: ['A1', 'B1'], messages: ['Hello from B1'] }],
+    ['openSavedGroupChat', async () => {}, runtime => runtime.openSavedGroupChat('A', 'A2'), runtime => runtime.openGroupById('B'),
+        { group: 'B', character: undefined, chats: ['cat-1', 'dog-1'], groupChats: ['A1', 'B1'], messages: ['Hello from B1'] }],
+    ['openGroupChat', openGroupA, runtime => runtime.openGroupChat('A', 'A2'), runtime => runtime.openGroupChat('A', 'A3'),
+        { group: 'A', character: undefined, chats: ['cat-1', 'dog-1'], groupChats: ['A3', 'B1'], messages: ['Hello from A3'] }],
+    ['openGroupById', async () => {}, runtime => runtime.openGroupById('A'), runtime => runtime.selectCharacterById(1),
+        { group: null, character: 1, chats: ['cat-1', 'dog-1'], groupChats: ['A1', 'B1'], messages: ['Hello from dog-1'] }],
+];
+for (const [waitName, wait] of earlyWaits) {
+    test.each(overtakenOpens)(`%s stops when a newer open finishes while it is ${waitName}`,
+        async (_name, prepare, older, newer, expected) => {
+            const { runtime, hold, messages, visible } = setup();
+            await prepare(runtime);
+            const waiting = hold(wait, 'all');
+            const olderOpen = older(runtime);
+            await waiting.reached;
+            await newer(runtime);
+            waiting.release();
+            await olderOpen;
+
+            expect({
+                group: runtime.selected_group,
+                character: runtime.this_chid,
+                chats: runtime.characters.map(character => character.chat),
+                groupChats: runtime.groups.map(group => group.chat_id),
+                messages: messages(),
+            }).toEqual(expected);
+            expect(visible()).toEqual(expected.messages);
+        });
+}
+
+test.each([
+    ['a saved character chat', openGroupA, runtime => runtime.openGroupChat('A', 'A2'),
+        runtime => runtime.openSavedCharacterChat('dog.png', 'dog-2'),
+        { group: null, character: 1, chats: ['cat-1', 'dog-2'], groupChats: ['A1', 'B1'], messages: ['Hello from dog-2'] }],
+    ['a saved group chat', runtime => runtime.selectCharacterById(0), runtime => runtime.openCharacterChat('cat-2'),
+        runtime => runtime.openSavedGroupChat('B', 'B1'),
+        { group: 'B', character: undefined, chats: ['cat-1', 'dog-1'], groupChats: ['A1', 'B1'], messages: ['Hello from B1'] }],
+])('opening %s from a link replaces a chat switch that is still waiting', async (_name, prepare, older, newer, expected) => {
+    const { runtime, hold, messages } = setup();
+    await prepare(runtime);
+    const saving = hold('flush', 'all');
+    const olderOpen = older(runtime);
+    await saving.reached;
+    await newer(runtime);
+    saving.release();
+    await olderOpen;
+
+    expect({
+        group: runtime.selected_group,
+        character: runtime.this_chid,
+        chats: runtime.characters.map(character => character.chat),
+        groupChats: runtime.groups.map(group => group.chat_id),
+        messages: messages(),
+    }).toEqual(expected);
+});
+
+// The assistant's new chat starts only once the assistant is the open character.
+test('a new assistant chat is not started for a character tapped while the assistant was opening', async () => {
+    const { runtime, hold, messages } = setup();
+    const saving = hold('flush', 'all');
+    const starting = runtime.openPermanentAssistantChat();
+    await saving.reached;
+    await expect(runtime.selectCharacterById(1)).resolves.toBe(true);
+    saving.release();
+    await starting;
+
+    expect(runtime.doNewChat).not.toHaveBeenCalled();
+    expect({ character: runtime.this_chid, messages: messages() }).toEqual({ character: 1, messages: ['Hello from dog-1'] });
+});
+
+test('a new assistant chat starts once the assistant is open', async () => {
+    const { runtime } = setup();
+    await runtime.openPermanentAssistantChat();
+
+    expect(runtime.this_chid).toBe(0);
+    expect(runtime.doNewChat).toHaveBeenCalledWith({ deleteCurrentChat: false });
 });

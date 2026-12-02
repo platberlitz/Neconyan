@@ -3124,6 +3124,21 @@ async function runDeepSearch(ctx, state, ui) {
     }
 }
 
+/**
+ * Checks what the host answered when asked to select a chat's owner. Null means a newer chat open took over, so
+ * the jump stops like a cancelled one instead of reopening the previous chat over it or saying it failed.
+ * @param {boolean|null} selected The host's answer
+ * @param {string} failure Error message for a refused or failed selection
+ */
+export function requireHostSelection(selected, failure) {
+    if (selected === null) {
+        throw new DOMException('A newer chat open took over.', 'AbortError');
+    }
+    if (!selected) {
+        throw new Error(failure);
+    }
+}
+
 export function navigateAndConfirm(ctx, fileId, action, { signal, timeout = NAVIGATION_TIMEOUT_MS } = {}) {
     return new Promise((resolve, reject) => {
         let changed = false;
@@ -3260,9 +3275,7 @@ async function jumpToChat(ctx, state, row, control) {
                 await navigateAndConfirm(ctx, row.file_id, signal => runHostAction(async () => {
                     const selected = await groupChats.openGroupById(row.groupId);
                     signal.throwIfAborted();
-                    if (!selected) {
-                        throw new Error('Failed to select group');
-                    }
+                    requireHostSelection(selected, 'Failed to select group');
                     if (String(ctx.getCurrentChatId()) !== String(row.file_id)) {
                         await ctx.openGroupChat(row.groupId, row.file_id);
                         signal.throwIfAborted();
@@ -3282,9 +3295,7 @@ async function jumpToChat(ctx, state, row, control) {
                 await navigateAndConfirm(ctx, row.file_id, signal => runHostAction(async () => {
                     const selected = await ctx.selectCharacterById(index);
                     signal.throwIfAborted();
-                    if (!selected) {
-                        throw new Error('Failed to select character');
-                    }
+                    requireHostSelection(selected, 'Failed to select character');
                     if (String(ctx.getCurrentChatId()) !== String(row.file_id)) {
                         await ctx.openCharacterChat(row.file_id);
                         signal.throwIfAborted();

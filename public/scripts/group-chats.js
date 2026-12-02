@@ -148,7 +148,7 @@ import { importPresenceRecords } from './group-chat-heard-tools.js';
 import { buildNarratorReminder, getGroupMemberRole } from './group-chat-roles.js';
 import { renameGroupMemberFields, renameGroupSceneRecords } from './group-member-rename.js';
 import { appendComposerSendAdditions } from './composer-send-hooks.js';
-import { claimChatOpenRequest } from './chat-open-requests.js';
+import { claimChatOpenRequest, endChatOpensFor } from './chat-open-requests.js';
 
 export {
     selected_group,
@@ -1433,6 +1433,8 @@ async function reportVanishedGroupOpen(groupId, groupName, missingChatId = '', {
     toastr.error(missingChatId ? t`That chat is no longer in the group '${groupName}', so it could not open.`
         : t`The group '${groupName}' no longer exists, so it could not open.`);
     if (selected_group !== groupId) return;
+    // Its toast is shown; a newer open of the same group or chat waiting behind this one would only repeat it.
+    endChatOpensFor(groupId, missingChatId);
     resetSelectedGroup();
     incrementChatGeneration();
     chat.splice(0, chat.length);
@@ -1600,7 +1602,7 @@ export async function getGroupChat(groupId, reload = false, { switchMenu = true,
 export async function openSavedGroupChat(groupId, chatName, navigationGuard = () => true, { expectedSourceId = '', verifyTarget = () => true } = {}) {
     const findGroup = () => groups.find(item => String(item.id) === groupId && item.chats?.map(String).includes(chatName));
     if (!findGroup() || is_send_press || is_group_generating || !navigationGuard()) return false;
-    const request = claimChatOpenRequest();
+    const request = claimChatOpenRequest({ group: groupId, chat: chatName });
     if (!await flushPendingChatSavesForNavigation() || !navigationGuard() || !request.isLatest()) return false;
     setCharacterId(undefined);
     setCharacterName('');
@@ -3221,6 +3223,8 @@ async function deleteGroup(id) {
     }
 
     if (response.ok) {
+        // Deleting closes the chat, so an open still waiting does not reopen the deleted group over it.
+        claimChatOpenRequest();
         await clearChat();
         selected_group = null;
         delete tag_map[id];
@@ -4135,7 +4139,7 @@ export async function openGroupById(groupId, { switchMenu = true } = {}) {
         return true;
     }
 
-    const request = claimChatOpenRequest();
+    const request = claimChatOpenRequest({ group: groupId });
     if (!await flushPendingChatSavesForNavigation()) {
         return false;
     }
@@ -4443,7 +4447,7 @@ export async function openGroupChat(groupId, chatId) {
     // that gives up meanwhile and puts the group back does not count: this chat was asked for after it.
     const wasSelected = selected_group === groupId;
     const superseded = () => wasSelected && selected_group !== groupId;
-    const request = claimChatOpenRequest();
+    const request = claimChatOpenRequest({ group: groupId, chat: chatId });
     if (!await flushPendingChatSavesForNavigation() || !request.isLatest()) {
         return;
     }
