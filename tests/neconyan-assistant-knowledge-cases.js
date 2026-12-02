@@ -648,6 +648,7 @@ export const refreshedKnowledgeCases = [
     ['Are Scratchpad attachments included in a session export?', 'scratchpad.attachments', 'Session exports include attachments only when ticked'],
     ['Does Catelier share writing settings between drafts?', 'catelier.shared-settings', 'account-wide writing setup'],
     ['Is the Catelier Creator name shared across drafts?', 'catelier.shared-settings', 'plus the Creator name'],
+    ['Does Catelier change the library card Creator name to the shared one?', 'catelier.shared-settings', 'keeps its own Creator name unless that is blank'],
     ['Does Catelier export CCv3 character cards?', 'catelier.ccv3', 'spec is chara_card_v3 and spec_version is 3.0'],
     ['Does Download character JSON include my private Catelier notes?', 'catelier.ccv3', 'Dossier, private notes, interview text'],
     ['How do I insert a Companion kept-notes block at a prompt depth?', 'agents.kept-notes-placement', 'Insert the block at depth (0 to 99)'],

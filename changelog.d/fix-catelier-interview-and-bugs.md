@@ -1,0 +1,1 @@
+**Catelier** now saves, reopens and writes with very large lorebooks, so **Interview** and server writing no longer stop with 'This writing request is too large' or Safari's 'The string did not match the expected pattern'; library cards keep their own **Creator** name, the depth prompt reads **Depth prompt / Character’s Note**, and phone buttons and text boxes are easier to tap.
