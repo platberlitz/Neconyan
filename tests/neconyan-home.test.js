@@ -534,6 +534,7 @@ describe('assistant shortcuts without shipped characters', () => {
         const context = vm.createContext({
             characters: [{ avatar: 'my-character.png' }], assistantAvatarKey: 'assistant',
             accountStorage: { getItem: () => 'my-character.png' },
+            is_send_press: false, is_group_generating: false,
             selectCharacterById: async id => calls.push(['select', id]),
             doNewChat: async options => calls.push(['new', options]),
         });

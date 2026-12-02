@@ -3586,6 +3586,11 @@ export async function openPermanentAssistantChat() {
         await newAssistantChat({ temporary: true });
         return;
     }
+    // Switching character is refused without a word while a reply is coming, so say why here.
+    if (is_send_press || is_group_generating) {
+        toastr.info(t`Stop the current reply before starting a new chat.`);
+        return;
+    }
     // A newer open, or one that failed and already said so, leaves no assistant to start a chat for.
     if (!await selectCharacterById(characterId)) {
         return;

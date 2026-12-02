@@ -905,6 +905,9 @@ class BulkEditOverlay {
     };
 
     #deleteGroups = async (groupIds) => {
+        // Deleting the open group closes its chat, so an open still waiting does not reopen it. A chat tapped while
+        // the deletes wait for the server is newer and wins; the group is then closed only while still on screen.
+        const request = groupIds.includes(String(selected_group)) ? claimChatOpenRequest() : null;
         let deletedSelectedGroup = false;
 
         try {
@@ -924,14 +927,10 @@ class BulkEditOverlay {
                 }
 
                 delete tag_map[id];
-                if (String(selected_group) === id) {
-                    // Deleting closes the chat, so an open still waiting does not reopen the deleted group over it.
-                    deletedSelectedGroup = true;
-                    claimChatOpenRequest();
-                }
+                deletedSelectedGroup ||= String(selected_group) === id;
             }
         } finally {
-            if (deletedSelectedGroup) {
+            if (deletedSelectedGroup && (request?.isLatest() || groupIds.includes(String(selected_group)))) {
                 await clearChat();
                 resetSelectedGroup();
                 resetChatState();

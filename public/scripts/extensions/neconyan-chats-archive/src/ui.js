@@ -1,5 +1,6 @@
 import { mountSavedArchiveWork } from './saved-work.js';
 import { foldSearchText } from '../../../util/fuzzy-search.js';
+import { watchChatOpen } from '../../../chat-open-requests.js';
 import {
     createDefaultOrganization,
     filterRows,
@@ -3125,13 +3126,15 @@ async function runDeepSearch(ctx, state, ui) {
 }
 
 /**
- * Checks what the host answered when asked to select a chat's owner. Null means a newer chat open took over, so
- * the jump stops like a cancelled one instead of reopening the previous chat over it or saying it failed.
+ * Checks what the host answered when asked to select a chat's owner. The host answers null both when a newer chat
+ * open took over and when the open failed. Overtaken, the jump stops like a cancelled one instead of reopening the
+ * previous chat over the newer one or saying it failed; failed, it fails, so the previous chat comes back.
  * @param {boolean|null} selected The host's answer
  * @param {string} failure Error message for a refused or failed selection
+ * @param {{ overtaken: () => boolean }} opening From watchChatOpen(), taken just before asking the host
  */
-export function requireHostSelection(selected, failure) {
-    if (selected === null) {
+export function requireHostSelection(selected, failure, opening) {
+    if (selected === null && opening.overtaken()) {
         throw new DOMException('A newer chat open took over.', 'AbortError');
     }
     if (!selected) {
@@ -3273,9 +3276,10 @@ async function jumpToChat(ctx, state, row, control) {
             if (!alreadyOpen) {
                 navigationStarted = true;
                 await navigateAndConfirm(ctx, row.file_id, signal => runHostAction(async () => {
+                    const opening = watchChatOpen();
                     const selected = await groupChats.openGroupById(row.groupId);
                     signal.throwIfAborted();
-                    requireHostSelection(selected, 'Failed to select group');
+                    requireHostSelection(selected, 'Failed to select group', opening);
                     if (String(ctx.getCurrentChatId()) !== String(row.file_id)) {
                         await ctx.openGroupChat(row.groupId, row.file_id);
                         signal.throwIfAborted();
@@ -3293,9 +3297,10 @@ async function jumpToChat(ctx, state, row, control) {
             if (!alreadyOpen) {
                 navigationStarted = true;
                 await navigateAndConfirm(ctx, row.file_id, signal => runHostAction(async () => {
+                    const opening = watchChatOpen();
                     const selected = await ctx.selectCharacterById(index);
                     signal.throwIfAborted();
-                    requireHostSelection(selected, 'Failed to select character');
+                    requireHostSelection(selected, 'Failed to select character', opening);
                     if (String(ctx.getCurrentChatId()) !== String(row.file_id)) {
                         await ctx.openCharacterChat(row.file_id);
                         signal.throwIfAborted();

@@ -769,24 +769,31 @@ describe('Neconyan Chats Archive navigation', () => {
         expect(ctx.eventSource.listenerCount(ctx.eventTypes.CHAT_CHANGED)).toBe(0);
     });
 
-    // The host answers null when a newer chat open took over: the jump stops like a cancelled one, without
-    // reopening the previous chat over the newer one or saying it failed. A refused or failed open still fails.
+    // The host answers null both when a newer chat open took over and when the open failed. Overtaken, the jump
+    // stops like a cancelled one, without reopening the previous chat over the newer one or saying it failed.
+    // Refused or failed, it still fails, so the previous chat comes back.
     test('a jump overtaken by a newer chat open stops quietly, a failed one still fails', async () => {
         const ctx = context();
+        const overtaken = { overtaken: () => true };
+        const alone = { overtaken: () => false };
         await expect(navigateAndConfirm(ctx, 'wanted', async () => {
-            requireHostSelection(null, 'Failed to select character');
+            requireHostSelection(null, 'Failed to select character', overtaken);
         })).rejects.toMatchObject({ name: 'AbortError' });
         await expect(navigateAndConfirm(ctx, 'wanted', async () => {
-            requireHostSelection(false, 'Failed to select character');
+            requireHostSelection(null, 'Failed to select group', alone);
+        })).rejects.toThrow('Failed to select group');
+        await expect(navigateAndConfirm(ctx, 'wanted', async () => {
+            requireHostSelection(false, 'Failed to select character', overtaken);
         })).rejects.toThrow('Failed to select character');
-        expect(() => requireHostSelection(true, 'Failed to select group')).not.toThrow();
+        expect(() => requireHostSelection(true, 'Failed to select group', alone)).not.toThrow();
         expect(ctx.eventSource.listenerCount(ctx.eventTypes.CHAT_CHANGED)).toBe(0);
     });
 
     test('both kinds of jump check the host selection the same way', async () => {
         const ui = await readFile(new URL('src/ui.js', extensionRoot), 'utf8');
-        expect(ui).toContain('requireHostSelection(selected, \'Failed to select group\');');
-        expect(ui).toContain('requireHostSelection(selected, \'Failed to select character\');');
+        expect(ui).toContain('requireHostSelection(selected, \'Failed to select group\', opening);');
+        expect(ui).toContain('requireHostSelection(selected, \'Failed to select character\', opening);');
+        expect(ui.match(/const opening = watchChatOpen\(\);\n\s*const selected = await/g)).toHaveLength(2);
         expect(ui).not.toMatch(/if \(!selected\) \{\s*throw new Error\('Failed to select/);
     });
 });

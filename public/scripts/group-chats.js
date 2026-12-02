@@ -3212,6 +3212,9 @@ function activateNaturalOrder(members, input, lastMessage, allowSelfResponses, i
  */
 async function deleteGroup(id) {
     const group = groups.find((x) => x.id === id);
+    // Deleting closes the chat, so an open still waiting does not reopen the deleted group over it. A chat tapped
+    // while the delete waits for the server is newer and wins; the group is then closed only while still on screen.
+    const request = claimChatOpenRequest();
 
     const response = await sendRoleplayLifecycle('/api/groups/delete', { id }, uuidv4(),
         (body, signal) => fetch('/api/groups/delete', { method: 'POST', headers: getRequestHeaders(), body, signal }));
@@ -3223,18 +3226,23 @@ async function deleteGroup(id) {
     }
 
     if (response.ok) {
-        // Deleting closes the chat, so an open still waiting does not reopen the deleted group over it.
-        claimChatOpenRequest();
-        await clearChat();
-        selected_group = null;
+        const closeChat = request.isLatest() || selected_group === id;
+        if (closeChat) {
+            await clearChat();
+            selected_group = null;
+        }
         delete tag_map[id];
-        resetChatState();
-        await printMessages();
+        if (closeChat) {
+            resetChatState();
+            await printMessages();
+        }
         await getCharacters();
 
         select_rm_info('group_delete', id);
 
-        $('#rm_button_selected_ch').children('h2').text('');
+        if (closeChat) {
+            $('#rm_button_selected_ch').children('h2').text('');
+        }
     }
 }
 

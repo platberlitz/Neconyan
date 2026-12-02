@@ -430,6 +430,7 @@ describe('Renaming a character', () => {
         const ctx = {
             characters: [{ avatar: 'old.png', name: 'Old Name', data: { name: 'Old Name' } }],
             this_chid: 0,
+            selected_group: null,
             active_character: null,
             world_info: {},
             extension_settings: { note: {} },

@@ -14245,6 +14245,10 @@ export async function renameCharacter(name = null, { silent = false, renameChats
         return false;
     }
 
+    // Neconyan: renaming reopens the character, so an open still waiting does not reselect the old name. A chat
+    // tapped while the rename waits for the server is newer and wins.
+    const request = claimChatOpenRequest();
+    const renamedId = this_chid;
     const body = JSON.stringify({ avatar_url: oldAvatar, new_name: newValue });
     const response = await fetch('/api/characters/rename', {
         method: 'POST',
@@ -14286,9 +14290,13 @@ export async function renameCharacter(name = null, { silent = false, renameChats
 
             await eventSource.emit(event_types.CHARACTER_RENAMED, oldAvatar, newAvatar);
 
-            // Unload current character. Renaming closes the chat, so an open still waiting does not reselect the old name.
-            claimChatOpenRequest();
-            setCharacterId(undefined);
+            // Unload current character. The list reload would take its old avatar for a deleted character, so it is
+            // unloaded while it is still on screen even when a newer chat is about to replace it.
+            const reopen = request.isLatest();
+            const renamedOnScreen = !selected_group && String(this_chid) === String(renamedId);
+            if (reopen || renamedOnScreen) {
+                setCharacterId(undefined);
+            }
             // Reload characters list
             await getCharacters();
 
@@ -14297,17 +14305,25 @@ export async function renameCharacter(name = null, { silent = false, renameChats
 
             if (newChId !== -1) {
                 // Select the character after the renaming
-                await selectCharacterById(newChId);
+                let selected = true;
+                if (reopen) {
+                    selected = await selectCharacterById(newChId);
+                } else if (renamedOnScreen && this_chid === undefined && !selected_group) {
+                    // The newer chat is still saving the previous one; keep the renamed character until it takes over.
+                    setCharacterId(newChId);
+                    await selectCharacterById(newChId, { switchMenu: false });
+                }
 
                 // Async delay to update UI
                 await delay(1);
 
-                if (this_chid === undefined) {
+                // null: a newer chat open took over, so there is nothing to reselect.
+                if (reopen && selected !== null && this_chid === undefined) {
                     throw new Error('New character not selected');
                 }
 
                 // Also rename as a group member
-                const hasCharacterNickname = Boolean(getCharacterNickname(characters[this_chid]));
+                const hasCharacterNickname = Boolean(getCharacterNickname(characters[newChId]));
                 await renameGroupMember(oldAvatar, newAvatar, newValue.toString(), { preserveMessageName: hasCharacterNickname });
                 // Past messages speak under the Character name, which a Display name rename leaves as it is
                 const renamePastChatsConfirm = hasCharacterNickname
@@ -15431,6 +15447,11 @@ export async function openCharacterChat(file_name, { avatar = characters[this_ch
     if (!avatar) {
         return;
     }
+    // A list drawn for a character that was deleted or renamed since opens nothing and leaves the open chat alone.
+    if (!characters.some(character => character.avatar === avatar)) {
+        toastr.error(t`Character not found.`);
+        return;
+    }
     const request = claimChatOpenRequest();
     if (!await flushPendingChatSavesForNavigation() || !request.isLatest()) {
         return;
@@ -15444,6 +15465,14 @@ export async function openCharacterChat(file_name, { avatar = characters[this_ch
     if (selected_group || characters[characterId]?.avatar !== avatar) {
         characterId = characters.findIndex(character => character.avatar === avatar);
         if (characterId < 0) {
+            // It went while the previous chat closed: close what is left instead of leaving it blank.
+            resetSelectedGroup();
+            setCharacterId(undefined);
+            setCharacterName('');
+            chat_metadata = {};
+            syncCharacterMenuActiveEntity();
+            toastr.error(t`Character not found.`);
+            await eventSource.emit(event_types.CHAT_CHANGED, getCurrentChatId());
             return;
         }
         resetSelectedGroup();
