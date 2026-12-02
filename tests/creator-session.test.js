@@ -332,6 +332,24 @@ test('a damaged local recovery copy is reported, does not block opening and can 
     expect(session.recovery().draft.id).toBe('saved');
 });
 
+test('a damaged local recovery copy can be read exactly as stored without discarding it, and Discard still works', () => {
+    const session = new CreatorSession();
+    const damaged = '{"draft": {"schema": 1, "id": "broken", "card": {"data": {"name": "Mïra\u00a0\ud83d\udc31';
+    globalThis.localStorage.setItem(session.recoveryKey, damaged);
+    expect(session.recoveryText()).toBe(damaged);
+    expect(session.recoveryText()).toBe(damaged);
+    expect(session.recovery()).toMatchObject({ damaged: true, previous: false });
+    expect(globalThis.localStorage.getItem(session.recoveryKey)).toBe(damaged);
+    expect(session.recoveryText(true)).toBeNull();
+    session.discardRecovery();
+    expect(session.recoveryText()).toBeNull();
+    expect(session.recovery()).toBeNull();
+    globalThis.localStorage.getItem = () => { throw new Error('Storage is blocked.'); };
+    expect(session.recoveryText()).toBeNull();
+    owner = 'someone-else';
+    expect(() => session.recoveryText()).toThrow();
+});
+
 test('ordinary drafts are saved and kept on the device in the plain format older versions read', async () => {
     const session = new CreatorSession();
     session.draft = createCreatorDraft({ id: 'plain', card: { data: { name: 'Mira' } } });

@@ -93,14 +93,18 @@ export class CreatorSession {
         return stored;
     }
 
-    recovery(previous = false) {
+    /** The local recovery copy exactly as stored, readable or not, so a damaged copy can be saved before it is discarded. */
+    recoveryText(previous = false) {
         this.assertOwner();
-        let text;
         try {
-            text = localStorage.getItem(`${this.recoveryKey}${previous ? ':previous' : ''}`);
+            return localStorage.getItem(`${this.recoveryKey}${previous ? ':previous' : ''}`);
         } catch {
             return null;
         }
+    }
+
+    recovery(previous = false) {
+        const text = this.recoveryText(previous);
         if (!text) return null;
         // One damaged local copy must not block Catelier; it is reported and can be discarded.
         try {

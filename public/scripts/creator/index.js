@@ -8,6 +8,7 @@ import { startCreatorConversion, reviseCreatorConversion, creatorStepMessages, m
 import { renderCreatorQuestionsOption, creatorQuestionMessages, mergeCreatorQuestions, generateCreatorProposal } from './questions.js';
 import { compareCreatorChanges } from './conflicts.js';
 import { restoreCreatorBackup } from './backup.js';
+import { downloadCreatorFile, creatorRecoveryFileName } from './export.js';
 import { creatorPublicationCard, adoptCreatorComparedCard } from './embedded-book.js';
 import { rememberCreatorFocus, rememberCreatorViewport } from './viewport.js';
 import { creatorAutosaveDelay } from './autosave.js';
@@ -166,8 +167,14 @@ class CreatorWorkspace {
             this.status('The local recovery copy on this device is damaged and cannot be opened. Drafts saved to your account are not affected.', true);
             welcomeActions.append(button('Discard damaged local recovery', () => {
                 this.session.discardRecovery();
+                // The notice described the copy just discarded; home() shows it again if the copy is still there.
+                this.status('');
                 void this.run(() => this.home());
-            }, false, 'creator-chip-btn'));
+            }, false, 'creator-chip-btn'), button('Download it first', () => this.run(() => {
+                const text = this.session.recoveryText();
+                if (!text) throw new Error('The damaged local recovery copy is no longer on this device.');
+                downloadCreatorFile(text, creatorRecoveryFileName(text));
+            }), false, 'creator-chip-btn'));
         }
         if (recovery?.draft) {
             const name = recovery.draft.card.data.name;
