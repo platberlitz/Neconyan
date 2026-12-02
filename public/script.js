@@ -1874,7 +1874,8 @@ export async function selectCharacterById(id, { switchMenu = true } = {}) {
         const generation = chatGeneration;
         const loaded = await getChat({ switchMenu });
         if (loaded === false) {
-            // Neconyan: getChat claims one generation; any more means a newer open of this character owns it.
+            // Neconyan: getChat claims one generation. A further bump while this character is still selected means
+            // later work owns the chat (another open, a new chat or a reload, or a swipe once it shows), so leave it be.
             if (String(this_chid) === String(id) && chatGeneration === generation + 1) {
                 setCharacterId(undefined);
                 setCharacterName('');
@@ -15409,7 +15410,7 @@ export async function openCharacterChat(file_name) {
     $('#selected_chat_pole').val(file_name);
     const generation = chatGeneration;
     if (!await getChat()) {
-        // Neconyan: a newer open of this character took over while this one loaded; leave it alone.
+        // Neconyan: as in selectCharacterById, a further generation bump means later work owns this chat now.
         if (String(this_chid) === String(characterId) && chatGeneration !== generation + 1) {
             return;
         }

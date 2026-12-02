@@ -1610,7 +1610,9 @@ export async function openSavedGroupChat(groupId, chatName, navigationGuard = ()
     updateChatMetadata({}, true);
     const generation = getChatGeneration();
     const rollback = () => {
-        // getGroupChat claims one generation; any more means a newer open of this group owns it.
+        // getGroupChat claims one generation. A further bump while this group is still selected means later
+        // work owns the chat (another open, a new chat or a reload, or a swipe once it shows), so leave it be.
+        // reportVanishedGroupOpen deselects the group before its bump, so it never stops a rollback here.
         if (selected_group === group.id && getChatGeneration() !== generation + 1) {
             return;
         }
@@ -4129,12 +4131,21 @@ export async function openGroupById(groupId, { switchMenu = true } = {}) {
     setEditedMessageId(undefined);
     updateChatMetadata({}, true);
     const generation = getChatGeneration();
-    const opened = await getGroupChat(groupId, false, { switchMenu });
-    if (!opened) {
+    const rollback = () => {
         if (selected_group === groupId && getChatGeneration() === generation + 1) {
             resetSelectedGroup();
         }
         syncCharacterMenuActiveEntity();
+    };
+    let opened;
+    try {
+        opened = await getGroupChat(groupId, false, { switchMenu });
+    } catch (error) {
+        rollback();
+        throw error;
+    }
+    if (!opened) {
+        rollback();
         return null;
     }
     syncCharacterMenuActiveEntity();
@@ -4429,9 +4440,8 @@ export async function openGroupChat(groupId, chatId) {
     updateChatMetadata({}, true);
 
     const generation = getChatGeneration();
-    const opened = await getGroupChat(groupId);
-    if (superseded()) return;
-    if (!opened) {
+    const rollback = () => {
+        if (superseded()) return;
         if (selected_group === groupId && getChatGeneration() !== generation + 1) return;
         if (group.chat_id === chatId) {
             group.chat_id = previousChatId;
@@ -4441,6 +4451,17 @@ export async function openGroupChat(groupId, chatId) {
             resetSelectedGroup();
             syncCharacterMenuActiveEntity();
         }
+    };
+    let opened;
+    try {
+        opened = await getGroupChat(groupId);
+    } catch (error) {
+        rollback();
+        throw error;
+    }
+    if (superseded()) return;
+    if (!opened) {
+        rollback();
         return;
     }
     await editGroup(groupId, true, false);

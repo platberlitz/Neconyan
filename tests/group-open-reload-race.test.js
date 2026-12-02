@@ -371,3 +371,29 @@ test('a saved group chat that fails to load still rolls back its selection', asy
     expect(runtime.selected_group).toBeNull();
     expect(runtime.groups[0].chat_id).toBe('A1');
 });
+
+const nothingOpenYet = async () => {};
+
+test.each([
+    ['openGroupById', nothingOpenYet, runtime => runtime.openGroupById('A')],
+    ['openGroupChat', nothingOpenYet, runtime => runtime.openGroupChat('A', 'A2')],
+    ['openGroupChat on the group already open', runtime => runtime.openGroupById('A'), runtime => runtime.openGroupChat('A', 'A2')],
+])('a group open that throws while checking the group (%s) rolls back so the next tap loads it', async (_name, before, open) => {
+    const { runtime, messages } = setup();
+    await before(runtime);
+    const dateBefore = runtime.groups[0].date_last_chat;
+    // A member that no longer exists makes the check save the group, and that save fails.
+    runtime.groups[0].members.push('gone.png');
+    runtime.editGroup = jest.fn(async () => { throw new Error('group save failed'); });
+
+    await expect(open(runtime)).rejects.toThrow('group save failed');
+    expect(runtime.editGroup).toHaveBeenCalledWith('A', true, false);
+    expect(runtime.selected_group).toBeNull();
+    expect(runtime.groups[0].chat_id).toBe('A1');
+    expect(runtime.groups[0].date_last_chat).toBe(dateBefore);
+
+    runtime.editGroup = jest.fn(async () => true);
+    await expect(runtime.openGroupById('A')).resolves.toBe(true);
+    expect(runtime.selected_group).toBe('A');
+    expect(messages()).toEqual(['Hello from A1']);
+});
