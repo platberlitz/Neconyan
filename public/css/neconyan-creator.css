@@ -589,6 +589,14 @@ body.neconyan #right-nav-panel.openDrawer[data-menu-type="creator"] #sb_characte
     font-size: 0.84rem;
 }
 
+/* Phones zoom the page into any text box under 16px. */
+@media (max-width: 768px) {
+    #right-nav-panel #sb_character_creator_panel :is(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"]), textarea, select),
+    #right-nav-panel #sb_character_creator_panel .creator-mono-field .text_pole {
+        font-size: max(16px, 0.92rem);
+    }
+}
+
 #right-nav-panel #sb_character_creator_panel :focus-visible {
     outline: 2px solid var(--neco-ginger);
     outline-offset: 2px;
@@ -670,6 +678,16 @@ body.neconyan #right-nav-panel.openDrawer[data-menu-type="creator"] #sb_characte
     border-color: var(--neco-ginger);
     background: var(--neco-ginger);
     color: var(--neco-on-accent);
+}
+
+/* The circle and the pill keep their size; only the invisible touch area grows to 44px tall.
+   It stays inside the strip the pill keeps free for the button, so taps on the label still pick the format. */
+@media (max-width: 768px) {
+    #right-nav-panel #sb_character_creator_panel .creator-info-btn::before {
+        inset-block: -12px;
+        inset-inline-start: -6px;
+        inset-inline-end: -12px;
+    }
 }
 
 #right-nav-panel #sb_character_creator_panel .creator-info-tip {
@@ -911,6 +929,14 @@ body.neconyan #right-nav-panel.openDrawer[data-menu-type="creator"] #sb_characte
     background: var(--neco-surface);
 }
 
+/* After the compact sizes above, which would otherwise beat the phone button rule near the top. */
+@media (max-width: 768px) {
+    #right-nav-panel #sb_character_creator_panel .menu_button.creator-mini-btn,
+    #right-nav-panel #sb_character_creator_panel .menu_button.creator-cat-chip {
+        min-height: 44px;
+    }
+}
+
 #right-nav-panel #sb_character_creator_panel .creator-agent-order {
     margin: 0;
     padding: 6px 9px;
@@ -1055,7 +1081,7 @@ body.neconyan #right-nav-panel.openDrawer[data-menu-type="creator"] #sb_characte
 
 @media (max-width: 768px) {
     #right-nav-panel #sb_character_creator_panel .creator-choice-pill {
-        min-height: 36px;
+        min-height: 44px;
         padding: 6px 9px;
     }
 

@@ -3115,7 +3115,7 @@ function loadMewmoryStyles() {
     if (!style) {
         style = document.createElement('link');
         style.id = 'mewmory-css';
-        style.href = 'css/mewmory.css?v=20261218-character-display-name';
+        style.href = 'css/mewmory.css?v=20261218-catelier-fixes';
         document.head.append(style);
     }
     if (style.rel !== 'stylesheet') {
