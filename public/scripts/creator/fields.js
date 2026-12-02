@@ -17,7 +17,8 @@ export function button(text, action, primary = false, extraClass = '') {
     return node;
 }
 
-export function expandField(input, label) {
+/** `writing: false` keeps the editor plain, for fields such as searches that take no macros. */
+export function expandField(input, label, { writing = true } = {}) {
     const i18n = globalThis.SillyTavern?.getContext?.();
     const translate = i18n?.translate ?? (text => text);
     const selection = [input.selectionStart, input.selectionEnd];
@@ -48,7 +49,7 @@ export function expandField(input, label) {
         update();
     });
     const toolbar = element('div', 'creator-actions creator-fullscreen-toolbar');
-    for (const macro of ['{{char}}', '{{user}}', '{{poss}}', '{{charposs}}']) {
+    for (const macro of writing ? ['{{char}}', '{{user}}', '{{poss}}', '{{charposs}}'] : []) {
         const insert = button(macro, () => {
             editor.setRangeText(macro, editor.selectionStart, editor.selectionEnd, 'end');
             editor.dispatchEvent(new Event('input'));
@@ -72,13 +73,20 @@ export function expandField(input, label) {
             if (dialog.isConnected) count.textContent = translate('Token count unavailable. Your text is unchanged.');
         } finally { tokens.disabled = false; }
     }, false, 'creator-chip-btn');
-    toolbar.append(tokens, count);
+    if (writing) toolbar.append(tokens);
+    toolbar.append(count);
     const close = () => dialog.close();
+    // A one-line field cannot hold a line break, so Enter finishes instead.
+    if (input.tagName === 'INPUT') editor.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' || event.isComposing) return;
+        event.preventDefault();
+        close();
+    });
     const header = element('header', 'creator-actions creator-fullscreen-header');
     header.append(title, button('Done', close, true, 'creator-chip-btn'));
     dialog.append(header, editor, toolbar);
     // Keeping the modal inside the drawer also respects its outside-click policy.
-    input.closest('#sb_character_creator_panel').append(dialog);
+    (input.closest('#sb_character_creator_panel') ?? document.body).append(dialog);
     dialog.addEventListener('close', () => {
         input.removeEventListener('creator-output', refresh);
         input.dispatchEvent(new Event('change', { bubbles: true }));
@@ -96,6 +104,18 @@ export function expandField(input, label) {
     editor.setSelectionRange(...selection);
 }
 
+/** The fullscreen button for a text control. Double-clicking a text area opens the same editor; one-line inputs keep double-click for selecting a word. */
+export function expandButton(input, label, options) {
+    const expand = button('', () => expandField(input, label, options), false, 'creator-chip-btn');
+    const icon = element('i', 'fa-solid fa-expand');
+    icon.setAttribute('aria-hidden', 'true');
+    expand.append(icon);
+    expand.title = `Expand ${label}`;
+    expand.setAttribute('aria-label', `Expand ${label}`);
+    if (input.tagName === 'TEXTAREA') input.addEventListener('dblclick', () => expandField(input, label, options));
+    return expand;
+}
+
 /** Every text input except Display name gets the same fullscreen affordance. */
 export function textField(label, value, change, { name = false, rows = 4, hint = '', placeholder = '', className = '', macros = false } = {}) {
     const wrapper = element('div', ['creator-field', name || rows === 1 ? 'creator-field-compact' : '', className].filter(Boolean).join(' '));
@@ -111,16 +131,7 @@ export function textField(label, value, change, { name = false, rows = 4, hint =
     const title = element('label', '', label);
     title.htmlFor = input.id;
     heading.append(title);
-    if (!name) {
-        const expand = button('', () => expandField(input, label), false, 'creator-chip-btn');
-        const icon = element('i', 'fa-solid fa-expand');
-        icon.setAttribute('aria-hidden', 'true');
-        expand.append(icon);
-        expand.title = `Expand ${label}`;
-        expand.setAttribute('aria-label', `Expand ${label}`);
-        heading.append(expand);
-        input.addEventListener('dblclick', () => expandField(input, label));
-    }
+    if (!name) heading.append(expandButton(input, label));
     let kept = input.value;
     input.addEventListener('input', () => {
         if (withCreatorTextEdit(input.id, () => change(input.value)) !== false) {

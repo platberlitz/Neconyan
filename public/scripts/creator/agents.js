@@ -1,6 +1,6 @@
 import { translate, rendered } from './captions.js';
 import { formatLocaleSlots } from '../localization-format.js';
-import { element, button } from './fields.js';
+import { element, button, expandButton } from './fields.js';
 import { creatorAgentTargets, startCreatorAgentProcessing } from './agent-processing.js';
 import { foldSearchText } from '../util/fuzzy-search.js';
 
@@ -47,14 +47,16 @@ export async function renderCreatorAgents(workspace, main) {
     });
     clearAgentsBtn.classList.add('creator-mini-btn');
     clearAgentsBtn.setAttribute('aria-label', 'Clear selected agents');
-    agentActions.append(agentSummary, clearAgentsBtn);
-    searchHead.append(searchLabel, agentActions);
 
     const searchInput = element('input', 'text_pole creator-input creator-agent-search');
     searchInput.type = 'search';
     searchInput.id = searchInputId;
     searchInput.placeholder = 'Search agent names';
     searchInput.setAttribute('aria-label', 'Find an agent');
+    const expandSearch = expandButton(searchInput, 'Find an agent', { writing: false });
+    expandSearch.classList.add('creator-mini-btn');
+    agentActions.append(agentSummary, expandSearch, clearAgentsBtn);
+    searchHead.append(searchLabel, agentActions);
     searchWrap.append(searchHead, searchInput);
     agentBox.append(searchWrap);
 

@@ -16,7 +16,7 @@ import { translate, rendered } from './captions.js';
 import { formatLocaleSlots } from '../localization-format.js';
 import { purrkDepthCaption, purrkDisplayLabel } from '../purrks/captions.js';
 import { requestCreatorReply } from './assistant.js';
-import { button, element } from './fields.js';
+import { button, element, expandButton } from './fields.js';
 
 const MODE_LABELS = Object.freeze({
     always: 'Always active',
@@ -62,9 +62,23 @@ function appendPurrks(current, candidates, { source = '', dedupePrompts = false 
     return added;
 }
 
-function field(labelText, control) {
-    const wrapper = element('label', 'neconyan-purrk-field');
-    wrapper.append(element('span', '', labelText), control);
+let fieldIds = 0;
+
+function field(labelText, control, { expand = false } = {}) {
+    if (!expand) {
+        const wrapper = element('label', 'neconyan-purrk-field');
+        wrapper.append(element('span', '', labelText), control);
+        return wrapper;
+    }
+    // The expand button sits beside the label, not inside it, so the control keeps its own name.
+    const wrapper = element('div', 'neconyan-purrk-field');
+    const heading = element('div', 'neconyan-purrk-field-heading');
+    const label = element('label');
+    control.id ||= `neconyan-purrk-field-${++fieldIds}`;
+    label.htmlFor = control.id;
+    label.append(element('span', '', labelText));
+    heading.append(label, expandButton(control, labelText));
+    wrapper.append(heading, control);
     return wrapper;
 }
 
@@ -292,7 +306,7 @@ function renderCreatorPurrkCard(workspace, item, index, expandedIds) {
     const placeSelect = selectControl(PURRK_PLACEMENTS.map(placement => [placement, PLACEMENT_LABELS[placement] || placement]), item.placement);
     placeSelect.addEventListener('change', () => updateItem(target => { target.placement = placeSelect.value; }, true));
 
-    grid.append(field('Label', labelInput), field('Activation mode', modeSelect), field('Placement', placeSelect));
+    grid.append(field('Label', labelInput, { expand: true }), field('Activation mode', modeSelect), field('Placement', placeSelect));
 
     if (item.placement === 'depth') {
         const depthInput = element('input', 'text_pole');
@@ -322,7 +336,7 @@ function renderCreatorPurrkCard(workspace, item, index, expandedIds) {
         kwInput.placeholder = 'flustered, blush, compliment';
         kwInput.value = (item.keywords || []).join(', ');
         kwInput.addEventListener('change', () => updateItem(target => { target.keywords = kwInput.value; }));
-        details.append(field('Keywords (comma-separated)', kwInput));
+        details.append(field('Keywords (comma-separated)', kwInput, { expand: true }));
     }
 
     if (item.mode === 'scene') {
@@ -331,7 +345,7 @@ function renderCreatorPurrkCard(workspace, item, index, expandedIds) {
         condInput.placeholder = 'Activate when the conversation becomes tense or defensive';
         condInput.value = item.condition || '';
         condInput.addEventListener('change', () => updateItem(target => { target.condition = condInput.value; }));
-        details.append(field('Scene trigger condition (when Scene AI switches this on)', condInput));
+        details.append(field('Scene trigger condition (when Scene AI switches this on)', condInput, { expand: true }));
     }
 
     const promptArea = element('textarea', 'text_pole');
@@ -339,14 +353,14 @@ function renderCreatorPurrkCard(workspace, item, index, expandedIds) {
     promptArea.placeholder = 'Instructions added to the prompt while this Purrk is on...';
     promptArea.value = item.prompt || '';
     promptArea.addEventListener('change', () => updateItem(target => { target.prompt = promptArea.value; }));
-    details.append(field('Prompt directive', promptArea));
+    details.append(field('Prompt directive', promptArea, { expand: true }));
 
     const negArea = element('textarea', 'text_pole');
     negArea.rows = 2;
     negArea.placeholder = 'Optional transition note for the turn right after this Purrk switches off...';
     negArea.value = item.negativePrompt || '';
     negArea.addEventListener('change', () => updateItem(target => { target.negativePrompt = negArea.value; }));
-    details.append(field('Aftermath prompt (optional, used for one turn after it switches off)', negArea));
+    details.append(field('Aftermath prompt (optional, used for one turn after it switches off)', negArea, { expand: true }));
 
     const actionsRow = element('div', 'neconyan-purrk-actions-row');
     const deleteBtn = button('Delete Purrk', () => {

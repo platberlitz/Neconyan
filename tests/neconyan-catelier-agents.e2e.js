@@ -34,7 +34,21 @@ for (const phone of [false, true]) {
         await expect(creator.getByLabel('Catelier first test agent', { exact: true })).toBeChecked();
         await expect(creator.getByLabel('Catelier second test agent', { exact: true })).toBeChecked();
         await expect(creator.getByLabel('Description', { exact: true })).toBeChecked();
-        await expect(creator.getByRole('button', { name: 'Expand Find an agent', exact: true })).toHaveCount(0);
+        await creator.getByLabel('Find an agent', { exact: true }).fill('Catelier');
+        await creator.getByRole('button', { name: 'Expand Find an agent', exact: true }).click();
+        const expandedSearch = creator.locator('.creator-fullscreen .creator-expanded-input');
+        await expect(expandedSearch).toBeFocused();
+        await expect(expandedSearch).toHaveValue('Catelier');
+        await expect(creator.locator('.creator-fullscreen').getByRole('button', { name: 'Count tokens', exact: true })).toHaveCount(0);
+        await expandedSearch.fill('second test');
+        // The list behind the editor filters while the author types.
+        await expect(creator.getByLabel('Catelier first test agent', { exact: true })).toBeHidden();
+        await expect(creator.getByLabel('Catelier second test agent', { exact: true })).toBeAttached();
+        await expandedSearch.press('Enter');
+        await expect(creator.locator('.creator-fullscreen')).toHaveCount(0);
+        await expect(creator.getByLabel('Find an agent', { exact: true })).toHaveValue('second test');
+        await expect(creator.getByLabel('Find an agent', { exact: true })).toBeFocused();
+        await creator.getByLabel('Find an agent', { exact: true }).fill('Catelier');
         await expect(creator.locator('.creator-agent-pill.is-selected .creator-agent-step-badge')).toHaveText(['1', '2']);
         await expect(creator.getByRole('group', { name: 'Fields to post-process', exact: true }).locator('.creator-choice-subgroup--disabled').getByLabel('Personality', { exact: true })).toBeDisabled();
         const checkboxRadius = await creator.getByLabel('Catelier first test agent', { exact: true }).evaluate(node => getComputedStyle(node).borderRadius);
