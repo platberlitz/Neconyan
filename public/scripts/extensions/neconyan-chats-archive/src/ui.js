@@ -1,6 +1,6 @@
 import { mountSavedArchiveWork } from './saved-work.js';
 import { foldSearchText } from '../../../util/fuzzy-search.js';
-import { markChatOpenRequests } from '../../../chat-open-requests.js';
+import { followRenamedCharacter, markChatOpenRequests } from '../../../chat-open-requests.js';
 import {
     createDefaultOrganization,
     filterRows,
@@ -3207,6 +3207,17 @@ export function navigateAndConfirm(ctx, fileId, action, { signal, timeout = NAVI
     });
 }
 
+/**
+ * The avatar a character is listed under now, following renames made since it was read; '' once it is gone.
+ * @param {object} ctx Host context
+ * @param {string} [avatar] The avatar as it was read
+ */
+function currentCharacterAvatar(ctx, avatar) {
+    const isListed = candidate => ctx.characters.some(character => character.avatar === candidate);
+    const current = avatar ? followRenamedCharacter(avatar, isListed) : '';
+    return isListed(current) ? current : '';
+}
+
 async function restorePreviousChat(ctx, host, groupChats, previous) {
     try {
         if (previous.groupId != null) {
@@ -3217,15 +3228,16 @@ async function restorePreviousChat(ctx, host, groupChats, previous) {
                 host.setActiveGroup(previous.groupId);
             }
         } else {
-            const characterIndex = previous.characterAvatar
-                ? ctx.characters.findIndex(character => character.avatar === previous.characterAvatar)
+            const characterAvatar = currentCharacterAvatar(ctx, previous.characterAvatar);
+            const characterIndex = characterAvatar
+                ? ctx.characters.findIndex(character => character.avatar === characterAvatar)
                 : -1;
             if (characterIndex >= 0) {
                 if (await ctx.selectCharacterById(characterIndex)) {
                     if (previous.chatId) {
                         await ctx.openCharacterChat(previous.chatId);
                     }
-                    host.setActiveCharacter(previous.characterAvatar);
+                    host.setActiveCharacter(characterAvatar);
                 }
             } else if (groupChats.selected_group != null || (Number.isInteger(Number(host.this_chid)) && Number(host.this_chid) >= 0)) {
                 await ctx.closeCurrentChat();
@@ -3316,7 +3328,7 @@ async function jumpToChat(ctx, state, row, control) {
             if (index === -1) {
                 throw new Error(`Character not found for avatar: ${row.avatar}`);
             }
-            ownerStillListed = () => ctx.characters.some(character => character.avatar === row.avatar);
+            ownerStillListed = () => Boolean(currentCharacterAvatar(ctx, row.avatar));
             const alreadyOpen = String(host.this_chid) === String(index) && String(ctx.getCurrentChatId()) === String(row.file_id);
             if (!alreadyOpen) {
                 navigationStarted = true;
@@ -3357,11 +3369,13 @@ async function jumpToChat(ctx, state, row, control) {
         if (!cancelled && navigationStarted && !navigationConfirmed && host && groupChats && previous) {
             await restorePreviousChat(ctx, host, groupChats, previous);
         }
-        // An owner deleted while the jump ran has already been reported by the host, as Home's recent chats show it.
-        const ownerGone = Boolean(ownerStillListed) && !ownerStillListed();
-        if (error?.name !== 'AbortError' && !ownerGone) {
+        if (error?.name !== 'AbortError') {
             console.error('[Chat Archive] failed to open chat:', error);
-            globalThis.toastr?.error(tr(ctx, 'Could not open this chat. The archive is still available.'));
+            // An owner deleted while the jump ran has already been reported by the host, as Home's recent chats show it.
+            const ownerGone = Boolean(ownerStillListed) && !ownerStillListed();
+            if (!ownerGone) {
+                globalThis.toastr?.error(tr(ctx, 'Could not open this chat. The archive is still available.'));
+            }
         }
     } finally {
         // ponytail: keep the lock until uncancellable timed-out host work settles.

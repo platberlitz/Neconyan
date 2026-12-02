@@ -34,7 +34,7 @@ const archiveSource = fs.readFileSync(new URL('../public/scripts/extensions/neco
     import.meta.url), 'utf8');
 const archiveJumps = `var popup = null; var hostNavigationPending = null; var NAVIGATION_TIMEOUT_MS = 15000;
 ${extract(archiveSource, ['tr', 'stopIfOvertaken', 'requireHostSelection', 'navigateAndConfirm',
-        'restorePreviousChat', 'jumpToChat'])
+        'currentCharacterAvatar', 'restorePreviousChat', 'jumpToChat'])
         .replace('import(\'../../../../script.js\')', 'archiveHost()')
         .replace('import(\'../../../group-chats.js\')', 'archiveGroupChats()')}`;
 
@@ -1710,6 +1710,11 @@ test('a recent chat whose character is deleted while it opens says so once', asy
     expect({ character: runtime.this_chid, messages: messages() }).toEqual({ character: undefined, messages: [] });
 });
 
+// The archive's own log of why a jump failed, which stays even when the toast is left to the host.
+const archiveLogs = runtime => runtime.console.error.mock.calls
+    .filter(([text]) => text === '[Chat Archive] failed to open chat:')
+    .map(([, error]) => error?.message);
+
 // The archive remembers the chat it came from by character, not by place in the list: a character deleted while a
 // jump runs moves every character after it, and the jump must still put back the one that was open.
 test.each([
@@ -1734,6 +1739,7 @@ test.each([
         expect({ character: runtime.this_chid, avatar: runtime.characters[runtime.this_chid]?.avatar, messages: messages() })
             .toEqual(expected);
         expect(runtime.toastr.error.mock.calls.map(([text]) => text)).toEqual(['Character not found.']);
+        expect(archiveLogs(runtime)).toEqual(['Failed to select character']);
     });
 
 test('an archive jump to a character whose chat cannot be read puts the previous chat back and says so', async () => {
@@ -1748,4 +1754,35 @@ test('an archive jump to a character whose chat cannot be read puts the previous
 
     expect({ character: runtime.this_chid, messages: messages() }).toEqual({ character: 1, messages: ['Hello from dog-1'] });
     expect(runtime.toastr.error.mock.calls.map(([text]) => text)).toEqual(['Error: chat read failed', archiveError]);
+});
+
+// A character renamed while a jump runs is still the same character: the host records the rename and reloads the
+// list, as renameCharacter does, and the archive follows that rename for both the chat it opens and the one it left.
+const renamedMidJump = runtime => {
+    runtime.noteRenamedCharacter('cat.png', 'kit.png');
+    runtime.characters[0] = { avatar: 'kit.png', name: 'Kit', chat: 'cat-1' };
+};
+
+test.each([
+    ['a character renamed on the way still says so', 1, { kind: 'character', avatar: 'cat.png', file_id: 'cat-1' },
+        ['char', 'cat-1'], { character: 1, avatar: 'dog.png', messages: ['Hello from dog-1'] }, ['character', 'dog.png']],
+    ['the previous character renamed on the way puts that character back', 0,
+        { kind: 'character', avatar: 'dog.png', file_id: 'dog-1' }, ['char', 'dog-1'],
+        { character: 0, avatar: 'kit.png', messages: ['Hello from cat-1'] }, ['character', 'kit.png']],
+])('an archive jump whose chat cannot be read and %s', async (_name, previous, row, [stage, id], expected, active) => {
+    const { runtime, hold, messages } = setup();
+    await expect(runtime.selectCharacterById(previous)).resolves.toBe(true);
+    const jump = archiveJumper(runtime);
+    const reading = hold(stage, id);
+    const jumping = jump(row);
+    await reading.reached;
+    renamedMidJump(runtime);
+    reading.fail(new Error('chat read failed'));
+    await jumping;
+
+    expect({ character: runtime.this_chid, avatar: runtime.characters[runtime.this_chid]?.avatar, messages: messages() })
+        .toEqual(expected);
+    expect(runtime.archiveActive).toEqual(active);
+    expect(runtime.toastr.error.mock.calls.map(([text]) => text)).toEqual(['Error: chat read failed', archiveError]);
+    expect(archiveLogs(runtime)).toEqual(['Failed to select character']);
 });
