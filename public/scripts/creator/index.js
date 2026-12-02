@@ -8,7 +8,7 @@ import { startCreatorConversion, reviseCreatorConversion, creatorStepMessages, m
 import { renderCreatorQuestionsOption, creatorQuestionMessages, mergeCreatorQuestions, generateCreatorProposal } from './questions.js';
 import { compareCreatorChanges } from './conflicts.js';
 import { restoreCreatorBackup } from './backup.js';
-import { downloadCreatorFile, creatorRecoveryFileName } from './export.js';
+import { downloadCreatorFile, creatorRecoveryFileName, creatorDamagedRecoveryNotice } from './export.js';
 import { creatorPublicationCard, adoptCreatorComparedCard } from './embedded-book.js';
 import { rememberCreatorFocus, rememberCreatorViewport } from './viewport.js';
 import { creatorAutosaveDelay } from './autosave.js';
@@ -128,8 +128,10 @@ class CreatorWorkspace {
 
     async home() {
         clearTimeout(this.timer);
+        let saveFailed = false;
         if (this.session.draft) {
             try { await this.session.save(); } catch (error) {
+                saveFailed = true;
                 this.status(`${error.message} Your local draft remains available under Recover.`, true);
             }
         }
@@ -163,11 +165,14 @@ class CreatorWorkspace {
         welcomeActions.append(restore);
         const stored = this.session.draft ? null : this.session.recovery();
         const recovery = this.session.draft ? { draft: this.session.draft, revision: this.session.revision, pending: this.session.pending } : stored?.damaged ? null : stored;
+        const previousRecovery = this.session.recovery(true);
+        // Damaged copies share the one status line, which a failed save above keeps for its own message.
+        const notice = creatorDamagedRecoveryNotice(stored?.damaged, previousRecovery?.damaged && !saveFailed);
+        if (notice) this.status(notice, true);
         if (stored?.damaged) {
-            this.status('The local recovery copy on this device is damaged and cannot be opened. Drafts saved to your account are not affected.', true);
             welcomeActions.append(button('Discard damaged local recovery', () => {
                 this.session.discardRecovery();
-                // The notice described the copy just discarded; home() shows it again if the copy is still there.
+                // The notice described the copy just discarded; home() shows whichever notice still applies.
                 this.status('');
                 void this.run(() => this.home());
             }, false, 'creator-chip-btn'), button('Download it first', () => this.run(() => {
@@ -189,7 +194,6 @@ class CreatorWorkspace {
             recover.setAttribute('data-i18n-ignore', '');
             welcomeActions.append(recover);
         }
-        const previousRecovery = this.session.recovery(true);
         // A damaged previous copy can only be cleared; restoring it would fail.
         if (previousRecovery?.draft && !previousRecovery.damaged) welcomeActions.append(button('Recover previous local version', () => this.run(async () => {
             this.session.restore(previousRecovery); this.render();

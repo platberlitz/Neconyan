@@ -120,6 +120,12 @@ for (const phone of [false, true]) {
         const download = creator.getByRole('button', { name: 'Download it first', exact: true });
         await expect(download).toBeVisible();
         await expect(creator.getByRole('button', { name: 'Recover previous local version', exact: true })).toHaveCount(0);
+        // The damaged previous copy is explained in the same notice a damaged current copy uses.
+        const status = creator.locator('.creator-status');
+        const notice = 'The previous local recovery copy on this device is damaged and cannot be opened. Download it first to keep a copy as a file, then clear it to remove it. Drafts saved to your account are not affected.';
+        await expect(status).toHaveCount(1);
+        await expect(status.locator('span')).toHaveText(notice);
+        await expect(status).toHaveAttribute('data-error', 'true');
         const actions = await creator.locator('.creator-welcome-actions > *').evaluateAll(nodes => nodes.map(node => node.textContent.trim()));
         expect(actions.indexOf('Download it first')).toBe(actions.indexOf('Clear previous local recovery') + 1);
         // As tall as Clear beside it, and a full touch target on phones.
@@ -132,11 +138,11 @@ for (const phone of [false, true]) {
         const file = await downloaded;
         expect(file.suggestedFilename()).toMatch(/^catelier-damaged-previous-recovery-old-draft-\d{4}-\d{2}-\d{2}\.json$/);
         expect((await fs.readFile(await file.path())).equals(Buffer.from(damaged, 'utf8'))).toBe(true);
-        // Downloading keeps both copies; only Clear removes the previous one.
+        // Downloading keeps both copies and the notice; only Clear removes the previous one.
         expect(await stored()).toEqual([current, damaged]);
+        await expect(status.locator('span')).toHaveText(notice);
         // Opening another draft while the previous copy is kept asks for it to be cleared first.
         await creator.locator('.creator-draft-open').first().click();
-        const status = creator.locator('.creator-status');
         await expect(status).toContainText('clear the previous local version');
         await clear.click();
         await creator.getByRole('button', { name: 'Confirm clear previous local recovery', exact: true }).click();
@@ -146,5 +152,39 @@ for (const phone of [false, true]) {
         // The notice that asked for the previous copy to be cleared goes with it.
         await expect(status).toBeHidden();
         expect(await stored()).toEqual([current, null]);
+    });
+
+    test(`Creator explains two damaged local recovery copies in one notice and updates it as each goes on ${phone ? 'phone' : 'desktop'}`, async ({ app }) => {
+        test.setTimeout(120000);
+        const account = await app.account({ phone });
+        const key = 'neconyan.creator.recovery:default-user';
+        const damaged = '{"draft": {"schema": 1, "id": "old_draft", "card": {"data": {"name": "Mira\u00a0Vale 🐾", "description": "cut off';
+        const page = await account.open({ workspace: false });
+        await page.evaluate(([key, damaged]) => {
+            localStorage.setItem(key, damaged.replace('old_draft', 'broken_draft'));
+            localStorage.setItem(`${key}:previous`, damaged);
+        }, [key, damaged]);
+        const stored = () => page.evaluate(key => [localStorage.getItem(key), localStorage.getItem(`${key}:previous`)], key);
+        await page.getByRole('button', { name: 'Choose a character', exact: true }).click();
+        await page.locator('#sb_character_tab_creator').click();
+        const creator = page.locator('#sb_character_creator_panel');
+        const status = creator.locator('.creator-status');
+        // One notice covers both copies, so neither explanation replaces the other.
+        await expect(status).toHaveCount(1);
+        await expect(status.locator('span')).toHaveText('The current and previous local recovery copies on this device are damaged and cannot be opened. Download each first to keep a copy as a file, then discard or clear it to remove it. Drafts saved to your account are not affected.');
+        await expect(status).toHaveAttribute('data-error', 'true');
+        await expect(creator.getByRole('button', { name: 'Discard damaged local recovery', exact: true })).toBeVisible();
+        await expect(creator.getByRole('button', { name: 'Clear previous local recovery', exact: true })).toBeVisible();
+        await page.screenshot({ path: screenshot(`creator-damaged-both-recovery-${phone ? 'phone' : 'desktop'}`) });
+        await creator.getByRole('button', { name: 'Discard damaged local recovery', exact: true }).click();
+        await expect(creator.getByRole('button', { name: 'Discard damaged local recovery', exact: true })).toHaveCount(0);
+        // With the current copy gone, the notice describes only the previous copy.
+        await expect(status.locator('span')).toHaveText(/^The previous local recovery copy on this device is damaged/);
+        expect(await stored()).toEqual([null, damaged]);
+        await creator.getByRole('button', { name: 'Clear previous local recovery', exact: true }).click();
+        await creator.getByRole('button', { name: 'Confirm clear previous local recovery', exact: true }).click();
+        await expect(creator.getByRole('button', { name: 'Download it first', exact: true })).toHaveCount(0);
+        await expect(status).toBeHidden();
+        expect(await stored()).toEqual([null, null]);
     });
 }

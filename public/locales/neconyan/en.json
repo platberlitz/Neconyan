@@ -6098,6 +6098,8 @@
   "Previous local version restored. Export a private backup before replacing a newer saved draft.": "Previous local version restored. Export a private backup before replacing a newer saved draft.",
   "Clear previous local recovery": "Clear previous local recovery",
   "The local recovery copy on this device is damaged and cannot be opened. Drafts saved to your account are not affected.": "The local recovery copy on this device is damaged and cannot be opened. Drafts saved to your account are not affected.",
+  "The previous local recovery copy on this device is damaged and cannot be opened. Download it first to keep a copy as a file, then clear it to remove it. Drafts saved to your account are not affected.": "The previous local recovery copy on this device is damaged and cannot be opened. Download it first to keep a copy as a file, then clear it to remove it. Drafts saved to your account are not affected.",
+  "The current and previous local recovery copies on this device are damaged and cannot be opened. Download each first to keep a copy as a file, then discard or clear it to remove it. Drafts saved to your account are not affected.": "The current and previous local recovery copies on this device are damaged and cannot be opened. Download each first to keep a copy as a file, then discard or clear it to remove it. Drafts saved to your account are not affected.",
   "Discard damaged local recovery": "Discard damaged local recovery",
   "Download it first": "Download it first",
   "Confirm clear previous local recovery": "Confirm clear previous local recovery",

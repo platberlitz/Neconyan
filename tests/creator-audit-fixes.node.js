@@ -268,3 +268,15 @@ test('a downloaded damaged previous recovery copy gets its own name, so it never
     assert.equal(creatorRecoveryFileName('\u0000not json at all', lateEvening, true), 'catelier-damaged-previous-recovery-2026-12-02.json');
     assert.equal(creatorRecoveryFileName(damaged, lateEvening, false), 'catelier-damaged-recovery-broken-draft-7-2026-12-02.json');
 });
+
+test('a damaged previous recovery copy gets its own notice, and one notice covers both damaged copies', async () => {
+    const { creatorDamagedRecoveryNotice } = await import('../public/scripts/creator/export.js');
+    const current = 'The local recovery copy on this device is damaged and cannot be opened. Drafts saved to your account are not affected.';
+    assert.equal(creatorDamagedRecoveryNotice(true, false), current);
+    assert.equal(creatorDamagedRecoveryNotice(false, true), 'The previous local recovery copy on this device is damaged and cannot be opened. Download it first to keep a copy as a file, then clear it to remove it. Drafts saved to your account are not affected.');
+    assert.equal(creatorDamagedRecoveryNotice(true, true), 'The current and previous local recovery copies on this device are damaged and cannot be opened. Download each first to keep a copy as a file, then discard or clear it to remove it. Drafts saved to your account are not affected.');
+    assert.equal(creatorDamagedRecoveryNotice(false, false), '');
+    assert.equal(creatorDamagedRecoveryNotice(undefined, undefined), '');
+    // A failed save keeps the status line for its own message, so home() passes no previous notice then.
+    assert.match(source('../public/scripts/creator/index.js'), /creatorDamagedRecoveryNotice\(stored\?\.damaged, previousRecovery\?\.damaged && !saveFailed\)/);
+});
