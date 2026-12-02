@@ -8093,7 +8093,22 @@ async function getChatFilesForContext(chatContext = getChatUiContext(), options 
         : fetchCharacterChatFiles(chatContext, options);
 }
 
-async function openChatById(chatId, { closeMobileTools = false } = {}) {
+/** The group or character whose chats a list shows, as `[groupId, avatar]`. */
+function getChatListOwner(chatContext) {
+    return JSON.stringify([chatContext.group?.id ?? null, chatContext.character?.avatar ?? null]);
+}
+
+function readChatListOwner(owner) {
+    try {
+        const parsed = JSON.parse(owner || 'null');
+        const [groupId = null, avatar = null] = Array.isArray(parsed) ? parsed : [];
+        return groupId || avatar ? [groupId, avatar] : null;
+    } catch {
+        return null;
+    }
+}
+
+async function openChatById(chatId, { closeMobileTools = false, owner = '' } = {}) {
     const nextChatId = normalizeChatFileName(chatId);
     const chatContext = getChatUiContext();
 
@@ -8101,7 +8116,12 @@ async function openChatById(chatId, { closeMobileTools = false } = {}) {
         return;
     }
 
-    if (nextChatId === chatContext.chatId) {
+    // A list passes the group or character it was drawn for, since another open may have cleared or replaced
+    // the selection before the tap.
+    const currentOwner = getChatListOwner(chatContext);
+    const [groupId, avatar] = readChatListOwner(owner) ?? JSON.parse(currentOwner);
+
+    if (nextChatId === chatContext.chatId && JSON.stringify([groupId, avatar]) === currentOwner) {
         if (closeMobileTools) {
             closeMobileChatTools();
         }
@@ -8109,10 +8129,10 @@ async function openChatById(chatId, { closeMobileTools = false } = {}) {
     }
 
     try {
-        if (chatContext.group?.id) {
-            await chatContext.context.openGroupChat?.(chatContext.group.id, nextChatId);
+        if (groupId) {
+            await chatContext.context.openGroupChat?.(String(groupId), nextChatId);
         } else {
-            await chatContext.context.openCharacterChat?.(nextChatId);
+            await chatContext.context.openCharacterChat?.(nextChatId, { avatar: avatar ? String(avatar) : undefined });
         }
     } finally {
         if (closeMobileTools) {
@@ -8615,6 +8635,7 @@ function populateChatSelector(select, chatFiles, chatContext, placeholder) {
         return map;
     }, new Map()).values()).sort((left, right) => left.fileName.localeCompare(right.fileName));
 
+    select.dataset.nnChatOwner = getChatListOwner(chatContext);
     const signature = JSON.stringify([placeholder, currentValue, uniqueChats.map(chat => [chat.fileName, chat.tokenEstimate])]);
     if (select.dataset.nnChatSelectorSignature === signature) {
         return;
@@ -8909,7 +8930,7 @@ function buildMobileChatTools() {
     });
 
     chatSelect.addEventListener('change', () => {
-        void openChatById(chatSelect.value, { closeMobileTools: true });
+        void openChatById(chatSelect.value, { closeMobileTools: true, owner: chatSelect.dataset.nnChatOwner });
     });
     searchInput.addEventListener('input', () => setChatSearchQuery(searchInput.value, { source: searchInput }));
     connectionSelect.addEventListener('change', () => {
@@ -9910,7 +9931,8 @@ async function refreshChatbarState() {
 
     syncChatbarConnectionMirror(desktopRefs, mobileRefs, connectionStatusText);
 
-    const filesSignature = JSON.stringify([chatContext.chatId, files.map(chat => [
+    const listOwner = getChatListOwner(chatContext);
+    const filesSignature = JSON.stringify([listOwner, chatContext.chatId, files.map(chat => [
         chat.fileName,
         chat.tokenEstimate,
         chat.preview,
@@ -9922,7 +9944,7 @@ async function refreshChatbarState() {
 
     if (isChatSidebarOpen() && renderedFiles.sidebarSignature !== filesSignature) {
         renderChatFiles(getChatSidebarRefs()?.list, files, chatContext.chatId, {
-            onSelect: chatId => openChatById(chatId),
+            onSelect: chatId => openChatById(chatId, { owner: listOwner }),
         });
         renderedFiles.sidebarSignature = filesSignature;
     }
@@ -9930,7 +9952,7 @@ async function refreshChatbarState() {
     if (isMobileViewport() && chatbarState.mobileToolsOpen && renderedFiles.mobileSignature !== filesSignature) {
         renderChatFiles(mobileRefs?.recentList, files, chatContext.chatId, {
             compact: true,
-            onSelect: chatId => openChatById(chatId, { closeMobileTools: true }),
+            onSelect: chatId => openChatById(chatId, { closeMobileTools: true, owner: listOwner }),
         });
         renderedFiles.mobileSignature = filesSignature;
     }
@@ -22109,7 +22131,7 @@ function buildBottomChatBar() {
         attrs: { title: 'Switch chat', hidden: '', tabindex: '-1', 'aria-hidden': 'true' },
     });
     chatSelect.addEventListener('change', () => {
-        void openChatById(chatSelect.value);
+        void openChatById(chatSelect.value, { owner: getBottomChatBarState().chatList?.key });
     });
     const chatPickerButton = createElement('button', {
         id: 'sb-bottom-chat-picker-button',
@@ -22119,7 +22141,8 @@ function buildBottomChatBar() {
     chatPickerButton.innerHTML = '<span class="sb-bottom-chat-picker-label"></span><i class="fa-solid fa-chevron-up" aria-hidden="true"></i>';
     const chatPicker = createChatPicker({
         button: chatPickerButton,
-        onSelect: openChatById,
+        // The picker closes when the listed owner changes, so its rows always belong to the current listing.
+        onSelect: chatId => openChatById(chatId, { owner: getBottomChatBarState().chatList?.key }),
         onRefresh: refreshBottomChatSelect,
         onOpen: () => { closePersonaPicker(); closeReasoningEffortPicker(); },
     });

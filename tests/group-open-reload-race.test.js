@@ -17,6 +17,8 @@ const groupOpens = extract(groupSource, ['validateGroup', 'reportVanishedGroupOp
     'openSavedGroupChat']);
 const characterOpens = extract(scriptSource, ['selectCharacterById', 'openCharacterChat', 'openSavedCharacterChat',
     'closeCurrentChat']);
+const welcomeSource = fs.readFileSync(new URL('../public/scripts/welcome-screen.js', import.meta.url), 'utf8');
+const recentOpens = extract(welcomeSource, ['openRecentCharacterChat']);
 
 // A group list reload (getGroups) replaces every unchanged group with a fresh object holding the same data.
 const freshGroups = () => [
@@ -41,7 +43,7 @@ function setup() {
     const loadedIds = new WeakMap();
     let visibleMessages = [];
     const runtime = vm.createContext({
-        console: { info() {}, log() {}, error: jest.fn(), warn: jest.fn() },
+        console: { info() {}, log() {}, debug() {}, error: jest.fn(), warn: jest.fn() },
         groups: freshGroups(),
         characters: [{ avatar: 'cat.png', name: 'Cat', chat: 'cat-1' }, { avatar: 'dog.png', name: 'Dog', chat: 'dog-1' }],
         this_chid: undefined, selected_button: 'characters', this_edit_mes_id: undefined,
@@ -111,12 +113,15 @@ function setup() {
         event_types: { CHAT_CHANGED: 'chat_changed', GROUP_CHAT_CREATED: 'group_chat_created',
             MESSAGE_RECEIVED: 'message_received', CHARACTER_MESSAGE_RENDERED: 'character_message_rendered' },
         eventSource: { emit: async (...args) => { events.push(args); } },
-        getCurrentChatId: () => runtime.groups.find(x => x.id === runtime.selected_group)?.chat_id,
+        getCurrentChatId: () => (runtime.selected_group
+            ? runtime.groups.find(x => x.id === runtime.selected_group)?.chat_id
+            : runtime.characters[runtime.this_chid]?.chat),
+        saveSettingsDebounced() {}, hideWelcomeHome() {},
         toastr: { error: jest.fn(), warning: jest.fn(), info: jest.fn() },
         t: (strings, ...values) => strings.reduce((text, part, i) => text + part + (i < values.length ? values[i] : ''), ''),
     });
     Object.defineProperty(runtime, 'chatGeneration', { get: () => generation });
-    vm.runInContext(`${groupOpens}\n${characterOpens}`, runtime);
+    vm.runInContext(`${groupOpens}\n${characterOpens}\n${recentOpens}`, runtime);
     const hold = (stage, id) => {
         let arrive;
         let release;
@@ -647,4 +652,99 @@ test('closing the chat while a chat switch waits for the previous chat to save k
 
     expect({ selected: runtime.selected_group, chatName: runtime.groups[0].chat_id, messages: messages() })
         .toEqual({ selected: null, chatName: 'A1', messages: [] });
+});
+
+// A chat list keeps showing the chats of the character or group it was drawn for while another open runs, so a
+// tap on one of them names its owner. The chat tapped last opens for that owner, whatever the other open had
+// selected by then.
+const listOwnerRows = [
+    ['a character open that is closing the previous chat', ['clear', 'all'], runtime => runtime.selectCharacterById(1)],
+    ['a character open that is loading its chat', ['char', 'dog-1'], runtime => runtime.selectCharacterById(1)],
+    ['a group open that is closing the previous chat', ['clear', 'all'], runtime => runtime.openGroupById('A')],
+    ['a group open that is loading its chat', ['get', 'A1'], runtime => runtime.openGroupById('A')],
+];
+test.each(listOwnerRows)('a chat of the previous character tapped in its list during %s opens for that character',
+    async (_name, [stage, id], older) => {
+        const { runtime, hold, messages, visible } = setup();
+        await runtime.selectCharacterById(0);
+        const waiting = hold(stage, id);
+        const olderOpen = older(runtime);
+        await waiting.reached;
+        const newerOpen = runtime.openCharacterChat('cat-3', { avatar: 'cat.png' });
+        waiting.release();
+        await Promise.all([olderOpen, newerOpen]);
+        expect({
+            group: runtime.selected_group,
+            character: runtime.this_chid,
+            chatNames: runtime.characters.map(character => character.chat),
+            groupChat: runtime.groups[0].chat_id,
+            messages: messages(),
+            visible: visible(),
+        }).toEqual({
+            group: null,
+            character: 0,
+            chatNames: ['cat-3', 'dog-1'],
+            groupChat: 'A1',
+            messages: ['Hello from cat-3'],
+            visible: ['Hello from cat-3'],
+        });
+    });
+
+test.each([
+    ['a character open that is loading its chat', ['char', 'dog-1'], runtime => runtime.selectCharacterById(1)],
+    ['a group open that is loading its chat', ['get', 'B1'], runtime => runtime.openGroupById('B')],
+])('a chat of the previous group tapped in its list during %s opens for that group', async (_name, [stage, id], older) => {
+    const { runtime, hold, messages, visible } = setup();
+    await runtime.openGroupById('A');
+    const waiting = hold(stage, id);
+    const olderOpen = older(runtime);
+    await waiting.reached;
+    const newerOpen = runtime.openGroupChat('A', 'A2');
+    waiting.release();
+    await Promise.all([olderOpen, newerOpen]);
+    expect({
+        group: runtime.selected_group,
+        character: runtime.this_chid,
+        chatNames: runtime.characters.map(character => character.chat),
+        groupChats: runtime.groups.map(group => group.chat_id),
+        messages: messages(),
+        visible: visible(),
+    }).toEqual({
+        group: 'A',
+        character: undefined,
+        chatNames: ['cat-1', 'dog-1'],
+        groupChats: ['A2', 'B1'],
+        messages: ['Hello from A2'],
+        visible: ['Hello from A2'],
+    });
+});
+
+// Home's recent chats warn only when the open failed, not when a newer tap took over.
+test.each([
+    ['saving the previous chat', ['flush', 'all']],
+    ['closing the previous chat', ['clear', 'all']],
+    ['loading its chat', ['char', 'cat-1']],
+])('a recent chat replaced by a newer tap while %s does not warn', async (_name, [stage, id]) => {
+    const { runtime, hold, messages } = setup();
+    const waiting = hold(stage, id);
+    const olderOpen = runtime.openRecentCharacterChat('cat.png', 'cat-1');
+    await waiting.reached;
+    await expect(runtime.selectCharacterById(1)).resolves.toBe(true);
+    waiting.release();
+    await expect(olderOpen).resolves.toBe(false);
+    expect(runtime.toastr.warning).not.toHaveBeenCalled();
+    expect(runtime.toastr.error).not.toHaveBeenCalled();
+    expect({ character: runtime.this_chid, messages: messages() })
+        .toEqual({ character: 1, messages: ['Hello from dog-1'] });
+});
+
+test('a recent chat that cannot be read still says so', async () => {
+    const { runtime, hold, messages } = setup();
+    const failing = hold('char', 'cat-1');
+    const opening = runtime.openRecentCharacterChat('cat.png', 'cat-1');
+    await failing.reached;
+    failing.fail(new Error('chat read failed'));
+    await expect(opening).resolves.toBe(false);
+    expect(runtime.toastr.warning).toHaveBeenCalledWith('Could not open that recent chat. Try again.');
+    expect({ character: runtime.this_chid, messages: messages() }).toEqual({ character: undefined, messages: [] });
 });

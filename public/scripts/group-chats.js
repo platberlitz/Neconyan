@@ -4461,11 +4461,13 @@ export async function openGroupChat(groupId, chatId) {
     const previousDateLastChat = group.date_last_chat;
     group.chat_id = chatId;
     group.date_last_chat = Date.now();
-    if (!selected_group) {
+    if (selected_group !== groupId) {
+        // An older open changed the selection while this one waited, or a chat list drawn for this group was
+        // tapped after another open; this chat was asked for last.
+        setCharacterId(undefined);
+        setCharacterName('');
         selected_group = groupId;
-        if (wasSelected) {
-            syncCharacterMenuActiveEntity();
-        }
+        syncCharacterMenuActiveEntity();
     }
     updateChatMetadata({}, true);
 

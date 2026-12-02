@@ -1840,7 +1840,8 @@ export function resultCheckStatus() {
  * @param {number} id The ID of the character to switch to.
  * @param {object} [options] Options for the switch.
  * @param {boolean} [options.switchMenu=true] Whether to switch the right menu to the character edit menu.
- * @returns {Promise<boolean>} A promise that resolves to true when the character was selected.
+ * @returns {Promise<boolean|null>} A promise that resolves to true when the character was selected; null when a
+ * newer chat open or close took over before it finished; false when it was refused or failed.
  */
 export async function selectCharacterById(id, { switchMenu = true } = {}) {
     if (characters[id] === undefined) {
@@ -1858,8 +1859,11 @@ export async function selectCharacterById(id, { switchMenu = true } = {}) {
         }
 
         const request = claimChatOpenRequest();
-        if (!await flushPendingChatSavesForNavigation() || !request.isLatest()) {
+        if (!await flushPendingChatSavesForNavigation()) {
             return false;
+        }
+        if (!request.isLatest()) {
+            return null;
         }
 
         setCharacterId(undefined);
@@ -1867,7 +1871,7 @@ export async function selectCharacterById(id, { switchMenu = true } = {}) {
         resetSelectedGroup();
         await clearChat({ clearData: true });
         if (!request.isLatest()) {
-            return false;
+            return null;
         }
         cancelTtsPlay();
         this_edit_mes_id = undefined;
@@ -1895,7 +1899,7 @@ export async function selectCharacterById(id, { switchMenu = true } = {}) {
                 }
             }
             syncCharacterMenuActiveEntity();
-            return false;
+            return request.isLatest() ? false : null;
         }
         window.dispatchEvent(new CustomEvent('sb:roleplay-character-selected', {
             detail: { avatar: characters[this_chid]?.avatar || '' },
@@ -15414,9 +15418,15 @@ function getFirstMessage() {
     return message;
 }
 
-export async function openCharacterChat(file_name) {
+/**
+ * Opens one of a character's chats.
+ * @param {string} file_name Chat file name
+ * @param {object} [options]
+ * @param {string} [options.avatar] The character whose chat list was tapped; defaults to the selected character
+ */
+export async function openCharacterChat(file_name, { avatar = characters[this_chid]?.avatar } = {}) {
     // Neconyan: remember whose chat this is before waiting, so an older open giving up meanwhile cannot change it.
-    const avatar = characters[this_chid]?.avatar;
+    // A list passes the character it was drawn for, since another open may have cleared or replaced the selection.
     if (!avatar) {
         return;
     }
@@ -15430,11 +15440,12 @@ export async function openCharacterChat(file_name) {
         return;
     }
     let characterId = this_chid;
-    if (characters[characterId]?.avatar !== avatar) {
+    if (selected_group || characters[characterId]?.avatar !== avatar) {
         characterId = characters.findIndex(character => character.avatar === avatar);
-        if (selected_group || characterId < 0) {
+        if (characterId < 0) {
             return;
         }
+        resetSelectedGroup();
         setCharacterId(characterId);
         syncCharacterMenuActiveEntity();
     }

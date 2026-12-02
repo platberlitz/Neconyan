@@ -2903,7 +2903,8 @@ async function openRecentCharacterChat(avatarId, fileName) {
     try {
         const selected = await selectCharacterById(characterId);
         if (!selected) {
-            toastr.warning(t`Could not open that recent chat. Try again.`);
+            // null: a newer open took over, so nothing failed.
+            if (selected === false) toastr.warning(t`Could not open that recent chat. Try again.`);
             return false;
         }
         setActiveCharacter(avatarId);

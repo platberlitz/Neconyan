@@ -44,7 +44,9 @@ describe('chat bar refresh guard', () => {
     test('rebuilds a chat list only when the rows differ or the list is open', () => {
         const source = getFunctionSource('refreshChatbarState');
 
-        expect(source).toContain('const filesSignature = JSON.stringify([chatContext.chatId, files.map(chat => [');
+        // The rows open chats for the group or character they were drawn for, so a new owner redraws them too.
+        expect(source).toContain('const listOwner = getChatListOwner(chatContext);');
+        expect(source).toContain('const filesSignature = JSON.stringify([listOwner, chatContext.chatId, files.map(chat => [');
         expect(source).toContain('renderedFiles.sidebarSignature !== filesSignature');
         expect(source).toContain('if (isChatSidebarOpen() && renderedFiles.sidebarSignature !== filesSignature) {');
         expect(source).toContain('if (isMobileViewport() && chatbarState.mobileToolsOpen && renderedFiles.mobileSignature !== filesSignature) {');

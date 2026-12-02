@@ -253,6 +253,7 @@ describe('Neconyan save behaviour', () => {
         const context = vm.createContext({
             characters: [{ name: 'Alice', avatar: 'alice.png', chat: 'chat-a' }],
             this_chid: undefined,
+            selected_group: null,
             chatGeneration: 0,
             is_send_press: false,
             is_group_generating: false,
@@ -346,7 +347,8 @@ describe('Neconyan save behaviour', () => {
         await tick();
         expect(loads).toHaveLength(2);
         loads[0].resolve(true);
-        await expect(selecting).resolves.toBe(false);
+        // null: the newer chat open took over, so the replaced open did not fail.
+        await expect(selecting).resolves.toBeNull();
         loads[1].resolve(true);
         await opening;
         expect(context.this_chid).toBe(1);
