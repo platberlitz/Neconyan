@@ -6097,6 +6097,8 @@
   "Recover previous local version": "Recover previous local version",
   "Previous local version restored. Export a private backup before replacing a newer saved draft.": "Previous local version restored. Export a private backup before replacing a newer saved draft.",
   "Clear previous local recovery": "Clear previous local recovery",
+  "The local recovery copy on this device is damaged and cannot be opened. Drafts saved to your account are not affected.": "The local recovery copy on this device is damaged and cannot be opened. Drafts saved to your account are not affected.",
+  "Discard damaged local recovery": "Discard damaged local recovery",
   "Confirm clear previous local recovery": "Confirm clear previous local recovery",
   "Your drafts": "Your drafts",
   "Your drafts will appear here, including work saved on another device.": "Your drafts will appear here, including work saved on another device.",

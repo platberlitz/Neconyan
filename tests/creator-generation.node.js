@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fixture } from './roleplay-transactions-fixture.js';
 import { withRoleplayAccount } from '../src/roleplay-store.js';
 import { saveCreatorDraft, getCreatorDraft } from '../src/creator/store.js';
-import { createCreatorDraft } from '../public/scripts/creator/model.js';
+import { acceptCreatorProposal, createCreatorDraft } from '../public/scripts/creator/model.js';
 import { startCreatorConversion } from '../public/scripts/creator/conversion.js';
 import { importCreatorServerProposal, recoverCreatorServerReply } from '../public/scripts/creator/server-generation.js';
 const { acceptCreatorGeneration, runCreatorGeneration, creatorGenerationStatus } = await import('../src/creator/generation.js');
@@ -147,4 +147,74 @@ test('server field regeneration preserves the other proposed fields and plan', a
     assert.equal(result.proposal.changes[1].after, 'Revised description');
     importCreatorServerProposal(draft, result);
     assert.equal(draft.card.data.description, '');
+});
+
+test('server field regeneration records settled answers and new questions, and keeps edits made while it waited', async t => {
+    const f = setup(t);
+    await runCreatorGeneration(f.context, { generate: async options => ({ text: JSON.stringify(
+        JSON.parse(options.messages[1].content).requestedFields[0] === 'name'
+            ? { fields: { name: 'Mira' }, questions: ['Where is her yard?'] }
+            : { fields: { description: 'Original description' } },
+    ) }) });
+    let draft = structuredClone(f.draft);
+    importCreatorServerProposal(draft, f.status().result);
+    assert.deepEqual(draft.proposals[0].questions, ['Where is her yard?']);
+    draft.proposals[0].answers = { 'Where is her yard?': 'Saltmere' };
+    setJobState(f.scope.directories, f.job.id, 'completed');
+    const saved = withRoleplayAccount(f.scope, null, lease => saveCreatorDraft(lease, draft, f.saved.revision));
+    const { job } = acceptCreatorGeneration(f.scope, { ...f.request, expectedRevision: saved.revision, submissionKey: 'revise-answers', reviseField: 'description' });
+    await runCreatorGeneration({ ...f.context, job }, { generate: async options => {
+        assert.deepEqual(JSON.parse(options.messages[1].content).answers, [{ question: 'Where is her yard?', answer: 'Saltmere' }]);
+        return { text: JSON.stringify({ fields: { description: 'Revised in Saltmere' }, questions: ['Who taught her?'], coverage: ['Her yard'] }) };
+    } });
+    const { result } = creatorGenerationStatus(f.scope, { id: draft.id, jobId: job.id });
+    assert.equal(result.reviseField, 'description');
+    assert.deepEqual(result.proposal.resolved, [{ question: 'Where is her yard?', answer: 'Saltmere' }]);
+    assert.deepEqual(result.proposal.answers, {});
+    assert.deepEqual(result.proposal.questions, ['Who taught her?']);
+    assert.deepEqual(result.proposal.coverage, ['Her yard']);
+
+    // While the server wrote, the author accepted the name, left a note and answered the new question early.
+    draft = acceptCreatorProposal(draft, draft.proposals[0], ['name']);
+    draft.proposals[0].note = 'Keep it salty';
+    draft.proposals[0].answers = { 'Where is her yard?': 'Saltmere', 'Who taught her?': 'Her aunt' };
+    importCreatorServerProposal(draft, result);
+    const merged = draft.proposals[0];
+    assert.equal(draft.card.data.name, 'Mira');
+    assert.deepEqual(merged.changes.map(change => [change.field, change.after]), [['description', 'Revised in Saltmere']]);
+    assert.equal(merged.plan.accepted.name, 'Mira');
+    assert.equal(merged.note, 'Keep it salty');
+    assert.deepEqual(merged.resolved, [{ question: 'Where is her yard?', answer: 'Saltmere' }]);
+    assert.deepEqual(merged.answers, { 'Who taught her?': 'Her aunt' });
+    assert.deepEqual(merged.questions, ['Who taught her?']);
+    assert.throws(() => importCreatorServerProposal(draft, { ...result, proposal: { ...result.proposal, id: 'gone' } }), /changed while the server was writing/);
+});
+
+test('editing the field the server is rewriting keeps the saved result for review instead', async t => {
+    const f = setup(t);
+    await runCreatorGeneration(f.context, { generate: async options => ({ text: JSON.stringify({ fields:
+        JSON.parse(options.messages[1].content).requestedFields[0] === 'name' ? { name: 'Mira' } : { description: 'Original description' },
+    }) }) });
+    const draft = structuredClone(f.draft);
+    importCreatorServerProposal(draft, f.status().result);
+    setJobState(f.scope.directories, f.job.id, 'completed');
+    const saved = withRoleplayAccount(f.scope, null, lease => saveCreatorDraft(lease, draft, f.saved.revision));
+    const { job } = acceptCreatorGeneration(f.scope, { ...f.request, expectedRevision: saved.revision, submissionKey: 'revise-edited', reviseField: 'description' });
+    await runCreatorGeneration({ ...f.context, job }, { generate: async () => ({ text: '{"fields":{"description":"Server text"}}' }) });
+    const { result } = creatorGenerationStatus(f.scope, { id: draft.id, jobId: job.id });
+    draft.proposals[0].changes[1].after = 'My own description';
+    assert.throws(() => importCreatorServerProposal(draft, result), /changed while the server was writing/);
+    assert.equal(draft.proposals[0].changes[1].after, 'My own description');
+});
+
+test('a cancelled server request that is still winding down does not block a fresh one', async t => {
+    const f = setup(t);
+    assert.throws(() => acceptCreatorGeneration(f.scope, { ...f.request, submissionKey: 'too-soon' }), /already has/);
+    setJobState(f.scope.directories, f.job.id, 'running');
+    const cancelled = creatorGenerationStatus(f.scope, { id: f.draft.id, jobId: f.job.id, cancel: true });
+    assert.equal(cancelled.job.cancellation.requested, true);
+    assert.notEqual(['completed', 'failed', 'cancelled', 'interrupted', 'conflict'].includes(cancelled.job.state), true);
+    const replacement = acceptCreatorGeneration(f.scope, { ...f.request, submissionKey: 'after-cancel' }).job;
+    assert.notEqual(replacement.id, f.job.id);
+    assert.throws(() => acceptCreatorGeneration(f.scope, { ...f.request, submissionKey: 'third' }), /already has/);
 });

@@ -1,4 +1,4 @@
-import { createCreatorDraft, ALL_TEXT_FIELDS } from './model.js';
+import { createCreatorDraft, editCreatorDraft, setCreatorNickname, ALL_TEXT_FIELDS } from './model.js';
 
 export const CREATOR_SCRATCHPAD_INSTRUCTIONS = `Catelier workspace integration: when the user wants to develop a character in Catelier, Neconyan's character creator, collect the facts from your discussion into a private draft, not a published card.
 Offer a scratchpad-change fence with {"type":"creator","action":"create","name":"Character name","dossier":"All agreed character information, unresolved questions labelled clearly","fields":{"description":"Optional drafted text","mes_example":"Interviewer: ...\\n{{char}}: ..."}}. fields is optional and accepts character text fields only. Keep macros literal. Include only information actually shared in this conversation; do not invent private notebook access. The user reviews this proposal before it creates a draft. Saving it does not publish a character, start a chat, generate an image or change a notebook. Prefer this over immediate character creation when the user asks to use Catelier or keep developing the card.`;
@@ -22,4 +22,29 @@ export function scratchpadCreatorDraft(value, id) {
     draft.dossier = change.dossier;
     draft.view.section = 'dossier';
     return draft;
+}
+
+/**
+ * Applies what the author changed while reviewing a repeated proposal to the draft it already created.
+ * Parts the review left alone keep any work done in Catelier since. Returns null when nothing changed.
+ */
+export function reviseScratchpadCreatorDraft(draft, proposed, edited) {
+    const before = normaliseScratchpadCreator(proposed);
+    const after = normaliseScratchpadCreator(edited);
+    const fields = Object.entries({ ...(after.name !== before.name ? { name: after.name } : {}), ...after.fields })
+        .filter(([field, text]) => field === 'name' || text !== (before.fields[field] ?? ''));
+    if (!fields.length && after.dossier === before.dossier) return null;
+    return editCreatorDraft(draft, next => {
+        if (after.dossier !== before.dossier) next.dossier = after.dossier;
+        for (const [field, text] of fields) {
+            if (field === 'nickname') {
+                setCreatorNickname(next.card, text);
+                continue;
+            }
+            next.card.data[field] = text;
+            const alias = field === 'creator_notes' ? 'creatorcomment' : field;
+            if (Object.hasOwn(next.card, alias)) next.card[alias] = text;
+            if (['description', 'personality', 'scenario'].includes(field)) next.rawAhead = true;
+        }
+    });
 }

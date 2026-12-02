@@ -24,12 +24,23 @@ export function parseCreatorLoreProposal(draft, bookId, output, sourceMode = 'ke
     if (sourceMode === 'keep' ? parsed.description !== null : typeof parsed.description !== 'string' || parsed.description.length > 100000) throw new Error('The proposal did not respect your source-background choice.');
     const data = structuredClone(book.data);
     const seen = new Set();
+    const known = loreNames(Object.values(book.data.entries));
+    const repeated = [];
     for (const change of parsed.entries) {
         if (!change || typeof change.title !== 'string' || change.title.length > 1000 || typeof change.content !== 'string' || change.content.length > 100000 || typeof change.constant !== 'boolean' || !Array.isArray(change.keys) || change.keys.length > 100 || change.keys.some(key => typeof key !== 'string' || key.length > 1000)) throw new Error('The model returned an invalid entry.');
         let uid = change.uid;
         if (source === 'dossier' && (uid !== null || change.constant)) throw new Error('Dossier extraction creates keyword-triggered entries only.');
         const keys = [...new Set(change.keys.map(key => key.trim()).filter(Boolean))];
         if (source === 'dossier' && !keys.length) throw new Error('Each Dossier entry needs an activation keyword.');
+        if (source === 'dossier') {
+            // Extraction reruns often return concepts the book already holds, so those are skipped, not added twice.
+            const names = loreNames([{ comment: change.title, key: keys }]);
+            if ([...names].some(name => known.has(name))) {
+                repeated.push(change.title.trim() || keys[0]);
+                continue;
+            }
+            for (const name of names) known.add(name);
+        }
         let content = change.content;
         if (uid === null && draft.writing?.loreBrackets !== false) content = bracketCreatorLore(content);
         let key;
@@ -45,7 +56,22 @@ export function parseCreatorLoreProposal(draft, bookId, output, sourceMode = 'ke
         seen.add(key);
         Object.assign(data.entries[key], { comment: change.title, key: keys, content, constant: change.constant });
     }
-    return { id: crypto.randomUUID(), kind: 'lore', label: 'Lorebook writing', draftId: draft.id, bookId, before: JSON.stringify(book.data), data, sourceMode, ...(source === 'dossier' ? { dossierBefore: draft.dossier } : {}), bracketsBefore: draft.writing?.loreBrackets !== false, descriptionBefore: draft.card.data.description, description: parsed.description, coverage: parsed.coverage };
+    if (repeated.length && !seen.size) throw new Error('Every proposed entry is already in this book. Nothing was added.');
+    const coverage = repeated.length ? [...parsed.coverage, `Skipped because this book already covers them: ${repeated.join(', ')}.`] : parsed.coverage;
+    return { id: crypto.randomUUID(), kind: 'lore', label: 'Lorebook writing', draftId: draft.id, bookId, before: JSON.stringify(book.data), data, sourceMode, ...(source === 'dossier' ? { dossierBefore: draft.dossier } : {}), bracketsBefore: draft.writing?.loreBrackets !== false, descriptionBefore: draft.card.data.description, description: parsed.description, coverage };
+}
+
+const loreName = value => String(value ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim().toLocaleLowerCase();
+
+/** Names that identify a lore concept: its title, its canonical keyword and its whole keyword set. */
+function loreNames(entries) {
+    const names = new Set();
+    for (const entry of entries) {
+        const keys = [...new Set((Array.isArray(entry?.key) ? entry.key : []).map(loreName).filter(Boolean))];
+        for (const name of [loreName(entry?.comment), keys[0]]) if (name) names.add(name);
+        if (keys.length) names.add(`\u0000${keys.sort().join('\u0000')}`);
+    }
+    return names;
 }
 
 export function bracketCreatorLore(content) {

@@ -6,6 +6,8 @@ import { acceptCreatorField } from './field-generation.js';
 import { editCreatorDraft } from './model.js';
 import { parseCreatorLoreProposal, acceptCreatorLoreProposal } from './lore-proposals.js';
 import { stripCreatorCodeFence } from './code-fence.js';
+import { mergeCreatorServerProposal } from './server-merge.js';
+import { anyAbortSignal } from './abort-signals.js';
 
 const finished = job => ['completed', 'failed', 'interrupted', 'cancelled', 'conflict'].includes(job.state);
 
@@ -37,12 +39,13 @@ export async function creatorUsesServer() {
 
 export function importCreatorServerProposal(draft, result) {
     const index = draft.proposals.findIndex(item => item.id === result.proposal?.id);
-    if (index < 0 || JSON.stringify(draft.proposals[index]) !== JSON.stringify(result.before)) throw new Error('This proposal changed while the server was writing. The saved server result is still available.');
+    if (index < 0) throw new Error('This proposal changed while the server was writing. The saved server result is still available.');
     const proposal = result.proposal;
     if ((proposal.dossierBefore !== undefined && proposal.dossierBefore !== draft.dossier)
         || (proposal.formatBefore !== undefined && proposal.formatBefore !== draft.style)
         || (proposal.targetsBefore !== undefined && proposal.targetsBefore !== creatorTargetsSignature(draft))) throw new Error('The Dossier or writing format changed. The saved server result is still available.');
-    draft.proposals[index] = structuredClone(proposal);
+    // Results saved before field regeneration named its field can only replace an untouched proposal.
+    draft.proposals[index] = mergeCreatorServerProposal(draft.proposals[index], result.before, proposal, { field: result.reviseField ?? null, exact: Boolean(result.workingProposal && !result.reviseField) });
 }
 
 /** Closing the page only drops observation; Cancel explicitly stops the saved job. */
@@ -97,7 +100,7 @@ export async function continueCreatorServerWriting(workspace, id, signal, revise
     workspace.writingProposal = id;
     workspace.syncRequestControls();
     try {
-        await requestCreatorServer(workspace, source, { proposalId: id, reviseField }, { signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal });
+        await requestCreatorServer(workspace, source, { proposalId: id, reviseField }, { signal: anyAbortSignal([signal, controller.signal]) });
         workspace.status('Server writing finished. Review the proposal before accepting it.');
     } finally {
         workspace.requestController = null;
@@ -119,7 +122,7 @@ export function renderCreatorServerRequests(workspace, actions) {
             toggle.setAttribute('aria-expanded', 'false');
             return;
         }
-        if (!main || workspace.busy) return;
+        if (!main) return;
         return workspace.run(async () => {
             const id = workspace.session.draft.id;
             const panel = element('section', 'creator-review-item');
@@ -146,7 +149,7 @@ export function renderCreatorServerRequests(workspace, actions) {
             }
             panel.removeAttribute('aria-busy');
             if (!jobs.length) panel.append(element('p', 'creator-muted', 'No saved requests for this draft. Choose On the server in Where replies are written to use server generation.'));
-            for (const job of jobs.toReversed()) {
+            for (const job of [...jobs].reverse()) {
                 const row = element('section', 'creator-review-item');
                 row.append(element('h4', '', `${job.label}: ${job.state}`));
                 row.append(button('Check result', () => workspace.run(async () => {
@@ -164,7 +167,8 @@ export function renderCreatorServerRequests(workspace, actions) {
                     if (state.result?.proposal && finished(state.job)) result.append(button('Recover proposal for review', () => workspace.run(async () => {
                         if (!workspace.edit(next => importCreatorServerProposal(next, state.result))) return;
                         clearTimeout(workspace.timer); await workspace.session.save();
-                        workspace.proposal(state.result.proposal);
+                        const merged = workspace.session.draft.proposals.find(item => item.id === state.result.proposal.id);
+                        workspace.proposal(merged ?? state.result.proposal);
                     }), true));
                     if (state.result?.recovery && state.result.complete) result.append(button(state.result.recovery.kind === 'field' ? 'Use saved suggestion' : 'Recover saved reply', () => workspace.run(async () => {
                         if (!workspace.change(next => recoverCreatorServerReply(next, state.result), false, { shareCreator: true })) return;

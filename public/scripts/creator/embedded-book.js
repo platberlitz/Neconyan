@@ -19,6 +19,12 @@ export function creatorEmbeddedBook(book) {
 
 export function creatorPublicationCard(draft, { ccv3 = false } = {}) {
     const card = structuredClone(draft.card);
+    const imported = draft.source?.original?.data ?? {};
+    for (const field of ['tags', 'alternate_greetings', 'group_only_greetings']) {
+        const list = card.data?.[field];
+        // Empty rows from the editor are not published; an untouched imported list keeps its exact shape.
+        if (Array.isArray(list) && JSON.stringify(list) !== JSON.stringify(imported[field])) card.data[field] = list.filter(item => typeof item !== 'string' || item.trim());
+    }
     const embedded = draft.books.filter(book => book.mode === 'embedded' && !book.detached);
     if (embedded.length > 1) throw new Error('A character card can contain one portable lorebook. Combine or detach the others.');
     if (embedded.length) card.data.character_book = creatorEmbeddedBook(embedded[0]);

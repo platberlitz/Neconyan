@@ -4,7 +4,7 @@ import vm from 'node:vm';
 
 const source = readFileSync(new URL('../public/scripts/neconyan-tabs.js', import.meta.url), 'utf8');
 function runtime() {
-    const state = { pinned: true, mobile: false, open: true, shell: false, menuType: 'characters', frames: [], stored: new Map() };
+    const state = { pinned: true, mobile: false, open: true, shell: false, menuType: 'characters', frames: [], stored: new Map(), toggles: [] };
     const context = vm.createContext({
         nnState: { characterDrawer: { displacedWhilePinned: false, restoreFrame: 0 } },
         document: { getElementById: () => ({ checked: state.pinned }) },
@@ -13,7 +13,7 @@ function runtime() {
         isCharacterPanelOpen: () => state.open,
         getCharacterPanel: () => ({ dataset: { menuType: state.menuType } }),
         closeCharacterPanel: () => { state.open = false; context.nnState.characterDrawer.displacedCreator = false; },
-        toggleCharacterPanel: () => { state.open = !state.open; },
+        toggleCharacterPanel: options => { state.toggles.push(options); state.open = !state.open; },
         isShellOpen: () => state.shell,
         getShellAccountStorage: () => ({ getItem: key => state.stored.get(key), setItem: (key, value) => state.stored.set(key, value) }),
     });
@@ -48,6 +48,7 @@ describe('pinned character panel lifecycle', () => {
         state.shell = false;
         context.queuePinnedCharacterPanelRestore(); state.frames.shift()();
         expect(state.open).toBe(true);
+        expect(state.toggles).toEqual([{ restoreView: true }]);
         expect(context.nnState.characterDrawer.displacedWhilePinned).toBe(false);
     });
 
@@ -75,6 +76,8 @@ describe('pinned character panel lifecycle', () => {
         state.shell = false;
         context.queuePinnedCharacterPanelRestore(); state.frames.shift()();
         expect(state.open).toBe(true);
+        // Reopening Catelier must not let the library restore replace it, which Simple Mode would do.
+        expect(state.toggles).toEqual([{ restoreView: false }]);
         expect(context.nnState.characterDrawer.displacedCreator).toBe(false);
     });
 

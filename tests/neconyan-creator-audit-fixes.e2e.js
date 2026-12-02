@@ -1,0 +1,167 @@
+/* global document, window */
+import { expect } from '@playwright/test';
+import { test, MODEL } from './neconyan-conversation-durable-fixture.js';
+
+const KIT = { name: 'Model design', pattern: '/\\[S: ([^\\]]+)\\]/g', replacement: '<b>$1</b>', sample: '[S: ready]', instructions: 'Append [S: a short status].' };
+
+async function openCreator(app) {
+    const account = await app.account({ activeConnection: true });
+    const page = await account.open({ workspace: false });
+    await page.getByRole('button', { name: 'Choose a character', exact: true }).click();
+    await page.locator('#sb_character_tab_creator').click();
+    const creator = page.locator('#sb_character_creator_panel');
+    await creator.getByRole('button', { name: 'Create a character', exact: true }).click();
+    return { page, creator };
+}
+
+async function release(app, page) {
+    await page.request.post(`${app.provider.url.replace(/\/v1$/, '')}/fixture/release`, { data: {} });
+}
+
+test('Catelier Undo keeps the open tab and the keyboard on Undo', async ({ app }) => {
+    test.setTimeout(180000);
+    const { page, creator } = await openCreator(app);
+    await creator.getByRole('button', { name: 'Identity', exact: true }).click();
+    await creator.getByLabel('Description', { exact: true }).fill('A shipwright.');
+    await creator.getByLabel('Personality', { exact: true }).fill('Patient.');
+    await creator.getByRole('button', { name: 'Prompts', exact: true }).click();
+    await creator.locator('[data-creator-undo]').focus();
+    await page.keyboard.press('Enter');
+    await expect(creator.getByRole('button', { name: 'Prompts', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(creator.getByLabel('Main prompt', { exact: true })).toBeVisible();
+    await expect(creator.locator('[data-creator-undo]')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(creator.locator('[data-creator-undo]')).toBeDisabled();
+    await creator.getByRole('button', { name: 'Identity', exact: true }).click();
+    await expect(creator.getByLabel('Personality', { exact: true })).toHaveValue('');
+    await expect(creator.getByLabel('Description', { exact: true })).toHaveValue('');
+    await creator.locator('[data-creator-redo]').focus();
+    await page.keyboard.press('Enter');
+    await expect(creator.locator('[data-creator-redo]')).toBeFocused();
+    await expect(creator.getByLabel('Description', { exact: true })).toHaveValue('A shipwright.');
+    await expect(creator.getByRole('button', { name: 'Identity', exact: true })).toHaveAttribute('aria-current', 'page');
+});
+
+test('Catelier says it is busy instead of ignoring a click during a request', async ({ app }) => {
+    test.setTimeout(180000);
+    const { page, creator } = await openCreator(app);
+    await creator.getByRole('button', { name: 'Dossier', exact: true }).click();
+    await creator.getByLabel('Character dossier', { exact: true }).fill('A shipwright who repairs old boats.');
+    app.provider.mode.hold = MODEL;
+    await creator.getByRole('button', { name: 'Convert dossier to card', exact: true }).click();
+    await expect.poll(() => app.provider.calls.length).toBeGreaterThan(0);
+    await creator.getByRole('button', { name: 'Drafts', exact: true }).click();
+    await expect(creator.locator('.creator-status')).toContainText('Catelier is still finishing the previous action. Try again when it is done.');
+    await expect(creator.getByLabel('Character dossier', { exact: true })).toBeVisible();
+    await creator.getByRole('button', { name: 'Cancel active request', exact: true }).click();
+    await expect(creator).not.toHaveAttribute('aria-busy', 'true');
+    await release(app, page);
+});
+
+test('Catelier keeps display edits made while it designs a display', async ({ app }) => {
+    test.setTimeout(180000);
+    const { page, creator } = await openCreator(app);
+    await creator.getByRole('button', { name: 'Pretty HTML', exact: true }).click();
+    await creator.getByLabel('Describe the display you want', { exact: true }).fill('A small status card.');
+    app.provider.mode.reply = { choices: [{ message: { role: 'assistant', content: JSON.stringify(KIT) } }] };
+    app.provider.mode.hold = MODEL;
+    await creator.getByRole('button', { name: 'Design a display', exact: true }).click();
+    await expect.poll(() => app.provider.calls.length).toBeGreaterThan(0);
+    await creator.getByLabel('Display title', { exact: true }).fill('My own title');
+    await release(app, page);
+    await expect(creator).not.toHaveAttribute('aria-busy', 'true', { timeout: 30000 });
+    await expect(creator.locator('.creator-status')).toContainText('changed');
+    await expect(creator.getByLabel('Display title', { exact: true })).toHaveValue('My own title');
+    await creator.getByRole('button', { name: 'Identity', exact: true }).click();
+    await creator.getByRole('button', { name: 'Pretty HTML', exact: true }).click();
+    await expect(creator.getByLabel('Display title', { exact: true })).toHaveValue('My own title');
+    await expect(creator.getByLabel('Find pattern', { exact: true })).not.toHaveValue(KIT.pattern);
+});
+
+test('Catelier closes the format note when the keyboard leaves it', async ({ app }) => {
+    test.setTimeout(180000);
+    const { page, creator } = await openCreator(app);
+    await creator.getByRole('button', { name: 'Dossier', exact: true }).click();
+    const toggle = creator.locator('.creator-format-info .creator-info-btn');
+    const tip = creator.locator('.creator-format-info .creator-info-tip');
+    await toggle.click();
+    await expect(tip).toBeVisible();
+    await expect(toggle).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(tip).toBeHidden();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await toggle.click();
+    await expect(tip).toBeVisible();
+    // Focus that stays inside the note's own choice keeps it open.
+    await creator.locator('.creator-format-info input[type="radio"]').focus();
+    await expect(tip).toBeVisible();
+    await page.keyboard.press('Shift+Tab');
+    await expect(tip).toBeHidden();
+});
+
+test('Catelier fields, scroll restore and server errors behave in the page', async ({ app }) => {
+    test.setTimeout(180000);
+    const { page } = await openCreator(app);
+    const refused = await page.evaluate(async () => {
+        const { textField } = await import('/scripts/creator/fields.js');
+        const host = document.createElement('div');
+        host.id = 'creator-refused-probe';
+        let allow = false;
+        const seen = [];
+        host.append(textField('Refused probe', 'Saved text', value => { seen.push(value); return allow; }));
+        document.body.append(host);
+        window.creatorProbeAllow = value => { allow = value; };
+        return seen.length;
+    });
+    expect(refused).toBe(0);
+    const probe = page.locator('#creator-refused-probe').getByLabel('Refused probe', { exact: true });
+    await probe.focus();
+    await probe.press('End');
+    await page.keyboard.type('!');
+    await expect(probe).toHaveValue('Saved text');
+    await page.evaluate(() => window.creatorProbeAllow(true));
+    await page.keyboard.type('?');
+    await expect(probe).toHaveValue('Saved text?');
+
+    const scroll = await page.evaluate(async () => {
+        const { rememberCreatorViewport } = await import('/scripts/creator/viewport.js');
+        const tall = '<div style="height:2000px"></div>';
+        const scenario = async reader => {
+            const scroller = document.createElement('div');
+            scroller.style.cssText = 'position:fixed;inset:0 auto auto 0;width:200px;height:100px;overflow:auto';
+            const host = document.createElement('div');
+            host.innerHTML = tall;
+            scroller.append(host);
+            document.body.append(scroller);
+            scroller.scrollTop = 500;
+            const restore = rememberCreatorViewport(host);
+            host.innerHTML = '<div style="height:300px"></div>';
+            restore();
+            const clamped = scroller.scrollTop;
+            if (reader) scroller.scrollTop = 40;
+            host.innerHTML = tall;
+            const settled = restore.settle();
+            const result = { clamped, settled, top: scroller.scrollTop };
+            scroller.remove();
+            return result;
+        };
+        return { idle: await scenario(false), reading: await scenario(true) };
+    });
+    expect(scroll.idle).toEqual({ clamped: 200, settled: true, top: 500 });
+    expect(scroll.reading).toEqual({ clamped: 200, settled: false, top: 40 });
+
+    const request = body => page.evaluate(async payload => {
+        const { CreatorSession } = await import('/scripts/creator/session.js');
+        try {
+            await new CreatorSession().request(payload.path, payload.body ?? { text: 'x'.repeat(payload.size) });
+            return null;
+        } catch (error) {
+            return { message: error.message, code: error.code, status: error.status };
+        }
+    }, body);
+    const saves = '**/api/creator/save';
+    await page.route(saves, route => route.fulfill({ status: 413, contentType: 'text/html', body: '<html><body><h1>413 Request Entity Too Large</h1></body></html>' }));
+    expect(await request({ path: 'save', body: { draft: null } })).toEqual({ message: 'This request is too large for the server. Make it smaller and try again.', code: 'PAYLOAD_TOO_LARGE', status: 413 });
+    await page.unroute(saves);
+    expect(await request({ path: 'macro-preview', size: 25 * 1024 * 1024 })).toEqual({ message: 'This request is too large for the server. Make it smaller and try again.', code: 'PAYLOAD_TOO_LARGE', status: 413 });
+});

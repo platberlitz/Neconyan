@@ -43,6 +43,8 @@ export function expandField(input, label) {
     editor.addEventListener('input', () => {
         input.value = editor.value;
         input.dispatchEvent(new Event('input', { bubbles: true }));
+        // The field may refuse the edit and restore its saved text.
+        if (editor.value !== input.value) editor.value = input.value;
         update();
     });
     const toolbar = element('div', 'creator-actions creator-fullscreen-toolbar');
@@ -119,7 +121,17 @@ export function textField(label, value, change, { name = false, rows = 4, hint =
         heading.append(expand);
         input.addEventListener('dblclick', () => expandField(input, label));
     }
-    input.addEventListener('input', () => withCreatorTextEdit(input.id, () => change(input.value)));
+    let kept = input.value;
+    input.addEventListener('input', () => {
+        if (withCreatorTextEdit(input.id, () => change(input.value)) !== false) {
+            kept = input.value;
+            return;
+        }
+        // A refused edit (for example during a library save) must not leave text on screen that the draft does not hold.
+        const caret = Math.min(input.selectionStart ?? kept.length, kept.length);
+        input.value = kept;
+        if (input.matches(':focus')) input.setSelectionRange(caret, caret);
+    });
     wrapper.append(heading, input);
     if (hint) wrapper.append(element('p', 'creator-muted creator-field-hint', hint));
     return wrapper;

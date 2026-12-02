@@ -11,7 +11,7 @@ import { creatorConnection, creatorConnectionError } from '../../public/scripts/
 import { creatorPrefill, joinCreatorPrefill } from '../../public/scripts/creator/prefill.js';
 import { assertCreatorReplyNotRefused } from '../../public/scripts/creator/refusal.js';
 import { isGenerationLengthFinish } from '../../public/scripts/generation-request-controls.js';
-import { creatorStepMessages, mergeCreatorStep, reviseCreatorConversion } from '../../public/scripts/creator/conversion.js';
+import { creatorStepMessages, mergeCreatorFieldRevision, mergeCreatorStep, reviseCreatorConversion } from '../../public/scripts/creator/conversion.js';
 import { creatorQuestionMessages, mergeCreatorQuestions } from '../../public/scripts/creator/questions.js';
 import { creatorAgentMessages, creatorAgentStepInput, finishCreatorAgentStep } from '../../public/scripts/creator/agent-processing.js';
 
@@ -50,7 +50,8 @@ export function acceptCreatorGeneration(base, body) {
             if (prior.type !== CREATOR_JOB_TYPE || prior.intent.requestHash !== requestHash) throw fail('This request identity belongs to different work.');
             return { job: prior };
         }
-        if (listJobs(base.directories, { owner: base.owner }).some(job => job.type === CREATOR_JOB_TYPE && job.intent.draftId === body.id && !terminal(job))) throw fail('This draft already has a server request. Open Server requests to check it before starting another.');
+        // A request the author already cancelled is only winding down, so it does not block a fresh one.
+        if (listJobs(base.directories, { owner: base.owner }).some(job => job.type === CREATOR_JOB_TYPE && job.intent.draftId === body.id && !terminal(job) && !job.cancellation?.requested)) throw fail('This draft already has a server request. Open Server requests to check it before starting another.');
         const saved = getCreatorDraft(lease, body.id);
         if (saved.revision !== body.expectedRevision) throw fail('Save the current draft before asking the server to write.');
         // Authoring history, images and lorebooks never enter the generation snapshot.
@@ -157,9 +158,8 @@ export async function runCreatorGeneration(context, { generate = runChatProfile 
         ? reviseCreatorConversion(input.draft, input.proposal, { field: input.reviseField, note: input.proposal.fieldNotes?.[input.reviseField] ?? '', regenerate: true })
         : structuredClone(input.proposal));
     const save = complete => {
-        const review = input.reviseField ? structuredClone(input.proposal) : proposal;
-        if (input.reviseField) review.changes = review.changes.map(change => change.field === input.reviseField ? proposal.changes.find(item => item.field === input.reviseField) : change);
-        writeArtifact(directories, job.id, 'result', { proposal: review, before: input.proposal, complete, ...(input.reviseField ? { workingProposal: proposal } : {}) });
+        const review = input.reviseField ? mergeCreatorFieldRevision(input.proposal, proposal, input.reviseField) : proposal;
+        writeArtifact(directories, job.id, 'result', { proposal: review, before: input.proposal, complete, ...(input.reviseField ? { workingProposal: proposal, reviseField: input.reviseField } : {}) });
     };
     while (proposal.plan.phase !== 'answers' && proposal.plan.next < proposal.plan.steps.length) {
         check();

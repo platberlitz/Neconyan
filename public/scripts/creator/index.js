@@ -4,12 +4,13 @@ import { CreatorSession } from './session.js';
 import { element, button, textField } from './fields.js';
 import { editCreatorDraft, setCreatorField, undoCreatorDraft, renderCreatorFacts, creatorProposal, acceptCreatorProposal, acceptCreatorGreeting, FACT_SECTIONS, STYLES, creatorTextEditKey, creatorUndoSkipped } from './model.js';
 import { DOSSIER_FIELDS } from './dossier.js';
-import { startCreatorConversion, reviseCreatorConversion, creatorStepMessages, mergeCreatorStep } from './conversion.js';
+import { startCreatorConversion, reviseCreatorConversion, creatorStepMessages, mergeCreatorStep, mergeCreatorFieldRevision } from './conversion.js';
 import { renderCreatorQuestionsOption, creatorQuestionMessages, mergeCreatorQuestions, generateCreatorProposal } from './questions.js';
 import { compareCreatorChanges } from './conflicts.js';
 import { restoreCreatorBackup } from './backup.js';
 import { creatorPublicationCard, adoptCreatorComparedCard } from './embedded-book.js';
-import { rememberCreatorViewport } from './viewport.js';
+import { rememberCreatorFocus, rememberCreatorViewport } from './viewport.js';
+import { creatorAutosaveDelay } from './autosave.js';
 import { attachCreatorGenerator } from './field-generator.js';
 import { renderCreatorFormat } from './format-picker.js';
 import { creatorTargetsSignature } from './formats.js';
@@ -56,8 +57,13 @@ class CreatorWorkspace {
         this.busy = false;
     }
 
+    /** A click while another action runs is not queued, so say so instead of ignoring it. */
+    busyNotice() {
+        this.status('Catelier is still finishing the previous action. Try again when it is done.');
+    }
+
     async run(action) {
-        if (this.busy) return;
+        if (this.busy) return this.busyNotice();
         this.busy = true;
         this.host.setAttribute('aria-busy', 'true');
         this.activeAction = (async () => {
@@ -135,8 +141,16 @@ class CreatorWorkspace {
         }));
         restore.append(upload);
         welcomeActions.append(restore);
-        const recovery = this.session.draft ? { draft: this.session.draft, revision: this.session.revision, pending: this.session.pending } : this.session.recovery();
-        if (recovery) {
+        const stored = this.session.draft ? null : this.session.recovery();
+        const recovery = this.session.draft ? { draft: this.session.draft, revision: this.session.revision, pending: this.session.pending } : stored?.damaged ? null : stored;
+        if (stored?.damaged) {
+            this.status('The local recovery copy on this device is damaged and cannot be opened. Drafts saved to your account are not affected.', true);
+            welcomeActions.append(button('Discard damaged local recovery', () => {
+                this.session.discardRecovery();
+                void this.run(() => this.home());
+            }, false, 'creator-chip-btn'));
+        }
+        if (recovery?.draft) {
             const name = recovery.draft.card.data.name;
             const caption = name
                 ? formatLocaleSlots(translate('Recover ${0}', 'scoped.creator.recover_named', { fallbackKey: 'Recover ${0}' }), name)
@@ -150,17 +164,19 @@ class CreatorWorkspace {
             welcomeActions.append(recover);
         }
         const previousRecovery = this.session.recovery(true);
-        if (previousRecovery) welcomeActions.append(button('Recover previous local version', () => this.run(async () => {
+        // A damaged previous copy can only be cleared; restoring it would fail.
+        if (previousRecovery?.draft && !previousRecovery.damaged) welcomeActions.append(button('Recover previous local version', () => this.run(async () => {
             this.session.restore(previousRecovery); this.render();
             await this.session.saveGlobalSettings();
             this.status('Previous local version restored. Export a private backup before replacing a newer saved draft.');
-        })), button('Clear previous local recovery', event => {
+        })));
+        if (previousRecovery) welcomeActions.append(button('Clear previous local recovery', event => {
             if (event.currentTarget.dataset.confirm !== 'true') {
                 event.currentTarget.dataset.confirm = 'true';
                 event.currentTarget.textContent = 'Confirm clear previous local recovery';
                 return;
             }
-            localStorage.removeItem(`${this.session.recoveryKey}:previous`);
+            this.session.discardRecovery(true);
             void this.run(() => this.home());
         }, false, 'creator-chip-btn'));
         welcome.append(welcomeCopy, welcomeActions);
@@ -281,11 +297,15 @@ class CreatorWorkspace {
             const undoSkipped = creatorUndoSkipped(next);
             this.status(undoSkipped === 'undo' ? 'This change is too large to undo. Catelier kept it in the draft.' : undoSkipped === 'redo' ? 'Undone. This step is too large to redo.' : creatorTextEditKey() ? 'Saving draft changes…' : this.session.localRecoveryError ? 'Device recovery storage is full. Saving to your account…' : 'Draft changes saved on this device.', this.session.localRecoveryError);
             const statusRevision = this.statusRevision;
+            // Steady typing keeps pushing the save back, so the account copy still catches up every few seconds.
+            const now = Date.now();
+            this.session.unsavedSince ??= now;
+            const delay = creatorAutosaveDelay(this.session.unsavedSince, now);
             this.timer = setTimeout(() => {
                 void Promise.resolve().then(() => this.session.save()).then(() => {
                     if (!undoSkipped && this.statusRevision === statusRevision) this.status(this.session.localRecoveryError ? 'Draft saved to your account. Device recovery storage is full.' : 'Draft saved. Your library has not changed.', this.session.localRecoveryError);
                 }).catch(error => { if (this.statusRevision === statusRevision) this.status(error.message, true); });
-            }, 500);
+            }, delay);
             if (redraw) this.render();
             return true;
         } catch (error) { this.status(error.message, true); return false; }
@@ -319,6 +339,7 @@ class CreatorWorkspace {
             const lock = button(locked ? 'Locked for AI' : 'Lock for AI', () => this.edit(next => {
                 next.locks = locked ? next.locks.filter(item => item !== field) : [...next.locks, field];
             }, true), false, 'creator-chip-btn');
+            lock.dataset.creatorLock = field;
             lock.setAttribute('aria-pressed', String(locked));
             node.querySelector('.creator-field-heading').append(lock);
         }
@@ -330,7 +351,8 @@ class CreatorWorkspace {
         const draft = this.session.draft;
         const key = `${draft.id}:${draft.view.section}`;
         const railLeft = this.renderKey?.startsWith(`${draft.id}:`) ? this.host.querySelector('.creator-sections')?.scrollLeft ?? 0 : 0;
-        const restore = this.renderKey === key ? rememberCreatorViewport(this.host) : () => {};
+        const restore = this.renderKey === key ? rememberCreatorViewport(this.host) : null;
+        const refocus = rememberCreatorFocus(this.host, { samePlace: this.renderKey === key });
         this.renderKey = key;
         this.shell();
         const header = element('header', 'creator-draft-header');
@@ -424,9 +446,14 @@ class CreatorWorkspace {
         this.host.append(header, layout);
         renderCreatorLiveReply(this, main);
         nav.scrollLeft = railLeft;
-        restore();
+        restore?.();
+        const focused = refocus();
         if (!['dossier', 'identity', 'facts', 'greetings', 'prompts', 'metadata'].includes(section)) {
-            void this.renderTool(section, main).then(() => { if (main.isConnected) restore(); }).catch(error => this.status(error.message, true));
+            void this.renderTool(section, main).then(() => {
+                if (!main.isConnected) return;
+                restore?.settle();
+                if (!focused) refocus();
+            }).catch(error => this.status(error.message, true));
         }
     }
 
@@ -652,7 +679,7 @@ class CreatorWorkspace {
 
     async reviseProposal(id, field) {
         if (this.busy) {
-            if (this.writingProposal !== id) return;
+            if (this.writingProposal !== id) return this.busyNotice();
             this.requestController?.abort();
             await this.activeAction;
         }
@@ -679,8 +706,8 @@ class CreatorWorkspace {
                     revised = mergeCreatorStep(source, revised, output);
                 }
                 if (!this.edit(draft => {
-                    const latest = draft.proposals.find(item => item.id === id);
-                    latest.changes = latest.changes.map(change => change.field === field ? revised.changes.find(item => item.field === field) : change);
+                    const index = draft.proposals.findIndex(item => item.id === id);
+                    draft.proposals[index] = mergeCreatorFieldRevision(draft.proposals[index], revised, field);
                 })) return;
                 this.status('Field regenerated. Review it before accepting.');
             } finally {

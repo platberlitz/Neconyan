@@ -170,6 +170,10 @@ export function renderCreatorFormat(workspace, main) {
                 event.stopPropagation();
             }
         });
+        // Tabbing past the format choices closes the note; outside presses are handled above.
+        wrap.addEventListener('focusout', event => {
+            if (!tip.hidden && event.relatedTarget instanceof Node && !wrap.contains(event.relatedTarget)) close();
+        });
         wrap.append(label, toggle, tip);
         row.append(wrap);
     }

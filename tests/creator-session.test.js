@@ -320,6 +320,20 @@ test('ordinary drafts are saved and kept on the device in the plain format older
     expect(stored.draft.card.data.name).toBe('Changed after the click');
 });
 
+test('any save restarts the autosave wait, so the next edit does not save at once', async () => {
+    const { creatorAutosaveDelay, CREATOR_AUTOSAVE_DELAY } = await import('../public/scripts/creator/autosave.js');
+    const session = new CreatorSession();
+    session.draft = createCreatorDraft({ id: 'waiting', card: { data: { name: 'Mira' } } });
+    session.request = jest.fn(async () => ({ revision: 'after' }));
+    // Typing began long ago, then a server request saved the draft directly and cleared the autosave timer.
+    session.unsavedSince = Date.now() - 60000;
+    await session.save();
+    expect(session.unsavedSince).toBeNull();
+    const now = Date.now();
+    session.unsavedSince ??= now;
+    expect(creatorAutosaveDelay(session.unsavedSince, now)).toBe(CREATOR_AUTOSAVE_DELAY);
+});
+
 test('local recovery and saves carry the compact draft and open it unchanged', async () => {
     const session = new CreatorSession();
     const entries = Object.fromEntries(Array.from({ length: 1200 }, (_, uid) => [uid, { uid, key: [`key ${uid}`], comment: `Entry ${uid}`, content: `Lore ${uid} `.repeat(240) }]));
