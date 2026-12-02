@@ -135,6 +135,22 @@ export function expandButton(input, label, options) {
     return expand;
 }
 
+/** Commits each keystroke to the draft; one field's run of keystrokes is one undo step. */
+export function commitTextInput(input, change) {
+    input.id ||= `creator-field-${crypto.randomUUID()}`;
+    let kept = input.value;
+    input.addEventListener('input', () => {
+        if (withCreatorTextEdit(input.id, () => change(input.value)) !== false) {
+            kept = input.value;
+            return;
+        }
+        // A refused edit (for example during a library save) must not leave text on screen that the draft does not hold.
+        const caret = typeof input.selectionStart === 'number' ? Math.min(input.selectionStart, kept.length) : null;
+        input.value = kept;
+        if (caret !== null && input.matches(':focus')) input.setSelectionRange(caret, caret);
+    });
+}
+
 /** Every text input except Display name gets the same fullscreen affordance. */
 export function textField(label, value, change, { name = false, rows = 4, hint = '', placeholder = '', className = '', macros = false } = {}) {
     const wrapper = element('div', ['creator-field', name || rows === 1 ? 'creator-field-compact' : '', className].filter(Boolean).join(' '));
@@ -151,17 +167,7 @@ export function textField(label, value, change, { name = false, rows = 4, hint =
     title.htmlFor = input.id;
     heading.append(title);
     if (!name) heading.append(expandButton(input, label));
-    let kept = input.value;
-    input.addEventListener('input', () => {
-        if (withCreatorTextEdit(input.id, () => change(input.value)) !== false) {
-            kept = input.value;
-            return;
-        }
-        // A refused edit (for example during a library save) must not leave text on screen that the draft does not hold.
-        const caret = Math.min(input.selectionStart ?? kept.length, kept.length);
-        input.value = kept;
-        if (input.matches(':focus')) input.setSelectionRange(caret, caret);
-    });
+    commitTextInput(input, change);
     wrapper.append(heading, input);
     if (hint) wrapper.append(element('p', 'creator-muted creator-field-hint', hint));
     return wrapper;
