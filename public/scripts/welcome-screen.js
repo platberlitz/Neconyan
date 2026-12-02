@@ -2906,8 +2906,10 @@ async function openRecentCharacterChat(avatarId, fileName) {
     try {
         const selected = await selectCharacterById(characterId);
         if (!selected) {
-            // null: a newer open took over, so nothing failed.
-            if (selected === false) toastr.warning(t`Could not open that recent chat. Try again.`);
+            // null: a newer open took over, so nothing failed. A character deleted while it opened has already said
+            // 'Character not found.', and trying again would not help.
+            const stillListed = characters.some(character => character.avatar === avatarId);
+            if (selected === false && stillListed) toastr.warning(t`Could not open that recent chat. Try again.`);
             return false;
         }
         setActiveCharacter(avatarId);

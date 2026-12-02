@@ -1878,6 +1878,7 @@ export async function selectCharacterById(id, { switchMenu = true } = {}) {
         const listed = followRenamedCharacter(avatar, tapped => characters.some(character => character.avatar === tapped));
         id = characters.findIndex(character => character.avatar === listed);
         if (id < 0) {
+            chat_metadata = {};
             syncCharacterMenuActiveEntity();
             toastr.error(t`Character not found.`);
             await eventSource.emit(event_types.CHAT_CHANGED, getCurrentChatId());

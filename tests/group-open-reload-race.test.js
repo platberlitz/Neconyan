@@ -1176,7 +1176,8 @@ function archiveJumper(runtime) {
         AbortController, DOMException, setTimeout, clearTimeout,
         archiveHost: async () => ({
             get this_chid() { return runtime.this_chid; },
-            setActiveGroup() {}, setActiveCharacter() {},
+            setActiveGroup(id) { runtime.archiveActive = ['group', id]; },
+            setActiveCharacter(avatar) { runtime.archiveActive = ['character', avatar]; },
         }),
         archiveGroupChats: async () => ({
             get selected_group() { return runtime.selected_group; },
@@ -1535,6 +1536,7 @@ test('a character tapped while the open one is renamed opens even when the renam
 test('a character deleted while its open waits says so and leaves nothing half open', async () => {
     const { runtime, hold, messages } = setup();
     await expect(runtime.selectCharacterById(0)).resolves.toBe(true);
+    runtime.chat_metadata = { note: 'about cat-1' };
     const saving = hold('flush', 'all');
     const tapped = runtime.selectCharacterById(1);
     await saving.reached;
@@ -1543,8 +1545,8 @@ test('a character deleted while its open waits says so and leaves nothing half o
     await expect(tapped).resolves.toBe(false);
 
     expect(runtime.toastr.error).toHaveBeenCalledWith('Character not found.');
-    expect({ character: runtime.this_chid, group: runtime.selected_group, messages: messages() })
-        .toEqual({ character: undefined, group: null, messages: [] });
+    expect({ character: runtime.this_chid, group: runtime.selected_group, messages: messages(), metadata: runtime.chat_metadata })
+        .toEqual({ character: undefined, group: null, messages: [], metadata: {} });
 });
 
 // A rename that finds a newer open waiting keeps the renamed character on screen until that open takes over.
@@ -1672,4 +1674,35 @@ test('an archive jump to the open group that finishes after a newer tap leaves t
     expect({ group: runtime.selected_group, character: runtime.this_chid, messages: messages(), groupChat: runtime.groups[0].chat_id })
         .toEqual({ group: null, character: 1, messages: ['Hello from dog-1'], groupChat: 'A1' });
     expect(runtime.toastr.error).not.toHaveBeenCalled();
+});
+
+// A jump that goes as planned opens the chat it was asked for and records it as the active chat, with no error.
+test.each([
+    ['another character', { kind: 'character', avatar: 'dog.png', file_id: 'dog-2' }, ['character', 'dog.png'],
+        { group: null, character: 1, messages: ['Hello from dog-2'] }],
+    ['another group', { kind: 'group', groupId: 'A', file_id: 'A2' }, ['group', 'A'],
+        { group: 'A', character: undefined, messages: ['Hello from A2'] }],
+])('an archive jump to a chat of %s opens it', async (_name, row, active, expected) => {
+    const { runtime, messages } = setup();
+    await expect(runtime.selectCharacterById(0)).resolves.toBe(true);
+    const jump = archiveJumper(runtime);
+    await jump(row);
+
+    expect({ group: runtime.selected_group, character: runtime.this_chid, messages: messages() }).toEqual(expected);
+    expect(runtime.archiveActive).toEqual(active);
+    expect(runtime.toastr.error).not.toHaveBeenCalled();
+});
+
+test('a recent chat whose character is deleted while it opens says so once', async () => {
+    const { runtime, hold, messages } = setup();
+    const saving = hold('flush', 'all');
+    const opening = runtime.openRecentCharacterChat('dog.png', 'dog-1');
+    await saving.reached;
+    runtime.characters.splice(1, 1);
+    saving.release();
+    await expect(opening).resolves.toBe(false);
+
+    expect(runtime.toastr.error.mock.calls).toEqual([['Character not found.']]);
+    expect(runtime.toastr.warning).not.toHaveBeenCalled();
+    expect({ character: runtime.this_chid, messages: messages() }).toEqual({ character: undefined, messages: [] });
 });
