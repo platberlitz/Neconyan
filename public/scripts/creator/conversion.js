@@ -4,6 +4,7 @@ import { creatorTargetsSignature, creatorTargetValue } from './formats.js';
 import { creatorGuidance } from './guidance.js';
 import { resolveCreatorAnswers } from './questions.js';
 import { stripCreatorCodeFence } from './code-fence.js';
+import { CREATOR_LORE_LOOKUP_FOCUS_CHARS, creatorLoreNeedsLookup, findCreatorLorebooks } from './lore-context.js';
 
 export function creatorWritingSteps(draft, fields, alternateCount = Number(creatorTargetValue(draft.writing?.targets, 'greetingCount')) - 1) {
     const steps = [];
@@ -16,14 +17,18 @@ export function creatorWritingSteps(draft, fields, alternateCount = Number(creat
     return steps;
 }
 
-export function startCreatorConversion(draft, fields) {
-    const request = buildDossierRequest(draft, fields);
+export function startCreatorConversion(draft, fields, { referenceBooks = [] } = {}) {
+    const request = buildDossierRequest(draft, fields, { referenceBooks });
     return { ...startCreatorWriting(draft, request, 'Dossier conversion'), dossierBefore: draft.dossier ?? '' };
 }
 
 export function startCreatorWriting(draft, request, label) {
     const before = Object.fromEntries(request.fields.map(field => [field, structuredClone(field === 'alternate_greetings' ? draft.card.data[field] ?? [] : creatorTextValue(draft, field))]));
-    return { ...creatorProposal(draft, {}, label), formatBefore: draft.style, targetsBefore: creatorTargetsSignature(draft), questions: [], coverage: [], answers: {}, plan: { phase: draft.writing?.askQuestionsFirst === true ? 'questions' : 'writing', before, steps: creatorWritingSteps(draft, request.fields), next: 0, system: request.messages[0].content, source: JSON.parse(request.messages[1].content) } };
+    const source = JSON.parse(request.messages[1].content);
+    // The plan remembers whether its lorebooks were trimmed: the first step then pulls the entries the model
+    // asks for, and later steps carry them inline.
+    const lore = { focus: String(source.instruction ?? source.dossier ?? '').slice(0, CREATOR_LORE_LOOKUP_FOCUS_CHARS), lookup: creatorLoreNeedsLookup(findCreatorLorebooks(source)) ? 'pending' : 'none', pulled: [] };
+    return { ...creatorProposal(draft, {}, label), formatBefore: draft.style, targetsBefore: creatorTargetsSignature(draft), questions: [], coverage: [], answers: {}, plan: { phase: draft.writing?.askQuestionsFirst === true ? 'questions' : 'writing', before, steps: creatorWritingSteps(draft, request.fields), next: 0, system: request.messages[0].content, source, lore } };
 }
 
 export function reviseCreatorConversion(draft, proposal, { field, note, regenerate = false } = {}) {
@@ -36,7 +41,7 @@ export function reviseCreatorConversion(draft, proposal, { field, note, regenera
     resolveCreatorAnswers(next);
     const fields = field ? [field] : next.changes.length ? next.changes.map(change => change.field) : [...new Set(next.plan?.steps.flatMap(step => step.fields) ?? [])];
     if (field && !next.changes.some(change => change.field === field)) throw new Error('This field is no longer available to regenerate.');
-    next.plan = { before: next.plan?.before, accepted: next.plan?.accepted, source: next.plan?.source, steps: creatorWritingSteps(draft, fields, next.changes.find(change => change.field === 'alternate_greetings')?.after.length), next: 0, system: `Revise the proposed character fields using the author's answers and revision note. Preserve unaffected facts and prose. Answers settle earlier questions; do not ask them again. Return JSON with fields, questions and coverage. Only write requested fields.\n${creatorGuidance(draft)}` };
+    next.plan = { before: next.plan?.before, accepted: next.plan?.accepted, source: next.plan?.source, lore: next.plan?.lore, steps: creatorWritingSteps(draft, fields, next.changes.find(change => change.field === 'alternate_greetings')?.after.length), next: 0, system: `Revise the proposed character fields using the author's answers and revision note. Preserve unaffected facts and prose. Answers settle earlier questions; do not ask them again. Return JSON with fields, questions and coverage. Only write requested fields.\n${creatorGuidance(draft)}` };
     if (!next.plan.steps.length) throw new Error('There are no proposed fields left to revise.');
     next.plan.steps.push(...pending);
     for (const change of next.changes.filter(change => fields.includes(change.field))) {

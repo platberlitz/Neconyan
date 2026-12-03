@@ -26,26 +26,58 @@ export function linkCreatorBook(draft, book, { primary = !draft.card.data.extens
 
 export async function renderLore(workspace, main) {
     const draft = workspace.session.draft;
+    const { actionFeedback } = await import('./fields.js');
+    const { createSelectPicker } = await import('../select-picker.js');
+    const { listCreatorLibraryBooks, renderCreatorReferenceLore } = await import('./reference-lore.js');
     main.append(element('h3', '', 'A world of their own'), element('p', 'creator-muted', 'Edit isolated draft copies here. Shared lorebooks affect every character that uses them when you save.'));
     for (const missing of draft.missingBooks ?? []) main.append(element('p', 'creator-muted', `Linked book unavailable: ${missing}. Its existing link is retained until you replace it.`));
+    // Read-only library lorebooks the AI consults for context, separate from the card's own books below.
+    renderCreatorReferenceLore(workspace, main);
     let name = '';
     const attachRow = element('div', 'creator-inline-bar');
     attachRow.append(textField('Lorebook name', name, value => { name = value; }, { rows: 1, placeholder: 'Enter lorebook name...' }));
     const actions = element('div', 'creator-actions');
-    actions.append(button('Attach existing', () => workspace.run(async () => {
-        const source = await workspace.session.request('book', { name });
+    const { box: feedback } = actionFeedback();
+    const attach = bookName => workspace.run(async () => {
+        const source = await workspace.session.request('book', { name: bookName });
         if (workspace.session.draft.id !== draft.id) throw new Error('The draft changed. Attach the book again.');
         workspace.edit(next => {
             if (next.books.some(book => book.name === source.name && !book.detached)) throw new Error('This lorebook is already attached.');
             const book = { id: crypto.randomUUID(), ...source, original: structuredClone(source.data), mode: 'linked' };
             next.books.push(book); linkCreatorBook(next, book);
         }, true);
-    })), button('New lorebook', () => workspace.edit(next => {
+    }, { near: feedback });
+    // The library list is searched in a picker rather than typed from memory; ticking a row attaches that book.
+    const select = document.createElement('select');
+    select.multiple = true;
+    select.id = 'creator-attach-picker';
+    select.dataset.i18nIgnore = '';
+    select.setAttribute('aria-label', 'Attach existing lorebook');
+    const attachedNames = () => new Set(workspace.session.draft.books.filter(book => !book.detached).map(book => book.name.toLocaleLowerCase()));
+    const listLibrary = async () => {
+        const attached = attachedNames();
+        const { names } = await listCreatorLibraryBooks();
+        select.replaceChildren(...names.filter(item => !attached.has(item.toLocaleLowerCase())).map(item => new Option(item, item)));
+    };
+    const picker = createSelectPicker(select, {
+        labels: () => ({ title: 'Attach existing', subtitle: `${select.options.length} library lorebook${select.options.length === 1 ? '' : 's'}`, search: 'Search lorebooks…', placeholder: 'Attach existing' }),
+        buttonId: 'creator-attach-picker-button',
+        panelId: 'creator-attach-picker-panel',
+        sortByLabel: true,
+        onOpen: () => listLibrary().then(() => picker.sync()),
+        onToggle: option => {
+            option.selected = false;
+            picker.close({ restoreFocus: true });
+            attach(option.value);
+        },
+    });
+    picker.button.classList.add('creator-chip-btn');
+    actions.append(picker.button, button('New lorebook', () => workspace.edit(next => {
         if (!name.trim()) throw new Error('Give the lorebook a name.');
         const book = { id: crypto.randomUUID(), name: name.trim(), data: { entries: {} }, original: null, revision: null, mode: 'copy' };
         next.books.push(book); linkCreatorBook(next, book);
     }, true), true));
-    attachRow.append(actions);
+    attachRow.append(actions, feedback);
     main.append(attachRow);
     for (const book of draft.books.filter(item => !item.detached)) {
         const panel = element('section', 'creator-book');

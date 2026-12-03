@@ -62,11 +62,12 @@ export function renderLoreWriter(workspace, panel, book) {
     const { box: feedback, say } = actionFeedback();
     actionBar.append(button('Create entries from Dossier', () => workspace.run(async () => {
         const draft = structuredClone(workspace.session.draft);
+        const referenceBooks = await (await import('./reference-lore.js')).prepareCreatorReferenceLore(workspace, draft);
         controller = new AbortController(); cancel.hidden = false;
         try {
-            const messages = buildCreatorLoreRequest(draft, book.id, instruction || 'Extract useful setting, people, places and background from the Dossier. Generate precise activation keywords.', 'keep', 'dossier');
+            const messages = buildCreatorLoreRequest(draft, book.id, instruction || 'Extract useful setting, people, places and background from the Dossier. Generate precise activation keywords.', 'keep', 'dossier', { referenceBooks });
             say('Creating entries and keywords from the Dossier…');
-            const output = await requestCreatorReply(workspace, draft, messages, { signal: controller.signal, recovery: { kind: 'lore', bookId: book.id, mode: 'keep', source: 'dossier' } });
+            const output = await requestCreatorReply(workspace, draft, messages, { signal: controller.signal, recovery: { kind: 'lore', bookId: book.id, mode: 'keep', source: 'dossier' }, referenceBooks, skipBooks: [book.id] });
             const proposal = parseCreatorLoreProposal(draft, book.id, output, 'keep', 'dossier');
             acceptCreatorLoreProposal(workspace.session.draft, proposal);
             if (!workspace.edit(next => { next.proposals.push(proposal); })) return;
@@ -77,10 +78,11 @@ export function renderLoreWriter(workspace, panel, book) {
     actionBar.append(button('Propose lorebook changes', () => workspace.run(async () => {
         const draft = structuredClone(workspace.session.draft);
         const selectedMode = mode;
-        const messages = buildCreatorLoreRequest(draft, book.id, instruction, selectedMode);
+        const referenceBooks = await (await import('./reference-lore.js')).prepareCreatorReferenceLore(workspace, draft);
+        const messages = buildCreatorLoreRequest(draft, book.id, instruction, selectedMode, 'card', { referenceBooks });
         controller = new AbortController(); cancel.hidden = false;
         try {
-            const output = await requestCreatorReply(workspace, draft, messages, { signal: controller.signal, recovery: { kind: 'lore', bookId: book.id, mode: selectedMode } });
+            const output = await requestCreatorReply(workspace, draft, messages, { signal: controller.signal, recovery: { kind: 'lore', bookId: book.id, mode: selectedMode }, referenceBooks, skipBooks: [book.id] });
             const proposal = parseCreatorLoreProposal(draft, book.id, output, selectedMode);
             if (!workspace.edit(next => { next.proposals.push(proposal); })) return;
             if (reviews.isConnected) show(proposal);

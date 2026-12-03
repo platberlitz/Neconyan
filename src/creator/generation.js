@@ -14,10 +14,24 @@ import { isGenerationLengthFinish } from '../../public/scripts/generation-reques
 import { creatorStepMessages, mergeCreatorFieldRevision, mergeCreatorStep, reviseCreatorConversion } from '../../public/scripts/creator/conversion.js';
 import { creatorQuestionMessages, mergeCreatorQuestions } from '../../public/scripts/creator/questions.js';
 import { creatorAgentMessages, creatorAgentStepInput, finishCreatorAgentStep } from '../../public/scripts/creator/agent-processing.js';
+import { applyCreatorLorePull, applyCreatorPlanLore, applyCreatorPlanWeb, creatorIndexedUids, creatorLoreLookupSignature, creatorLoreNeedsLookup, creatorLoreSource, creatorPlanNeedsLookup, creatorPlanWeb, creatorRequestLorebooks, runCreatorLoreLookup } from '../../public/scripts/creator/lore-context.js';
+import { creatorWebMessages } from '../../public/scripts/creator/web-search.js';
+import { loadCreatorReferenceBooks } from './lore.js';
+import { creatorWebMaterial, creatorWebPlan, resolveCreatorWebSearch } from './web-search.js';
 
 export const CREATOR_JOB_TYPE = 'creator.reply';
 const fail = message => roleplayError('CREATOR_GENERATION', message, 409);
 const terminal = job => ['completed', 'failed', 'cancelled', 'interrupted', 'conflict'].includes(job.state);
+const LORE_LOOKUP_ARTIFACT = 'creator-lore-lookup';
+
+/** Reference lore and web search travel as small descriptions; the books themselves are read from disk when the job runs. */
+function creatorAugmentInput(lore, web) {
+    if (lore !== null && lore !== undefined && (typeof lore !== 'object' || Array.isArray(lore) || typeof lore.focus !== 'string' || lore.focus.length > 6000
+        || !Array.isArray(lore.skipBooks) || lore.skipBooks.some(id => typeof id !== 'string' || id.length > 200))) throw fail('The writing request is invalid.');
+    if (web !== null && web !== undefined && (typeof web !== 'object' || Array.isArray(web) || typeof web.text !== 'string' || web.text.length > 6000
+        || !Array.isArray(web.brief) || web.brief.length > 12 || web.brief.some(line => typeof line?.role !== 'string' || typeof line?.text !== 'string' || line.text.length > 4000))) throw fail('The writing request is invalid.');
+    return { lore: lore ? { focus: lore.focus, skipBooks: lore.skipBooks } : null, web: web ? { text: web.text, brief: web.brief.map(line => ({ role: line.role, text: line.text })) } : null };
+}
 
 /**
  * Writing only reads the character text, settings and answers, so lorebooks, the imported card and
@@ -44,7 +58,8 @@ function connectionFor(draft, agent) {
 export function acceptCreatorGeneration(base, body) {
     const account = roleplayAccountStamp(base);
     return withRoleplayAccount(base, account, lease => {
-        const requestHash = roleplayHash({ id: body.id ?? null, expectedRevision: body.expectedRevision ?? null, proposalId: body.proposalId ?? null, reviseField: body.reviseField ?? null, messages: body.messages ?? null, connection: body.connection ?? null, recovery: body.recovery ?? null });
+        const augment = creatorAugmentInput(body.lore, body.web);
+        const requestHash = roleplayHash({ id: body.id ?? null, expectedRevision: body.expectedRevision ?? null, proposalId: body.proposalId ?? null, reviseField: body.reviseField ?? null, messages: body.messages ?? null, connection: body.connection ?? null, recovery: body.recovery ?? null, lore: augment.lore, web: augment.web });
         const prior = listJobs(base.directories, { owner: base.owner, includeDismissed: true }).find(job => job.submissionKey === body.submissionKey);
         if (prior) {
             if (prior.type !== CREATOR_JOB_TYPE || prior.intent.requestHash !== requestHash) throw fail('This request identity belongs to different work.');
@@ -70,7 +85,7 @@ export function acceptCreatorGeneration(base, body) {
             for (const profile of profiles) if (!Object.hasOwn(bindings, profile)) bindings[profile] = captureGenerationBinding(base.directories, profile ? { kind: 'profile', profileId: profile } : { kind: 'active' }, body.acknowledgement);
         }
         if (body.recovery && !['field', 'interview', 'lore'].includes(body.recovery.kind)) throw fail('The saved result type is invalid.');
-        const input = { account, draftId: draft.id, revision: saved.revision, draft, proposal, reviseField: body.reviseField, messages: body.messages, connection, bindings, recovery: body.recovery };
+        const input = { account, draftId: draft.id, revision: saved.revision, draft, proposal, reviseField: body.reviseField, messages: body.messages, connection, bindings, recovery: body.recovery, lore: augment.lore, web: augment.web };
         if (Buffer.byteLength(JSON.stringify(input)) > 8 * 1024 * 1024) throw fail('This writing request is too large. Split it into smaller requests.');
         const { job } = acceptJob(base.directories, { owner: base.owner, type: CREATOR_JOB_TYPE, submissionKey: body.submissionKey,
             intent: { draftId: draft.id, requestHash }, target: { kind: 'creator', id: draft.id }, paused: true,
@@ -92,7 +107,7 @@ export function creatorGenerationStatus(base, { id, jobId, cancel = false }) {
 }
 
 /** Results stay separate from editable drafts, so another device cannot be overwritten. */
-export async function runCreatorGeneration(context, { generate = runChatProfile } = {}) {
+export async function runCreatorGeneration(context, { generate = runChatProfile, searchFetch } = {}) {
     const { directories, job, signal } = context;
     const input = readArtifact(directories, job.id, 'creator-input');
     if (!input) throw fail('The saved writing request is incomplete. Start a new request.');
@@ -146,11 +161,58 @@ export async function runCreatorGeneration(context, { generate = runChatProfile 
         }
         throw fail(failures.join('\n'));
     };
+    const names = { user: 'Interviewer', char: getCharacterChatName(input.draft.card) || 'Character' };
+    const reference = () => withRoleplayAccount(base, input.account, lease => loadCreatorReferenceBooks(lease, input.draft)).books;
+    /**
+     * Large lorebooks travel as an index. The entries the model asks for are pulled in a bounded paid step whose
+     * result is saved as a job artifact, so a restarted job never repeats that work. Web search follows the same rule.
+     */
+    const augment = async (messages, { lore = null, web = null, stage = false } = {}) => {
+        const outcome = { messages, pulled: [], lookedUp: false, web: null };
+        if (lore) {
+            const lorebooks = creatorRequestLorebooks(messages);
+            if (creatorLoreNeedsLookup(lorebooks)) {
+                const signature = creatorLoreLookupSignature({ focus: lore.focus, lorebooks });
+                let saved = readArtifact(directories, job.id, LORE_LOOKUP_ARTIFACT);
+                if (saved?.signature !== signature) {
+                    if (stage) await context.progress({ stage: 'Checking lorebooks…' });
+                    const source = creatorLoreSource(input.draft, reference(), { skipBooks: lore.skipBooks, uids: creatorIndexedUids(lorebooks) });
+                    saved = { signature, pulled: await runCreatorLoreLookup({ focus: lore.focus, lorebooks, source, ask: prompt => reply(prompt, input.connection, 'lore-lookup') }) };
+                    writeArtifact(directories, job.id, LORE_LOOKUP_ARTIFACT, saved);
+                }
+                outcome.lookedUp = true;
+                outcome.pulled = saved.pulled;
+                outcome.messages = applyCreatorLorePull(messages, saved.pulled);
+            }
+        }
+        if (web) {
+            let material = web.cached ?? null;
+            if (!material) {
+                try {
+                    const { plan } = withRoleplayAccount(base, input.account, lease => creatorWebPlan(lease, web));
+                    const { profiles } = creatorConnection({ writing: { connection: input.connection } });
+                    const binding = input.bindings[profiles[0]];
+                    const found = await resolveCreatorWebSearch(context, { plan, generate, binding, names, searchFetch });
+                    material = creatorWebMaterial(plan, found);
+                } catch (error) {
+                    signal.throwIfAborted();
+                    if (error?.code === 'PROVIDER_OUTCOME_UNKNOWN' || getJob(directories, job.id)?.cancellation?.requested) throw error;
+                    // A failed search never stops the reply; the model is told nothing was found.
+                    material = { prompt: null, acknowledgement: null, metadata: { error: String(error?.message || 'the search service did not answer').slice(0, 300) } };
+                }
+            }
+            if (material?.prompt) outcome.messages = creatorWebMessages(outcome.messages, material);
+            outcome.web = material;
+        }
+        return outcome;
+    };
     check();
     let result = readArtifact(directories, job.id, 'result');
     if (result?.complete) return { draftId: input.draft.id };
     if (!input.proposal) {
-        result = { text: await reply(input.messages, input.connection, 'reply'), complete: true, recovery: input.recovery, source: input.draft };
+        const prepared = await augment(input.messages, { lore: input.lore, web: input.web, stage: true });
+        result = { text: await reply(prepared.messages, input.connection, 'reply'), complete: true, recovery: input.recovery, source: input.draft,
+            ...(prepared.web ? { webSearch: prepared.web } : {}), ...(prepared.pulled.length ? { loreLookup: { pulled: prepared.pulled } } : {}) };
         writeArtifact(directories, job.id, 'result', result);
         return { draftId: input.draft.id };
     }
@@ -165,13 +227,26 @@ export async function runCreatorGeneration(context, { generate = runChatProfile 
         check();
         const step = proposal.plan.steps[proposal.plan.next];
         await context.progress({ stage: proposal.plan.phase === 'questions' ? 'Asking questions' : step.label, completed: proposal.plan.next, total: proposal.plan.steps.length });
-        if (proposal.plan.phase === 'questions') proposal = mergeCreatorQuestions(proposal, await reply(creatorQuestionMessages(proposal), input.connection, 'questions'));
+        const stepMessages = () => proposal.plan.phase === 'questions' ? creatorQuestionMessages(proposal)
+            : step.agent ? creatorAgentMessages(proposal) : creatorStepMessages(input.draft, proposal);
+        const lore = creatorPlanNeedsLookup(proposal.plan) ? { focus: proposal.plan.lore.focus ?? '', skipBooks: [] } : null;
+        const web = input.draft.webSearch === true ? creatorPlanWeb(proposal) : null;
+        // The lookup only needs the index, which the first build already carries; the real step is rebuilt with the pulled entries.
+        const prepared = await augment(stepMessages(), { lore, web, stage: true });
+        if (prepared.lookedUp) proposal = applyCreatorPlanLore(proposal, prepared.pulled);
+        if (prepared.web && !web?.cached) proposal = applyCreatorPlanWeb(proposal, prepared.web);
+        if (prepared.lookedUp || (prepared.web && !web?.cached)) {
+            save(false);
+            await context.progress({ stage: proposal.plan.phase === 'questions' ? 'Asking questions' : step.label, completed: proposal.plan.next, total: proposal.plan.steps.length });
+        }
+        const messages = prepared.pulled.length ? creatorWebMessages(stepMessages(), prepared.web ?? undefined) : prepared.messages;
+        if (proposal.plan.phase === 'questions') proposal = mergeCreatorQuestions(proposal, await reply(messages, input.connection, 'questions'));
         else {
             let output;
             if (step.agent) {
-                const text = step.agent.prompt?.trim() ? await reply(creatorAgentMessages(proposal), connectionFor(input.draft, step.agent), `step:${proposal.plan.next}`) : creatorAgentStepInput(proposal);
+                const text = step.agent.prompt?.trim() ? await reply(messages, connectionFor(input.draft, step.agent), `step:${proposal.plan.next}`) : creatorAgentStepInput(proposal);
                 output = finishCreatorAgentStep(proposal, text);
-            } else output = await reply(creatorStepMessages(input.draft, proposal), input.connection, `step:${proposal.plan.next}`);
+            } else output = await reply(messages, input.connection, `step:${proposal.plan.next}`);
             proposal = mergeCreatorStep(input.draft, proposal, output);
         }
         save(false);
@@ -180,4 +255,8 @@ export async function runCreatorGeneration(context, { generate = runChatProfile 
     return { draftId: input.draft.id };
 }
 
-registerHandler(CREATOR_JOB_TYPE, runCreatorGeneration);
+export function registerCreatorJobs({ generate = runChatProfile, searchFetch } = {}) {
+    registerHandler(CREATOR_JOB_TYPE, context => runCreatorGeneration(context, { generate, searchFetch }));
+}
+
+registerCreatorJobs();

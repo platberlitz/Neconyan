@@ -359,7 +359,7 @@ test('Small lorebooks pass through whole and words match only as whole words', (
         3: { uid: 3, key: ['lighthouse'], comment: 'Lighthouse', content: 'Lamp oil. '.repeat(50) },
     } } });
     const context = creatorAssistantContext(draft, { focus: 'anything' });
-    assert.deepEqual(context.lorebooks, [{ name: 'Harbour', entries: [
+    assert.deepEqual(context.lorebooks, [{ name: 'Harbour', owned: 'card', entries: [
         { uid: 0, comment: 'Harbour', key: ['harbour'], content: 'Salt and rope.' },
         { uid: 1, comment: 'Port', key: ['港口'], content: 'A port in the east.' },
         { uid: 3, comment: 'Lighthouse', key: ['lighthouse'], content: 'Lamp oil. '.repeat(50) },
