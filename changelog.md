@@ -90,6 +90,7 @@
 - PR #1100 (2026-12-03) `fix(lorebooks): stop phone toolbar jump and fix nightly browser checks`
 - PR #1101 (2026-12-03) `chore(ci): upgrade playwright to 1.65.1`
 - PR #1102 (2026-12-03) `feat(catelier): add reference lorebooks, lookup and web search`
+- PR #1103 (2026-12-03) `test(e2e): record the Catelier lore context test's browser time`
 
 ## v1.6.1
 
