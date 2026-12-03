@@ -81,6 +81,8 @@ export function createCreatorDraft({ id, card, avatar = null, revision = null, e
         facts: [], style: 'plain', rawAhead: false, privateNotes: '', dossier: '', locks: [], books: [],
         media: [], selectedMedia: null, proposals: [], journal: null,
         view: { section: 'identity', selection: null }, history: [], future: [],
+        // Read-only library lorebooks that every AI request may read for setting context. They never join `books`.
+        referenceBooks: [], includeGlobalLorebooks: false, webSearch: false,
     };
 }
 
@@ -106,6 +108,10 @@ export function validateCreatorDraft(draft) {
     if (!draft.books.every(book => book && typeof book.id === 'string' && typeof book.name === 'string' && ['linked', 'copy', 'embedded'].includes(book.mode) && book.data?.entries && typeof book.data.entries === 'object' && !Array.isArray(book.data.entries))) throw new Error('The draft lorebooks are invalid.');
     if (!draft.media.every(item => item && typeof item === 'object' && !Array.isArray(item) && isAcceptableCreatorMediaValue(item.dataUrl))) throw new Error('The draft portraits are invalid.');
     if (draft.additionalBooks !== undefined && (!Array.isArray(draft.additionalBooks) || !draft.additionalBooks.every(name => typeof name === 'string'))) throw new Error('The additional lorebook names are invalid.');
+    // Reference lorebooks and web search are draft settings; older drafts simply lack them.
+    if (draft.referenceBooks !== undefined && (!Array.isArray(draft.referenceBooks) || draft.referenceBooks.length > 50 || !draft.referenceBooks.every(name => typeof name === 'string' && name.length <= 200))) throw new Error('The reference lorebook names are invalid.');
+    if (draft.includeGlobalLorebooks !== undefined && typeof draft.includeGlobalLorebooks !== 'boolean') throw new Error('The global lorebook setting is invalid.');
+    if (draft.webSearch !== undefined && typeof draft.webSearch !== 'boolean') throw new Error('The web search setting is invalid.');
     return draft;
 }
 
@@ -637,7 +643,8 @@ export const CREATOR_LORE_BUDGET = 64000;
 /** Characters of title-and-keys listings for the entries a trimmed prompt leaves out. */
 export const CREATOR_LORE_INDEX_BUDGET = 16000;
 const LORE_INDEX_KEYS = 5;
-const LORE_NOTE = 'The lorebooks are too large to send whole. "entries" holds always-on entries and the ones that match the character or the current request; "index" lists the other entries by title and keys only; "unlisted" counts entries left out entirely.';
+export const CREATOR_LORE_NOTE = 'The lorebooks are too large to send whole. "entries" holds always-on entries and the ones that match the character or the current request; "index" lists the other entries by title and keys only; "unlisted" counts entries left out entirely.';
+const LORE_OWNED_NOTE = 'Each lorebook says who owns it: "owned": "card" books belong to the character card; "owned": "reference" books are read-only background setting context the author is consulting. Treat reference lore as canon to stay consistent with, never propose edits to it, and do not add it to the card.';
 // Marks belong to the word they sit on, as in Devanagari vowel signs.
 const loreBoundary = /[\p{L}\p{M}\p{N}_]/u;
 const loreUnspaced = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u;
@@ -665,20 +672,31 @@ function loreMentions(text, term) {
     return false;
 }
 
-function loreCandidates(draft, skipBooks) {
+/**
+ * Entries from the card's attached books and from read-only reference books. Disabled entries, entries hidden
+ * from agents and detached books never reach an assistant prompt. The attached copy of a book wins over a
+ * reference book of the same name, and an entry repeated across books appears once.
+ */
+function loreCandidates(draft, skipBooks, referenceBooks) {
     const seen = new Set();
     const books = new Map();
     const candidates = [];
     for (const book of draft.books.filter(book => !book.detached && skipBooks.includes(book.id))) {
         for (const entry of Object.values(book.data?.entries ?? {})) if (entry) seen.add(loreSignature(entry));
     }
-    for (const book of draft.books) {
-        if (book.detached || skipBooks.includes(book.id)) continue;
-        const name = String(book.name ?? '');
+    const sources = [
+        // Card books that share a name merge under that name, as they always have.
+        ...draft.books.filter(book => !book.detached && !skipBooks.includes(book.id)).map(book => ({ name: book.name, entries: book.data?.entries, owned: 'card', shared: true })),
+        // A library book that shares a name with a card book is left out: the card's own version wins.
+        ...(referenceBooks ?? []).map(book => ({ name: book?.name, entries: book?.data?.entries, owned: 'reference', shared: false })),
+    ];
+    for (const source of sources) {
+        const name = String(source.name ?? '');
         const id = loreText(name).toLocaleLowerCase();
-        if (!books.has(id)) books.set(id, { name });
-        for (const entry of Object.values(book.data?.entries ?? {})) {
-            if (!entry || entry.agentBlacklisted) continue;
+        if (!books.has(id)) books.set(id, { name, owned: source.owned });
+        else if (!source.shared) continue;
+        for (const entry of Object.values(source.entries ?? {})) {
+            if (!entry || entry.disable === true || entry.agentBlacklisted) continue;
             const signature = loreSignature(entry);
             if (seen.has(signature)) continue;
             seen.add(signature);
@@ -689,20 +707,24 @@ function loreCandidates(draft, skipBooks) {
     return { books, candidates };
 }
 
+const loreBookShape = ({ name, owned, entries, index, unlisted }) => ({ name, owned, entries, ...(index?.length ? { index } : {}), ...(unlisted ? { unlisted } : {}) });
+
 /**
  * Lorebook entries for assistant prompts. A book linked to the card and its portable copy usually share a name and
  * entries, so books with the same name are listed once and repeated entries appear once.
  * Books that fit `budget` (characters of the listed entries) go in whole. Larger ones keep their always-on entries,
  * then the entries whose keys or titles appear in `focus` (the request at hand) or the character text, and list
  * the rest by title and keys within `indexBudget`. A budget of Infinity always sends every entry.
+ * `referenceBooks` are read-only library books ({ name, data }) that supply setting context; each book says
+ * whether the card owns it (`owned: 'card'`) or it is background (`owned: 'reference'`).
  */
-export function creatorAssistantLorebooks(draft, { budget = CREATOR_LORE_BUDGET, indexBudget = CREATOR_LORE_INDEX_BUDGET, skipBooks = [], focus = '' } = {}) {
-    const { books, candidates } = loreCandidates(draft, skipBooks);
+export function creatorAssistantLorebooks(draft, { budget = CREATOR_LORE_BUDGET, indexBudget = CREATOR_LORE_INDEX_BUDGET, skipBooks = [], focus = '', referenceBooks = [] } = {}) {
+    const { books, candidates } = loreCandidates(draft, skipBooks, referenceBooks);
     const total = candidates.reduce((sum, candidate) => sum + candidate.size, 0);
     if (total <= budget) {
-        const whole = new Map([...books].map(([id, book]) => [id, { name: book.name, entries: [] }]));
+        const whole = new Map([...books].map(([id, book]) => [id, { name: book.name, owned: book.owned, entries: [] }]));
         for (const candidate of candidates) whole.get(candidate.book).entries.push(candidate.item);
-        return [...whole.values()].filter(book => book.entries.length);
+        return [...whole.values()].filter(book => book.entries.length).map(loreBookShape);
     }
     const focusText = loreFold(focus);
     const characterText = loreFold(ALL_TEXT_FIELDS.map(field => draft.card.data[field] ?? '').join('\n'));
@@ -725,7 +747,7 @@ export function creatorAssistantLorebooks(draft, { budget = CREATOR_LORE_BUDGET,
         .filter(item => item.score > 0)
         .sort((a, b) => b.score - a.score || a.candidate.order - b.candidate.order)
         .forEach(item => take(item.candidate));
-    const result = new Map([...books].map(([id, book]) => [id, { name: book.name, entries: [], index: [], unlisted: 0 }]));
+    const result = new Map([...books].map(([id, book]) => [id, { name: book.name, owned: book.owned, entries: [], index: [], unlisted: 0 }]));
     let indexed = 0;
     for (const candidate of candidates) {
         const book = result.get(candidate.book);
@@ -734,9 +756,10 @@ export function creatorAssistantLorebooks(draft, { budget = CREATOR_LORE_BUDGET,
             continue;
         }
         const keys = (Array.isArray(candidate.entry.key) ? candidate.entry.key : []).filter(key => typeof key === 'string' && key.trim()).slice(0, LORE_INDEX_KEYS);
+        // An entry without a uid cannot be asked for later, so it stays off the index.
         const listing = { uid: candidate.entry.uid, comment: candidate.entry.comment, key: keys };
         const size = loreSize(listing);
-        if (indexed + size > indexBudget) {
+        if (listing.uid === undefined || listing.uid === null || indexed + size > indexBudget) {
             book.unlisted++;
             continue;
         }
@@ -745,21 +768,31 @@ export function creatorAssistantLorebooks(draft, { budget = CREATOR_LORE_BUDGET,
     }
     return [...result.values()]
         .filter(book => book.entries.length || book.index.length || book.unlisted)
-        .map(({ name, entries, index, unlisted }) => ({ name, entries, ...(index.length ? { index } : {}), ...(unlisted ? { unlisted } : {}) }));
+        .map(loreBookShape);
 }
 
 /**
  * `focus` is the text of the request being written, such as an Interview question and the turns before it,
  * so trimmed lorebooks keep the entries it mentions.
  */
-export function creatorAssistantContext(draft, { includePrivate = false, loreBudget = CREATOR_LORE_BUDGET, skipBooks = [], focus = '' } = {}) {
-    const lorebooks = creatorAssistantLorebooks(draft, { budget: loreBudget, skipBooks, focus });
-    const trimmed = lorebooks.some(book => book.index || book.unlisted);
+export function creatorAssistantContext(draft, { includePrivate = false, loreBudget = CREATOR_LORE_BUDGET, skipBooks = [], focus = '', referenceBooks = [] } = {}) {
+    const lorebooks = creatorAssistantLorebooks(draft, { budget: loreBudget, skipBooks, focus, referenceBooks });
+    const note = creatorLorebookNote(lorebooks);
     return {
         character: Object.fromEntries(ALL_TEXT_FIELDS.map(field => [field, draft.card.data[field] ?? ''])),
         facts: copy(draft.facts.filter(fact => includePrivate || fact.visibility !== 'private')),
         lorebooks,
-        ...(trimmed ? { lorebookNote: LORE_NOTE } : {}),
+        ...(note ? { lorebookNote: note } : {}),
         ...(includePrivate ? { privateNotes: draft.privateNotes } : {}),
     };
+}
+
+/**
+ * The note that explains a prompt's lorebook list: how trimmed books are listed and who owns each book.
+ * Builders that place lorebooks outside `creatorAssistantContext` add it next to their list.
+ */
+export function creatorLorebookNote(lorebooks) {
+    const trimmed = (lorebooks ?? []).some(book => book.index || book.unlisted);
+    const referenced = (lorebooks ?? []).some(book => book.owned === 'reference');
+    return [trimmed ? CREATOR_LORE_NOTE : '', referenced ? LORE_OWNED_NOTE : ''].filter(Boolean).join(' ');
 }

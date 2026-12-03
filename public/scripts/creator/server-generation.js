@@ -8,6 +8,7 @@ import { parseCreatorLoreProposal, acceptCreatorLoreProposal } from './lore-prop
 import { stripCreatorCodeFence } from './code-fence.js';
 import { mergeCreatorServerProposal } from './server-merge.js';
 import { anyAbortSignal } from './abort-signals.js';
+import { renderCreatorWebSources } from './web-search.js';
 
 const finished = job => ['completed', 'failed', 'interrupted', 'cancelled', 'conflict'].includes(job.state);
 
@@ -110,6 +111,9 @@ export async function requestCreatorServer(workspace, draft, request, { signal, 
                     await workspace.session.save();
                 }
                 if (state.job.state !== 'completed') throw new Error(state.job.error?.message || 'The server request stopped. Finished work remains in Server requests.');
+                // The job's web search (and a proposal's search, kept on its plan) feeds the Sources panel.
+                const web = state.result?.webSearch ?? state.result?.workingProposal?.plan?.web ?? state.result?.proposal?.plan?.web ?? null;
+                if (web) updateCreatorLiveReply(workspace, { webSearch: web.metadata ?? null });
                 return state.result;
             }
             await new Promise(resolve => setTimeout(resolve, 1000));
@@ -194,6 +198,8 @@ export function renderCreatorServerRequests(workspace, actions) {
                         field.querySelector('textarea').readOnly = true;
                         result.append(field);
                     }
+                    const web = state.result?.webSearch ?? state.result?.proposal?.plan?.web;
+                    if (web?.metadata) result.append(renderCreatorWebSources(web.metadata));
                     if (state.result?.proposal && finished(state.job)) result.append(button('Recover proposal for review', () => workspace.run(async () => {
                         if (!workspace.edit(next => recoverCreatorServerProposal(next, state.result))) return;
                         workspace.writes.cancelSave(); await workspace.session.save();

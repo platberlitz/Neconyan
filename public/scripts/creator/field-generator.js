@@ -2,7 +2,7 @@ import { localizeMessage, translate } from '../i18n.js';
 import { formatLocaleSlots } from '../localization-format.js';
 import { actionFeedback, element, button, textField } from './fields.js';
 import { requestCreatorReply } from './assistant.js';
-import { buildCreatorFieldRequest, acceptCreatorField } from './field-generation.js';
+import { buildCreatorFieldRequest, acceptCreatorField, creatorFieldValue } from './field-generation.js';
 import { stripCreatorCodeFence } from './code-fence.js';
 
 export function attachCreatorGenerator(workspace, node, target) {
@@ -14,10 +14,13 @@ export function attachCreatorGenerator(workspace, node, target) {
         try {
             if (workspace.session.pending || workspace.session.publishing) throw new Error('Finish saving before generating.');
             const source = structuredClone(workspace.session.draft);
-            const messages = buildCreatorFieldRequest(source, target);
+            const referenceBooks = await (await import('./reference-lore.js')).prepareCreatorReferenceLore(workspace, source);
+            const messages = buildCreatorFieldRequest(source, target, { referenceBooks });
+            const focus = [creatorFieldValue(source, target), source.dossier ?? ''].join('\n');
             controller = new AbortController(); generate.disabled = true; cancel.hidden = false;
             say('Generating a suggestion…');
-            const output = await requestCreatorReply(workspace, source, messages, { signal: controller.signal, recovery: { kind: 'field', target } });
+            const output = await requestCreatorReply(workspace, source, messages, { signal: controller.signal, recovery: { kind: 'field', target }, referenceBooks, focus,
+                web: { text: `Research real-world background for the ${target} field of this character.` } });
             const parsed = JSON.parse(stripCreatorCodeFence(output));
             // Validate against the current draft before showing, and again when accepted.
             acceptCreatorField(workspace.session.draft, source, target, parsed.value);

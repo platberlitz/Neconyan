@@ -275,7 +275,8 @@ export async function renderCreatorAgents(workspace, main) {
             if (!agent) throw new Error('A selected agent is no longer available. Choose your agents again.');
             return { id: agent.id, name: agent.name, prompt: agent.prompt, connectionProfile: agent.connectionProfile, connectionFallbacks: getAgentConnectionFallbacks(agent, agent.connectionProfile), maxTokens: agent.postProcess?.promptTransformMaxTokens ?? agent.preProcess?.maxTokens ?? agent.companion?.maxTokens, regexScripts: getAgentRegexScripts(agent) };
         });
-        const proposal = startCreatorAgentProcessing(workspace.session.draft, records, [...selectedFields]);
+        const referenceBooks = await (await import('./reference-lore.js')).prepareCreatorReferenceLore(workspace, workspace.session.draft);
+        const proposal = startCreatorAgentProcessing(workspace.session.draft, records, [...selectedFields], { referenceBooks });
         if (!workspace.edit(next => { next.proposals.push(proposal); })) return;
         await workspace.continueWriting(proposal.id);
     }), true));

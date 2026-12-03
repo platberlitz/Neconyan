@@ -21,6 +21,12 @@ export function creatorAdditionalBooks(lease, avatar) {
     return structuredClone(books(readSettings(lease).settings, avatar));
 }
 
+/** Names of the lorebooks switched on globally for the account, as `selected_world_info` shows them in the browser. */
+export function creatorGlobalLorebooks(lease) {
+    const selected = world(readSettings(lease).settings).globalSelect;
+    return Array.isArray(selected) ? selected.filter(name => typeof name === 'string' && name) : [];
+}
+
 /** Merge only this character's links into the latest settings, retaining unrelated edits. */
 export function publishCreatorBindings(lease, receipt, persist) {
     const binding = receipt.binding;

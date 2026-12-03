@@ -1306,3 +1306,218 @@ body.neconyan #right-nav-panel.openDrawer[data-menu-type="creator"] #sb_characte
     border-radius: 8px;
     background: var(--neco-canvas);
 }
+
+/* Reference Context: read-only lorebooks, the shared web search toggle and its setup form */
+#right-nav-panel #sb_character_creator_panel .creator-help-inline {
+    width: 20px;
+    height: 20px;
+    flex: none;
+}
+
+#right-nav-panel #sb_character_creator_panel .creator-help-inline > .creator-info-btn {
+    position: static;
+    translate: none;
+}
+
+#right-nav-panel #sb_character_creator_panel .creator-reference-lore {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--neco-border);
+    background: var(--neco-raised);
+}
+
+#right-nav-panel #sb_character_creator_panel .creator-reference-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    min-width: 0;
+}
+
+#right-nav-panel #sb_character_creator_panel .creator-reference-title,
+#right-nav-panel #sb_character_creator_panel .creator-reference-web {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+#right-nav-panel #sb_character_creator_panel .creator-reference-title {
+    color: var(--neco-ink);
+    font-size: 0.84rem;
+    font-weight: 700;
+}
+
+#right-nav-panel #sb_character_creator_panel .creator-reference-web {
+    margin-inline-start: auto;
+}
+
+#right-nav-panel #sb_character_creator_panel .creator-web-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+#right-nav-panel #sb_character_creator_panel .creator-web-toggle > i {
+    font-size: 0.75rem;
+    color: var(--neco-muted);
+}
+
+#right-nav-panel #sb_character_creator_panel .menu_button.creator-web-toggle[aria-pressed="true"] {
+    background: var(--neco-ginger);
+    border-color: var(--neco-ginger);
+    color: var(--neco-on-accent);
+}
+
+#right-nav-panel #sb_character_creator_panel .menu_button.creator-web-toggle[aria-pressed="true"] > i {
+    color: var(--neco-on-accent);
+}
+
+/* A solid accent fill keeps its contrast-matched fill on hover and changes its edge instead. */
+#right-nav-panel #sb_character_creator_panel .menu_button.creator-web-toggle[aria-pressed="true"]:is(:hover, :focus-visible):not(:disabled) {
+    background: var(--neco-ginger);
+    border-color: var(--neco-ink);
+    color: var(--neco-on-accent);
+}
+
+#right-nav-panel #sb_character_creator_panel .creator-reference-picker-row {
+    display: flex;
+    min-width: 0;
+}
+
+#right-nav-panel #sb_character_creator_panel .creator-reference-picker-row > .sb-select-picker-button {
+    width: 100%;
+    min-height: 32px;
+    padding: 4px 10px;
+    font-size: 0.78rem;
+    border-radius: 6px;
+}
+
+#right-nav-panel #sb_character_creator_panel .creator-reference-chips:empty,
+#right-nav-panel #sb_character_creator_panel .creator-web-per-provider:empty,
+#right-nav-panel #sb_character_creator_panel .creator-web-panel:empty {
+    display: none;
+}
+
+#right-nav-panel #sb_character_creator_panel .creator-reference-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+}
+
+#right-nav-panel #sb_character_creator_panel .creator-reference-chip > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#right-nav-panel #sb_character_creator_panel .creator-reference-chip > i {
+    flex: none;
+    font-size: 0.7rem;
+    color: var(--neco-muted);
+}
+
+#right-nav-panel #sb_character_creator_panel .creator-reference-global {
+    align-self: flex-start;
+    max-width: 100%;
+}
+
+#right-nav-panel #sb_character_creator_panel .creator-web-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+
+#right-nav-panel #sb_character_creator_panel .creator-web-settings {
+    background: var(--neco-surface);
+}
+
+#right-nav-panel #sb_character_creator_panel .creator-web-per-provider {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    min-width: 0;
+}
+
+#right-nav-panel #sb_character_creator_panel .creator-web-per-provider > .creator-field {
+    align-self: stretch;
+}
+
+#right-nav-panel #sb_character_creator_panel .creator-web-status {
+    margin: 0;
+}
+
+#right-nav-panel #sb_character_creator_panel .creator-web-status.creator-error,
+#right-nav-panel #sb_character_creator_panel .creator-web-error {
+    color: var(--sb-danger, var(--neco-ginger));
+    font-weight: 600;
+}
+
+#right-nav-panel #sb_character_creator_panel .creator-web-sources {
+    min-width: 0;
+    padding: 4px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--neco-border);
+    background: var(--neco-surface);
+}
+
+#right-nav-panel #sb_character_creator_panel .creator-web-sources > summary {
+    display: list-item;
+    min-height: 32px;
+    padding-block: 6px;
+    color: var(--neco-ink);
+    font-size: 0.8rem;
+    font-weight: 700;
+    line-height: 1.3;
+    cursor: pointer;
+}
+
+#right-nav-panel #sb_character_creator_panel .creator-web-sources > p {
+    margin: 4px 0 8px;
+    overflow-wrap: anywhere;
+}
+
+#right-nav-panel #sb_character_creator_panel .creator-web-source-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 4px 0 8px;
+    padding-inline-start: 22px;
+}
+
+#right-nav-panel #sb_character_creator_panel .creator-web-source-list > li {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+#right-nav-panel #sb_character_creator_panel .creator-web-source-list a {
+    color: var(--neco-ginger);
+    font-weight: 600;
+}
+
+#right-nav-panel #sb_character_creator_panel .creator-web-url {
+    display: block;
+    color: var(--neco-muted);
+    font-size: 0.74rem;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 768px) {
+    #right-nav-panel #sb_character_creator_panel .creator-reference-picker-row > .sb-select-picker-button,
+    #right-nav-panel #sb_character_creator_panel .creator-web-sources > summary {
+        min-height: 44px;
+    }
+
+    #right-nav-panel #sb_character_creator_panel .creator-help-inline > .creator-info-btn::before {
+        inset-block: -12px;
+        inset-inline: -12px;
+    }
+}

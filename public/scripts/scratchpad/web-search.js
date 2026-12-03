@@ -1,15 +1,6 @@
 import { t } from '../i18n.js';
 import { h } from '../notebooks/dom.js';
-
-const PROVIDERS = [
-    ['off', 'Off'],
-    ['brave', 'Brave Search'],
-    ['searxng', 'SearXNG'],
-    ['nanogpt', 'NanoGPT (Linkup)'],
-    ['exa', 'Exa'],
-    ['tavily', 'Tavily'],
-    ['custom', 'Custom address'],
-];
+import { WEB_SEARCH_PROVIDERS as PROVIDERS } from './web-search-providers.js';
 
 const MISSING = {
     'off': () => t`Choose a provider, save, then turn on Web search in the + menu.`,

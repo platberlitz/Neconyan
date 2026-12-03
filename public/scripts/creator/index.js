@@ -6,6 +6,9 @@ import { editCreatorDraft, setCreatorField, undoCreatorDraft, renderCreatorFacts
 import { DOSSIER_FIELDS } from './dossier.js';
 import { startCreatorConversion, reviseCreatorConversion, creatorStepMessages, mergeCreatorStep, mergeCreatorFieldRevision } from './conversion.js';
 import { renderCreatorQuestionsOption, creatorQuestionMessages, mergeCreatorQuestions, generateCreatorProposal } from './questions.js';
+import { applyCreatorPlanLore, applyCreatorPlanWeb, creatorPlanNeedsLookup, creatorLorePullStatus, creatorPlanWeb } from './lore-context.js';
+import { prepareCreatorReferenceLore, renderCreatorReferenceLore } from './reference-lore.js';
+import { renderCreatorWebSources } from './web-search.js';
 import { compareCreatorChanges } from './conflicts.js';
 import { restoreCreatorBackup } from './backup.js';
 import { downloadCreatorFile, creatorRecoveryFileName, creatorDamagedRecoveryNotice, creatorDamagedRecoveryDownloadLabel } from './export.js';
@@ -593,7 +596,8 @@ class CreatorWorkspace {
             return this.run(async () => {
                 try {
                     const draft = structuredClone(this.session.draft);
-                    const proposal = startCreatorConversion(draft, [...selection]);
+                    const referenceBooks = await prepareCreatorReferenceLore(this, draft);
+                    const proposal = startCreatorConversion(draft, [...selection], { referenceBooks });
                     controller = new AbortController(); cancel.hidden = false; convert.disabled = true;
                     convert.textContent = proposal.plan.phase === 'questions' ? 'Asking questions…' : 'Converting…';
                     say(proposal.plan.phase === 'questions' ? 'Checking your dossier for questions before writing.' : 'Sending your Dossier to the current model. The converted fields will appear here for review.');
@@ -620,6 +624,7 @@ class CreatorWorkspace {
         }
         main.append(choices);
         renderCreatorQuestionsOption(this, main);
+        renderCreatorReferenceLore(this, main);
         main.append(actionRow, feedback);
     }
 
@@ -684,12 +689,28 @@ class CreatorWorkspace {
     async continueWriting(id, signal) {
         if (await creatorUsesServer()) return continueCreatorServerWriting(this, id, signal);
         const { requestCreatorReply } = await import('./assistant.js');
+        const { loadCreatorReferenceBooks } = await import('./reference-lore.js');
         const source = structuredClone(this.session.draft);
         const content = this.host.querySelector('.creator-content');
         const show = proposal => {
             if (content?.isConnected || [...this.host.querySelectorAll('.creator-proposal')].some(node => node.dataset.proposalId === id)) this.proposal(proposal);
         };
         const current = () => this.session.draft?.id === source.id && this.session.draft.proposals.some(item => item.id === id) && this.session.draft.dossier === source.dossier && this.session.draft.style === source.style && creatorTargetsSignature(this.session.draft) === creatorTargetsSignature(source);
+        const update = change => {
+            const latest = this.session.draft.proposals.find(item => item.id === id);
+            if (!latest) return null;
+            const next = change(latest);
+            if (!this.edit(draft => { draft.proposals[draft.proposals.findIndex(item => item.id === id)] = next; }, false, { record: false })) throw new Error(this.message);
+            return next;
+        };
+        // Reference books resolve the entries a lorebook lookup pulls; the pulled set is kept on the plan, so
+        // later steps carry it inline and the lookup is paid for once.
+        const pending = this.session.draft.proposals.find(item => item.id === id);
+        const referenceBooks = creatorPlanNeedsLookup(pending?.plan) ? (await loadCreatorReferenceBooks(source)).books : [];
+        const remember = (pulled, webSearch) => update(latest => {
+            const next = applyCreatorPlanLore(latest, pulled);
+            return webSearch ? applyCreatorPlanWeb(next, webSearch) : next;
+        });
         this.writingProposal = id;
         try {
             while (current()) {
@@ -698,9 +719,12 @@ class CreatorWorkspace {
                 if (proposal.plan.next >= proposal.plan.steps.length) break;
                 if ((proposal.dossierBefore !== undefined && proposal.dossierBefore !== (source.dossier ?? '')) || (proposal.formatBefore !== undefined && proposal.formatBefore !== source.style) || (proposal.targetsBefore !== undefined && proposal.targetsBefore !== creatorTargetsSignature(source))) throw new Error('The source changed. Request a fresh proposal.');
                 show(proposal);
+                const loreOptions = { referenceBooks, loreLookup: creatorPlanNeedsLookup(proposal.plan), onLorePulled: pulled => remember(pulled, null) };
+                // One search per proposal: its results stay on the plan and every later step reuses them.
+                const webOptions = { web: creatorPlanWeb(proposal) };
                 if (proposal.plan.phase === 'questions') {
                     this.status('Asking questions before writing.');
-                    const output = await requestCreatorReply(this, source, creatorQuestionMessages(proposal), { signal, isCurrent: current });
+                    const output = await requestCreatorReply(this, source, creatorQuestionMessages(proposal), { signal, isCurrent: current, ...loreOptions, ...webOptions });
                     const latest = this.session.draft.proposals.find(item => item.id === id);
                     const next = mergeCreatorQuestions(latest, output);
                     if (!this.edit(draft => { draft.proposals[draft.proposals.findIndex(item => item.id === id)] = next; }, false, { record: false })) throw new Error(this.message);
@@ -713,8 +737,9 @@ class CreatorWorkspace {
                     return current() && latest.plan.next === proposal.plan.next && JSON.stringify(latest.plan.steps[latest.plan.next]) === JSON.stringify(step);
                 };
                 const output = step.agent
-                    ? await (await import('./agent-processing.js')).requestCreatorAgentStep(this, this.session.draft, proposal, { signal, isCurrent: sameStep })
-                    : await requestCreatorReply(this, source, creatorStepMessages(this.session.draft, proposal), { signal, isCurrent: sameStep });
+                    ? await (await import('./agent-processing.js')).requestCreatorAgentStep(this, this.session.draft, proposal, { signal, isCurrent: sameStep, ...loreOptions, ...webOptions })
+                    : await requestCreatorReply(this, source, creatorStepMessages(this.session.draft, proposal), { signal, isCurrent: sameStep, ...loreOptions, ...webOptions });
+                if (this.webOutcome && !proposal.plan?.web) remember(null, this.webOutcome);
                 const latest = this.session.draft.proposals.find(item => item.id === id);
                 const next = mergeCreatorStep(this.session.draft, latest, output);
                 if (!this.edit(draft => { draft.proposals[draft.proposals.findIndex(item => item.id === id)] = next; }, false, { record: false })) throw new Error(this.message);
@@ -794,6 +819,8 @@ class CreatorWorkspace {
         const answering = proposal.plan?.phase === 'answers';
         if (asking || answering) review.append(element('p', 'creator-muted', asking ? 'Ask questions before generating any fields.' : proposal.questions.length ? 'Answer what you like, then choose Generate. Unanswered questions can be revisited later.' : 'The model has no questions. Choose Generate when you are ready.'));
         else if (proposal.plan) review.append(rendered(element('p', 'creator-muted', writingProgress(proposal.plan))));
+        if (proposal.plan?.lore?.lookup === 'done') review.append(rendered(element('p', 'creator-muted', creatorLorePullStatus(proposal.plan.lore.pulled))));
+        if (proposal.plan?.web?.metadata) review.append(renderCreatorWebSources(proposal.plan.web.metadata));
         if (unfinished && !writing && !answering) review.append(button(asking ? 'Retry questions' : 'Continue writing', () => this.run(() => this.continueWriting(proposal.id)), true));
         for (const [key, title] of [['coverage', 'How your information was used']]) {
             if (!proposal[key]?.length) continue;

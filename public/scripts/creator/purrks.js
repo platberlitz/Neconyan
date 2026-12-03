@@ -17,7 +17,8 @@ import { formatLocaleSlots } from '../localization-format.js';
 import { purrkDepthCaption, purrkDisplayLabel } from '../purrks/captions.js';
 import { requestCreatorReply } from './assistant.js';
 import { button, commitTextInput, element, expandButton } from './fields.js';
-import { withCreatorTextEdit } from './model.js';
+import { withCreatorTextEdit, creatorAssistantLorebooks, creatorLorebookNote } from './model.js';
+import { CREATOR_AGENT_LORE_BUDGET } from './agent-processing.js';
 
 const MODE_LABELS = Object.freeze({
     always: 'Always active',
@@ -166,9 +167,11 @@ export function renderCreatorPurrks(workspace, main) {
     extractBtn.disabled = atLimit;
 
     const aiGenerateBtn = button('Generate Purrks with AI', () => workspace.run(async () => {
-        const draft = workspace.session.draft;
-        const messages = buildAiPurrksGenerationMessages(draft.card);
-        const rawReply = await requestCreatorReply(workspace, draft, messages);
+        const draft = structuredClone(workspace.session.draft);
+        const referenceBooks = await (await import('./reference-lore.js')).prepareCreatorReferenceLore(workspace, draft);
+        const lorebooks = creatorAssistantLorebooks(draft, { referenceBooks, loreBudget: CREATOR_AGENT_LORE_BUDGET, focus: 'character traits, mannerisms, habits and scenes' });
+        const messages = buildAiPurrksGenerationMessages(draft.card, { lorebooks, lorebookNote: creatorLorebookNote(lorebooks) });
+        const rawReply = await requestCreatorReply(workspace, draft, messages, { referenceBooks, focus: 'Design Purrks for this character card.' });
         if (workspace.session.draft.id !== draft.id) throw new Error('The open draft changed. No Purrks were applied.');
         const generated = parseAiGeneratedPurrksResponse(rawReply);
         if (!generated.length) throw new Error('The reply had no usable Purrks. Nothing was applied.');

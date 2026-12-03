@@ -1,7 +1,15 @@
 import { element, textField } from './fields.js';
 import { keepCreatorPlace } from './viewport.js';
+import { renderCreatorWebSources } from './web-search.js';
 
 const LIVE_REPLY = '[data-creator-live-reply]';
+const LIVE_SOURCES = '[data-creator-live-sources]';
+
+const sourcesPanel = metadata => {
+    const node = renderCreatorWebSources(metadata);
+    node.dataset.creatorLiveSources = '';
+    return node;
+};
 
 /** Ephemeral output, never written into the draft or used as a proposal before completion. */
 export function renderCreatorLiveReply(workspace, main) {
@@ -16,6 +24,7 @@ export function renderCreatorLiveReply(workspace, main) {
     status.dataset.creatorLiveStatus = '';
     status.setAttribute('role', 'status');
     panel.append(status);
+    if (reply.webSearch) panel.append(sourcesPanel(reply.webSearch));
     for (const [key, label] of [['reasoning', 'Model reasoning'], ['text', 'Model reply']]) {
         const field = textField(label, reply[key], () => {}, { rows: key === 'text' ? 8 : 4 });
         const input = field.querySelector('textarea');
@@ -38,7 +47,12 @@ export function updateCreatorLiveReply(workspace, change) {
     // The panel opens above the control that started the request, so the reader stays where they were.
     keepCreatorPlace(main, LIVE_REPLY, () => {
         if (!main.querySelector(LIVE_REPLY)) renderCreatorLiveReply(workspace, main);
-        main.querySelector('[data-creator-live-status]').textContent = reply.status;
+        const status = main.querySelector('[data-creator-live-status]');
+        status.textContent = reply.status;
+        if (change.webSearch !== undefined) {
+            main.querySelector(LIVE_SOURCES)?.remove();
+            if (reply.webSearch) status.after(sourcesPanel(reply.webSearch));
+        }
         for (const input of main.querySelectorAll('[data-creator-live-field]')) {
             const following = input.scrollTop + input.clientHeight >= input.scrollHeight - 24;
             input.value = reply[input.dataset.creatorLiveField] || '';
