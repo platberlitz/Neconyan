@@ -6074,6 +6074,7 @@ body #right-nav-panel #HotSwapWrapper .hotswap > :is(.avatar, .character_select,
     max-height: var(--sb-mobile-touch-target, 40px);
     max-width: none;
     aspect-ratio: 1;
+    border-radius: var(--sb-radius-button, 14px);
     padding-inline: 10px !important;
     gap: 4px;
     color: var(--SmartThemeBodyColor);

@@ -37,6 +37,14 @@ describe('mobile character editor css', () => {
         expect(phoneRule).toContain('min-height: 44px;');
     });
 
+    test('rounds the favourite star with the same button radius as the editor toolbar', () => {
+        const favouriteRule = getRuleBody(tabsCss, '#right-nav-panel .sb-character-editor-side-actions #favorite_button');
+        const toolbarIconRule = getRuleBody(tabsCss, '#right-nav-panel #avatar_controls .char-button-group-icons .menu_button');
+
+        expect(favouriteRule).toContain('border-radius: var(--sb-radius-button, 14px);');
+        expect(toolbarIconRule).toContain('border-radius: var(--sb-radius-button, 14px);');
+    });
+
     test('keeps the favourite star beside the name with the actions under it at every width', () => {
         const controlsRowRule = getRuleBody(tabsCss, '#right-nav-panel .sb-character-editor-controls-row');
         expect(controlsRowRule).toContain('grid-template-columns: var(--sb-character-editor-avatar-size) minmax(0, 1fr) auto;');
