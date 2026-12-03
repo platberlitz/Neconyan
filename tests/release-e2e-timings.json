@@ -680,6 +680,10 @@
             "seconds": 61,
             "tests": 2
         },
+        "neconyan-creator-lore-context.e2e.js": {
+            "seconds": 81,
+            "tests": 6
+        },
         "neconyan-creator-portrait.e2e.js": {
             "seconds": 39,
             "tests": 2
