@@ -1061,6 +1061,11 @@ export function initRossMods() {
         if (target.closest(MESSAGE_SWIPE_IGNORED_SELECTOR).length) {
             return false;
         }
+        // Only a swipe over the messages changes the reply. The composer, its tool rails and the
+        // bottom chat bar sit in the same panel, and a finger sliding along them scrolls the rail.
+        if (!target.closest('#chat').length) {
+            return false;
+        }
         // Don't swipe while in text edit mode: the iOS selection gestures get picked up as swipes.
         return !$('#curEditTextarea').length;
     }
