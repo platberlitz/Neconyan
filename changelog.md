@@ -87,6 +87,7 @@
 - PR #1098 (2026-12-03) `fix(chat): stop swipes below the messages from changing the reply`
 - PR #1099 (2026-12-03) `fix(data): release the lease on exit and reclaim it after a reboot`
 - PR #1100 (2026-12-03) `fix(lorebooks): stop phone toolbar jump and fix nightly browser checks`
+- PR #1101 (2026-12-03) `chore(ci): upgrade playwright to 1.65.1`
 
 ## v1.6.1
 
