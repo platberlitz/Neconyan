@@ -50,7 +50,8 @@ body.neconyan #PersonaManagement #persona-management-block {
     padding-inline-start: 0;
 }
 
-/* Tab rows: Browse / Edit (narrow only) and the editor sections. */
+/* Tab rows: Browse / Edit (narrow only) and the editor sections. Tabs share the row equally;
+   one whose label is wider than its share keeps the label's width instead of clipping it. */
 #PersonaManagement :is(.persona-workspace-tabs, .persona-editor-tabs) {
     display: flex;
     flex-direction: row;
@@ -78,7 +79,7 @@ body.neconyan #PersonaManagement #persona-management-block {
     justify-content: center;
     gap: 6px;
     width: auto;
-    min-width: 0;
+    min-width: min-content;
     min-height: 38px;
     margin: 0;
     padding: 7px 12px;
@@ -641,11 +642,19 @@ body.neconyan #PersonaManagement #persona-management-block {
     padding: 0;
 }
 
+/* Actions: equal-width buttons, two per row (see the container queries below for one and four per row). */
 #PersonaManagement .persona-controls-actions {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(min-content, 1fr));
+    flex: 1 1 0;
     gap: 6px;
+    min-width: 0;
     margin: 0;
+}
+
+#PersonaManagement .persona-controls-actions > .menu_button {
+    width: auto;
+    min-width: 0;
 }
 
 .persona-compatibility-control {
@@ -1360,6 +1369,20 @@ body.neconyan #PersonaManagement #persona-management-block {
 @container persona-editor (max-width: 340px) {
     #right-nav-panel #PersonaManagement .persona-editor-tabs .sb-shell-tab > i {
         display: none;
+    }
+}
+
+/* Wide: all four actions share one row. */
+@container persona-editor (min-width: 680px) {
+    #PersonaManagement .persona-controls-actions {
+        grid-template-columns: repeat(4, minmax(min-content, 1fr));
+    }
+}
+
+/* Narrow: one per row, where two labels no longer fit side by side. */
+@container persona-editor (max-width: 300px) {
+    #PersonaManagement .persona-controls-actions {
+        grid-template-columns: minmax(0, 1fr);
     }
 }
 .persona-appendix-avatar-editor {

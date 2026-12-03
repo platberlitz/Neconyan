@@ -88,7 +88,7 @@ import {
 
 const { t, translate } = i18n;
 
-const STYLESHEET = 'css/neconyan-scratchpad.css?v=20261203-catelier-lorebook-context';
+const STYLESHEET = 'css/neconyan-scratchpad.css?v=20261204-persona-button-grid';
 const PHONE_QUERY = '(max-width: 768px)';
 const PREFS_KEY = 'neconyanScratchpad';
 const DEFAULT_WIDTH = 420;

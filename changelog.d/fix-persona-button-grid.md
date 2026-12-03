@@ -1,0 +1,1 @@
+The **Rename**, **Author's Note**, **Image** and **Export** buttons on the persona page are now the same size and line up in even rows, and the **Description** tab label no longer gets cut off in Hypr Glow.
