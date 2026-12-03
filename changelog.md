@@ -38,6 +38,7 @@
 - Sliding a finger along the **bottom chat bar** or the buttons beside the message box no longer switches your latest reply to another swipe; only a swipe across the messages does that.
 - Stopping the server with Ctrl+C, closing its terminal or a normal shutdown, even while it is still starting, now releases its claim on the data folder, and on Linux the next start also takes over a claim left behind by a crash or power cut when the disk reports a different device number, so Neconyan no longer stops with 'The data folder is already owned or needs its ownership checked'.
 - Opening a lorebook on a phone no longer shifts the entry list down a moment later when the **Health** and token meter buttons appear in the toolbar, so tapping **Edit** straight away opens the entry you tapped.
+- **Catelier** can now read lorebooks as read-only **Reference context** while it writes or edits a card (pick them from a searchable list in **Dossier**, **Lorebooks** and **Writing partner**, or include the lorebooks switched on globally), checks very large lorebooks on demand for the entries a request needs, and can **Web search** with the provider you already set up for **Scratchpad**, showing its **Sources** under the reply; **Attach existing** in **Lorebooks** is now a searchable list.
 
 ### Merged Staging PRs
 - PR #1053 (2026-11-29) `fix(i18n): localise dynamic interface captions`
@@ -88,6 +89,7 @@
 - PR #1099 (2026-12-03) `fix(data): release the lease on exit and reclaim it after a reboot`
 - PR #1100 (2026-12-03) `fix(lorebooks): stop phone toolbar jump and fix nightly browser checks`
 - PR #1101 (2026-12-03) `chore(ci): upgrade playwright to 1.65.1`
+- PR #1102 (2026-12-03) `feat(catelier): add reference lorebooks, lookup and web search`
 
 ## v1.6.1
 
