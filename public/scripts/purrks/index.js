@@ -28,6 +28,7 @@ import {
     create_save,
     generateRawData,
     getCurrentChatId,
+    saveCharacterDebounced,
     saveMetadata,
 } from '../../script.js';
 import { selected_group, groups } from '../group-chats.js';
@@ -48,6 +49,11 @@ const NORMAL_TURN_TYPES = new Set([undefined, null, '', 'normal']);
 const expandedEditorIds = new Set();
 let initialized = false;
 let editorSaveChain = Promise.resolve();
+// Purrks typed into the editor that no finished character save has carried yet.
+let editorPurrksDraft = null;
+let editorPurrksRevision = 0;
+// The last text typed into a Purrk field, so a redraw shows it as typed rather than tidied.
+let editorTypedText = null;
 let editorBulkSelection = null;
 let pendingTurn = null;
 let popoverAnchor = null;
@@ -165,30 +171,71 @@ function getEditorCharacterOrDraft() {
     };
 }
 
+function purrksDraftFor(avatar) {
+    return avatar && editorPurrksDraft?.avatar === avatar ? editorPurrksDraft : null;
+}
+
+/**
+ * Reads a character's newest Purrks, including text typed in the editor that has not been saved yet.
+ * @param {object} character Character entry.
+ * @returns {object} A copy that is safe to change.
+ */
+function latestCharacterPurrks(character) {
+    const draft = purrksDraftFor(character?.avatar);
+    return draft ? normalizeCharacterPurrks(draft.purrks) : readCharacterPurrks(character);
+}
+
+function storeCharacterPurrks(character, purrks) {
+    character.data ??= {};
+    character.data.extensions ??= {};
+    character.data.extensions[PURRKS_EXTENSION_KEY] = purrks;
+    const draft = purrksDraftFor(character.avatar);
+    if (draft) {
+        draft.purrks = purrks;
+        draft.revision = ++editorPurrksRevision;
+    }
+}
+
 function readEditorPurrks() {
     if (isEditingExistingCharacter()) {
-        return readCharacterPurrks(characters[this_chid]);
+        return latestCharacterPurrks(characters[this_chid]);
     }
     create_save.extensions ??= {};
     return normalizeCharacterPurrks(create_save.extensions[PURRKS_EXTENSION_KEY] ?? {});
 }
 
+/**
+ * Writes a character's newest Purrks to the account. Writes run one after another so a quick second edit never overtakes the first.
+ * @param {string} avatar Avatar file name of the character.
+ * @returns {Promise<void>} Settles when the write has finished; a failed write rejects.
+ */
+function queuePurrksWrite(avatar) {
+    const write = editorSaveChain
+        .catch(() => {})
+        .then(() => {
+            const index = characters.findIndex(character => character?.avatar === avatar);
+            if (index < 0) return;
+            // Persist the latest local edit, rather than restoring an older queued snapshot.
+            return writeExtensionField(index, PURRKS_EXTENSION_KEY, latestCharacterPurrks(characters[index]));
+        });
+    editorSaveChain = write.catch(() => {});
+    return write;
+}
+
 async function writeCharacterPurrks(chid, nextPurrks) {
     const character = characters[chid];
     if (!character) return;
-    const normalized = normalizeCharacterPurrks(nextPurrks);
-    character.data ??= {};
-    character.data.extensions ??= {};
-    character.data.extensions[PURRKS_EXTENSION_KEY] = normalized;
-    await writeExtensionField(chid, PURRKS_EXTENSION_KEY, normalized);
+    storeCharacterPurrks(character, normalizeCharacterPurrks(nextPurrks));
+    await queuePurrksWrite(character.avatar);
 }
 
 /**
- * Saves the editor's Purrks. Saves run one after another so a quick second edit never overtakes the first.
+ * Saves the editor's Purrks. Typed text goes with the character editor's own save, a second after the last key;
+ * other changes are written at once.
  * @param {object} nextPurrks Purrks config to store.
- * @param {{ rerender?: boolean }} [options]
+ * @param {{ rerender?: boolean, typed?: boolean }} [options]
  */
-function saveEditorPurrks(nextPurrks, { rerender = true } = {}) {
+function saveEditorPurrks(nextPurrks, { rerender = true, typed = false } = {}) {
     const normalized = normalizeCharacterPurrks(nextPurrks);
     const editingExisting = isEditingExistingCharacter();
     const chid = this_chid;
@@ -196,9 +243,10 @@ function saveEditorPurrks(nextPurrks, { rerender = true } = {}) {
     if (editingExisting) {
         const character = characters[chid];
         if (character) {
-            character.data ??= {};
-            character.data.extensions ??= {};
-            character.data.extensions[PURRKS_EXTENSION_KEY] = normalized;
+            if (typed && !purrksDraftFor(avatar)) {
+                editorPurrksDraft = { avatar, purrks: normalized, revision: 0 };
+            }
+            storeCharacterPurrks(character, normalized);
         }
     } else {
         create_save.extensions ??= {};
@@ -207,19 +255,75 @@ function saveEditorPurrks(nextPurrks, { rerender = true } = {}) {
     if (rerender) renderCharacterEditorPurrks();
     updateBottomChatPurrksBadge();
     if (!editingExisting) return Promise.resolve();
-    editorSaveChain = editorSaveChain
-        .catch(() => {})
-        .then(() => {
-            const index = characters.findIndex(character => character?.avatar === avatar);
-            if (index < 0) return;
-            // Persist the latest local edit, rather than restoring an older queued snapshot.
-            return writeExtensionField(index, PURRKS_EXTENSION_KEY, readCharacterPurrks(characters[index]));
-        })
-        .catch(error => {
-            console.error('Saving Purrks failed:', error);
-            toastr.error(t`Could not save Purrks. Check the connection and try again.`);
-        });
-    return editorSaveChain;
+    if (typed) {
+        saveCharacterDebounced();
+        return Promise.resolve();
+    }
+    return queuePurrksWrite(avatar).catch(error => {
+        console.error('Saving Purrks failed:', error);
+        toastr.error(t`Could not save Purrks. Check the connection and try again.`);
+    });
+}
+
+/**
+ * Adds Purrks typed in the character editor to a character save, so they are sent with the rest of the form.
+ * @param {FormData} formData Character edit form about to be sent.
+ * @returns {Promise<number|null>} Revision of the typed Purrks the save carries, or null when it carries none.
+ */
+export async function preparePurrksCharacterSave(formData) {
+    // Let Purrks writes already on their way land first, then send the form's newest card data.
+    await editorSaveChain;
+    const avatar = String(formData.get('avatar_url') ?? '');
+    const cardField = /** @type {HTMLInputElement|null} */ (document.getElementById('character_json_data'));
+    const sameForm = Boolean(cardField) && /** @type {HTMLInputElement|null} */ (document.getElementById('avatar_url_pole'))?.value === avatar;
+    if (sameForm) formData.set('json_data', cardField.value);
+    const draft = purrksDraftFor(avatar);
+    if (!draft) return null;
+    let card = null;
+    try {
+        card = JSON.parse(String(formData.get('json_data') || ''));
+    } catch {
+        card = null;
+    }
+    if (!card || typeof card !== 'object') {
+        // No card data to carry them, so write the typed Purrks on their own.
+        editorPurrksDraft = null;
+        void queuePurrksWrite(avatar).catch(error => console.error('Saving Purrks failed:', error));
+        return null;
+    }
+    card.data ??= {};
+    card.data.extensions ??= {};
+    card.data.extensions[PURRKS_EXTENSION_KEY] = draft.purrks;
+    const json = JSON.stringify(card);
+    formData.set('json_data', json);
+    // Later saves of other fields send this card data too, so they keep the typed Purrks.
+    if (sameForm) cardField.value = json;
+    return draft.revision;
+}
+
+/**
+ * Settles typed Purrks once a character save has finished and the character has been read back.
+ * @param {string} avatar Avatar file name of the saved character.
+ * @param {number|null} carried Revision the save carried, from preparePurrksCharacterSave.
+ */
+export function settlePurrksCharacterSave(avatar, carried) {
+    const draft = purrksDraftFor(String(avatar ?? ''));
+    if (!draft) return;
+    // The read-back character lacks anything typed while the save was on its way.
+    const character = characters.find(entry => entry?.avatar === draft.avatar);
+    if (character) {
+        character.data ??= {};
+        character.data.extensions ??= {};
+        character.data.extensions[PURRKS_EXTENSION_KEY] = draft.purrks;
+    }
+    if (draft.revision === carried) {
+        editorPurrksDraft = null;
+    } else if (carried !== null && getEditorTargetKey() === draft.avatar) {
+        saveCharacterDebounced();
+    } else if (carried !== null) {
+        editorPurrksDraft = null;
+        void queuePurrksWrite(draft.avatar).catch(error => console.error('Saving Purrks failed:', error));
+    }
 }
 
 function addGeneratedItems(current, generated, source) {
@@ -315,6 +419,7 @@ export function renderCharacterEditorPurrks() {
         }
     }
     host.dataset.selecting = String(Boolean(editorBulkSelection));
+    const typing = focusedPurrkField(host);
     host.replaceChildren();
 
     const header = el('div', 'neconyan-purrks-header');
@@ -348,7 +453,7 @@ export function renderCharacterEditorPurrks() {
             if (editingExisting) {
                 const chid = characters.findIndex(character => character?.avatar === targetKey);
                 if (chid === -1) throw new Error(t`That character is no longer available.`);
-                const current = readCharacterPurrks(characters[chid]);
+                const current = latestCharacterPurrks(characters[chid]);
                 const added = addGeneratedItems(current, generated, 'ai');
                 await writeCharacterPurrks(chid, current);
                 toastr.success(t`Generated ${added} Purrk(s) from the character card.`);
@@ -492,6 +597,43 @@ export function renderCharacterEditorPurrks() {
     if (!editorBulkSelection) host.append(directorBar);
     host.append(list);
     updateBulkDeleteSelection();
+    if (typing) refocusPurrkField(host, typing);
+}
+
+/**
+ * Notes the Purrk field being typed in, so a redraw can put the caret back.
+ * @param {HTMLElement} host
+ */
+function focusedPurrkField(host) {
+    const field = document.activeElement;
+    if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) || !host.contains(field)) return null;
+    const itemId = field.closest('[data-purrk-id]')?.getAttribute('data-purrk-id');
+    if (!itemId || !field.dataset.purrkField) return null;
+    let selection = null;
+    try {
+        selection = [field.selectionStart, field.selectionEnd, field.selectionDirection];
+    } catch {
+        // Number fields have no caret position.
+    }
+    return { itemId, prop: field.dataset.purrkField, selection };
+}
+
+/**
+ * @param {HTMLElement} host
+ * @param {{ itemId: string, prop: string, selection: Array<number | string | null> | null }} typing
+ */
+function refocusPurrkField(host, typing) {
+    const card = Array.from(host.querySelectorAll('[data-purrk-id]')).find(node => node.getAttribute('data-purrk-id') === typing.itemId);
+    const field = card?.querySelector(`[data-purrk-field="${typing.prop}"]`);
+    if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return;
+    field.focus({ preventScroll: true });
+    if (!typing.selection || typing.selection[0] === null) return;
+    try {
+        const [start, end, direction] = typing.selection;
+        field.setSelectionRange(Number(start), Number(end), /** @type {'forward' | 'backward' | 'none'} */ (direction ?? 'none'));
+    } catch {
+        // Number fields have no caret position.
+    }
 }
 
 function renderEditorPurrkCard(item) {
@@ -505,9 +647,9 @@ function renderEditorPurrkCard(item) {
     /**
      * Applies a change to this Purrk, found by id so a stale list never edits the wrong item.
      * @param {(target: object) => void} mutator
-     * @param {{ rerender?: boolean }} [options]
+     * @param {{ rerender?: boolean, typed?: boolean }} [options]
      */
-    const updateItem = (mutator, { rerender = false } = {}) => {
+    const updateItem = (mutator, { rerender = false, typed = false } = {}) => {
         const current = readEditorPurrks();
         const index = current.items.findIndex(entry => entry.id === itemId);
         if (index === -1) return null;
@@ -516,9 +658,58 @@ function renderEditorPurrkCard(item) {
         const normalized = normalizePurrkItem(draft, new Set(), index);
         if (!normalized) return null;
         normalized.id = itemId;
+        // A typed space or comma changes nothing that is saved, so it needs no save.
+        if (typed && JSON.stringify(normalized) === JSON.stringify(current.items[index])) return normalized;
         current.items[index] = normalized;
-        void saveEditorPurrks(current, { rerender });
+        void saveEditorPurrks(current, { rerender, typed });
         return normalized;
+    };
+    const savedItem = () => readEditorPurrks().items.find(entry => entry.id === itemId);
+
+    /**
+     * Saves a field as it is typed. A redraw shows the text as typed, trailing commas and
+     * spaces included, while the saved Purrk still matches it.
+     * @param {HTMLInputElement | HTMLTextAreaElement} input
+     * @param {string} prop
+     * @param {(entry: object) => string} shown
+     * @param {(value: string) => void} commit
+     */
+    const typedField = (input, prop, shown, commit) => {
+        input.dataset.purrkField = prop;
+        const key = `${getEditorTargetKey()}:${itemId}:${prop}`;
+        if (editorTypedText?.key === key && editorTypedText.shown === shown(item)) input.value = editorTypedText.text;
+        input.addEventListener('input', () => {
+            const value = input.value;
+            commit(value);
+            const saved = savedItem();
+            editorTypedText = saved ? { key, text: value, shown: shown(saved) } : null;
+        });
+        return key;
+    };
+
+    // Whole numbers save as typed. A blank or half-typed number is left alone until the field
+    // is left, which then settles it as before: blank counts as 0 and out-of-range values are clamped.
+    const numberField = (input, prop, shown, onSaved = () => {}) => {
+        const key = typedField(input, prop, shown, value => {
+            if (value === '' || input.validity.badInput) return;
+            const saved = updateItem(target => { target[prop] = Number(value); }, { typed: true });
+            if (saved) onSaved(saved);
+        });
+        const settle = () => {
+            if (input.value !== shown(savedItem() ?? item)) {
+                updateItem(target => { target[prop] = Number(input.value); }, { typed: true });
+            }
+            const saved = savedItem() ?? item;
+            if (editorTypedText?.key === key) editorTypedText = null;
+            if (input.value !== shown(saved)) input.value = shown(saved);
+            onSaved(saved);
+        };
+        input.addEventListener('change', settle);
+        // A field redrawn while blank fires no change when left, so leaving it settles it too.
+        // Switching apps keeps the field focused, so that leaves it alone.
+        input.addEventListener('blur', () => {
+            if (document.activeElement !== input) settle();
+        });
     };
 
     const toggleExpanded = () => {
@@ -615,12 +806,16 @@ function renderEditorPurrkCard(item) {
     const labelInput = el('input', 'text_pole');
     labelInput.type = 'text';
     labelInput.value = item.label;
-    if (item.labelOrigin) labelInput.addEventListener('input', () => {
-        updateItem(target => { delete target.labelOrigin; });
-        showLabel(item.label);
-    }, { once: true });
-    labelInput.addEventListener('change', () => {
-        const saved = updateItem(target => { delete target.labelOrigin; target.label = labelInput.value; });
+    typedField(labelInput, 'label', entry => entry.label, value => {
+        const saved = updateItem(target => {
+            delete target.labelOrigin;
+            target.label = value;
+            // A Purrk with neither a label nor a prompt would be dropped, so keep the old label.
+            if (!value.trim() && !String(target.prompt ?? '').trim()) {
+                target.label = item.label;
+                if (item.labelOrigin) target.labelOrigin = item.labelOrigin;
+            }
+        }, { typed: true });
         if (saved) showLabel(purrkDisplayLabel(saved, translate));
     });
 
@@ -642,7 +837,9 @@ function renderEditorPurrkCard(item) {
         depthInput.min = '0';
         depthInput.max = '9999';
         depthInput.value = String(item.depth ?? 4);
-        depthInput.addEventListener('change', () => updateItem(target => { target.depth = Number(depthInput.value); }, { rerender: true }));
+        numberField(depthInput, 'depth', entry => String(entry.depth ?? 4), saved => {
+            placeBadge.textContent = purrkDepthCaption(saved, translate);
+        });
 
         const roleSelect = select(PURRK_ROLES, item.role, role => role.charAt(0).toUpperCase() + role.slice(1));
         roleSelect.addEventListener('change', () => updateItem(target => { target.role = roleSelect.value; }, { rerender: true }));
@@ -655,7 +852,7 @@ function renderEditorPurrkCard(item) {
     cooldownInput.min = '0';
     cooldownInput.max = '50';
     cooldownInput.value = String(item.cooldownTurns ?? 0);
-    cooldownInput.addEventListener('change', () => updateItem(target => { target.cooldownTurns = Number(cooldownInput.value); }));
+    numberField(cooldownInput, 'cooldownTurns', entry => String(entry.cooldownTurns ?? 0));
     grid.append(field(t`Cooldown turns`, cooldownInput));
 
     details.append(grid);
@@ -665,7 +862,9 @@ function renderEditorPurrkCard(item) {
         kwInput.type = 'text';
         kwInput.placeholder = 'flustered, blush, compliment';
         kwInput.value = (item.keywords || []).join(', ');
-        kwInput.addEventListener('change', () => updateItem(target => { target.keywords = kwInput.value; }));
+        typedField(kwInput, 'keywords', entry => (entry.keywords || []).join(', '), value => {
+            updateItem(target => { target.keywords = value; }, { typed: true });
+        });
         details.append(field(t`Keywords (comma-separated)`, kwInput));
     }
 
@@ -674,7 +873,9 @@ function renderEditorPurrkCard(item) {
         condInput.type = 'text';
         condInput.placeholder = t`Activate when the conversation becomes tense or defensive`;
         condInput.value = item.condition || '';
-        condInput.addEventListener('change', () => updateItem(target => { target.condition = condInput.value; }));
+        typedField(condInput, 'condition', entry => entry.condition || '', value => {
+            updateItem(target => { target.condition = value; }, { typed: true });
+        });
         details.append(field(t`Scene trigger condition`, condInput));
     }
 
@@ -682,14 +883,18 @@ function renderEditorPurrkCard(item) {
     promptArea.rows = 3;
     promptArea.placeholder = t`Instructions injected while this Purrk is active...`;
     promptArea.value = item.prompt || '';
-    promptArea.addEventListener('change', () => updateItem(target => { target.prompt = promptArea.value; }));
+    typedField(promptArea, 'prompt', entry => entry.prompt || '', value => {
+        updateItem(target => { target.prompt = value; }, { typed: true });
+    });
     details.append(field(t`Prompt directive`, promptArea));
 
     const negArea = el('textarea', 'text_pole');
     negArea.rows = 2;
     negArea.placeholder = t`Optional transition note on the turn immediately after this Purrk turns off...`;
     negArea.value = item.negativePrompt || '';
-    negArea.addEventListener('change', () => updateItem(target => { target.negativePrompt = negArea.value; }));
+    typedField(negArea, 'negativePrompt', entry => entry.negativePrompt || '', value => {
+        updateItem(target => { target.negativePrompt = value; }, { typed: true });
+    });
     details.append(field(t`Aftermath prompt (optional, one turn after it switches off)`, negArea));
 
     const actionsRow = el('div', 'neconyan-purrk-actions-row');
@@ -1012,7 +1217,7 @@ function renderEmptyPopoverTarget(target) {
             }
             const chid = characters.findIndex(character => character?.avatar === avatar);
             if (chid === -1) throw new Error(t`That character is no longer available.`);
-            const purrks = readCharacterPurrks(characters[chid]);
+            const purrks = latestCharacterPurrks(characters[chid]);
             const added = addGeneratedItems(purrks, generated, 'ai');
             await writeCharacterPurrks(chid, purrks);
             updateBottomChatPurrksBadge();
@@ -1227,6 +1432,8 @@ export function initCharacterPurrks() {
     eventSource.on(event_types.CHARACTER_EDITOR_OPENED, () => {
         expandedEditorIds.clear();
         editorBulkSelection = null;
+        editorTypedText = null;
+        if (editorPurrksDraft && editorPurrksDraft.avatar !== getEditorTargetKey()) editorPurrksDraft = null;
         renderCharacterEditorPurrks();
     });
     eventSource.on(event_types.CHAT_CHANGED, onChatChanged);
