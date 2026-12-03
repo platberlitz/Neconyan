@@ -106,7 +106,7 @@ jobs:
     container:
       # Match the Playwright version in tests/package-lock.json. Browsers and
       # OS libraries are already installed; no apt or Playwright browser download.
-      image: mcr.microsoft.com/playwright:v1.60.0-noble@sha256:83192064c7510f7ee73dd63dc5f22a5e01a92c81a2e6a9c715d9e3fe55471fd9
+      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9
       options: --ipc=host
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -177,16 +177,16 @@ jobs:
   run-release-e2e:
     name: Browser tests (${{ matrix.id }})
     needs: [select, prepare]
-    # Groups other than 1 run ubuntu-24.04: the ubuntu-latest alias now resolves
-    # to Ubuntu 26.04, which Playwright 1.60 does not support. Group 1 always
-    # contains crash-diagnostics.e2e.js (pinned in scripts/release-e2e-groups.js),
-    # including the real renderer crash. Playwright 1.60 skips crash events on
-    # Ubuntu 24.04 because Chromium never delivers them there, so that group
-    # stays on 22.04.
-    # https://github.com/microsoft/playwright/blob/v1.60.0/tests/library/page-event-crash.spec.ts
+    # Groups other than 1 run ubuntu-24.04: the ubuntu-latest alias resolves to
+    # Ubuntu 26.04, while this workflow pins Playwright's Ubuntu 24.04 Noble
+    # image. Group 1 always contains crash-diagnostics.e2e.js (pinned in
+    # scripts/release-e2e-groups.js), including the real renderer crash.
+    # Playwright 1.65 skips crash events on Ubuntu 24.04 because Chromium never
+    # delivers them there, so that group stays on 22.04.
+    # https://github.com/microsoft/playwright/blob/v1.65.1/tests/library/page-event-crash.spec.ts
     runs-on: ${{ matrix.jammy && 'ubuntu-22.04' || 'ubuntu-24.04' }}
     container:
-      image: ${{ matrix.jammy && 'mcr.microsoft.com/playwright:v1.60.0-jammy@sha256:9b80f22fa7c2a899e3722c890807484710cb68870830d156268d7fb60bbdeeef' || 'mcr.microsoft.com/playwright:v1.60.0-noble@sha256:83192064c7510f7ee73dd63dc5f22a5e01a92c81a2e6a9c715d9e3fe55471fd9' }}
+      image: ${{ matrix.jammy && 'mcr.microsoft.com/playwright:v1.65.1-jammy@sha256:6432732f927534b06dd1d25f88cd354d03951010001a9083487d88a233628dba' || 'mcr.microsoft.com/playwright:v1.65.1-noble@sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9' }}
       options: --ipc=host
     timeout-minutes: 120
     strategy:
