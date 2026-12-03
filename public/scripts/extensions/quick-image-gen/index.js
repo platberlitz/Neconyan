@@ -12097,12 +12097,15 @@ function installLifecycleCleanup() {
     lifecycleCleanupInstalled = true;
     pageLifecycleScope = createLifecycleScope();
     // bfcache navigation keeps the page (and this extension) alive; only a real
-    // unload should tear down. The "unload" listener covers genuine closes.
+    // page exit should tear down. "pagehide" fires on every close, navigation and
+    // reload, so it covers what an "unload" listener used to. No "unload" listener
+    // is registered: Chromium has deprecated the event and logs a permissions
+    // policy violation for each listener instead of running it, and Firefox keeps
+    // pages that register one out of the back/forward cache.
     pageLifecycleScope.listen(window, "pagehide", (event) => {
         if (event?.persisted) return;
         teardownQuickImageGen();
     });
-    pageLifecycleScope.listen(window, "unload", teardownQuickImageGen);
     bindImageInputRefreshPage(pageLifecycleScope, { window, document }, refreshPromptImageEffectiveStateSoon);
 }
 
