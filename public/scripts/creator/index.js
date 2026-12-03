@@ -11,7 +11,7 @@ import { restoreCreatorBackup } from './backup.js';
 import { downloadCreatorFile, creatorRecoveryFileName, creatorDamagedRecoveryNotice, creatorDamagedRecoveryDownloadLabel } from './export.js';
 import { creatorPublicationCard, adoptCreatorComparedCard } from './embedded-book.js';
 import { rememberCreatorFocus, rememberCreatorViewport } from './viewport.js';
-import { creatorAutosaveDelay } from './autosave.js';
+import { CreatorPendingWrites, creatorAutosaveDelay } from './autosave.js';
 import { attachCreatorGenerator } from './field-generator.js';
 import { renderCreatorFormat } from './format-picker.js';
 import { creatorTargetsSignature } from './formats.js';
@@ -29,9 +29,19 @@ const sections = [['dossier', 'Dossier'], ['notebooks', 'Notebook sources'], ['i
 const labels = { name: 'Display name', nickname: 'Character name ({{char}})', description: 'Description', personality: 'Personality', scenario: 'Scenario', first_mes: 'First greeting', mes_example: 'Interviewer examples', creator_notes: 'Public creator notes', system_prompt: 'Main prompt', post_history_instructions: 'Post-history instructions', creator: 'Creator', character_version: 'Card version' };
 const MACRO_TEXT_FIELDS = new Set(['description', 'personality', 'scenario', 'first_mes', 'mes_example', 'system_prompt', 'post_history_instructions']);
 let app;
+let pageCloseBound = false;
+
+// iOS Safari fires pagehide rather than beforeunload, and switching apps on a phone only hides the page.
+function bindPageClose() {
+    if (pageCloseBound) return;
+    pageCloseBound = true;
+    window.addEventListener('pagehide', () => app?.writes.flush());
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') app?.writes.flush(); });
+}
 
 export async function mountCreator(host, { avatar = null, draftId = null } = {}) {
     if (!host) return;
+    bindPageClose();
     if (app?.host === host) app.session.assertOwner();
     else {
         app = new CreatorWorkspace(host);
@@ -41,7 +51,7 @@ export async function mountCreator(host, { avatar = null, draftId = null } = {})
     }
     if (avatar || draftId) await app.run(async () => {
         if (app.session.pending || app.session.publishing) throw new Error('Finish the previous save before opening another character.');
-        clearTimeout(app.timer);
+        app.writes.cancelSave();
         if (app.session.draft) await app.session.save();
         if (draftId) await app.session.open(draftId);
         else await app.session.create(avatar);
@@ -54,7 +64,7 @@ class CreatorWorkspace {
         this.host = host;
         this.session = new CreatorSession();
         this.message = '';
-        this.timer = null;
+        this.writes = new CreatorPendingWrites({ remember: () => this.session.remember(), unsaved: () => this.session.unsavedSince !== null, onError: error => this.status(error.message, true) });
         this.busy = false;
     }
 
@@ -127,7 +137,7 @@ class CreatorWorkspace {
     }
 
     async home() {
-        clearTimeout(this.timer);
+        this.writes.cancelSave();
         let saveFailed = false;
         if (this.session.draft) {
             try { await this.session.save(); } catch (error) {
@@ -164,7 +174,7 @@ class CreatorWorkspace {
         restore.append(upload);
         welcomeActions.append(restore);
         const stored = this.session.draft ? null : this.session.recovery();
-        const recovery = this.session.draft ? { draft: this.session.draft, revision: this.session.revision, pending: this.session.pending } : stored?.damaged ? null : stored;
+        const recovery = this.session.draft ? { draft: this.session.draft, revision: this.session.revision, pending: this.session.pending, unconfirmed: this.session.unconfirmed } : stored?.damaged ? null : stored;
         const previousRecovery = this.session.recovery(true);
         // Damaged copies share the one status line, which a failed save above keeps for its own message.
         const notice = creatorDamagedRecoveryNotice(stored?.damaged, previousRecovery?.damaged && !saveFailed);
@@ -320,18 +330,13 @@ class CreatorWorkspace {
             if (shareCreator && next.card.data.creator !== this.session.draft.card.data.creator) this.session.updateGlobalSettings(next, { shareCreator: true });
             this.session.draft = next;
             this.session.applyGlobalSettings();
-            clearTimeout(this.recoveryTimer);
-            if (creatorTextEditKey()) this.recoveryTimer = setTimeout(() => {
-                try { this.session.remember(); } catch (error) { this.status(error.message, true); }
-            }, 150);
-            else this.session.remember();
+            this.writes.recover(Boolean(creatorTextEditKey()));
             const heading = this.host.querySelector('.creator-draft-header h2');
             if (heading) heading.textContent = this.session.draft.card.data.name || 'Untitled character';
             const undo = this.host.querySelector('[data-creator-undo]');
             const redo = this.host.querySelector('[data-creator-redo]');
             if (undo) undo.disabled = !this.session.draft.history.length;
             if (redo) redo.disabled = !this.session.draft.future.length;
-            clearTimeout(this.timer);
             const undoSkipped = creatorUndoSkipped(next);
             this.status(undoSkipped === 'undo' ? 'This change is too large to undo. Catelier kept it in the draft.' : undoSkipped === 'redo' ? 'Undone. This step is too large to redo.' : creatorTextEditKey() ? 'Saving draft changes…' : this.session.localRecoveryError ? 'Device recovery storage is full. Saving to your account…' : 'Draft changes saved on this device.', this.session.localRecoveryError);
             const statusRevision = this.statusRevision;
@@ -339,8 +344,9 @@ class CreatorWorkspace {
             const now = Date.now();
             this.session.unsavedSince ??= now;
             const delay = creatorAutosaveDelay(this.session.unsavedSince, now);
-            this.timer = setTimeout(() => {
-                void Promise.resolve().then(() => this.session.save()).then(() => {
+            this.writes.schedule(options => {
+                // Inside a page-close event save() must write the device copy before the page goes, so it runs now.
+                void new Promise(resolve => resolve(this.session.save(options))).then(() => {
                     if (!undoSkipped && this.statusRevision === statusRevision) this.status(this.session.localRecoveryError ? 'Draft saved to your account. Device recovery storage is full.' : 'Draft saved. Your library has not changed.', this.session.localRecoveryError);
                 }).catch(error => { if (this.statusRevision === statusRevision) this.status(error.message, true); });
             }, delay);
@@ -923,7 +929,7 @@ class CreatorWorkspace {
         }
         if (JSON.stringify(draft.additionalBooks) !== JSON.stringify(draft.source.extraBooks)) content.append(element('pre', '', `Additional lorebook links\nBefore: ${JSON.stringify(draft.source.extraBooks ?? [])}\nAfter: ${JSON.stringify(draft.additionalBooks ?? [])}`));
         const publish = copy => this.run(async () => {
-            clearTimeout(this.timer);
+            this.writes.cancelSave();
             const result = await this.session.publish(copy);
             let refreshed = false;
             try { refreshed = await getOneCharacter(result.avatar, { allowInsert: true }); } catch { /* The publication is already saved. */ }
@@ -933,7 +939,7 @@ class CreatorWorkspace {
         actionRow.append(button(this.session.pending ? 'Resume save' : 'Save to library', () => publish(false), true));
         if (!this.session.pending) actionRow.append(button('Save as a new copy', () => publish(true)));
         if (this.session.pending) actionRow.append(button('Recover for comparison', () => this.run(async () => {
-            clearTimeout(this.timer);
+            this.writes.cancelSave();
             await this.session.recoverPublication();
             await this.compareLibrary();
             this.status('Interrupted save stopped. Saved resources are retained. Compare the remaining changes before saving again.');

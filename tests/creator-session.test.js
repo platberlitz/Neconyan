@@ -420,3 +420,73 @@ test('local recovery and saves carry the compact draft and open it unchanged', a
     expect(session.recovery().draft).toEqual(session.draft);
     expect(session.revision).toBe('after');
 });
+
+test('a save sent as the page closes asks the browser to keep it alive only when the draft fits under the 64 KiB keepalive cap', async () => {
+    const sent = [];
+    globalThis.fetch = jest.fn(async (url, init) => {
+        sent.push(init);
+        return Response.json({ owner, revision: `r${sent.length}` });
+    });
+    try {
+        const session = new CreatorSession();
+        session.draft = createCreatorDraft({ id: 'closing', card: { data: { name: 'Mira' } } });
+        await session.save({ keepalive: true });
+        session.draft.card.data.description = 'x'.repeat(70000);
+        await session.save({ keepalive: true });
+        // Short in characters but over the cap in UTF-8 bytes.
+        session.draft.card.data.description = 'é'.repeat(34000);
+        await session.save({ keepalive: true });
+        session.draft.card.data.description = 'typed normally';
+        await session.save();
+        expect(sent.map(init => init.keepalive === true)).toEqual([true, false, false, false]);
+        // The large drafts still go out at once, whole, in an ordinary request.
+        expect(JSON.parse(sent[1].body).draft.card.data.description).toHaveLength(70000);
+        expect(session.revision).toBe('r4');
+    } finally {
+        delete globalThis.fetch;
+    }
+});
+
+test('a save the page never heard back about keeps its id with the device copy, so recovering builds on it', async () => {
+    const sent = [];
+    const closing = new CreatorSession();
+    closing.draft = createCreatorDraft({ id: 'landed', card: { data: { name: 'Mira' } } });
+    closing.revision = 'r0';
+    closing.request = jest.fn((route, body) => { sent.push(body); return new Promise(() => {}); });
+    void closing.save({ keepalive: true });
+    // The device copy is written before the request goes, together with the save's id.
+    const kept = JSON.parse(globalThis.localStorage.getItem(closing.recoveryKey));
+    expect(kept.draft.card.data.name).toBe('Mira');
+    expect(kept.revision).toBe('r0');
+    expect(kept.unconfirmed).toHaveLength(1);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(sent[0]).toMatchObject({ expectedRevision: 'r0', saveId: kept.unconfirmed[0], unconfirmed: kept.unconfirmed });
+
+    // The page closed before the answer; the next visit recovers the device copy and keeps typing.
+    const reopened = new CreatorSession();
+    reopened.restore(reopened.recovery());
+    reopened.draft.card.data.name = 'Mira Last';
+    reopened.request = jest.fn(async (route, body) => { sent.push(body); return { revision: 'r2' }; });
+    await reopened.save();
+    expect(sent[1].expectedRevision).toBe('r0');
+    expect(sent[1].unconfirmed).toEqual([kept.unconfirmed[0], sent[1].saveId]);
+    // Once the account answers, the device copy is back to the plain format.
+    const settled = JSON.parse(globalThis.localStorage.getItem(reopened.recoveryKey));
+    expect(settled).toEqual({ draft: expect.any(Object), revision: 'r2', pending: null });
+    expect(reopened.unconfirmed).toEqual([]);
+});
+
+test('a failed save keeps its id, and an answer settles every earlier save', async () => {
+    const session = new CreatorSession();
+    session.draft = createCreatorDraft({ id: 'retry', card: { data: { name: 'Mira' } } });
+    session.revision = 'r0';
+    const sent = [];
+    session.request = jest.fn(async (route, body) => { sent.push(body); throw new Error('offline'); });
+    await expect(session.save()).rejects.toThrow('offline');
+    expect(JSON.parse(globalThis.localStorage.getItem(session.recoveryKey)).unconfirmed).toEqual([sent[0].saveId]);
+    session.request = jest.fn(async (route, body) => { sent.push(body); return { revision: 'r1' }; });
+    await session.save();
+    expect(sent[1].unconfirmed).toEqual([sent[0].saveId, sent[1].saveId]);
+    expect(session.unconfirmed).toEqual([]);
+    expect(new Set(sent.map(body => body.saveId)).size).toBe(2);
+});

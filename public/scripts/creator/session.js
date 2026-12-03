@@ -8,6 +8,13 @@ import { readJsonResponse, responseErrorMessage } from '../json-response.js';
 
 const openDraft = value => validateCreatorDraft(normalizeCreatorDraft(unpackCreatorDraft(value)));
 
+/** Browsers cap keepalive bodies at 64 KiB in flight, shared with every other keepalive request on the page. */
+export const CREATOR_KEEPALIVE_LIMIT = 60000;
+const fitsKeepalive = text => text.length <= CREATOR_KEEPALIVE_LIMIT && new TextEncoder().encode(text).length <= CREATOR_KEEPALIVE_LIMIT;
+// LAN HTTP has getRandomValues even when randomUUID requires a secure context.
+const saveId = () => crypto.randomUUID?.() ?? [...crypto.getRandomValues(new Uint8Array(16))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+const unconfirmedIds = value => (Array.isArray(value) ? value.filter(id => typeof id === 'string').slice(-8) : []);
+
 /** Each workspace owns its account, source and request queue, independently of the active chat. */
 export class CreatorSession {
     constructor() {
@@ -19,6 +26,7 @@ export class CreatorSession {
         this.settingsRevision = 0;
         this.savedSettingsRevision = 0;
         this.unsavedSince = null;
+        this.unconfirmed = [];
     }
 
     assertOwner() {
@@ -56,12 +64,16 @@ export class CreatorSession {
         this.savedSettingsRevision = revision;
     }
 
-    async request(path, body = {}) {
+    async request(path, body = {}, { keepalive = false } = {}) {
         this.assertOwner();
+        const text = JSON.stringify(body);
         const response = await fetch(`/api/creator/${path}`, {
             method: 'POST', cache: 'no-store',
             headers: { ...getRequestHeaders(), 'X-Neconyan-Account': this.owner },
-            body: JSON.stringify(body),
+            body: text,
+            // A keepalive request outlives a closing page. A larger body still goes out at once and
+            // finishes while the page lives; if the page dies first, the server keeps its previous copy.
+            ...(keepalive && fitsKeepalive(text) ? { keepalive: true } : {}),
         });
         this.assertOwner();
         // Proxies and body-size limits can answer with HTML; Safari reports a bare
@@ -85,7 +97,7 @@ export class CreatorSession {
         this.assertOwner();
         // A browser quota failure must not prevent the account-scoped server save.
         try {
-            localStorage.setItem(this.recoveryKey, JSON.stringify({ draft: stored, revision: this.revision, pending: this.pending }));
+            localStorage.setItem(this.recoveryKey, JSON.stringify({ draft: stored, revision: this.revision, pending: this.pending, ...(this.unconfirmed.length ? { unconfirmed: this.unconfirmed } : {}) }));
             this.localRecoveryError = false;
         } catch {
             this.localRecoveryError = true;
@@ -127,7 +139,7 @@ export class CreatorSession {
         const openingDraft = this.draft;
         const openingRevision = this.revision;
         const stored = this.draft ? null : this.recovery();
-        const recovery = this.draft ? { draft: this.draft, revision: this.revision, pending: this.pending } : stored?.damaged ? null : stored;
+        const recovery = this.draft ? { draft: this.draft, revision: this.revision, pending: this.pending, ...(this.unconfirmed.length ? { unconfirmed: this.unconfirmed } : {}) } : stored?.damaged ? null : stored;
         const result = await this.requestDraft('get', { id });
         let savedRecovery = result;
         if (recovery?.draft && recovery.draft.id !== id) {
@@ -147,6 +159,7 @@ export class CreatorSession {
         this.draft = result.draft;
         this.revision = result.revision;
         this.pending = result.publication ?? null;
+        this.unconfirmed = [];
         this.migrateGlobalSettings();
         await this.saveGlobalSettings();
         this.remember();
@@ -192,6 +205,7 @@ export class CreatorSession {
         this.draft = draft;
         this.revision = null;
         this.pending = null;
+        this.unconfirmed = [];
         this.applyGlobalSettings();
         this.remember();
         await this.save();
@@ -202,22 +216,30 @@ export class CreatorSession {
         this.draft = openDraft(structuredClone(value.draft));
         this.revision = value.revision;
         this.pending = value.pending;
+        this.unconfirmed = unconfirmedIds(value.unconfirmed);
         this.migrateGlobalSettings();
     }
 
-    save() {
+    /** keepalive lets the request outlive a closing page when the draft is small enough. */
+    save({ keepalive = false } = {}) {
         this.assertOwner();
         this.applyGlobalSettings();
         const id = this.draft.id;
         // Every save starts the autosave wait afresh, including saves made outside the autosave timer.
         this.unsavedSince = null;
+        // A save can reach the account after its page closed. Its id stays with the local copy until
+        // the account answers, so recovering that copy builds on the saved one without a false conflict.
+        const sent = saveId();
+        this.unconfirmed = unconfirmedIds([...this.unconfirmed, sent]);
         // The stored copy is also the frozen snapshot this queued save sends.
         const draft = this.remember();
         const action = async () => {
             if (this.draft?.id !== id) throw new Error('The draft changed before it could be saved.');
             await this.saveGlobalSettings();
-            const result = await this.request('save', { draft, expectedRevision: this.revision });
+            const result = await this.request('save', { draft, expectedRevision: this.revision, saveId: sent, unconfirmed: this.unconfirmed }, { keepalive });
             this.revision = result.revision;
+            // Saves run one at a time, so an answer also settles every earlier one.
+            this.unconfirmed = this.unconfirmed.slice(this.unconfirmed.indexOf(sent) + 1);
             this.remember();
             return result;
         };

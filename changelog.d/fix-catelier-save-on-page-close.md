@@ -1,0 +1,1 @@
+**Catelier** now keeps the last few keys you type when you close or reload the page or switch apps on your phone: they're saved to your account straight away, and if a very large draft can't finish saving in time, **Recover** offers them the next time you open Catelier without a false 'This draft changed elsewhere' message.

@@ -82,7 +82,7 @@ export async function requestCreatorServer(workspace, draft, request, { signal, 
         if (workspace.session.draft?.id !== draft.id || !isCurrent()) throw new Error('The source changed. The server result remains available in Server requests.');
     };
     current(); signal?.throwIfAborted();
-    clearTimeout(workspace.timer);
+    workspace.writes.cancelSave();
     await workspace.session.save();
     if (!await saveSettings(0, { returnResult: true })) throw new Error('Save your connection settings before starting server generation.');
     current(); signal?.throwIfAborted();
@@ -106,7 +106,7 @@ export async function requestCreatorServer(workspace, draft, request, { signal, 
             if (finished(state.job)) {
                 if (state.result?.proposal) {
                     if (!workspace.edit(next => importCreatorServerProposal(next, state.result), false, { record: false })) throw new Error(workspace.message);
-                    clearTimeout(workspace.timer);
+                    workspace.writes.cancelSave();
                     await workspace.session.save();
                 }
                 if (state.job.state !== 'completed') throw new Error(state.job.error?.message || 'The server request stopped. Finished work remains in Server requests.');
@@ -196,13 +196,13 @@ export function renderCreatorServerRequests(workspace, actions) {
                     }
                     if (state.result?.proposal && finished(state.job)) result.append(button('Recover proposal for review', () => workspace.run(async () => {
                         if (!workspace.edit(next => recoverCreatorServerProposal(next, state.result))) return;
-                        clearTimeout(workspace.timer); await workspace.session.save();
+                        workspace.writes.cancelSave(); await workspace.session.save();
                         const merged = workspace.session.draft.proposals.find(item => item.id === state.result.proposal.id);
                         workspace.proposal(merged ?? state.result.proposal);
                     }, near), true));
                     if (state.result?.recovery && state.result.complete) result.append(button(state.result.recovery.kind === 'field' ? 'Use saved suggestion' : 'Recover saved reply', () => workspace.run(async () => {
                         if (!workspace.change(next => recoverCreatorServerReply(next, state.result), false, { shareCreator: true })) return;
-                        clearTimeout(workspace.timer); await workspace.session.save();
+                        workspace.writes.cancelSave(); await workspace.session.save();
                         workspace.render();
                         workspace.status('Saved reply recovered. Your library has not changed.');
                     }, near), true));

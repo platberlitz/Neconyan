@@ -612,6 +612,10 @@
             "seconds": 72,
             "tests": 3
         },
+        "neconyan-catelier-save-on-close.e2e.js": {
+            "seconds": 390,
+            "tests": 8
+        },
         "neconyan-catelier-steps.e2e.js": {
             "seconds": 51,
             "tests": 2
