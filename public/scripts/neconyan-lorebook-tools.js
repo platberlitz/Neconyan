@@ -14,6 +14,7 @@ import {
     lorebookMergeCandidates, lorebookToCharacterBook, parseLorebookImport, serializeLorebook,
 } from './neconyan-lorebook-tools-core.js';
 import { malformedWrapperChip } from './neconyan-lorebook-delimiters.js';
+import { mountLorebookToolbarSeats, syncLorebookToolbarSeats } from './neconyan-lorebook-toolbar.js';
 import {
     HEALTH_RULES, HEALTH_SEVERITIES, healthSignature, quickHealthCount, runLorebookHealth, sanitizeHealthPrefs,
 } from './neconyan-lorebook-health.js';
@@ -182,10 +183,11 @@ export async function mountLorebookTools(root) {
             saved.value = record.key;
         }
 
-        const historyButton = button('History', event => open('history', event.currentTarget));
-        historyButton.id = 'neco-lore-history-button';
+        // The workspace created these controls when the tab opened, so the toolbar already holds its size.
+        const { historyButton, healthButton, healthIcon, healthBadge, tokenButton, batteryFill, tokenLabel, tokenWarning } =
+            mountLorebookToolbarSeats(root);
+        historyButton.addEventListener('click', event => open('history', event.currentTarget));
         historyButton.setAttribute('aria-controls', panel.id);
-        root.querySelector('.world_popup_action_group--entry').append(historyButton);
         const tools = root.querySelector('.world_popup_action_group_details .world_popup_action_group_contents');
         for (const [toolMode, label] of [['search', 'Search & replace'], ['delimiters', 'Delimiters'], ['merge', 'Merge lorebook']]) {
             tools?.append(button(label, event => open(toolMode, event.currentTarget)));
@@ -219,30 +221,11 @@ export async function mountLorebookTools(root) {
         focus.setAttribute('aria-pressed', 'false');
         root.querySelector('.world_popup_editor_actions').prepend(focus);
 
-        const healthButton = button('', event => open('health', event.currentTarget));
-        healthButton.id = 'neco-lore-health-button';
-        healthButton.classList.add('neco-lore-health-button');
+        healthButton.addEventListener('click', event => open('health', event.currentTarget));
         healthButton.setAttribute('aria-controls', panel.id);
-        const healthIcon = node('i', '', 'fa-solid fa-shield-halved');
-        healthIcon.setAttribute('aria-hidden', 'true');
-        const healthBadge = node('span', '', 'neco-lore-badge');
-        healthBadge.hidden = true;
-        healthButton.append(healthIcon, node('span', 'Health'), healthBadge);
-        const tokenButton = button('', event => open('tokens', event.currentTarget));
-        tokenButton.id = 'neco-lore-token-meter';
-        tokenButton.classList.add('neco-lore-token-meter');
+        tokenButton.addEventListener('click', event => open('tokens', event.currentTarget));
         tokenButton.setAttribute('aria-controls', panel.id);
-        tokenButton.setAttribute('aria-label', 'Always active token footprint - open token inspector');
-        const battery = node('span', '', 'neco-lore-battery');
-        const batteryFill = node('span', '', 'neco-lore-battery-fill');
-        battery.setAttribute('aria-hidden', 'true');
-        battery.append(batteryFill);
-        const tokenLabel = node('span', '', 'neco-lore-token-label');
-        const tokenWarning = node('i', '', 'fa-solid fa-triangle-exclamation');
-        tokenWarning.setAttribute('aria-hidden', 'true');
-        tokenWarning.hidden = true;
-        tokenButton.append(battery, tokenLabel, tokenWarning);
-        historyButton.after(healthButton, tokenButton);
+        for (const control of [historyButton, healthButton, tokenButton]) control.disabled = false;
 
         const noPrefs = () => ({ ignoredSignatures: [], mutedRules: [] });
         const currentPrefs = name => sanitizeHealthPrefs(histories.get(name)?.lintPrefs) ?? noPrefs();
@@ -287,8 +270,6 @@ export async function mountLorebookTools(root) {
         async function updateMeters() {
             const editor = getWorldInfoEditorSnapshot();
             const request = ++meterRequest;
-            healthButton.hidden = !editor?.data;
-            tokenButton.hidden = !editor?.data;
             if (!editor?.data) return;
             const key = healthKey(editor.name, editor.data);
             renderHealthBadge(fullHealth?.key === key ? fullHealth.count
@@ -600,8 +581,12 @@ export async function mountLorebookTools(root) {
         }
 
         function updateDirty() {
-            scheduleMeters();
             const editor = getWorldInfoEditorSnapshot();
+            // The meters join the toolbar in the same task as the entry list. On phones they wrap
+            // onto their own row, so revealing them after the debounced measurement grew the
+            // toolbar 50px after the book had opened and pushed the entries down under the finger.
+            syncLorebookToolbarSeats(root, Boolean(editor?.data));
+            scheduleMeters();
             if (!editor?.data) { historyButton.disabled = true; entryTabs.replaceChildren(); return; }
             const history = histories.get(editor.name);
             const head = history?.commits.find(commit => commit.id === history.headCommitId);
