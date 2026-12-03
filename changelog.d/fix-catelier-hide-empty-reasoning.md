@@ -1,1 +1,0 @@
-**Live model output** in **Catelier** no longer shows an empty **Model reasoning** box when the model sends no reasoning; the box appears once reasoning text arrives, and the button you tapped stays where it was when it does.
