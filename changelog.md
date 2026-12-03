@@ -36,6 +36,7 @@
 - **Catelier** now keeps the last few keys you type when you close or reload the page or switch apps on your phone: they're saved to your account straight away, and if a very large draft can't finish saving in time, **Recover** offers them the next time you open Catelier without a false 'This draft changed elsewhere' message.
 - The **Add to Favorites** star in the character editor now matches the rounded shape of the toolbar buttons beside it.
 - Sliding a finger along the **bottom chat bar** or the buttons beside the message box no longer switches your latest reply to another swipe; only a swipe across the messages does that.
+- Stopping the server with Ctrl+C, closing its terminal or a normal shutdown, even while it is still starting, now releases its claim on the data folder, and on Linux the next start also takes over a claim left behind by a crash or power cut when the disk reports a different device number, so Neconyan no longer stops with 'The data folder is already owned or needs its ownership checked'.
 
 ### Merged Staging PRs
 - PR #1053 (2026-11-29) `fix(i18n): localise dynamic interface captions`
@@ -83,6 +84,7 @@
 - PR #1096 (2026-12-03) `fix(catelier): save typed text when the page closes`
 - PR #1097 (2026-12-03) `fix(character-editor): match the favourite button to the toolbar`
 - PR #1098 (2026-12-03) `fix(chat): stop swipes below the messages from changing the reply`
+- PR #1099 (2026-12-03) `fix(data): release the lease on exit and reclaim it after a reboot`
 
 ## v1.6.1
 
