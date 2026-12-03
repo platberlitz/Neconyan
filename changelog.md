@@ -32,6 +32,7 @@
 - When **Catelier** finds a previous local version it can't open, a notice now says so and explains that **Download it first** keeps a copy as a file and **Clear previous local recovery** removes it, and when both local copies are damaged one notice covers both.
 - When both of **Catelier**'s local recovery copies are damaged, the two download buttons now say **Download current copy** and **Download previous copy**, so it's clear which file each one saves.
 - **Live model output** in **Catelier** no longer shows an empty **Model reasoning** box when the model sends no reasoning; the box appears once reasoning text arrives, and the button you tapped stays where it was when it does.
+- **Purrks** fields in the character editor now save as you type, like the rest of the editor, so nothing is lost if the page reloads or you switch apps before you leave the field.
 
 ### Merged Staging PRs
 - PR #1053 (2026-11-29) `fix(i18n): localise dynamic interface captions`
@@ -75,6 +76,7 @@
 - PR #1091 (2026-12-02) `feat(catelier): explain a damaged previous local recovery copy`
 - PR #1092 (2026-12-02) `fix(catelier): name the copy each damaged recovery download saves`
 - PR #1093 (2026-12-03) `fix(catelier): hide the model reasoning box until it has text`
+- PR #1094 (2026-12-03) `fix(characters): save purrks fields as you type`
 
 ## v1.6.1
 
