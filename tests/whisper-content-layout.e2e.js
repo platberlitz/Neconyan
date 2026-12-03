@@ -170,22 +170,45 @@ async function revealSwipeArrows(page, left, right) {
     // For a few seconds after a chat loads, the app keeps pinning it to the
     // bottom until the reader scrolls. A script scroll is not reader input, so
     // a later pin could move the row between measuring and the screenshot.
-    // Wheel over the chat first, as a reader would, to end that pin.
+    // Wheel over the chat first, as a reader would, to end that pin, then wait
+    // for that wheel scroll to finish before scrolling to the target row;
+    // otherwise Chromium's compositor can apply the queued wheel delta after
+    // scrollBy() and shift the row behind the bottom bar before the screenshot.
     const chatBox = await page.locator('#chat').boundingBox();
     await page.mouse.move(chatBox.x + chatBox.width / 2, chatBox.y + Math.min(chatBox.height, 400) / 2);
+    const wheelSettled = page.evaluate(() => new Promise(resolve => {
+        const chat = document.querySelector('#chat');
+        const canScrollUp = chat && chat.scrollTop > 0;
+        let done = false;
+        const finish = () => {
+            if (done) return;
+            done = true;
+            window.requestAnimationFrame(() => window.requestAnimationFrame(resolve));
+        };
+        if (chat && canScrollUp) {
+            chat.addEventListener('scrollend', finish, { once: true });
+            chat.addEventListener('scroll', () => window.setTimeout(finish, 80), { once: true });
+        }
+        window.setTimeout(finish, canScrollUp ? 400 : 100);
+    }));
     await page.mouse.wheel(0, -40);
+    await wheelSettled;
     await expect.poll(async () => {
         // Scroll the chat itself, not the document. The usable area stops at the
         // fixed toolbar even when the scroll container extends behind it.
-        await right.evaluate(arrow => {
+        const before = await right.evaluate(arrow => {
             const chat = arrow.closest('#chat');
             const { top, bottom } = chat.getBoundingClientRect();
             const bar = document.querySelector('#sb-bottom-chat-bar').getBoundingClientRect();
             const usableBottom = Math.min(bottom, window.innerHeight, bar.height ? bar.top : bottom);
             const box = arrow.getBoundingClientRect();
             chat.scrollBy({ top: (box.top + box.bottom - Math.max(0, top) - usableBottom) / 2, behavior: 'instant' });
+            return chat.scrollTop;
         });
-        await page.evaluate(() => new Promise(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve))));
+        const after = await page.evaluate(() => new Promise(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+            resolve(document.querySelector('#chat')?.scrollTop ?? 0);
+        }))));
+        if (Math.abs(after - before) > 1) return [{ drifted: { before, after } }, null];
         return Promise.all([left, right].map(arrow => arrow.evaluate(el => {
             const { x, y, width, height } = el.getBoundingClientRect();
             const hit = document.elementFromPoint(x + width / 2, y + height / 2);

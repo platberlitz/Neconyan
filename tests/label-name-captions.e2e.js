@@ -17,6 +17,7 @@ const root = new URL('../', import.meta.url);
 const read = path => readFile(new URL(path, root), 'utf8');
 const conversation = 'public/scripts/neconyan-conversation';
 const quickImageGen = 'public/scripts/extensions/quick-image-gen/index.js';
+const characterNames = 'public/scripts/character-names.js';
 const languages = ['pt-br', 'de-de'];
 const DEFECT = 'defect';
 const PRESERVATION = 'preservation';
@@ -37,6 +38,9 @@ const wanted = {
         'getCurrentCharacterEntry', 'getCharacterEntryById', 'getContextCharactersList', 'getScopedRecordFromEntity', 'getNormalizedScopedRecord',
         'normalizeCardScopeKey', 'normalizeContextLookupValue', 'normalizeScopeLabel', 'formatCardScopeFallbackLabel',
     ],
+    // Quick Image Gen reads a character's Character name and Display name through these helpers. A no-op stub would hand back undefined, and the
+    // builders would fall back to the avatar file name (card:thoughts.png), which is not what the app shows.
+    [characterNames]: ['normalizeCharacterNickname', 'getCharacterDisplayName', 'getCharacterNickname', 'getCharacterChatName'],
 };
 
 // The expected captions, and the wording that has to stay as it is. 'Thoughts', 'Draft', 'Summary' and 'Main' are keys of the dictionaries, which is

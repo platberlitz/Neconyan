@@ -2,6 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { isolateSettingsSaves, openQuietChatForSmoke, waitForAnimationFrames } from './chat-scroll-regression-helpers.js';
+import { createMockRoleplayStore } from './roleplay-browser-fixture.js';
 
 test.setTimeout(60000);
 
@@ -15,7 +16,11 @@ for (const width of [320, 1280]) {
 
         test('keeps labelled actions usable and exports the rendered current chat', async ({ page }, testInfo) => {
             let exportRequests = [];
-            await page.route('**/api/chats/get', route => route.fulfill({ status: 200, json: [] }));
+            // A chat read must carry the save authority the browser checks before it opens a chat.
+            // A bare body makes the open fail, and the failed open rolls the character selection back.
+            const storage = createMockRoleplayStore(() => page.evaluate(async () =>
+                (await import('/scripts/roleplay-save-chain.js')).roleplayAccountStamp().account));
+            await page.route('**/api/chats/get', route => storage.read(route));
             await page.route('**/api/characters/chats', route => route.fulfill({
                 status: 200,
                 json: [{ file_name: 'export-current', last_mes: Date.now() }],

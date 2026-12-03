@@ -283,7 +283,9 @@ export const test = base.extend({
                         const page = await context.newPage();
                         // Return a no-update status so these fixtures do not depend on the checkout's remote.
                         await page.route('**/api/server-admin/status', route => route.fulfill({ json: { repository: { isRepo: false } } }));
-                        navigationErrors.push(trackNavigationErrors(page).errors);
+                        const pageErrors = trackNavigationErrors(page).errors;
+                        page.on('crash', () => pageErrors.push(`Page crashed: ${page.url()}`));
+                        navigationErrors.push(pageErrors);
                         page.setDefaultTimeout(timeout);
                         await page.addInitScript(() => window.addEventListener('neconyan:ready', () => { window.durableFixtureAppReady = true; }, { once: true }));
                         await page.goto('/', { waitUntil: 'domcontentloaded' });
