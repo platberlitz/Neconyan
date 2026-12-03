@@ -421,13 +421,39 @@ test('local recovery and saves carry the compact draft and open it unchanged', a
     expect(session.revision).toBe('after');
 });
 
+test('a save sent as the page closes asks the browser to keep it alive only when the draft fits under the 64 KiB keepalive cap', async () => {
+    const sent = [];
+    globalThis.fetch = jest.fn(async (url, init) => {
+        sent.push(init);
+        return Response.json({ owner, revision: `r${sent.length}` });
+    });
+    try {
+        const session = new CreatorSession();
+        session.draft = createCreatorDraft({ id: 'closing', card: { data: { name: 'Mira' } } });
+        await session.save({ keepalive: true });
+        session.draft.card.data.description = 'x'.repeat(70000);
+        await session.save({ keepalive: true });
+        // Short in characters but over the cap in UTF-8 bytes.
+        session.draft.card.data.description = 'é'.repeat(34000);
+        await session.save({ keepalive: true });
+        session.draft.card.data.description = 'typed normally';
+        await session.save();
+        expect(sent.map(init => init.keepalive === true)).toEqual([true, false, false, false]);
+        // The large drafts still go out at once, whole, in an ordinary request.
+        expect(JSON.parse(sent[1].body).draft.card.data.description).toHaveLength(70000);
+        expect(session.revision).toBe('r4');
+    } finally {
+        delete globalThis.fetch;
+    }
+});
+
 test('a save the page never heard back about keeps its id with the device copy, so recovering builds on it', async () => {
     const sent = [];
     const closing = new CreatorSession();
     closing.draft = createCreatorDraft({ id: 'landed', card: { data: { name: 'Mira' } } });
     closing.revision = 'r0';
     closing.request = jest.fn((route, body) => { sent.push(body); return new Promise(() => {}); });
-    void closing.save();
+    void closing.save({ keepalive: true });
     // The device copy is written before the request goes, together with the save's id.
     const kept = JSON.parse(globalThis.localStorage.getItem(closing.recoveryKey));
     expect(kept.draft.card.data.name).toBe('Mira');

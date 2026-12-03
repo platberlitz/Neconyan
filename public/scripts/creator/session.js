@@ -8,6 +8,9 @@ import { readJsonResponse, responseErrorMessage } from '../json-response.js';
 
 const openDraft = value => validateCreatorDraft(normalizeCreatorDraft(unpackCreatorDraft(value)));
 
+/** Browsers cap keepalive bodies at 64 KiB in flight, shared with every other keepalive request on the page. */
+export const CREATOR_KEEPALIVE_LIMIT = 60000;
+const fitsKeepalive = text => text.length <= CREATOR_KEEPALIVE_LIMIT && new TextEncoder().encode(text).length <= CREATOR_KEEPALIVE_LIMIT;
 // LAN HTTP has getRandomValues even when randomUUID requires a secure context.
 const saveId = () => crypto.randomUUID?.() ?? [...crypto.getRandomValues(new Uint8Array(16))].map(byte => byte.toString(16).padStart(2, '0')).join('');
 const unconfirmedIds = value => (Array.isArray(value) ? value.filter(id => typeof id === 'string').slice(-8) : []);
@@ -61,12 +64,16 @@ export class CreatorSession {
         this.savedSettingsRevision = revision;
     }
 
-    async request(path, body = {}) {
+    async request(path, body = {}, { keepalive = false } = {}) {
         this.assertOwner();
+        const text = JSON.stringify(body);
         const response = await fetch(`/api/creator/${path}`, {
             method: 'POST', cache: 'no-store',
             headers: { ...getRequestHeaders(), 'X-Neconyan-Account': this.owner },
-            body: JSON.stringify(body),
+            body: text,
+            // A keepalive request outlives a closing page. A larger body still goes out at once and
+            // finishes while the page lives; if the page dies first, the server keeps its previous copy.
+            ...(keepalive && fitsKeepalive(text) ? { keepalive: true } : {}),
         });
         this.assertOwner();
         // Proxies and body-size limits can answer with HTML; Safari reports a bare
@@ -213,7 +220,8 @@ export class CreatorSession {
         this.migrateGlobalSettings();
     }
 
-    save() {
+    /** keepalive lets the request outlive a closing page when the draft is small enough. */
+    save({ keepalive = false } = {}) {
         this.assertOwner();
         this.applyGlobalSettings();
         const id = this.draft.id;
@@ -228,7 +236,7 @@ export class CreatorSession {
         const action = async () => {
             if (this.draft?.id !== id) throw new Error('The draft changed before it could be saved.');
             await this.saveGlobalSettings();
-            const result = await this.request('save', { draft, expectedRevision: this.revision, saveId: sent, unconfirmed: this.unconfirmed });
+            const result = await this.request('save', { draft, expectedRevision: this.revision, saveId: sent, unconfirmed: this.unconfirmed }, { keepalive });
             this.revision = result.revision;
             // Saves run one at a time, so an answer also settles every earlier one.
             this.unconfirmed = this.unconfirmed.slice(this.unconfirmed.indexOf(sent) + 1);
