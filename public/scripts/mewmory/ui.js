@@ -3115,7 +3115,7 @@ function loadMewmoryStyles() {
     if (!style) {
         style = document.createElement('link');
         style.id = 'mewmory-css';
-        style.href = 'css/mewmory.css?v=20261219-catelier-empty-reasoning';
+        style.href = 'css/mewmory.css?v=20261203-character-favorite-circle';
         document.head.append(style);
     }
     if (style.rel !== 'stylesheet') {
