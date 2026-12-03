@@ -5,8 +5,9 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { pathToFileURL } from 'node:url';
 import test from 'node:test';
-import { acquireDataRootOwner, DATA_ROOT_OWNER_DIRECTORY, describeDataRootOwner, inspectDataRootOwner, readProcessStartTime, recoverDataRootOwner } from '../src/data-root-owner.js';
+import { acquireDataRootOwner, DATA_ROOT_OWNER_DIRECTORY, describeDataRootOwner, inspectDataRootOwner, readProcessStartTime, recoverDataRootOwner, releaseHeldDataRootOwners } from '../src/data-root-owner.js';
 import * as ownerModule from '../src/data-root-owner.js';
 
 function root(t) {
@@ -527,6 +528,132 @@ test('a default-mode dead-owner reclaim reports why', t => {
     const owner = acquireDataRootOwner(directory, 'repair');
     assert.equal(owner.reclaimed.reason, 'process-ended');
     owner.release();
+});
+
+// Issue 1095: Linux hands out the device numbers of Btrfs subvolumes, tmpfs, overlayfs, FUSE, LVM and dm-crypt
+// volumes afresh at every mount, so a lease left by a run before a reboot names the same folder with another number.
+const renumberedDevice = linux;
+const renumber = value => { value.root.dev = bump(value.root.dev); };
+
+test('default mode reclaims a dead lease whose device number was handed out again', { skip: !renumberedDevice }, t => {
+    const directory = root(t);
+    plantLease(directory, renumber);
+    const owner = acquireDataRootOwner(directory, 'repair');
+    assert.equal(owner.reclaimed.reason, 'process-ended');
+    assert.deepEqual(owner.reclaimed.details.differs, ['root.dev']);
+    assert.match(owner.reclaimed.message, /Reclaimed a stale data folder lease \(process-ended\)\..*differs: root\.dev\.$/);
+    assert.equal(inspectDataRootOwner(directory).pid, process.pid);
+    assert.equal(inspectDataRootOwner(directory).root.dev, owner.identity.dev);
+    owner.release();
+    assert.equal(inspectDataRootOwner(directory), null);
+});
+
+test('a renumbered device number never excuses another difference', { skip: !renumberedDevice }, async t => {
+    const cases = {
+        'device and inode': value => { renumber(value); value.root.ino = bump(value.root.ino); },
+        'device and host': value => { renumber(value); value.hostname = 'foreign-host'; },
+        'device and platform': value => { renumber(value); value.platform = 'foreign-os'; },
+    };
+    for (const [name, change] of Object.entries(cases)) await t.test(name, t => {
+        const { directory } = ownedFixture(t);
+        const planted = plantLease(directory, change);
+        const injection = failedOpen(t, directory);
+        assert.throws(() => acquireDataRootOwner(directory, 'server'), error => {
+            assert.equal(error.code, 'DATA_ROOT_OWNED');
+            assert.ok(error.message.startsWith('The data folder is already owned or needs its ownership checked.'));
+            return true;
+        });
+        assert.equal(injection.reached(), false);
+        assert.deepEqual(fs.readFileSync(planted.filename), planted.bytes);
+    });
+});
+
+test('a renumbered device number never excuses a live owner', { skip: !renumberedDevice }, async t => {
+    const directory = root(t);
+    const child = await liveChild(t);
+    const planted = plantLease(directory, value => { renumber(value); value.pid = child.pid; value.processStart = procStart(child.pid); });
+    assert.throws(() => acquireDataRootOwner(directory, 'server'), error => {
+        assert.equal(error.code, 'DATA_ROOT_OWNED');
+        assert.ok(error.message.startsWith('The data folder is already owned by a running process.'));
+        assert.deepEqual(error.details.differs, ['root.dev']);
+        return true;
+    });
+    assert.deepEqual(fs.readFileSync(planted.filename), planted.bytes);
+});
+
+test('a renumbered device number reports an unsignalable PID as a refusal', { skip: !canSeeForeignPid }, t => {
+    const directory = root(t);
+    plantLease(directory, value => { renumber(value); value.pid = 1; value.processStart = procStart(1); });
+    assert.throws(() => acquireDataRootOwner(directory, 'server'), error => {
+        assert.equal(error.code, 'DATA_ROOT_OWNED');
+        assert.deepEqual(error.details.differs, ['root.dev']);
+        return true;
+    });
+});
+
+test('a renumbered device number still reclaims a lease whose PID another process took', { skip: !renumberedDevice }, async t => {
+    const directory = root(t);
+    const child = await liveChild(t);
+    plantLease(directory, value => { renumber(value); value.pid = child.pid; value.processStart = '1'; });
+    const owner = acquireDataRootOwner(directory, 'server');
+    assert.equal(owner.reclaimed.reason, 'pid-reused');
+    assert.deepEqual(owner.reclaimed.details.differs, ['root.dev']);
+    owner.release();
+});
+
+test('a renumbered device number does not excuse a lease without a start record while its process started before it', { skip: !renumberedDevice || process.platform === 'win32' }, async t => {
+    const directory = root(t);
+    const child = await liveChild(t);
+    const planted = plantLease(directory, value => { renumber(value); value.pid = child.pid; value.processStart = null; });
+    assert.throws(() => acquireDataRootOwner(directory, 'server'), { code: 'DATA_ROOT_OWNED' });
+    assert.deepEqual(fs.readFileSync(planted.filename), planted.bytes);
+});
+
+// Only the platforms that record process starts from /proc accept a renumbered device; the others keep refusing it.
+for (const platform of ['android', 'darwin', 'win32']) {
+    test(`a start that reports ${platform} ${platform === 'android' ? 'reclaims' : 'refuses'} a lease with a renumbered device number`, { skip: !linux }, t => {
+        const { parent, directory } = ownedFixture(t);
+        const planted = plantLease(directory, value => { renumber(value); value.platform = platform; });
+        const preload = path.join(parent, `${platform}-platform.mjs`);
+        fs.writeFileSync(preload, `Object.defineProperty(process, 'platform', { value: ${JSON.stringify(platform)} });\n`);
+        const moduleUrl = new URL('../src/data-root-owner.js', import.meta.url).href;
+        const outcome = execFileSync(process.execPath, ['--import', pathToFileURL(preload).href, '--input-type=module', '-e',
+            `import { acquireDataRootOwner } from ${JSON.stringify(moduleUrl)}; try { console.log(acquireDataRootOwner(process.argv[1], 'server').reclaimed?.reason ?? 'none'); } catch (error) { console.log(error.code); }`,
+            directory], { encoding: 'utf8', windowsHide: true, timeout: 10000 }).trim();
+        assert.equal(outcome, platform === 'android' ? 'process-ended' : 'DATA_ROOT_OWNED');
+        if (platform === 'android') assert.equal(inspectDataRootOwner(directory).platform, 'android');
+        else assert.deepEqual(fs.readFileSync(planted.filename), planted.bytes);
+    });
+}
+
+test('exiting releases every lease this process still proves is its own and keeps the rest', t => {
+    const released = root(t);
+    const substituted = root(t);
+    acquireDataRootOwner(released, 'server');
+    acquireDataRootOwner(substituted, 'repair');
+    const filename = path.join(substituted, DATA_ROOT_OWNER_DIRECTORY, 'owner.json');
+    const value = JSON.parse(fs.readFileSync(filename));
+    value.nonce = 'b'.repeat(32);
+    fs.writeFileSync(filename, JSON.stringify(value));
+    const warnings = [];
+    // Earlier tests acquired leases in this process and removed their folders, so look only at these two.
+    const mine = outcomes => outcomes.filter(outcome => outcome.root === fs.realpathSync(released) || outcome.root === fs.realpathSync(substituted));
+    const warned = () => warnings.filter(message => message.includes(fs.realpathSync(substituted)));
+    const outcomes = releaseHeldDataRootOwners({ warn: message => warnings.push(message) });
+    assert.deepEqual(mine(outcomes).map(outcome => outcome.released), [true, false]);
+    const [own, kept] = mine(outcomes);
+    assert.equal(own.root, fs.realpathSync(released));
+    assert.equal(kept.error.code, 'DATA_ROOT_OWNED');
+    assert.equal(inspectDataRootOwner(released), null);
+    assert.equal(inspectDataRootOwner(substituted).nonce, 'b'.repeat(32));
+    assert.equal(warned().length, 1);
+    assert.match(warned()[0], /was kept for the next start to check: The data root ownership files changed/);
+    // Nothing is held any more, so a second call only reports the substituted record again.
+    const again = releaseHeldDataRootOwners({ warn: message => warnings.push(message) });
+    assert.deepEqual(mine(again).map(outcome => outcome.released), [false]);
+    assert.equal(mine(again)[0].root, fs.realpathSync(substituted));
+    assert.equal(mine(again)[0].error.code, 'DATA_ROOT_OWNED');
+    assert.equal(warned().length, 2);
 });
 
 // Issue 753: Windows gave a stopped server's PID to another program, and the lease looked live for good.

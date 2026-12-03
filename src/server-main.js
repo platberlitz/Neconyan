@@ -31,7 +31,7 @@ import { pairingRouter as deviceSyncPairingRouter } from './endpoints/device-syn
 
 import { serverEvents, EVENT_NAMES } from './server-events.js';
 import { getLoadedServerPlugins, loadPlugins } from './plugin-loader.js';
-import { registerGracefulShutdown } from './shutdown.js';
+import { clearStartupShutdown, registerGracefulShutdown } from './shutdown.js';
 import { closeListeningServers } from './server-listen.js';
 import { notifyServerStartup } from './server-plugin-update-ipc.js';
 import { SUPERVISED_ENV, SUPERVISOR_FORCE_KILL_TIMEOUT_MS, SUPERVISOR_SHUTDOWN_MESSAGE } from './server-supervisor.js';
@@ -709,6 +709,8 @@ async function preSetupTasks() {
             process.on('disconnect', exitAfterSupervisorDisconnect);
         }
     }
+    // These handlers exist now, so the ones that covered startup in server.js step aside.
+    clearStartupShutdown();
     setCrashContext({ shutdown: exitProcess });
 
     // Add private request filter.

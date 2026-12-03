@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 import path from 'node:path';
 import fs from 'node:fs';
-import { runSupervisor, shouldSupervise } from './src/server-supervisor.js';
+import { runSupervisor, shouldSupervise, SUPERVISED_ENV, SUPERVISOR_SHUTDOWN_MESSAGE } from './src/server-supervisor.js';
+import { registerStartupShutdown } from './src/shutdown.js';
 import { writeStartupNote } from './src/startup-note.js';
 import { enforceSupportedBun } from './src/runtime-support.js';
 
@@ -36,10 +37,25 @@ globalThis.COMMAND_LINE_ARGS = cliArgs;
 let diagnosticsReady = false;
 let iosAppServer = false;
 try {
-    const { acquireDataRootOwner, isAndroidAppServer, isIosAppServer } = await import('./src/data-root-owner.js');
+    const { acquireDataRootOwner, isAndroidAppServer, isIosAppServer, releaseHeldDataRootOwners } = await import('./src/data-root-owner.js');
     iosAppServer = isIosAppServer({ dataRoot: globalThis.DATA_ROOT });
+    // A stop signal while the server is still starting would end the process by the signal itself, which runs
+    // no exit work. So from before the lease is taken until server-main.js has its own shutdown handlers and
+    // clears these, a stop gives the lease up first. One that cannot be proven its own is kept, and the release says so.
+    registerStartupShutdown(() => {
+        try {
+            releaseHeldDataRootOwners();
+            console.info(`${APP_NAME} was stopped while starting up.`);
+        } finally {
+            process.exit(process.exitCode === 1 ? 1 : 0);
+        }
+    }, { message: process.env[SUPERVISED_ENV] === '1' ? SUPERVISOR_SHUTDOWN_MESSAGE : null });
     const lease = acquireDataRootOwner(globalThis.DATA_ROOT, 'server', { androidAppServer: isAndroidAppServer(), iosAppServer });
     if (lease.reclaimed) console.info(lease.reclaimed.message);
+    // Ctrl+C, a closed terminal, a restart and a failed start all end this process for good, so its lease
+    // goes with it instead of waiting for the next start to reclaim it. Only a stop that lets no exit work
+    // run (SIGKILL, a native crash, power loss) leaves the lease behind, and the next start reclaims that.
+    process.on('exit', () => { releaseHeldDataRootOwners(); });
     try {
         fs.lstatSync(path.join(globalThis.DATA_ROOT, '_neconyan-policy-repair'));
         throw Object.assign(new Error(`An identity repair is unfinished for ${globalThis.DATA_ROOT}. Run node scripts/repair-data-identity.js status --dataRoot "${globalThis.DATA_ROOT}" and resume it before starting Neconyan.`),
