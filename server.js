@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
 import path from 'node:path';
 import fs from 'node:fs';
-import { runSupervisor, shouldSupervise } from './src/server-supervisor.js';
+import { runSupervisor, shouldSupervise, SUPERVISED_ENV, SUPERVISOR_SHUTDOWN_MESSAGE } from './src/server-supervisor.js';
+import { registerStartupShutdown } from './src/shutdown.js';
 import { writeStartupNote } from './src/startup-note.js';
 import { enforceSupportedBun } from './src/runtime-support.js';
 
@@ -38,6 +39,17 @@ let iosAppServer = false;
 try {
     const { acquireDataRootOwner, isAndroidAppServer, isIosAppServer, releaseHeldDataRootOwners } = await import('./src/data-root-owner.js');
     iosAppServer = isIosAppServer({ dataRoot: globalThis.DATA_ROOT });
+    // A stop signal while the server is still starting would end the process by the signal itself, which runs
+    // no exit work. So from before the lease is taken until server-main.js has its own shutdown handlers and
+    // clears these, a stop gives the lease up first. One that cannot be proven its own is kept, and the release says so.
+    registerStartupShutdown(() => {
+        try {
+            releaseHeldDataRootOwners();
+            console.info(`${APP_NAME} was stopped while starting up.`);
+        } finally {
+            process.exit(process.exitCode === 1 ? 1 : 0);
+        }
+    }, { message: process.env[SUPERVISED_ENV] === '1' ? SUPERVISOR_SHUTDOWN_MESSAGE : null });
     const lease = acquireDataRootOwner(globalThis.DATA_ROOT, 'server', { androidAppServer: isAndroidAppServer(), iosAppServer });
     if (lease.reclaimed) console.info(lease.reclaimed.message);
     // Ctrl+C, a closed terminal, a restart and a failed start all end this process for good, so its lease

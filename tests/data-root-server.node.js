@@ -439,6 +439,63 @@ for (const { name, command } of runtimes) {
     }
 }
 
+// The lease is taken before the server has its own shutdown handlers, and until then a stop signal ends the process
+// by the signal itself, which runs no exit work. A stop while starting has to give the lease up as well.
+async function startingServer(fixture, portNumber, isRunning) {
+    // The lease appears as soon as server.js runs; the port opens at the very end of startup. The record counts
+    // as held from the moment its folder exists, since it is incomplete for an instant while it is written.
+    const held = () => {
+        try {
+            return Boolean(inspectDataRootOwner(fixture.data));
+        } catch {
+            return true;
+        }
+    };
+    const deadline = Date.now() + 60000;
+    while (!fs.existsSync(path.join(fixture.data, DATA_ROOT_OWNER_DIRECTORY)) && isRunning() && Date.now() < deadline) await sleep(10);
+    assert.ok(held(), 'the starting server holds the lease');
+    assert.equal(await probe(portNumber), false, 'the stop arrives before the server listens');
+}
+for (const { name, command, modes } of runtimes) {
+    for (const mode of modes) {
+        for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+            const skip = !command() ? noBun : signal === 'SIGHUP' && process.platform === 'win32' ? 'Windows sends no SIGHUP' : false;
+            test(`a ${name} server stopped by ${signal} while it is still starting (${mode}) gives its lease up`, { timeout: 180000, skip }, async t => {
+                const fixture = await stopRoot();
+                const { child, portNumber, output } = await startServer(command(), fixture, mode);
+                t.after(() => stopTest(child, fixture));
+                await startingServer(fixture, portNumber, () => child.exitCode === null && child.signalCode === null);
+                child.kill(signal);
+                await once(child, 'exit');
+                assert.equal(child.exitCode, 0, output());
+                assert.match(output(), /was stopped while starting up\./);
+                assert.equal(inspectDataRootOwner(fixture.data), null, 'a server stopped while starting leaves no lease behind');
+                assert.deepEqual(serverProcesses(fixture.data), [], 'no server is left running');
+            });
+        }
+    }
+
+    test(`Ctrl+C while a ${name} server is still starting leaves no lease`, {
+        timeout: 180000, skip: !command() ? noBun : !hasTerminal ? 'needs Linux with script (util-linux)' : false,
+    }, async t => {
+        const fixture = await stopRoot();
+        const portNumber = await port();
+        const commandLine = `exec ${[command(), ...serverArgs(fixture, portNumber)].map(value => JSON.stringify(value)).join(' ')}`;
+        const child = spawn('script', ['-qfec', `bash -c ${JSON.stringify(commandLine)}`, '/dev/null'], {
+            cwd: app, env: serverEnv('supervisor'), stdio: ['pipe', 'pipe', 'pipe'],
+        });
+        const output = collectLogs(child);
+        t.after(() => stopTest(child, fixture));
+        await startingServer(fixture, portNumber, () => child.exitCode === null && child.signalCode === null);
+        child.stdin.write('\x03');
+        await once(child, 'exit');
+        assert.equal(child.exitCode, 0, output());
+        assert.match(output(), /was stopped while starting up\./);
+        assert.equal(inspectDataRootOwner(fixture.data), null, 'a server stopped while starting leaves no lease behind');
+        assert.deepEqual(serverProcesses(fixture.data), [], 'no server is left running');
+    });
+}
+
 // After a reboot Linux can report another device number for the same Btrfs subvolume, tmpfs or LVM volume.
 test('a server reclaims its dead lease when the data folder reports another device number after a reboot', { timeout: 180000, skip: process.platform !== 'linux' }, async t => {
     const fixture = await stopRoot();
