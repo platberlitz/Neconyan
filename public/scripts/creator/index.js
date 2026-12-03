@@ -164,7 +164,7 @@ class CreatorWorkspace {
         restore.append(upload);
         welcomeActions.append(restore);
         const stored = this.session.draft ? null : this.session.recovery();
-        const recovery = this.session.draft ? { draft: this.session.draft, revision: this.session.revision, pending: this.session.pending } : stored?.damaged ? null : stored;
+        const recovery = this.session.draft ? { draft: this.session.draft, revision: this.session.revision, pending: this.session.pending, unconfirmed: this.session.unconfirmed } : stored?.damaged ? null : stored;
         const previousRecovery = this.session.recovery(true);
         // Damaged copies share the one status line, which a failed save above keeps for its own message.
         const notice = creatorDamagedRecoveryNotice(stored?.damaged, previousRecovery?.damaged && !saveFailed);

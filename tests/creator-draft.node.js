@@ -350,6 +350,33 @@ test('account draft storage checks revisions, survives retries and guards deleti
     assert.throws(() => locked(lease => getCreatorDraft(lease, '../outside')), { status: 400 });
 });
 
+test('a save that landed after its page closed does not turn the recovered copy into a conflict', t => {
+    const f = fixture(t);
+    const locked = operation => withRoleplayAccount(f.scope, f.scope, operation);
+    const draft = createCreatorDraft({ id: 'one' });
+    const first = locked(lease => saveCreatorDraft(lease, draft, null, { saveId: 'a', unconfirmed: ['a'] }));
+    // The page closed before this answer came back, so its device copy still names the first revision.
+    const typed = setCreatorField(draft, 'name', 'Mira');
+    const landed = locked(lease => saveCreatorDraft(lease, typed, first.revision, { saveId: 'b', unconfirmed: ['b'] }));
+    assert.equal(Object.hasOwn(locked(lease => getCreatorDraft(lease, 'one')), 'saveId'), false);
+    // Recovering that copy and typing on builds on the landed save.
+    const more = setCreatorField(typed, 'name', 'Mira Last');
+    const resumed = locked(lease => saveCreatorDraft(lease, more, first.revision, { saveId: 'c', unconfirmed: ['b', 'c'] }));
+    assert.notEqual(resumed.revision, landed.revision);
+    assert.equal(locked(lease => getCreatorDraft(lease, 'one')).draft.card.data.name, 'Mira Last');
+
+    // Saves from another browser, or without an id, still conflict.
+    const other = setCreatorField(draft, 'name', 'Other');
+    assert.throws(() => locked(lease => saveCreatorDraft(lease, other, first.revision, { saveId: 'd', unconfirmed: ['x', 'd'] })), { status: 409, code: 'CREATOR_CONFLICT' });
+    assert.throws(() => locked(lease => saveCreatorDraft(lease, other, first.revision, { saveId: 'd', unconfirmed: 'c' })), { status: 409 });
+    const elsewhere = locked(lease => saveCreatorDraft(lease, other, resumed.revision));
+    assert.throws(() => locked(lease => saveCreatorDraft(lease, more, resumed.revision, { saveId: 'e', unconfirmed: ['c', 'e'] })), { status: 409, code: 'CREATOR_CONFLICT' });
+    // Ids that are not short plain ids are never kept, so they cannot match later.
+    const odd = setCreatorField(other, 'name', 'Odd');
+    locked(lease => saveCreatorDraft(lease, odd, elsewhere.revision, { saveId: '../x' }));
+    assert.throws(() => locked(lease => saveCreatorDraft(lease, more, elsewhere.revision, { unconfirmed: ['../x'] })), { status: 409 });
+});
+
 test('draft listings distinguish a missing name from an identical user-supplied fallback spelling', t => {
     const f = fixture(t);
     const locked = operation => withRoleplayAccount(f.scope, f.scope, operation);

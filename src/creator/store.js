@@ -12,6 +12,8 @@ const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 // Saved drafts keep repeated lorebooks once; callers that send the draft on reuse that compact form.
 const storedDrafts = new WeakMap();
 const storedSizes = new WeakMap();
+// Only the conflict check reads a save's id, so it stays off the items sent to the browser.
+const saveIds = new WeakMap();
 
 function filename(lease) {
     return path.join(roleplayLease(lease).scope.directories.root, 'creator', 'drafts.json');
@@ -56,7 +58,7 @@ function openDraft(value, status) {
 }
 
 function write(lease, item, stored) {
-    const bytes = JSON.stringify({ ...item, draft: stored });
+    const bytes = JSON.stringify({ ...item, draft: stored, saveId: saveIds.get(item) });
     if (Buffer.byteLength(bytes) > LIMIT) throw roleplayError('CREATOR_DRAFT_SIZE', `The draft “${item.draft.card.data.name || item.draft.id}” is too large. Remove portraits or shorten its lorebooks, then save again. Other drafts are unaffected.`, 413);
     writeAuthoringFileLocked(lease, draftPath(lease, item.draft.id), bytes, { limit: LIMIT });
     storedDrafts.set(item, stored);
@@ -67,6 +69,7 @@ function readItem(lease, id, { migrate = true } = {}) {
     if (!stored) return null;
     const { draft, changed: normalized } = openDraft(stored.draft, 422);
     const item = { draft, revision: stored.revision, updatedAt: stored.updatedAt };
+    if (validSaveId(stored.saveId)) saveIds.set(item, stored.saveId);
     // Huge drafts saved before compaction repeat every lorebook and undo snapshot. Rewrite them once,
     // keeping the stored revision so open tabs and devices can still save without a conflict.
     const huge = !isPackedCreatorDraft(stored.draft) && storedSizes.get(stored) > CREATOR_PACK_THRESHOLD;
@@ -84,6 +87,10 @@ function readItem(lease, id, { migrate = true } = {}) {
 function requireId(id) {
     if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(id) || ['__proto__', 'constructor', 'prototype'].includes(id)) throw roleplayError('CREATOR_ID', 'Choose a valid Creator draft.', 400);
     return id;
+}
+
+function validSaveId(id) {
+    return typeof id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(id);
 }
 
 /** The saved item with its draft as stored (packed only when very large), for responses that carry the whole draft. */
@@ -131,7 +138,12 @@ export function requireCreatorDraft(lease, id) {
     if (!readStored(lease, id)) throw roleplayError('CREATOR_NOT_FOUND', 'This Creator draft no longer exists.', 404);
 }
 
-export function saveCreatorDraft(lease, value, expectedRevision) {
+/**
+ * A save can reach the account after the page that sent it closed, so that page never learns the new
+ * revision. The browser keeps the ids of saves it has not heard back about; one of them on the saved
+ * copy means that copy came from this browser, so building on it is not a conflict.
+ */
+export function saveCreatorDraft(lease, value, expectedRevision, { saveId = null, unconfirmed = [] } = {}) {
     const { draft } = openDraft(value, 400);
     requireId(draft?.id);
     try { validateCreatorDraft(draft); } catch (error) { throw roleplayError('CREATOR_DOCUMENT', error.message, 400); }
@@ -139,9 +151,11 @@ export function saveCreatorDraft(lease, value, expectedRevision) {
     const previous = readItem(lease, draft.id, { migrate: false });
     const revision = hash(JSON.stringify(draft));
     if (previous?.revision === revision) return previous;
-    if ((previous?.revision ?? null) !== expectedRevision) throw roleplayError('CREATOR_CONFLICT', 'This draft changed elsewhere. Export your local draft as a private backup before opening the saved version.', 409);
+    const own = previous && saveIds.has(previous) && Array.isArray(unconfirmed) && unconfirmed.slice(-16).includes(saveIds.get(previous));
+    if ((previous?.revision ?? null) !== expectedRevision && !own) throw roleplayError('CREATOR_CONFLICT', 'This draft changed elsewhere. Export your local draft as a private backup before opening the saved version.', 409);
     if (!previous && listCreatorDrafts(lease).length >= MAX_DRAFTS) throw roleplayError('CREATOR_LIMIT', 'Remove an old draft before creating another.', 409);
     const item = { draft, revision, updatedAt: new Date().toISOString() };
+    if (validSaveId(saveId)) saveIds.set(item, saveId);
     write(lease, item, compactCreatorDraft(draft));
     return item;
 }

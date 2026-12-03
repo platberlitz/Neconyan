@@ -45,7 +45,7 @@ router.post('/get', route((lease, body) => {
 }));
 // The browser already holds the draft it saved, so only the new revision travels back.
 router.post('/save', route((lease, body) => {
-    const { revision, updatedAt } = saveCreatorDraft(lease, body.draft, body.expectedRevision);
+    const { revision, updatedAt } = saveCreatorDraft(lease, body.draft, body.expectedRevision, { saveId: body.saveId, unconfirmed: body.unconfirmed });
     return { revision, updatedAt };
 }));
 router.post('/delete', route((lease, body) => discardCreatorDraft(lease, body)));
