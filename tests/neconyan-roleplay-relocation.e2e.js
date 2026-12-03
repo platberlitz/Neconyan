@@ -36,11 +36,12 @@ for (const termux of [false, true]) for (const phone of [false, true]) test(`a c
     await app.stop();
     const original = path.join(app.directory, 'original-data');
     fs.renameSync(app.dataRoot, original);
-    // The stopped-transfer instructions leave device-local ownership on the source.
+    // A server stopped normally gives its ownership record up. One left by a crash or a forced stop stays on the
+    // source, so the copy never carries it.
     const sourceOwner = path.join(original, '.neconyan-root-owner');
-    expect(fs.existsSync(sourceOwner)).toBe(true);
+    expect(fs.existsSync(sourceOwner)).toBe(false);
     fs.cpSync(original, app.dataRoot, { recursive: true, verbatimSymlinks: true, filter: source => source !== sourceOwner });
-    expect(fs.existsSync(sourceOwner)).toBe(true);
+    expect(fs.existsSync(sourceOwner)).toBe(false);
     expect(fs.existsSync(path.join(app.dataRoot, '.neconyan-root-owner'))).toBe(false);
     const destinationOptions = termux ? { env: { NODE_OPTIONS: `--import=${ctimePreload}`, NECONYAN_TERMUX_ZERO_BIRTHTIME_DEVICE: '' } } : initialServerOptions;
     await app.start(destinationOptions);

@@ -1,0 +1,1 @@
+Stopping the server with Ctrl+C, closing its terminal or a normal shutdown now releases its claim on the data folder, and on Linux the next start also takes over a claim left behind by a crash or power cut when the disk reports a different device number, so Neconyan no longer stops with 'The data folder is already owned or needs its ownership checked'.

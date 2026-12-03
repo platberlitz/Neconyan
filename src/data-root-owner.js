@@ -281,6 +281,11 @@ function staleLiveLeaseReason(root, directory, owner, readStart) {
     return started > written + PROCESS_START_MARGIN_MS ? 'pid-reused' : null;
 }
 
+// Linux hands out the device numbers of Btrfs subvolumes, tmpfs, overlayfs, FUSE, LVM and dm-crypt volumes
+// afresh at each mount, so the same folder can report a different one after a reboot. These platforms also
+// record each process start from /proc, which is what proves the owner dead or its PID reused.
+const deviceNumberChangesPerBoot = () => process.platform === 'linux' || process.platform === 'android';
+
 /** Desktop, Termux and shared folders: only a fully identified local process proven absent can be reclaimed automatically. */
 function reclaimDeadLocalLease(root, directory, identity, readStart) {
     let existing;
@@ -289,7 +294,11 @@ function reclaimDeadLocalLease(root, directory, identity, readStart) {
         throw error;
     }
     const details = leaseDetails(existing, identity);
-    if (details.differs.length) {
+    // The host, platform and inode still name the same folder. A device number that differs alone may be one
+    // the OS handed out again, so it is reported but not refused: the owner is proven dead or reused below
+    // before anything is removed, and a live one still refuses.
+    const blocking = details.differs.filter(difference => difference !== 'root.dev' || !deviceNumberChangesPerBoot());
+    if (blocking.length) {
         throw fail('The data folder is already owned or needs its ownership checked. Stop all installations before continuing.', details);
     }
     let running = true;
@@ -405,6 +414,22 @@ export function acquireDataRootOwner(dataRoot, purpose, { androidAppServer = fal
     };
     activeOwners.set(capability, { root, identity, owner, directoryStat, ownerStat });
     return Object.freeze(capability);
+}
+
+/** Give up every lease this process still holds and can still prove is its own, as it exits.
+ *  Evidence that changed is kept for inspection and never fails the exit. Returns one entry per lease. */
+export function releaseHeldDataRootOwners({ warn = console.warn } = {}) {
+    const outcomes = [];
+    for (const [capability, held] of activeOwners) {
+        try {
+            capability.release();
+            outcomes.push({ root: held.root, released: true });
+        } catch (error) {
+            outcomes.push({ root: held.root, released: false, error });
+            if (error?.code !== 'ENOENT') warn(`The data folder lease for ${held.root} was kept for the next start to check: ${error?.message ?? error}`);
+        }
+    }
+    return outcomes;
 }
 
 /** Offline storage operations require the actual live repair owner, not a caller-controlled flag. */

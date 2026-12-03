@@ -36,10 +36,14 @@ globalThis.COMMAND_LINE_ARGS = cliArgs;
 let diagnosticsReady = false;
 let iosAppServer = false;
 try {
-    const { acquireDataRootOwner, isAndroidAppServer, isIosAppServer } = await import('./src/data-root-owner.js');
+    const { acquireDataRootOwner, isAndroidAppServer, isIosAppServer, releaseHeldDataRootOwners } = await import('./src/data-root-owner.js');
     iosAppServer = isIosAppServer({ dataRoot: globalThis.DATA_ROOT });
     const lease = acquireDataRootOwner(globalThis.DATA_ROOT, 'server', { androidAppServer: isAndroidAppServer(), iosAppServer });
     if (lease.reclaimed) console.info(lease.reclaimed.message);
+    // Ctrl+C, a closed terminal, a restart and a failed start all end this process for good, so its lease
+    // goes with it instead of waiting for the next start to reclaim it. Only a stop that lets no exit work
+    // run (SIGKILL, a native crash, power loss) leaves the lease behind, and the next start reclaims that.
+    process.on('exit', () => { releaseHeldDataRootOwners(); });
     try {
         fs.lstatSync(path.join(globalThis.DATA_ROOT, '_neconyan-policy-repair'));
         throw Object.assign(new Error(`An identity repair is unfinished for ${globalThis.DATA_ROOT}. Run node scripts/repair-data-identity.js status --dataRoot "${globalThis.DATA_ROOT}" and resume it before starting Neconyan.`),
