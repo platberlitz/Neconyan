@@ -76,6 +76,10 @@
             "seconds": 1,
             "tests": 2
         },
+        "character-purrks-typing.e2e.js": {
+            "seconds": 161,
+            "tests": 4
+        },
         "character-tag-manager-lazy-select.e2e.js": {
             "seconds": 14,
             "tests": 1

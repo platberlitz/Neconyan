@@ -129,7 +129,7 @@ import {
 import { filterGroupPromptMessages, isGroupPromptMessageVisible } from './scripts/group-chat-visibility.js';
 import { rememberGroupSpeaker, restoreGroupSpeaker } from './scripts/group-chat-speakers.js';
 import { evaluateCharacterPurrks } from './scripts/purrks/model.js';
-import { initCharacterPurrks, renderCharacterEditorPurrks } from './scripts/purrks/index.js';
+import { initCharacterPurrks, preparePurrksCharacterSave, renderCharacterEditorPurrks, settlePurrksCharacterSave } from './scripts/purrks/index.js';
 
 import {
     collapseNewlines,
@@ -1094,6 +1094,16 @@ export function cancelCharacterSaveDebounced() {
 }
 
 /**
+ * Sends a waiting character edit at once when the page is hidden, since a phone may stop a hidden page before the timer fires.
+ * @param {Event} [event]
+ */
+function flushCharacterSaveOnHide(event) {
+    if (pendingCharacterSaveTimer === null) return;
+    if (event?.type === 'visibilitychange' && document.visibilityState !== 'hidden') return;
+    void flushCharacterSaveDebounced();
+}
+
+/**
  * Prints the character list in a debounced fashion without blocking, with a delay of 100 milliseconds.
  * Use this function instead of a direct `printCharacters()` whenever the reprinting of the character list is not the primary focus.
  *
@@ -1631,6 +1641,8 @@ async function firstLoadInit() {
         document.addEventListener('visibilitychange', checkServedCodeIsCurrent);
         window.addEventListener('pageshow', checkServedCodeIsCurrent);
         window.addEventListener('online', checkServedCodeIsCurrent);
+        document.addEventListener('visibilitychange', flushCharacterSaveOnHide);
+        window.addEventListener('pagehide', flushCharacterSaveOnHide);
         configureCardScriptRuntime({
             getPowerUser: () => power_user,
             executeSlashCommandsWithOptions,
@@ -20304,6 +20316,7 @@ export async function createOrEditCharacter(e, { revision = characterSaveRevisio
                 formData.set('allow_empty_definition_save', 'true');
             }
 
+            const purrksRevision = await preparePurrksCharacterSave(formData);
             const fetchResult = await fetch(url, {
                 method: 'POST',
                 headers: headers,
@@ -20316,6 +20329,7 @@ export async function createOrEditCharacter(e, { revision = characterSaveRevisio
             }
 
             await getOneCharacter(formData.get('avatar_url'));
+            settlePurrksCharacterSave(editedAvatar, purrksRevision);
             favsToHotswap(); // Update fav state
 
             $('#add_avatar_button').replaceWith(
