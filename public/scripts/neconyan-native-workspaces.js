@@ -5,6 +5,7 @@ import {
     world_names,
 } from './world-info.js';
 import { createNeconyanFolder, moveNeconyanLorebook } from './neconyan-lorebook-folders.js';
+import { mountLorebookToolbarSeats, syncLorebookToolbarSeats } from './neconyan-lorebook-toolbar.js';
 import { t } from './i18n.js';
 import { callGenericPopup, POPUP_RESULT, POPUP_TYPE } from './popup.js';
 import { initModelRotation, mountModelRotationPanel } from './neconyan-model-rotation.js';
@@ -721,6 +722,10 @@ export function mountNeconyanLorebookWorkspace(root = document) {
     ensureLorebookSecondarySettings(worldInfo);
     renderLorebookLibrary(library);
     syncLorebookSelectedWorkspace(worldInfo);
+    // The toolbar controls exist from the first frame of the tab. The tools module fills and binds
+    // them once it has loaded, and until then a book can open without the toolbar changing size.
+    mountLorebookToolbarSeats(worldInfo);
+    syncLorebookToolbarSeats(worldInfo, Boolean(getWorldInfoEditorBookName()));
     void import('./neconyan-lorebook-tools.js').then(({ mountLorebookTools }) => mountLorebookTools(worldInfo))
         .catch(error => console.error('Lorebook tools failed to load:', error));
     void import('./neconyan-lorebook-tour.js').then(({ mountLorebookTour }) => mountLorebookTour(worldInfo))
@@ -728,6 +733,8 @@ export function mountNeconyanLorebookWorkspace(root = document) {
     if (worldInfo.dataset.neconyanNativeObserver !== 'true') {
         worldInfo.dataset.neconyanNativeObserver = 'true';
         window.addEventListener('neconyan:lorebooks-updated', () => renderLorebookLibrary(library));
+        window.addEventListener('neconyan:lorebook-editor', () =>
+            syncLorebookToolbarSeats(worldInfo, Boolean(getWorldInfoEditorBookName())));
         const namesObserver = new MutationObserver(() => renderLorebookLibrary(library));
         const editorSelect = document.getElementById('world_editor_select');
         if (editorSelect instanceof HTMLElement) {

@@ -1,4 +1,4 @@
-/* global document, getComputedStyle, window */
+/* global ResizeObserver, document, getComputedStyle, window */
 /* eslint-disable playwright/no-standalone-expect -- Shared assertions run through the Chromium and WebKit fixtures. */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
@@ -6,7 +6,7 @@ import { IPHONE_SAFARI_CONTEXT, installIPhoneSafari, applyIOSOnlyCss } from './i
 
 const webkitTest = test.extend({ browserName: 'webkit' });
 
-async function openEntry(app, phone) {
+async function openBook(app, phone) {
     const account = await app.account({ phone, contextOptions: phone ? IPHONE_SAFARI_CONTEXT : {}, configureSettings(saved) {
         saved.firstRun = false;
         saved.accountStorage = { ...saved.accountStorage, 'NeconyanTutorialStatus.v1': 'skipped' };
@@ -20,7 +20,14 @@ async function openEntry(app, phone) {
     const page = await account.open({ workspace: false });
     await page.locator('#preloader').waitFor({ state: 'detached', timeout: 90000 });
     await page.evaluate(() => window.NeconyanShell.openTab('characters', 'world-info'));
+    await page.locator('#neconyan-lorebook-library[data-lorebook-tour="true"]').waitFor({ state: 'attached' });
     await page.locator('.neconyan-lorebook-book-open').filter({ hasText: 'Workshop notes' }).click();
+    await page.locator('#world_popup_entries_list button.inline-drawer-toggle').first().waitFor({ state: 'visible' });
+    return { account, page };
+}
+
+async function openEntry(app, phone) {
+    const { account, page } = await openBook(app, phone);
     await page.locator('#world_popup_entries_list button.inline-drawer-toggle').first().click();
     const advanced = page.locator('#WorldInfo .neconyan-entry-advanced:visible');
     await expect(advanced).toBeVisible();
@@ -146,6 +153,39 @@ for (const [runner, browserType] of [[test, 'chromium'], [webkitTest, 'webkit']]
                 await expectAlignedFields(advanced, { narrow: true, recursion: true });
             }
             expect(app.provider.calls).toHaveLength(0);
+        });
+
+        if (phone) runner(`Lorebook toolbar holds its size when a book opens on phone (${browserType})`, async ({ app }) => {
+            test.setTimeout(180000);
+            const { page } = await openBook(app, true);
+            // The Health button and the token meter join the toolbar in the same task as the entry list.
+            // On a phone they wrap onto their own row, so showing them any later moved every entry down
+            // under the finger, about a second after the book opened.
+            const first = await page.evaluate(() => {
+                const toolbar = document.querySelector('#world_popup_toolbar');
+                window.__toolbarHeights = [];
+                new ResizeObserver(() => window.__toolbarHeights.push(toolbar.getBoundingClientRect().height)).observe(toolbar);
+                return {
+                    toolbar: toolbar.getBoundingClientRect().height,
+                    editTop: document.querySelector('#world_popup_entries_list button.inline-drawer-toggle').getBoundingClientRect().top,
+                    meters: [...document.querySelectorAll('#neco-lore-health-button, #neco-lore-token-meter')]
+                        .map(node => !node.hidden && node.getClientRects().length > 0),
+                };
+            });
+            expect(first.meters, 'meters shown with the entry list').toEqual([true, true]);
+            // The token measurement fills the meter last. Once it has, the toolbar is as the first sample found it.
+            await expect(page.locator('#neco-lore-token-meter .neco-lore-token-label')).toHaveText(/^~/);
+            // eslint-disable-next-line playwright/no-wait-for-timeout -- Waits past the debounced toolbar refresh to confirm no late height jump follows.
+            await page.waitForTimeout(500);
+            const after = await page.evaluate(() => ({
+                heights: window.__toolbarHeights,
+                toolbar: document.querySelector('#world_popup_toolbar').getBoundingClientRect().height,
+                editTop: document.querySelector('#world_popup_entries_list button.inline-drawer-toggle').getBoundingClientRect().top,
+            }));
+            // The observer reports the starting size once, so only later samples count as a change.
+            expect(after.heights.filter(height => Math.abs(height - first.toolbar) > 0.5), 'toolbar height changes after the book opened').toEqual([]);
+            expect(after.toolbar).toBeCloseTo(first.toolbar, 0);
+            expect(after.editTop, 'Edit button moved').toBeCloseTo(first.editTop, 0);
         });
     }
 }

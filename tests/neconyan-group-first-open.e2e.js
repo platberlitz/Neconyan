@@ -31,10 +31,14 @@ test('a group created in the library opens and saves its first chat', async ({ p
 
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => window.NeconyanShell && !document.getElementById('preloader'));
+    // A profile that has not met the assistants yet shows the first-run tour card over the library.
+    await page.addLocatorHandler(page.locator('#neconyan-tour-coachmark [data-tour-coach-skip]'), async skip => {
+        await skip.click();
+    });
     headers = await page.evaluate(async () => (await import('/script.js')).getRequestHeaders());
     await page.getByRole('button', { name: 'Characters', exact: true }).click();
     await page.getByRole('button', { name: 'Create character', exact: true }).click();
-    await page.getByRole('textbox', { name: 'Name', exact: true }).fill(characterName);
+    await page.getByRole('textbox', { name: 'Display name', exact: true }).fill(characterName);
     const characterResponse = page.waitForResponse(response => response.url().endsWith('/api/characters/create'));
     await page.getByRole('button', { name: 'Create character', exact: true }).click();
     const createdCharacter = await characterResponse;

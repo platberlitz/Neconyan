@@ -92,7 +92,10 @@ test.describe('frontend performance smoke', () => {
         // the first-run stylesheet and the chatroom theme renderer (1001 files).
         // 1.6.0 adds Scratchpad checks, character folders, lorebook links, group 'heard' tools,
         // memory shards and the deferred What's new, slash command and macro warning sheets (1031 files).
-        expect(snapshot.assetCount).toBeLessThan(1055);
+        // 1.6.2 moves shared helpers out of the core files into their own small modules: display names,
+        // chat open requests, JSON reads, sprite folders, loaded images, lorebook toolbar seats, caption text
+        // and localization formatting, each imported statically by a module that already loaded at startup (1058 files).
+        expect(snapshot.assetCount).toBeLessThan(1080);
         expect(snapshot.optionalSpeechRequests).toBe(0);
         expect(snapshot.extensionPrefetches).toBe(0);
         expect(snapshot.jsBytes).toBeGreaterThan(0);
