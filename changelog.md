@@ -39,6 +39,7 @@
 - Stopping the server with Ctrl+C, closing its terminal or a normal shutdown, even while it is still starting, now releases its claim on the data folder, and on Linux the next start also takes over a claim left behind by a crash or power cut when the disk reports a different device number, so Neconyan no longer stops with 'The data folder is already owned or needs its ownership checked'.
 - Opening a lorebook on a phone no longer shifts the entry list down a moment later when the **Health** and token meter buttons appear in the toolbar, so tapping **Edit** straight away opens the entry you tapped.
 - **Catelier** can now read lorebooks as read-only **Reference context** while it writes or edits a card (pick them from a searchable list in **Dossier**, **Lorebooks** and **Writing partner**, or include the lorebooks switched on globally), checks very large lorebooks on demand for the entries a request needs, and can **Web search** with the provider you already set up for **Scratchpad**, showing its **Sources** under the reply; **Attach existing** in **Lorebooks** is now a searchable list.
+- The **Rename**, **Author's Note**, **Image** and **Export** buttons on the persona page are now the same size and line up in even rows, and the **Description** tab label no longer gets cut off in Hypr Glow.
 
 ### Merged Staging PRs
 - PR #1053 (2026-11-29) `fix(i18n): localise dynamic interface captions`
@@ -92,6 +93,7 @@
 - PR #1102 (2026-12-03) `feat(catelier): add reference lorebooks, lookup and web search`
 - PR #1103 (2026-12-03) `test(e2e): record the Catelier lore context test's browser time`
 - PR #1104 (2026-12-03) `fix(quick-image-gen): stop registering an unload listener`
+- PR #1105 (2026-12-03) `fix(personas): even up action buttons and unclip the Description tab`
 
 ## v1.6.1
 
