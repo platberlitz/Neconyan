@@ -37,6 +37,7 @@
 - The **Add to Favorites** star in the character editor now matches the rounded shape of the toolbar buttons beside it.
 - Sliding a finger along the **bottom chat bar** or the buttons beside the message box no longer switches your latest reply to another swipe; only a swipe across the messages does that.
 - Stopping the server with Ctrl+C, closing its terminal or a normal shutdown, even while it is still starting, now releases its claim on the data folder, and on Linux the next start also takes over a claim left behind by a crash or power cut when the disk reports a different device number, so Neconyan no longer stops with 'The data folder is already owned or needs its ownership checked'.
+- Opening a lorebook on a phone no longer shifts the entry list down a moment later when the **Health** and token meter buttons appear in the toolbar, so tapping **Edit** straight away opens the entry you tapped.
 
 ### Merged Staging PRs
 - PR #1053 (2026-11-29) `fix(i18n): localise dynamic interface captions`
@@ -85,6 +86,7 @@
 - PR #1097 (2026-12-03) `fix(character-editor): match the favourite button to the toolbar`
 - PR #1098 (2026-12-03) `fix(chat): stop swipes below the messages from changing the reply`
 - PR #1099 (2026-12-03) `fix(data): release the lease on exit and reclaim it after a reboot`
+- PR #1100 (2026-12-03) `fix(lorebooks): stop phone toolbar jump and fix nightly browser checks`
 
 ## v1.6.1
 

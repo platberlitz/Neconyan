@@ -1,1 +1,0 @@
-Opening a lorebook on a phone no longer shifts the entry list down a moment later when the **Health** and token meter buttons appear in the toolbar, so tapping **Edit** straight away opens the entry you tapped.
