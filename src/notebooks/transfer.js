@@ -474,15 +474,6 @@ export function commitImportLocked(lease, { operationId, stageId, name, actor = 
     return commitTransferBatchLocked(lease, { operationId, stageId, name, actor, kind: 'import-commit', notebookId: `nb_${sha256(`import:${owner}:${operationId}`).slice(0, 16)}` });
 }
 
-/**
- * Applies selected changed notes from a compared stage to an existing
- * notebook, each with the revision seen during comparison, and creates
- * the selected new notes. Conflicts are reported, never overwritten.
- */
-export function commitStageUpdateLocked(lease, { operationId, stageId, notebookId, paths, actor = { kind: 'user' } }) {
-    return commitTransferBatchLocked(lease, { operationId, stageId, notebookId, paths, actor, kind: 'import-update' });
-}
-
 function commitTransferBatchLocked(lease, { operationId, stageId, notebookId, name, paths, actor, kind, fault }) {
     const selected = new Set((Array.isArray(paths) ? paths : []).map(value => foldKey(String(value))));
     const args = kind === 'import-commit' ? { stageId, name: name ?? null } : { stageId, notebookId, paths: [...selected].sort() };

@@ -44,5 +44,5 @@ const records = createOperationRecords({ namespace: 'operations', label: 'Applic
 export const { error: operationError, assertTargetIdle: assertOperationTargetIdle,
     reserveLocked: reserveOperationLocked, read: readOperation,
     refuse: refuseOperation, list: listOperations, withRecord: withOperation,
-    mutateLocked: mutateOperationLocked, admit: admitOperation, finalize: finalizeOperation,
+    admit: admitOperation, finalize: finalizeOperation,
     finish: finishOperation } = records;

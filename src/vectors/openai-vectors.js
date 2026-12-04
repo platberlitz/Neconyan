@@ -6,7 +6,7 @@ import {
     parseHttpBaseUrl,
 } from '../endpoints/provider-url-validation.js';
 import { OPENROUTER_HEADERS } from '../constants.js';
-import { createSingleVectorFn, extractOpenAIEmbeddings, readEmbeddingResponse } from './common.js';
+import { extractOpenAIEmbeddings, readEmbeddingResponse } from './common.js';
 
 const SOURCES = {
     'togetherai': {
@@ -76,19 +76,6 @@ const SOURCES = {
     },
 };
 
-/**
- * Gets the vector for the given text batch from an OpenAI compatible endpoint.
- * @param {string[]} texts - The array of texts to get the vector for
- * @param {string} source - The source of the vector
- * @param {import('../users.js').UserDirectoryList} directories - The directories object for the user
- * @param {string} model - The model to use for the embedding
- * @param {string|null} urlOverride - Optional URL override for the API endpoint
- * @returns {Promise<number[][]>} - The array of vectors for the texts
- */
-export async function getOpenAIBatchVector(texts, source, directories, model = '', urlOverride = null) {
-    return requestOpenAIBatchVector(texts, source, directories, model, urlOverride);
-}
-
 export async function requestOpenAIBatchVector(texts, source, directories, model = '', urlOverride = null, { fetchImpl = fetch, signal } = {}) {
     const config = SOURCES[source];
 
@@ -138,14 +125,3 @@ export async function requestOpenAIBatchVector(texts, source, directories, model
     const data = await readEmbeddingResponse(response, 'OpenAI');
     return extractOpenAIEmbeddings(data, 'OpenAI');
 }
-
-/**
- * Gets the vector for the given text from an OpenAI compatible endpoint.
- * @param {string} text - The text to get the vector for
- * @param {string} source - The source of the vector
- * @param {import('../users.js').UserDirectoryList} directories - The directories object for the user
- * @param {string} model - The model to use for the embedding
- * @param {string|null} urlOverride - Optional URL override for the API endpoint
- * @returns {Promise<number[]>} - The vector for the text
- */
-export const getOpenAIVector = createSingleVectorFn(getOpenAIBatchVector);

@@ -140,5 +140,3 @@ export function readAudioArtifact(directories, id, name) {
     if (result.mimeType !== receipt.mimeType || result.format !== receipt.format) throw fail('The saved speech format no longer matches its record.');
     return result;
 }
-
-export const audioArtifactStore = Object.freeze({ readResult: readAudioArtifact, writeResult: writeAudioArtifact });

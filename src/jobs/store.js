@@ -10,7 +10,6 @@ import { notifyJobsChanged } from './notifications.js';
 export const JOB_SCHEMA = 1;
 export const JOB_LIMIT = 200;
 export const JOB_RETAINED_LIMIT = 100;
-export const JOB_MAX_BYTES = 2 * 1024 * 1024;
 export const JOB_LEDGER_MAX_BYTES = 4 * 1024 * 1024;
 // Matches the endpoint body limit so an accepted intent always fits on disk.
 export const JOB_INTENT_LIMIT_BYTES = 3 * 1024 * 1024;
@@ -276,10 +275,6 @@ export function newJobId() {
 
 export function isTerminal(job) {
     return TERMINAL_STATES.includes(job?.state);
-}
-
-export function isMutating(job) {
-    return job?.mutating !== false;
 }
 
 function now() {

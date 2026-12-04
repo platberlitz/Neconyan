@@ -554,11 +554,6 @@ export async function acceptConversationSubmission(request, body = {}) {
     return { ...prepared, created: accepted.created };
 }
 
-/** Accept a reply to an already-saved native branch. No credentials or browser prompt are accepted. */
-export async function acceptConversationReply(request, body = {}) {
-    return acceptConversationSubmission(request, { ...body, mode: 'reply' });
-}
-
 /**
  * Queue a server-decided autonomous message (reminder, schedule, idle, proactive,
  * chime or character chat). The occurrence carries its own participants and

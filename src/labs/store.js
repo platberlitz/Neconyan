@@ -25,7 +25,6 @@ export const { error: labError, assertTargetIdle: assertLabsTargetIdle, read: re
     finish: finishLabJob } = records;
 
 export const distillTransaction = records.transaction;
-export const distillTransactionLocked = records.transactionLocked;
 
 export function distillUncertain(base, job) {
     if (!job) return true;

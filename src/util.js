@@ -2,7 +2,6 @@ import path from 'node:path';
 import fs from 'node:fs';
 import process from 'node:process';
 import { Buffer } from 'node:buffer';
-import { promises as dnsPromise } from 'node:dns';
 import os from 'node:os';
 import crypto from 'node:crypto';
 
@@ -1761,42 +1760,6 @@ export function urlHostnameToIPv6(hostname) {
 }
 
 /**
- * Test if can resolve a dns name.
- * @param {string} name Domain name to use
- * @param {boolean} useIPv6 If use IPv6
- * @param {boolean} useIPv4 If use IPv4
- * @returns Promise<boolean> If the URL is valid
- */
-export async function canResolve(name, useIPv6 = true, useIPv4 = true) {
-    try {
-        let v6Resolved = false;
-        let v4Resolved = false;
-
-        if (useIPv6) {
-            try {
-                await dnsPromise.resolve6(name);
-                v6Resolved = true;
-            } catch (error) {
-                v6Resolved = false;
-            }
-        }
-
-        if (useIPv4) {
-            try {
-                await dnsPromise.resolve(name);
-                v4Resolved = true;
-            } catch (error) {
-                v4Resolved = false;
-            }
-        }
-
-        return v6Resolved || v4Resolved;
-    } catch (error) {
-        return false;
-    }
-}
-
-/**
  * Checks the network interfaces to determine the presence of IPv6 and IPv4 addresses.
  *
  * @typedef {object} IPQueryResult
@@ -2602,17 +2565,6 @@ export class MemoryLimitedMap {
     [Symbol.iterator]() {
         return this.map[Symbol.iterator]();
     }
-}
-
-/**
- * A 'safe' version of `fs.readFileSync()`. Returns the contents of a file if it exists, falling back to a default value if not.
- * @param {string} filePath Path of the file to be read.
- * @param {Parameters<typeof fs.readFileSync>[1]} options Options object to pass through to `fs.readFileSync()` (default: `{ encoding: 'utf-8' }`).
- * @returns The contents at `filePath` if it exists, or `null` if not.
- */
-export function safeReadFileSync(filePath, options = { encoding: 'utf-8' }) {
-    if (fs.existsSync(filePath)) return fs.readFileSync(filePath, options);
-    return null;
 }
 
 /**

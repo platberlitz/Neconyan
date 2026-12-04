@@ -20,7 +20,6 @@ export class NotebookError extends Error {
 
 export const notebookError = (code, message, status = 400, extra = {}) => new NotebookError(code, message, status, extra);
 export const newNotebookId = () => `nb_${crypto.randomBytes(8).toString('hex')}`;
-export const newNoteId = () => `n_${crypto.randomBytes(8).toString('hex')}`;
 export const sha256 = value => crypto.createHash('sha256').update(value).digest('hex');
 
 /** Collision key: Unicode NFC plus case folding, used to detect names that would clash on common filesystems. */

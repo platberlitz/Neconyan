@@ -15,11 +15,6 @@ import {
 } from './store.js';
 
 export const BINDING_SCHEMA = 1;
-export const LORE_STATES = Object.freeze([
-    'unpublished', 'in_sync', 'draft_changed', 'lore_changed', 'conflict',
-    'source_missing', 'selector_unresolved', 'target_missing', 'failed',
-]);
-export const LIVE_ORIGINS = Object.freeze(['user']);
 const MAX_BINDING_HISTORY = 50;
 const MAX_LORE_TEXT = 512 * 1024;
 const BOOK_LIMIT = 32 * 1024 * 1024;

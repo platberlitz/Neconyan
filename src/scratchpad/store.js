@@ -164,12 +164,6 @@ export function sessionAssistants(session) {
     return session.settings.roundTable ? session.settings.participants : [session.assistant];
 }
 
-export function normaliseMaxTokens(value) {
-    const number = numericInput(value);
-    if (number === null) return DEFAULT_MAX_TOKENS;
-    return Math.min(MAX_MAX_TOKENS, Math.max(MIN_MAX_TOKENS, Math.round(number)));
-}
-
 function numericInput(value) {
     if (typeof value === 'number') return Number.isFinite(value) ? value : null;
     if (typeof value === 'string' && value.trim()) {
