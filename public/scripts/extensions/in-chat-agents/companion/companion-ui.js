@@ -1453,8 +1453,8 @@ export function initCompanionCardUi() {
             if (Number.isInteger(messageIndex)) {
                 renderCompanionResultsForMessage(messageIndex);
             } else {
-                // At once while the chat is still; after a scroll in progress otherwise.
-                runWhenChatScrollSettles(renderAllCompanionResults);
+                // At once while the chat is still; coalesced after a scroll in progress otherwise.
+                scheduleRenderAllCompanionResults();
             }
             updateCompanionButtonVisibility();
         });

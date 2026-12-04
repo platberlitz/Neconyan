@@ -707,6 +707,12 @@ export function finishedReplyReadingAnchor(receipt = null) {
     const chatTop = chatNode.getBoundingClientRect().top;
     const previewText = preview.querySelector?.('.mes_text');
     const previewTop = preview.getBoundingClientRect().top - chatTop;
+    // When the reader scrolled up so the preview sits below the viewport, anchor
+    // the row they are actually reading instead of the off-screen preview.
+    if (Number.isFinite(chatNode.clientHeight) && chatNode.clientHeight > 0 && previewTop >= chatNode.clientHeight - 1) {
+        const visibleAnchor = readerReadingAnchor();
+        if (visibleAnchor) return visibleAnchor;
+    }
     const anchorText = Boolean(previewText) && previewTop < -1;
     const offsetTop = anchorText ? previewText.getBoundingClientRect().top - chatTop : previewTop;
     const part = anchorText ? '.mes_text' : null;

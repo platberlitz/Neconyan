@@ -62,7 +62,7 @@ import { t, translate } from './i18n.js';
 import { humanizedDateTime } from './RossAscends-mods.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { MEDIA_DISPLAY, MEDIA_SOURCE, MEDIA_TYPE, SCROLL_BEHAVIOR, SWIPE_DIRECTION, debounce_timeout } from './constants.js';
-import { changeRowsForReader } from './chat-render-lifecycle/anchor.js';
+import { changeRowsForReader, runWhenScrollSettles } from './chat-render-lifecycle/anchor.js';
 
 /** Hidden rows restyle; keep the row the reader is looking at where it was. */
 function changeMessageVisibilityForReader(messageIds, mutate) {
@@ -159,7 +159,7 @@ const messageVisibilityOperations = new WeakMap();
  * keepInMewmory hides from prompts only; Mewmory still reads the messages.
  * @returns {Promise<boolean>} Whether the change was saved in the original chat.
  */
-export async function hideChatMessageRanges(ranges, { unhide = false, nameFitler = null, keepInMewmory = false } = {}) {
+export async function hideChatMessageRanges(ranges, { unhide = false, nameFitler = null, keepInMewmory = false, deferUntilScrollSettles = false } = {}) {
     if (!Array.isArray(ranges) || !ranges.length) return false;
     const normalized = [];
     for (const range of ranges) {
@@ -171,6 +171,20 @@ export async function hideChatMessageRanges(ranges, { unhide = false, nameFitler
     const hide = !unhide;
     const originId = getCurrentChatId();
     const originMetadata = chat_metadata;
+    if (deferUntilScrollSettles) {
+        // Wait for touch or momentum scrolling to stop before collapsing rows above the reader.
+        let deferred = true;
+        const settle = new Promise(resolve => {
+            runWhenScrollSettles(() => {
+                deferred = false;
+                resolve();
+            });
+        });
+        if (deferred) {
+            await settle;
+            if (getCurrentChatId() !== originId || chat_metadata !== originMetadata) return false;
+        }
+    }
     const operation = {};
     const changed = new Map();
     const isCurrent = () => getCurrentChatId() === originId && chat_metadata === originMetadata

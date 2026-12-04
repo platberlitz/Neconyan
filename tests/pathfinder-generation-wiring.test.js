@@ -198,6 +198,9 @@ function createHost({ agentsExtension = false } = {}) {
     context.noteReportedGenerationFailure = () => {};
     context.readableBackendError = readableBackendError;
     context.changeChatChromeForReader = mutate => mutate();
+    context.chatChromeReleaseToken = 0;
+    context.isChatScrollInMotion = () => false;
+    context.runWhenChatScrollSettles = callback => callback();
     context.clearStreamingProcessorIfCurrent = processor => { if (context.streamingProcessor === processor) context.streamingProcessor = null; };
     context.setExtensionPrompt = jest.fn((key, value) => { context.extension_prompts[key] = { value }; });
     context.getExtensionPrompt = async () => context.extension_prompts.pathfinder_pipeline_retrieval?.value ?? '';

@@ -6,8 +6,10 @@ import {
     noteAnchorCorrection,
     restoreContentAnchor,
     restoreVisibleMessageAnchor,
+    runWhenScrollSettles,
     setAnchorCorrectionListener,
     setReaderChangeRunner,
+    setScrollSettleRunner,
     settleVisibleMessageAnchor,
 } from './anchor.js';
 import {
@@ -85,8 +87,10 @@ export {
     measureVisibleMessageAnchorShift,
     noteAnchorCorrection,
     restoreContentAnchor,
+    runWhenScrollSettles,
     setAnchorCorrectionListener,
     setReaderChangeRunner,
+    setScrollSettleRunner,
     createChatReaderChangeQueue,
     getResizeShiftAboveReader,
     createMessageUpdateQueue,

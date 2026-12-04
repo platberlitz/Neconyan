@@ -163,15 +163,17 @@ export function observeRoleplayPreview(jobId, { account, isCurrent, onTerminal, 
         // rewrite waits for the scroll to stop; text that only grows draws at once.
         const rewrites = node?.isConnected && rendered && childId === latest.childId
             && !(latest.text || '').startsWith(rendered.text || '');
-        // A stage, Agent or Companion change above the viewport rebuilds the row;
-        // it waits for the scroll to stop for the same reason.
-        const restructuresAbove = node?.isConnected && rendered && !hasSamePreviewStructure(rendered, latest)
-            && typeof node.getBoundingClientRect === 'function' && typeof chat.getBoundingClientRect === 'function'
-            && node.getBoundingClientRect().top < chat.getBoundingClientRect().top - 0.5;
-        if ((rewrites || restructuresAbove) && !force && isChatScrollInMotion()) {
+        // A stage, Agent or Companion change rebuilds the row and updates in-message
+        // Companion cards; wait for active touch or momentum scrolling to stop so
+        // iOS Safari does not jump while the reader is scrolling.
+        const restructures = node?.isConnected && rendered && !hasSamePreviewStructure(rendered, latest);
+        if ((rewrites || restructures) && !force && isChatScrollInMotion()) {
             const waitNow = performance.now();
             rewriteWaitingSince ||= waitNow;
-            if (waitNow - rewriteWaitingSince < REWRITE_SCROLL_WAIT_MS) return;
+            if (waitNow - rewriteWaitingSince < REWRITE_SCROLL_WAIT_MS) {
+                scheduleScrollSettleRetry();
+                return;
+            }
         }
         rewriteWaitingSince = 0;
         if (replacement) isReplacementPreview = true;
@@ -289,6 +291,7 @@ export function observeRoleplayPreview(jobId, { account, isCurrent, onTerminal, 
     // progress the reader waits for and skip the wait to the next frame.
     let drawTimer = null;
     let drawRaf = null;
+    let settleRetryTimer = null;
     let lastDrawAt = 0;
     const minDrawInterval = () => getStreamingUpdateInterval(1000 / power_user.streaming_fps, {
         iosEnabled: power_user.ios_webkit_conservative_streaming,
@@ -296,7 +299,16 @@ export function observeRoleplayPreview(jobId, { account, isCurrent, onTerminal, 
     });
     const cancelPendingDraws = () => {
         if (drawTimer !== null) { clearTimeout(drawTimer); drawTimer = null; }
+        if (settleRetryTimer !== null) { clearTimeout(settleRetryTimer); settleRetryTimer = null; }
         if (drawRaf !== null) { cancelAnimationFrame(drawRaf); drawRaf = null; }
+    };
+    const scheduleScrollSettleRetry = () => {
+        if (stopped || frozen || settleRetryTimer !== null) return;
+        settleRetryTimer = setTimeout(() => {
+            settleRetryTimer = null;
+            if (stopped || frozen) return;
+            render();
+        }, 180);
     };
     const paint = () => { drawRaf = null; lastDrawAt = performance.now(); render(); };
     const requestDraw = urgent => {

@@ -32,7 +32,7 @@ function fixture() {
         cancelDebouncedMetadataSave: no, ensureMessageMediaIsArray: no,
         saveItemizedPrompts: async () => {}, loadItemizedPrompts: async () => {},
         takeChatReloadReadingAnchor: () => null, isChatScrolledNearBottom: () => true,
-        isChatTouchScrollInMotion: () => false, runWhenChatScrollSettles: callback => callback(), runWhenChatTouchScrollStops: callback => callback(),
+        isChatScrollInMotion: () => false, isChatTouchScrollInMotion: () => false, runWhenChatScrollSettles: callback => callback(), runWhenChatTouchScrollStops: callback => callback(),
         captureVisibleChatMessageAnchor: () => null, normalizeChatReloadReadingAnchor: anchor => anchor,
         redisplayChat: redraw, pruneRenderedChatMessagesToWindow: no, syncRenderedChatLastMessageClass: no,
         syncChatHistoryWindowControls: no, refreshSwipeButtons: no, scrollLoadedChatToBottomThroughLifecycle: no,
@@ -470,4 +470,115 @@ test('a preceding-row fallback anchor does not re-measure the unsaved preview ro
 
     expect(runtime.restoreVisibleChatMessageAnchor).not.toHaveBeenCalled();
     expect(held).toEqual([fallbackAnchor]);
+});
+
+test('a saved chat refresh waits for active scrolling after reading from the server and drops a stale saved anchor', async () => {
+    const { runtime, read, redraw } = fixture();
+    let inMotion = false;
+    const settleWaiters = [];
+    runtime.isChatScrollInMotion = () => inMotion;
+    runtime.runWhenChatScrollSettles = callback => settleWaiters.push(callback);
+    const staleAnchor = { messageId: '0', offsetTop: 320, part: null, fallback: null };
+    const freshAnchor = { messageId: '0', offsetTop: 120, part: null, fallback: null };
+    runtime.takeChatReloadReadingAnchor = () => staleAnchor;
+    runtime.captureVisibleChatMessageAnchor = () => freshAnchor;
+    runtime.isChatScrolledNearBottom = () => false;
+    const held = [];
+    runtime.holdChatReloadReadingAnchor = value => { held.push(value); return true; };
+
+    let releaseRead;
+    read.mockImplementation(() => new Promise(resolve => { releaseRead = resolve; }));
+    redraw.mockImplementation(async ({ onBeforeCommit, onCommit }) => { onBeforeCommit(); onCommit(); });
+
+    const refreshPromise = runtime.refreshCurrentChatFromSaved();
+    // Reader starts scrolling while the saved chat is being fetched.
+    inMotion = true;
+    runtime.chatScrollVersion += 1;
+    releaseRead({
+        records: [{ chat_metadata: { stylePins: ['kept'] } }, { mes: 'Updated saved reply.', extra: {} }],
+        evidence: {},
+    });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    // Must not redraw while the reader is actively scrolling.
+    expect(redraw).not.toHaveBeenCalled();
+    expect(settleWaiters).toHaveLength(1);
+
+    inMotion = false;
+    settleWaiters.shift()();
+    await refreshPromise;
+
+    expect(redraw).toHaveBeenCalledTimes(1);
+    expect(held).toEqual([freshAnchor]);
+});
+
+test('finishHandover attaches the replacement reserve to the saved reply row, not an earlier reading anchor', async () => {
+    const { runtime, read, redraw } = fixture();
+    const previewRow = { isConnected: true, getBoundingClientRect: () => ({ top: 1200 }) };
+    const earlierRow = { isConnected: true, id: 'row-0' };
+    const savedReplyRow = { isConnected: true, id: 'row-2' };
+    runtime.chatElement[0].getBoundingClientRect = () => ({ top: 100 });
+    runtime.chatElement[0].querySelector = selector => {
+        if (selector === '.mes[mesid="0"]') return earlierRow;
+        if (selector === '.mes[mesid="2"]') return savedReplyRow;
+        return null;
+    };
+    runtime.chatElement.find = selector => {
+        if (selector === '#neconyan-roleplay-preview') return Object.assign([previewRow], { remove: () => {} });
+        return Object.assign([], { remove: () => {} });
+    };
+    const earlierAnchor = { messageId: '0', offsetTop: 40, fallback: null };
+    runtime.takeChatReloadReadingAnchor = () => earlierAnchor;
+    const transferredTargets = [];
+    runtime.transferRoleplayReplacementReserve = (preview, target) => {
+        transferredTargets.push({ preview, target });
+    };
+    const syncedTargets = [];
+    runtime.syncRoleplayReplacementReserve = target => {
+        syncedTargets.push(target);
+    };
+    runtime.holdChatReloadReadingAnchor = () => true;
+    read.mockResolvedValue({
+        records: [
+            { chat_metadata: { stylePins: ['kept'] } },
+            { mes: 'Earlier message.', extra: {} },
+            { mes: 'Second message.', extra: {} },
+            { mes: 'Saved reply with finished Companions.', extra: {} },
+        ],
+        evidence: {},
+    });
+    redraw.mockImplementation(async ({ onBeforeCommit, onCommit }) => {
+        onBeforeCommit();
+        onCommit();
+    });
+
+    await runtime.refreshCurrentChatFromSaved();
+
+    expect(transferredTargets).toEqual([{ preview: previewRow, target: savedReplyRow }]);
+    expect(syncedTargets).toEqual([savedReplyRow]);
+});
+
+test('a saved chat refresh keeps the existing reading anchor if re-capturing the visible anchor returns null', async () => {
+    const { runtime, read, redraw } = fixture();
+    const existingAnchor = { messageId: '0', offsetTop: 140, part: null, fallback: null };
+    runtime.takeChatReloadReadingAnchor = () => existingAnchor;
+    runtime.captureVisibleChatMessageAnchor = () => null;
+    runtime.isChatScrolledNearBottom = () => false;
+    const held = [];
+    runtime.holdChatReloadReadingAnchor = value => { held.push(value); return true; };
+
+    let releaseRead;
+    read.mockImplementation(() => new Promise(resolve => { releaseRead = resolve; }));
+    redraw.mockImplementation(async ({ onBeforeCommit, onCommit }) => { onBeforeCommit(); onCommit(); });
+
+    const refreshPromise = runtime.refreshCurrentChatFromSaved();
+    runtime.chatScrollVersion += 1;
+    releaseRead({
+        records: [{ chat_metadata: { stylePins: ['kept'] } }, { mes: 'Updated saved reply.', extra: {} }],
+        evidence: {},
+    });
+    await refreshPromise;
+
+    expect(held).toEqual([existingAnchor]);
 });

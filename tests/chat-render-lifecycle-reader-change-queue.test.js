@@ -99,4 +99,31 @@ describe('held chat reader changes', () => {
         stop();
         expect(pruned).toBe(1);
     });
+
+    test('fractional scrollTop flooring carries its remainder across repeated adjustments', () => {
+        let rawScrollTop = 1000;
+        const chat = {
+            get scrollTop() {
+                return rawScrollTop;
+            },
+            set scrollTop(value) {
+                rawScrollTop = Math.max(0, Math.floor(value));
+            },
+        };
+        const programmatic = [];
+        const queue = createChatReaderChangeQueue({
+            isTouchScrollInMotion: () => false,
+            runWhenTouchScrollStops: () => {},
+            getScrollElement: () => chat,
+            getGeneration: () => 1,
+            onProgrammaticScroll: () => programmatic.push(rawScrollTop),
+        });
+
+        for (let i = 0; i < 6; i++) {
+            queue.shift(10.7);
+        }
+        // 6 * 10.7 = 64.2 -> WebKit-style flooring lands on 1064 instead of 1060.
+        expect(chat.scrollTop).toBe(1064);
+        expect(programmatic).toHaveLength(6);
+    });
 });
