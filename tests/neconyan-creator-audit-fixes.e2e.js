@@ -120,8 +120,9 @@ test('Catelier closes the format note when the keyboard leaves it', async ({ app
     test.setTimeout(180000);
     const { page, creator } = await openCreator(app);
     await creator.getByRole('button', { name: 'Dossier', exact: true }).click();
-    const toggle = creator.locator('.creator-format-info .creator-info-btn');
-    const tip = creator.locator('.creator-format-info .creator-info-tip');
+    // Other help buttons share these classes, so the format note is found by the note it controls.
+    const toggle = creator.locator('[aria-controls="creator-recommended-help"]');
+    const tip = creator.locator('#creator-recommended-help');
     await toggle.click();
     await expect(tip).toBeVisible();
     await expect(toggle).toBeFocused();
@@ -131,7 +132,7 @@ test('Catelier closes the format note when the keyboard leaves it', async ({ app
     await toggle.click();
     await expect(tip).toBeVisible();
     // Focus that stays inside the note's own choice keeps it open.
-    await creator.locator('.creator-format-info input[type="radio"]').focus();
+    await creator.locator('.creator-format-info:has(#creator-recommended-help) input[type="radio"]').focus();
     await expect(tip).toBeVisible();
     await page.keyboard.press('Shift+Tab');
     await expect(tip).toBeHidden();

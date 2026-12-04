@@ -131,7 +131,8 @@ for (const phone of [false, true]) {
         test('left-aligns the wrapped Quick Image Gen message label', async ({ page }, testInfo) => {
             const message = page.locator('#chat .mes[mesid="0"]');
             const action = await openMessageAction(message, '.qig-message-generate');
-            await expect(action).toHaveCSS('justify-content', 'flex-start');
+            // Chromium 159 reports the same alignment by its canonical name, 'flow-start'.
+            await expect(action).toHaveCSS('justify-content', /^(flex-start|flow-start)$/);
             await expect(action).toHaveCSS('text-align', 'left');
             const label = action.locator('.neconyan-action-label');
             const lines = await label.evaluate(el => {
