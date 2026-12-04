@@ -1,8 +1,8 @@
-import path from 'node:path';
+import { readAccountSettingsFile } from '../account-settings-file.js';
 import { registerHandler } from '../jobs/runner.js';
 import { createProviderScope, readArtifact, writeArtifact } from '../jobs/artifacts.js';
 import { admitRoleplayJob, applyRoleplayJobEffect, readRoleplayJobResult } from '../roleplay-jobs.js';
-import { readRoleplayFile, roleplayError, roleplayHash, withRoleplayAccount } from '../roleplay-store.js';
+import { roleplayError, roleplayHash, withRoleplayAccount } from '../roleplay-store.js';
 import { readAgentRecordLocked } from '../in-chat-agent-storage.js';
 import { getCounter } from '../mewmory/tokens.js';
 import { assertRoleplaySourceLocked } from './roleplay-source.js';
@@ -31,7 +31,7 @@ export function captureAgentRequest(base, account, source, { avatar, mode = 'run
         const index = source.message?.index;
         const message = Number.isSafeInteger(index) && index >= 0 ? saved.records[index + 1] : null;
         if (!message || message.is_system || !source.dependencies?.some(item => item.kind === 'character' && item.locator.avatar === avatar)) throw fail('The manual action needs its exact saved message and character.');
-        const file = readRoleplayFile(path.join(base.directories.root, 'settings.json'), 8 * 1024 * 1024);
+        const file = readAccountSettingsFile(base.directories);
         let settings;
         try { settings = JSON.parse(file.bytes.toString('utf8')); } catch { throw fail('The saved Agent settings are unavailable.'); }
         let ids = [...new Set(agentIds)];

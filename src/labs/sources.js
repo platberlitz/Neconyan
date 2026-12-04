@@ -9,12 +9,13 @@ import { createMacroEnvironment } from '../macros/index.js';
 import { captureEnhancedMacros } from '../macros/enhanced.js';
 import { selectSavedRoleplayPersona } from '../generation/world-info.js';
 import { labError } from './store.js';
+import { readAccountSettingsFile } from '../account-settings-file.js';
 
 /** Saved chats are read with the same ceiling as replies, so long chats open in Labs too. */
 export const LAB_CHAT_LIMIT = 64 * 1024 * 1024;
 
 export function readLabSettings(base) {
-    const file = readRoleplayFile(path.join(base.directories.root, 'settings.json'), 16 * 1024 * 1024);
+    const file = readAccountSettingsFile(base.directories);
     if (!file) throw labError('Save the account settings before running a Lab.');
     try { return JSON.parse(file.bytes.toString('utf8')); } catch { throw labError('The saved account settings are unreadable.'); }
 }

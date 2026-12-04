@@ -9,6 +9,7 @@ const { nativeAgentDefinition } = await import('../src/generation/agent-definiti
 const { recentCompanionContext } = await import('../src/generation/companion-context.js');
 const { captureRoleplayAgents, readRoleplayAgents, readRoleplayAgentsLocked } = await import('../src/generation/roleplay-agents-source.js');
 const { readRoleplaySettingsJson } = await import('../src/generation/settings-cache.js');
+const { ROLEPLAY_SETTINGS_MAX_BYTES } = await import('../src/settings-read-limit.js');
 const { runAgentModelStep } = await import('../src/generation/agent-model-step.js');
 const { runChatProfile } = await import('../src/generation/service.js');
 const { prepareRoleplayAgentContributions, runRoleplayAgentInterceptors, runRoleplayAgentPostprocessing, roleplayAgentDisplaySnapshot } = await import('../src/generation/roleplay-agent-processing.js');
@@ -646,15 +647,21 @@ test('a per-run Agent cache reads once and a fresh cache still rejects an edited
     assert.throws(() => readRoleplayAgents(f.scope, snapshot, new Map()), { code: 'ROLEPLAY_AGENT_SOURCE_CHANGED' });
 });
 
-test('Agent settings keep the protected-file checks and their original size and parse errors', t => {
+test('Agent settings keep the protected-file checks, read settings above 8 MiB and name an oversized file', t => {
     const f = prepared(t, [{ id: 'protected-settings', enabled: true, prompt: 'Write' }]);
     const filename = path.join(f.directories.root, 'settings.json');
     const policy = f.locked(lease => captureRoleplayAgents(lease, f.settings));
     fs.writeFileSync(filename, '{broken');
     assert.throws(() => f.locked(lease => readRoleplayAgentsLocked(lease, policy)), { code: 'ROLEPLAY_AGENT_SOURCE_CHANGED' });
+    // Settings larger than the old 8 MiB limit used to fail as damaged records.
+    const read = () => f.locked(lease => readRoleplayAgentsLocked(lease, policy));
+    fs.writeFileSync(filename, JSON.stringify({ ...f.settings, padding: 'x'.repeat(9 * 1024 * 1024) }));
+    assert.doesNotThrow(read, 'settings above 8 MiB are read');
     fs.writeFileSync(filename, JSON.stringify(f.settings));
-    fs.writeFileSync(filename, 'x'.repeat(9 * 1024 * 1024));
-    assert.throws(() => f.locked(lease => readRoleplayAgentsLocked(lease, policy)), { code: 'ROLEPLAY_STORE_DAMAGED' });
+    // A sparse file keeps the test quick: the size check refuses before any bytes are read.
+    fs.truncateSync(filename, ROLEPLAY_SETTINGS_MAX_BYTES + 1);
+    assert.throws(read, error => error.code === 'ROLEPLAY_SETTINGS_TOO_LARGE' && error.status === 413
+        && !/saved reply records/.test(error.message), 'an oversized settings file is not reported as damaged records');
     fs.writeFileSync(filename, JSON.stringify(f.settings));
     const target = filename + '.target';
     fs.renameSync(filename, target);
@@ -672,7 +679,7 @@ test('Agent settings keep the protected-file checks and their original size and 
         for (const child of Object.values(value)) freeze(child);
         return value;
     };
-    freeze(readRoleplaySettingsJson(filename, { limit: 8 * 1024 * 1024 }));
+    freeze(readRoleplaySettingsJson(filename, { limit: ROLEPLAY_SETTINGS_MAX_BYTES }));
     assert.doesNotThrow(() => f.locked(lease => readRoleplayAgentsLocked(lease, policy)),
         'Agent policy reads never write into the shared protected settings object');
 });

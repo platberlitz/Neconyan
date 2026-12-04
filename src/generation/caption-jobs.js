@@ -1,9 +1,10 @@
 import path from 'node:path';
+import { readAccountSettingsFile } from '../account-settings-file.js';
 import { captureEnhancedMacros } from '../macros/enhanced.js';
 import { registerHandler } from '../jobs/runner.js';
 import { readArtifact, writeArtifact } from '../jobs/artifacts.js';
 import { admitRoleplayJob, applyRoleplayJobEffect, readRoleplayJobResult } from '../roleplay-jobs.js';
-import { roleplayError, roleplayHash, roleplaySettingsHash, readRoleplayFile, saveRoleplayAccount, withRoleplayAccount } from '../roleplay-store.js';
+import { roleplayError, roleplayHash, roleplaySettingsHash, saveRoleplayAccount, withRoleplayAccount } from '../roleplay-store.js';
 import { assertRoleplaySourceLocked, readRoleplayEntityLocked } from './roleplay-source.js';
 import { captureSavedRoleplayImages, selectSavedRoleplayPersona } from './world-info.js';
 import { captureRoleplayCaptions, prepareRoleplayCaptions } from './roleplay-captions.js';
@@ -14,10 +15,9 @@ const fail = message => roleplayError('ROLEPLAY_CAPTION_INVALID', message, 409);
 const text = value => typeof value === 'string' ? value : '';
 
 function readSettings(directories) {
-    try {
-        const file = readRoleplayFile(path.join(directories.root, 'settings.json'), 8 * 1024 * 1024);
-        return JSON.parse(file.bytes.toString('utf8'));
-    } catch { throw fail('The saved caption settings are unavailable.'); }
+    const file = readAccountSettingsFile(directories);
+    // A missing file keeps this caller's own error, as it did before the shared reader.
+    try { return JSON.parse(file?.bytes.toString('utf8')); } catch { throw fail('The saved caption settings are unavailable.'); }
 }
 
 /** Manual captions have their own exact message effect, not an artificial assistant reply. */

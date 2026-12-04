@@ -7,6 +7,7 @@ import { roleplayError, roleplayHash, roleplayLease, saveRoleplayAccount, withRo
 import { readRoleplayEntityLocked } from './roleplay-source.js';
 import { captureChatProfile } from './profiles.js';
 import { readRoleplaySettingsJson } from './settings-cache.js';
+import { isSettingsFileTooLarge, settingsTooLargeError } from '../settings-read-limit.js';
 import { MAX_AGENT_FALLBACK_CONNECTIONS, agentNeedsModel, isNativeCompanion, nativeAgentDefinition } from './agent-definition.js';
 
 const fail = message => roleplayError('ROLEPLAY_AGENT_SOURCE_CHANGED', message, 409);
@@ -124,10 +125,11 @@ export function readRoleplayAgentsLocked(lease, policy) {
     const { scope } = roleplayLease(lease);
     let settings;
     try {
-        settings = readRoleplaySettingsJson(path.join(scope.directories.root, 'settings.json'), { limit: 8 * 1024 * 1024 });
+        settings = readRoleplaySettingsJson(path.join(scope.directories.root, 'settings.json'));
     } catch (error) {
         // A protected-file refusal keeps its original recovery error; malformed
         // JSON or a missing file keep this caller's Agent error.
+        if (isSettingsFileTooLarge(error)) throw settingsTooLargeError();
         if (error?.code === 'ROLEPLAY_STORE_DAMAGED') throw error;
         throw fail('The saved Agent settings are unreadable.');
     }

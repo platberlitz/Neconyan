@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { readNavigationState } from './chat-navigation-state.js';
 import { readRoleplayFile, roleplayError, roleplayLease, roleplayStoreDirectory } from './roleplay-store.js';
+import { readAccountSettingsFile } from './account-settings-file.js';
 import { getConversationThreadKey } from './endpoints/conversation-store.js';
 import { readRoleplayEntityLocked } from './generation/roleplay-source.js';
 import { prepareSettingsSave } from './settings-version.js';
@@ -44,7 +45,7 @@ export function assertChatNavigationCharacterRename(lease, { action, steps }) {
     const aliases = Object.values(readNavigationState(lease).aliases).filter(alias => alias.kind === 'conversation' && alias.ownerId === from.instanceId);
     if (!aliases.length) return;
     const { scope } = roleplayLease(lease);
-    const file = readRoleplayFile(path.join(scope.directories.root, 'settings.json'), 64 * 1024 * 1024);
+    const file = readAccountSettingsFile(scope.directories);
     if (!file) throw roleplayError('navigation_retry', 'Saved Conversation storage is unavailable.', 503);
     const store = readSettings(file).extension_settings?.neconyan_conversation;
     for (const alias of aliases) {

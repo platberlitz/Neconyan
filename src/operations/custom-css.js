@@ -11,7 +11,9 @@ import { registerOperation } from './jobs.js';
 import { operationError, withOperation } from './store.js';
 import { CUSTOM_CSS_AI_MAX_TOKENS, buildCustomCssAIMessages, normalizeGeneratedCustomCss }
     from '../../public/scripts/neconyan-custom-css-core.js';
+import { ROLEPLAY_SETTINGS_MAX_BYTES } from '../settings-read-limit.js';
 
+/** The largest settings.json this operation writes back; the finished CSS is saved into it. */
 const SETTINGS_LIMIT = 16 * 1024 * 1024;
 const TEXT_LIMIT = 64 * 1024;
 
@@ -31,6 +33,10 @@ export async function captureCustomCss(base, account, input = {}) {
     const paletteSnapshot = boundedText(input.paletteSnapshot, 'theme snapshot');
     const mode = input.mode === 'append' ? 'append' : 'replace';
     const saved = readLabSettings(base);
+    // settings.json is written back at SETTINGS_LIMIT, so refuse before the paid model call.
+    if (Buffer.byteLength(JSON.stringify(saved)) > SETTINGS_LIMIT) {
+        throw operationError(`The account settings are too large to save custom CSS into (more than ${SETTINGS_LIMIT / 1024 / 1024} MiB).`, 413);
+    }
     const currentCss = String(saved.power_user?.custom_css ?? '');
     const macros = cssMacros(saved);
     const { binding } = await captureLabConnection(base, { profileId: typeof input.profileId === 'string' ? input.profileId : '',
@@ -48,7 +54,7 @@ export function publishCustomCss(context, plan, css, { afterCustomCssPublication
     return withOperation(context, ({ lease, value, save }) => {
         if (value.effects.settings?.state === 'done') return value.cssResult;
         const filename = path.join(roleplayLease(lease).scope.directories.root, 'settings.json');
-        const current = readAuthoringFileLocked(lease, filename, SETTINGS_LIMIT);
+        const current = readAuthoringFileLocked(lease, filename, ROLEPLAY_SETTINGS_MAX_BYTES);
         if (!current) throw operationError('Save the account settings before generating custom CSS.');
         const evidence = roleplayHash(authoringEvidence(current));
         let staged = value.effects.settings?.staged;

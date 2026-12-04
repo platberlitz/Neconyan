@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { readAccountSettingsFile } from '../account-settings-file.js';
 import { registerHandler } from '../jobs/runner.js';
 import { readArtifact, writeArtifact } from '../jobs/artifacts.js';
 import { readRoleplayFile, roleplayError, roleplayHash, roleplaySettingsHash, withRoleplayAccount } from '../roleplay-store.js';
@@ -60,7 +61,7 @@ export async function runAgentDraftJob(context, { generate, beforePublication } 
     const assertLocked = lease => {
         context.signal.throwIfAborted();
         const saved = assertRoleplaySourceLocked(lease, source);
-        const settings = readRoleplayFile(path.join(directories.root, 'settings.json'), 8 * 1024 * 1024);
+        const settings = readAccountSettingsFile(directories);
         let value;
         try { value = JSON.parse(settings.bytes.toString('utf8')); } catch { throw fail('The saved draft settings are unavailable.'); }
         if (roleplaySettingsHash(value) !== request.worldInfo.settingsHash) throw fail('The saved draft settings changed.');

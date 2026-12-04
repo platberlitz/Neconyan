@@ -59,4 +59,13 @@ describe('roleplay reply notices', () => {
         expect(ended.message).toBe('Failed to fetch');
         expect(notice.roleplayReplyNotice(new Error('Invalid API key.'), 'failed').message).toBe('Invalid API key.');
     });
+
+    test('an oversized settings file is named as such instead of damaged reply records', () => {
+        const oversized = notice.roleplayReplyNotice({ message: 'This account\'s settings file is larger than Neconyan can read (more than 64 MiB). Nothing was changed.',
+            code: 'ROLEPLAY_SETTINGS_TOO_LARGE' }, 'failed');
+        expect(oversized.message).toContain('settings file is larger than 64 MiB');
+        expect(oversized.message).not.toContain('saved reply records');
+        const damaged = notice.roleplayReplyNotice({ message: 'Protected Roleplay evidence needs recovery and was left untouched.', code: 'ROLEPLAY_STORE_DAMAGED' }, 'failed');
+        expect(damaged.message).toContain('saved reply records');
+    });
 });

@@ -27,6 +27,7 @@ import { resolveScenarioNoteId } from '../../public/scripts/scratchpad/scenario-
 import { ScratchpadError, assistantConnection, findSession, findMessage, normaliseSource, requireId, newScratchpadId,
     scratchpadAccountBase, withScratchpad, readBucketLocked, writeBucketLocked, publicBucket, projectPending } from './store.js';
 import { imageChangeHash, imagePart, SCRATCHPAD_IMAGE_URL } from './image-state.js';
+import { readAccountSettingsFile } from '../account-settings-file.js';
 import { resolveScratchpadImageSource } from './image-sources.js';
 import { resolveImageTargetLocked, readImageCardLocked, readPersonaTargetLocked, readScenarioNoteTargetLocked, resolvePersonaTargetLocked } from './image-targets.js';
 
@@ -44,7 +45,7 @@ function accountSettings(directories) {
     try { stats = fs.statSync(filename); } catch { stats = null; }
     if (stats && settingsCache.value && settingsCache.path === filename
         && settingsCache.mtimeMs === stats.mtimeMs && settingsCache.size === stats.size && settingsCache.ino === stats.ino) return settingsCache.value;
-    const file = readRoleplayFile(filename, 32 * 1024 * 1024);
+    const file = readAccountSettingsFile(directories);
     if (!file) throw fail('Save your Quick Image Gen settings before generating an image.');
     const value = JSON.parse(file.bytes.toString('utf8'));
     if (stats) {

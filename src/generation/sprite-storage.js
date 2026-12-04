@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { readAccountSettingsFile } from '../account-settings-file.js';
 import mime from 'mime-types';
 import sanitize from 'sanitize-filename';
 import { assertUntrackedRoleplayFiles, createRoleplayDirectory, readRoleplayFile,
@@ -107,7 +108,7 @@ export function deleteSpriteFiles(directories, name, spriteName) {
 
 export function listSpriteFiles(directories, name) {
     return withSprites(directories, name, false, (_lease, folder, files) => {
-        const settings = readRoleplayFile(path.join(directories.root, 'settings.json'), 8 * 1024 * 1024);
+        const settings = readAccountSettingsFile(directories);
         const labels = settings ? JSON.parse(settings.bytes.toString('utf8')).extension_settings?.expressions?.custom ?? [] : [];
         return files.map(file => {
             const mtime = fs.statSync(path.join(folder, file)).mtimeMs;
