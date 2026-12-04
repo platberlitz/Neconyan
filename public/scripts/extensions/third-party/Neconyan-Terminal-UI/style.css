@@ -2362,6 +2362,13 @@ body.sbterm.sbterm-minimal .recentChat .avatar {
     body.sbterm {
         --sb-composer-action-size: var(--sb-mobile-touch-target, 44px);
         --sb-composer-send-width: var(--sb-mobile-touch-target, 44px);
+    }
+
+    /* Icon-only message controls take the touch size. Labelled actions (More,
+       Edit, Delete, Copy and the More menu) keep the host's icon size instead:
+       the host draws their icons from this variable, and at 44px the row
+       outgrows the message and Copy wraps onto a second line. */
+    body.sbterm #chat :is(.mes_button, .extraMesButtons > div, .swipe_left, .swipe_right):not(.neconyan-labelled-control) {
         --sb-message-icon-size: var(--sb-mobile-touch-target, 44px);
     }
 
