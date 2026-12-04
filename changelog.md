@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.6.3
+
+### Highlights
+- With **Termeownal UI** on, the **More**, **Edit**, **Delete** and **Copy** buttons under each message stay on one line on phones instead of pushing Copy onto a second row, and the bottom chat bar with the persona picker is the same height and button size as it is without Termeownal UI.
+
+### Merged Staging PRs
+- PR #1111 (2026-12-04) `fix(terminal-ui): fit message actions and the phone chat bar`
+
 ## v1.6.2
 
 ### Highlights
