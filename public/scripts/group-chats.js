@@ -105,7 +105,7 @@ import {
 } from '../script.js';
 import { getQueuedChatSaveAbortReason } from './chat-save-guard.js';
 import { getChatBackupSaveOptions } from './chat-backup-sequence.js';
-import { roleplaySaveNotice } from './roleplay-reply-notice.js';
+import { roleplaySaveNotice, unconfirmedReplyNotice } from './roleplay-reply-notice.js';
 import { clearSaveFailureNotice, groupChatSaveNoticeKey } from './save-failure-notices.js';
 import { deletionSaveFailureMessage, markReportedSaveFailure, reportChatSaveFailure, saveFailureKind, settingsSaveFailureMessage } from './save-failure-wording.js';
 import { beginRoleplaySave, confirmRoleplayOverwrite, finishRoleplaySave, rememberRoleplayRead, roleplayAccountStamp, sendRoleplayLifecycle, sendRoleplaySave } from './roleplay-save-chain.js';
@@ -2500,13 +2500,17 @@ function getGroupChatNames(groupId) {
 /**
  * Tells the user a server-run group turn did not start. An image refusal has already raised its own notice
  * (see postSubmission in roleplay-workflows.js), so it gets no second, generic toast. An error whose text this feature
- * already put into the reader's language is marked, so the run-time localiser cannot match it again.
+ * already put into the reader's language is marked, so the run-time localiser cannot match it again. A turn the server
+ * could not be asked about is reported as not confirmed, never as failed: the server may be writing it.
  * @param {any} error The failure
  */
 function reportGroupReplyFailure(error) {
     console.error('Group reply failed', error);
     if (isImageInputIssue(error)) return;
-    const shown = toastr.error(error?.message || t`The group reply could not start. Please try again.`, t`Group reply failed`);
+    const unconfirmed = unconfirmedReplyNotice(error);
+    const shown = unconfirmed
+        ? toastr.error(unconfirmed.message, unconfirmed.title)
+        : toastr.error(error?.message || t`The group reply could not start. Please try again.`, t`Group reply failed`);
     if (error?.localized === true) shown?.find?.('.toast-message, .toast-title').attr('data-i18n-ignore', '');
 }
 

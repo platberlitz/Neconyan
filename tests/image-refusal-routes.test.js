@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { assembleLocaleData } from '../public/scripts/locale-assembly.js';
 import { isImageInputIssue, promptMediaError } from '../public/scripts/prompt-media-policy.js';
 import { localizeString } from '../public/scripts/ui-localization.js';
+import { isUnconfirmedSubmission } from '../public/scripts/submission-outcome.js';
 
 // The group route shows its failure through a small function in group-chats.js. The module is too large to load, so the function is cut
 // out of the source as it stands and run against stand-ins. The Roleplay and Conversation routes are tested in their own suites.
@@ -50,8 +51,21 @@ describe('the group route', () => {
         marks.length = 0;
         toastr.error.mockClear();
         consoleError.mockClear();
-        const host = { console: { error: consoleError }, toastr, isImageInputIssue, t: (strings, ...values) => strings.reduce((text, part, index) => text + part + (index < values.length ? values[index] : ''), '') };
+        // The real notice module needs the translator, which does not load here; its one contract is stood in: a notice for an unconfirmed request, nothing for any other error.
+        const unconfirmedReplyNotice = error => isUnconfirmedSubmission(error) ? { title: 'Reply not confirmed', message: error.message } : null;
+        const host = { console: { error: consoleError }, toastr, isImageInputIssue, unconfirmedReplyNotice, t: (strings, ...values) => strings.reduce((text, part, index) => text + part + (index < values.length ? values[index] : ''), '') };
         report = vm.runInNewContext(`(${cutFunction(groupSource, 'reportGroupReplyFailure')})`, host);
+    });
+
+    test('a turn the server could not be asked about is reported as not confirmed, never as failed', () => {
+        // The server may be writing the turn (a suspended phone lost the answer), so the toast must not say the group reply failed.
+        report(Object.assign(new Error('Neconyan could not confirm whether the server started this request.'), { code: 'ROLEPLAY_SUBMISSION_UNCONFIRMED', key: 'roleplay-workflow:group.reply:1' }));
+        expect(toastr.error).toHaveBeenCalledTimes(1);
+        expect(toastr.error).toHaveBeenCalledWith('Neconyan could not confirm whether the server started this request.', 'Reply not confirmed');
+        expect(marks).toEqual([]);
+        // The route takes the notice from the shared notice module, so a rename there fails here.
+        const imports = syntax(groupSource).body.filter(row => row.type === 'ImportDeclaration' && /roleplay-reply-notice\.js$/.test(row.source.value));
+        expect(imports.some(row => row.specifiers.some(item => item.imported?.name === 'unconfirmedReplyNotice'))).toBe(true);
     });
 
     test('the dictionary the checks use does hold the non-broad pattern that captures the control text', () => {
@@ -141,7 +155,7 @@ describe('the other routes that submit a named workflow', () => {
         };
         const host = {
             console: { error: (...args) => logged.push(args) }, toastr: { error: (...args) => toasts.push(args) },
-            isGroupChat: () => false, getContext: () => context, debugLog: () => {}, isImageInputIssue,
+            isGroupChat: () => false, getContext: () => context, debugLog: () => {}, isImageInputIssue, isUnconfirmedSubmission,
             mandatoryServerGuidedWorkflows: new Set(['guided.regenerate', 'guided.correction', 'roleplay.correct']),
             isNeconyanAssistant: () => false, currentCharacter: () => null,
         };
@@ -173,6 +187,15 @@ describe('the other routes that submit a named workflow', () => {
             expect(handled).toBe(true);
             expect(toasts).toEqual([['The guided workflow could not be started.', 'Nothing was generated']]);
         }
+    });
+
+    test('Guided Generations reports a request the server could not be asked about as not confirmed, and still handles it', async () => {
+        // The server may be writing the reply (a suspended phone lost the answer), so nothing may say that nothing was generated.
+        const unconfirmed = Object.assign(new Error('Neconyan could not confirm whether the server started this request.'), { code: 'ROLEPLAY_SUBMISSION_UNCONFIRMED' });
+        const { handled, toasts, logged } = await submitRefused(unconfirmed);
+        expect(handled).toBe(true);
+        expect(toasts).toEqual([['Neconyan could not confirm whether the server started this request.', 'Reply not confirmed']]);
+        expect(logged).toHaveLength(1);
     });
 
     test('Guided Generations takes the image check from the shared policy module', () => {

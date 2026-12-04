@@ -32,6 +32,7 @@ import { withAbortSignal } from '../abort.js';
 import { imageInputIssueDetail, isImageInputIssue, markImageRefusalShown, roleplayImageOrigin } from '../prompt-media-policy.js';
 import { callGenericPopup, POPUP_RESULT, POPUP_TYPE } from '../popup.js';
 import { roleplayKeptReplyNotice, roleplayReplyNotice } from '../roleplay-reply-notice.js';
+import { LOST_ANSWER_DELAYS, isUnconfirmedSubmission, unconfirmedSubmissionError, waitForLostAnswer } from '../submission-outcome.js';
 import { waitForSettingsSetup } from '../settings-setup.js';
 import { escapeToastText } from './toast-options.js';
 
@@ -456,13 +457,69 @@ function createKey(name) {
     return `roleplay-workflow:${name}:${random}`;
 }
 
+const RECEIPT_READ_TIMEOUT = 4000;
+
+/**
+ * Ask the server about a submission whose answer never arrived. A phone that
+ * suspends the page while the request is in flight rejects the fetch although
+ * the server may have accepted the work, so the receipt of the exact key is
+ * read before anyone calls the request refused. The server answers a key it
+ * never accepted with no receipt, which has to be seen twice because the
+ * request may still be on its way.
+ *
+ * Resolves with the accepted job, shaped like the submit answer it replaces.
+ * Throws the original error when the server confirms nothing was accepted, and
+ * SUBMISSION_UNCONFIRMED when it could not be asked at all; the key then stays
+ * pending, so the next identical send replays it instead of paying twice.
+ */
+async function answerLostSubmission(payload, account, cause) {
+    let unanswered = 0;
+    for (const delay of LOST_ANSWER_DELAYS) {
+        await waitForLostAnswer(delay);
+        if (account !== getCurrentUserHandle()) throw new Error('account_changed');
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(new DOMException('The workflow receipt timed out.', 'TimeoutError')), RECEIPT_READ_TIMEOUT);
+        let receipt;
+        try {
+            receipt = await readReceipt(payload.key, account, controller.signal);
+        } catch (error) {
+            if (error?.message === 'account_changed') throw error;
+            continue;
+        } finally {
+            clearTimeout(timeout);
+        }
+        if (receipt?.accepted && receipt.jobId) {
+            return {
+                key: payload.key,
+                name: payload.name,
+                jobId: receipt.jobId,
+                created: false,
+                state: receipt.state ?? null,
+                ...(receipt.result ? { result: receipt.result } : {}),
+                capabilities: receipt.capabilities ?? null,
+            };
+        }
+        if (receipt?.accepted === false) unanswered += 1;
+        if (unanswered >= 2) throw cause;
+    }
+    throw unconfirmedSubmissionError(payload.key, t`Neconyan could not confirm whether the server started this request. Check your connection, then look for its result before trying again.`);
+}
+
 async function postSubmission(payload, account, url = '/api/roleplay/workflow/submit') {
-    const response = await fetch(url, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { ...getRequestHeaders(), 'Content-Type': 'application/json', 'X-Neconyan-Account': account },
-        body: JSON.stringify(payload),
-    });
+    let response;
+    try {
+        response = await fetch(url, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { ...getRequestHeaders(), 'Content-Type': 'application/json', 'X-Neconyan-Account': account },
+            body: JSON.stringify(payload),
+        });
+    } catch (error) {
+        // The request got no answer. The server may have taken the work (a suspended
+        // phone rejects the request after sending it), so its receipt decides instead
+        // of the caller's refusal toast.
+        return answerLostSubmission(payload, account, error);
+    }
     const body = await response.json().catch(() => null);
     if (account !== getCurrentUserHandle()) throw new Error('account_changed');
     // One notice for an image refusal, whichever route asked (see showImageChoiceNotice in prompt-media-ui.js); callers show no second toast.
@@ -475,6 +532,10 @@ async function postSubmission(payload, account, url = '/api/roleplay/workflow/su
             globalThis.dispatchEvent(new CustomEvent(IMAGE_REFUSED_EVENT, { detail: imageInputIssueDetail(body, roleplayImageOrigin(payload.source?.locator, account)) }));
         }
         throw error;
+    }
+    if (!body) {
+        // The answer arrived but its body was lost on the way back, which says nothing about the job.
+        return answerLostSubmission(payload, account, Object.assign(new Error(`The ${payload.name} workflow gave an unreadable answer.`), { status: response.status, body: null }));
     }
     return body;
 }
@@ -1636,10 +1697,12 @@ export async function runNativeRoleplayGeneration(type, { committed = false, pag
         console.warn('Roleplay reply could not be started:', error);
         // An image refusal has already raised its own notice (postSubmission), so it gets no second, generic toast.
         if (!isImageInputIssue(error)) {
-            const notice = roleplayReplyNotice(error?.message ? error : 'The reply could not be started.', 'refused');
+            // A request Neconyan could not confirm is not a refusal: the server may be writing the reply.
+            const unconfirmed = isUnconfirmedSubmission(error);
+            const notice = roleplayReplyNotice(error?.message ? error : 'The reply could not be started.', unconfirmed ? 'unconfirmed' : 'refused');
             globalThis.toastr?.error?.(escapeToastText(notice.message), escapeToastText(notice.title));
         }
-        return { native: true, name, key: null, jobId: null, state: 'refused', result: null, refused: true };
+        return { native: true, name, key: null, jobId: null, state: isUnconfirmedSubmission(error) ? 'unconfirmed' : 'refused', result: null, refused: true };
     } finally {
         busyName = null;
         currentJobId = null;
