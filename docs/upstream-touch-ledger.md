@@ -250,10 +250,10 @@ This ledger tracks intentional Neconyan divergence in upstream-origin files. Its
 | --- | --- |
 | Area | Generation lifecycle and settings. |
 | Divergence reason | Neconyan impersonate generations on chat-completion backends need a first-person user-voice control prompt even when the editable impersonation fields are empty. Guided Generations must also let custom impersonation prompts control first-, second-, or third-person perspective without a conflicting first-person-only frame, Claude user-speaker prefill, or text-completion name prompt. |
-| Target seam | Core chat-completion prompt preparation in `public/scripts/openai.js`, shared impersonation mode helpers in `public/scripts/impersonation-mode.js`, text prompt assembly in `public/script.js`, and Guided Generations' fork-side system frame. |
+| Target seam | Core chat-completion prompt preparation in `public/scripts/openai.js`, text prompt assembly in `public/script.js`, and Guided Generations' fork-side system frame. |
 | Adapter shape | Keep fallback selection in tiny helpers, use the default impersonation prompt for empty system directives, use a default Claude user-speaker prefill for plain impersonate, and respect prompt-manager disabling when adding the impersonate control prompt. Keep Guided Generations' impersonate frame person-neutral and route it through neutral impersonation mode so the user-configured guide is authoritative for perspective and narration style. |
-| Protecting tests | `tests/openai-impersonate-defaults.test.js`, `tests/guided-generations-steering.test.js`, `tests/impersonation-mode.test.js`. |
-| Validation | `npm run test:unit --prefix tests -- openai-impersonate-defaults.test.js guided-generations-steering.test.js impersonation-mode.test.js`, `node --check public/scripts/openai.js`, `node --check public/script.js`, live chat-completion impersonate smoke when API access is available. |
+| Protecting tests | `tests/openai-impersonate-defaults.test.js`, `tests/guided-generations-steering.test.js`. |
+| Validation | `npm run test:unit --prefix tests -- openai-impersonate-defaults.test.js guided-generations-steering.test.js`, `node --check public/scripts/openai.js`, `node --check public/script.js`, live chat-completion impersonate smoke when API access is available. |
 | Rollback path | Restore empty-string behavior for impersonation prompt/prefill and remove the prompt-manager guard if provider behavior regresses. |
 | Last reviewed | 2026-06-13 Guided Impersonate neutral core mode. |
 | Owner | Refactor integrator and settings owner. |

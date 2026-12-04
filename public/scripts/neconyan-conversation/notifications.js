@@ -302,10 +302,6 @@ export function isConversationActiveThread(avatar, groupId = getConversationGrou
     );
 }
 
-export function isConversationActiveForAvatar(avatar) {
-    return isConversationActiveThread(avatar);
-}
-
 export async function openConversationFromNotification(avatar, { branchId = '', groupId = null, personaId = getConversationPersonaId() } = {}) {
     return selectConversationThread(avatar, { branchId, groupId, personaId, showToast: false });
 }

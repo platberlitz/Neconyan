@@ -616,7 +616,6 @@ async function finishAgentLibraryInitialization() {
     }
     noteUpdate(await migrateBundledPromptTransformImpersonateToSavedAgents(), 'prompt-rewriting agent now also runs for impersonations', 'prompt-rewriting agents now also run for impersonations');
     noteUpdate(await migrateLegacyPromptTransformMaxTokens(), 'agent moved to the new 8192-token prompt rewrite limit', 'agents moved to the new 8192-token prompt rewrite limit');
-    noteUpdate(await purgeRemovedBundledAgents(), 'retired built-in agent removed', 'retired built-in agents removed');
     noteUpdate(await removeRedundantBundledAgentDuplicates(), 'duplicate built-in agent removed', 'duplicate built-in agents removed');
     noteUpdate(await migrateTrackerCompanionsToAutoLoop(), 'tracker companion now runs automatically and shows in the Companion panel', 'tracker companions now run automatically and show in the Companion panel');
     startupCounts.forEach(({ count, plural }, singular) => startupUpdates.push(`${count} ${count === 1 ? singular : plural}`));
@@ -2947,12 +2946,6 @@ async function refreshBundledAgentsFromLatestTemplates() {
         updatedCount: updates.length,
         removedCount: redundantIds.length,
     };
-}
-
-async function purgeRemovedBundledAgents() {
-    // Retired templates stay in existing user data. The library filter removes
-    // them from new installs, while users can decide what to do with old copies.
-    return 0;
 }
 
 async function loadCustomGroupsFromServer() {

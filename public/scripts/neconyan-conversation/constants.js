@@ -127,17 +127,13 @@ export const CONVERSATION_ATTACHMENT_ACCEPT = [
     ...CONVERSATION_ATTACHMENT_ALLOWED_EXTENSIONS,
 ].join(',');
 export const PARTNER_FOLLOWUP_RECENT_WINDOW = 6;
-export const GROUP_MAX_CONCURRENT_SPEAKERS = 2;
-export const GROUP_SECOND_REPLY_CHANCE = 0.3;
 export const GROUP_ASIDE_CONTEXT_LIMIT = 8;
-export const GROUP_ASIDE_RANDOM_CHANCE = 0.18;
 export const GROUP_ASIDE_COOLDOWN_MS = 8 * 60 * 1000;
 export const GROUP_ASIDE_MENTION_COOLDOWN_MS = 45 * 1000;
 export const AUTO_CHAT_LAST_SENT_MARKER = 'auto_chat_at';
 export const MAX_STACKED_PARTICIPANT_AVATARS = 4;
 export const MEMORY_SUMMARY_MIN_MESSAGES = 24;
 export const MEMORY_SUMMARY_INTERVAL_MESSAGES = 12;
-export const MEMORY_SUMMARY_RECENT_MESSAGES = 36;
 export const MEMORY_SUMMARY_RESPONSE_TOKENS = 32000;
 // Captures may carry surrounding whitespace; callers trim them. Whitespace quantifiers never
 // sit next to a capture that also accepts whitespace, so long space runs cannot backtrack.

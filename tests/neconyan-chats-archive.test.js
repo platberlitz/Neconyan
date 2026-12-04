@@ -16,7 +16,6 @@ const {
     fetchArchiveInventory,
     fetchOrganization,
     iterateArchiveInventoryPages,
-    releaseArchiveSession,
     saveOrganization,
     searchArchive,
 } = await import('../public/scripts/extensions/neconyan-chats-archive/src/api.js');
@@ -89,7 +88,6 @@ describe('Neconyan Chats Archive API', () => {
         const pages = iterateArchiveInventoryPages({}, 'orphans');
         expect((await pages.next()).value.loaded).toBe(250);
         await pages.return();
-        await releaseArchiveSession({}, { token: 'saved' });
         expect(nativeClient.run).toHaveBeenCalledTimes(1);
         expect(globalThis.fetch).not.toHaveBeenCalled();
     });

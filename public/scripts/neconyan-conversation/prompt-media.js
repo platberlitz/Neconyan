@@ -1,4 +1,4 @@
-import { attachmentIdentity, promptImageCopyDescriptor, promptMediaError, selectPromptMedia } from '../prompt-media-policy.js';
+import { promptImageCopyDescriptor, promptMediaError, selectPromptMedia } from '../prompt-media-policy.js';
 import { getConversationAttachmentSummary } from './thread-store-utils.js';
 import { getConversationReplyPreviewParts } from './preview-utils.js';
 import { uiText } from '../ui-text.js';
@@ -104,8 +104,4 @@ export function projectConversationImageInput(messages, mediaPolicy, { hash } = 
         }
     }
     return projected;
-}
-
-export function conversationImagePolicyIdentity(item) {
-    return attachmentIdentity(item);
 }

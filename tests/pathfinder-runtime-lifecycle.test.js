@@ -25,7 +25,6 @@ await jest.unstable_mockModule('../public/scripts/extensions/in-chat-agents/path
 await jest.unstable_mockModule('../public/scripts/extensions/in-chat-agents/pathfinder/retrieval-model.js', () => ({
     retrieveWithModel: jest.fn(), entryDecisionCandidates: () => [], waypointDecisionCandidates: () => [],
 }));
-await jest.unstable_mockModule('../public/scripts/extensions/in-chat-agents/pathfinder/prompts/prompt-editor-ui.js', () => ({ initPromptEditorUI: jest.fn(), refreshPromptEditorUI: jest.fn() }));
 
 const { initPathfinder, teardownPathfinder } = await import('../public/scripts/extensions/in-chat-agents/pathfinder-init.js');
 const storage = await import('../public/scripts/extensions/in-chat-agents/pathfinder/entry-manager.js');

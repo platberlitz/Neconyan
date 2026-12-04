@@ -7,11 +7,6 @@ export function splitChatroomMessages(text) {
     return parts.length ? parts : [String(text || '').trim()].filter(Boolean);
 }
 
-export function splitPartnerChatroomMessages(text) {
-    const messages = String(text || '').split(/\n+/).map(normalizeConversationOutputText).filter(Boolean);
-    return messages.length ? messages : splitChatroomMessages(text).map(normalizeConversationOutputText).filter(Boolean);
-}
-
 function splitReply(text, speakers, groupId, splitEveryLine) {
     text = String(text || '').trim();
     if (!text) return [];

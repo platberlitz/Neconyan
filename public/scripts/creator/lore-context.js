@@ -12,7 +12,6 @@ export const CREATOR_LORE_LOOKUP_ROUNDS = 2;
 export const CREATOR_LORE_LOOKUP_ENTRIES = 40;
 export const CREATOR_LORE_LOOKUP_CHARS = 24000;
 export const CREATOR_LORE_LOOKUP_FOCUS_CHARS = 6000;
-export const CREATOR_LORE_LOOKUP_MAX_TOKENS = 2048;
 
 const LORE_LOOKUP_INSTRUCTIONS = [
     'The author is writing a character card and asked for help with the task below. Some lorebooks are too large to send whole, so their entries are listed by title and keys only.',

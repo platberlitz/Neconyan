@@ -1,11 +1,3 @@
-export const REPAIR_KIND_LABELS = Object.freeze({
-    'coerce-id': 'Id corrected',
-    'reassign-id': 'Id renumbered',
-    'rekey-entry': 'Entry slot corrected',
-    'default-insertion-order': 'Insertion order set',
-    'unset-priority': 'Priority unset',
-});
-
 export const REPAIR_DEFECT_LABELS = Object.freeze({
     'entries-malformed': 'The entries collection is malformed',
     'content-not-string': 'Content is not text',

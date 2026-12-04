@@ -259,10 +259,6 @@ function pushMessageCut(message) {
     return cut;
 }
 
-export function pushCut(index) {
-    return pushMessageCut(messageAt(index));
-}
-
 export function dropCuts(index) {
     const message = messageAt(index);
     if (message) {
@@ -513,11 +509,6 @@ export function setHooks(partial) {
 
 export function isInflight() {
     return inflight !== null;
-}
-
-export function resetInflight() {
-    inflight = null;
-    refreshBusy();
 }
 
 /**
@@ -1225,10 +1216,6 @@ export function loadAgentStore() {
             return null;
         });
     return agentStoreLoad;
-}
-
-export function hasAgentStore() {
-    return agentStore !== null;
 }
 
 /** Every agent the user has, for the settings list; null when In-Chat Agents is not available. */

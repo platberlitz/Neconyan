@@ -158,7 +158,6 @@ describe('Guided Generations steering commands', () => {
         };
         await jest.unstable_mockModule('../public/scripts/neconyan-conversation/roleplay-workflows.js', () => workflows);
         await jest.unstable_mockModule('../public/scripts/extensions/guided-generations/scripts/presetUtils.js', () => ({
-            getCurrentProfile: jest.fn(async () => ''),
             getCurrentProfileId: jest.fn(async () => ''),
             getPresetsForApiType: jest.fn(async () => []),
             getProfileApiType: jest.fn(async () => ''),

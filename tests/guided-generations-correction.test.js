@@ -112,7 +112,6 @@ describe('Guided Correction', () => {
             submitRoleplayWorkflow: (...args) => workflows.submitRoleplayWorkflow(...args),
         }));
         await jest.unstable_mockModule('../public/scripts/extensions/guided-generations/scripts/presetUtils.js', () => ({
-            getCurrentProfile: jest.fn(async () => ''),
             getCurrentProfileId: jest.fn(async () => ''),
             getPresetsForApiType: jest.fn(async () => []),
             getProfileApiType: jest.fn(async () => ''),

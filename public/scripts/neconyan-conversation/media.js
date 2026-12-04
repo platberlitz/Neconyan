@@ -28,14 +28,6 @@ export function getCharacterIndexForAvatar(avatar) {
     return (Array.isArray(characters) ? characters : []).findIndex(character => character?.avatar === avatar);
 }
 
-export function addUniqueAvatar(avatars, avatar, currentAvatar = '') {
-    if (!avatar || avatar === currentAvatar || avatars.includes(avatar)) {
-        return;
-    }
-
-    avatars.push(avatar);
-}
-
 export function getConversationPartnerAvatars(avatar = getCurrentCharAvatar(), settings = null, { branchId = '', includeThreadPartners = true, groupId = getConversationGroupIdForAvatar(avatar), personaId = getConversationPersonaId() } = {}) {
     const resolvedSettings = settings || getSettings(avatar, { groupId, personaId });
     const group = getConversationGroupById(groupId, { personaId });

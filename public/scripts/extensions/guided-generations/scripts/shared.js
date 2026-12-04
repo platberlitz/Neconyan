@@ -3,7 +3,6 @@ import { isNeconyanAssistant } from '../../../neconyan-assistant-knowledge.js';
 import { isImageInputIssue } from '../../../prompt-media-policy.js';
 import { isUnconfirmedSubmission } from '../../../submission-outcome.js';
 import {
-    getCurrentProfile,
     getCurrentProfileId,
     getPresetsForApiType,
     getProfileApiType,
@@ -34,12 +33,6 @@ let lastImpersonateResult = '';
 function debugLog(...args) {
     if (extension_settings[extensionName]?.debugMode) {
         console.log(`[${extensionName}][DEBUG]`, ...args);
-    }
-}
-
-function debugWarn(...args) {
-    if (extension_settings[extensionName]?.debugMode) {
-        console.warn(`[${extensionName}][DEBUG]`, ...args);
     }
 }
 
@@ -211,13 +204,11 @@ export {
     applyPromptTemplate,
     escapeSlashCommandText,
     debugLog,
-    debugWarn,
     extensionName,
     extension_settings,
     flushActiveGuides,
     getActiveGuides,
     getContext,
-    getCurrentProfile,
     getCurrentProfileId,
     guidedCorrectionInjectId,
     guidedImpersonateInjectId,

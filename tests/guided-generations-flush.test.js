@@ -23,7 +23,6 @@ describe('Guided Generations flush guides', () => {
             getContext: () => context,
         }));
         await jest.unstable_mockModule('../public/scripts/extensions/guided-generations/scripts/presetUtils.js', () => ({
-            getCurrentProfile: jest.fn(),
             getCurrentProfileId: jest.fn(),
             getPresetsForApiType: jest.fn(async () => []),
             getProfileApiType: jest.fn(async () => ''),

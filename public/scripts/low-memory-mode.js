@@ -21,11 +21,6 @@ export const LOW_MEMORY_MANAGED_KEYS = Object.freeze([
     'aggressive_dom_unload',
     'aggressive_dom_window_size',
 ]);
-export const LOW_MEMORY_HISTORY_KEYS = Object.freeze([
-    'chat_truncation',
-    'aggressive_dom_unload',
-    'aggressive_dom_window_size',
-]);
 export const LOW_MEMORY_SHIPPED_DEFAULTS = Object.freeze({
     fast_ui_mode: false,
     chat_truncation: 100,
@@ -257,19 +252,6 @@ export function syncExternalLowMemoryBaseWrites(target) {
         }
     }
     return changed;
-}
-
-export function markLowMemoryPreferenceExplicit(target, key) {
-    if (!target || typeof target !== 'object' || !LOW_MEMORY_MANAGED_KEYS.includes(key)) {
-        return null;
-    }
-    if (isLowMemoryControlHydrating()) {
-        return target[LOW_MEMORY_PREFERENCES_KEY] ?? null;
-    }
-    const marker = ensureTargetPreferencesMarker(target);
-    marker.explicit[key] = true;
-    observedBaseByTarget.set(target, captureManagedBaseValues(target));
-    return marker;
 }
 
 export function setLowMemoryManagedSetting(target, key, value) {
