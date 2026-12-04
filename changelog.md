@@ -9,6 +9,7 @@
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
 - PR #1111 (2026-12-04) `fix(terminal-ui): fit message actions and the phone chat bar`
+- PR #1112 (2026-12-04) `docs(readme): refresh Agents and Catelier screenshots for 1.6.2`
 
 ## v1.6.2
 
