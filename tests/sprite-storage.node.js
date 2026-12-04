@@ -12,6 +12,7 @@ const { importRisuSprites, router, selectZipSprites } = await import('../src/end
 const { getImageBuffers } = await import('../src/util.js');
 const { captureSpriteRequest, admitSpriteJob } = await import('../src/generation/sprite-jobs.js');
 const { roleplayAccountStamp } = await import('../src/roleplay-store.js');
+const { ROLEPLAY_SETTINGS_MAX_BYTES } = await import('../src/settings-read-limit.js');
 
 const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jM7kAAAAASUVORK5CYII=', 'base64');
 
@@ -120,6 +121,37 @@ test('the export endpoint downloads a usable ZIP with original filenames and rej
     assert.deepEqual(unpacked.map(([filename, bytes]) => ({ filename, bytes })), [files[1], files[0]]);
     assert.equal((await request('missing')).status, 404);
     assert.equal((await request('../outside')).status, 409);
+});
+
+test('settings larger than 8 MiB still list sprites, and an oversized file returns a named JSON error', async t => {
+    const f = fixture(t);
+    const filename = path.join(f.scope.directories.root, 'settings.json');
+    // Padding inside valid JSON: larger than the old 8 MiB limit that failed as damaged records.
+    fs.writeFileSync(filename, JSON.stringify({ extension_settings: { expressions: { custom: ['joy-soft'] } }, padding: 'x'.repeat(9 * 1024 * 1024) }));
+    saveSpriteFiles(f.scope.directories, 'Nova', [{ filename: 'joy-soft.png', bytes: image }]);
+    assert.equal(listSpriteFiles(f.scope.directories, 'Nova')[0].label, 'joy-soft');
+
+    const app = express();
+    app.use((request, response, next) => { request.user = { directories: f.scope.directories }; next(); }, router);
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise(resolve => server.once('listening', resolve));
+    t.after(() => { server.closeAllConnections(); server.close(); });
+    const list = () => fetch(`http://127.0.0.1:${server.address().port}/get?name=Nova`);
+    const listed = await list();
+    assert.equal(listed.status, 200);
+    assert.equal((await listed.json())[0].label, 'joy-soft');
+
+    // A sparse file keeps the test quick: the size check refuses before any bytes are read.
+    fs.truncateSync(filename, ROLEPLAY_SETTINGS_MAX_BYTES + 1);
+    const refused = await list();
+    assert.equal(refused.status, 413);
+    const body = await refused.json();
+    assert.equal(body.code, 'ROLEPLAY_SETTINGS_TOO_LARGE');
+    assert.match(body.error, /settings file is larger than Neconyan can read \(more than 64 MiB\)/);
+    assert.doesNotMatch(body.error, /saved reply records|needs recovery/);
+    assert.ok(!JSON.stringify(body).includes(f.root), 'the response names no server path');
+    // Invalid names keep their existing status.
+    assert.equal((await fetch(`http://127.0.0.1:${server.address().port}/get?name=${encodeURIComponent('../outside')}`)).status, 409);
 });
 
 test('custom labels and rapid replacements retain their identity and invalidate the image URL', t => {

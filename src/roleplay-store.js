@@ -386,7 +386,11 @@ export function inspectRoleplayFileStat(filename, limit = ROLEPLAY_STORE_MAX_BYT
         if (error.code === 'ENOENT') return null;
         throw error;
     }
-    if (!stat.isFile() || stat.nlink !== 1n || stat.size > BigInt(limit)) throw protectedReadRefusal('unsafe-file');
+    // A regular single-link file above the limit is only too large, not unsafe.
+    // The refusal keeps ROLEPLAY_STORE_DAMAGED; readers that can name the
+    // problem, such as settings reads, check the reason.
+    if (!stat.isFile() || stat.nlink !== 1n) throw protectedReadRefusal('unsafe-file');
+    if (stat.size > BigInt(limit)) throw protectedReadRefusal('file-too-large');
     return stat;
 }
 

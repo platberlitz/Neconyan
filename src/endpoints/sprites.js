@@ -47,6 +47,15 @@ export function selectZipSprites(images) {
     return [...selected.values()].slice(0, ZIP_SPRITE_LIMIT);
 }
 
+/** Node file-system errors carry absolute server paths; keep those out of responses. */
+function publicErrorMessage(error) {
+    if (error?.syscall || typeof error?.path === 'string') {
+        console.error('Sprite request failed.', error);
+        return 'The server could not complete this file operation.';
+    }
+    return error?.message;
+}
+
 export const router = express.Router();
 
 router.get('/models', async (_request, response) => {
@@ -75,7 +84,8 @@ router.post('/process', express.raw({ type: 'application/octet-stream', limit: '
 
 router.get('/get', (request, response) => {
     try { return response.send(listSpriteFiles(request.user.directories, request.query.name)); } catch (error) {
-        return response.sendStatus(error.status ?? 500);
+        // A plain status hides why the list was refused; name the problem without server paths.
+        return response.status(error.status ?? 500).json({ error: publicErrorMessage(error), code: error.code ?? null });
     }
 });
 

@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { readAccountSettingsFile } from '../account-settings-file.js';
 import { normalizeBatchCount } from '../../public/scripts/extensions/quick-image-gen/lib/generation.js';
 import { resolveCharacterImageSettings } from '../../public/scripts/extensions/quick-image-gen/lib/character-settings.js';
 import { createMacroEnvironment } from '../macros/index.js';
@@ -23,8 +24,10 @@ const PROMPT_OPTIONS = ['useLLMPrompt', 'twoStepPrompt', 'twoStepInstruction', '
     'llmAddQuality', 'llmAddLighting', 'llmAddArtist', 'preserveCharacterIdentity', 'useWorldInfo', 'sequentialSeeds'];
 
 export function readSavedImageSettings(directories) {
-    const file = readRoleplayFile(path.join(directories.root, 'settings.json'), 8 * 1024 * 1024);
-    try { return JSON.parse(file.bytes.toString('utf8')); } catch { throw fail('The saved image settings are unavailable.'); }
+    const file = readAccountSettingsFile(directories);
+    let settings;
+    try { settings = JSON.parse(file.bytes.toString('utf8')); } catch { throw fail('The saved image settings are unavailable.'); }
+    return settings;
 }
 
 function selectedIndices(range, count) {

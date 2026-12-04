@@ -3,6 +3,7 @@ import path from 'node:path';
 import { readArtifact, writeArtifact, createProviderScope } from '../jobs/artifacts.js';
 import { roleplayError, roleplayHash, withRoleplayAccount } from '../roleplay-store.js';
 import { readRoleplaySettingsJson } from './settings-cache.js';
+import { isSettingsFileTooLarge, settingsTooLargeError } from '../settings-read-limit.js';
 import { getCounter } from '../mewmory/tokens.js';
 import { captureRoleplayWorldInfoForAgentScan, prepareRoleplayWorldInfo } from './world-info.js';
 import { activeRoleplayAuthorNote } from './roleplay-prompt.js';
@@ -222,7 +223,14 @@ export async function runRoleplayCompanions(context, options) {
     if (options.selectedAgentIds?.length && !pending.length) throw fail('The selected companion is not enabled in this saved context.');
     const input = { ...options, records: preparedRecords, messages, agents: all };
     const settings = withRoleplayAccount(base, snapshot.account, () => {
-        const value = readRoleplaySettingsJson(path.join(base.directories.root, 'settings.json'), { limit: 64 * 1024 * 1024 });
+        let value;
+        try {
+            value = readRoleplaySettingsJson(path.join(base.directories.root, 'settings.json'));
+        } catch (error) {
+            // An oversized settings file is named as such; damage keeps its recovery error.
+            if (isSettingsFileTooLarge(error)) throw settingsTooLargeError();
+            throw error;
+        }
         if (!value) throw fail('The saved companion settings are unreadable.');
         return value;
     });

@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto';
 import path from 'node:path';
+import { readAccountSettingsFile } from '../account-settings-file.js';
 import { createMacroEnvironment } from '../macros/index.js';
 import { providerNotDispatched, providerStep, readArtifact, unresolvedProviderStep, writeArtifact } from '../jobs/artifacts.js';
 import { setJobResume } from '../jobs/store.js';
@@ -72,11 +73,9 @@ export function captureRoleplayCaptions(directories, settings, { records, images
 
 function currentConfiguration(base, snapshot) {
     return withRoleplayAccount(base, snapshot.account, () => {
+        const saved = readAccountSettingsFile(base.directories);
         let settings;
-        try {
-            const saved = readRoleplayFile(path.join(base.directories.root, 'settings.json'), 8 * 1024 * 1024);
-            settings = saved && JSON.parse(saved.bytes.toString('utf8'));
-        } catch { throw captionError('The saved caption settings are unavailable.', 'ROLEPLAY_CAPTION_SOURCE_CHANGED'); }
+        try { settings = saved && JSON.parse(saved.bytes.toString('utf8')); } catch { throw captionError('The saved caption settings are unavailable.', 'ROLEPLAY_CAPTION_SOURCE_CHANGED'); }
         if (!settings || roleplaySettingsHash(settings) !== snapshot.settingsHash
             || roleplayHash(settings.extension_settings?.caption ?? {}) !== snapshot.captions.optionsHash) {
             throw captionError('The caption settings changed after admission.', 'ROLEPLAY_CAPTION_SOURCE_CHANGED');

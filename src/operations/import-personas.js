@@ -2,6 +2,7 @@ import path from 'node:path';
 import sanitize from 'sanitize-filename';
 import { authoringEvidence, publishAuthoringFileLocked, readAuthoringFileLocked, stageAuthoringFileLocked } from '../authoring-store.js';
 import { roleplayHash, roleplayLease } from '../roleplay-store.js';
+import { ROLEPLAY_SETTINGS_MAX_BYTES } from '../settings-read-limit.js';
 import { getSettingsVersion, prepareSettingsSave } from '../settings-version.js';
 import { operationError } from './store.js';
 
@@ -44,7 +45,7 @@ export function publishImportPersonasLocked(lease, value, save, file, index, byt
     if (effect?.state === 'done') return effect.skipped ?? null;
     const root = roleplayLease(lease).scope.directories.root;
     const filename = path.join(root, 'settings.json');
-    const current = readAuthoringFileLocked(lease, filename, LIMIT);
+    const current = readAuthoringFileLocked(lease, filename, ROLEPLAY_SETTINGS_MAX_BYTES);
     if (effect && !same(authoringEvidence(current), effect.staged.before) && !same(authoringEvidence(current), effect.staged.after)) {
         // An interrupted import must never restore a persona over a later edit or deletion.
         const reason = `Cannot import '${file.relative}': Settings changed after the persona import was interrupted. The newer settings were kept.`;

@@ -72,6 +72,14 @@ test('an unknown model result is never sent again and leaves settings untouched'
     assert.deepEqual(p.settings(), before);
 });
 
+test('settings too large to save custom CSS into are refused when the operation is accepted', async t => {
+    const p = prepared(t);
+    const before = p.settings();
+    // Readable (under the shared settings read limit) but above what this operation can write back.
+    p.write({ ...before, padding: 'x'.repeat(16 * 1024 * 1024) });
+    await assert.rejects(acceptApplicationOperation(p.request, body('large')), error => error.status === 413 && /too large to save custom CSS into/.test(error.message));
+});
+
 test('newer CSS edits win and the generated CSS stays in the saved result', async t => {
     const p = prepared(t);
     const accepted = await acceptApplicationOperation(p.request, body('edited', 'replace'));

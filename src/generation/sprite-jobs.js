@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { readAccountSettingsFile } from '../account-settings-file.js';
 import sanitize from 'sanitize-filename';
 import { spriteFolderParts } from './sprite-storage.js';
 import { registerHandler } from '../jobs/runner.js';
@@ -33,8 +34,10 @@ function safePart(value) {
 }
 
 function savedSettings(directories) {
-    const file = readRoleplayFile(path.join(directories.root, 'settings.json'), 8 * 1024 * 1024);
-    try { return JSON.parse(file.bytes.toString('utf8')); } catch { throw fail('The saved sprite settings are unavailable.'); }
+    const file = readAccountSettingsFile(directories);
+    let settings;
+    try { settings = JSON.parse(file.bytes.toString('utf8')); } catch { throw fail('The saved sprite settings are unavailable.'); }
+    return settings;
 }
 
 function listSprites(directory, labels) {

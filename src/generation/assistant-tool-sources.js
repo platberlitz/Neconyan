@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { readAccountSettingsFile } from '../account-settings-file.js';
 import sanitize from 'sanitize-filename';
 import { isNeconyanAssistant } from '../../public/scripts/neconyan-assistant-knowledge.js';
 import { getExistingWorldInfoFilename, isValidWorldInfoData } from '../endpoints/worldinfo.js';
@@ -41,7 +42,7 @@ const toResult = result => {
 
 export function readAssistantSettingsLocked(lease, source) {
     const { scope } = roleplayLease(lease);
-    const file = readRoleplayFile(path.join(scope.directories.root, 'settings.json'), 8 * 1024 * 1024);
+    const file = readAccountSettingsFile(scope.directories);
     let settings;
     try { settings = JSON.parse(file.bytes.toString('utf8')); } catch { throw invalid('The saved account settings are unavailable.'); }
     if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw invalid('The saved account settings are invalid.');

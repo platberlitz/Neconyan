@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { normalizeScenarioAvatar } from '../../public/scripts/persona-appendix-avatar.js';
 import { readScenarioAvatarFile } from '../scenario-avatar-files.js';
 import { roleplayLease, readRoleplayFile, validRoleplayAvatar } from '../roleplay-store.js';
+import { readAccountSettingsFile } from '../account-settings-file.js';
 import { roleplayEntityContent } from '../generation/roleplay-source.js';
 import { CONVERSATION_STORE_KEY } from '../../public/scripts/neconyan-conversation/constants.js';
 import { normaliseScenarioNoteRefs } from '../../public/scripts/scratchpad/scenario-note-references.js';
@@ -21,7 +22,7 @@ export function normalisePersonaTarget(value) {
 export function readPersonaTargetLocked(lease, avatar) {
     if (!normalisePersonaTarget({ avatar, name: 'Persona' })) throw invalid('Choose an existing shared persona.');
     const directories = roleplayLease(lease).scope.directories;
-    const settingsFile = readRoleplayFile(path.join(directories.root, 'settings.json'), 32 * 1024 * 1024);
+    const settingsFile = readAccountSettingsFile(directories);
     const settings = settingsFile && JSON.parse(settingsFile.bytes.toString('utf8'));
     const name = settings?.power_user?.personas?.[avatar];
     const file = readRoleplayFile(path.join(directories.avatars, avatar), 20 * 1024 * 1024);
@@ -86,7 +87,7 @@ function sourceAvatarsLocked(lease, source) {
         const file = readRoleplayFile(path.join(dirs.groups, `${source.scope.id}.json`), 4 * 1024 * 1024);
         group = file && JSON.parse(file.bytes.toString('utf8'));
     } else {
-        const file = readRoleplayFile(path.join(dirs.root, 'settings.json'), 32 * 1024 * 1024);
+        const file = readAccountSettingsFile(dirs);
         const groups = file && JSON.parse(file.bytes.toString('utf8')).extension_settings?.[CONVERSATION_STORE_KEY]?.groups;
         const persona = /^conversation:persona:([^:]+):/.exec(source.key)?.[1];
         group = Array.isArray(groups) ? groups.find(item => String(item.id) === source.scope.id
@@ -118,7 +119,7 @@ export function imagePersonaIdLocked(lease, source) {
     const persona = /^conversation:persona:([^:]+):/.exec(source.key)?.[1];
     if (persona) return decodeURIComponent(persona).slice(0, 256);
     const dirs = roleplayLease(lease).scope.directories;
-    const file = readRoleplayFile(path.join(dirs.root, 'settings.json'), 32 * 1024 * 1024);
+    const file = readAccountSettingsFile(dirs);
     return String(file && JSON.parse(file.bytes.toString('utf8')).user_avatar || '').slice(0, 256);
 }
 

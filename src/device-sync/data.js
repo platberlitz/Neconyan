@@ -6,6 +6,7 @@ import { importChatRecords, captureImportTarget, assertImportTarget } from '../o
 import { roleplayEntityContent } from '../generation/roleplay-source.js';
 import { isNativeLorebook } from '../../public/scripts/neconyan-lorebook-tools-core.js';
 import { readRoleplayFile, roleplayLease } from '../roleplay-store.js';
+import { ROLEPLAY_SETTINGS_MAX_BYTES } from '../settings-read-limit.js';
 import { authoringEvidence, readAuthoringFileLocked, stageAuthoringFileLocked, publishAuthoringFileLocked, deleteAuthoringFileLocked } from '../authoring-store.js';
 import { getSettingsVersion, prepareSettingsSave } from '../settings-version.js';
 import { commitRoleplayLifecycleLocked, commitSingleChatWriteLocked } from '../roleplay-lifecycle.js';
@@ -18,7 +19,7 @@ const personaKeys = ['description', 'position', 'depth', 'role'];
 export const virtual = relative => relative.startsWith('portable/');
 const rootOf = lease => roleplayLease(lease).scope.directories.root;
 const settings = lease => {
-    const file = readAuthoringFileLocked(lease, path.join(rootOf(lease), 'settings.json'));
+    const file = readAuthoringFileLocked(lease, path.join(rootOf(lease), 'settings.json'), ROLEPLAY_SETTINGS_MAX_BYTES);
     const value = file ? json(file.bytes) : {};
     if (!plain(value) || value.power_user !== undefined && !plain(value.power_user)) throw fail('The current settings need recovery.', 409);
     return { file, value };

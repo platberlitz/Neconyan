@@ -5,6 +5,7 @@ import { read as readCard } from '../character-card-parser.js';
 import { getPresetSettingsByAPI } from '../endpoints/presets.js';
 import { readArtifact, writeArtifact } from '../jobs/artifacts.js';
 import { readRoleplayFile, roleplayHash, roleplayLease } from '../roleplay-store.js';
+import { ROLEPLAY_SETTINGS_MAX_BYTES } from '../settings-read-limit.js';
 import { getSettingsRevision, getSettingsVersion, prepareSettingsSave } from '../settings-version.js';
 import { publishFileDeletions } from './file-deletion.js';
 import { registerOperation } from './jobs.js';
@@ -143,7 +144,7 @@ async function planSnapshots(context, plan) {
     const saved = readArtifact(context.directories, context.job.id, 'time-machine-plan');
     if (saved) return saved;
     const { settings, sources, failed } = withOperation(context, ({ lease }) => {
-        const settings = parseSettings(readAuthoringFileLocked(lease, settingsPath(lease), SETTINGS_LIMIT));
+        const settings = parseSettings(readAuthoringFileLocked(lease, settingsPath(lease), ROLEPLAY_SETTINGS_MAX_BYTES));
         return { settings, ...readSources(lease, plan.kinds, settings) };
     });
     const { rows } = moduleIndex(settings);
@@ -202,7 +203,7 @@ function publishIndex(context, planned, { afterTimeMachineIndex } = {}) {
     return withOperation(context, ({ lease, value, save }) => {
         if (value.effects.settings?.state === 'done') return value.timeMachineResult;
         const filename = settingsPath(lease);
-        const current = readAuthoringFileLocked(lease, filename, SETTINGS_LIMIT);
+        const current = readAuthoringFileLocked(lease, filename, ROLEPLAY_SETTINGS_MAX_BYTES);
         const evidence = roleplayHash(authoringEvidence(current));
         let staged = value.effects.settings?.staged;
         if (!staged || (evidence !== roleplayHash(staged.before) && evidence !== roleplayHash(staged.after))) {

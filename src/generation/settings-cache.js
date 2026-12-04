@@ -1,10 +1,13 @@
 import path from 'node:path';
 import { inspectRoleplayFile, readRoleplayFile } from '../roleplay-store.js';
+import { ROLEPLAY_SETTINGS_MAX_BYTES } from '../settings-read-limit.js';
 
 // Agent and Companion settings reads keep the protected-file checks that
 // readRoleplayFile performs: no symbolic links, exactly one hard link, the
-// caller's original size limit, and device/inode confirmation. Parsing is
-// reused only when the protected content hash is unchanged.
+// one shared settings read limit (or a caller's own), and device/inode
+// confirmation. Parsing is reused only when the protected content hash is
+// unchanged.
+
 const MAX_CACHE_BYTES = 32 * 1024 * 1024;
 const MAX_CACHE_ENTRIES = 16;
 const cache = new Map();
@@ -31,7 +34,7 @@ function trim() {
  * symbolic links, hard links and oversized files keep their
  * ROLEPLAY_STORE_DAMAGED error; malformed JSON keeps its parse error.
  */
-export function readRoleplaySettingsJson(filename, { limit = 64 * 1024 * 1024 } = {}) {
+export function readRoleplaySettingsJson(filename, { limit = ROLEPLAY_SETTINGS_MAX_BYTES } = {}) {
     const key = path.resolve(filename);
     // Cache hits keep the protected-content hash check. Cache misses skip the
     // inspection read: readRoleplayFile performs the same protected-file checks and

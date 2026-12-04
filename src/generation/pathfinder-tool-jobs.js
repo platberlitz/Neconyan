@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { readAccountSettingsFile } from '../account-settings-file.js';
 import { registerHandler } from '../jobs/runner.js';
 import { readArtifact, writeArtifact } from '../jobs/artifacts.js';
 import { getExistingWorldInfoFilename, isValidWorldInfoData } from '../endpoints/worldinfo.js';
@@ -6,7 +7,7 @@ import { parseSavedWorldInfo } from '../world-info-file.js';
 import { readAgentRecordLocked } from '../in-chat-agent-storage.js';
 import { authoringEvidence, readAuthoringFileLocked } from '../authoring-store.js';
 import { getTool, invokeTool, registerTool } from '../tools/registry.js';
-import { readRoleplayFile, roleplayError, roleplayHash, roleplayLease, withRoleplayAccount } from '../roleplay-store.js';
+import { roleplayError, roleplayHash, roleplayLease, withRoleplayAccount } from '../roleplay-store.js';
 import { canDeleteBook, canReadBook, canWriteBook } from '../../public/scripts/extensions/in-chat-agents/pathfinder/lorebook-policy.js';
 import { admitNativeMediaJob, finishNativeMediaJob, withNativeMediaReceipt } from './media-jobs.js';
 import { requireJobApproval } from './job-approvals.js';
@@ -30,7 +31,7 @@ const isOwner = agent => agent.category === 'tool' && (agent.sourceTemplateId ==
     || ['Pawthfinder', 'Pathfinder'].includes(agent.name) || agent.tools?.some(tool => tool.name?.startsWith('Pathfinder_')));
 
 function readSettingsLocked(lease, dirs) {
-    const file = readRoleplayFile(path.join(dirs.root, 'settings.json'), 8 * 1024 * 1024);
+    const file = readAccountSettingsFile(dirs);
     if (!file) throw invalid('The saved Pathfinder settings are missing.');
     let settings;
     try { settings = JSON.parse(file.bytes.toString('utf8')); } catch { throw invalid('The saved Pathfinder settings are unreadable.'); }

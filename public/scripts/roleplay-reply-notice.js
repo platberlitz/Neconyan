@@ -17,6 +17,8 @@ function codeMessage(code) {
         case 'ROLEPLAY_STORE_CHANGED':
         case 'ROLEPLAY_WRITE_UNCERTAIN':
             return t`Neconyan was still finishing an earlier save, so this reply was not saved. Wait a moment, then try again. If it keeps happening, reload the page.`;
+        case 'ROLEPLAY_SETTINGS_TOO_LARGE':
+            return t`Neconyan could not read this account's settings because the settings file is larger than 64 MiB. Nothing was changed.`;
         case 'ROLEPLAY_STORE_DAMAGED':
             return t`Neconyan could not read its saved reply records for this account, so nothing was changed. Reload the page and try again.`;
         case 'ROLEPLAY_ACCOUNT_CHANGED':
