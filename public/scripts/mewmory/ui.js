@@ -3115,7 +3115,7 @@ function loadMewmoryStyles() {
     if (!style) {
         style = document.createElement('link');
         style.id = 'mewmory-css';
-        style.href = 'css/mewmory.css?v=20261204-persona-button-grid';
+        style.href = 'css/mewmory.css?v=20261204-termeownal-chat-controls';
         document.head.append(style);
     }
     if (style.rel !== 'stylesheet') {
