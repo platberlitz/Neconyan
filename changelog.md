@@ -95,6 +95,7 @@
 - PR #1104 (2026-12-03) `fix(quick-image-gen): stop registering an unload listener`
 - PR #1105 (2026-12-03) `fix(personas): even up action buttons and unclip the Description tab`
 - PR #1106 (2026-12-04) `chore(release): prepare 1.6.2`
+- PR #1107 (2026-12-04) `test(e2e): fix Chromium 159 and test isolation failures`
 
 ## v1.6.1
 
