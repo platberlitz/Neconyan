@@ -20,6 +20,8 @@ for (const phone of [true, false]) {
                 settings.accountStorage ??= {};
                 settings.accountStorage['NeconyanTutorialStatus.v1'] = 'skipped';
                 settings.accountStorage['neconyanToolTourInvite.persona'] = 'seen';
+                // The saved shell style decides the theme; the stored value alone is replaced by it at startup.
+                settings.power_user.neconyan_shell_style = SHELL_THEME;
             });
             await openQuietChatForSmoke(page, { selectCharacter: false });
             await page.evaluate(async () => {

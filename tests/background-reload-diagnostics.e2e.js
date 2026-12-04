@@ -19,13 +19,23 @@ test.beforeEach(async ({ context }) => {
         };
         window.Audio.prototype = OriginalAudio.prototype;
         window.__keepAliveAudio = () => window.__audios.find(element => element.loop);
-        // Copies the closing session record out of the page that is going away.
-        window.addEventListener('unload', () => {
+    });
+});
+
+/**
+ * Copies the closing session record out of the page that is going away.
+ * Chromium 159 no longer fires `unload`, so this listens for `pagehide` like
+ * the app does. It is registered once the app is ready, so the app's own
+ * listener has already marked the record closed when this one reads it.
+ */
+async function recordClosingSession(page) {
+    await page.evaluate(() => {
+        window.addEventListener('pagehide', () => {
             const tab = sessionStorage.getItem('neconyan.crash-tab.v1');
             sessionStorage.setItem('probe:last-session', localStorage.getItem('neconyan.crash-session.v1:' + tab) || '');
         });
     });
-});
+}
 
 async function waitForApp(page, { keepNotice = false } = {}) {
     await expect.poll(() => page.evaluate(() => window.NeconyanCrashDiagnostics?.getActivity?.()?.snapshot?.ready === true), { timeout: 120000 }).toBe(true);
@@ -65,6 +75,7 @@ test('an update reload leaves a note with its versions and is not a crash, while
     let navigations = 0;
     page.on('framenavigated', frame => { if (frame === page.mainFrame()) navigations++; });
     await openApp(page);
+    await recordClosingSession(page);
     await page.evaluate(() => { window.__marker = 'original-document'; });
     const startedAt = navigations;
 

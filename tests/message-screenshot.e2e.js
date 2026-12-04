@@ -1,8 +1,13 @@
 /* global document, window */
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { isolateSettingsSaves } from './chat-scroll-regression-helpers.js';
 
 const APP_URL = process.env.NECONYAN_TEST_BASE_URL || '/';
+
+// The message below sets a history setting, which the app records as the account's own
+// choice. Kept in memory, it cannot reach the preview account that later tests read.
+test.beforeEach(async ({ page }) => { await isolateSettingsSaves(page); });
 
 async function dismissOnboardingIfPresent(page) {
     const onboardingDialog = page.locator('dialog[open]:has(.onboarding)').first();

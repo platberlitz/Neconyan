@@ -1,13 +1,29 @@
 /* global document, localStorage, window, RTCPeerConnection, getComputedStyle */
-import { expect, test, webkit } from '@playwright/test';
+import { expect, test as base, webkit } from '@playwright/test';
 import { createServer } from 'node:http';
 import { createSocket } from 'node:dgram';
-import { openCardScriptApp, seedCardScriptMessage, demoCardHtml, fencedCardHtml, cardLocators, runCardForBrowser } from './card-script-e2e-helpers.js';
+import { openCardScriptApp, seedCardScriptMessage, demoCardHtml, fencedCardHtml, cardLocators, runCardForBrowser, detectCardScriptProtection, emulateUnsupportedCardScriptBrowser } from './card-script-e2e-helpers.js';
 
-const protectedBrowser = process.env.NECONYAN_CARD_SCRIPT_EXPECT_PROTECTED === '1';
-test.use({ browserName: process.env.NECONYAN_CARD_SCRIPT_BROWSER === 'webkit' ? 'webkit' : 'chromium', launchOptions: process.env.NECONYAN_CARD_SCRIPT_BROWSER_PATH ? { executablePath: process.env.NECONYAN_CARD_SCRIPT_BROWSER_PATH } : {} });
-
-test.beforeEach(async ({ page }) => { test.setTimeout(90000); await openCardScriptApp(page); });
+const browserName = process.env.NECONYAN_CARD_SCRIPT_BROWSER === 'webkit' ? 'webkit' : 'chromium';
+// Chromium 159 reports connection blocking only inside the server-served sandbox document,
+// so the protection level is measured from a copy of that document, not from the test page.
+let protectedBrowser = false;
+const test = base.extend({
+    emulateUnsupportedCardScriptBrowser: [false, { option: true }],
+    // Overriding the page fixture opens the app only for tests that ask for a page, so the
+    // WebKit relay check, which owns its own browser, does not also load the app in Chromium.
+    page: async ({ page, context, emulateUnsupportedCardScriptBrowser: emulate }, use) => {
+        if (emulate) await emulateUnsupportedCardScriptBrowser(context);
+        await openCardScriptApp(page);
+        const protection = await detectCardScriptProtection(page);
+        const expected = emulate ? 'unsupported' : process.env.NECONYAN_CARD_SCRIPT_EXPECT_PROTECTED === '1' ? 'protected' : protection;
+        expect(protection).toBe(expected);
+        protectedBrowser = protection === 'protected';
+        await use(page);
+    },
+});
+test.use({ browserName, launchOptions: process.env.NECONYAN_CARD_SCRIPT_BROWSER_PATH ? { executablePath: process.env.NECONYAN_CARD_SCRIPT_BROWSER_PATH } : {} });
+test.describe.configure({ timeout: 90000 });
 
 for (const phone of [true, false]) {
     test(`runs visible interactive content under the browser policy and resizes on ${phone ? 'phone' : 'desktop'}`, async ({ page }) => {
@@ -82,50 +98,6 @@ test('disabled scripts keep sanitised fallback and show setting guidance', async
     await expect(page.locator('.toast').filter({ hasText: 'Enable \'Allow card scripts\' in Settings' })).toBeVisible();
 });
 
-test('fresh device consent ignores the old key, appears once and supports Stop/Restart', async ({ page }) => {
-    const id = await seedCardScriptMessage(page, demoCardHtml, { consent: false });
-    const { outer, card, message } = cardLocators(page, id);
-    const popup = page.locator('dialog[open]').filter({ hasText: 'Allow automatic card scripts?' });
-    if (!protectedBrowser) {
-        await runCardForBrowser(page, id);
-        await expect(popup).toHaveCount(0);
-        await expect(card.locator('#status')).toHaveText('Script ran automatically');
-        const second = await seedCardScriptMessage(page, demoCardHtml, { clear: false, consent: false });
-        await expect(cardLocators(page, second).message.locator('.card-script-run-anyway')).toBeVisible();
-        await expect(cardLocators(page, second).outer).toHaveCount(0);
-        return;
-    }
-    await expect(popup).toBeVisible(); await expect(outer).toBeHidden();
-    await expect(outer.contentFrame().locator('iframe.card-script-content-frame')).toHaveCount(0);
-    await expect(popup).toContainText('run automatically in chats on this device');
-    await popup.locator('.popup-button-ok').click();
-    await expect(card.locator('#status')).toHaveText('Script ran automatically');
-    expect(await page.evaluate(() => localStorage.getItem('card_scripts_auto_confirmed'))).toBe('true');
-    await page.evaluate(async id => { (await import('/scripts/card-script-runtime.js')).destroySandbox(id); }, id);
-    await expect(outer).toHaveCount(0);
-    await page.evaluate(async () => { (await import('/scripts/card-script-runtime.js')).scheduleCardScriptReconcile(); });
-    await expect(message.locator('.mes_text')).toContainText('Static fallback');
-    await expect(message.locator('.mes_run_card_scripts')).toHaveAttribute('title', 'Restart card scripts');
-    await page.evaluate(id => document.querySelector(`#chat .mes[mesid="${id}"] .mes_run_card_scripts`).click(), id);
-    await expect(card.locator('#status')).toHaveText('Script ran automatically');
-    await expect(popup).toHaveCount(0);
-});
-
-test('declined consent stays stopped until an explicit retry', async ({ page }) => {
-    const id = await seedCardScriptMessage(page, demoCardHtml, { consent: false });
-    const popup = page.locator('dialog[open]').filter({ hasText: 'Allow automatic card scripts?' });
-    if (!protectedBrowser) {
-        await expect(cardLocators(page, id).message.locator('.card-script-run-anyway')).toBeVisible();
-        await page.evaluate(async () => { (await import('/scripts/card-script-runtime.js')).scheduleCardScriptReconcile(); });
-        await expect(cardLocators(page, id).outer).toHaveCount(0);
-        await expect(popup).toHaveCount(0);
-        return;
-    }
-    await popup.locator('.popup-button-cancel').click();
-    await page.evaluate(async () => { (await import('/scripts/card-script-runtime.js')).scheduleCardScriptReconcile(); });
-    await expect(cardLocators(page, id).outer).toHaveCount(0); await expect(popup).toHaveCount(0);
-});
-
 test('post-render CHAT_CHANGED, edit, swipe and deletion keep only current content', async ({ page }) => {
     const id = await seedCardScriptMessage(page, demoCardHtml);
     await runCardForBrowser(page, id, { protectedBrowser });
@@ -198,60 +170,116 @@ test('native scripts can replace the body and still become ready and resize', as
     await expect.poll(async () => (await outer.boundingBox()).height).toBeLessThan(grown - 200);
 });
 
-test('automatic consent never authorises a different unprotected message or changed revision', async ({ page }) => {
-    const first = await seedCardScriptMessage(page, demoCardHtml);
-    await runCardForBrowser(page, first, { protectedBrowser });
-    await expect(cardLocators(page, first).card.locator('#status')).toHaveText('Script ran automatically');
-    const second = await seedCardScriptMessage(page, demoCardHtml, { clear: false });
-    if (!protectedBrowser) {
-        await expect(cardLocators(page, second).message.locator('.card-script-run-anyway')).toBeVisible();
-        await expect(cardLocators(page, second).outer).toHaveCount(0);
-        await expect(page.locator('dialog[open]').filter({ hasText: 'Allow automatic card scripts?' })).toHaveCount(0);
-    } else await expect(cardLocators(page, second).card.locator('#status')).toHaveText('Script ran automatically');
-    await page.evaluate(async id => {
-        const ctx = SillyTavern.getContext(); ctx.chat[id].mes = '<p id="changed">Changed fallback</p><script>document.getElementById("changed").textContent="Changed revision ran";</script>';
-        await ctx.updateMessageBlock(id, ctx.chat[id]);
-    }, first);
-    await runCardForBrowser(page, first, { protectedBrowser });
-    await expect(cardLocators(page, first).card.locator('#changed')).toHaveText('Changed revision ran');
-});
-
-test('unsupported override permits real WebRTC egress; the default gate does not', async ({ page }) => {
-    const socket = createSocket('udp4'); let packets = 0;
-    socket.on('message', () => packets++);
-    await new Promise(resolve => socket.bind(0, '127.0.0.1', resolve));
-    const port = socket.address().port;
-    try {
-        await page.evaluate(async port => {
-            const peer = new RTCPeerConnection({ iceServers: [{ urls: `stun:127.0.0.1:${port}` }] });
-            window.cardControlPeer = peer; peer.createDataChannel('positive-control');
-            await peer.setLocalDescription(await peer.createOffer());
-        }, port);
-        await expect.poll(() => packets).toBeGreaterThan(0);
-        await page.evaluate(() => { window.cardControlPeer.close(); });
-        // Protected hostile gathering has an upstream crash; the separate diagnostic retains that failure.
-        if (protectedBrowser) {
-            const id = await seedCardScriptMessage(page, demoCardHtml);
-            await expect(cardLocators(page, id).card.locator('#status')).toHaveText('Script ran automatically');
-            expect(await page.evaluate(async id => (await import('/scripts/card-script-runtime.js')).getActiveSandbox(id).protection, id)).toBe('protected');
+// The unprotected branches only exist on a browser without connection blocking. Chromium
+// 159 blocks, so the same tests run once on the real browser and once with the policy
+// header removed from the sandbox document.
+function consentAndConnectionTests() {
+    test('fresh device consent ignores the old key, appears once and supports Stop/Restart', async ({ page }) => {
+        const id = await seedCardScriptMessage(page, demoCardHtml, { consent: false });
+        const { outer, card, message } = cardLocators(page, id);
+        const popup = page.locator('dialog[open]').filter({ hasText: 'Allow automatic card scripts?' });
+        if (!protectedBrowser) {
+            await runCardForBrowser(page, id);
+            await expect(popup).toHaveCount(0);
+            await expect(card.locator('#status')).toHaveText('Script ran automatically');
+            const second = await seedCardScriptMessage(page, demoCardHtml, { clear: false, consent: false });
+            await expect(cardLocators(page, second).message.locator('.card-script-run-anyway')).toBeVisible();
+            await expect(cardLocators(page, second).outer).toHaveCount(0);
             return;
         }
-        const before = packets;
-        const id = await seedCardScriptMessage(page, `<p id="rtc">Static network fallback</p><script>const peer=new RTCPeerConnection({iceServers:[{urls:'stun:127.0.0.1:${port}'}]});peer.createDataChannel('card-probe');peer.createOffer().then(offer=>peer.setLocalDescription(offer));document.getElementById('rtc').textContent='ICE started';</script>`);
-        const { message, outer, card } = cardLocators(page, id);
-        await expect(message.locator('.card-script-run-anyway')).toBeVisible();
-        await expect(outer).toHaveCount(0); expect(packets).toBe(before);
-        await message.locator('.card-script-run-anyway').click();
-        await expect(card.locator('#rtc')).toHaveText('ICE started');
-        await expect.poll(() => packets).toBeGreaterThan(before);
-    } finally { await new Promise(resolve => socket.close(resolve)); }
-});
+        await expect(popup).toBeVisible(); await expect(outer).toBeHidden();
+        await expect(outer.contentFrame().locator('iframe.card-script-content-frame')).toHaveCount(0);
+        await expect(popup).toContainText('run automatically in chats on this device');
+        await popup.locator('.popup-button-ok').click();
+        await expect(card.locator('#status')).toHaveText('Script ran automatically');
+        expect(await page.evaluate(() => localStorage.getItem('card_scripts_auto_confirmed'))).toBe('true');
+        await page.evaluate(async id => { (await import('/scripts/card-script-runtime.js')).destroySandbox(id); }, id);
+        await expect(outer).toHaveCount(0);
+        await page.evaluate(async () => { (await import('/scripts/card-script-runtime.js')).scheduleCardScriptReconcile(); });
+        await expect(message.locator('.mes_text')).toContainText('Static fallback');
+        await expect(message.locator('.mes_run_card_scripts')).toHaveAttribute('title', 'Restart card scripts');
+        await page.evaluate(id => document.querySelector(`#chat .mes[mesid="${id}"] .mes_run_card_scripts`).click(), id);
+        await expect(card.locator('#status')).toHaveText('Script ran automatically');
+        await expect(popup).toHaveCount(0);
+    });
+
+    test('declined consent stays stopped until an explicit retry', async ({ page }) => {
+        const id = await seedCardScriptMessage(page, demoCardHtml, { consent: false });
+        const popup = page.locator('dialog[open]').filter({ hasText: 'Allow automatic card scripts?' });
+        if (!protectedBrowser) {
+            await expect(cardLocators(page, id).message.locator('.card-script-run-anyway')).toBeVisible();
+            await page.evaluate(async () => { (await import('/scripts/card-script-runtime.js')).scheduleCardScriptReconcile(); });
+            await expect(cardLocators(page, id).outer).toHaveCount(0);
+            await expect(popup).toHaveCount(0);
+            return;
+        }
+        await popup.locator('.popup-button-cancel').click();
+        await page.evaluate(async () => { (await import('/scripts/card-script-runtime.js')).scheduleCardScriptReconcile(); });
+        await expect(cardLocators(page, id).outer).toHaveCount(0); await expect(popup).toHaveCount(0);
+    });
+
+    test('automatic consent never authorises a different unprotected message or changed revision', async ({ page }) => {
+        const first = await seedCardScriptMessage(page, demoCardHtml);
+        await runCardForBrowser(page, first, { protectedBrowser });
+        await expect(cardLocators(page, first).card.locator('#status')).toHaveText('Script ran automatically');
+        const second = await seedCardScriptMessage(page, demoCardHtml, { clear: false });
+        if (!protectedBrowser) {
+            await expect(cardLocators(page, second).message.locator('.card-script-run-anyway')).toBeVisible();
+            await expect(cardLocators(page, second).outer).toHaveCount(0);
+            await expect(page.locator('dialog[open]').filter({ hasText: 'Allow automatic card scripts?' })).toHaveCount(0);
+        } else await expect(cardLocators(page, second).card.locator('#status')).toHaveText('Script ran automatically');
+        await page.evaluate(async id => {
+            const ctx = SillyTavern.getContext(); ctx.chat[id].mes = '<p id="changed">Changed fallback</p><script>document.getElementById("changed").textContent="Changed revision ran";</script>';
+            await ctx.updateMessageBlock(id, ctx.chat[id]);
+        }, first);
+        await runCardForBrowser(page, first, { protectedBrowser });
+        await expect(cardLocators(page, first).card.locator('#changed')).toHaveText('Changed revision ran');
+    });
+
+    test('unsupported override permits real WebRTC egress; the default gate does not', async ({ page }) => {
+        const socket = createSocket('udp4'); let packets = 0;
+        socket.on('message', () => packets++);
+        await new Promise(resolve => socket.bind(0, '127.0.0.1', resolve));
+        const port = socket.address().port;
+        try {
+            await page.evaluate(async port => {
+                const peer = new RTCPeerConnection({ iceServers: [{ urls: `stun:127.0.0.1:${port}` }] });
+                window.cardControlPeer = peer; peer.createDataChannel('positive-control');
+                await peer.setLocalDescription(await peer.createOffer());
+            }, port);
+            await expect.poll(() => packets).toBeGreaterThan(0);
+            await page.evaluate(() => { window.cardControlPeer.close(); });
+            // Protected hostile gathering has an upstream crash; the separate diagnostic retains that failure.
+            if (protectedBrowser) {
+                const id = await seedCardScriptMessage(page, demoCardHtml);
+                await expect(cardLocators(page, id).card.locator('#status')).toHaveText('Script ran automatically');
+                expect(await page.evaluate(async id => (await import('/scripts/card-script-runtime.js')).getActiveSandbox(id).protection, id)).toBe('protected');
+                return;
+            }
+            const before = packets;
+            const id = await seedCardScriptMessage(page, `<p id="rtc">Static network fallback</p><script>const peer=new RTCPeerConnection({iceServers:[{urls:'stun:127.0.0.1:${port}'}]});peer.createDataChannel('card-probe');peer.createOffer().then(offer=>peer.setLocalDescription(offer));document.getElementById('rtc').textContent='ICE started';</script>`);
+            const { message, outer, card } = cardLocators(page, id);
+            await expect(message.locator('.card-script-run-anyway')).toBeVisible();
+            await expect(outer).toHaveCount(0); expect(packets).toBe(before);
+            await message.locator('.card-script-run-anyway').click();
+            await expect(card.locator('#rtc')).toHaveText('ICE started');
+            await expect.poll(() => packets).toBeGreaterThan(before);
+        } finally { await new Promise(resolve => socket.close(resolve)); }
+    });
+}
+
+consentAndConnectionTests();
+if (browserName !== 'webkit') {
+    test.describe('on a browser that cannot block connections', () => {
+        test.use({ emulateUnsupportedCardScriptBrowser: true });
+        consentAndConnectionTests();
+    });
+}
 
 for (const browserName of ['chromium', 'webkit']) {
-    test(`security policies and authenticated relay in ${browserName}`, async ({ page: chromiumPage, baseURL }) => {
-        test.setTimeout(120000);
-        let ownedBrowser; let page = chromiumPage;
-        if (browserName === 'webkit') { ownedBrowser = await webkit.launch({ executablePath: webkit.executablePath() }); page = await ownedBrowser.newPage({ viewport: { width: 393, height: 852 }, hasTouch: true }); await openCardScriptApp(page, baseURL); }
+    // The WebKit variant owns its browser, so it must not request the page fixture: that would
+    // first load the app in Chromium, which can take half of the test's time limit on a busy runner.
+    const checkSecurityPolicies = async (page, baseURL) => {
         let received = 0;
         const probe = createServer((request, response) => { received++; response.writeHead(200, { 'Access-Control-Allow-Origin': '*' }); response.end('Probe'); });
         await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
@@ -315,8 +343,22 @@ for (const browserName of ['chromium', 'webkit']) {
                 await expect(cardLocators(page, next).outer).toHaveCount(1);
                 await page.waitForTimeout(1200); expect(received).toBe(0);
             }
-        } finally { await new Promise(resolve => probe.close(resolve)); await ownedBrowser?.close(); }
-    });
+        } finally { await new Promise(resolve => probe.close(resolve)); }
+    };
+    if (browserName === 'webkit') {
+        test('security policies and authenticated relay in webkit', async ({ baseURL }) => {
+            test.setTimeout(120000);
+            const ownedBrowser = await webkit.launch({ executablePath: webkit.executablePath() });
+            const page = await ownedBrowser.newPage({ viewport: { width: 393, height: 852 }, hasTouch: true });
+            await openCardScriptApp(page, baseURL);
+            try { await checkSecurityPolicies(page, baseURL); } finally { await ownedBrowser.close(); }
+        });
+    } else {
+        test('security policies and authenticated relay in chromium', async ({ page, baseURL }) => {
+            test.setTimeout(120000);
+            await checkSecurityPolicies(page, baseURL);
+        });
+    }
 }
 
 test('a saved greeting runs after reopening and reloading the chat', async ({ page }) => {

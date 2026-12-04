@@ -1,4 +1,4 @@
-/* global document, window, localStorage */
+/* global document, localStorage, window */
 import { expect } from '@playwright/test';
 
 export async function openCardScriptApp(page, url = '/') {
@@ -56,6 +56,47 @@ export function cardLocators(page, id) {
     const message = page.locator(`#chat .mes[mesid="${id}"]`);
     const outer = message.locator('iframe.card-script-sandbox-frame').first();
     return { message, outer, card: outer.contentFrame().locator('iframe.card-script-content-frame').contentFrame() };
+}
+
+// The browser answers the app's detector only inside the server-served sandbox document,
+// because the Connection-Allowlist response header is what Chromium 159 reports on. The
+// app's own detector is run in a copy of that document rather than the test page.
+export async function detectCardScriptProtection(page) {
+    const [{ detectCardScriptProtection }, { CARD_SCRIPT_SANDBOX_PATH, CARD_SCRIPT_PROTOCOL_VERSION }] = await Promise.all([
+        import('../public/scripts/card-script-sandbox/outer.js'),
+        import('../public/scripts/card-script-sandbox/policy.js'),
+    ]);
+    const url = `${CARD_SCRIPT_SANDBOX_PATH}?v=${CARD_SCRIPT_PROTOCOL_VERSION}`;
+    const name = 'card-script-test-protection';
+    await page.evaluate(({ url, name }) => {
+        const frame = document.createElement('iframe');
+        frame.name = name;
+        frame.setAttribute('sandbox', 'allow-scripts');
+        frame.setAttribute('referrerpolicy', 'no-referrer');
+        frame.setAttribute('aria-hidden', 'true');
+        frame.tabIndex = -1;
+        frame.style.display = 'none';
+        frame.src = url;
+        document.body.appendChild(frame);
+    }, { url, name });
+    await expect.poll(() => page.frames().some(frame => frame.name() === name && frame.url().includes(url))).toBe(true);
+    const frame = page.frame({ name });
+    const probe = new Function(`return (${detectCardScriptProtection.toString()})(window)`);
+    try { return await frame.evaluate(probe); }
+    finally { await page.evaluate(name => document.querySelector(`iframe[name="${name}"]`)?.remove(), name); }
+}
+
+// Chromium 159 enforces the sandbox's Connection-Allowlist response header and reports on
+// it. Removing that header from the sandbox document makes the browser behave like one that
+// has never heard of the policy: nothing is blocked and the app's detector sees no report.
+export async function emulateUnsupportedCardScriptBrowser(context) {
+    const { CARD_SCRIPT_SANDBOX_PATH } = await import('../public/scripts/card-script-sandbox/policy.js');
+    await context.route(url => url.pathname === CARD_SCRIPT_SANDBOX_PATH, async route => {
+        const response = await route.fetch();
+        const headers = { ...response.headers() };
+        delete headers['connection-allowlist'];
+        await route.fulfill({ response, headers });
+    });
 }
 
 export async function runCardForBrowser(page, id, { protectedBrowser = false } = {}) {
