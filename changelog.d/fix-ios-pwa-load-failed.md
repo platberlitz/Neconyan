@@ -1,1 +1,0 @@
-On an iPhone web app, switching apps while a **Roleplay** or **Conversation** reply is just starting no longer reports **Nothing was generated** while the reply keeps generating; Neconyan now checks with the server first, and a reply it cannot confirm says **Reply not confirmed** instead.
