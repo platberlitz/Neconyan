@@ -1377,8 +1377,6 @@ body.neconyan.neconyan-notes-beside #sheld {
     font-weight: 600;
 }
 
-.notes-prop-custom,
-.notes-prop-new,
 .notes-file-row {
     display: flex;
     flex-wrap: wrap;

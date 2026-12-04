@@ -53,10 +53,6 @@
     color: var(--SmartThemeEmColor);
 }
 
-.select2-container--classic .select2-selection--single .select2-selection__placeholder {
-    color: var(--SmartThemeEmColor);
-}
-
 .select2-container .select2-selection--single .select2-selection__rendered {
     color: var(--SmartThemeBodyColor);
     line-height: unset;

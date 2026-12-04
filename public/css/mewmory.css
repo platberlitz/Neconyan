@@ -289,7 +289,6 @@
     text-transform: none;
 }
 .mewmory-section-heading > button, .mewmory-section-heading > .mewmory-badge { margin: 0; }
-.mewmory-list { display: flex; flex-direction: column; gap: .75rem; min-width: 0; }
 
 .mewmory-preview {
     padding: 1rem;

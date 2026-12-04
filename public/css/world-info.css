@@ -574,18 +574,6 @@
     }
 }
 
-.world_info_select_block {
-    display: flex;
-    flex-direction: row;
-    align-items: baseline;
-    gap: 5px;
-}
-
-.budget_cap_note {
-    flex-basis: 100%;
-    line-height: 0.1;
-}
-
 #world_popup {
     min-height: 100px;
     min-width: 100px;
@@ -711,16 +699,6 @@
     min-width: 0;
 }
 
-.WIEntryContentAndMemo {
-    width: 100% !important;
-    flex-wrap: nowrap !important;
-    gap: 10px;
-}
-
-.WIEntryContentAndMemo .world_entry_thin_controls {
-    flex: 1;
-}
-
 #wiTopBlock {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
@@ -778,29 +756,6 @@
     border-radius: 16px;
     background: color-mix(in srgb, var(--SmartThemeBodyColor) 4%, transparent);
     border: 1px solid color-mix(in srgb, var(--SmartThemeBorderColor) 74%, transparent);
-}
-
-#world_popup_bottom_holder {
-    display: flex;
-    flex-flow: row;
-    justify-content: space-evenly;
-    align-items: center;
-}
-
-#world_popup_bottom_holder div {
-    width: fit-content;
-    -webkit-user-select: none;
-    user-select: none;
-}
-
-#form_rename_world {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-}
-
-.world_popup_expander {
-    flex-grow: 1;
 }
 
 #world_popup_entries_list {
@@ -1089,10 +1044,6 @@ body.neconyan #WorldInfo .neconyan-entry-editor .neconyan-entry-advanced-content
     body.neconyan #WorldInfo .neconyan-entry-editor .keysecondary { grid-column: 1 / -1; }
 }
 
-body.neconyan #world_popup_editor_host .WIEnteryHeaderControls {
-    grid-template-columns: minmax(0, 1fr);
-}
-
 .world_entry_placement_controls legend {
     grid-column: 1 / -1;
     padding: 0 4px;
@@ -1142,14 +1093,6 @@ body.neconyan #world_popup_editor_host .WIEnteryHeaderControls {
 .disabledWIEntry:not(input):hover {
     opacity: 1;
     filter: grayscale(0.5);
-}
-
-.height32px {
-    height: 32px;
-}
-
-.WIEntryHeaderTitleMobile {
-    display: none;
 }
 
 .WIEntryHeaderMain {
@@ -1217,18 +1160,6 @@ body.neconyan #world_popup_editor_host .WIEnteryHeaderControls {
     background: color-mix(in srgb, var(--sb-color-success, #8ecf7a) 12%, transparent);
 }
 
-.WIEnteryHeaderControls {
-    display: grid;
-    grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(92px, 1fr));
-    gap: 5px;
-    align-items: start;
-    min-width: 0;
-    padding: 5px 7px;
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--SmartThemeBodyColor) 4%, transparent);
-    border: 1px solid color-mix(in srgb, var(--SmartThemeBorderColor) 74%, transparent);
-}
-
 @media screen and (max-width: 1000px) {
     .world_entry .inline-drawer-header,
     .world_entry .inline-drawer-header:hover {
@@ -1248,10 +1179,6 @@ body.neconyan #world_popup_editor_host .WIEnteryHeaderControls {
         align-items: stretch;
     }
 
-    .WIEnteryHeaderControls {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
     .WIEntryHeaderActions {
         justify-content: flex-start;
         width: 100%;
@@ -1260,38 +1187,10 @@ body.neconyan #world_popup_editor_host .WIEnteryHeaderControls {
 }
 
 @media screen and (max-width: 760px) {
-    .WIEnteryHeaderControls {
-        grid-template-columns: 1fr;
-    }
-
     .world_entry .killSwitch {
         width: 100%;
         justify-content: center;
     }
-}
-
-.WIEnteryHeaderControls > [name="PositionBlock"] {
-    min-width: 0;
-}
-
-.WIEnteryHeaderControls .world_entry_form_control {
-    gap: 3px;
-    min-width: 0;
-}
-
-.WIEnteryHeaderControls .world_entry_form_control input,
-.WIEnteryHeaderControls .world_entry_form_control select {
-    width: 100%;
-    max-width: none;
-    min-width: 0;
-    min-height: 28px;
-    padding: 3px 8px;
-}
-
-.WIEnteryHeaderControls input[name="depth"],
-.WIEnteryHeaderControls input[name="order"],
-.WIEnteryHeaderControls input[name="probability"] {
-    text-align: center;
 }
 
 .WIEntryHeaderActions {
@@ -1566,14 +1465,6 @@ select.keyselect+span.select2-container .select2-selection--multiple {
         grid-template-columns: 1fr;
     }
 
-    .WIEnteryHeaderControls {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-
-    .WIEnteryHeaderControls > [name="PositionBlock"] {
-        grid-column: 1 / -1;
-    }
-
     #wiActivationSettings {
         flex-direction: column;
     }
@@ -1617,10 +1508,6 @@ select.keyselect+span.select2-container .select2-selection--multiple {
         min-width: 0;
     }
 
-    .WIEntryContentAndMemo {
-        flex-wrap: wrap !important;
-    }
-
     .world_entry .inline-drawer-header,
     .world_entry .inline-drawer-header:hover {
         grid-template-columns: 1fr;
@@ -1633,10 +1520,6 @@ select.keyselect+span.select2-container .select2-selection--multiple {
     .WIEntryHeaderActions {
         padding-top: 0;
         justify-content: flex-start;
-    }
-
-    .WIEnteryHeaderControls {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 
     .world_entry_form_control.world_entry_form_horizontal {
@@ -2173,28 +2056,6 @@ body.neconyan #WorldInfo.sb-shell-embedded-content #world_popup_entries_list .wo
         font-size: calc(var(--mainFontSize) * 0.68);
     }
 
-    #world_popup_entries_list .WIEnteryHeaderControls {
-        grid-template-columns: minmax(78px, 0.9fr) repeat(3, minmax(44px, 0.52fr));
-        gap: 3px;
-        padding: 2px;
-        border-radius: 7px;
-    }
-
-    #world_popup_entries_list .WIEnteryHeaderControls > [name="PositionBlock"] {
-        grid-column: auto;
-    }
-
-    #world_popup_entries_list .WIEnteryHeaderControls .world_entry_form_control {
-        gap: 1px;
-    }
-
-    #world_popup_entries_list .WIEnteryHeaderControls .world_entry_form_control input,
-    #world_popup_entries_list .WIEnteryHeaderControls .world_entry_form_control select {
-        min-height: 24px;
-        padding: 2px 5px;
-        font-size: calc(var(--mainFontSize) * 0.78);
-    }
-
     #world_popup_entries_list .WIEntryHeaderActions {
         grid-column: 3;
         grid-row: 1;
@@ -2322,14 +2183,6 @@ body.neconyan #WorldInfo.sb-shell-embedded-content #world_popup_entries_list .wo
         grid-template-columns: 1fr;
         gap: 3px;
     }
-
-    #world_popup_entries_list .WIEnteryHeaderControls {
-        grid-template-columns: minmax(78px, 0.9fr) repeat(3, minmax(44px, 0.52fr));
-    }
-
-    #world_popup_entries_list .WIEnteryHeaderControls > [name="PositionBlock"] {
-        grid-column: auto;
-    }
 }
 
 @media screen and (max-width: 620px) {
@@ -2340,10 +2193,6 @@ body.neconyan #WorldInfo.sb-shell-embedded-content #world_popup_entries_list .wo
     .WIEntryTitleAndStatus select[name="entryStateSelector"] {
         width: 100%;
         min-width: 96px;
-    }
-
-    .WIEnteryHeaderControls {
-        grid-template-columns: 1fr;
     }
 
     #wiCheckboxes .checkbox_label {
@@ -2366,25 +2215,9 @@ body.neconyan #WorldInfo.sb-shell-embedded-content #world_popup_entries_list .wo
         grid-template-columns: 1fr;
     }
 
-    #WorldInfo.sb-shell-embedded-content .WIEnteryHeaderControls {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-
-    #WorldInfo.sb-shell-embedded-content .WIEnteryHeaderControls > [name="PositionBlock"] {
-        grid-column: 1 / -1;
-    }
-
     #WorldInfo.sb-shell-embedded-content #world_popup_entries_list .WIEntryHeaderBody {
         grid-template-columns: 1fr;
         gap: 3px;
-    }
-
-    #WorldInfo.sb-shell-embedded-content #world_popup_entries_list .WIEnteryHeaderControls {
-        grid-template-columns: minmax(78px, 0.9fr) repeat(3, minmax(44px, 0.52fr));
-    }
-
-    #WorldInfo.sb-shell-embedded-content #world_popup_entries_list .WIEnteryHeaderControls > [name="PositionBlock"] {
-        grid-column: auto;
     }
 
     #WorldInfo.sb-shell-embedded-content #wiActivationSettings {
@@ -2478,10 +2311,6 @@ body.neconyan #WorldInfo.sb-shell-embedded-content #world_popup_entries_list .wo
         min-width: 0;
     }
 
-    #WorldInfo.sb-shell-embedded-content .WIEntryContentAndMemo {
-        flex-wrap: wrap !important;
-    }
-
     #WorldInfo.sb-shell-embedded-content .world_entry .inline-drawer-header,
     #WorldInfo.sb-shell-embedded-content .world_entry .inline-drawer-header:hover {
         grid-template-columns: 1fr;
@@ -2494,11 +2323,6 @@ body.neconyan #WorldInfo.sb-shell-embedded-content #world_popup_entries_list .wo
     #WorldInfo.sb-shell-embedded-content .WIEntryHeaderActions {
         padding-top: 0;
         justify-content: flex-start;
-    }
-
-    #WorldInfo.sb-shell-embedded-content .WIEnteryHeaderControls,
-    #WorldInfo.sb-shell-embedded-content #world_popup_entries_list .WIEnteryHeaderControls {
-        grid-template-columns: 1fr;
     }
 
     #WorldInfo.sb-shell-embedded-content .world_entry_form_control.world_entry_form_horizontal {

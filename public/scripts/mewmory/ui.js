@@ -3115,7 +3115,7 @@ function loadMewmoryStyles() {
     if (!style) {
         style = document.createElement('link');
         style.id = 'mewmory-css';
-        style.href = 'css/mewmory.css?v=20261204-companion-chrome-hold';
+        style.href = 'css/mewmory.css?v=20261205-remove-dead-code';
         document.head.append(style);
     }
     if (style.rel !== 'stylesheet') {
