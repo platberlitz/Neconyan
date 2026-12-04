@@ -1354,12 +1354,21 @@ body.sbterm #form_sheld.isExecutingCommandsFromChatInput {
 }
 
 /* Both chat bars read as quiet terminal strips — hairline separators and
-   monochrome glyphs — instead of the host's bordered chip grids. */
+   monochrome glyphs — instead of the host's bordered chip grids. The bar
+   keeps the host's own control sizes, which follow the bottom bar scale. */
 body.sbterm #sb-bottom-chat-bar {
     background: var(--sbterm-bg-alt) !important;
     border: 0 !important;
     border-block-start: 1px solid color-mix(in oklch, var(--sbterm-border) 45%, transparent) !important;
     color: var(--sbterm-fg) !important;
+}
+
+/* Phones: the same inline padding the host's cat panel gives the bar, so the
+   persona portrait keeps its margin from the frame. */
+@media screen and (max-width: 768px) {
+    body.neconyan.sbterm #sb-bottom-chat-bar {
+        padding-inline: 3px;
+    }
 }
 
 body.sbterm .sb-bottom-chat-search-field {
@@ -2370,12 +2379,6 @@ body.sbterm.sbterm-minimal .recentChat .avatar {
        outgrows the message and Copy wraps onto a second line. */
     body.sbterm #chat :is(.mes_button, .extraMesButtons > div, .swipe_left, .swipe_right):not(.neconyan-labelled-control) {
         --sb-message-icon-size: var(--sb-mobile-touch-target, 44px);
-    }
-
-    body.sbterm #sb-bottom-chat-bar {
-        --sb-bottom-chat-mobile-button-size: var(--sb-mobile-touch-target, 44px);
-        --sb-bottom-chat-mobile-select-height: var(--sb-mobile-touch-target, 44px);
-        --sb-bottom-chat-mobile-persona-size: var(--sb-mobile-touch-target, 44px);
     }
 
     body.sbterm #top-bar #sb-topbar-inner {
