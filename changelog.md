@@ -40,6 +40,7 @@
 - Opening a lorebook on a phone no longer shifts the entry list down a moment later when the **Health** and token meter buttons appear in the toolbar, so tapping **Edit** straight away opens the entry you tapped.
 - **Catelier** can now read lorebooks as read-only **Reference context** while it writes or edits a card (pick them from a searchable list in **Dossier**, **Lorebooks** and **Writing partner**, or include the lorebooks switched on globally), checks very large lorebooks on demand for the entries a request needs, and can **Web search** with the provider you already set up for **Scratchpad**, showing its **Sources** under the reply; **Attach existing** in **Lorebooks** is now a searchable list.
 - The **Rename**, **Author's Note**, **Image** and **Export** buttons on the persona page are now the same size and line up in even rows, and the **Description** tab label no longer gets cut off in Hypr Glow.
+- Fixed **Roleplay** replies, **Agents**, **Quick Image Gen**, captions and character sprite lists failing with a misleading 'could not read its saved reply records' message on accounts whose settings file grew past 8 MiB; settings up to 64 MiB now load, and a larger file says so plainly.
 
 ### Merged Staging PRs
 - PR #1053 (2026-11-29) `fix(i18n): localise dynamic interface captions`
@@ -96,6 +97,7 @@
 - PR #1105 (2026-12-03) `fix(personas): even up action buttons and unclip the Description tab`
 - PR #1106 (2026-12-04) `chore(release): prepare 1.6.2`
 - PR #1107 (2026-12-04) `test(e2e): fix Chromium 159 and test isolation failures`
+- PR #1108 (2026-12-04) `fix(settings): read settings up to 64 MiB and name oversized files`
 
 ## v1.6.1
 

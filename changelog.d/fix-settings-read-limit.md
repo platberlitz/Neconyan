@@ -1,1 +1,0 @@
-Fixed **Roleplay** replies, **Agents**, **Quick Image Gen**, captions and character sprite lists failing with a misleading 'could not read its saved reply records' message on accounts whose settings file grew past 8 MiB; settings up to 64 MiB now load, and a larger file says so plainly.
