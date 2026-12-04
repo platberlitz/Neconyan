@@ -9,7 +9,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { buildPartnerChimeDirective, CHIME_DIRECTIVE_MARKER, chooseChimePartners, getRecentlySilentMentionedPartnerFromThread, selectChimePartners } from '../../public/scripts/neconyan-conversation/partners-utils.js';
+import { buildPartnerChimeDirective, CHIME_DIRECTIVE_MARKER, selectChimePartners } from '../../public/scripts/neconyan-conversation/partners-utils.js';
 import { getCurrentActivityFromSchedule } from '../../public/scripts/neconyan-conversation/schedule-utils.js';
 import { clamp, parsePositiveInt } from '../endpoints/conversation-utils.js';
 import { manualActivity } from './conversation-participants.js';
@@ -20,11 +20,9 @@ const DEFAULT_INACTIVITY_THRESHOLD = 120;
 const DEFAULT_MAX_FOLLOWUPS = 3;
 const DEFAULT_AUTO_CHAT_COOLDOWN = 10;
 export const REMINDER_RETRY_DELAY_MS = 60000;
-const PARTNER_FOLLOWUP_RECENT_WINDOW = 6;
 const AT_AUTO_CHAT_MARKER = 'auto_chat_at';
 const LAST_IDLE_SESSION_PREFIX = 'sb_conv_last_idle_session_';
 const LAST_CHIME_SESSION_PREFIX = 'sb_conv_last_chime_session_';
-const SCHEDULE_TRIGGER_LIMIT = 100;
 const SCHEDULE_GRACE_MINUTES = 5;
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -45,15 +43,6 @@ function finiteNumber(value, fallback) {
 
 function positiveSettings(value, fallback, min = 0) {
     return clamp(parsePositiveInt(value, fallback, min), min, 100000);
-}
-
-function scheduleTriggerCap(triggers) {
-    const keys = Object.keys(triggers || {});
-    if (keys.length <= SCHEDULE_TRIGGER_LIMIT) return triggers || {};
-    const sorted = keys.sort((a, b) => finiteNumber(triggers[a], 0) - finiteNumber(triggers[b], 0));
-    const trimmed = {};
-    for (const key of sorted.slice(keys.length - SCHEDULE_TRIGGER_LIMIT)) trimmed[key] = triggers[key];
-    return trimmed;
 }
 
 /** The clock fields the browser reads locally, resolved in the user's named zone. */
@@ -267,29 +256,6 @@ export function selectConversationProactiveMessage({ settings = {}, branch = nul
         { followupCount: sentCount + 1, markAutoMessage: true });
 }
 
-function mergePartnerRecords(settings, partners, group, threadAvatar) {
-    const records = new Map();
-    for (const partner of partners || []) {
-        if (partner?.avatar) records.set(partner.avatar, { avatar: partner.avatar, name: partner.name || partner.avatar, status: partner.status || 'online' });
-    }
-    for (const raw of String(settings.multi_char_names || '').split(',')) {
-        const name = raw.trim();
-        if (!name) continue;
-        const found = [...(partners || [])].find(partner => partner?.name === name || partner?.avatar === name);
-        if (found?.avatar && found.avatar !== threadAvatar) records.set(found.avatar, { avatar: found.avatar, name: found.name, status: found.status || 'online' });
-    }
-    return [...records.values()].filter(record => record.avatar !== threadAvatar);
-}
-
-function recentlySilentMentionedPartner(partners, messages) {
-    return getRecentlySilentMentionedPartnerFromThread(messages, partners, PARTNER_FOLLOWUP_RECENT_WINDOW);
-}
-
-/** Who chimes in: up to two partners, mentioning and least-recent first. */
-export function chooseConversationChimePartners({ partners = [], messages = [], mentioned = null, random = Math.random } = {}) {
-    return chooseChimePartners(partners, messages, mentioned, 2, random);
-}
-
 /** A chime occurrence when the thread is quiet or a partner was mentioned. */
 export function selectConversationChime({ settings = {}, branch = null, target = null, partners = [], hostName = 'The host', userName = 'User', now = Date.now(), random = Math.random } = {}) {
     if (!branch || !target || !partners.length) return null;
@@ -356,4 +322,4 @@ export function selectNextConversationThreadAutomation({ settings = {}, branch =
     return characterChat && !taken(characterChat.key) ? characterChat : null;
 }
 
-export const testExports = { mergePartnerRecords, recentlySilentMentionedPartner, buildProactiveDirective, scheduleTriggerCap, REMINDER_RETRY_DELAY_MS };
+export const testExports = { buildProactiveDirective, REMINDER_RETRY_DELAY_MS };

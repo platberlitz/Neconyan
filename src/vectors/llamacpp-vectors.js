@@ -3,7 +3,7 @@ import urlJoin from 'url-join';
 import { setAdditionalHeadersByType } from '../additional-headers.js';
 import { TEXTGEN_TYPES } from '../constants.js';
 import { trimV1 } from '../util.js';
-import { createSingleVectorFn, extractOpenAIEmbeddings, readEmbeddingResponse } from './common.js';
+import { extractOpenAIEmbeddings, readEmbeddingResponse } from './common.js';
 
 /**
  * Gets the vector for the given text from LlamaCpp
@@ -31,12 +31,3 @@ export async function getLlamaCppBatchVector(texts, apiUrl, directories, { fetch
     const data = await readEmbeddingResponse(response, 'LlamaCpp');
     return extractOpenAIEmbeddings(data, 'LlamaCpp');
 }
-
-/**
- * Gets the vector for the given text from LlamaCpp
- * @param {string} text - The text to get the vector for
- * @param {string} apiUrl - The API URL
- * @param {import('../users.js').UserDirectoryList} directories - The directories object for the user
- * @returns {Promise<number[]>} - The vector for the text
- */
-export const getLlamaCppVector = createSingleVectorFn(getLlamaCppBatchVector);

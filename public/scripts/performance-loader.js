@@ -12,10 +12,6 @@ function activateDeferredStyles() {
     }
 }
 
-function loadWideFontFallbacks() {
-    activateDeferredStyles();
-}
-
 function scheduleIdleWork(callback) {
     if ('requestIdleCallback' in window) {
         window.requestIdleCallback(callback, { timeout: 2500 });
@@ -26,12 +22,9 @@ function scheduleIdleWork(callback) {
 }
 
 window.NeconyanLoadStylesheet = activateDeferredStyles;
-window.NeconyanLoadWideFontFallbacks = loadWideFontFallbacks;
 
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => scheduleIdleWork(activateDeferredStyles), { once: true });
 } else {
     scheduleIdleWork(activateDeferredStyles);
 }
-
-scheduleIdleWork(loadWideFontFallbacks);

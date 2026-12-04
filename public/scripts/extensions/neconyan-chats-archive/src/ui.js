@@ -24,7 +24,6 @@ import {
     fetchArchiveFile,
     iterateArchiveInventoryPages,
     ORGANIZATION_FILE_NAME,
-    releaseArchiveSession,
     saveOrganization,
     searchArchive,
 } from './api.js';
@@ -527,7 +526,8 @@ export async function openArchive(ctx, opener = null, { archiveHash = null } = {
         state.organizationLoadAbort?.abort();
         state.cleanup?.();
         await flushOrganization(ctx, state, ui);
-        const releasing = releaseArchiveReadSession(ctx, state);
+        state.archiveReadToken = null;
+        state.orphanScanReadToken = null;
         if (popup === instance) {
             popup = null;
         }
@@ -535,7 +535,6 @@ export async function openArchive(ctx, opener = null, { archiveHash = null } = {
             const returnTarget = opener?.isConnected ? opener : document.getElementById('sbca_drawer_button');
             returnTarget?.focus({ preventScroll: true });
         }
-        void releasing;
     }
 }
 
@@ -2959,7 +2958,6 @@ async function scanOrphans(ctx, state, ui) {
     setStatus(ui, tr(ctx, 'Scanning for missing-character and unlinked-group chats...'));
 
     const previousRows = state.orphanRows;
-    const previousToken = state.archiveReadToken;
     const nextRows = [];
     const known = new Set();
     let invalidRows = 0;
@@ -3014,7 +3012,6 @@ async function scanOrphans(ctx, state, ui) {
         if (inventoryErrors + invalidRows > 0) {
             setStatus(ui, `${ui.status.textContent} ${tr(ctx, 'Some orphan records could not be read.')}`);
         }
-        void releaseArchiveToken(ctx, previousToken);
     } catch (error) {
         if (!state.closed && state.scanAbort === controller) {
             state.orphanRows = previousRows;
@@ -3049,26 +3046,6 @@ async function scanOrphans(ctx, state, ui) {
             }
         }
     }
-}
-
-async function releaseArchiveToken(ctx, token, cursor = null) {
-    if (!token && !cursor) {
-        return;
-    }
-    try {
-        await releaseArchiveSession(ctx, { token, cursor });
-    } catch (error) {
-        console.warn('[Chat Archive] orphan scan token already expired:', error);
-    }
-}
-
-async function releaseArchiveReadSession(ctx, state) {
-    const token = state.archiveReadToken;
-    const pendingToken = state.orphanScanReadToken;
-    state.archiveReadToken = null;
-    state.orphanScanReadToken = null;
-    await Promise.all([...new Set([token, pendingToken].filter(Boolean))]
-        .map(readToken => releaseArchiveToken(ctx, readToken)));
 }
 
 async function runDeepSearch(ctx, state, ui) {

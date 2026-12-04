@@ -405,11 +405,6 @@ export function attachModelListSearch(select, options = {}) {
     return list;
 }
 
-/** @param {HTMLSelectElement | null} select */
-export function hasModelListSearch(select) {
-    return Boolean(select && lists.has(select));
-}
-
 /**
  * Updates the highlighted row after a silent programmatic value change.
  * @param {HTMLSelectElement | null} select

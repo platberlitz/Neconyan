@@ -41,10 +41,6 @@ export function getConversationMessageRevision(message) {
     }));
 }
 
-export function getConversationMessagesRevision(messages) {
-    return JSON.stringify((Array.isArray(messages) ? messages : []).map(getConversationMessageRevision));
-}
-
 /** Capture message identities for the server: the id plus the revision seen. */
 export function createConversationMessageAnchors(messages) {
     return (Array.isArray(messages) ? messages : [])

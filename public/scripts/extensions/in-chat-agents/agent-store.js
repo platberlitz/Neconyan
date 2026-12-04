@@ -771,10 +771,6 @@ export function getActiveConnectionProfile() {
     return selectedConnectionManagerProfile || '';
 }
 
-export function getDefaultConnectionProfile() {
-    return getActiveConnectionProfile();
-}
-
 export function resolveConnectionProfile(profileId = '') {
     const explicitProfileId = normalizeConnectionProfileId(profileId);
     if (explicitProfileId) {

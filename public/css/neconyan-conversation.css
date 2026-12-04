@@ -279,13 +279,6 @@
     color: var(--SmartThemeBodyColor);
 }
 
-.sb-conversation-rail-title {
-    margin-block-start: 4px;
-    font-size: var(--sb-type-title);
-    font-weight: var(--sb-weight-title);
-    line-height: var(--sb-line-title);
-}
-
 .sb-conversation-pals-list {
     min-block-size: 0;
     display: flex;
@@ -671,18 +664,6 @@
 
 .sb-conversation-thread-empty p {
     margin: 5px 0 0;
-}
-
-.sb-conversation-thread-empty-icon {
-    inline-size: 40px;
-    block-size: 40px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid color-mix(in srgb, var(--sb-accent) 28%, var(--sb-shell-border));
-    border-radius: var(--sb-radius-button, 14px);
-    background: color-mix(in srgb, var(--sb-accent) 12%, transparent);
-    color: color-mix(in srgb, var(--sb-accent) 84%, var(--SmartThemeBodyColor));
 }
 
 .sb-conversation-tools {
@@ -1513,13 +1494,6 @@
     line-height: var(--sb-line-title);
 }
 
-.sb-conversation-settings-subtitle {
-    margin-block-start: 5px;
-    color: color-mix(in srgb, var(--SmartThemeBodyColor) 66%, transparent);
-    font-size: var(--sb-type-control);
-    line-height: var(--sb-line-body);
-}
-
 .sb-conversation-settings-body {
     min-block-size: 0;
     display: flex;
@@ -1557,8 +1531,7 @@
     display: none !important;
 }
 
-.sb-conversation-field-stack > label,
-.sb-conversation-field-label {
+.sb-conversation-field-stack > label {
     color: color-mix(in srgb, var(--SmartThemeBodyColor) 74%, transparent);
     font-size: var(--sb-type-meta);
     font-weight: var(--sb-weight-control);
@@ -2101,14 +2074,6 @@
     cursor: pointer;
 }
 
-.sb-conversation-partner-profile-wrap {
-    min-inline-size: 0;
-}
-
-.sb-conversation-partner-profile {
-    inline-size: 100%;
-}
-
 .sb-conversation-partner-name {
     overflow: hidden;
     font-size: var(--sb-type-caption);
@@ -2315,7 +2280,6 @@
     max-inline-size: min(72%, 560px);
 }
 
-.sb-conversation-message[data-role='system'] .sb-conversation-message-avatar-wrap,
 .sb-conversation-message[data-role='system'] .sb-conversation-message-meta {
     display: none;
 }
@@ -2797,12 +2761,6 @@
     font-size: var(--sb-type-caption, 0.9em);
     padding: 6px 8px;
     height: 32px;
-}
-.sb-schedule-modal-delete {
-    color: var(--sb-color-danger, #ff4a4a);
-}
-.sb-schedule-modal-delete:hover {
-    background-color: color-mix(in srgb, var(--sb-color-danger) 15%, transparent);
 }
 @keyframes sb-scale-up {
     from {

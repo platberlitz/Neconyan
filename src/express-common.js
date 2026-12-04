@@ -120,21 +120,6 @@ export function getIpFromRequest(req) {
 }
 
 /**
- * Gets the IP address of the client when behind reverse proxy using x-real-ip header, falls back to socket remote address.
- * This function should be used when the application is running behind a reverse proxy (e.g., Nginx, traefik, Caddy...).
- * @param {import('express').Request} req Request object
- * @returns {string} IP address of the client
- */
-export function getRealIpFromHeader(req) {
-    if (isTrustedProxyPeer(req) && req?.headers?.['x-real-ip']) {
-        const raw = req.headers['x-real-ip'].toString().trim();
-        return normalizeIpAddress(raw) ?? raw;
-    }
-
-    return getIpFromRequest(req);
-}
-
-/**
  * Get the client IP address from the request headers when the direct peer is a trusted proxy.
  * Evaluates X-Forwarded-For (walking right-to-left to the first non-trusted hop) before
  * single-value headers so a proxy-appended X-Forwarded-For chain cannot be shadowed by a

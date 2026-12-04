@@ -351,21 +351,6 @@ export function clearConversationReplyTarget() {
     renderConversationComposerReplyPreview();
 }
 
-export function consumeConversationReplyTarget(avatar = getCurrentCharAvatar(), { branchId = '', groupId = getConversationGroupIdForAvatar(avatar), personaId = getConversationPersonaId() } = {}) {
-    const target = getActiveConversationReplyTarget(avatar, { branchId, groupId, personaId });
-    if (!target) {
-        return null;
-    }
-
-    clearConversationReplyTarget();
-    const reference = { ...target };
-    delete reference.avatar;
-    delete reference.branchId;
-    delete reference.groupId;
-    delete reference.personaId;
-    return reference;
-}
-
 function createConversationMessageElement(message, { avatar, groupId, settings, index, fingerprint }) {
     const item = document.createElement('article');
     item.className = 'sb-conversation-message';

@@ -46,13 +46,6 @@
     gap: 12px;
 }
 
-#right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_chats_block .sb-group-settings-title {
-    font-family: var(--sb-font-display, var(--mainFontFamily));
-    font-size: 1.05em;
-    letter-spacing: 0.01em;
-    color: var(--neco-ink, var(--SmartThemeBodyColor));
-}
-
 /* ---- Group editor header title wrapping ---- */
 #right-nav-panel.openDrawer[data-menu-type="group_edit"] #right-nav-panel-tabs,
 #right-nav-panel[data-menu-type="group_edit"] #right-nav-panel-tabs {
@@ -267,14 +260,6 @@
     display: none;
 }
 
-#right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_chats_block #rm_group_filter_row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-}
-
-#right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_chats_block #rm_group_filter_row > input,
 #right-nav-panel:is([data-menu-type="group_create"], [data-menu-type="group_edit"]) #rm_group_chats_block #rm_group_members_filter {
     flex: 1 1 160px;
     min-width: 0;
@@ -791,8 +776,7 @@ body.neconyan #right-nav-panel #rm_group_chats_block #rm_group_add_members .grou
 }
 
 #group_scene_panel > small,
-#group_scene_start_hint,
-#group_scene_hint {
+#group_scene_start_hint {
     display: block;
     font-size: 0.82em;
     line-height: 1.4;
@@ -880,7 +864,6 @@ body.neconyan #right-nav-panel #rm_group_chats_block #rm_group_add_members .grou
     background: color-mix(in srgb, var(--neco-ginger, var(--SmartThemeQuoteColor)) 10%, var(--neco-raised, transparent));
 }
 
-#group_speaker_controls .group_speaker_avatar.is-away,
 #group_speaker_controls .group_speaker_avatar.is-disabled {
     border-style: dashed;
     opacity: 0.6;

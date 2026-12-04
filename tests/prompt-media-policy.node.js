@@ -174,8 +174,8 @@ test('a Conversation branch names the branch control; Roleplay keeps the chat me
     const client = readFileSync(new URL('../public/scripts/prompt-media-client.js', import.meta.url), 'utf8');
     assert.ok(client.includes('{ chatScope: \'branch\' });\n    }\n    return browserPromptMediaContext();'), 'effectiveBrowserPromptMediaContext passes the branch scope when Conversation is open');
     const prompt = readFileSync(new URL('../public/scripts/neconyan-conversation/prompt.js', import.meta.url), 'utf8');
-    assert.equal(prompt.split('browserPromptMediaContext(').length - 1, 2);
-    assert.equal(prompt.split('?? {}, { chatScope: \'branch\' })').length - 1, 2, 'both Conversation prompt paths pass the branch scope');
+    assert.equal(prompt.split('browserPromptMediaContext(').length - 1, 1);
+    assert.equal(prompt.split('?? {}, { chatScope: \'branch\' })').length - 1, 1, 'the Conversation prompt path passes the branch scope');
     const participants = readFileSync(new URL('../src/generation/conversation-participants.js', import.meta.url), 'utf8');
     assert.ok(participants.includes('{ backend: material.backend, chatScope: \'branch\' }'), 'the server Conversation path passes it too');
     const recovery = readFileSync(new URL('../src/roleplay-image-recovery.js', import.meta.url), 'utf8');

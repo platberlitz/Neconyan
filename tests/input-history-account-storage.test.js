@@ -42,10 +42,6 @@ await jest.unstable_mockModule('../public/scripts/slash-commands/SlashCommandPar
     SlashCommandParser: { addCommandObject: jest.fn() },
 }));
 
-await jest.unstable_mockModule('../public/scripts/extensions/input-history/lib/wait.js', () => ({
-    waitForFrame: jest.fn(async () => {}),
-}));
-
 await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
     t: strings => strings.join(''),
 }));

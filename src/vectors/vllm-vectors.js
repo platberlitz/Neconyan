@@ -3,7 +3,7 @@ import urlJoin from 'url-join';
 import { setAdditionalHeadersByType } from '../additional-headers.js';
 import { TEXTGEN_TYPES } from '../constants.js';
 import { trimV1 } from '../util.js';
-import { createSingleVectorFn, extractOpenAIEmbeddings, readEmbeddingResponse } from './common.js';
+import { extractOpenAIEmbeddings, readEmbeddingResponse } from './common.js';
 
 /**
  * Gets the vector for the given text from VLLM
@@ -32,13 +32,3 @@ export async function getVllmBatchVector(texts, apiUrl, model, directories, { fe
     const data = await readEmbeddingResponse(response, 'VLLM');
     return extractOpenAIEmbeddings(data, 'VLLM');
 }
-
-/**
- * Gets the vector for the given text from VLLM
- * @param {string} text - The text to get the vector for
- * @param {string} apiUrl - The API URL
- * @param {string} model - The model to use
- * @param {import('../users.js').UserDirectoryList} directories - The directories object for the user
- * @returns {Promise<number[]>} - The vector for the text
- */
-export const getVllmVector = createSingleVectorFn(getVllmBatchVector);

@@ -81,5 +81,3 @@ export function readImageArtifact(directories, id, name) {
         throw fail('The saved image file is damaged or missing.');
     }
 }
-
-export const imageArtifactStore = Object.freeze({ readResult: readImageArtifact, writeResult: writeImageArtifact });

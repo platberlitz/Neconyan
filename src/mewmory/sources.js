@@ -218,16 +218,6 @@ export async function loadCurrentState(directories, locator, options) {
 
 const PROCESSING_ROLES = ['extractor', 'pawspective'];
 
-/** True when a resolved profile-backed source or model differs from the one stored for this semantic role version. */
-export function roleIdentityChanged(state, config) {
-    return PROCESSING_ROLES.some(name => {
-        const live = resolvedRoleIdentity(config, name);
-        const stored = state.roleIdentities?.[name];
-        const saved = typeof stored === 'string' ? stored : stored?.[roleVersion(config, name)];
-        return Boolean(live && saved != null && saved !== live);
-    });
-}
-
 /** Every value the synchronise folds in from the Mewmory configuration. */
 function foldedPolicy(config) {
     const policy = processingVersion(config);

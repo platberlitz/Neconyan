@@ -1,6 +1,6 @@
 import fetch from 'node-fetch';
 import { SECRET_KEYS, readSecret } from '../endpoints/secrets.js';
-import { createSingleVectorFn, readEmbeddingResponse } from './common.js';
+import { readEmbeddingResponse } from './common.js';
 
 const SOURCES = {
     'nomicai': {
@@ -55,12 +55,3 @@ export async function getNomicAIBatchVector(texts, source, directories, { fetchI
 
     return data.embeddings;
 }
-
-/**
- * Gets the vector for the given text from an OpenAI compatible endpoint.
- * @param {string} text - The text to get the vector for
- * @param {string} source - The source of the vector
- * @param {import('../users.js').UserDirectoryList} directories - The directories object for the user
- * @returns {Promise<number[]>} - The vector for the text
- */
-export const getNomicAIVector = createSingleVectorFn(getNomicAIBatchVector);

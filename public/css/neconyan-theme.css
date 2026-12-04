@@ -13,11 +13,9 @@
     --sb-z-base: 0;
     --sb-z-raised: 10;
     --sb-z-dropdown: 100;
-    --sb-z-sticky: 500;
     --sb-z-shell: 1000;
     --sb-z-shell-panel: 1100;
     --sb-z-shell-sidebar: 1200;
-    --sb-z-overlay: 2000;
     --sb-z-modal: 3000;
     --sb-z-modal-content: 3100;
     --sb-z-popout: 4000;
@@ -53,13 +51,6 @@
     --sb-safe-area-bottom: env(safe-area-inset-bottom, 0px);
     --sb-mobile-safe-area-bottom: max(34px, env(safe-area-inset-bottom, 0px));
     --sb-mobile-touch-target: 44px;
-    --sb-everforest-dusk-main: rgba(131, 179, 142, 1);
-    --sb-everforest-dusk-soft: rgba(161, 209, 172, 1);
-    --sb-everforest-dusk-surface: rgba(55, 60, 63, 1);
-    --sb-everforest-dawn-main: rgba(214, 93, 14, 1);
-    --sb-everforest-dawn-soft: rgba(238, 146, 87, 1);
-    --sb-everforest-dawn-surface: rgba(255, 247, 238, 1);
-    --sb-rose-main: rgba(235, 188, 186, 1);
     --sb-accent: color-mix(in srgb, var(--SmartThemeQuoteColor) 62%, var(--SmartThemeBodyColor) 38%);
     --sb-accent-soft: color-mix(in srgb, var(--SmartThemeUnderlineColor) 60%, var(--SmartThemeQuoteColor) 40%);
     --color-primary: var(--sb-accent);
@@ -72,9 +63,6 @@
     --sb-accent-soft-ink: color-mix(in srgb, var(--sb-accent-soft) 76%, var(--SmartThemeBodyColor) 24%);
     --sb-surface-elevated: color-mix(in srgb, var(--SmartThemeBlurTintColor) 90%, var(--SmartThemeChatTintColor) 10%);
     --sb-surface-elevated-soft: color-mix(in srgb, var(--SmartThemeBlurTintColor) 94%, var(--SmartThemeBodyColor) 6%);
-    --sb-surface-highlight: color-mix(in srgb, var(--SmartThemeBodyColor) 7%, transparent);
-    --sb-panel-strong: color-mix(in srgb, var(--SmartThemeBlurTintColor) 90%, transparent);
-    --sb-panel-soft: color-mix(in srgb, var(--SmartThemeBodyColor) 5%, transparent);
 
     --sb-shell-surface: color-mix(in srgb, var(--SmartThemeBlurTintColor) 97%, transparent);
     --sb-shell-main-bg: color-mix(in srgb, var(--SmartThemeBlurTintColor) 93%, transparent);
@@ -97,7 +85,6 @@
     --sb-button-hover: color-mix(in srgb, var(--SmartThemeQuoteColor) 8%, var(--SmartThemeBodyColor) 4%);
     --sb-topbar-surface-bg: var(--sb-fixed-surface-bg);
     --sb-chatbar-surface-bg: var(--sb-fixed-surface-bg);
-    --sb-mobile-overlay-bg: color-mix(in srgb, var(--sb-shell-main-bg) 96%, transparent);
     --sb-mobile-panel-bg: color-mix(in srgb, var(--sb-shell-surface) 96%, transparent);
     --sb-positive-fg: color-mix(in srgb, var(--SmartThemeQuoteColor) 82%, white);
     --sb-positive-bg: color-mix(in srgb, var(--SmartThemeQuoteColor) 22%, transparent);
@@ -107,8 +94,6 @@
     --sb-state-favorite-bg: color-mix(in srgb, var(--sb-state-favorite) 14%, var(--sb-button-bg));
     --sb-state-favorite-border: color-mix(in srgb, var(--sb-state-favorite) 40%, var(--sb-shell-border));
     --sb-state-attention: color-mix(in srgb, var(--color-danger, var(--sb-color-danger)) 86%, var(--SmartThemeBodyColor) 14%);
-    --sb-state-attention-bg: color-mix(in srgb, var(--sb-state-attention) 18%, transparent);
-    --sb-state-attention-border: color-mix(in srgb, var(--sb-state-attention) 44%, transparent);
     --sb-state-active-bg: color-mix(in srgb, var(--color-primary, var(--sb-accent)) 16%, var(--sb-button-bg));
     --sb-state-active-border: color-mix(in srgb, var(--color-primary, var(--sb-accent)) 50%, var(--sb-shell-border));
     --sb-state-active-shadow: color-mix(in srgb, var(--color-primary, var(--sb-accent)) 34%, transparent);
@@ -133,11 +118,8 @@
     --sb-ambient-a: color-mix(in srgb, var(--SmartThemeQuoteColor) 12%, transparent);
     --sb-ambient-b: color-mix(in srgb, var(--SmartThemeUnderlineColor) 9%, transparent);
     --sb-shell-surface-opacity: 0;
-    --sb-shell-surface-opacity-percent: 0%;
     --sb-shell-card-opacity: 1;
     --sb-shell-control-opacity: 1;
-    --sb-shell-overlay-opacity: 1;
-    --sb-page-surface-opacity: 0;
     --sb-page-card-opacity: .12;
     --sb-page-control-opacity: .22;
     --sb-page-overlay-opacity: .08;
@@ -173,14 +155,11 @@ input[type="submit"] {
 }
 
 .zoomed_avatar_container,
-.avatar_zoom_container,
-.zoomed_avatar,
-.avatar_zoom {
+.zoomed_avatar {
     z-index: calc(var(--sb-z-modal-content) + 5) !important;
 }
 
-.zoomed_avatar > .zoomed_avatar_container,
-.zoomed_avatar > .avatar_zoom_container {
+.zoomed_avatar > .zoomed_avatar_container {
     position: relative;
     z-index: 0 !important;
 }
@@ -356,13 +335,8 @@ body:is(.firefox-macos, .chrome-macos) #top-bar::before {
  * the top-bar stack, which shows up as a dark block in the center header area.
  * Keep the header surface simple for those platform/browser combinations.
  */
-body:is(.firefox-macos, .chrome-macos, .safari-macos) #sb-topbar-stack,
-body:is(.firefox-macos, .chrome-macos, .safari-macos) #sb-chatbar-layer {
+body:is(.firefox-macos, .chrome-macos, .safari-macos) #sb-topbar-stack {
     contain: none !important;
-}
-
-body:is(.firefox-macos, .chrome-macos) #sb-chatbar-layer {
-    will-change: auto !important;
 }
 
 /* Safari on macOS can show a sub-pixel border artifact with backdrop-filter. */
@@ -1741,7 +1715,6 @@ body.bubblechat .mes[is_user='true'] .mes_block {
         --sb-card-bg: var(--sb-mobile-default-card-solid);
         --sb-topbar-surface-bg: var(--sb-mobile-default-surface-solid);
         --sb-chatbar-surface-bg: var(--sb-mobile-default-surface-solid);
-        --sb-mobile-overlay-bg: var(--sb-mobile-default-surface-solid);
         --sb-mobile-panel-bg: var(--sb-mobile-default-surface-solid);
         --sb-input-bg: color-mix(in srgb, var(--SmartThemeBlurTintColor) 96%, var(--SmartThemeBodyColor) 4%);
     }
@@ -1754,7 +1727,6 @@ body.bubblechat .mes[is_user='true'] .mes_block {
             --sb-mobile-default-input-solid: rgb(from var(--SmartThemeChatTintColor) r g b / 0.96);
             --sb-chat-surface-source: rgb(from var(--SmartThemeBlurTintColor) r g b / 0.98);
             --sb-chatbar-surface-bg: rgb(from var(--SmartThemeBlurTintColor) r g b / 0.98);
-            --sb-mobile-overlay-bg: rgb(from var(--SmartThemeBlurTintColor) r g b / 0.98);
             --sb-mobile-panel-bg: rgb(from var(--SmartThemeBlurTintColor) r g b / 0.98);
         }
     }
@@ -1781,11 +1753,9 @@ body.bubblechat .mes[is_user='true'] .mes_block {
 
     :root:not([data-sb-theme]) #top-bar::before,
     :root:not([data-sb-theme]) #send_form::before,
-    :root:not([data-sb-theme]) #sb-chatbar::before,
     :root:not([data-sb-theme]) #sb-mobile-chat-tools-panel::before,
     :root[data-sb-theme='clean-minimal'] #top-bar::before,
     :root[data-sb-theme='clean-minimal'] #send_form::before,
-    :root[data-sb-theme='clean-minimal'] #sb-chatbar::before,
     :root[data-sb-theme='clean-minimal'] #sb-mobile-chat-tools-panel::before {
         opacity: var(--sb-shell-surface-opacity) !important;
     }
@@ -3220,14 +3190,6 @@ input[type='range']::-moz-range-thumb {
     }
 }
 
-.sb-presets-advanced-formatting {
-    margin-top: 12px;
-}
-
-.sb-presets-advanced-formatting[hidden] {
-    display: none !important;
-}
-
 .sb-openai-settings-subdrawer {
     margin-top: 6px;
 }
@@ -4469,32 +4431,6 @@ input[type='range']::-moz-range-thumb {
     background: color-mix(in srgb, var(--sb-color-danger) 10%, var(--SmartThemeBlurTintColor) 90%);
 }
 
-.sb-theme-message-style-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
-    gap: 10px;
-}
-
-.sb-message-style-button {
-    min-height: 44px;
-    padding: 10px 12px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    text-align: center;
-}
-
-.sb-message-style-button i {
-    color: var(--sb-accent);
-}
-
-.sb-message-style-button.is-selected {
-    background: var(--sb-shell-tab-active-bg);
-    border-color: color-mix(in srgb, var(--color-primary, var(--sb-accent)) 26%, var(--sb-shell-border));
-    box-shadow: 0 12px 24px color-mix(in srgb, var(--SmartThemeShadowColor) 14%, transparent);
-}
-
 @media screen and (max-width: 768px) {
     #range_block_openai {
         --sb-range-counter-width: 6.5rem;
@@ -4808,19 +4744,6 @@ input[type='range']::-moz-range-thumb {
 #CustomCSS-textAreaBlock {
     display: flex;
     align-items: stretch;
-}
-
-.sb-appearance-select-group {
-    gap: 10px;
-}
-
-.sb-appearance-select-row {
-    gap: 12px;
-    padding-inline: 10px;
-}
-
-.sb-appearance-select-row > span {
-    flex: 0 0 auto;
 }
 
 #rm_extensions_block {

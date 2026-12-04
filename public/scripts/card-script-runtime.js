@@ -519,15 +519,10 @@ function destroyRecord(record, restore = true) {
     void syncCardScriptButtonForMessage(record.messageId);
 }
 
-export function destroyAllSandboxes() { resetCardScriptSession(); }
 export function getActiveSandboxCount() { return activeSandboxes.size; }
 export function getActiveSandbox(id) { return getRecords(normalizeMessageId(id))[0] ?? null; }
 export function isSandboxActive(id) { return getRecords(normalizeMessageId(id)).some(record => record.initialized && isCurrent(record)); }
 function getRecords(id) { return [...activeSandboxes.values()].filter(record => record.messageId === id); }
-
-export async function syncAllCardScriptButtons() {
-    for (const element of dependencies.getDocument()?.querySelectorAll('#chat .mes[mesid]') ?? []) await syncCardScriptButtonForMessage(element.getAttribute('mesid'));
-}
 
 export async function syncCardScriptButtonForMessage(messageId, { messageElement = null, enabled = null } = {}) {
     const id = normalizeMessageId(messageId);

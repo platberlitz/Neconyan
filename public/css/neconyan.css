@@ -177,7 +177,6 @@ body.neconyan {
     --sb-input-bg: var(--neco-canvas);
     --sb-input-border: var(--neco-border);
     --sb-focus-ring: var(--neco-ginger);
-    --sb-mobile-overlay-bg: var(--neco-rail);
     --sb-mobile-panel-bg: var(--neco-rail);
     --sb-state-active-bg: var(--neco-raised);
     --sb-state-active-border: var(--neco-ginger);
@@ -1144,8 +1143,6 @@ body.neconyan .neconyan-chat-row-actions .neconyan-current-chat-export[aria-hidd
         padding: 2px 4px 0;
     }
     body.neconyan #send_form > #gg-action-button-container > .stih--buttons {
-        --stih-mobile-action-size: 32px;
-        --stih-mobile-action-icon-size: 14px;
         flex: 3 1 0;
         justify-content: center;
         margin-right: 0;
@@ -1765,7 +1762,7 @@ body.neconyan .sb-extension-detail .extension_text_block {
     overflow-wrap: anywhere;
     white-space: normal;
 }
-body.neconyan .sb-extension-detail :is(.extension_name, .extension_version, .extension_author) {
+body.neconyan .sb-extension-detail :is(.extension_name, .extension_version) {
     overflow-wrap: anywhere;
     white-space: normal;
 }
@@ -3530,7 +3527,6 @@ body.neconyan #right-nav-panel #neconyan-character-library #rm_print_characters_
 #ica--settings .ica--card-actions { flex-wrap: nowrap; align-items: flex-end; }
 #ica--settings .ica--card-primary-actions { flex: 1 1 auto; min-width: 0; }
 #ica--settings .ica--card-primary-actions .ica--card-btn { min-height: 44px; gap: 5px; opacity: 1; border: 1px solid var(--neco-border); border-radius: 10px; background: var(--neco-raised); }
-#ica--settings .ica--card-primary-actions .ica--btn-history[aria-pressed='true'] { background: var(--neco-ginger); color: var(--neco-on-accent); }
 /* Keep the page-tour restore action comfortable to tap in Settings. */
 body.neconyan #sb-restore-tour-invitations {
     min-height: 44px;

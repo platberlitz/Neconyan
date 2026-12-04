@@ -73,16 +73,6 @@ function resolveStoredProfile(storedValue) {
     return getProfileByName(storedValue);
 }
 
-async function getCurrentProfile() {
-    const settings = getConnectionManagerSettings();
-    const profiles = settings.profiles;
-    if (!settings.selectedProfile || !Array.isArray(profiles)) {
-        return '';
-    }
-
-    return profiles.find(profile => profile.id === settings.selectedProfile)?.name ?? '';
-}
-
 async function getCurrentProfileId() {
     const settings = getConnectionManagerSettings();
     return settings.selectedProfile ?? '';
@@ -222,7 +212,6 @@ async function handleSwitching(targetProfileId = '', targetPreset = '', original
 }
 
 export {
-    getCurrentProfile,
     getCurrentProfileId,
     getPresetsForApiType,
     getProfileApiType,

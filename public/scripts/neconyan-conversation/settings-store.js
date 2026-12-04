@@ -128,13 +128,6 @@ export function getGlobalConversationSettings() {
     return { ...store.settings };
 }
 
-export function saveGlobalConversationSettings(settings) {
-    const store = getConversationStore();
-    store.settings = normalizeGlobalConversationSettings(settings);
-    invalidateConversationUsageCache();
-    persistConversationStore();
-}
-
 export function getSettings(avatar = getCurrentCharAvatar(), { groupId = getConversationGroupIdForAvatar(avatar), personaId = getConversationPersonaId() } = {}) {
     const globalSettings = getGlobalConversationSettings();
     if (!avatar) {

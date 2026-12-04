@@ -17,7 +17,6 @@ import ipMatching from 'ip-matching';
 
 import { USER_DIRECTORY_TEMPLATE, DEFAULT_USER, PUBLIC_DIRECTORIES, SETTINGS_FILE, UPLOADS_DIRECTORY } from './constants.js';
 import { getConfigValue, color, delay, invalidateFirefoxCache, isPathUnderParent, recoverFileWriteSync, setPermissionsSync } from './util.js';
-import { readSecret, writeSecret } from './endpoints/secrets.js';
 import { getContentOfType } from './endpoints/content-manager.js';
 import { serverDirectory } from './server-directory.js';
 import { filterValidIpPatterns, getIpFromRequest } from './express-common.js';
@@ -29,7 +28,6 @@ const ENABLE_ACCOUNTS = getConfigValue('enableUserAccounts', false, 'boolean');
 const AUTHELIA_AUTH = getConfigValue('sso.autheliaAuth', false, 'boolean');
 const AUTHENTIK_AUTH = getConfigValue('sso.authentikAuth', false, 'boolean');
 const PER_USER_BASIC_AUTH = getConfigValue('perUserBasicAuth', false, 'boolean');
-const ANON_CSRF_SECRET = crypto.randomBytes(64).toString('base64');
 const TRUSTED_PROXIES = filterValidIpPatterns(getConfigValue('sso.trustedProxies', ['127.0.0.1', '::1']) ?? [], (entry, message) => `${color.red('Warning')}: Ignoring invalid sso.trustedProxies entry ${color.yellow(entry)} - ${message}`);
 
 /**
@@ -41,7 +39,6 @@ const PUBLIC_USER_AVATAR = '/img/user-default.png';
 const COOKIE_SECRET_PATH = 'cookie-secret.txt';
 
 const STORAGE_KEYS = {
-    csrfSecret: 'csrfSecret',
     /**
      * @deprecated Read from COOKIE_SECRET_PATH in DATA_ROOT instead.
      */
@@ -719,26 +716,6 @@ export function verifyPasswordHash(candidate, storedHash, salt) {
         return false;
     }
     return crypto.timingSafeEqual(derivedBytes, storedBytes);
-}
-
-/**
- * Get the CSRF secret from the storage.
- * @param {import('express').Request} [request] HTTP request object
- * @returns {string} The CSRF secret
- */
-export function getCsrfSecret(request) {
-    if (!request || !request.user) {
-        return ANON_CSRF_SECRET;
-    }
-
-    let csrfSecret = readSecret(request.user.directories, STORAGE_KEYS.csrfSecret);
-
-    if (!csrfSecret) {
-        csrfSecret = crypto.randomBytes(64).toString('base64');
-        writeSecret(request.user.directories, STORAGE_KEYS.csrfSecret, csrfSecret);
-    }
-
-    return csrfSecret;
 }
 
 /**

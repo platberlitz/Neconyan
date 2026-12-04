@@ -161,10 +161,6 @@ export function getConversationThread(avatar = getCurrentCharAvatar(), { branchI
     return getActiveConversationBranch(avatar, { branchId, create, groupId, personaId })?.messages ?? [];
 }
 
-export function getConversationThreadCount(avatar = getCurrentCharAvatar(), { branchId = '', groupId = getConversationGroupIdForAvatar(avatar), personaId = getConversationPersonaId() } = {}) {
-    return getActiveConversationBranch(avatar, { branchId, create: false, groupId, personaId })?.messages?.length || 0;
-}
-
 export function saveConversationThread(avatar, messages, { branchId = '', create = true, groupId = getConversationGroupIdForAvatar(avatar), personaId = getConversationPersonaId() } = {}) {
     if (!avatar) {
         return;

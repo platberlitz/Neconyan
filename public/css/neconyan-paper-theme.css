@@ -73,8 +73,7 @@
 
 /* Keep the chat screen aligned to the slimmer top bar */
 #sheld,
-#chat,
-#chat_container {
+#chat {
     scroll-padding-top: var(--topBarBlockSize) !important;
 }
 

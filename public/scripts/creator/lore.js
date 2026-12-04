@@ -1,6 +1,5 @@
 import { loreEntryCaption, rendered } from './captions.js';
 import { element, button, textField } from './fields.js';
-import { editCreatorDraft } from './model.js';
 import { renderCreatorLoreTools } from './lore-tools.js';
 import { renderLoreWriter } from './lore-writer.js';
 import { foldSearchText } from '../util/fuzzy-search.js';
@@ -179,16 +178,4 @@ export async function renderLore(workspace, main) {
         panel.append(list);
         main.append(panel);
     }
-}
-
-export function applyLoreProposal(draft, proposal) {
-    if (proposal.draftId !== draft.id) throw new Error('This proposal belongs to another draft.');
-    return editCreatorDraft(draft, next => {
-        const book = next.books.find(item => item.id === proposal.bookId);
-        if (!book || JSON.stringify(book.data) !== proposal.before) throw new Error('The lorebook changed. Request a fresh proposal.');
-        for (const entry of Object.values(book.data.entries)) {
-            if (entry.agentBlacklisted && JSON.stringify(proposal.data.entries[entry.uid]) !== JSON.stringify(entry)) throw new Error('This entry is protected from AI changes.');
-        }
-        book.data = structuredClone(proposal.data);
-    });
 }

@@ -178,11 +178,6 @@ export function getImportSource(id) {
     return SOURCE_BY_ID.get(String(id || '').toLowerCase()) ?? null;
 }
 
-/** @param {string} id */
-export function getImportSourceLabel(id) {
-    return getImportSource(id)?.label ?? '';
-}
-
 /**
  * @param {string} host
  * @param {string} pattern

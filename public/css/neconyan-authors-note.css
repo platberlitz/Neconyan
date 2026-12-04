@@ -675,25 +675,6 @@ body.neconyan #floatingPrompt .an-switch-row > input[type="checkbox"] {
     margin-top: 2px;
 }
 
-body.neconyan #floatingPrompt .an-switch-copy {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-    color: var(--neco-ink, var(--SmartThemeBodyColor));
-    font-size: 13px;
-    font-weight: 600;
-    line-height: 1.35;
-}
-
-body.neconyan #floatingPrompt .an-switch-copy > small {
-    color: var(--neco-muted, var(--SmartThemeEmColor));
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 1.35;
-}
-
 body.neconyan:not(.sbterm) #persona_author_note_button.has-note {
     border-color: color-mix(in srgb, var(--neco-ginger, var(--SmartThemeQuoteColor)) 62%, var(--neco-border, var(--SmartThemeBorderColor)));
     background: color-mix(in srgb, var(--neco-ginger, var(--SmartThemeQuoteColor)) 16%, var(--neco-raised, var(--SmartThemeBlurTintColor)));

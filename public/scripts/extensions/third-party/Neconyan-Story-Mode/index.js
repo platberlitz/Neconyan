@@ -339,10 +339,6 @@ export function enable() {
     start();
 }
 
-export function setEnabledForNeconyan(enabled) {
-    return setEnabled(Boolean(enabled), { renderDrawer: true });
-}
-
 export function disable() {
     return stop();
 }

@@ -1,13 +1,11 @@
 import { browserPromptMediaContext, promptAttachmentHash, validatePromptImageCopies } from '../prompt-media-client.js';
 import { getCharacterChatName } from '../character-names.js';
-import { projectConversationImageInput } from './prompt-media.js';
 import { composeConversationPromptMessages } from './prompt-messages.js';
 import { composeConversationSystemPrompt } from './prompt-system.js';
 import { user_avatar } from '../personas.js';
 import { power_user } from '../power-user.js';
 import {
     MEMORY_SUMMARY_MIN_MESSAGES,
-    TRANSCRIPT_MESSAGE_LIMIT,
 } from './constants.js';
 import {
     getActiveConversationBranch,
@@ -32,7 +30,6 @@ import {
     getUserStatus,
 } from './personas.js';
 import { getCurrentActivityFromSchedule, getStoredSchedule } from './schedule.js';
-import { formatPromptText } from './shared-helpers.js';
 import {
     getConversationGroupMemorySummaries,
     getConversationMemorySummary,
@@ -196,21 +193,6 @@ function getConversationLocalTimeContext(now = new Date()) {
         resolvedTimeZone ? `Timezone: ${resolvedTimeZone}.` : '',
         'Use this as the user\'s current computer/phone time for day of week, time of day, dates, timezones, reminders, scheduling, and natural chat timing.',
     ].filter(Boolean).join(' ');
-}
-
-export function formatConversationTranscript(messages) {
-    messages = projectConversationImageInput(messages, browserPromptMediaContext(getActiveConversationBranch(getCurrentCharAvatar(), { create: false }) ?? {}, { chatScope: 'branch' }), { hash: promptAttachmentHash });
-    return messages
-        .slice(-TRANSCRIPT_MESSAGE_LIMIT)
-        .map(message => {
-            const parts = [
-                formatPromptText(message.mes, 1800),
-                message.promptAttachmentSummary,
-            ].filter(Boolean);
-            return parts.length ? `${message.name || 'Speaker'}: ${parts.join(' ')}` : '';
-        })
-        .filter(Boolean)
-        .join('\n');
 }
 
 export async function convertImageUrlToBase64(imageUrl) {

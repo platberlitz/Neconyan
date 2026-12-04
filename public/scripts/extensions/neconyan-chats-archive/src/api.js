@@ -74,6 +74,3 @@ export async function fetchArchiveFile(ctx, key, hash, signal) {
     }
     return response.text();
 }
-
-/** Closing a view only releases browser references; accepted inventories and their evidence persist. */
-export async function releaseArchiveSession() {}

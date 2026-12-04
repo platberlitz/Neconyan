@@ -841,19 +841,6 @@ export function validateStoreStructure(store, { strictMessages = true, baseline 
 }
 
 /**
- * Check if an avatar is a member of a group
- */
-export function isAvatarInGroup(avatar, groupId, store, personaId = '') {
-    const groups = Array.isArray(store.groups) ? store.groups : [];
-    const group = groups.find(g => String(g?.id) === String(groupId) && getConversationPersonaId(g?.personaId) === getConversationPersonaId(personaId));
-    if (!group) {
-        return false;
-    }
-    return Array.isArray(group.members) && group.members.includes(avatar) &&
-           !(Array.isArray(group.disabled_members) && group.disabled_members.includes(avatar));
-}
-
-/**
  * Check whether an IP is globally routable.
  */
 export function isGlobalIPAddress(address) {

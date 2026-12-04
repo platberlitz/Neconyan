@@ -14,7 +14,3 @@ export function getGameRules(id) {
     const wanted = String(id || '');
     return GAME_RULES.find(rules => rules.id === wanted) ?? null;
 }
-
-export function isVersusGame(rules) {
-    return rules?.kind === 'versus';
-}
