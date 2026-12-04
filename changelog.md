@@ -12,6 +12,7 @@
 - PR #1111 (2026-12-04) `fix(terminal-ui): fit message actions and the phone chat bar`
 - PR #1112 (2026-12-04) `docs(readme): refresh Agents and Catelier screenshots for 1.6.2`
 - PR #1113 (2026-12-04) `fix(scroll): stop companion finish viewport jumps during touch scroll`
+- PR #1114 (2026-12-04) `chore: remove dead and deprecated code`
 
 ## v1.6.2
 
