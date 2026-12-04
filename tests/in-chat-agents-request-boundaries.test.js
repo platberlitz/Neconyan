@@ -210,15 +210,16 @@ describe('real agent request boundaries', () => {
 });
 
 describe('message visibility save ownership', () => {
-    function visibilityRuntime() {
+    function visibilityRuntime(overrides = {}) {
         const ctx = vm.createContext({
             console,
             chat: [{ mes: 'Original story', is_system: false }], chat_metadata: {}, chatId: 'original',
             getCurrentChatId: () => ctx.chatId,
             $: () => ({ length: 1, attr: jest.fn() }),
-            refreshSwipeButtons: jest.fn(), changeMessageVisibilityForReader: (messageIds, mutate) => mutate(), saveChatConditional: jest.fn(async () => true),
+            refreshSwipeButtons: jest.fn(), changeMessageVisibilityForReader: (messageIds, mutate) => mutate(), runWhenScrollSettles: fn => fn(), saveChatConditional: jest.fn(async () => true),
             event_types: { MESSAGE_UPDATED: 'updated' }, eventSource: { emit: jest.fn() },
             toastr: { error: jest.fn() }, t: strings => strings.join(''),
+            ...overrides,
         });
         load(ctx, 'scripts/chats.js', ['messageVisibilityOperations', 'hideChatMessageRanges', 'hideChatMessageRange']);
         return ctx;
@@ -293,5 +294,25 @@ describe('message visibility save ownership', () => {
         expect(ctx.chat.map(message => Boolean(message.is_system))).toEqual([false, false, false]);
         expect(ctx.chat.every(message => !message.extra)).toBe(true);
         expect(ctx.toastr.error).toHaveBeenCalledTimes(1);
+    });
+
+    test('runs immediately by default and only waits for scroll settle when deferUntilScrollSettles is true', async () => {
+        const waiters = [];
+        const ctx = visibilityRuntime({
+            runWhenScrollSettles: fn => waiters.push(fn),
+        });
+        ctx.chat.splice(0, ctx.chat.length, { mes: 'one' }, { mes: 'two' }, { mes: 'three' });
+
+        await expect(ctx.hideChatMessageRanges([[0, 0]])).resolves.toBe(true);
+        expect(waiters).toHaveLength(0);
+        expect(ctx.chat[0].is_system).toBe(true);
+
+        const deferred = ctx.hideChatMessageRanges([[1, 1]], { deferUntilScrollSettles: true });
+        expect(waiters).toHaveLength(1);
+        expect(ctx.chat[1].is_system).toBeUndefined();
+
+        waiters.shift()();
+        await expect(deferred).resolves.toBe(true);
+        expect(ctx.chat[1].is_system).toBe(true);
     });
 });

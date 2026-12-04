@@ -2592,6 +2592,32 @@ describe('in-chat agent post-processing runner', () => {
             expect(globalThis.toastr.info).toHaveBeenCalledTimes(1);
         });
 
+        test('a finished shard defers hiding summarised messages when scrolling is active without blocking completion', async () => {
+            const { setScrollSettleRunner } = await import('../public/scripts/chat-render-lifecycle/anchor.js');
+            const shard = createCompanionAgent({ sourceTemplateId: 'tpl-memory-shard-companion', companion: { contextMessages: 30 } });
+            const runtime = await setup([shard]);
+            chat.splice(0, chat.length, ...Array.from({ length: 100 }, (_, index) => ({
+                name: 'Assistant', mes: `Unique source message ${index}.`, is_user: false, extra: {},
+            })));
+            hideChatMessageRanges.mockResolvedValue(true);
+            generateQuietPrompt.mockResolvedValue('Summary while reader is scrolling.');
+
+            const pendingSettle = [];
+            setScrollSettleRunner(callback => pendingSettle.push(callback));
+            try {
+                await runtime.runCompanionAgentOnMessage(shard.id, 99);
+                expect(pendingSettle).toHaveLength(1);
+                expect(hideChatMessageRanges).not.toHaveBeenCalled();
+
+                pendingSettle.shift()();
+                await new Promise(resolve => setTimeout(resolve, 0));
+                expect(hideChatMessageRanges).toHaveBeenCalledTimes(1);
+                expect(hideChatMessageRanges).toHaveBeenCalledWith([[70, 98]], { keepInMewmory: true });
+            } finally {
+                setScrollSettleRunner(null);
+            }
+        });
+
         test('nothing is hidden when a shard fails, comes back empty, or belongs to another Companion', async () => {
             const shard = createCompanionAgent({ sourceTemplateId: 'tpl-memory-shard-companion', companion: { contextMessages: 30 } });
             const other = createCompanionAgent({ id: 'plain-companion', companion: { contextMessages: 30 } });

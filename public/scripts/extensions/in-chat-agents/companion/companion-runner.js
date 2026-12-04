@@ -20,6 +20,7 @@ import { resolveActiveAuthorsNote } from '../../../authors-note-profiles.js';
 import { eventSource, event_types } from '../../../events.js';
 import { getWorldInfoPrompt } from '../../../world-info.js';
 import { getStringHash } from '../../../utils.js';
+import { runWhenScrollSettles } from '../../../chat-render-lifecycle/anchor.js';
 import { getConnectionProfileDisplayName } from '../profile-utils.js';
 import { runAgentActionOnServer } from '../server-agent-actions.js';
 import {
@@ -2554,15 +2555,27 @@ const MEMORY_SHARD_NOTICE_KEY = 'NeconyanMemoryShardNotice.v1';
 /** After a new summary: tidy the summarised messages away, and say so the first time it happens. */
 async function tidyAfterMemoryShard(agent, messageIndex) {
     if (!getCompanionReferenceIds(agent).includes(MEMORY_SHARD_TEMPLATE_ID)) return;
-    try {
-        if (!await hideSummarisedMessages(messageIndex, agent.id)) return;
-        const { accountStorage } = await import('../../../util/AccountStorage.js');
-        if (accountStorage.getItem(MEMORY_SHARD_NOTICE_KEY) === 'shown') return;
-        accountStorage.setItem(MEMORY_SHARD_NOTICE_KEY, 'shown');
-        globalThis.toastr?.info?.('The LLM has summarised the earlier part of this chat, and those messages are now tucked away from it. They are still here for you to read.', 'Memory Shard', { timeOut: 12000 });
-    } catch (error) {
-        console.warn('[In-Chat Agents] Summarised messages could not be hidden.', error);
-    }
+    const originChatId = getCurrentChatId();
+    const originGeneration = getChatGeneration();
+    const performTidy = async () => {
+        try {
+            if (getCurrentChatId() !== originChatId || getChatGeneration() !== originGeneration) return;
+            if (!await hideSummarisedMessages(messageIndex, agent.id)) return;
+            const { accountStorage } = await import('../../../util/AccountStorage.js');
+            if (accountStorage.getItem(MEMORY_SHARD_NOTICE_KEY) === 'shown') return;
+            accountStorage.setItem(MEMORY_SHARD_NOTICE_KEY, 'shown');
+            globalThis.toastr?.info?.('The LLM has summarised the earlier part of this chat, and those messages are now tucked away from it. They are still here for you to read.', 'Memory Shard', { timeOut: 12000 });
+        } catch (error) {
+            console.warn('[In-Chat Agents] Summarised messages could not be hidden.', error);
+        }
+    };
+    let ranSynchronously = false;
+    let syncPromise = null;
+    runWhenScrollSettles(() => {
+        ranSynchronously = true;
+        syncPromise = performTidy();
+    });
+    if (ranSynchronously) await syncPromise;
 }
 
 function getRunnableCompanionAgents(activeAgents = [], { manual = false, messageIndex = chat.length - 1, includeHidden = manual } = {}) {

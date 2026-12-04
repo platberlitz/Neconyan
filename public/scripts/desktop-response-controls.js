@@ -1,3 +1,4 @@
+import { changeRowsForReader } from './chat-render-lifecycle/anchor.js';
 import { hasChangedAttributeValue } from './util/attribute-mutations.js';
 
 // Keep the original controls and event handlers; restore their exact locations on narrow screens.
@@ -29,7 +30,7 @@ function restore(message, state) {
 }
 
 /** Finish footer placement before an atomic saved-reply swap restores the reading position. */
-export function refreshDesktopResponseControls() {
+export function refreshDesktopResponseControls({ preserveReader = false } = {}) {
     if (!desktop) return;
     pending = false;
     const chat = document.getElementById('chat');
@@ -38,68 +39,78 @@ export function refreshDesktopResponseControls() {
     const messages = enabled && chat ? [...chat.querySelectorAll('.mes:not(.smallSysMes, [is_system="true"])')]
         .filter(message => managesResponseControls(wide, tabletNow, message) && (message.matches('.last_mes, :has(.deep-swipe-right)') || document.body.classList.contains('swipeAllMessages'))) : [];
     const wanted = new Set(messages);
-    for (const [message, state] of managed) {
-        if (!wanted.has(message) || !state.footer.isConnected) restore(message, state);
+    const apply = () => {
+        for (const [message, state] of managed) {
+            if (!wanted.has(message) || !state.footer.isConnected) restore(message, state);
+        }
+        for (const message of messages) {
+            const block = message.querySelector(':scope > .mes_block');
+            if (!block) continue;
+            let state = managed.get(message);
+            const controls = [...message.querySelectorAll(controlSelector), ...(state?.footer.querySelectorAll(controlSelector) ?? [])]
+                .filter(control => !state?.controls.has(control));
+            if (!state && !controls.length) continue;
+            if (!state) {
+                const footer = document.createElement('div');
+                footer.className = 'nn-response-controls';
+                state = { footer, controls: new Map() };
+                managed.set(message, state);
+            }
+            for (const control of controls) {
+                const marker = document.createComment('response control');
+                // Deep Swipe inserts an assistant arrow beside the native right block, which may already be in our footer.
+                if (state.footer.contains(control)) {
+                    const nativeMarker = [...state.controls].find(([node]) => node.matches('.swipeRightBlock'))?.[1];
+                    if (nativeMarker?.parentNode) nativeMarker.before(marker);
+                    else block.after(marker);
+                } else control.before(marker);
+                state.controls.set(control, marker);
+                state.footer.append(control);
+            }
+            // Extensions can replace their own controls while the message stays mounted.
+            for (const [control, marker] of state.controls) {
+                if (!state.footer.contains(control)) {
+                    marker.remove();
+                    state.controls.delete(control);
+                }
+            }
+            // At tablet width Tide is always 'inside': the desktop placement only applies from 1001px.
+            const below = wide && document.body.dataset.desktopResponseControls === 'below';
+            const rippleInside = !below && document.body.matches('.neconyan.ripplestyle[data-neconyan-chat-mode="roleplay"]:not(.sbterm, .sbstory)');
+            if (rippleInside) {
+                if (!state.spacer) {
+                    state.spacer = document.createElement('div');
+                    state.spacer.className = 'nn-response-controls-spacer';
+                    state.spacer.setAttribute('aria-hidden', 'true');
+                    state.spacer.inert = true;
+                }
+                for (const spacer of block.querySelectorAll(':scope > .nn-response-controls-spacer')) {
+                    if (spacer !== state.spacer) spacer.remove();
+                }
+                if (state.spacer.parentNode !== block || state.spacer !== block.lastElementChild) block.append(state.spacer);
+            } else state.spacer?.remove();
+            if (message.classList.contains('nn-ripple-response-controls-inside') !== rippleInside) {
+                message.classList.toggle('nn-ripple-response-controls-inside', rippleInside);
+            }
+            const parent = below || rippleInside ? message : block;
+            if (state.footer.parentNode !== parent || state.footer !== parent.lastElementChild) parent.append(state.footer);
+            message.classList.toggle('nn-response-controls-below', below);
+        }
+    };
+    if (preserveReader && chat) {
+        const affectedRows = [...new Set([...managed.keys(), ...messages])].filter(row => row?.isConnected);
+        if (affectedRows.length) {
+            changeRowsForReader(chat, affectedRows, apply);
+            return;
+        }
     }
-    for (const message of messages) {
-        const block = message.querySelector(':scope > .mes_block');
-        if (!block) continue;
-        let state = managed.get(message);
-        const controls = [...message.querySelectorAll(controlSelector), ...(state?.footer.querySelectorAll(controlSelector) ?? [])]
-            .filter(control => !state?.controls.has(control));
-        if (!state && !controls.length) continue;
-        if (!state) {
-            const footer = document.createElement('div');
-            footer.className = 'nn-response-controls';
-            state = { footer, controls: new Map() };
-            managed.set(message, state);
-        }
-        for (const control of controls) {
-            const marker = document.createComment('response control');
-            // Deep Swipe inserts an assistant arrow beside the native right block, which may already be in our footer.
-            if (state.footer.contains(control)) {
-                const nativeMarker = [...state.controls].find(([node]) => node.matches('.swipeRightBlock'))?.[1];
-                if (nativeMarker?.parentNode) nativeMarker.before(marker);
-                else block.after(marker);
-            } else control.before(marker);
-            state.controls.set(control, marker);
-            state.footer.append(control);
-        }
-        // Extensions can replace their own controls while the message stays mounted.
-        for (const [control, marker] of state.controls) {
-            if (!state.footer.contains(control)) {
-                marker.remove();
-                state.controls.delete(control);
-            }
-        }
-        // At tablet width Tide is always 'inside': the desktop placement only applies from 1001px.
-        const below = wide && document.body.dataset.desktopResponseControls === 'below';
-        const rippleInside = !below && document.body.matches('.neconyan.ripplestyle[data-neconyan-chat-mode="roleplay"]:not(.sbterm, .sbstory)');
-        if (rippleInside) {
-            if (!state.spacer) {
-                state.spacer = document.createElement('div');
-                state.spacer.className = 'nn-response-controls-spacer';
-                state.spacer.setAttribute('aria-hidden', 'true');
-                state.spacer.inert = true;
-            }
-            for (const spacer of block.querySelectorAll(':scope > .nn-response-controls-spacer')) {
-                if (spacer !== state.spacer) spacer.remove();
-            }
-            if (state.spacer.parentNode !== block || state.spacer !== block.lastElementChild) block.append(state.spacer);
-        } else state.spacer?.remove();
-        if (message.classList.contains('nn-ripple-response-controls-inside') !== rippleInside) {
-            message.classList.toggle('nn-ripple-response-controls-inside', rippleInside);
-        }
-        const parent = below || rippleInside ? message : block;
-        if (state.footer.parentNode !== parent || state.footer !== parent.lastElementChild) parent.append(state.footer);
-        message.classList.toggle('nn-response-controls-below', below);
-    }
+    apply();
 }
 
 function queueRefresh() {
     if (pending) return;
     pending = true;
-    requestAnimationFrame(refreshDesktopResponseControls);
+    requestAnimationFrame(() => refreshDesktopResponseControls({ preserveReader: true }));
 }
 
 export function applyDesktopResponseControls(value) {

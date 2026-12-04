@@ -329,6 +329,7 @@ export function noteAnchorCorrection(scrollElement) {
 }
 
 let readerChangeRunner = null;
+let scrollSettleRunner = null;
 
 /**
  * Register the chat core's reader-preserving change runner, so modules that
@@ -338,6 +339,28 @@ let readerChangeRunner = null;
  */
 export function setReaderChangeRunner(runner) {
     readerChangeRunner = typeof runner === 'function' ? runner : null;
+}
+
+/**
+ * Register the chat core's scroll-settle waiter so modules that cannot import
+ * the core can defer row visibility changes until touch or momentum scrolling stops.
+ * @param {((callback: () => void) => void)|null} runner
+ */
+export function setScrollSettleRunner(runner) {
+    scrollSettleRunner = typeof runner === 'function' ? runner : null;
+}
+
+/**
+ * Run a callback once the chat scroll settles, or immediately if no waiter is registered.
+ * @param {() => void} callback
+ */
+export function runWhenScrollSettles(callback) {
+    if (typeof callback !== 'function') return;
+    if (scrollSettleRunner) {
+        scrollSettleRunner(callback);
+        return;
+    }
+    callback();
 }
 
 /**
@@ -455,7 +478,11 @@ export function restoreVisibleMessageAnchor(scrollElement, anchor, { messageSele
     }
 
     // A write that changes nothing still interrupts a scroll in progress on phones.
-    if (Math.abs(shift) >= 0.5) scrollElement.scrollTop += shift;
+    if (Math.abs(shift) >= 0.5) {
+        noteAnchorCorrection(scrollElement);
+        scrollElement.scrollTop += shift;
+        noteAnchorCorrection(scrollElement);
+    }
     return true;
 }
 
@@ -604,7 +631,11 @@ export function restoreContentAnchor(scrollElement, container, anchor) {
         return false;
     }
 
-    if (Math.abs(shift) >= 0.5) scrollElement.scrollTop += shift;
+    if (Math.abs(shift) >= 0.5) {
+        noteAnchorCorrection(scrollElement);
+        scrollElement.scrollTop += shift;
+        noteAnchorCorrection(scrollElement);
+    }
     return true;
 }
 

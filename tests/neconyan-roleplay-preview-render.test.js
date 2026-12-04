@@ -368,6 +368,39 @@ describe('Roleplay preview rendering', () => {
         expect(scrollChatToBottom).not.toHaveBeenCalledWith({ isNearBottom: true });
     });
 
+    test('a Companion note finishing on a visible preview waits while the reader scrolls, then paints once still', async () => {
+        // Place the preview top inside the viewport (below chatTop) so restructuresAbove alone would be false.
+        chatFixture = createChat(120);
+        document.querySelector = selector => selector === '#chat' ? chatFixture.root : null;
+        startPreview();
+        stream.send({
+            preview: {
+                childId: 'reply',
+                stage: 'companions',
+                text: 'A streamed reply.',
+                inChatAgentCompanionResults: { tracker: { status: 'pending', content: '' } },
+            },
+        });
+        await waitForFirstDraw();
+        const drawn = renderedEvents.length;
+
+        isChatScrollInMotion.mockReturnValue(true);
+        stream.send({
+            preview: {
+                childId: 'reply',
+                stage: 'saving',
+                text: 'A streamed reply.',
+                inChatAgentCompanionResults: { tracker: { status: 'done', content: 'Location: Harbour' } },
+            },
+        });
+        await new Promise(resolve => realSetTimeout(resolve, 150));
+        expect(renderedEvents).toHaveLength(drawn);
+
+        isChatScrollInMotion.mockReturnValue(false);
+        await waitFor(() => renderedEvents.length > drawn);
+        expect(renderedEvents.at(-1).message.extra.inChatAgentCompanionResults.tracker.status).toBe('done');
+    });
+
     test('freezing the preview draws a waiting Agent rewrite at once', async () => {
         const stop = startPreview();
         stream.send({ preview: { childId: 'reply', stage: 'generating', text: 'First line. Second line.' } });

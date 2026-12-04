@@ -821,7 +821,22 @@ test('a finished reply whose top is above the viewport anchors its own text', ()
     }
 });
 
-function installFinishedReplyDom({ previewChild = 'last-speaker-child', withFallback = true, previewTop = 320, textTop = 360 } = {}) {
+test('a finished reply sitting below the visible viewport anchors the visible chat instead of the off-screen preview', () => {
+    const dom = installFinishedReplyDom({ previewTop: 950, textTop: 990, chatClientHeight: 700 });
+    try {
+        const anchor = workflows.finishedReplyReadingAnchor();
+        expect(anchor).toEqual({
+            messageId: '0',
+            offsetTop: 80,
+            part: null,
+            fallback: null,
+        });
+    } finally {
+        dom.restore();
+    }
+});
+
+function installFinishedReplyDom({ previewChild = 'last-speaker-child', withFallback = true, previewTop = 320, textTop = 360, chatClientHeight = undefined } = {}) {
     const previewText = { getBoundingClientRect: () => ({ top: textTop, bottom: textTop + 160 }) };
     const above = withFallback ? {
         matches: selector => selector === '.mes[mesid]',
@@ -836,8 +851,10 @@ function installFinishedReplyDom({ previewChild = 'last-speaker-child', withFall
         previousElementSibling: above,
     };
     const chatNode = {
-        getBoundingClientRect: () => ({ top: 100 }),
+        ...(Number.isFinite(chatClientHeight) ? { clientHeight: chatClientHeight } : {}),
+        getBoundingClientRect: () => ({ top: 100, bottom: Number.isFinite(chatClientHeight) ? 100 + chatClientHeight : 900 }),
         querySelector: selector => selector === '#neconyan-roleplay-preview' ? preview : null,
+        querySelectorAll: selector => selector === '.mes[mesid]' && above ? [above] : [],
     };
     const original = globalThis.document.querySelector;
     globalThis.document.querySelector = selector => selector === '#chat' ? chatNode : null;
