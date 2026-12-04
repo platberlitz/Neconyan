@@ -1,5 +1,6 @@
 import { t } from './i18n.js';
 import { providerFailureText } from './provider-failure-wording.js';
+import { SUBMISSION_UNCONFIRMED, isUnconfirmedSubmission } from './submission-outcome.js';
 
 /**
  * Server-side Roleplay errors are written for the saved-data guards that raise
@@ -10,6 +11,8 @@ const STORAGE_TERMS = /\b(protected|evidence|transaction|reconcile|receipt|candi
 
 function codeMessage(code) {
     switch (code) {
+        case SUBMISSION_UNCONFIRMED:
+            return t`Neconyan could not confirm whether this reply started. If it did, it appears in this chat when Neconyan can reach the server again. Check the chat before sending the reply again.`;
         case 'ROLEPLAY_STORE_FULL':
             return t`Neconyan has no room left to record new replies for this account, so this reply was not started. Your chat was not changed.`;
         case 'ROLEPLAY_RECOVERY_REQUIRED':
@@ -43,6 +46,7 @@ function stateTitle(state) {
         case 'interrupted': return t`Reply interrupted`;
         case 'conflict': return t`Reply not saved`;
         case 'refused': return t`Nothing was generated`;
+        case 'unconfirmed': return t`Reply not confirmed`;
         default: return t`Reply stopped`;
     }
 }
@@ -62,7 +66,7 @@ function keptReason(error) {
 
 /**
  * @param {{ message?: string, code?: string } | string | null | undefined} error A job error or a refused request's error.
- * @param {string} state The job's terminal state, or 'refused' when the request was never accepted.
+ * @param {string} state The job's terminal state, 'refused' when the request was never accepted, or 'unconfirmed' when Neconyan could not find out.
  * @param {{ kept?: boolean }} [options] Whether the text written so far is already in this chat.
  * @returns {{ title: string, message: string }}
  */
@@ -86,6 +90,15 @@ export function roleplayReplyNotice(error, state, { kept = false } = {}) {
     // A TypeError here is the browser failing to reach Neconyan, not the AI provider.
     if (!message && !(error instanceof TypeError)) message = providerFailureText(raw, error?.body?.error ?? error);
     return { title: stateTitle(state), message: message || raw };
+}
+
+/**
+ * The notice for a request Neconyan could not confirm, or null for every other error, so a caller keeps its own wording for those.
+ * @param {object | string | null | undefined} error The error a submission ended with.
+ * @returns {{ title: string, message: string } | null}
+ */
+export function unconfirmedReplyNotice(error) {
+    return isUnconfirmedSubmission(error) ? roleplayReplyNotice(error, 'unconfirmed') : null;
 }
 
 /**

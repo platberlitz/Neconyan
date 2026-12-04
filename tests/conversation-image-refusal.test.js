@@ -454,15 +454,31 @@ describe('a server-run Conversation request refused for an image', () => {
             await send('Ordinary other code');
             expect(lastReply('/reply/submit').body).toEqual({ error: 'conversation_request_failed' });
             expect(toastr.error).toHaveBeenLastCalledWith('conversation_request_failed', 'Reply not sent');
-            // The connection fails before any reply arrives.
+            // Nothing above reached acceptance.
+            nothingAccepted();
+            // The connection fails before any reply arrives, as it does when a phone suspends the page while the request is in flight. The same
+            // request is asked again at once, and the server's answer to it ends the send: the job is watched and nothing says Reply not sent.
+            let posts = 0;
+            const accepted = { job: { id: 'job-lost' }, created: false, inputDurable: true, userMessageIds: [] };
+            const errorsBefore = toastr.error.mock.calls.length;
             const answer = globalThis.fetch;
+            const lostBodies = [];
             globalThis.fetch = jest.fn(async (url, options) => {
-                if (String(url).endsWith('/reply/submit')) throw new Error('connection reset');
-                return answer(url, options);
+                if (!String(url).endsWith('/reply/submit')) return answer(url, options);
+                lostBodies.push(options.body);
+                if (++posts === 1) throw new TypeError('Load failed');
+                return { ok: true, status: 200, json: async () => accepted, text: async () => JSON.stringify(accepted) };
             });
             await send('Ordinary lost connection');
-            expect(toastr.error).toHaveBeenLastCalledWith('connection reset', 'Reply not sent');
             globalThis.fetch = answer;
+            expect(posts).toBe(2);
+            expect(lostBodies).toHaveLength(2);
+            expect(lostBodies[1]).toBe(lostBodies[0]);
+            expect(toastr.error).toHaveBeenCalledTimes(errorsBefore);
+            expect(observeNativeConversationJob).toHaveBeenLastCalledWith('job-lost', 'alice');
+            expect(input.value).toBe('');
+            observeNativeConversationJob.mockClear();
+            refreshConversationStore.mockClear();
             // A failure at the preflight keeps the words the page showed for it, for the composer send and the forced reply alike.
             const unavailable = 'The saved connection is unavailable or has changed. Check its provider, model, presets and saved key, then try again.';
             accept.preflight.mockRejectedValueOnce(ordinary(503));
@@ -473,7 +489,7 @@ describe('a server-run Conversation request refused for an image', () => {
             accept.preflight.mockRejectedValueOnce(ordinary(409, { code: 'ROLEPLAY_INVALID', imageIssue: { reason: 'r', index: 0, mediaIndex: 0, actions: [] } }));
             await forceReply();
             expect(toastr.error).toHaveBeenLastCalledWith(unavailable, 'Reply not sent');
-            expect(toastr.error).toHaveBeenCalledTimes(6);
+            expect(toastr.error).toHaveBeenCalledTimes(5);
             expect(events()).toHaveLength(0);
             nothingAccepted();
         });

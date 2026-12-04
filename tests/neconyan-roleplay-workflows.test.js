@@ -214,6 +214,8 @@ beforeEach(() => {
 });
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+const submits = () => requests.filter(entry => /\/(workflow|group|agent)\/submit$/.test(entry.url));
+const receiptReads = () => requests.filter(entry => entry.url.includes('/workflow/receipt'));
 
 test('stored browser macros are refused by name even without runtime registration', async () => {
     const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
@@ -1017,16 +1019,21 @@ test('a failed loaded resolver is not silently converted to a disabled capture',
     expect(requests).toHaveLength(0);
 });
 
-test('a lost response reuses the same key and capture even when the extension changes or fails', async () => {
+test('a request the server never took reuses the same key and capture even when the extension changes or fails', async () => {
     globalThis.__dialogueColorsRuntime_v1 = { initialized: true };
     submitHandler = async () => { throw new Error('Lost response'); };
+    // The server is asked about the lost answer and says twice that it never took the request.
+    receiptHandler = () => response(200, { key: 'k', accepted: false });
     await expect(workflows.submitRoleplayWorkflow({ name: 'roleplay.reply' })).rejects.toThrow('Lost response');
-    const first = requests.at(-1).body;
+    expect(receiptReads()).toHaveLength(2);
+    const first = submits()[0].body;
     dialogueColorsInstruction = 'Different palette after submission.';
     dialogueColorsResolver.mockImplementation(() => { throw new Error('Extension unavailable during retry'); });
     submitHandler = async body => response(202, { key: body.key, jobId: 'same-job', created: false });
+    receiptHandler = () => response(200, { key: 'k', accepted: true, state: 'closed', jobId: 'same-job', result: { named: { appended: true } } });
     const accepted = await workflows.submitRoleplayWorkflow({ name: 'roleplay.reply' });
-    expect(requests.at(-1).body).toEqual(first);
+    expect(submits()).toHaveLength(2);
+    expect(submits()[1].body).toEqual(first);
     expect(dialogueColorsResolver).toHaveBeenCalledTimes(1);
     await observers.get(accepted.jobId).onStop('done');
     await accepted.finished;
@@ -2222,6 +2229,160 @@ describe('an image refusal on the solo and group routes', () => {
         await workflows.runNativeRoleplayGeneration('normal');
         expect(globalThis.toastr.error).toHaveBeenCalledWith(expect.stringContaining('no room left to record new replies'), 'Nothing was generated');
         warn.mockRestore();
+    });
+});
+
+// A phone that suspends the page while a request is in flight rejects the fetch after the request was sent, so a missing
+// answer says nothing about whether the server took the work. The receipt of the exact key decides instead of the caller.
+describe('a submission whose answer never arrived', () => {
+    const lost = async () => { throw new TypeError('Load failed'); };
+    const running = { key: 'k', accepted: true, state: 'running', jobId: 'job-1' };
+    const closed = { key: 'k', accepted: true, state: 'closed', jobId: 'job-1', result: { named: { appended: true } } };
+    // The receipt says the job is running when the lost answer is asked about, and closed once the job ends.
+    const receiptThen = () => {
+        let reads = 0;
+        receiptHandler = () => response(200, ++reads === 1 ? running : closed);
+    };
+
+    test('a reply the server took is watched as if its answer had arrived, with no refusal toast', async () => {
+        submitHandler = lost;
+        receiptThen();
+        const pending = workflows.runNativeRoleplayGeneration('normal');
+        await waitFor(() => previews.has('job-1'));
+
+        // The request went once, and the server was asked about its exact key.
+        expect(submits()).toHaveLength(1);
+        expect(receiptReads()).toHaveLength(1);
+        expect(receiptReads()[0].url).toContain(`/workflow/receipt?key=${encodeURIComponent(submits()[0].body.key)}`);
+        expect(observers.has('job-1')).toBe(true);
+        // Send stays busy, and the live preview and Stop work as for any server reply.
+        expect(activations).toEqual(['busy']);
+        expect(globalThis.toastr.error).not.toHaveBeenCalled();
+        expect(globalThis.toastr.warning).not.toHaveBeenCalled();
+
+        await observers.get('job-1').onStop('done');
+        const outcome = await pending;
+        expect(outcome).toMatchObject({ native: true, name: 'roleplay.reply', key: submits()[0].body.key, jobId: 'job-1', state: 'closed', result: closed.result });
+        expect(outcome.refused).toBeUndefined();
+        expect(activations).toEqual(['busy', 'idle']);
+        expect(globalThis.toastr.error).not.toHaveBeenCalled();
+    });
+
+    test('an answer whose body was lost on the way back is treated the same way', async () => {
+        submitHandler = async () => response(200, null);
+        receiptThen();
+        const pending = workflows.runNativeRoleplayGeneration('normal');
+        await waitFor(() => previews.has('job-1'));
+        expect(receiptReads()).toHaveLength(1);
+        expect(globalThis.toastr.error).not.toHaveBeenCalled();
+        await observers.get('job-1').onStop('done');
+        expect(await pending).toMatchObject({ jobId: 'job-1', state: 'closed' });
+        expect(globalThis.toastr.error).not.toHaveBeenCalled();
+    });
+
+    test('a request the server never took is still reported as refused, once the server has said so twice', async () => {
+        jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+        try {
+            submitHandler = lost;
+            receiptHandler = () => response(200, { key: 'k', accepted: false });
+            let finished = false;
+            const outcome = workflows.runNativeRoleplayGeneration('normal').then(result => { finished = true; return result; });
+            await jest.advanceTimersByTimeAsync(0);
+            // One empty answer is not enough: the request may still be on its way.
+            expect(finished).toBe(false);
+            expect(receiptReads()).toHaveLength(1);
+            expect(globalThis.toastr.error).not.toHaveBeenCalled();
+
+            await jest.advanceTimersByTimeAsync(1000);
+            expect(await outcome).toMatchObject({ native: true, state: 'refused', refused: true, key: null, jobId: null });
+            expect(receiptReads()).toHaveLength(2);
+            expect(observers.size).toBe(0);
+            expect(globalThis.toastr.error).toHaveBeenCalledTimes(1);
+            expect(globalThis.toastr.error).toHaveBeenCalledWith('Load failed', 'Nothing was generated');
+            expect(activations).toEqual(['busy', 'idle']);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    test('a server that cannot be asked at all is reported as not confirmed, never as nothing generated, and the key is kept for the next send', async () => {
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+        jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+        try {
+            submitHandler = lost;
+            receiptHandler = lost;
+            const outcome = workflows.runNativeRoleplayGeneration('normal');
+            await jest.advanceTimersByTimeAsync(3000);
+            expect(await outcome).toMatchObject({ native: true, state: 'unconfirmed', refused: true, key: null, jobId: null });
+            expect(receiptReads()).toHaveLength(3);
+            expect(observers.size).toBe(0);
+            expect(globalThis.toastr.error).toHaveBeenCalledTimes(1);
+            expect(globalThis.toastr.error).toHaveBeenCalledWith(expect.stringContaining('could not confirm whether this reply started'), 'Reply not confirmed');
+            expect(globalThis.toastr.error).not.toHaveBeenCalledWith(expect.anything(), 'Nothing was generated');
+            expect(warn).toHaveBeenCalledWith('Roleplay reply could not be started:', expect.objectContaining({ code: 'ROLEPLAY_SUBMISSION_UNCONFIRMED', key: submits()[0].body.key }));
+            expect(warn).toHaveBeenCalledWith('[Roleplay] Reply ended:', expect.objectContaining({ state: 'unconfirmed', code: 'ROLEPLAY_SUBMISSION_UNCONFIRMED' }));
+            expect(activations).toEqual(['busy', 'idle']);
+
+            // The next identical send replays the same request and key, so the server cannot take the reply twice.
+            jest.useRealTimers();
+            submitHandler = async body => response(202, { key: body.key, jobId: 'job-1', created: false });
+            receiptHandler = () => response(200, closed);
+            const again = workflows.runNativeRoleplayGeneration('normal');
+            await waitFor(() => previews.has('job-1'));
+            expect(submits()).toHaveLength(2);
+            expect(submits()[1].body).toEqual(submits()[0].body);
+            await observers.get('job-1').onStop('done');
+            expect(await again).toMatchObject({ key: submits()[0].body.key, jobId: 'job-1', state: 'closed' });
+        } finally {
+            jest.useRealTimers();
+            warn.mockRestore();
+        }
+    });
+
+    test('a group turn whose answer was lost is watched under its own key', async () => {
+        submitHandler = lost;
+        receiptThen();
+        const pending = workflows.submitRoleplayGroupTurn({ groupId: 'group-1', forcedAvatars: ['nova.png'], generationId: 'lost-turn' });
+        await waitFor(() => previews.has('job-1'));
+        expect(submits()).toHaveLength(1);
+        expect(submits()[0].url.endsWith('/group/submit')).toBe(true);
+        expect(receiptReads()).toHaveLength(1);
+        expect(receiptReads()[0].url).toContain(`/workflow/receipt?key=${encodeURIComponent(submits()[0].body.key)}`);
+        expect(observers.has('job-1')).toBe(true);
+        expect(globalThis.toastr.error).not.toHaveBeenCalled();
+        await observers.get('job-1').onStop('done');
+        expect(await pending).toMatchObject({ accepted: true, state: 'closed' });
+    });
+
+    test('a manual Agent action whose answer was lost is still waited for on the server', async () => {
+        submitHandler = lost;
+        receiptThen();
+        const onAccepted = jest.fn();
+        const pending = workflows.runRoleplayAgentAction({ mode: 'companions', agentIds: ['a'], messageIndex: 1, onAccepted });
+        await waitFor(() => observers.has('job-1'));
+        expect(onAccepted).toHaveBeenCalledWith('job-1');
+        expect(submits()).toHaveLength(1);
+        expect(submits()[0].url.endsWith('/agent/submit')).toBe(true);
+        const watcher = observers.get('job-1');
+        watcher.onDone({ state: 'completed' });
+        await watcher.onStop('done');
+        expect(await pending).toMatchObject({ state: 'completed', jobId: 'job-1' });
+    });
+
+    test('a manual Agent action Neconyan could not confirm is handed back to its caller instead of being run in the page', async () => {
+        jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+        try {
+            submitHandler = lost;
+            receiptHandler = lost;
+            const run = workflows.runRoleplayAgentAction({ mode: 'run', agentIds: ['a'], messageIndex: 1 }).catch(error => error);
+            await jest.advanceTimersByTimeAsync(3000);
+            expect(await run).toMatchObject({ code: 'ROLEPLAY_SUBMISSION_UNCONFIRMED' });
+            // Resolving with null would run the action in the page, on a message the server may be editing already.
+            expect(submits()).toHaveLength(1);
+            expect(observers.size).toBe(0);
+        } finally {
+            jest.useRealTimers();
+        }
     });
 });
 

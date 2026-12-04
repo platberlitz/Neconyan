@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, jest, test } from '@jest/globals';
 import { PROVIDER_UNREACHABLE_MESSAGES } from '../src/generation/provider-reach.js';
+import { isUnconfirmedSubmission, unconfirmedSubmissionError } from '../public/scripts/submission-outcome.js';
 
 jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
     t: (strings, ...values) => String.raw({ raw: strings }, ...values),
@@ -67,5 +68,21 @@ describe('roleplay reply notices', () => {
         expect(oversized.message).not.toContain('saved reply records');
         const damaged = notice.roleplayReplyNotice({ message: 'Protected Roleplay evidence needs recovery and was left untouched.', code: 'ROLEPLAY_STORE_DAMAGED' }, 'failed');
         expect(damaged.message).toContain('saved reply records');
+    });
+
+    test('a request Neconyan could not confirm with the server is reported as not confirmed, never as nothing generated', () => {
+        const unconfirmed = unconfirmedSubmissionError('roleplay-workflow:roleplay.reply:1', 'Neconyan could not confirm whether the server started this request.');
+        expect(isUnconfirmedSubmission(unconfirmed)).toBe(true);
+        for (const other of [new TypeError('Load failed'), null, undefined, 'ROLEPLAY_SUBMISSION_UNCONFIRMED']) {
+            expect(isUnconfirmedSubmission(other)).toBe(false);
+        }
+        const shown = notice.unconfirmedReplyNotice(unconfirmed);
+        expect(shown.title).toBe('Reply not confirmed');
+        expect(shown.message).toContain('could not confirm whether this reply started');
+        // It says what to do, and neither claims a refusal nor hides that the reply may exist.
+        expect(shown.message).toContain('Check the chat before sending the reply again.');
+        // Any other error gets no such notice: its own words and title stay as they were.
+        expect(notice.unconfirmedReplyNotice(new TypeError('Load failed'))).toBeNull();
+        expect(notice.roleplayReplyNotice(new TypeError('Load failed'), 'refused')).toEqual({ title: 'Nothing was generated', message: 'Load failed' });
     });
 });

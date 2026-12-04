@@ -1,6 +1,7 @@
 import { extension_settings, getContext } from '../../../extensions.js';
 import { isNeconyanAssistant } from '../../../neconyan-assistant-knowledge.js';
 import { isImageInputIssue } from '../../../prompt-media-policy.js';
+import { isUnconfirmedSubmission } from '../../../submission-outcome.js';
 import {
     getCurrentProfile,
     getCurrentProfileId,
@@ -143,7 +144,11 @@ async function submitGuidedWorkflow(name, prompt) {
         // a second generation the server already accounted for.
         console.error('[GuidedGenerations] The named workflow was refused:', error);
         // An image refusal has already raised its own notice (postSubmission), so it gets no second, generic toast.
-        if (!isImageInputIssue(error)) globalThis.toastr?.error?.(error?.message || 'The guided workflow could not be started.', 'Nothing was generated');
+        if (!isImageInputIssue(error)) {
+            // A request Neconyan could not confirm is not a refusal: the server may be writing the reply.
+            if (isUnconfirmedSubmission(error)) globalThis.toastr?.error?.(error.message, 'Reply not confirmed');
+            else globalThis.toastr?.error?.(error?.message || 'The guided workflow could not be started.', 'Nothing was generated');
+        }
     }
     return true;
 }

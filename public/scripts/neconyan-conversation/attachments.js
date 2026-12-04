@@ -3,6 +3,8 @@ import { conversationImageOrigin, imageInputIssueDetail, isImageInputIssue } fro
 import { getRequestHeaders, is_send_press } from '../../script.js';
 import { isChatNavigationBlocked } from '../chat-navigation-flight.js';
 import { getCurrentUserHandle } from '../user.js';
+import { unconfirmedReplyNotice } from '../roleplay-reply-notice.js';
+import { LOST_ANSWER_DELAYS, unconfirmedSubmissionError, waitForLostAnswer } from '../submission-outcome.js';
 import { MEDIA_DISPLAY } from '../constants.js';
 import {
     CHROME_IDS,
@@ -559,7 +561,7 @@ async function acceptConversationSubmission(payload, meta = {}) {
         return null;
     }
     try {
-        const accepted = await postConversationSubmission(payload, account);
+        const accepted = await postConversationSubmissionAnswered(payload, account);
         if (!accepted?.job || accepted.inputDurable !== true) {
             console.warn('Conversation reply not accepted by the server:', accepted);
             toastr.warning('The Conversation reply was not accepted. Try again.', 'Reply not sent');
@@ -575,6 +577,12 @@ async function acceptConversationSubmission(payload, meta = {}) {
             : { key: payload.submissionKey, signature, payload, account, draftSignature: meta.draftSignature || '' };
         console.warn('Conversation reply submission failed:', error);
         if (raiseImageRefusalNotice(error, meta.origin)) return null;
+        // A request Neconyan could not confirm is not a refusal: the server may be writing the reply.
+        const unconfirmed = unconfirmedReplyNotice(error);
+        if (unconfirmed) {
+            toastr.error(escapeHtmlText(unconfirmed.message), unconfirmed.title);
+            return null;
+        }
         const detail = error?.body?.error || error?.message || 'The Conversation reply could not be sent.';
         toastr.error(escapeHtmlText(detail), 'Reply not sent');
         return null;
@@ -600,6 +608,38 @@ async function postConversationSubmission(payload, account) {
         throw error;
     }
     return body;
+}
+
+/**
+ * Post a submission until the server answers it. A phone that suspends the page
+ * while the request is in flight rejects the fetch although the server may have
+ * taken the work, so a request that got no HTTP answer is sent again exactly as
+ * it was: at once, then one and two seconds on. The server accepts a key once,
+ * so the same request cannot add the message or pay for the reply twice. Any
+ * answer the server gives is its final decision, apart from a rate limit on a
+ * repeat, which says nothing about whether the first request arrived. Only a
+ * request the server could not be asked about at all ends as
+ * SUBMISSION_UNCONFIRMED, which no caller may report as not sent.
+ */
+async function postConversationSubmissionAnswered(payload, account) {
+    let lastFailure = null;
+    for (let attempt = 0; ; attempt++) {
+        // The first request goes now; each one after a lost answer waits as the shared schedule says.
+        if (attempt) await waitForLostAnswer(LOST_ANSWER_DELAYS[attempt - 1]);
+        if (account !== getCurrentUserHandle()) throw new Error('account_changed');
+        try {
+            const accepted = await postConversationSubmission(payload, account);
+            if (accepted?.job) return accepted;
+            lastFailure = new Error('The Conversation reply gave an unreadable answer.');
+        } catch (error) {
+            const rateLimitedRepeat = attempt > 0 && error?.status === 429;
+            if (!rateLimitedRepeat && (error?.message === 'account_changed' || Number.isInteger(error?.status))) throw error;
+            lastFailure = error;
+        }
+        if (attempt >= LOST_ANSWER_DELAYS.length) {
+            throw unconfirmedSubmissionError(payload.submissionKey, lastFailure?.message || 'The Conversation reply gave an unreadable answer.');
+        }
+    }
 }
 
 if (typeof window !== 'undefined') {
