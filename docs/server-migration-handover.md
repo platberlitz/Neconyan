@@ -1,5 +1,102 @@
 # Full server migration: continuation
 
+### 4 December 2026: 1.6.2 published, staging starts 1.6.3
+
+I published [Neconyan 1.6.2](https://github.com/platberlitz/Neconyan/releases/tag/v1.6.2)
+with annotated tag `v1.6.2` (tag object `4b1834c105b6b7e2243864dff624f3135b7b4d08`,
+message 'Neconyan 1.6.2') on `add3940d5a050cac286642d84f200fa59e2648e8` at
+`2026-12-04T10:01:50Z`.
+[PR #1106](https://github.com/platberlitz/Neconyan/pull/1106) (`chore(release):
+prepare 1.6.2`) prepared the release: the assistant help refresh
+(`KNOWLEDGE_REVISION` to 194), the Custom CSS AI prompt audit, tidied Highlights
+and the README and mirror link to 1.6.2. It merged into staging at `01458ceb`,
+and the [Changelog Merged PRs run](https://github.com/platberlitz/Neconyan/actions/runs/47255572107)
+pushed `973737a5`.
+[PR #1107](https://github.com/platberlitz/Neconyan/pull/1107) (`test(e2e): fix
+Chromium 159 and test isolation failures`) fixed the 21 deterministic failures
+that the first full browser run found in groups 7, 8, 9, 10, 11 and 15. It merged
+into staging at `ef1377f6`.
+[PR #1108](https://github.com/platberlitz/Neconyan/pull/1108) (`fix(settings):
+read settings up to 64 MiB and name oversized files`) brought the 12 server
+`settings.json` readers onto one 64 MiB limit and gave oversized files accurate
+error responses. It merged into staging at `10d8f581`, and the [Changelog Merged PRs run](https://github.com/platberlitz/Neconyan/actions/runs/47289703490)
+settled staging at `add3940d` with `changelog.d/` empty.
+[PR #1109](https://github.com/platberlitz/Neconyan/pull/1109) (`chore(release):
+promote 1.6.2 to main`) passed all six checks on `add3940d`: [Pull Request Checks](https://github.com/platberlitz/Neconyan/actions/runs/47299767399),
+[Windows imports and updates](https://github.com/platberlitz/Neconyan/actions/runs/47299767235),
+[Miso Merge Check](https://github.com/platberlitz/Neconyan/actions/runs/47299767238),
+[README Mirror](https://github.com/platberlitz/Neconyan/actions/runs/47299767229),
+[PR Metadata](https://github.com/platberlitz/Neconyan/actions/runs/47299767294)
+and [Pull Request Manager](https://github.com/platberlitz/Neconyan/actions/runs/47299767216).
+I then fast-forwarded `origin/main` directly to `add3940d` without a merge commit
+at `2026-12-04T08:56:10Z`. The main workflows that ran after the push
+([47301904052](https://github.com/platberlitz/Neconyan/actions/runs/47301904052),
+[47301903959](https://github.com/platberlitz/Neconyan/actions/runs/47301903959)
+and [47301904194](https://github.com/platberlitz/Neconyan/actions/runs/47301904194))
+passed without adding a commit.
+
+Verification and retained results:
+
+- The [first full browser run](https://github.com/platberlitz/Neconyan/actions/runs/47255740779)
+  at staging `973737a5` ran 20 groups. 13 passed first time with no flakes and
+  no app regressions. Groups 7, 8, 9, 10, 11 and 15 failed on 21 deterministic
+  Chromium 159 and test isolation failures, all test-side, which #1107 fixed.
+  Group 20 failed at `tests/notebooks-recovery.e2e.js:327` and passed unchanged
+  on the [standalone rerun](https://github.com/platberlitz/Neconyan/actions/runs/47269671819)
+  (`shards=[20]` at `973737a5`: 217 tests, no flakes).
+- The [final full browser run](https://github.com/platberlitz/Neconyan/actions/runs/47289897368)
+  at staging `add3940d` passed all 20 groups: 3,738 entries, of which 3,684
+  passed first time, 52 were existing skips, 2 flaky and 0 failed. I read the
+  retained diagnostics for both flakes. Each came from a Playwright route-proxy
+  lifecycle race, with no app or server error, and each passed on retry.
+  - Group 7, `tests/background-reload-diagnostics.e2e.js`
+    ([job](https://github.com/platberlitz/Neconyan/actions/runs/47289897368/job/144896019345)):
+    `Error: route.fetch: read ECONNRESET` on the fifth proxied `/version` poll
+    in `rewriteVersion()`.
+  - Group 12, `tests/neconyan-rail-geometry.e2e.js` under `[desktop Hypr
+    headings]` ([job](https://github.com/platberlitz/Neconyan/actions/runs/47289897368/job/144896019371)):
+    `Error: apiResponse.json: Response has been disposed` in the
+    `/api/settings/get` route handler, plus a context teardown timeout.
+- Local checks with Node `v24.13.0`, run one after another.
+  - On `973737a5`: 776 of 776 Jest suites (13,102 passed, 3 existing
+    Windows-only skips), 5,410 Node tests (5,399 passed, 11 existing skips) and
+    Mewmory 204 of 204. Root lint, the tests lint, the frontend budgets and the
+    frontend build passed.
+  - On `add3940d`: 776 of 776 Jest suites (13,103 passed, 3 existing skips),
+    Mewmory 204 of 204 and 9 affected server and locale files (94 of 94). The
+    full 5,410-test server suite also passed in #1108 CI
+    ([run](https://github.com/platberlitz/Neconyan/actions/runs/47287752488)). Root
+    lint, the tests lint and the frontend budgets (17 blocking stylesheets at
+    1,024.0 KiB, 25 startup scripts at 2,732.5 KiB) passed, as did the frontend
+    build (2,921 assets) and `scripts/sync-readme-mirror.sh --check`.
+- The [Android workflow](https://github.com/platberlitz/Neconyan/actions/runs/47301973653)
+  on main at `add3940d` passed: signed `arm64-v8a` and `x86_64` APKs, the
+  `webview-fixture` and the emulator checks on Android 11 (API 30), 13 (API 33),
+  15 (API 35) and 16 (API 36, 16 KiB pages). The optional `native-baseline`
+  comparison was skipped as intended. Emulator results only, not a physical
+  phone.
+- The [iPhone workflow](https://github.com/platberlitz/Neconyan/actions/runs/47301978950)
+  on main at `add3940d` passed with no skips: the 13 GiB ZIP import, the device
+  IPA check, startup and relaunch in the iPhone simulator, and startup and page
+  features in the iPad simulator. Simulator results only, not a physical iPhone.
+- `scripts/verify-release-assets.py build` passed on `add3940d` before upload:
+  12 files, 10 checksum entries, signed Android APKs, the device IPA and 6,659
+  source entries. After publication, `published` passed on the same commit:
+  `v1.6.2` public and latest, and all 12 fresh downloads byte-identical and
+  matching GitHub's SHA-256 digests.
+- The handbook candidate refresh landed at `b4be77507b0cf4682fb74ec9d447238dd8cdcaab`
+  and was published by [Pages](https://github.com/platberlitz/neconyan-docs/actions/runs/47252058454).
+  After publication, `95e70d2c29cde903c309f0e5a0d5cdeefaccfd70`
+  (`docs: mark 1.6.2 as published`) went out and [Pages deployed](https://github.com/platberlitz/neconyan-docs/actions/runs/47313532615)
+  it. I verified both locally with `mkdocs build --strict`,
+  `scripts/check_site.py` (56 HTML pages, 201 macros) and
+  `scripts/browser_check.py`, and checked the live site on GitHub Pages.
+- The 1.6.3 staging bump is `0ffc432887722f39c9179538dfeec69eeff72acf`
+  (`chore(release): start staging at 1.6.3`). It passed the four version
+  boundary tests in `tests/neconyan-project-boundaries.test.js`, ESLint for the
+  changed test and `scripts/sync-readme-mirror.sh --check`. `origin/main` stays
+  at `add3940d`.
+
 ### 29 November 2026: 1.6.1 published, staging starts 1.6.2
 
 I published [Neconyan 1.6.1](https://github.com/platberlitz/Neconyan/releases/tag/v1.6.1)
