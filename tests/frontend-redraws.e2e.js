@@ -301,6 +301,9 @@ for (const phone of [false, true]) {
                 const computeJoins = () => new Set([0]);
                 const classifyBlock = () => ({ origin });
                 const unwrapTail = () => {}; const updateThinkingButton = () => {};
+                const isCompactedProse = () => true;
+                const attachPassageEditor = () => {}; const detachPassageEditor = () => {};
+                const recordManualEditSnapshot = async () => false;
                 let transformRequest = null, lastEditor = null, cancelEditorReveal = null;
                 const hideRow = () => {};
                 ${source('extensions/third-party/Neconyan-Story-Mode/src/ui.js', 'stampBlocks', 'checkEditor')}
@@ -311,10 +314,11 @@ for (const phone of [false, true]) {
                     const idleMutations = observer.takeRecords().length;
                     origin = 'user'; stampBlocks();
                     return { idleMutations, origin: document.querySelector('.mes').dataset.sbstoryOrigin,
+                        compacted: document.querySelector('.mes').dataset.sbstoryCompacted,
                         open: document.querySelector('details').open };
                 };
             ` });
-            expect(await page.evaluate(() => window.run())).toEqual({ idleMutations: 0, origin: 'user', open: true });
+            expect(await page.evaluate(() => window.run())).toEqual({ idleMutations: 0, origin: 'user', compacted: 'true', open: true });
         });
     });
 }

@@ -10,7 +10,7 @@
  * revision of that message's opening, so syncOutline() can find the heading
  * again after messages are deleted or inserted above it.
  */
-import { textRevision } from './core.js';
+import { isCompactedProse, isManuscriptBlock, textRevision } from './core.js';
 
 export const ENTRY_KINDS = Object.freeze(['chapter', 'scene']);
 export const ENTRY_KIND_NAMES = Object.freeze({ chapter: 'Chapter', scene: 'Scene' });
@@ -194,7 +194,7 @@ export function entriesAt(outline, anchor) {
 
 function messageWords(chat, index, locale, countWords) {
     const message = Array.isArray(chat) ? chat[index] : null;
-    if (!message || message.is_system) {
+    if (!isManuscriptBlock(message)) {
         return 0;
     }
     return countWords(String(message.mes ?? ''), locale);
@@ -210,11 +210,12 @@ export function buildOutlineTree(outline, chat, { locale, countWords }) {
     const chapters = [];
     const loose = [];
     const byId = new Map(entries.map((entry) => [entry.id, entry]));
+    const compacted = (entry) => isCompactedProse(chat?.[entry.anchor]);
     for (const entry of entries) {
         if (entry.kind === 'scene') {
             continue;
         }
-        chapters.push({ entry, words: 0, scenes: [] });
+        chapters.push({ entry, words: 0, scenes: [], compacted: compacted(entry) });
     }
     const sectionEnd = (entry) => {
         let end = chat?.length ?? 0;
@@ -239,7 +240,7 @@ export function buildOutlineTree(outline, chat, { locale, countWords }) {
             chapters[chapterIndex].words = words;
             continue;
         }
-        const node = { entry, words };
+        const node = { entry, words, compacted: compacted(entry) };
         const chapter = chapters.find((item) => item.entry.id === entry.parent && byId.has(entry.parent));
         if (chapter) {
             chapter.scenes.push(node);
@@ -253,10 +254,110 @@ export function buildOutlineTree(outline, chat, { locale, countWords }) {
 export function countOutlineWords(chat, { locale, countWords } = {}) {
     let total = 0;
     for (const message of Array.isArray(chat) ? chat : []) {
-        if (!message || message.is_system) {
+        if (!isManuscriptBlock(message)) {
             continue;
         }
         total += countWords(String(message.mes ?? ''), locale);
     }
     return total;
+}
+
+/* The Binder pane's three views. Studio builds the pane once; these helpers
+ * add the view switcher, wrap the outline in its own panel and leave a slot
+ * under it for the token budget. Every call is idempotent. */
+
+export const BINDER_VIEWS = Object.freeze(['outline', 'timelines', 'archive']);
+export const BINDER_MOUNTS = Object.freeze({
+    switcher: 'sbstory-binder-views',
+    outline: 'sbstory-binder-outline',
+    timelines: 'sbstory-timelines',
+    archive: 'sbstory-archive',
+    budgetSlot: 'sbstory-binder-budget-slot',
+});
+const BINDER_VIEW_NAMES = Object.freeze({ outline: 'Outline', timelines: 'Timelines', archive: 'Archive' });
+const BINDER_VIEW_TITLES = Object.freeze({
+    outline: 'Chapters, scenes and beats',
+    timelines: 'Branches of this story',
+    archive: 'Passages taken out of the story',
+});
+
+export function normalizeBinderView(view) {
+    return BINDER_VIEWS.includes(view) ? view : 'outline';
+}
+
+export function binderViewLabel(view, { archived = 0 } = {}) {
+    const key = normalizeBinderView(view);
+    const name = BINDER_VIEW_NAMES[key];
+    if (key !== 'archive') return name;
+    const count = Math.max(0, Math.floor(Number(archived) || 0));
+    return `${name} (${count})`;
+}
+
+function binderNode(tag, className, attrs = {}) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    for (const [name, value] of Object.entries(attrs)) {
+        node.setAttribute(name, String(value));
+    }
+    return node;
+}
+
+/** Adds the switcher, the view panels and the budget slot to `#sbstory-binder`. */
+export function ensureBinderViews(binder) {
+    if (!binder) return null;
+    let switcher = binder.querySelector(`#${BINDER_MOUNTS.switcher}`);
+    let outline = binder.querySelector(`#${BINDER_MOUNTS.outline}`);
+    if (!outline) {
+        outline = binderNode('div', 'sbstory-binder-panel sbstory-binder-outline', { id: BINDER_MOUNTS.outline, 'data-sbstory-binder-panel': 'outline' });
+        const head = binder.querySelector(':scope > .sbstory-pane-head');
+        const moving = [...binder.children].filter((child) => child !== head && child.id !== BINDER_MOUNTS.switcher);
+        outline.append(...moving);
+        binder.append(outline);
+    }
+    if (!switcher) {
+        switcher = binderNode('div', 'sbstory-segmented sbstory-binder-views', { id: BINDER_MOUNTS.switcher, role: 'group', 'aria-label': 'Binder view' });
+        for (const view of BINDER_VIEWS) {
+            const choice = binderNode('button', 'menu_button sbstory-binder-view', {
+                type: 'button',
+                'data-sbstory-binder-view': view,
+                'aria-pressed': 'false',
+                title: BINDER_VIEW_TITLES[view],
+            });
+            choice.textContent = binderViewLabel(view);
+            choice.addEventListener('mousedown', (event) => event.preventDefault());
+            switcher.append(choice);
+        }
+        binder.insertBefore(switcher, outline);
+    }
+    if (!binder.querySelector(`#${BINDER_MOUNTS.budgetSlot}`)) {
+        outline.append(binderNode('div', 'sbstory-binder-budget-slot', { id: BINDER_MOUNTS.budgetSlot }));
+    }
+    for (const view of ['timelines', 'archive']) {
+        if (!binder.querySelector(`#${BINDER_MOUNTS[view]}`)) {
+            const panel = binderNode('div', `sbstory-binder-panel sbstory-${view}`, { id: BINDER_MOUNTS[view], 'data-sbstory-binder-panel': view });
+            panel.hidden = true;
+            binder.append(panel);
+        }
+    }
+    return { switcher, outline, timelines: binder.querySelector(`#${BINDER_MOUNTS.timelines}`), archive: binder.querySelector(`#${BINDER_MOUNTS.archive}`) };
+}
+
+/** Shows one view and updates the switcher, touching only what changed. */
+export function applyBinderView(binder, view, { archived = 0 } = {}) {
+    const parts = ensureBinderViews(binder);
+    if (!parts) return null;
+    const active = normalizeBinderView(view);
+    if (binder.dataset.sbstoryBinderView !== active) binder.dataset.sbstoryBinderView = active;
+    for (const choice of parts.switcher.querySelectorAll('[data-sbstory-binder-view]')) {
+        const key = choice.dataset.sbstoryBinderView;
+        const pressed = String(key === active);
+        if (choice.getAttribute('aria-pressed') !== pressed) choice.setAttribute('aria-pressed', pressed);
+        const text = binderViewLabel(key, { archived });
+        if (choice.textContent !== text) choice.textContent = text;
+    }
+    for (const key of BINDER_VIEWS) {
+        const panel = parts[key];
+        if (panel && panel.hidden !== (key !== active)) panel.hidden = key !== active;
+    }
+    return parts;
 }

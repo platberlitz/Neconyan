@@ -6,12 +6,15 @@
 import * as api from './api.js';
 import { getCurrentLocale, t, translate } from '../../../../i18n.js';
 import { formatLocalizedCount } from '../../../../localization-format.js';
-import { BODY_CLASS, DEFAULT_RULES, classifyBlock, computeJoins, formatDuration } from './core.js';
+import { BODY_CLASS, DEFAULT_RULES, classifyBlock, computeJoins, formatDuration, isCompactedProse } from './core.js';
 import { PAPERS } from './papers.js';
 import { applyStudio, typographyChanged, unmountStudio } from './studio.js';
 import { cleanupManuscript, renderAll as renderManuscript } from './manuscript.js';
+import { attachPassageEditor, detachPassageEditor } from './passage-editor.js';
+import { mountVariations, recordManualEditSnapshot, unmountVariations } from './variations.js';
 
 const BAR_ID = 'sbstory-bar';
+export const PREWRITE_TRAY_ID = 'sbstory-prewrite-tray';
 const MENU_ITEM_ID = 'sbstory-menu-item';
 const DRAWER_ID = 'sbstory-settings';
 const HINT_KEY = 'NeconyanStoryMode_editHintShown';
@@ -28,6 +31,7 @@ let drawer = null;
 let drawerHandlers = { onChatToggle: null, onChange: null };
 let menuToggle = null;
 let lastEditor = null;
+let prewriteTray = null;
 let cancelEditorReveal = null;
 let listenerController = null;
 let drawerIconObserver = null;
@@ -166,6 +170,28 @@ function placeBar() {
     } else if (bar.parentElement !== sendForm) {
         sendForm.prepend(bar);
     }
+    placePrewriteTray();
+}
+
+/** Track C renders its pre-write suggestions into this tray, which always sits directly above the Story bar. */
+function placePrewriteTray() {
+    if (!bar?.parentElement) {
+        return;
+    }
+    if (!prewriteTray) {
+        prewriteTray = document.getElementById(PREWRITE_TRAY_ID) ?? el('div', {
+            className: 'sbstory-prewrite-tray',
+            attrs: { id: PREWRITE_TRAY_ID, role: 'region', 'aria-label': 'Before you write' },
+        });
+        prewriteTray.hidden = bar.hidden;
+    }
+    if (prewriteTray.nextElementSibling !== bar) {
+        bar.parentElement.insertBefore(prewriteTray, bar);
+    }
+}
+
+export function getPrewriteTray() {
+    return prewriteTray;
 }
 
 /** The direction typed for the next passage, as the bar holds it. */
@@ -325,6 +351,15 @@ export function checkEditor() {
         return;
     }
     cancelEditorReveal?.();
+    detachPassageEditor();
+    if (lastEditor && sameChat(lastEditor.context)) {
+        const closed = lastEditor;
+        const current = api.ctx().chat?.[closed.mesid];
+        if (current && typeof current.mes === 'string' && current.mes !== closed.previous) {
+            recordManualEditSnapshot(closed.mesid, closed.previous, current.mes)
+                .catch(error => console.warn('[Story Studio] Could not keep the earlier version', error));
+        }
+    }
     if (lastEditor && !textarea && sameChat(lastEditor.context) && !api.isBusy()) {
         const focused = document.activeElement;
         if (!focused || focused === document.body || lastEditor.mes.contains(focused)) {
@@ -341,8 +376,10 @@ export function checkEditor() {
         return;
     }
     textarea.setAttribute('aria-label', `Edit passage ${mesid + 1}`);
-    lastEditor = { textarea, mes, context: { ...api.ctx() } };
+    const context = api.ctx();
+    lastEditor = { textarea, mes, mesid, previous: String(context.chat?.[mesid]?.mes ?? ''), context: { ...context } };
     api.noteEditOpened(mesid);
+    attachPassageEditor(textarea, mesid);
     revealEditor(textarea);
 }
 
@@ -369,6 +406,11 @@ export function stampBlocks() {
         } else {
             delete mesEl.dataset.sbstoryJoin;
         }
+        if (isCompactedProse(message)) {
+            if (mesEl.dataset.sbstoryCompacted !== 'true') mesEl.dataset.sbstoryCompacted = 'true';
+        } else if (mesEl.hasAttribute('data-sbstory-compacted')) {
+            delete mesEl.dataset.sbstoryCompacted;
+        }
         if (origin === 'mixed' && shading) {
             wrapTail(mesEl, message, index, cut);
         } else {
@@ -383,6 +425,9 @@ export function cleanupStamps() {
         delete mesEl.dataset.sbstoryOrigin;
         delete mesEl.dataset.sbstoryJoin;
         unwrapTail(mesEl);
+    }
+    for (const mesEl of document.querySelectorAll('#chat .mes[data-sbstory-compacted]')) {
+        delete mesEl.dataset.sbstoryCompacted;
     }
     for (const btn of document.querySelectorAll('.sbstory-thinking-btn')) {
         btn.remove();
@@ -1252,6 +1297,14 @@ export function renderDrawer() {
             api.updateSettings({ transformsUseFullContext: value });
         },
     }));
+    content.append(checkboxRow({
+        id: 'sbstory-opt-snapshots',
+        label: 'Keep a version before big hand edits',
+        checked: settings.autoSnapshotEdits,
+        onChange: (value) => {
+            api.updateSettings({ autoSnapshotEdits: value });
+        },
+    }));
 
     content.append(el('h4', { text: 'Appearance' }));
     content.append(checkboxRow({
@@ -1340,16 +1393,20 @@ export function applyState(enabled) {
     if (bar) {
         placeBar();
         bar.hidden = !enabled;
+        if (prewriteTray) prewriteTray.hidden = !enabled;
         refreshBar();
     }
     refreshMenuItem(enabled);
     if (enabled) {
+        mountVariations();
         showEditHintOnce();
         checkEditor();
         stampBlocks();
         renderManuscript();
     } else {
+        unmountVariations();
         cancelEditorReveal?.();
+        detachPassageEditor();
         lastEditor = null;
         cleanupStamps();
     }
@@ -1368,8 +1425,12 @@ export function unmountAll() {
     unmountStudio();
     cleanupManuscript();
     cleanupStamps();
+    unmountVariations();
+    detachPassageEditor();
     drawerIconObserver?.disconnect();
     drawerIconObserver = null;
+    prewriteTray?.remove();
+    prewriteTray = null;
     bar?.remove();
     menuItem?.remove();
     nativeModeButton?.remove();

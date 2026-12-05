@@ -9,28 +9,97 @@
  * passage's metadata never grows with the number of edits.
  */
 import * as api from './api.js';
-import { TONES } from './core.js';
-import { diffStats, diffWords } from './diff.js';
+import { POV_OPTIONS, TONES } from './core.js';
+import { diffStats, diffWords, renderDiffSegments } from './diff.js';
 import { button, floatRoot, hideFloat, isFloatOpen, onDismiss, placeFixed, showFloat, viewportRect } from './dom.js';
 import { STUDIO_MOUNTS } from './studio.js';
 import { mapRenderedRange } from './textmap.js';
 
-/** The actions on the toolbar, in order. `kind` is the transform api.transformSelection runs. */
+const preset = (kind, label, title) => Object.freeze({ kind, label, title });
+
+/**
+ * The primary row of the toolbar, in order. `kind` is the transform api.transformSelection runs;
+ * More is not a transform: it opens the grouped popover of MORE_GROUPS.
+ */
 export const TOOLBAR_PRESETS = Object.freeze([
-    Object.freeze({ kind: 'rewrite', label: 'Rewrite', title: 'Rewrite the selection for clarity and flow' }),
-    Object.freeze({ kind: 'expand', label: 'Expand', title: 'Expand the selection with more detail' }),
-    Object.freeze({ kind: 'compress', label: 'Shorten', title: 'Tighten the selection' }),
-    Object.freeze({ kind: 'rephrase', label: 'Rephrase', title: 'Say the same thing in different words' }),
-    Object.freeze({ kind: 'show', label: 'Show Don\'t Tell', title: 'Replace told statements with a concrete scene' }),
-    Object.freeze({ kind: 'dialogue', label: 'Dialogue Polish', title: 'Make the lines sound spoken and tighten the tags' }),
-    Object.freeze({ kind: 'tone', label: 'Tone Shift', title: 'Shift the tone of the selection' }),
-    Object.freeze({ kind: 'custom', label: 'Custom', title: 'Change the selection with your own instruction' }),
+    preset('rewrite', 'Rewrite', 'Rewrite the selection for clarity and flow'),
+    preset('expand', 'Expand', 'Expand the selection with more detail'),
+    preset('compress', 'Shorten', 'Tighten the selection'),
+    preset('show', 'Show Don\'t Tell', 'Replace told statements with a concrete scene'),
+    preset('tone', 'Tone Shift', 'Shift the tone of the selection'),
+    preset('more', 'More', 'More ways to change the selection'),
+    preset('custom', 'Custom', 'Change the selection with your own instruction'),
+]);
+
+/** The More popover, grouped. POV Shift opens its point-of-view choices; the rest run at once. */
+export const MORE_GROUPS = Object.freeze([
+    Object.freeze({
+        id: 'craft',
+        label: 'Craft & Perspective',
+        presets: Object.freeze([
+            preset('dialogue', 'Dialogue Polish', 'Make the lines sound spoken and tighten the tags'),
+            preset('sensory', 'Sensory Detail', 'Add sound, smell, touch and light to the selection'),
+            preset('pov', 'POV Shift', 'Retell the selection from another point of view'),
+            preset('thoughts', 'Add inner thoughts', 'Add what the point-of-view character is thinking'),
+            preset('emotion', 'Show more emotion', 'Bring out the feeling through reactions and body language'),
+            preset('todialogue', 'Convert to dialogue', 'Turn the narrated exchange into spoken lines'),
+        ]),
+    }),
+    Object.freeze({
+        id: 'line',
+        label: 'Line Edit & Cleanup',
+        presets: Object.freeze([
+            preset('grammar', 'Fix grammar', 'Fix grammar, spelling and punctuation only'),
+            preset('active', 'Passive to active', 'Rewrite passive sentences in the active voice'),
+            preset('words', 'Use different words', 'Swap repeated or flat words for sharper ones'),
+            preset('transitions', 'Fix transitions', 'Smooth how each sentence leads into the next'),
+            preset('llmisms', 'Remove LLM-isms', 'Cut stock phrases and machine-sounding habits'),
+            preset('rephrase', 'Rephrase', 'Say the same thing in different words'),
+        ]),
+    }),
+]);
+
+/** Every action that runs a rewrite: the primary row without More, then the More groups. */
+export const SELECTION_PRESETS = Object.freeze([
+    ...TOOLBAR_PRESETS.filter((item) => item.kind !== 'more'),
+    ...MORE_GROUPS.flatMap((group) => group.presets),
 ]);
 
 /** Tone Shift opens the tone chips and Custom opens the instruction box; every other action runs at once. */
 export const OPENER_KINDS = Object.freeze(['tone', 'custom']);
 
-const PRESET_BY_KIND = new Map(TOOLBAR_PRESETS.map((preset) => [preset.kind, preset]));
+const PRESET_BY_KIND = new Map(SELECTION_PRESETS.map((item) => [item.kind, item]));
+const CHARACTER_POV = 'Character perspective';
+const COPY_FEEDBACK_MS = 1600;
+
+let sendToWorkshop = null;
+
+/**
+ * Lets another module take the selection to the Workshop. The toolbar shows Send to Workshop only
+ * while a handler is registered; it receives `{ text, mesId, range: { start, end } }`.
+ */
+export function registerSelectionCallbacks({ onSendToWorkshop = null } = {}) {
+    sendToWorkshop = typeof onSendToWorkshop === 'function' ? onSendToWorkshop : null;
+    if (toolbarWorkshop) toolbarWorkshop.hidden = !sendToWorkshop;
+}
+
+/** The parameters a rewrite of `kind` sends: Tone Shift a tone, POV Shift a view (and a character), Custom its instruction. */
+export function transformParams(kind, { tone = '', instruction = '' } = {}) {
+    const takesTone = kind === 'tone' || kind === 'pov';
+    const text = String(instruction ?? '').trim();
+    const shownTone = takesTone ? String(tone ?? '') : '';
+    return {
+        kind,
+        instruction: kind === 'custom' || (kind === 'pov' && shownTone === CHARACTER_POV) ? text : '',
+        tone: shownTone,
+    };
+}
+
+/** What Send to Workshop hands over: the selected text, its passage and its offsets in that passage. */
+export function workshopPayload(selection) {
+    if (!selection?.text) return null;
+    return { text: selection.text, mesId: selection.index, range: { start: selection.start, end: selection.end } };
+}
 const MAX_VERSIONS = 8;
 const NOTICE_MS = 6000;
 const TOUCH_SETTLE_MS = 250;
@@ -93,6 +162,13 @@ let toolbarExtra = null;
 let toolbarStatus = null;
 let toolbarStop = null;
 let toolbarUndo = null;
+let toolbarWorkshop = null;
+let more = null;           // the grouped More popover
+let stopMoreDismiss = null;
+let povOpen = false;       // POV Shift shows its choices inside More
+let povCharacter = false;  // Character perspective shows the name box
+let povName = '';
+let copyTimer = 0;
 let preview = null;
 let notice = null;
 let stopToolbarDismiss = null;
@@ -283,6 +359,7 @@ function reposition() {
             if (previewSelection && live && sameTarget(live, previewSelection)) previewSelection.rect = live.rect;
         }
         if (isFloatOpen(toolbar)) placeToolbar();
+        placeMore();
         if (isFloatOpen(preview)) placePreview();
     });
 }
@@ -303,12 +380,17 @@ function buildToolbar() {
     toolbar.addEventListener('keydown', (event) => event.stopPropagation());
     const row = document.createElement('div');
     row.className = 'sbstory-toolbar-row';
-    for (const preset of TOOLBAR_PRESETS) {
-        const node = chip(preset.label, {
-            title: preset.title, pressed: false,
-            onClick: () => (OPENER_KINDS.includes(preset.kind) ? toggleOpener(preset.kind) : void run(preset.kind)),
+    for (const item of TOOLBAR_PRESETS) {
+        const node = chip(item.label, {
+            title: item.title, pressed: false,
+            onClick: () => {
+                if (item.kind === 'more') toggleMore();
+                else if (OPENER_KINDS.includes(item.kind)) toggleOpener(item.kind);
+                else void run(item.kind);
+            },
+            attrs: item.kind === 'more' ? { 'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'data-sbstory-more': '' } : undefined,
         });
-        toolbarChips.set(preset.kind, node);
+        toolbarChips.set(item.kind, node);
         row.append(node);
     }
     toolbarExtra = document.createElement('div');
@@ -318,19 +400,196 @@ function buildToolbar() {
     toolbarStatus.setAttribute('role', 'status');
     toolbarUndo = button('Undo', { title: 'Put the last replaced passage back', className: 'sbstory-undo', onClick: () => void undoLast() });
     toolbarStop = button('Stop', { title: 'Stop waiting for the rewrite', className: 'sbstory-stop', onClick: cancel });
+    toolbarWorkshop = button('Send to Workshop', { title: 'Work on the selection in the Workshop', className: 'sbstory-send-workshop', onClick: sendSelectionToWorkshop });
+    toolbarWorkshop.hidden = !sendToWorkshop;
     const foot = document.createElement('div');
     foot.className = 'sbstory-toolbar-foot';
-    foot.append(toolbarStatus, toolbarUndo, toolbarStop);
+    foot.append(toolbarStatus, toolbarWorkshop, toolbarUndo, toolbarStop);
     toolbar.append(row, toolbarExtra, foot);
+}
+
+function sendSelectionToWorkshop() {
+    const payload = workshopPayload(current);
+    if (!payload || !sendToWorkshop || job) return;
+    closeMore();
+    hideToolbar();
+    try {
+        void Promise.resolve(sendToWorkshop(payload)).catch((error) => api.toast('error', error?.message || 'The Workshop could not open the selection.'));
+    } catch (error) {
+        api.toast('error', error?.message || 'The Workshop could not open the selection.');
+    }
+}
+
+// ---------------------------------------------------------------- the More popover
+
+function moreChip() {
+    return toolbarChips.get('more') ?? null;
+}
+
+function ownsFocus() {
+    const active = document.activeElement;
+    return Boolean(active) && (toolbar?.contains(active) || more?.contains(active));
+}
+
+function buildMore() {
+    more = floatRoot('sbstory-more', { role: 'dialog', 'aria-label': 'More ways to change the selection' });
+    more.style.position = 'fixed';
+    more.addEventListener('pointerdown', (event) => {
+        if (event.target instanceof Element && event.target.closest('input, textarea')) return;
+        event.preventDefault();
+    });
+    more.addEventListener('keydown', (event) => event.stopPropagation());
+}
+
+function renderMore() {
+    if (!more) return;
+    const running = job !== null || api.isBusy();
+    const groups = MORE_GROUPS.map((group) => {
+        const section = document.createElement('section');
+        section.className = 'sbstory-more-group';
+        section.dataset.sbstoryMoreGroup = group.id;
+        const heading = document.createElement('div');
+        heading.className = 'sbstory-more-heading';
+        heading.id = `sbstory-more-${group.id}`;
+        heading.setAttribute('role', 'heading');
+        heading.setAttribute('aria-level', '3');
+        heading.textContent = group.label;
+        section.setAttribute('aria-labelledby', heading.id);
+        const items = document.createElement('div');
+        items.className = 'sbstory-more-items';
+        for (const item of group.presets) {
+            const isPov = item.kind === 'pov';
+            const node = chip(item.label, {
+                className: 'sbstory-tool sbstory-more-item',
+                title: item.title,
+                pressed: isPov ? povOpen : undefined,
+                disabled: running,
+                onClick: () => (isPov ? togglePov() : runFromMore(item.kind)),
+                attrs: { 'data-sbstory-kind': item.kind, ...(isPov ? { 'aria-expanded': String(povOpen) } : {}) },
+            });
+            items.append(node);
+            if (isPov && povOpen) items.append(renderPovOptions(running));
+        }
+        section.append(heading, items);
+        return section;
+    });
+    more.replaceChildren(...groups);
+}
+
+function renderPovOptions(running) {
+    const wrap = document.createElement('div');
+    wrap.className = 'sbstory-pov-options';
+    wrap.setAttribute('role', 'group');
+    wrap.setAttribute('aria-label', 'Point of view');
+    for (const view of POV_OPTIONS) {
+        const character = view === CHARACTER_POV;
+        wrap.append(chip(view, {
+            className: 'sbstory-tool sbstory-pov-option',
+            title: character ? 'Retell the selection through one character\'s eyes' : `Retell the selection in ${view.toLowerCase()}`,
+            pressed: character ? povCharacter : undefined,
+            disabled: running,
+            onClick: () => {
+                if (!character) {
+                    runFromMore('pov', { tone: view });
+                    return;
+                }
+                povCharacter = !povCharacter;
+                renderMore();
+                placeMore();
+                if (povCharacter) more.querySelector('.sbstory-pov-name')?.focus({ preventScroll: true });
+            },
+        }));
+    }
+    if (povCharacter) {
+        const row = document.createElement('div');
+        row.className = 'sbstory-pov-character';
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'sbstory-instruction sbstory-pov-name';
+        input.placeholder = 'Which character?';
+        input.setAttribute('aria-label', 'Character whose view to use');
+        input.setAttribute('data-i18n-ignore', '');
+        input.value = povName;
+        input.addEventListener('input', () => { povName = input.value; });
+        input.addEventListener('keydown', (event) => {
+            event.stopPropagation();
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                runFromMore('pov', { tone: CHARACTER_POV, instruction: input.value });
+            }
+        });
+        row.append(input, chip('Apply', {
+            title: 'Retell the selection through this character',
+            className: 'sbstory-tool sbstory-pov-apply',
+            disabled: running,
+            onClick: () => runFromMore('pov', { tone: CHARACTER_POV, instruction: input.value }),
+        }));
+        wrap.append(row);
+    }
+    return wrap;
+}
+
+function togglePov() {
+    povOpen = !povOpen;
+    if (!povOpen) povCharacter = false;
+    renderMore();
+    placeMore();
+}
+
+function runFromMore(kind, options = {}) {
+    closeMore();
+    void run(kind, { instruction: '', ...options });
+}
+
+function placeMore() {
+    const anchor = moreChip();
+    if (!more || !isFloatOpen(more) || !anchor) return;
+    placeFixed(more, anchor.getBoundingClientRect(), { prefer: 'below', align: 'center', gap: 6, margin: 8, minTop: studioChromeBottom() });
+}
+
+function openMore() {
+    if (!more || !current || job) return;
+    if (opener !== null) {
+        opener = null;
+        renderToolbar();
+    }
+    renderMore();
+    showFloat(more);
+    placeMore();
+    moreChip()?.setAttribute('aria-expanded', 'true');
+    moreChip()?.setAttribute('aria-pressed', 'true');
+    stopMoreDismiss?.();
+    stopMoreDismiss = onDismiss(more, closeMore, { anchors: [toolbar] });
+}
+
+/** Closes the More popover; its POV choices fold away with it. */
+export function closeMore() {
+    if (more && isFloatOpen(more)) hideFloat(more);
+    stopMoreDismiss?.();
+    stopMoreDismiss = null;
+    povOpen = false;
+    povCharacter = false;
+    moreChip()?.setAttribute('aria-expanded', 'false');
+    moreChip()?.setAttribute('aria-pressed', 'false');
+}
+
+function toggleMore() {
+    if (more && isFloatOpen(more)) closeMore();
+    else openMore();
 }
 
 function renderToolbar() {
     if (!toolbar) return;
     const running = job !== null;
     const waiting = !running && api.isBusy();
+    if (running || waiting) closeMore();
     for (const [kind, node] of toolbarChips) {
-        node.setAttribute('aria-pressed', String(kind === opener));
+        node.setAttribute('aria-pressed', String(kind === 'more' ? isFloatOpen(more) : kind === opener));
         node.disabled = running || waiting;
+    }
+    if (toolbarWorkshop) {
+        toolbarWorkshop.hidden = !sendToWorkshop;
+        toolbarWorkshop.disabled = running;
     }
     if (extraKey !== (opener ?? '')) {
         extraKey = opener ?? '';
@@ -377,6 +636,7 @@ function renderExtra() {
 }
 
 function toggleOpener(kind) {
+    closeMore();
     opener = opener === kind ? null : kind;
     renderToolbar();
     placeToolbar();
@@ -384,6 +644,7 @@ function toggleOpener(kind) {
 }
 
 function hideToolbar() {
+    closeMore();
     if (isFloatOpen(toolbar)) hideFloat(toolbar);
     stopToolbarDismiss?.();
     stopToolbarDismiss = null;
@@ -404,7 +665,7 @@ function showToolbar() {
     placeToolbar();
     if (!wasOpen) {
         stopToolbarDismiss?.();
-        stopToolbarDismiss = onDismiss(toolbar, dismissToolbar, { anchors: [preview, notice] });
+        stopToolbarDismiss = onDismiss(toolbar, dismissToolbar, { anchors: [preview, notice, more] });
     }
 }
 
@@ -424,17 +685,19 @@ export function refreshToolbar() {
         return;
     }
     const live = readSelection();
-    const typing = !live && Boolean(current) && toolbar.contains(document.activeElement);
+    const typing = !live && Boolean(current) && ownsFocus();
     if (!live && !typing) {
         hideToolbar();
         return;
     }
     if (!live) {
         placeToolbar();
+        placeMore();
         return;
     }
-    if (sameTarget(live, current) && toolbar.contains(document.activeElement)) {
+    if (sameTarget(live, current) && ownsFocus()) {
         placeToolbar();
+        placeMore();
         return;
     }
     if (!sameTarget(live, current)) {
@@ -472,17 +735,15 @@ function schedule(delay = 0) {
 export async function run(kind, { tone = '', instruction: text = instruction } = {}) {
     const selection = current;
     if (job || !selection || !PRESET_BY_KIND.has(kind)) return;
-    const params = {
-        kind,
-        instruction: kind === 'custom' ? String(text ?? '').trim() : '',
-        tone: kind === 'tone' ? String(tone ?? '') : '',
-    };
+    const params = transformParams(kind, { tone, instruction: text });
     if (kind === 'custom' && !params.instruction) {
         statusText = 'Write an instruction first.';
         renderToolbar();
         return;
     }
     if (kind === 'tone' && !TONES.includes(params.tone)) return;
+    if (kind === 'pov' && !POV_OPTIONS.includes(params.tone)) return;
+    closeMore();
     const request = {
         controller: new AbortController(),
         selection: { ...selection },
@@ -558,17 +819,51 @@ function renderPreviewBody() {
         return;
     }
     body.classList.remove('sbstory-diff-clean');
-    let previous = 'same';
-    for (const segment of versionDiff(previewSelection?.text, version)) {
-        if (segment.type === 'same') body.append(document.createTextNode(segment.text));
-        else {
-            const mark = Object.assign(document.createElement(segment.type === 'del' ? 'del' : 'ins'), { textContent: segment.text });
-            // A removal and its replacement side by side get a small gap so they never read as one word.
-            if (previous !== 'same' && previous !== segment.type) mark.className = 'sbstory-diff-joined';
-            body.append(mark);
+    body.append(renderDiffSegments(versionDiff(previewSelection?.text, version)));
+}
+
+/** Writes `text` to the clipboard; falls back to a hidden textarea where the async API is missing or refused. */
+export async function copyText(text) {
+    const value = String(text ?? '');
+    if (!value) return false;
+    try {
+        if (globalThis.navigator?.clipboard?.writeText) {
+            await globalThis.navigator.clipboard.writeText(value);
+            return true;
         }
-        previous = segment.type;
+    } catch {
+        // Fall through to the selection copy below.
     }
+    if (typeof document === 'undefined') return false;
+    const area = document.createElement('textarea');
+    area.value = value;
+    area.setAttribute('readonly', '');
+    area.className = 'sbstory-copy-buffer';
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.append(area);
+    area.select();
+    try {
+        return document.execCommand('copy');
+    } catch {
+        return false;
+    } finally {
+        area.remove();
+    }
+}
+
+async function copyVersion(node) {
+    const version = versions[versionIndex];
+    const label = node?.querySelector('.sbstory-chip-label');
+    const copied = await copyText(version?.text);
+    if (!label) return;
+    label.textContent = copied ? 'Copied' : 'Could not copy';
+    node.dataset.sbstoryCopied = String(copied);
+    clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => {
+        label.textContent = 'Copy';
+        delete node.dataset.sbstoryCopied;
+    }, COPY_FEEDBACK_MS);
 }
 
 function renderPreview() {
@@ -605,6 +900,7 @@ function buildPreview() {
         Object.assign(document.createElement('span'), { className: 'sbstory-diff-count' }),
         button('Next version', { className: 'sbstory-diff-next', onClick: () => cycleVersion(1), attrs: { 'data-sbstory-version': 'next' } }),
         button('Show clean text', { className: 'sbstory-diff-toggle', onClick: () => { previewMode = previewMode === 'diff' ? 'clean' : 'diff'; renderPreview(); placePreview(); } }),
+        button('Copy', { title: 'Copy this version', className: 'sbstory-diff-copy', onClick: (event) => void copyVersion(event.currentTarget) }),
     );
     const body = document.createElement('div');
     body.className = 'sbstory-diff-body';
@@ -746,6 +1042,7 @@ export function mount() {
     if (mounted) return;
     mounted = true;
     buildToolbar();
+    buildMore();
     buildPreview();
     buildNotice();
     listeners = new AbortController();
@@ -757,7 +1054,7 @@ export function mount() {
     }
     // While a pointer is down the reader may still be dragging a selection handle.
     document.addEventListener('pointerdown', (event) => {
-        if (event.target instanceof Node && toolbar.contains(event.target)) return;
+        if (event.target instanceof Node && (toolbar.contains(event.target) || more.contains(event.target))) return;
         pointerHeld = true;
     }, { capture: true, signal });
     for (const type of ['pointerup', 'pointercancel']) {
@@ -809,12 +1106,18 @@ export function unmount() {
     repositionFrame = 0;
     clearTimeout(showTimer);
     showTimer = 0;
+    clearTimeout(copyTimer);
+    copyTimer = 0;
     toolbar?.remove();
+    more?.remove();
     preview?.remove();
     notice?.remove();
     toolbar = null;
+    more = null;
+    toolbarWorkshop = null;
     preview = null;
     notice = null;
+    povName = '';
     toolbarChips = new Map();
     mounted = false;
 }

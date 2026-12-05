@@ -378,3 +378,76 @@ describe('repeated chat saves', () => {
         expect(context.saveChat).toHaveBeenCalledTimes(4);
     });
 });
+
+describe('Story Mode continuation undo records', () => {
+    const storyApi = readFileSync(new URL('../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/api.js', import.meta.url), 'utf8');
+    const storyAst = parse(storyApi, { ecmaVersion: 'latest', sourceType: 'module' });
+
+    async function undoContext() {
+        const { EXTRA_KEY, textRevision } = await import('../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/core.js');
+        const context = vm.createContext({ EXTRA_KEY, textRevision, structuredClone });
+        for (const name of ['sameMessage', 'storyExtra', 'metadataUndo', 'restoreMetadata']) {
+            const node = storyAst.body.map(node => node.declaration ?? node).find(node => node.id?.name === name);
+            if (!node) throw new Error(`Missing declaration: ${name}`);
+            vm.runInContext(storyApi.slice(node.start, node.end), context);
+        }
+        return { context, textRevision };
+    }
+
+    // Mirrors finalize(): the passage grows, a cut and a reasoning are recorded and an undo record is appended.
+    function continueOnce(context, textRevision, message, step) {
+        const before = structuredClone(message);
+        const prose = ` Chapter ${step} prose ${'lantern '.repeat(60 + step * 20)}`;
+        message.mes += prose;
+        message.extra.reasoning += ` thought ${step}`;
+        const story = message.extra.story_mode;
+        story.cuts = [...story.cuts, before.mes.length];
+        story.reasonings = [...story.reasonings, { cut: before.mes.length, duration: step }];
+        const record = { cut: before.mes.length, revision: textRevision(before.mes), message: context.metadataUndo(before, message) };
+        story.continuations = [...(before.extra.story_mode.continuations ?? []), record];
+        return { before, record, prose };
+    }
+
+    test('keep each record small and free of prose however long the passage grows', async () => {
+        const { context, textRevision } = await undoContext();
+        const message = { mes: 'The lantern swung.', extra: { reasoning: 'Begin.', story_mode: { cuts: [], reasonings: [], continuations: [] } } };
+        const sizes = [];
+        const proses = [];
+        for (let step = 1; step <= 24; step++) {
+            const { record, prose } = continueOnce(context, textRevision, message, step);
+            sizes.push(JSON.stringify(record).length);
+            proses.push(prose.trim());
+        }
+        expect(message.mes.length).toBeGreaterThan(40_000);
+        // One record never carries the passage or the reasoning text, only lengths and revisions.
+        expect(Math.max(...sizes)).toBeLessThan(400);
+        expect(sizes.at(-1) - sizes[0]).toBeLessThan(40);
+        const stored = JSON.stringify(message.extra.story_mode);
+        for (const prose of proses) expect(stored).not.toContain(prose.slice(0, 80));
+        expect(stored).not.toContain('Begin. thought');
+        // The whole history grows linearly with the number of continuations, not with their square.
+        expect(JSON.stringify(message.extra.story_mode.continuations).length).toBeLessThan(24 * 400);
+    });
+
+    test('undo repeated continuations back to the exact earlier message without storing copies', async () => {
+        const { context, textRevision } = await undoContext();
+        const message = { mes: 'The lantern swung.', extra: { reasoning: 'Begin.', story_mode: { cuts: [], reasonings: [], continuations: [] } } };
+        const history = [];
+        for (let step = 1; step <= 6; step++) history.push(continueOnce(context, textRevision, message, step));
+        for (const { before, record } of history.reverse()) {
+            message.mes = message.mes.slice(0, record.cut);
+            context.restoreMetadata(message, record.message);
+            expect(JSON.stringify(message)).toBe(JSON.stringify(before));
+        }
+        expect(message.extra.story_mode.continuations).toHaveLength(0);
+        expect(message.extra.reasoning).toBe('Begin.');
+    });
+
+    test('refuse a record whose reasoning prefix no longer matches', async () => {
+        const { context, textRevision } = await undoContext();
+        const message = { mes: 'The lantern swung.', extra: { reasoning: 'Begin.', story_mode: { cuts: [], reasonings: [], continuations: [] } } };
+        const { record } = continueOnce(context, textRevision, message, 1);
+        message.extra.reasoning = 'Rewritten by hand.';
+        expect(() => context.restoreMetadata(message, record.message)).toThrow('no longer match');
+    });
+});

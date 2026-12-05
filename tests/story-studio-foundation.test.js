@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 import { PAPERS, DEFAULT_PAPER_SETTINGS, contrast, normalizePaperSettings, paperCss, pickPaper, resolvePaper } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/papers.js';
 import { addEntry, anchorRevision, buildOutlineTree, normalizeOutline, removeEntry, renameEntry, syncOutline } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/binder.js';
-import { addBeat, beatDirection, markWritten, normalizeBeats, pendingBeatAt, reopenBeat, setBeatStatus } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/beats.js';
+import { acceptBeat, addBeat, beatDirection, beatPosition, dismissBeat, markWritten, moveBeat, normalizeBeats, pendingBeatAt, reopenBeat, setBeatStatus } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/beats.js';
 import { BODY_CLASS, DEFAULT_SETTINGS, countWords, normalizeSettings } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/core.js';
 
 const extensionRoot = new URL('../public/scripts/extensions/third-party/Neconyan-Story-Mode/', import.meta.url);
@@ -218,6 +218,42 @@ describe('Story Studio scene beats', () => {
         expect(beats[0].status).toBe('archived');
         expect(addBeat(beats, { text: 'x', anchor: -1 })).toEqual(beats);
     });
+
+    it('accepts a beat as written and locked, and re-opening clears the lock', () => {
+        let beats = addBeat([], { text: 'The bell tolls', anchor: 4 });
+        const id = beats[0].id;
+        beats = acceptBeat(beats, id);
+        expect(beats[0]).toMatchObject({ status: 'written', written: 4, accepted: true });
+        expect(normalizeBeats(beats)[0].accepted).toBe(true);
+        expect(pendingBeatAt(beats, 4)).toBeNull();
+        beats = reopenBeat(beats, id);
+        expect(beats[0]).not.toHaveProperty('accepted');
+        expect(beats[0].status).toBe('pending');
+        // A stray flag on a pending beat is not kept.
+        expect(normalizeBeats([{ id: 'x', anchor: 1, text: 'y', status: 'pending', accepted: true }])[0]).not.toHaveProperty('accepted');
+    });
+
+    it('dismisses a beat without writing it and reorders beats among the same passage only', () => {
+        let beats = addBeat([], { text: 'First', anchor: 2 });
+        beats = addBeat(beats, { text: 'Elsewhere', anchor: 5 });
+        beats = addBeat(beats, { text: 'Second', anchor: 2 });
+        const [first, elsewhere, second] = beats.map(beat => beat.id);
+        expect(beatPosition(beats, second)).toEqual({ index: 1, count: 2 });
+        const moved = moveBeat(beats, second, -1);
+        expect(moved.map(beat => beat.id)).toEqual([second, elsewhere, first]);
+        expect(beatPosition(moved, second)).toEqual({ index: 0, count: 2 });
+        expect(moveBeat(moved, second, -1)).toEqual(moved);
+        expect(moveBeat(moved, elsewhere, 1)).toEqual(moved);
+        expect(moveBeat(moved, first, 2)).toEqual(moved);
+        const dismissed = dismissBeat(moved, first);
+        expect(dismissed.map(beat => beat.id)).toEqual([second, elsewhere]);
+    });
+
+    it('keeps a version before big hand edits by default', () => {
+        expect(DEFAULT_SETTINGS.autoSnapshotEdits).toBe(true);
+        expect(normalizeSettings({}).autoSnapshotEdits).toBe(true);
+        expect(normalizeSettings({ autoSnapshotEdits: false }).autoSnapshotEdits).toBe(false);
+    });
 });
 
 describe('Story Studio shell contract', () => {
@@ -339,11 +375,24 @@ describe('Story Studio shell contract', () => {
         expect(css).toMatch(/#sbstory-studio-header :is\(\.menu_button, button, select, a\):focus-visible \{[^}]*outline-offset: -2px;/);
         // A replacement right after a deletion keeps a gap, so the two words never read as one.
         expect(css).toContain('.sbstory-diff-body .sbstory-diff-joined {');
-        expect(source('src/selection.js')).toContain('\'sbstory-diff-joined\'');
+        // The selection preview and the passage Refine preview share one word-diff renderer.
+        expect(source('src/diff.js')).toContain('\'sbstory-diff-joined\'');
+        expect(source('src/selection.js')).toContain('renderDiffSegments(');
+        expect(source('src/variations.js')).toContain('renderDiffSegments(');
+    });
+
+    it('generates a beat on the beats route and offers Accept, Dismiss and reorder controls', () => {
+        const manuscript = source('src/manuscript.js');
+        expect(manuscript).toContain('api.continueStory({ hasText: false, direction: beatDirection(beat), beatId: beat.id })');
+        for (const caption of ['Generate Beat', 'Accept beat', 'Dismiss beat', 'Move beat up', 'Move beat down', '+ Beat']) {
+            expect(manuscript).toContain(`'${caption}'`);
+        }
+        const binder = source('src/binder.js');
+        expect(binder).toContain('budgetSlot: \'sbstory-binder-budget-slot\'');
     });
 
     it('avoids crypto.randomUUID and CSS line comments in the extension', () => {
-        for (const file of ['index.js', 'src/api.js', 'src/beats.js', 'src/binder.js', 'src/core.js', 'src/manuscript.js', 'src/papers.js', 'src/studio.js', 'src/ui.js']) {
+        for (const file of ['index.js', 'src/api.js', 'src/archive.js', 'src/beats.js', 'src/binder.js', 'src/core.js', 'src/diff.js', 'src/manuscript.js', 'src/papers.js', 'src/passage-editor.js', 'src/selection.js', 'src/studio.js', 'src/timelines.js', 'src/ui.js', 'src/variations.js']) {
             expect(source(file)).not.toContain('crypto.randomUUID');
         }
         expect(source('style.css')).not.toMatch(/^\s*\/\//m);
