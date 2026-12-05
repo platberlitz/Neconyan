@@ -5,7 +5,7 @@
 import { entitySignature, findEntityRanges, traceEntry } from './entities.js';
 
 export const MARK_CLASS = 'sbstory-entity-mark';
-export const SOURCE_LABELS = Object.freeze({ lorebook: 'Lorebook', mewmory: 'Mewmory' });
+export const SOURCE_LABELS = Object.freeze({ lorebook: 'Lorebook', mewmory: 'Mewmory', merged: 'Lorebook + Mewmory' });
 /** How much of the manuscript's end is read when estimating what the next send activates. */
 export const TRACE_TAIL = 4000;
 const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'TEXTAREA', 'INPUT', 'SELECT', 'BUTTON']);
@@ -141,20 +141,124 @@ export function applyMarks(plan, createElement, createTextNode) {
 
 /** The model behind the quick card shown for a marked name. */
 export function entityModel(entity) {
-    const source = entity?.source === 'mewmory' ? 'mewmory' : 'lorebook';
+    const source = entity?.source === 'mewmory' || entity?.source === 'merged' ? entity.source : 'lorebook';
+    const summary = String(entity?.summary ?? '').trim();
+    const memorySummary = source === 'merged' ? String(entity?.memorySummary ?? '').trim() : '';
     return {
         id: String(entity?.id ?? ''),
         name: String(entity?.name ?? ''),
         title: String(entity?.title ?? entity?.name ?? ''),
-        summary: String(entity?.summary ?? '').trim(),
+        summary,
+        memorySummary: memorySummary && memorySummary !== summary ? memorySummary : '',
+        aliases: Array.isArray(entity?.aliases) ? entity.aliases.filter((alias) => typeof alias === 'string' && alias.trim()) : [],
         source,
         sourceLabel: SOURCE_LABELS[source],
+        hasLore: source !== 'mewmory',
+        hasMemory: source !== 'lorebook',
         world: String(entity?.world ?? ''),
         uid: entity?.uid,
         recordId: entity?.recordId,
         pinned: entity?.pinned === true,
         constant: entity?.constant === true,
     };
+}
+
+function loreRow(item) {
+    if (!item || typeof item !== 'object') return null;
+    const entry = item.entry && typeof item.entry === 'object' ? { ...item.entry, ...item } : item;
+    const world = String(entry.world ?? entry.book ?? '');
+    const title = String(entry.title || entryTitle(entry)).trim();
+    if (!title) return null;
+    return { world, uid: entry.uid, title, state: entry.constant === true ? 'always' : 'matched', reason: entry.constant === true ? 'always' : 'activated' };
+}
+
+/**
+ * What the Codex trace shows. Lore genuinely activated by the last send wins; without it the
+ * estimate for the next send is shown, labelled as an estimate.
+ * @param {unknown} activated What `getLastActivatedLore()` returned: an array of entries, or `{ entries, at }`.
+ * @param {object[]} estimatedRows Rows from `traceContext`.
+ */
+export function activationView(activated, estimatedRows = []) {
+    const list = Array.isArray(activated) ? activated : Array.isArray(activated?.entries) ? activated.entries : null;
+    if (list) {
+        const seen = new Set();
+        const rows = [];
+        for (const item of list) {
+            const row = loreRow(item);
+            if (!row) continue;
+            const key = `${row.world}\u0000${row.uid ?? row.title}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            rows.push(row);
+        }
+        const at = Number(activated?.at ?? activated?.timestamp);
+        return {
+            mode: 'activated',
+            label: 'Activated last send',
+            note: rows.length ? 'Entries the World Info scan added to the last reply.' : 'The last send activated no entries.',
+            at: Number.isFinite(at) && at > 0 ? at : null,
+            rows,
+        };
+    }
+    return {
+        mode: 'estimated',
+        label: 'Estimated next send',
+        note: 'Estimated from the end of the manuscript. The full World Info scan runs when you send.',
+        at: null,
+        rows: (Array.isArray(estimatedRows) ? estimatedRows : []).filter((row) => row?.active),
+    };
+}
+
+/**
+ * Which parts of the Codex match a search: World Info entries, the Author's Note, the character
+ * instruction and Mewmory records, all filtered by the same query.
+ */
+export function unifiedSearch({ entries = [], note = '', characterNote = '', records = [] } = {}, query = '') {
+    const needle = String(query ?? '').trim().toLowerCase();
+    const has = (value) => !needle || String(value ?? '').toLowerCase().includes(needle);
+    const list = Array.isArray(entries) ? entries : [];
+    return {
+        query: needle,
+        entries: needle ? list.filter((entry) => [
+            entry?.comment, entry?.displayName, entry?.content,
+            ...(Array.isArray(entry?.key) ? entry.key : []),
+            ...(Array.isArray(entry?.keysecondary) ? entry.keysecondary : []),
+        ].some(has)) : list,
+        note: has(note) || (needle.length >= 3 && 'author\'s note'.includes(needle)),
+        characterNote: has(characterNote) || (needle.length >= 3 && 'character instruction'.includes(needle)),
+        records: (Array.isArray(records) ? records : []).filter((record) => record && record.excluded !== true
+            && [record.name, record.text, record.summary, ...(Array.isArray(record.aliases) ? record.aliases : [])].some(has)),
+    };
+}
+
+export const OPTIMIZE_SYSTEM = [
+    'You are the Codex editor for a novel in progress. Rewrite one lorebook entry so it is tighter, clearer and richer.',
+    'Keep every established fact, name and relationship. Remove repetition and filler. Add concrete, useful detail only when the entry or the excerpt supports it.',
+    'Write in the same person and tense as the entry. Reply with the rewritten entry text alone.',
+].join(' ');
+
+/** The prompt for the Codex `Optimize` action. */
+export function buildOptimizePrompt(entry, { excerpt = '' } = {}) {
+    const keys = Array.isArray(entry?.key) ? entry.key.join(', ') : '';
+    const parts = [
+        `Entry title: ${entryTitle(entry)}`,
+        keys ? `Keys: ${keys}` : null,
+        '',
+        '[Entry]',
+        String(entry?.content ?? '').trim() || '(empty)',
+    ];
+    const tail = String(excerpt ?? '').trim();
+    if (tail) parts.push('', '[Recent manuscript excerpt for reference]', tail.slice(-3000));
+    return { system: OPTIMIZE_SYSTEM, user: parts.filter((part) => part !== null).join('\n') };
+}
+
+/** The rewritten entry text from a model reply: fences and a leading 'Here is' line removed. */
+export function cleanOptimizedContent(reply) {
+    let text = String(reply ?? '').replace(/\r\n?/gu, '\n').trim();
+    const fence = text.match(/^```[\w-]*\n([\s\S]*?)\n```$/u);
+    if (fence) text = fence[1].trim();
+    text = text.replace(/^(?:here(?:'s| is)[^\n]*:|rewritten entry:|\[entry\])\s*\n/iu, '').trim();
+    return text;
 }
 
 /**

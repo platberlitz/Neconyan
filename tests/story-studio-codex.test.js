@@ -4,8 +4,11 @@ import { fileURLToPath } from 'node:url';
 import {
     MARK_CLASS,
     TRACE_TAIL,
+    activationView,
     applyMarks,
     bookRows,
+    buildOptimizePrompt,
+    cleanOptimizedContent,
     collectText,
     entriesInBook,
     entityModel,
@@ -18,8 +21,9 @@ import {
     textHash,
     toggleEntry,
     traceContext,
+    unifiedSearch,
 } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/codex-model.js';
-import { lorebookEntities, mewmoryEntities } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/entities.js';
+import { findEntityRanges, lorebookEntities, mergeEntities, mewmoryEntities, searchMemoryRecords } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/entities.js';
 
 const extensionRoot = new URL('../public/scripts/extensions/third-party/Neconyan-Story-Mode/', import.meta.url);
 const source = relative => readFileSync(fileURLToPath(new URL(relative, extensionRoot)), 'utf8');
@@ -283,5 +287,109 @@ describe('Story Studio Codex wiring', () => {
         expect(css).toContain('.sbstory-entity-card');
         expect(css).toMatch(/body\.reduced-motion \.sbstory-entity-mark/);
         expect(css).not.toMatch(/\/\//);
+    });
+});
+
+describe('Story Studio Codex aliases and merged cards', () => {
+    const lore = [{ uid: 4, world: 'Cast', key: ['Edda Vane', '/ed+a/i'], keysecondary: ['the Ferrywoman', 'Edda Vane'], comment: 'Edda', content: 'Keeps the ferry.', disable: false }];
+
+    it('highlights secondary keys as aliases and skips regex keys', () => {
+        const entities = lorebookEntities(lore);
+        expect(entities.map(entity => entity.name)).toEqual(['Edda Vane']);
+        expect(entities[0].aliases).toEqual(['the Ferrywoman']);
+        const ranges = findEntityRanges(entities, 'At dusk the Ferrywoman waited for Edda Vane.');
+        expect(ranges.map(range => range.entity.id)).toEqual([entities[0].id, entities[0].id]);
+    });
+
+    it('merges a Lorebook entry and a Mewmory entity with the same name into one card', () => {
+        const memory = mewmoryEntities([
+            { kind: 'entity', id: 'edda', entityId: 'edda', name: 'Ferrywoman', aliases: ['the Ferrywoman'], text: 'Lost her brother.', pinned: true },
+            { kind: 'entity', entityId: 'gull', name: 'Gull', text: 'A bird.' },
+        ]);
+        const merged = mergeEntities(lorebookEntities(lore), memory);
+        expect(merged.map(entity => entity.source)).toEqual(['merged', 'mewmory']);
+        expect(merged[0]).toMatchObject({ id: 'merged:Cast:4', name: 'Edda Vane', world: 'Cast', uid: 4, recordId: 'edda', pinned: true });
+        expect(merged[0].aliases).toEqual(expect.arrayContaining(['the Ferrywoman', 'Ferrywoman']));
+        const model = entityModel(merged[0]);
+        expect(model).toMatchObject({ source: 'merged', sourceLabel: 'Lorebook + Mewmory', hasLore: true, hasMemory: true, memorySummary: 'Lost her brother.' });
+        expect(entityModel(merged[1])).toMatchObject({ hasLore: false, hasMemory: true });
+    });
+
+    it('finds Mewmory records by name, alias or text', () => {
+        const records = [{ id: 'a', name: 'Edda', aliases: ['Ferrywoman'], text: 'x' }, { id: 'b', name: 'Gull', text: 'harbour bird' }, { id: 'c', name: 'Hidden', text: 'harbour', excluded: true }];
+        expect(searchMemoryRecords(records, 'ferry').map(record => record.id)).toEqual(['a']);
+        expect(searchMemoryRecords(records, 'harbour').map(record => record.id)).toEqual(['b']);
+    });
+});
+
+describe('Story Studio Codex activation, search and Optimize', () => {
+    const estimated = [{ title: 'Candle', active: true, state: 'matched' }, { title: 'Ghost', active: false, state: 'off' }];
+
+    it('shows lore the last send really activated before any estimate', () => {
+        const view = activationView({ entries: [{ world: 'Towns', uid: 2, comment: 'Harrowsgate', constant: true }, { entry: { world: 'Towns', uid: 2, comment: 'Harrowsgate' } }, { book: 'Openings', uid: 1, key: ['candle'] }], at: 1700 }, estimated);
+        expect(view).toMatchObject({ mode: 'activated', label: 'Activated last send', at: 1700 });
+        expect(view.rows.map(row => [row.title, row.state])).toEqual([['Harrowsgate', 'always'], ['candle', 'matched']]);
+        expect(activationView([], estimated)).toMatchObject({ mode: 'activated', rows: [], note: 'The last send activated no entries.' });
+    });
+
+    it('falls back to a labelled estimate when there is no live trace', () => {
+        const view = activationView(undefined, estimated);
+        expect(view).toMatchObject({ mode: 'estimated', label: 'Estimated next send', at: null });
+        expect(view.rows.map(row => row.title)).toEqual(['Candle']);
+    });
+
+    it('searches World Info, the Author\'s Note, the character instruction and Mewmory together', () => {
+        const entries = [{ comment: 'Harbour', key: ['dock'], content: 'Salt.' }, { comment: 'Hill', key: ['top'], keysecondary: ['harbour view'], content: 'Wind.' }, { comment: 'Moor', key: ['bog'], content: 'Mud.' }];
+        const found = unifiedSearch({ entries, note: 'Keep the harbour foggy.', characterNote: 'Short lines.', records: [{ name: 'Harbourmaster', text: 'Grumpy.' }, { name: 'Gull', text: 'x', excluded: true }] }, 'harbour');
+        expect(found.entries.map(entry => entry.comment)).toEqual(['Harbour', 'Hill']);
+        expect(found).toMatchObject({ note: true, characterNote: false });
+        expect(found.records.map(record => record.name)).toEqual(['Harbourmaster']);
+        expect(unifiedSearch({ characterNote: 'Short lines.' }, 'instruction').characterNote).toBe(true);
+        expect(unifiedSearch({ entries }, '').entries).toHaveLength(3);
+    });
+
+    it('asks for a tighter entry and keeps only the rewritten text', () => {
+        const prompt = buildOptimizePrompt({ comment: 'Edda', key: ['Edda', 'Ferrywoman'], content: 'Edda keeps the ferry. Edda keeps the ferry.' }, { excerpt: 'Edda rowed.' });
+        expect(prompt.system).toMatch(/Keep every established fact/);
+        expect(prompt.user).toContain('Entry title: Edda\nKeys: Edda, Ferrywoman\n\n[Entry]\nEdda keeps the ferry.');
+        expect(prompt.user).toContain('[Recent manuscript excerpt for reference]\nEdda rowed.');
+        expect(cleanOptimizedContent('```\nHere is the rewritten entry:\nEdda runs the ferry.\n```')).toBe('Edda runs the ferry.');
+        expect(cleanOptimizedContent('Edda runs the ferry.')).toBe('Edda runs the ferry.');
+    });
+});
+
+describe('Story Studio Codex quick card and editor wiring', () => {
+    const codex = source('src/codex.js');
+
+    it('reads the live activation trace through a host hook', () => {
+        expect(codex).toContain('hooks.getLastActivatedLore');
+        expect(codex).toContain('activationView(');
+    });
+
+    it('offers Edit and Pin to scene on the quick card', () => {
+        expect(codex).toContain('\'Pin to scene\'');
+        expect(codex).toContain('sbstory-entity-edit');
+        expect(codex).toContain('openCodexEditor(');
+        expect(codex).toContain('mergeEntities(');
+    });
+
+    it('searches every part of the Codex and exposes Author\'s Note depth and interval', () => {
+        expect(codex).toContain('unifiedSearch(');
+        expect(codex).toContain('NOTE_KEYS.depth');
+        expect(codex).toContain('NOTE_KEYS.interval');
+    });
+
+    it('optimizes an entry with a word diff and a revision-guarded Accept', () => {
+        expect(codex).toContain('\'Optimize\'');
+        expect(codex).toContain('diffWords(');
+        expect(codex).toContain('\'Accept\'');
+        expect(codex).toContain('\'Discard\'');
+        expect(codex).toContain('The entry changed after the rewrite started. Nothing was saved.');
+    });
+
+    it('shares Codex and Mewmory context with the Workshop', () => {
+        expect(codex).toContain('provideWorkshopHost(');
+        expect(codex).toContain('getCodexContext');
+        expect(codex).toContain('getMemoryContext');
     });
 });
