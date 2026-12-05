@@ -18,9 +18,7 @@ async function showImporter(account) {
         return eventSource.autoFireLastArgs.has(event_types.APP_READY);
     }, undefined, { timeout: 60000 });
     await page.evaluate(() => window.NeconyanShell.openTab('right', 'settings'));
-    const categories = page.locator('.sb-settings-category-select');
-    if (await categories.isVisible()) await categories.selectOption('system-device');
-    else await page.locator('.sb-settings-tab-btn[data-tab="system-device"]').click();
+    await page.locator('.sb-settings-tab-btn[data-tab="account-data"]').click();
     const section = page.locator('#SillyTavernImportSection');
     if (!await page.locator('#sb-import-path-input').isVisible()) await section.locator('.inline-drawer-toggle').first().click();
     const card = page.locator('#sb-import-card');

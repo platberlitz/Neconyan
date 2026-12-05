@@ -61,7 +61,7 @@ async function readChat(directory, name) {
 
 async function openChatSettings(page) {
     await page.evaluate(() => window.NeconyanShell.openTab('right', 'settings'));
-    await page.locator('#sb-settings-tabs .sb-settings-tab-btn').filter({ hasText: 'Chat & Writing' }).click();
+    await page.locator('.sb-settings-tab-btn[data-tab="chat"]').click();
     if (!(await page.locator('#auto_label_chat_threshold').isVisible())) await page.locator('#ChatCharactersSection > .inline-drawer-header').click();
     await page.locator('#auto_label_chat_threshold').scrollIntoViewIfNeeded();
 }

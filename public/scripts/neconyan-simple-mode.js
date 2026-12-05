@@ -48,6 +48,8 @@ export const SIMPLE_MODE_HIDDEN_SELECTORS = Object.freeze([
     ...SIMPLE_MODE_HIDDEN_RAIL_ROUTES.map(route => `#neconyan-workspace-rail .neconyan-rail-button[data-neconyan-rail-home="primary"][data-neconyan-route="${route}"]`),
     '#sb-reasoning-effort-button',
     '.sb-advanced-only',
+    '.sb-settings-tabs-nav .sb-settings-tab-btn[data-tab="advanced"]',
+    '#user-settings-block-content .inline-drawer[data-settings-tab="advanced"]',
     '#extensionsMenuButton',
     '#qig-input-btn',
     '#gg-action-button-container',

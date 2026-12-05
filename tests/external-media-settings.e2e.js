@@ -33,7 +33,7 @@ for (const phone of [true, false]) {
         await expect(globalDefault).toBeChecked();
         await expect(popup.locator('#forbid_media_override_global')).toBeChecked();
         await expect(popup.locator('.forbid_media_global_state_forbidden')).toBeVisible();
-        await expect(popup).toContainText('Settings → Chat & Writing → Chat & messages → Messages → Block external media');
+        await expect(popup).toContainText('Settings → Privacy & alerts → Privacy → Block external media');
 
         const screenshots = path.resolve('..', 'screenshots');
         await fs.mkdir(screenshots, { recursive: true });

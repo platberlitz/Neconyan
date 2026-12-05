@@ -53,7 +53,7 @@ describe('in-app documentation links', () => {
             ['id="firstmessage_textarea"', 'workspace/characters/#first-message'],
             ['id="select_chat_popup"', 'workspace/roleplay/#saved-chats'],
             ['data-i18n="Inclusion Group">Inclusion Group', 'workspace/lorebooks/#inclusion-groups'],
-            ['STscript: strict escaping', 'workspace/roleplay/#script-parser-options'],
+            ['Scripts: strict escaping', 'workspace/roleplay/#script-parser-options'],
         ];
         for (const [marker, section] of expectations) {
             expect({ marker, href: nearestHandbookHref(indexHtml, marker) }).toEqual({ marker, href: HANDBOOK + section });

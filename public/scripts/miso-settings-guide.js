@@ -436,7 +436,8 @@ export function createMisoSettingsGuide({ root, deps = {} }) {
     }
 
     function makePickRow(pick, { alreadySet = false } = {}) {
-        const label = element('label', `nn-miso-guide-row${alreadySet ? ' is-already-set' : ''}`);
+        const row = element('div', `nn-miso-guide-row${alreadySet ? ' is-already-set' : ''}`);
+        const label = element('label', 'nn-miso-guide-row-choice');
         const input = element('input');
         input.type = 'checkbox';
         input.id = `nn-miso-guide-pick-${pick.settingId}`;
@@ -461,10 +462,21 @@ export function createMisoSettingsGuide({ root, deps = {} }) {
             ? t`Already set to ${pick.valueLabel}.`
             : t`Set to ${pick.valueLabel}`;
         const reasons = element('span', 'nn-miso-guide-reasons', pick.reasons.join(' '));
-        const location = element('span', 'nn-miso-guide-location', t`Find it in ${pick.location}`);
-        copy.append(title, targetLine, reasons, location);
+        copy.append(title, targetLine, reasons);
         label.append(input, copy);
-        return label;
+        const locationText = t`Find it in ${pick.location}`;
+        let location;
+        if (typeof deps.revealSetting === 'function') {
+            location = element('button', 'nn-miso-guide-location', locationText);
+            location.type = 'button';
+            location.addEventListener('click', () => {
+                deps.revealSetting(pick.settingId);
+            });
+        } else {
+            location = element('span', 'nn-miso-guide-location', locationText);
+        }
+        row.append(label, location);
+        return row;
     }
 
     function renderResults() {

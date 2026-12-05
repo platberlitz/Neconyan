@@ -8,9 +8,7 @@ const longLabel = 'The Midnight Library on the Far Side of the Moon';
 
 async function openLabelSettings(page) {
     await page.evaluate(() => window.NeconyanShell.openTab('right', 'settings'));
-    const categories = page.locator('.sb-settings-category-select');
-    if (await categories.isVisible()) await categories.selectOption('appearance');
-    else await page.locator('.sb-settings-tab-btn[data-tab="appearance"]').click();
+    await page.locator('.sb-settings-tab-btn[data-tab="layout"]').click();
     const drawer = page.locator('#sb-topbar-label-drawer');
     const toggle = drawer.getByRole('checkbox', { name: 'Scroll long labels' });
     if (!await toggle.isVisible()) await drawer.locator('.inline-drawer-toggle').click();

@@ -119,9 +119,7 @@ for (const phone of [false, true]) {
             await expect(invitation(page, fresh.key)).toBeVisible();
 
             await page.evaluate(() => window.NeconyanShell.openTab('right', 'settings'));
-            const categories = page.locator('.sb-settings-category-select');
-            if (await categories.isVisible()) await categories.selectOption('appearance');
-            else await page.locator('.sb-settings-tab-btn[data-tab="appearance"]').click();
+            await page.locator('.sb-settings-tab-btn[data-tab="layout"]').click();
             const restore = page.locator('#sb-restore-tour-invitations');
             if (!await restore.isVisible()) await page.locator('#sb-page-tours-drawer .inline-drawer-toggle').click();
             await restore.click();
