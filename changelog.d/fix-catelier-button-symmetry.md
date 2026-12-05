@@ -1,1 +1,0 @@
-Button pairs, toggle strips and multi-button action bars in **Catelier** now match each other in width and height across desktop and phone screens, including the **Attach existing** and **New lorebook** bar, draft controls, option grids and confirmation actions.
