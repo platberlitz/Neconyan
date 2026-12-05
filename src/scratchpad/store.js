@@ -359,6 +359,7 @@ function normaliseMessage(input, { allowInternalKeys = false, allowSwipes = true
         created: typeof input.created === 'string' ? input.created.slice(0, 40) : now(),
     };
     if (role === 'user' && input.attachments !== undefined) message.attachments = normaliseAttachments(input.attachments);
+    if (role === 'user' && Number.isSafeInteger(input.token_count) && input.token_count >= 0) message.token_count = input.token_count;
     if (input.rehearsal === true) {
         message.rehearsal = true;
         const label = normaliseRehearsalLabel(input.rehearsalLabel);
@@ -928,7 +929,7 @@ export function clearSession(bucket, sessionId) {
     touch(session);
 }
 
-export function updateMessage(bucket, sessionId, messageId, text) {
+export function updateMessage(bucket, sessionId, messageId, text, { tokenCount } = {}) {
     const session = findSession(bucket, sessionId);
     const message = findMessage(session, messageId);
     if (message.state === 'pending' || hasPendingImages(message)) throw fail('SCRATCHPAD_REPLY_PENDING', 'Wait for the reply or image to finish before editing it.', 409);
@@ -939,7 +940,8 @@ export function updateMessage(bucket, sessionId, messageId, text) {
         if (!part || imageChangeHash(part.change) !== image.changeHash) throw fail('SCRATCHPAD_IMAGE_CHANGED', 'Keep generated image suggestions in their original order and unchanged when editing the reply. Send a new message for a different image.', 409);
     }
     message.text = text;
-    delete message.token_count;
+    if (Number.isSafeInteger(tokenCount) && tokenCount >= 0) message.token_count = tokenCount;
+    else delete message.token_count;
     message.edited = true;
     if (message.role === 'assistant') {
         message.state = 'done';

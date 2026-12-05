@@ -101,7 +101,7 @@ import {
 } from './timeline-render.js';
 import { noteHomePersonaChoice } from '../scratchpad/home-persona.js';
 
-const CONVERSATION_STYLESHEET_HREF = 'css/neconyan-conversation.css?v=20261205-catelier-button-symmetry';
+const CONVERSATION_STYLESHEET_HREF = 'css/neconyan-conversation.css?v=20261205-scratchpad-token-counts';
 const CONVERSATION_STYLESHEET_ID = 'sb-conversation-css';
 
 export function ensureConversationStylesheet() {

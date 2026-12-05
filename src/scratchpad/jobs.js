@@ -7,7 +7,7 @@ import { roundToDiscuss } from '../../public/scripts/scratchpad/discuss.js';
 import { canRehearse, normaliseRehearsalLabel, REHEARSAL_INSTRUCTIONS, REHEARSAL_REQUEST } from '../../public/scripts/scratchpad/rehearsal.js';
 import { assistantFeedbackTone } from '../../public/scripts/scratchpad/feedback-tone.js';
 import { runChatProfile, validateActiveGenerationContext } from '../generation/service.js';
-import { createMessageTokenCounter } from '../generation/message-token-counts.js';
+import { countMessageTokens, createMessageTokenCounter } from '../generation/message-token-counts.js';
 import { captureGenerationBinding, resolveGenerationProfile } from '../generation/profiles.js';
 import { extractProviderReasoning } from '../../public/scripts/generation-format.js';
 import { hash } from '../mewmory/core.js';
@@ -420,6 +420,7 @@ export async function acceptScratchpadReply(request, body = {}) {
 
     let bucket;
     try {
+        const userTokens = !input.regenerate && !input.replyTo ? await countMessageTokens(input.text) : undefined;
         bucket = await withNotebookPreparation(base, lease => {
             const current = readBucketLocked(lease, input.source);
             const session = findSession(current, input.sessionId);
@@ -443,7 +444,7 @@ export async function acceptScratchpadReply(request, body = {}) {
             const shared = input.source.kind === 'general' && input.capabilities.character ? { sharedAvatar: input.source.avatar } : {};
             if (!input.regenerate && !input.replyTo) nameFromFirstMessage(session, input.text);
             const mode = planned.rehearsal ? { rehearsal: true, ...(planned.rehearsalLabel ? { rehearsalLabel: planned.rehearsalLabel } : {}) } : {};
-            if (!input.regenerate && !input.replyTo) session.messages.push({ id: planned.userMessageId, role: 'user', text: input.text, ...mode, ...(input.attachments.length ? { attachments: input.attachments } : {}), created, contextSource });
+            if (!input.regenerate && !input.replyTo) session.messages.push({ id: planned.userMessageId, role: 'user', text: input.text, ...mode, ...(input.attachments.length ? { attachments: input.attachments } : {}), ...(userTokens === undefined ? {} : { token_count: userTokens }), created, contextSource });
             const pending = replies.map(reply => ({ id: reply.replyId, role: 'assistant', text: '', created, contextSource, ...shared,
                 targets: planned.targets, sharedPersona: planned.sharedPersona, sharedPreset: planned.sharedPreset, imageNames: input.names, imagePersonaId: planned.imagePersonaId,
                 ...mode, state: 'pending', jobId: job.id, assistant: reply.assistant, assistantName: reply.characterName, gender: reply.gender,

@@ -2,7 +2,7 @@ import { t } from './i18n.js';
 import { getPositiveTokenCount } from './reasoning-token-accounting.js';
 
 /** Compact, non-announcing counters: frequent updates must not interrupt screen readers. */
-export function updateMessageTokenCounts(container, value = {}, { pending = false } = {}) {
+export function updateMessageTokenCounts(container, value = {}, { pending = false, outputLabel = t`Output tokens` } = {}) {
     const output = getPositiveTokenCount(value?.token_count);
     const reasoning = getPositiveTokenCount(value?.reasoning_tokens);
     let counters = container.querySelector('.nn-message-token-counts');
@@ -16,9 +16,9 @@ export function updateMessageTokenCounts(container, value = {}, { pending = fals
     const outputNode = counters.querySelector('.nn-output-tokens');
     if (outputNode.hidden !== (!pending && !output)) outputNode.hidden = !pending && !output;
     if (outputNode.textContent !== `${output}t`) outputNode.textContent = `${output}t`;
-    if (outputNode.title !== t`Output tokens`) outputNode.title = t`Output tokens`;
-    const outputLabel = `${t`Output tokens`}: ${output}`;
-    if (outputNode.getAttribute('aria-label') !== outputLabel) outputNode.setAttribute('aria-label', outputLabel);
+    if (outputNode.title !== outputLabel) outputNode.title = outputLabel;
+    const outputAria = `${outputLabel}: ${output}`;
+    if (outputNode.getAttribute('aria-label') !== outputAria) outputNode.setAttribute('aria-label', outputAria);
     const reasoningNode = counters.querySelector('.nn-reasoning-tokens');
     if (reasoningNode.hidden !== (!pending && !reasoning)) reasoningNode.hidden = !pending && !reasoning;
     const reasoningText = reasoningNode.querySelector('span');

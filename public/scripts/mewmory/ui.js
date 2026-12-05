@@ -3115,7 +3115,7 @@ function loadMewmoryStyles() {
     if (!style) {
         style = document.createElement('link');
         style.id = 'mewmory-css';
-        style.href = 'css/mewmory.css?v=20261205-catelier-button-symmetry';
+        style.href = 'css/mewmory.css?v=20261205-scratchpad-token-counts';
         document.head.append(style);
     }
     if (style.rel !== 'stylesheet') {
