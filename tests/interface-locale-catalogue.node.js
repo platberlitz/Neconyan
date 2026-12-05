@@ -387,3 +387,55 @@ test('representative M112 agent feature names, library captions and cat-pun feat
         }
     }
 });
+
+test('plain-English Settings tabs, sections and breadcrumbs are translated across all 17 supplements', () => {
+    const readLocale = relPath => JSON.parse(readFileSync(new URL(`../public/locales/${relPath}`, import.meta.url), 'utf8'));
+    const languages = readLocale('lang.json').map(locale => locale.lang).filter(lang => lang !== 'en');
+    const catalogue = readLocale('neconyan/en.json');
+    const placeholders = text => (text.match(/\$\{[^}]+\}|\{\{[^}]+\}\}|%[sd]|\{\d+\}/g) || []).sort();
+    assert.equal(languages.length, 17);
+
+    const captions = [
+        'Privacy & alerts',
+        'Account & data',
+        'Memory saving',
+        'Reply streaming',
+        'Sounds and pop-ups',
+        'Pop-up position',
+        'Top centre',
+        'Bottom right',
+        'Theme colours',
+        'Accent colours',
+        'Cats & icons',
+        'Chat style',
+        'Unload older messages keeps the chat at ${0} messages. Turn it off, just below Messages to load in Settings → Chat → Chat & messages, before changing Messages to load.',
+        'Simple Mode is off. Turn it back on from Settings → Layout → Simple Mode.',
+    ];
+    const breadcrumbs = [
+        'Settings → Privacy & alerts → Notifications',
+        'Settings → Account & data → Memory saving',
+        'Settings → Advanced → Reply streaming',
+        'Settings → Chat → Chat & messages → Sending',
+        'Settings → Appearance → Chat style',
+    ];
+
+    for (const lang of languages) {
+        const base = readLocale(`${lang}.json`);
+        const supplement = readLocale(`neconyan/${lang}.json`);
+        const { dictionary } = assembleLocaleData({ base, supplement, catalogue });
+
+        for (const key of [...captions, ...breadcrumbs]) {
+            const value = dictionary[key];
+            assert.equal(typeof value, 'string', `${lang}: missing translation for ${key}`);
+            assert.ok(value.trim().length > 0, `${lang}: empty translation for ${key}`);
+            assert.notEqual(value, key, `${lang}: untranslated English copy-paste for ${key}`);
+            assert.deepEqual(placeholders(value), placeholders(key), `${lang}: placeholder mismatch for ${key}`);
+            assert.equal(localizeString(value, dictionary), value, `${lang}: L10N-33 double translation for ${key}`);
+        }
+
+        for (const key of breadcrumbs) {
+            const segments = dictionary[key].split(' → ');
+            assert.deepEqual(segments, key.split(' → ').map(segment => dictionary[segment]), `${lang}: breadcrumb segments differ from their own captions in ${key}`);
+        }
+    }
+});
