@@ -26,9 +26,9 @@ async function openChat(account) {
 
 async function chooseReplies(page, value) {
     await page.evaluate(() => window.NeconyanShell.openTab('right', 'settings'));
-    await page.locator('#sb-settings-tabs .sb-settings-tab-btn').filter({ hasText: 'Chat & Writing' }).click();
+    await page.locator('.sb-settings-tab-btn[data-tab="advanced"]').click();
     const select = page.locator('#reply_generation_location');
-    if (!(await select.isVisible())) await page.locator('#ChatCharactersSection > .inline-drawer-header').click();
+    if (!(await select.isVisible())) await page.locator('#sb-reply-display-drawer > .inline-drawer-header').click();
     await expect(select).toBeVisible();
     const saved = page.waitForResponse(response => response.url().endsWith('/api/settings/save')
         && response.request().postDataJSON()?.power_user?.reply_generation_location === value);

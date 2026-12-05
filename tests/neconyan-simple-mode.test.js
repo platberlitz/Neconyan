@@ -184,6 +184,8 @@ describe('Simple Mode styles and wiring', () => {
             '#neconyan-workspace-rail [data-neconyan-quick-target="tab::left::sampling"]',
             '[data-sb-shortcut-target="left:mewmory"]',
             '#result_info_text', '#rm_ch_create_block .extension_token_counter', '#sb_character_open_creator', '#sb_character_editor_tab_metadata',
+            '.sb-settings-tabs-nav .sb-settings-tab-btn[data-tab="advanced"]',
+            '#user-settings-block-content .inline-drawer[data-settings-tab="advanced"]',
         ]) expect(SIMPLE_MODE_HIDDEN_SELECTORS).toContain(selector);
         // Agents, the summary panel and shortcuts people add themselves stay.
         const joined = SIMPLE_MODE_HIDDEN_SELECTORS.join('\n');
@@ -226,7 +228,7 @@ describe('Simple Mode styles and wiring', () => {
         expect(css).toContain('body.neconyan #neconyan-tour-coachmark [data-tour-coach-actions]:not(:empty) { position: sticky; bottom: 0; padding-top: 10px; background: var(--neco-surface); }');
     });
 
-    test('Settings → Appearance carries the switch and the rail carries the way back', () => {
+    test('Settings → Layout carries the switch and the rail carries the way back', () => {
         const tabs = read('public/scripts/neconyan-tabs.js');
         expect(tabs).toContain('id: \'sb-simple-mode-drawer\'');
         expect(tabs).toContain('onChange: input => setSimpleModeEnabled(input.checked)');

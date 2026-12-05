@@ -12,10 +12,15 @@ const motionTest = read('tests/ui-motion-css-compliance.test.js');
 
 const DRAWERS = [
     { marker: '<div id="ChatCharactersSection"', title: 'Chat &amp; messages', groups: ['Sending', 'Replies', 'Chat window', 'Messages'] },
-    { marker: '<div id="CharacterHandlingSection"', title: 'Characters', groups: ['Character list', 'Importing', 'Prompts'] },
+    { marker: '<div id="CharacterHandlingSection"', title: 'Characters', groups: ['Character list', 'Importing'] },
+    { marker: '<div id="sb-character-prompts-drawer"', title: 'Character prompts', groups: ['Prompts'] },
     { marker: '<div id="AutoSwipeContinueSection"', title: 'Auto-swipe &amp; auto-continue', groups: ['Auto-swipe', 'Auto-continue'] },
     { marker: '<div name="AutoCompleteToggle"', title: 'Autocomplete', groups: ['When it shows', 'Choosing', 'Look'] },
-    { marker: '<div id="ChatFineTuningSection"', title: 'Fine-tuning', groups: ['Tools', 'Prompt context', 'Developer'] },
+    { marker: '<div id="ChatFineTuningSection"', title: 'Tools', groups: ['Tools'] },
+    { marker: '<div id="sb-prompt-context-drawer"', title: 'Prompt context', groups: ['Prompt context'] },
+    { marker: '<div id="sb-developer-drawer"', title: 'Developer', groups: ['Developer'] },
+    { marker: '<div id="sb-reply-sliders-drawer"', title: 'Reply sliders', groups: ['Settings and sliders'] },
+    { marker: '<div id="sb-reply-display-drawer"', title: 'Reply streaming', groups: ['Where replies are written', 'Drawing replies'] },
     { marker: '<div id="MovingUISection"', title: 'Movable panels', groups: ['Moving panels', 'Layouts'] },
 ];
 
@@ -40,8 +45,19 @@ const CONTROL_IDS = [
     'debug_menu', 'ooc_context_depth', 'html_context_depth', 'experimental_macro_engine', 'console_log_prompts',
     'request_token_probabilities', 'relaxed_api_urls', 'stscript_parser_flag_strict_escaping',
     'stscript_parser_flag_replace_getvar', 'movingUImode', 'movingUIreset', 'movingUIOffscreenWarning',
-    'movingUIOffscreenReset', 'movingUIPresets', 'movingui-preset-save-button',
+    'movingUIOffscreenReset', 'movingUIPresets', 'movingui-preset-save-button', 'aggressive_dom_unload',
+    'aggressive_dom_window_size', 'aggressive_dom_window_size_counter', 'toastr_position', 'push_notifications',
+    'prompt-images-account', 'prompt-images-review', 'hotswapEnabled', 'bogus_folders', 'zoomed_avatar_magnification',
+    'sb_auto_close_inline_drawers', 'enableZenSliders', 'enableLabMode',
 ];
+
+function sliceBetween(startMarker, endMarker) {
+    const start = indexHtml.indexOf(startMarker);
+    expect(start).toBeGreaterThan(-1);
+    const end = indexHtml.indexOf(endMarker, start + startMarker.length);
+    expect(end).toBeGreaterThan(start);
+    return indexHtml.slice(start, end);
+}
 
 function getDrawerChunks() {
     const starts = DRAWERS.map(drawer => {
@@ -54,10 +70,10 @@ function getDrawerChunks() {
     return DRAWERS.map((drawer, index) => ({ ...drawer, chunk: indexHtml.slice(starts[index], starts[index + 1] ?? end) }));
 }
 
-describe('Chat & Writing settings layout', () => {
+describe('Chat, Advanced and Privacy & alerts settings layout', () => {
     test('splits the settings into titled drawers of grouped cards with a one-line intro', () => {
         for (const drawer of getDrawerChunks()) {
-            expect(drawer.chunk).toContain('class="inline-drawer wide100p flexFlowColumn sb-settings-subdrawer nn-settings-cards"');
+            expect(drawer.chunk).toMatch(/class="inline-drawer wide100p flexFlowColumn sb-settings-subdrawer nn-settings-cards(?: sb-desktop-setting)?"/);
             expect(drawer.chunk).toContain(`<span>${drawer.title}</span>`);
             expect(drawer.chunk).toMatch(/<p class="nn-vt-intro">[^<]+<\/p>/);
             const groups = drawer.chunk.split('<section class="nn-vt-group"').slice(1);
@@ -85,6 +101,36 @@ describe('Chat & Writing settings layout', () => {
             expect(body).toMatch(/<span class="nn-vt-desc"[^>]*>[^<]+/);
             expect(body.trim().endsWith(`<input id="${id}" type="checkbox" />`)).toBe(true);
         }
+    });
+
+    test('moves alerts, privacy and per-character switches to where people look for them', () => {
+        const notifications = sliceBetween('<div id="sb-notifications-drawer"', '<div id="sb-privacy-drawer"');
+        const privacy = sliceBetween('<div id="sb-privacy-drawer"', '<div name="AggressiveDomUnloadToggles"');
+        expect(notifications).toContain('data-settings-tab="privacy-alerts"');
+        expect(privacy).toContain('data-settings-tab="privacy-alerts"');
+        for (const id of ['push_notifications', 'play_message_sound', 'play_sound_unfocused', 'audio_message_sound', 'toastr_position']) {
+            expect(notifications).toContain(`id="${id}"`);
+        }
+        expect(notifications).toContain('>Pop-up position</small>');
+        expect(notifications).toContain('>Top centre</option>');
+        expect(notifications).not.toMatch(/Top Center|Notifications:/);
+        for (const id of ['prompt-images-account', 'prompt-images-review', 'forbid_external_media', 'allow_card_scripts']) {
+            expect(privacy).toContain(`id="${id}"`);
+        }
+        const characterList = sliceBetween('<div id="CharacterHandlingSection"', '<div id="sb-character-prompts-drawer"').split('<section class="nn-vt-group"')[1];
+        for (const id of ['spoiler_free_mode', 'hotswapEnabled', 'bogus_folders', 'zoomed_avatar_magnification']) {
+            expect(characterList).toContain(`id="${id}"`);
+        }
+        expect(characterList).toContain('class="nn-vt-action tags_view"');
+        const window = getDrawerChunks()[0].chunk.split('<section class="nn-vt-group"')[3];
+        expect(window.indexOf('id="chat_truncation"')).toBeLessThan(window.indexOf('id="aggressive_dom_unload"'));
+        expect(window.indexOf('id="aggressive_dom_unload"')).toBeLessThan(window.indexOf('id="aggressive_dom_window_size"'));
+        const replies = getDrawerChunks()[0].chunk.split('<section class="nn-vt-group"')[2];
+        for (const id of ['reply_generation_location', 'stream_fade_in', 'streaming_fps', 'play_message_sound']) {
+            expect(replies).not.toContain(`id="${id}"`);
+        }
+        const backgrounds = sliceBetween('<div id="Backgrounds"', 'id="bg_tabs"');
+        expect(backgrounds).toContain('id="background_thumbnails_animation"');
     });
 
     test('ships its styles in a deferred, accent-aware sheet', () => {

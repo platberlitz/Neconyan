@@ -18,9 +18,7 @@ for (const phone of [false, true]) {
             return eventSource.autoFireLastArgs.has(event_types.APP_READY);
         });
         await page.evaluate(() => window.NeconyanShell.openTab('right', 'settings'));
-        const categories = page.locator('.sb-settings-category-select');
-        if (await categories.isVisible()) await categories.selectOption('system-device');
-        else await page.locator('.sb-settings-tab-btn[data-tab="system-device"]').click();
+        await page.locator('.sb-settings-tab-btn[data-tab="account-data"]').click();
         if (!await page.locator('#sb-import-path-input').isVisible()) {
             await page.locator('#SillyTavernImportSection .inline-drawer-toggle').first().click();
         }

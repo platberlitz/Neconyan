@@ -3,11 +3,14 @@ import fs from 'node:fs';
 const read = filename => fs.readFileSync(new URL('../' + filename, import.meta.url), 'utf8');
 
 describe('Device sync shell and shipping contracts', () => {
-    test('uses the existing shared phone and desktop settings navigation and loads on selection', () => {
+    test('lives in a Device sync drawer under Account & data and loads only when that drawer opens', () => {
         const shell = read('public/scripts/neconyan-settings-tabs.js');
-        expect(shell).toContain('id: \'device-sync\'');
+        expect(shell).toContain('drawer.id = \'nn-device-sync-drawer\';');
+        expect(shell).toContain('drawer.setAttribute(\'data-settings-tab\', \'account-data\');');
+        expect(shell).toContain('\'device-sync\': \'account-data\',');
         expect(shell).toContain('import(\'./neconyan-device-sync.js\')');
-        expect(shell).toContain('data-settings-tab="device-sync"');
+        expect(shell).toContain('drawer.querySelector(\'.inline-drawer-toggle\').addEventListener(\'click\', mount, { once: true });');
+        expect(shell).not.toContain('id: \'device-sync\'');
         expect(shell).not.toMatch(/^import .*neconyan-device-sync/m);
     });
 

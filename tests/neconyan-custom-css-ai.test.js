@@ -268,12 +268,11 @@ describe('Neconyan Custom CSS AI helper', () => {
 
         expect(tabsSource).toContain('document.documentElement.dataset.sbCompactMode = String(nextEnabled)');
         expect(tabsSource).toContain('createElement(\'strong\', { text: \'Compact Mode\' })');
-        expect(settingsTabsSource).toMatch(/'DesktopSection': 'system-device'/);
-        expect(settingsTabsSource).toMatch(/'MobileSection': 'system-device'/);
+        expect(settingsTabsSource).toMatch(/'layout': Object\.freeze\(\[[^\]]*'DesktopSection',\s*'MobileSection',/);
         expect(indexHtml).toMatch(/css\/neconyan-compact-mode\.css[^>]*data-sb-deferred-style|data-sb-deferred-style[^>]*css\/neconyan-compact-mode\.css/);
         expect(compactCss).toMatch(/:root\[data-sb-compact-mode='true'\] body\.neconyan \{[^}]*--neco-gutter:[^}]*--neco-bubble-pad:[^}]*\}/);
         expect(compactCss).toContain('@media (min-width: 1001px)');
-        expect(system.content).toContain('Compact Mode (Settings → System & Device → Desktop or Mobile)');
+        expect(system.content).toContain('Compact Mode (Settings → Layout → On this computer or On this phone)');
         expect(system.content).toContain('html[data-sb-compact-mode="true"]');
         expect(system.content).toContain('tightens --neco-gutter, --neco-bubble-pad and chat spacing');
         expect(system.content).toContain('keeps 44px tap targets');

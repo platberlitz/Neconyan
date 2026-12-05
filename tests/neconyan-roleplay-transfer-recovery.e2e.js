@@ -54,7 +54,7 @@ for (const phone of [false, true]) test(`${phone ? 'phone orphaned' : 'desktop c
     }
     let page = await account.open({ workspace: false });
     await page.evaluate(() => window.NeconyanShell.openTab('right', 'settings'));
-    await page.getByRole('button', { name: 'System & Device', exact: true }).click();
+    await page.locator('.sb-settings-tab-btn[data-tab="account-data"]').click();
     await page.locator('#SillyTavernImportSection > .inline-drawer-toggle').click();
     const card = page.locator('#sb-roleplay-recovery');
     await expect(card).toBeVisible();

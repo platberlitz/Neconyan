@@ -89,7 +89,7 @@ import {
 
 const { t, translate } = i18n;
 
-const STYLESHEET = 'css/neconyan-scratchpad.css?v=20261205-scratchpad-token-counts';
+const STYLESHEET = 'css/neconyan-scratchpad.css?v=20261205-settings-reorg';
 const PHONE_QUERY = '(max-width: 768px)';
 const PREFS_KEY = 'neconyanScratchpad';
 const DEFAULT_WIDTH = 420;

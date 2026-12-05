@@ -65,9 +65,7 @@ async function openSettings(page, tone = 'dark') {
     await expect(page.locator('[data-neconyan-cat]')).toBeVisible({ timeout: 60000 });
     await expect(page.locator('html')).toHaveAttribute('data-sb-surface-tone', tone);
     await page.evaluate(() => window.NeconyanShell.openTab('right', 'settings'));
-    const category = page.getByRole('combobox', { name: 'Settings category', exact: true });
-    if (await category.isVisible()) await category.selectOption('cache-account');
-    else await page.locator('.sb-settings-tab-btn[data-tab="cache-account"]').click();
+    await page.locator('.sb-settings-tab-btn[data-tab="account-data"]').click();
     const drawer = page.locator('#nn-retired-content-drawer');
     await expect(drawer).toBeVisible();
     return drawer;

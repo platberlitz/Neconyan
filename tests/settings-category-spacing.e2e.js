@@ -37,7 +37,7 @@ test('settings categories fit their labels across responsive layouts', async ({ 
                 };
             });
             expect(metrics.buttons.map(button => button.category)).toEqual([
-                'appearance', 'chat-writing', 'system-device', 'cache-account', 'device-sync',
+                'appearance', 'layout', 'chat', 'privacy-alerts', 'account-data', 'advanced',
             ]);
             for (const button of metrics.buttons) expect(button.height).toBeGreaterThanOrEqual(44);
 
@@ -53,13 +53,13 @@ test('settings categories fit their labels across responsive layouts', async ({ 
                 expect(metrics.scrollWidth).toBeLessThanOrEqual(Math.ceil(metrics.width));
             } else if (width > 1100) {
                 expect(new Set(metrics.buttons.map(button => button.x)).size).toBe(1);
-                expect(new Set(metrics.buttons.map(button => button.y)).size).toBe(5);
+                expect(new Set(metrics.buttons.map(button => button.y)).size).toBe(6);
             } else {
                 expect(new Set(metrics.buttons.map(button => button.y)).size).toBe(1);
                 expect(metrics.scrollWidth).toBeGreaterThan(metrics.width);
             }
-            await nav.locator('[data-tab="cache-account"]').click();
-            await expect(page.locator('#user-settings-block-content')).toHaveAttribute('data-active-tab', 'cache-account');
+            await nav.locator('[data-tab="account-data"]').click();
+            await expect(page.locator('#user-settings-block-content')).toHaveAttribute('data-active-tab', 'account-data');
             await nav.locator('[data-tab="appearance"]').click();
             await expect(page.locator('#user-settings-block-content')).toHaveAttribute('data-active-tab', 'appearance');
         }

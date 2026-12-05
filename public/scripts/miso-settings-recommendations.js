@@ -6,29 +6,29 @@ export const MISO_GUIDE_ANSWERS_VERSION = 1;
 export const MISO_GUIDE_STORAGE_KEY = 'NeconyanMisoSettingsGuide.v1';
 
 export const MISO_GUIDE_SETTING_DETAILS = Object.freeze({
-    simpleMode: Object.freeze({ title: 'Simple Mode', location: 'Settings → Appearance → Simple Mode' }),
-    compactMode: Object.freeze({ title: 'Compact layout', location: 'Settings → Appearance → UI Theme' }),
+    simpleMode: Object.freeze({ title: 'Simple Mode', location: 'Settings → Layout → Simple Mode' }),
+    compactMode: Object.freeze({ title: 'Compact layout', location: 'Settings → Layout → On this computer or On this phone' }),
     kittyless: Object.freeze({ title: 'Hide decorative cats', location: 'Settings → Appearance → Shell Style' }),
-    chatDisplay: Object.freeze({ title: 'Chat style', location: 'Settings → Appearance → Chat Style' }),
+    chatDisplay: Object.freeze({ title: 'Chat style', location: 'Settings → Appearance → Chat style' }),
     fontScale: Object.freeze({ title: 'Global font size', location: 'Settings → Appearance → Page Size & Clarity' }),
     lineSpacing: Object.freeze({ title: 'Line spacing', location: 'Settings → Appearance → Page Size & Clarity' }),
-    messageTokenCount: Object.freeze({ title: 'Message token count', location: 'Settings → Chat & Writing → Chat & messages → Message details' }),
-    messageTimer: Object.freeze({ title: 'Message timer', location: 'Settings → Chat & Writing → Chat & messages → Message details' }),
-    messageModelName: Object.freeze({ title: 'Model name after messages', location: 'Settings → Chat & Writing → Chat & messages → Message details' }),
-    reducedMotion: Object.freeze({ title: 'Reduced motion', location: 'Settings → Appearance → Visual Toggles' }),
-    fastUi: Object.freeze({ title: 'No blur effect', location: 'Settings → Appearance → Visual Toggles' }),
-    autoLoadChat: Object.freeze({ title: 'Reopen your last chat', location: 'Settings → Chat & Writing → Chat & messages → Chat window' }),
-    replyLocation: Object.freeze({ title: 'Where replies are written', location: 'Settings → Chat & Writing → Chat & messages → Replies' }),
-    smoothStreaming: Object.freeze({ title: 'Smooth streaming', location: 'Settings → Chat & Writing → Chat & messages → Replies' }),
-    quickContinue: Object.freeze({ title: 'Continue button', location: 'Settings → Chat & Writing → Chat & messages → Sending' }),
-    quickImpersonate: Object.freeze({ title: 'Impersonate button', location: 'Settings → Chat & Writing → Chat & messages → Sending' }),
-    sendOnEnter: Object.freeze({ title: 'Send with Enter', location: 'Settings → Chat & Writing → Chat & messages → Sending' }),
-    messageSound: Object.freeze({ title: 'Sound when a reply finishes', location: 'Settings → Chat & Writing → Chat & messages → Replies' }),
-    backgroundSound: Object.freeze({ title: 'Sound only in the background', location: 'Settings → Chat & Writing → Chat & messages → Replies' }),
-    spoilerFree: Object.freeze({ title: 'Spoiler-free mode', location: 'Settings → Chat & Writing → Characters' }),
-    lowMemoryMode: Object.freeze({ title: 'Low-memory mode', location: 'Settings → System & Device → Memory and performance' }),
-    streamingFps: Object.freeze({ title: 'Screen updates per second', location: 'Settings → Chat & Writing → Chat & messages → Replies' }),
-    chatTruncation: Object.freeze({ title: 'Messages to load', location: 'Settings → Chat & Writing → Chat & messages → Chat window' }),
+    messageTokenCount: Object.freeze({ title: 'Message token count', location: 'Settings → Appearance → Visual Toggles → Message details' }),
+    messageTimer: Object.freeze({ title: 'Message timer', location: 'Settings → Appearance → Visual Toggles → Message details' }),
+    messageModelName: Object.freeze({ title: 'Model name after messages', location: 'Settings → Appearance → Visual Toggles → Message details' }),
+    reducedMotion: Object.freeze({ title: 'Reduced motion', location: 'Settings → Appearance → Visual Toggles → Comfort' }),
+    fastUi: Object.freeze({ title: 'No blur effect', location: 'Settings → Appearance → Visual Toggles → Comfort' }),
+    autoLoadChat: Object.freeze({ title: 'Reopen your last chat', location: 'Settings → Chat → Chat & messages → Chat window' }),
+    replyLocation: Object.freeze({ title: 'Where replies are written', location: 'Settings → Advanced → Reply streaming' }),
+    smoothStreaming: Object.freeze({ title: 'Smooth streaming', location: 'Settings → Chat → Chat & messages → Replies' }),
+    quickContinue: Object.freeze({ title: 'Continue button', location: 'Settings → Chat → Chat & messages → Sending' }),
+    quickImpersonate: Object.freeze({ title: 'Impersonate button', location: 'Settings → Chat → Chat & messages → Sending' }),
+    sendOnEnter: Object.freeze({ title: 'Send with Enter', location: 'Settings → Chat → Chat & messages → Sending' }),
+    messageSound: Object.freeze({ title: 'Sound when a reply finishes', location: 'Settings → Privacy & alerts → Notifications' }),
+    backgroundSound: Object.freeze({ title: 'Sound only in the background', location: 'Settings → Privacy & alerts → Notifications' }),
+    spoilerFree: Object.freeze({ title: 'Spoiler-free mode', location: 'Settings → Chat → Characters → Character list' }),
+    lowMemoryMode: Object.freeze({ title: 'Low-memory mode', location: 'Settings → Account & data → Memory saving' }),
+    streamingFps: Object.freeze({ title: 'Screen updates per second', location: 'Settings → Advanced → Reply streaming' }),
+    chatTruncation: Object.freeze({ title: 'Messages to load', location: 'Settings → Chat → Chat & messages → Chat window' }),
 });
 
 const target = (setting, value, reason) => Object.freeze({ setting, value, reason });
@@ -481,7 +481,7 @@ export function getMisoUndoBlockReason({
         }
     }
     if (expectedPreferences !== null && String(expectedPreferences) !== String(currentPreferences)) {
-        return 'The low-memory choices changed elsewhere. Check Memory and performance before undoing.';
+        return 'The low-memory choices changed elsewhere. Check Memory saving before undoing.';
     }
     return '';
 }

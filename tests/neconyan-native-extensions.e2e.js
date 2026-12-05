@@ -1011,7 +1011,7 @@ test.describe('native import report', () => {
         await safety.navigate(() => page.goto('/', { waitUntil: 'domcontentloaded' }));
         await expect(page.locator('[data-neconyan-cat]')).toBeVisible({ timeout: 60000 });
         await page.evaluate(() => window.NeconyanShell.openTab('right', 'settings'));
-        await page.locator('.sb-settings-tab-btn[data-tab="system-device"]').click();
+        await page.locator('.sb-settings-tab-btn[data-tab="account-data"]').click();
         const section = page.locator('#SillyTavernImportSection');
         if (!await page.locator('#sb-import-path-input').isVisible()) await section.locator('.inline-drawer-toggle').first().click();
         await page.locator('#sb-import-path-input').fill('/example/SillyTavern');

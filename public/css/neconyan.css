@@ -1591,7 +1591,6 @@ body.neconyan .sb-extension-master-item:hover {
     color: var(--neco-ink);
     background: var(--neco-raised);
 }
-body.neconyan .sb-settings-category-select,
 body.neconyan .sb-extensions-select,
 body.neconyan .sb-extensions-list {
     display: none;
