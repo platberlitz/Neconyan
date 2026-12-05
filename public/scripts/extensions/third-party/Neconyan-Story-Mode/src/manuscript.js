@@ -235,7 +235,7 @@ function beatNode(beat) {
         toolButton(label('Edit beat', 'beat_edit'), 'fa-pen', { 'data-sbstory-beat-do': 'edit' }),
         toolButton(
             label(pending || beat.status === 'written' ? 'Archive beat' : 'Restore beat', pending || beat.status === 'written' ? 'beat_archive' : 'beat_restore'),
-            pending || beat.status === 'written' ? 'fa-box-archive' : 'fa-arrow-rotate-left',
+            pending || beat.status === 'written' ? 'fa-box-archive' : 'fa-box-open',
             { 'data-sbstory-beat-do': 'archive' },
         ),
     );
