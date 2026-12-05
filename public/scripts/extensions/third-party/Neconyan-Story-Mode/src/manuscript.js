@@ -17,8 +17,8 @@ import {
     addEntry, buildOutlineTree, newEntryId, removeEntry, renameEntry, syncOutline,
 } from './binder.js';
 import {
-    BEAT_LENGTHS, DEFAULT_BEAT_LENGTH, addBeat, beatDirection, beatSummary, getBeat, pendingBeatAt,
-    reopenBeat, setBeatStatus, updateBeat,
+    BEAT_LENGTHS, DEFAULT_BEAT_LENGTH, addBeat, beatDirection, beatSummary, getBeat, mergeBeatText,
+    pendingBeatAt, reopenBeat, setBeatStatus, updateBeat,
 } from './beats.js';
 import { closePanes, isDesktopLayout, refreshStudio } from './studio.js';
 
@@ -461,6 +461,26 @@ export function openBeatDraft(beatId = null) {
     renderAddBeat(storyMeta().beats);
     renderBeats(storyMeta().beats);
     input.focus();
+}
+
+/**
+ * Adds text (from the Workshop) to the Scene Beat draft on its own line, opening a new
+ * draft under the last passage when none is open. Throws when no draft can be opened.
+ */
+export function insertIntoBeat(text) {
+    const addition = String(text ?? '').trim();
+    if (!addition) return false;
+    if (busy()) throw new Error('Wait for the story to finish writing, then try again.');
+    const card = document.getElementById(MANUSCRIPT_MOUNTS.draft);
+    if (!draft || !card || card.hidden) openBeatDraft();
+    const input = document.getElementById('sbstory-beat-text');
+    if (!draft || !input) throw new Error('The Scene Beat draft is not open.');
+    input.value = mergeBeatText(input.value, addition);
+    syncDraft();
+    if (!isDesktopLayout()) closePanes();
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+    return true;
 }
 
 export function closeDraft() {

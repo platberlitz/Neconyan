@@ -168,6 +168,11 @@ function placeBar() {
     }
 }
 
+/** The direction typed for the next passage, as the bar holds it. */
+export function getDirectionText() {
+    return directionInput?.value?.trim() ?? '';
+}
+
 async function onContinue() {
     if (api.isBusy()) {
         return;

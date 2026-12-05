@@ -27,6 +27,11 @@ const {
     normaliseConnectionOverride, normaliseWorkshopMode, parseInline, personaName, planRoomTurn, planSpeakerChanges, resolveReplyOutcome, resolveStoryManuscript, revisionPreview,
     roomStepInfo, stripInline, workshopHandoffs, workshopThreadName,
 } = workshop;
+const { composedAuthorsNote, createWorkshopDeps } = await import('../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/workshop-host.js');
+const { ROLE_WORKSHOP } = await import('../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/routing.js');
+const { buildManuscript, planManuscriptRevisions } = await import('../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/core.js');
+const { mergeBeatText } = await import('../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/beats.js');
+const { applyStoryStudioRevisions } = await import('../public/scripts/scratchpad/story-studio.js');
 
 const source = { kind: 'roleplay', key: 'story-1', label: 'The Open Gate - Chapter 1' };
 const prose = 'The gate stood open.\n\nA cold wind came through it.\n\nEdda pulled her coat tighter.';
@@ -558,6 +563,187 @@ describe('installWorkshop', () => {
         expect(applied.text).toBe('The gate stood open.\n\nA warm wind came through it.\n\nEdda pulled her coat tighter.');
         expect(applied.results).toEqual([expect.objectContaining({ applied: true })]);
         expect(applied.revisions).toEqual([expect.objectContaining({ action: 'replace' })]);
+    });
+});
+
+// ---------------------------------------------------------------------------
+// Story Mode wiring (src/workshop-host.js, index.js, api.js)
+// ---------------------------------------------------------------------------
+describe('the Workshop wired into Story Mode', () => {
+    const storyRoot = new URL('../public/scripts/extensions/third-party/Neconyan-Story-Mode/', import.meta.url);
+    const read = file => readFileSync(new URL(file, storyRoot), 'utf8');
+
+    function storyHost(overrides = {}) {
+        const host = {
+            api: {
+                getStoryMeta: () => ({ outline: '- Act one: the gate', beats: [{ id: 'b1', text: 'Edda finds the key.', status: 'pending' }, { id: 'b0', text: 'Old beat.', status: 'written' }] }),
+                getSettings: () => ({ rules: 'Past tense.' }),
+                getCardConfig: () => ({ instruction: '' }),
+                manuscript: () => ({ text: prose }),
+                ctx: () => ({ extensionPrompts: { '2_floating_prompt': { value: 'Keep it wintry. Edda is stubborn.' } }, chatMetadata: { note_prompt: 'Keep it wintry.' } }),
+                isBusy: jest.fn(() => false),
+                applyManuscriptRevisions: jest.fn(async revisions => ({ applied: revisions.length, results: revisions.map(item => ({ index: item.index, applied: true })) })),
+                getRoleBinding: jest.fn(role => (role === ROLE_WORKSHOP ? { connectionProfileId: 'workshop-profile', connectionRole: role } : {})),
+            },
+            ui: { getDirectionText: () => 'Raise the stakes.' },
+            selection: { getActiveSelection: jest.fn(() => null), getLastSelection: jest.fn(() => ({ surface: 'manuscript', index: 1, start: 2, end: 11, text: 'A brass key glints.' })) },
+            manuscript: { insertIntoBeat: jest.fn(() => true) },
+            studio: {
+                registerInspectorPanel: jest.fn((name, entry) => { registered.push({ name, entry }); return unregister; }),
+                getMountPoint: jest.fn(() => null),
+            },
+        };
+        for (const [name, value] of Object.entries(overrides)) Object.assign(host[name], value);
+        return host;
+    }
+
+    function mountWired(host) {
+        mount(createWorkshopDeps(host));
+        if (!container.querySelectorAll('sbstory-workshop').length) registered.at(-1).entry.render(container);
+    }
+
+    test('reads the open story: prose, outline, pending beats, rules, direction and the composed Author\'s Note', () => {
+        const deps = createWorkshopDeps(storyHost());
+        expect(deps.getManuscriptContext()).toEqual({
+            prose,
+            outline: '- Act one: the gate',
+            beats: [expect.objectContaining({ id: 'b1', status: 'pending' })],
+            rules: 'Past tense.',
+            direction: 'Raise the stakes.',
+            authorsNote: 'Keep it wintry. Edda is stubborn.',
+        });
+        expect(composedAuthorsNote({ chatMetadata: { note_prompt: ' Raw note ' } })).toBe('Raw note');
+        const shared = fitStoryManuscript(deps.getManuscriptContext()).text;
+        expect(shared).toEqual(expect.stringContaining('Edda finds the key.'));
+        expect(shared).not.toContain('Old beat.');
+        expect(shared).toEqual(expect.stringContaining('Keep it wintry. Edda is stubborn.'));
+    });
+
+    test('the selection comes from getActiveSelection, then the last one read', () => {
+        const host = storyHost();
+        const deps = createWorkshopDeps(host);
+        expect(deps.getSelectedText()).toBe('A brass key glints.');
+        host.selection.getActiveSelection.mockReturnValue({ text: 'cold wind' });
+        expect(deps.getSelectedText()).toBe('cold wind');
+        host.selection.getActiveSelection.mockReturnValue(null);
+        host.selection.getLastSelection.mockReturnValue(null);
+        expect(deps.getSelectedText()).toBe('');
+    });
+
+    test('uses the Workshop Brainstorming binding and follows the active connection when unbound', () => {
+        const host = storyHost();
+        expect(createWorkshopDeps(host).getWorkshopConnection()).toBe('workshop-profile');
+        expect(host.api.getRoleBinding).toHaveBeenCalledWith(ROLE_WORKSHOP);
+        host.api.getRoleBinding.mockReturnValue({});
+        expect(createWorkshopDeps(host).getWorkshopConnection()).toBeNull();
+    });
+
+    test('a Workshop send quotes the selection and runs on the Workshop connection', async () => {
+        const host = storyHost();
+        mountWired(host);
+        await handle.refresh();
+        await flush();
+        const panel = document.getElementById('sbstory-inspector-workshop');
+        panel.querySelectorAll('sbstory-workshop-quick').find(chip => chip.getAttribute('data-chip') === 'selection').dispatchEvent(new Event('click'));
+        await until(() => panel.querySelectorAll('sbstory-workshop-input')[0].dataset.chip === 'selection');
+        panel.querySelectorAll('sbstory-workshop-composer')[0].dispatchEvent(new Event('submit'));
+        await until(() => api.sendReply.mock.calls.length > 0);
+        expect(host.selection.getActiveSelection).toHaveBeenCalled();
+        const body = api.sendReply.mock.calls[0][0];
+        expect(JSON.stringify(body)).toContain('A brass key glints.');
+        expect(body.manuscript).toEqual(expect.stringContaining('Raise the stakes.'));
+        expect(api.updateSession).toHaveBeenCalledWith(expect.anything(), 'thread-1', expect.objectContaining({ settings: expect.objectContaining({ connection: { kind: 'profile', profileId: 'workshop-profile' } }) }));
+    });
+
+    test('beats go to the Scene Beat draft and revisions to the manuscript blocks', async () => {
+        const host = storyHost();
+        const reply = 'Next scene beats:\n- A twin.\n- A flood.\n\n```story-studio-revision\n' + revision + '\n```';
+        api.readBucket.mockResolvedValue({ bucket: bucketWith([{ id: 'a1', role: 'assistant', assistant: 'miso', text: reply, state: 'done' }]) });
+        mountWired(host);
+        await handle.refresh();
+        await flush();
+        const panel = document.getElementById('sbstory-inspector-workshop');
+        panel.querySelectorAll('sbstory-workshop-beat-one')[0].dispatchEvent(new Event('click'));
+        await until(() => host.manuscript.insertIntoBeat.mock.calls.length > 0);
+        expect(host.manuscript.insertIntoBeat).toHaveBeenCalledWith('A twin.');
+
+        panel.querySelectorAll('sbstory-workshop-revision-card')[0].querySelectorAll('sbstory-workshop-revise')[0].dispatchEvent(new Event('click'));
+        await flush();
+        await flush();
+        panel.querySelectorAll('sbstory-workshop-revision')[0].querySelectorAll('sbstory-workshop-apply')[0].dispatchEvent(new Event('click'));
+        await until(() => host.api.applyManuscriptRevisions.mock.calls.length > 0);
+        expect(host.api.applyManuscriptRevisions).toHaveBeenCalledWith([expect.objectContaining({ action: 'replace', find: 'cold wind', replace: 'warm wind' })]);
+    });
+
+    test('a busy story, a refused save and a stale preview each report instead of applying', async () => {
+        const host = storyHost();
+        const deps = createWorkshopDeps(host);
+        const revisions = [{ index: 0, action: 'replace', find: 'cold wind', replace: 'warm wind' }];
+        await expect(deps.applyManuscriptRevision({ revisions })).resolves.toEqual({ applied: 1, results: [{ index: 0, applied: true }] });
+        host.api.applyManuscriptRevisions.mockResolvedValueOnce(false);
+        await expect(deps.applyManuscriptRevision({ revisions })).resolves.toBe(false);
+        host.api.applyManuscriptRevisions.mockResolvedValueOnce({ applied: 0, results: [{ index: 0, applied: false }] });
+        await expect(deps.applyManuscriptRevision({ revisions })).rejects.toThrow('The manuscript changed since the preview. Open the preview again.');
+        host.api.isBusy.mockReturnValue(true);
+        await expect(deps.applyManuscriptRevision({ revisions })).rejects.toThrow('Wait for the story to finish writing');
+        expect(host.api.applyManuscriptRevisions).toHaveBeenCalledTimes(3);
+    });
+
+    test('revisions written against the manuscript land in the blocks that hold the text', () => {
+        const chat = [
+            { is_system: true, mes: 'System note' },
+            { mes: 'The gate stood open.' },
+            { mes: '  A cold wind came through it.' },
+            { mes: 'Edda pulled her coat tighter.\n' },
+        ];
+        const revisions = [
+            { index: 0, action: 'replace', find: 'cold wind', replace: 'warm wind' },
+            { index: 1, action: 'append', replace: 'The lamp went out.' },
+        ];
+        const plan = planManuscriptRevisions(chat, revisions);
+        expect(plan.results).toEqual([{ index: 0, applied: true }, { index: 1, applied: true }]);
+        expect(plan.edits).toEqual([
+            { index: 2, from: 4, to: 13, text: 'warm wind', removed: 'cold wind' },
+            { index: 3, from: 29, to: 29, text: '\nThe lamp went out.', removed: '' },
+        ]);
+        // The blocks read back as exactly the text the Workshop previewed.
+        const preview = applyStoryStudioRevisions(buildManuscript(chat), revisions);
+        expect(plan.text).toBe(preview.text);
+        expect(chat[2].mes).toBe('  A cold wind came through it.');
+
+        const refused = planManuscriptRevisions(chat, [
+            { index: 0, action: 'replace', find: 'open.\n\nA cold', replace: 'shut. A warm' },
+            { index: 1, action: 'replace', find: 'missing line', replace: 'x' },
+            { index: 2, action: 'replace', find: 'e', replace: 'E' },
+        ]);
+        expect(refused.edits).toEqual([]);
+        expect(refused.results.map(result => result.applied)).toEqual([false, false, false]);
+        expect(refused.results[0].error).toContain('runs across two blocks');
+        expect(refused.results[2].matches).toBeGreaterThan(1);
+    });
+
+    test('Scene Beat text merges without repeating a beat already in the draft', () => {
+        expect(mergeBeatText('', '  A twin.  ')).toBe('A twin.');
+        expect(mergeBeatText('A twin.', 'A flood.')).toBe('A twin.\nA flood.');
+        expect(mergeBeatText('A twin.\nA flood.', 'A flood.')).toBe('A twin.\nA flood.');
+        expect(mergeBeatText('x'.repeat(590), 'y'.repeat(40))).toHaveLength(600);
+    });
+
+    test('index.js installs the Workshop with the Story Mode modules and stops it with Story Mode', () => {
+        const index = read('index.js');
+        expect(index).toContain('import { createWorkshopDeps } from \'./src/workshop-host.js\';');
+        expect(index).toMatch(/import\('\.\/src\/workshop\.js'\)/);
+        expect(index).toMatch(/installWorkshop\(createWorkshopDeps\(\{ api, ui, selection, manuscript, studio \}\)\)/);
+        expect(index).toMatch(/codex\.mount\(\);\s*mountWorkshop\(\);/);
+        expect(index.match(/unmountWorkshop\(\);/g)).toHaveLength(2);
+        expect(read('src/workshop-host.js')).toContain('selection.getActiveSelection()');
+        const apiSource = read('src/api.js');
+        expect(apiSource).toMatch(/export async function applyManuscriptRevisions\(revisions\)/);
+        // One acknowledged save for the whole set, undone together through the selection Undo.
+        const applyBlocks = apiSource.slice(apiSource.indexOf('async function applyBlockEditsUnlocked'), apiSource.indexOf('export async function applyManuscriptRevisions'));
+        expect(applyBlocks.match(/await saveChat\(action\)/g)).toHaveLength(1);
+        expect(apiSource).toMatch(/rememberSelectionChange\(changes\[0\]\.key, \{ key: changes\[0\]\.key, group: changes \}\)/);
+        expect(read('src/manuscript.js')).toMatch(/export function insertIntoBeat\(text\)/);
     });
 });
 
