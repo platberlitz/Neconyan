@@ -101,27 +101,25 @@
 }
 
 #sbstory-inspector-workshop .sbstory-workshop-threadbar .sbstory-workshop-button-label {
-    overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
 }
 
 /* In the narrow inspector column the thread picker takes the whole first row
-   and New thread and Clear thread share the row below in equal halves, so
-   nothing wraps to a ragged second line. */
+   and New thread and Clear thread share the row below, each wide enough for
+   its whole label; a column too narrow for both gives each its own row. */
 @container (max-width: 339px) {
     #sbstory-inspector-workshop .sbstory-workshop-thread-select {
         flex-basis: 100%;
     }
 
-    #sbstory-inspector-workshop .sbstory-workshop-threadbar > .menu_button {
-        flex: 1 1 0;
-        min-width: 0;
+    #sbstory-inspector-workshop .sbstory-workshop-threadbar > .menu_button,
+    #sbstory-inspector-workshop .sbstory-workshop-confirm > .menu_button {
+        flex: 1 1 auto;
     }
 
-    #sbstory-inspector-workshop .sbstory-workshop-confirm > .menu_button {
-        flex: 1 1 0;
-        min-width: 0;
+    body.sbstory #sbstory-inspector-workshop .sbstory-workshop-threadbar .menu_button.sbstory-workshop-button:not(.disabled):not([disabled]) {
+        gap: 4px;
+        padding-inline: 8px;
     }
 }
 
