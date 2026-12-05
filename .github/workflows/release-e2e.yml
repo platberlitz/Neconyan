@@ -2,7 +2,7 @@ name: Release E2E Validation
 
 on:
   schedule:
-    - cron: '17 3 * * *'
+    - cron: '0 13 * * *'
   workflow_dispatch:
     inputs:
       shards:
