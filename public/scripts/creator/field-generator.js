@@ -28,9 +28,12 @@ export function attachCreatorGenerator(workspace, node, target) {
             node.querySelector('.creator-generated-field')?.remove();
             const review = element('section', 'creator-review-item creator-generated-field');
             let value = parsed.value;
-            review.append(textField('Generated suggestion', value, text => { value = text; }),
+            const reviewActions = element('div', 'creator-actions creator-actions--pair');
+            reviewActions.append(
                 button('Use suggestion', () => workspace.change(current => acceptCreatorField(current, source, target, value), true), true, 'creator-chip-btn'),
-                button('Discard suggestion', () => review.remove(), false, 'creator-chip-btn'));
+                button('Discard suggestion', () => review.remove(), false, 'creator-chip-btn'),
+            );
+            review.append(textField('Generated suggestion', value, text => { value = text; }), reviewActions);
             node.append(review);
             say('Suggestion ready. Review it before applying.');
         } catch (error) {

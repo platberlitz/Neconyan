@@ -186,7 +186,7 @@ export async function renderCreatorAgents(workspace, main) {
 
     const fieldToolbar = element('div', 'creator-selector-toolbar');
     const fieldSummary = element('span', 'creator-selector-summary');
-    const fieldActions = element('div', 'creator-selector-actions');
+    const fieldActions = element('div', 'creator-selector-actions creator-selector-actions--pair');
     const selectReadyBtn = button('All ready', () => {
         for (const item of fieldInputs) {
             if (!item.target.isDisabled) {

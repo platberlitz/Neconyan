@@ -53,7 +53,7 @@ export function renderPrettyHtml(workspace, main) {
         main.append(textField(label, kit[key], value => { kit[key] = value; workspace.edit(next => { next.displayKit = structuredClone(kit); }); }, { rows: 2, className: key === 'replacement' ? 'creator-mono-field' : '' }));
     }
     const preview = element('section', 'creator-display-preview');
-    const actionRow = element('div', 'creator-actions');
+    const actionRow = element('div', 'creator-actions creator-actions--pair');
     actionRow.append(button('Preview display', () => workspace.run(async () => {
         const result = await previewCreatorRegex(kit.pattern, kit.replacement, kit.sample);
         preview.replaceChildren(element('p', '', `${result.matches} matches. Static preview: macros, trim strings and live chat settings are not evaluated.`));

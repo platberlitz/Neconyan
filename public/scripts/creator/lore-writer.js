@@ -17,7 +17,7 @@ export function renderLoreWriter(workspace, panel, book) {
     details.append(textField('What should the lorebook contain?', '', value => { instruction = value; }, { rows: 3 }));
     const choices = element('fieldset', 'creator-fieldset');
     choices.append(element('legend', '', 'Original character description after extraction'));
-    const choiceGrid = element('div', 'creator-choice-grid');
+    const choiceGrid = element('div', 'creator-choice-grid creator-choice-grid--fields');
     const group = crypto.randomUUID();
     for (const [value, title] of [['keep', 'Keep it all'], ['summarise', 'Shorten it'], ['remove', 'Remove extracted facts only']]) {
         const label = element('label', 'creator-choice-pill');
@@ -51,14 +51,14 @@ export function renderLoreWriter(workspace, panel, book) {
         if (proposal.sourceMode !== 'keep') {
             review.append(element('h5', '', 'Description before'), element('pre', 'creator-preview', proposal.descriptionBefore), element('h5', '', 'Description after'), element('pre', 'creator-preview', proposal.description));
         }
-        const actions = element('div', 'creator-actions');
+        const actions = element('div', 'creator-actions creator-actions--equal-wide');
         actions.append(button('Accept entries and source choice', () => workspace.change(draft => acceptCreatorLoreProposal(draft, proposal), true), true), button('Reject proposal', () => workspace.edit(next => { next.proposals = next.proposals.filter(item => item.id !== proposal.id); }, true)));
         review.append(actions);
         reviews.append(review);
     };
     let controller;
     const cancel = button('Cancel request', () => controller?.abort()); cancel.hidden = true;
-    const actionBar = element('div', 'creator-actions');
+    const actionBar = element('div', 'creator-actions creator-actions--equal-wide');
     const { box: feedback, say } = actionFeedback();
     actionBar.append(button('Create entries from Dossier', () => workspace.run(async () => {
         const draft = structuredClone(workspace.session.draft);

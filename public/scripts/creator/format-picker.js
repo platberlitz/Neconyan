@@ -24,10 +24,10 @@ export function renderCreatorTargets(workspace, host, { open = false } = {}) {
     const body = element('div', 'creator-subdetails-body');
     body.append(element('p', 'creator-muted', 'Guides Convert, Generate and the Writing partner. Lengths are rough targets, not hard limits. Clear a box to drop that target.'));
 
-    const pillRow = (title, options, currentKey, defaultVal, key) => {
+    const pillRow = (title, options, currentKey, defaultVal, key, extraClass = '') => {
         const group = element('div', 'creator-target-group');
         group.append(element('span', 'creator-target-label', title));
-        const strip = element('div', 'creator-actions creator-chip-strip');
+        const strip = element('div', ['creator-actions creator-chip-strip creator-segmented-strip', extraClass].filter(Boolean).join(' '));
         const selected = options[currentKey || defaultVal];
         for (const [id, item] of Object.entries(options)) {
             const btn = button(item.label, () => setTarget(key, id, true), false, 'creator-chip-btn');
@@ -44,7 +44,7 @@ export function renderCreatorTargets(workspace, host, { open = false } = {}) {
     togglesGrid.append(
         pillRow('Narrative tense', CREATOR_TENSES, targets.tense, 'unset', 'tense'),
         pillRow('Point of view', CREATOR_POVS, targets.pov, 'unset', 'pov'),
-        pillRow('Where details come from', CREATOR_CANON_MODES, targets.canon, 'source_only', 'canon'),
+        pillRow('Where details come from', CREATOR_CANON_MODES, targets.canon, 'source_only', 'canon', 'creator-segmented-strip--wide'),
     );
     body.append(togglesGrid);
 
@@ -78,7 +78,7 @@ export function renderCreatorTargets(workspace, host, { open = false } = {}) {
     const nsfw = workspace.session.draft.writing?.nsfw ?? {};
     const nsfwGroup = element('div', 'creator-target-group');
     nsfwGroup.append(element('span', 'creator-target-label', 'NSFW instructions'));
-    const nsfwStrip = element('div', 'creator-actions creator-chip-strip');
+    const nsfwStrip = element('div', 'creator-actions creator-chip-strip creator-actions--pair creator-segmented-strip--compact');
     for (const [enabled, label] of [[false, 'Off'], [true, 'On']]) {
         const choice = button(label, () => workspace.editGlobal(next => {
             next.writing ??= {};

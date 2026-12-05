@@ -59,7 +59,7 @@ export function renderGameTools(workspace, main) {
     const draft = workspace.session.draft;
     const modules = draft.game?.modules ?? [];
     main.append(element('h3', '', 'Give the story rules to play by'), element('p', 'creator-muted', 'Build a narrative game kit for the character card. The simulator below checks explicit example actions; your chat model follows the published rules, rather than an automatic game-state service.'));
-    const choiceGrid = element('div', 'creator-choice-grid');
+    const choiceGrid = element('div', 'creator-choice-grid creator-choice-grid--fields');
     for (const [key, module] of Object.entries(GAME_MODULES)) {
         const label = element('label', 'creator-choice-pill');
         const check = element('input'); check.type = 'checkbox'; check.checked = modules.includes(key);
@@ -83,7 +83,7 @@ export function renderGameTools(workspace, main) {
     main.append(element('pre', 'creator-preview', JSON.stringify(state.values, null, 2)));
     let eventText = JSON.stringify({ id: crypto.randomUUID(), revision: state.revision, key: Object.keys(state.values)[0] || 'trust', operation: 'add', value: 1 }, null, 2);
     main.append(textField('Test action', eventText, value => { eventText = value; }, { rows: 4, className: 'creator-mono-field' }));
-    const simActions = element('div', 'creator-actions');
+    const simActions = element('div', 'creator-actions creator-actions--pair');
     simActions.append(button('Test state change', () => workspace.run(async () => {
         const nextState = applyGameEvent(state, JSON.parse(eventText));
         workspace.edit(next => { next.game ??= {}; next.game.simulation = nextState; }, true);

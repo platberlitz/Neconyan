@@ -38,7 +38,7 @@ export function renderCreatorLoreTools(workspace, panel, book) {
     }, false, 'creator-chip-btn'), results);
     tools.append(element('h4', '', 'Bulk changes'));
     const selected = new Set();
-    const choiceGrid = element('div', 'creator-choice-grid');
+    const choiceGrid = element('div', 'creator-choice-grid creator-choice-grid--fields');
     for (const [uid, entry] of Object.entries(book.data.entries)) {
         const label = element('label', 'creator-choice-pill');
         const check = element('input'); check.type = 'checkbox';
@@ -74,7 +74,7 @@ export function renderCreatorLoreTools(workspace, panel, book) {
             workspace.change(value => acceptCreatorBulkLore(value, proposal), true);
         }, true));
     });
-    const bulkActions = element('div', 'creator-actions');
+    const bulkActions = element('div', 'creator-actions creator-actions--equal-wide');
     bulkActions.append(button('Preview replacement', () => preview('replace'), false, 'creator-chip-btn'), button('Preview enable', () => preview('enable'), false, 'creator-chip-btn'), button('Preview disable', () => preview('disable'), false, 'creator-chip-btn'));
     tools.append(bulkActions, review);
     panel.append(tools);

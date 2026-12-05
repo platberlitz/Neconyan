@@ -61,7 +61,7 @@ export function renderPortrait(workspace, main) {
     negativeToggle.append(supportsNegative, document.createTextNode('Image provider supports negative prompts'));
     main.append(negativeToggle);
     if (draft.portraitSupportsNegative === true) main.append(textField('Negative portrait prompt', draft.portraitNegativePrompt ?? '', value => workspace.edit(next => { next.portraitNegativePrompt = value; }), { rows: 3, hint: 'Things to exclude from the image. The model may leave this empty. Sent to image generation only while the checkbox is checked.' }));
-    const promptActions = element('div', 'creator-actions');
+    const promptActions = element('div', 'creator-actions creator-actions--equal-wide');
     promptActions.append(button('Generate image prompt', () => workspace.run(async () => {
         const source = structuredClone(workspace.session.draft);
         const messages = buildCreatorImagePromptRequest(source);
@@ -85,7 +85,7 @@ export function renderPortrait(workspace, main) {
     const cancel = button('Cancel image generation', () => controller?.abort());
     let controller;
     cancel.hidden = true;
-    const actionBar = element('div', 'creator-actions');
+    const actionBar = element('div', 'creator-actions creator-actions--equal-wide');
     actionBar.append(button('Generate portrait candidate', () => workspace.run(async () => {
         if (controller) throw new Error('An image request is already running.');
         const source = workspace.session.draft;
@@ -115,7 +115,7 @@ export function renderPortrait(workspace, main) {
         const image = element('img'); if (isSafeCreatorImageDataUrl(media.dataUrl)) image.src = media.dataUrl; image.alt = media.label || 'Portrait candidate';
         const select = button(draft.selectedMedia === media.id ? 'Selected portrait' : 'Use portrait', () => workspace.edit(next => { next.selectedMedia = media.id; }, true, { record: false }), draft.selectedMedia === media.id, 'creator-chip-btn');
         select.setAttribute('aria-pressed', String(draft.selectedMedia === media.id));
-        const controls = element('div', 'creator-actions');
+        const controls = element('div', 'creator-actions creator-portrait-actions');
         controls.append(select, button('Crop square', () => workspace.run(async () => {
             const blob = creatorDataUrlBlob(media.dataUrl);
             const dataUrl = await creatorPortraitBytes(blob, true);

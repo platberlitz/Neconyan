@@ -35,7 +35,7 @@ export async function renderLore(workspace, main) {
     let name = '';
     const attachRow = element('div', 'creator-inline-bar');
     attachRow.append(textField('Lorebook name', name, value => { name = value; }, { rows: 1, placeholder: 'Enter lorebook name...' }));
-    const actions = element('div', 'creator-actions');
+    const actions = element('div', 'creator-actions creator-lore-attach-actions');
     const { box: feedback } = actionFeedback();
     const attach = bookName => workspace.run(async () => {
         const source = await workspace.session.request('book', { name: bookName });
@@ -91,7 +91,7 @@ export async function renderLore(workspace, main) {
         let copyName = `${book.name} copy`;
         const ownershipRow = element('div', 'creator-inline-bar');
         ownershipRow.append(textField('Independent copy name', copyName, value => { copyName = value; }, { rows: 1 }));
-        const ownershipActions = element('div', 'creator-actions');
+        const ownershipActions = element('div', 'creator-actions creator-actions--equal-wide');
         ownershipActions.append(button('Make independent', () => workspace.edit(next => {
             if (!copyName.trim() || copyName === book.name) throw new Error('Give the independent copy a different name.');
             const current = next.books.find(item => item.id === book.id);
@@ -140,7 +140,7 @@ export async function renderLore(workspace, main) {
             );
             row.append(entryGrid);
             row.append(textField('Content', entry.content, value => update(item => { item.content = value; }), { rows: 4, macros: true }));
-            const entryActions = element('div', 'creator-actions');
+            const entryActions = element('div', 'creator-actions creator-actions--grid');
             entryActions.append(
                 button(entry.disable ? 'Enable' : 'Disable', () => { update(item => { item.disable = !item.disable; }); workspace.render(); }, false, 'creator-chip-btn'),
                 button(entry.constant ? 'Use matching keys' : 'Always include', () => { update(item => { item.constant = !item.constant; }); workspace.render(); }, false, 'creator-chip-btn'),
