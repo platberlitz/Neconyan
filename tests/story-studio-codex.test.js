@@ -203,6 +203,15 @@ describe('Story Studio Codex entries', () => {
         expect(source('src/codex.js')).toContain('`chance ${Math.round(row.probability ?? 0)}%`');
     });
 
+    it('reuses the inspection Mewmory just made instead of asking the server again', () => {
+        const codex = source('src/codex.js');
+        expect(codex).toContain('window.addEventListener(\'mewmory:updated\', onMewmoryUpdated, options);');
+        const handler = codex.slice(codex.indexOf('function onMewmoryUpdated()'), codex.indexOf('function syncEntities()'));
+        expect(handler).toContain('if (!document.body.classList.contains(\'sbstory\') || mewmory.loading) return;');
+        expect(handler).toMatch(/if \(mewmory\.view && Object\.keys\(mewmory\.filters \|\| \{\}\)\.length === 0\) \{\s+memoryView = mewmory\.view;/);
+        expect(handler.indexOf('memoryView = mewmory.view')).toBeLessThan(handler.indexOf('loadMemory()'));
+    });
+
     it('forces a whole entry, content included, for the next reply', () => {
         const forced = forcedActivation(entries, 'Towns', '2');
         expect(forced).toMatchObject({ uid: 2, world: 'Towns', content: 'A town.', key: ['Harrowsgate'] });
