@@ -181,7 +181,54 @@ function expectOneRow(geometry, { phone, width }) {
     }
 }
 
-/** The shared rail arrows show, scroll the row both ways and never sit over the pinned pencil. */
+/**
+ * The rail's mask clears the ground under every visible arrow, so a quick prompt never paints behind one.
+ * Each pill lies inside the clear zone at its edge of the row, and the zone shows the bar's background alone.
+ */
+async function checkArrowsClearOfChips(page) {
+    const zone = await page.evaluate(() => {
+        const quick = document.querySelector('#neconyan-scratchpad .scratchpad-quick');
+        const style = getComputedStyle(quick);
+        const pixels = name => parseFloat(style.getPropertyValue(name)) || 0;
+        const rail = quick.getBoundingClientRect();
+        const pill = selector => {
+            const arrow = quick.parentElement.querySelector(`.sb-mobile-rail-chrome ${selector}`);
+            return arrow && !arrow.hidden ? arrow.querySelector(':scope > span').getBoundingClientRect() : null;
+        };
+        return {
+            rail: { left: rail.left, right: rail.right },
+            clear: { left: rail.left + pixels('--sb-rail-clear-left'), right: rail.right - pixels('--sb-rail-clear-right') },
+            fade: { left: pixels('--sb-rail-fade-left'), right: pixels('--sb-rail-fade-right') },
+            left: pill('.sb-mobile-rail-left'),
+            right: pill('.sb-mobile-rail-right'),
+            chips: [...quick.querySelectorAll('.scratchpad-chip')].map(node => node.getBoundingClientRect()),
+        };
+    });
+    for (const side of ['left', 'right']) {
+        const pill = zone[side];
+        if (pill) {
+            // The pill stops where the clear zone ends, measured on the edge that faces the row.
+            const inner = side === 'left' ? pill.right : pill.left;
+            expect(Math.abs(inner - zone.clear[side]), `${side} pill inside the clear zone`).toBeLessThanOrEqual(0.5);
+        } else {
+            // With no arrow on this side nothing is cleared there.
+            expect(zone.clear[side], `${side} edge uncleared`).toBe(zone.rail[side]);
+        }
+    }
+    expect(zone.clear.left, 'clear zones leave room between the arrows').toBeLessThan(zone.clear.right);
+    for (const side of ['left', 'right']) {
+        const pill = zone[side];
+        if (!pill) continue;
+        const clip = { x: Math.ceil(pill.left + 2), y: Math.ceil(pill.top + 2), width: Math.floor(pill.width - 4), height: Math.floor(pill.height - 4) };
+        const hideChrome = '#neconyan-scratchpad .scratchpad-quick-rail > .sb-mobile-rail-chrome { visibility: hidden !important; }';
+        const underArrow = await page.screenshot({ clip, style: hideChrome });
+        const emptyRow = await page.screenshot({ clip, style: `${hideChrome} #neconyan-scratchpad .scratchpad-quick { visibility: hidden !important; }` });
+        expect(underArrow.equals(emptyRow), `${side} arrow covers no quick prompt`).toBe(true);
+    }
+    return { ...zone, clearZone: zone.clear };
+}
+
+/** The shared rail arrows show, scroll the row both ways and never sit over a quick prompt or the pinned pencil. */
 async function checkArrows(page, geometry) {
     expect(geometry.chrome).toBe(true);
     expect(geometry.left).toBeNull();
@@ -190,12 +237,27 @@ async function checkArrows(page, geometry) {
     const quick = page.locator('#neconyan-scratchpad .scratchpad-quick');
     const right = page.locator('#neconyan-scratchpad .scratchpad-quick-rail .sb-mobile-rail-right');
     const left = page.locator('#neconyan-scratchpad .scratchpad-quick-rail .sb-mobile-rail-left');
+    const start = await checkArrowsClearOfChips(page);
+    expect(start.chips[0].left, 'first quick prompt clear of the row edge').toBeGreaterThanOrEqual(start.rail.left);
     await right.click();
     await expect.poll(() => quick.evaluate(node => node.scrollLeft)).toBeGreaterThan(40);
     await expect(left).toBeVisible();
+    await checkArrowsClearOfChips(page);
     await left.click();
     await expect.poll(() => quick.evaluate(node => node.scrollLeft)).toBe(0);
     await expect(left).toBeHidden();
+    await checkArrowsClearOfChips(page);
+
+    // Scrolled to the end, the last quick prompt sits whole and readable beside the left arrow.
+    await quick.evaluate(node => { node.scrollLeft = node.scrollWidth; });
+    await expect(right).toBeHidden();
+    await expect(left).toBeVisible();
+    const end = await checkArrowsClearOfChips(page);
+    const last = end.chips.at(-1);
+    expect(last.left, 'last quick prompt clear of the fade').toBeGreaterThanOrEqual(end.clear.left + end.fade.left - 0.5);
+    expect(last.right).toBeLessThanOrEqual(end.rail.right);
+    await quick.evaluate(node => { node.scrollLeft = 0; });
+    await expect(right).toBeVisible();
 }
 
 for (const phone of [true, false]) {

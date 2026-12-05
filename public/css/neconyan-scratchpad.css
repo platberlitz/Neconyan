@@ -1421,21 +1421,38 @@ body.neconyan.neconyan-scratchpad-beside #sheld {
     margin-right: auto;
 }
 
-@media (min-width: 769px) {
-    #neconyan-scratchpad .scratchpad-quick.sb-mobile-swipe-rail {
-        --sb-rail-fade-left: 0px;
-        --sb-rail-fade-right: 0px;
-        mask-image: linear-gradient(to right, transparent, black var(--sb-rail-fade-left), black calc(100% - var(--sb-rail-fade-right)), transparent);
-    }
+/* Chips fade out before they reach a rail arrow. The clear zone keeps the ground under the 20px arrow pill
+   empty, so no chip shows through it; the fade zone then thins the next chip out instead of cutting it. */
+#neconyan-scratchpad .scratchpad-quick.sb-mobile-swipe-rail {
+    --sb-rail-clear-left: 0px;
+    --sb-rail-clear-right: 0px;
+    --sb-rail-fade-left: 0px;
+    --sb-rail-fade-right: 0px;
+    mask-image: linear-gradient(to right, transparent, transparent var(--sb-rail-clear-left), black calc(var(--sb-rail-clear-left) + var(--sb-rail-fade-left)), black calc(100% - var(--sb-rail-clear-right) - var(--sb-rail-fade-right)), transparent calc(100% - var(--sb-rail-clear-right)));
+}
 
+#neconyan-scratchpad .scratchpad-quick.sb-mobile-swipe-rail.sb-can-scroll-left {
+    --sb-rail-clear-left: 20px;
+    --sb-rail-fade-left: 16px;
+}
+
+#neconyan-scratchpad .scratchpad-quick.sb-mobile-swipe-rail.sb-can-scroll-right {
+    --sb-rail-clear-right: 20px;
+    --sb-rail-fade-right: 16px;
+}
+
+@media (max-width: 768px) {
+    /* On phones the pill sits centred in its 44px button, so the clear zone starts further in. */
     #neconyan-scratchpad .scratchpad-quick.sb-mobile-swipe-rail.sb-can-scroll-left {
-        --sb-rail-fade-left: 22px;
+        --sb-rail-clear-left: 32px;
     }
 
     #neconyan-scratchpad .scratchpad-quick.sb-mobile-swipe-rail.sb-can-scroll-right {
-        --sb-rail-fade-right: 22px;
+        --sb-rail-clear-right: 32px;
     }
+}
 
+@media (min-width: 769px) {
     #neconyan-scratchpad .scratchpad-quick-rail > .sb-mobile-rail-chrome {
         position: absolute;
         z-index: 11;
