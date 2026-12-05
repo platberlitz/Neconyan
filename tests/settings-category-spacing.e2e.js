@@ -67,3 +67,34 @@ test('settings categories fit their labels across responsive layouts', async ({ 
         await context.close();
     }
 });
+
+test('the desktop tab list stays in view while a long tab scrolls', async ({ browser }) => {
+    test.setTimeout(120000);
+    const context = await browser.newContext({
+        viewport: { width: 1280, height: 900 },
+        serviceWorkers: 'block',
+        reducedMotion: 'reduce',
+    });
+    const page = await context.newPage();
+    try {
+        await page.goto('/');
+        await page.waitForFunction(() => window.NeconyanShell);
+        await page.locator('#preloader').waitFor({ state: 'detached' });
+        const skip = page.getByRole('button', { name: 'Skip', exact: true });
+        if (await skip.isVisible()) await skip.click();
+        await page.evaluate(() => NeconyanShell.openTab('right', 'settings'));
+        const nav = page.locator('#sb-settings-tabs');
+        await expect(nav).toBeVisible();
+        await nav.locator('[data-tab="chat"]').click();
+        await page.locator('#ChatCharactersSection > .inline-drawer-header').click();
+        await expect(page.locator('#auto_save_msg_edits')).toBeAttached();
+        const navTop = await page.evaluate(() => {
+            document.querySelector('label[for="auto_save_msg_edits"]').scrollIntoView({ block: 'start' });
+            return document.getElementById('sb-settings-tabs').getBoundingClientRect().top;
+        });
+        expect(navTop).toBeGreaterThanOrEqual(0);
+        await expect(nav.locator('[data-tab="advanced"]')).toBeInViewport();
+    } finally {
+        await context.close();
+    }
+});
