@@ -629,7 +629,7 @@ body.sbstory #sbstory-inspector-workshop .menu_button.sbstory-workshop-send:is(.
 body.sbstory #sbstory-inspector-workshop .menu_button.sbstory-workshop-copy.is-copied {
     border-color: transparent;
     background: var(--neco-ginger);
-    color: var(--neco-on-accent, #fff);
+    color: var(--neco-on-accent);
 }
 
 /* Send and Apply carry the accent fill, like the studio's Write button. */
@@ -638,12 +638,13 @@ body.sbstory #sbstory-inspector-workshop .menu_button:is(.sbstory-workshop-send,
     min-height: 40px;
     border-color: transparent;
     background: var(--neco-ginger);
-    color: var(--neco-on-accent, #fff);
+    color: var(--neco-on-accent);
     font-weight: 600;
 }
 
 body.sbstory #sbstory-inspector-workshop .menu_button:is(.sbstory-workshop-send, .sbstory-workshop-apply):not(.is-stop):not(.disabled):not([disabled]):hover {
-    background: var(--neco-ginger-hover, var(--neco-ginger));
+    background: var(--neco-ginger);
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--neco-on-accent) 35%, transparent);
 }
 
 /* ---------------------------------------------------------------- phones: targets stay at least 44px */
