@@ -269,8 +269,8 @@ class CreatorWorkspace {
                 mainRow.append(open, meta, askDiscard);
                 const confirmBar = element('div', 'creator-confirm-bar');
                 confirmBar.hidden = true;
-                confirmBar.append(
-                    element('span', 'creator-confirm-text', draft.avatar ? 'Discard this draft? Published character stays in your library.' : 'Discard this private draft permanently?'),
+                const confirmActions = element('div', 'creator-actions creator-actions--pair');
+                confirmActions.append(
                     button('Confirm discard', () => this.run(async () => {
                         if (recovery?.pending && recovery.draft?.id === draft.id) {
                             throw new Error('This draft has an unfinished library save. Recover it before discarding.');
@@ -291,6 +291,10 @@ class CreatorWorkspace {
                         confirmBar.hidden = true;
                         askDiscard.hidden = false;
                     }, false, 'creator-chip-btn'),
+                );
+                confirmBar.append(
+                    element('span', 'creator-confirm-text', draft.avatar ? 'Discard this draft? Published character stays in your library.' : 'Discard this private draft permanently?'),
+                    confirmActions,
                 );
                 row.append(mainRow, confirmBar);
                 draftList.append(row);
@@ -537,7 +541,7 @@ class CreatorWorkspace {
         const unlockedFields = DOSSIER_FIELDS.filter(field => !this.session.draft.locks.includes(field));
         const toolbar = element('div', 'creator-selector-toolbar');
         const summary = element('span', 'creator-selector-summary');
-        const actions = element('div', 'creator-selector-actions');
+        const actions = element('div', 'creator-selector-actions creator-selector-actions--pair');
         const selectAllBtn = button('All', () => {
             for (const field of unlockedFields) selection.add(field);
             for (const item of choiceInputs) if (!item.input.disabled) item.input.checked = true;
@@ -665,20 +669,23 @@ class CreatorWorkspace {
             const fieldNode = textField(fact.section, fact.text, value => this.edit(next => { next.facts.find(item => item.id === fact.id).text = value; }), { rows: 2 });
             card.append(fieldNode);
             const actions = element('div', 'creator-actions creator-fact-controls');
+            const statusGroup = element('div', 'creator-actions creator-segmented-strip');
             for (const status of ['decided', 'tentative', 'open']) {
                 const toggle = button(status, () => this.edit(next => { next.facts.find(item => item.id === fact.id).status = status; }, true), false, 'creator-chip-btn');
                 toggle.setAttribute('aria-pressed', String(fact.status === status));
-                actions.append(toggle);
+                statusGroup.append(toggle);
             }
-            actions.append(
+            const factActionPair = element('div', 'creator-actions creator-actions--pair');
+            factActionPair.append(
                 button(fact.visibility === 'private' ? 'Private' : 'Model-visible', () => this.edit(next => { next.facts.find(item => item.id === fact.id).visibility = fact.visibility === 'private' ? 'model' : 'private'; }, true), false, 'creator-chip-btn'),
                 button('Remove fact', () => this.edit(next => { next.facts = next.facts.filter(item => item.id !== fact.id); }, true), false, 'creator-chip-btn creator-danger-outline'),
             );
+            actions.append(statusGroup, factActionPair);
             card.append(actions); main.append(card);
         }
         main.append(element('h3', '', 'Writing format'));
         if (draft.rawAhead) main.append(element('p', 'creator-muted', 'Raw text has changed. Review the differences before replacing it with guided facts.'));
-        const formats = element('div', 'creator-actions');
+        const formats = element('div', 'creator-actions creator-actions--grid');
         for (const style of STYLES.filter(style => style !== 'custom')) formats.append(button(style, () => {
             const rendered = renderCreatorFacts(this.session.draft, style);
             this.proposal(creatorProposal(this.session.draft, rendered.fields, `${style}: ${rendered.kept.length} facts kept, ${rendered.excluded.length} excluded`));
@@ -900,7 +907,7 @@ class CreatorWorkspace {
             group.append(revision, button('Regenerate this field', () => this.reviseProposal(proposal.id, change.field)));
             review.append(group);
         }
-        const footer = element('div', 'creator-actions');
+        const footer = element('div', 'creator-actions creator-actions--equal-wide');
         if (proposal.changes.length) footer.append(button('Accept all fields', () => {
             this.change(draft => acceptCreatorProposal(draft, draft.proposals.find(item => item.id === proposal.id)), false, { shareCreator: true });
             const remaining = this.session.draft.proposals.find(item => item.id === proposal.id);
@@ -962,7 +969,7 @@ class CreatorWorkspace {
             try { refreshed = await getOneCharacter(result.avatar, { allowInsert: true }); } catch { /* The publication is already saved. */ }
             this.render(); this.status(!refreshed ? 'Saved to your library. Reload the page to refresh the character list.' : result.refreshWarning || 'Character and reviewed lorebooks saved to your library.');
         });
-        const actionRow = element('div', 'creator-actions');
+        const actionRow = element('div', 'creator-actions creator-actions--equal-wide');
         actionRow.append(button(this.session.pending ? 'Resume save' : 'Save to library', () => publish(false), true));
         if (!this.session.pending) actionRow.append(button('Save as a new copy', () => publish(true)));
         if (this.session.pending) actionRow.append(button('Recover for comparison', () => this.run(async () => {

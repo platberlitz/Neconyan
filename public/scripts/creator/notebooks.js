@@ -39,8 +39,12 @@ export async function renderCreatorNotebooks(workspace, main) {
         results.replaceChildren(); preview.replaceChildren();
         for (const note of result.notes ?? []) results.append(button(note.title || note.path || 'Untitled note', () => workspace.run(() => showNote(notebookId, note.id))));
         if (!result.notes?.length) results.append(element('p', 'creator-muted', 'No saved notes in this notebook.'));
-        if (offset) results.append(button('Previous notes', () => workspace.run(() => showNotes(notebookId, Math.max(0, offset - 50)))));
-        if (offset + 50 < result.total) results.append(button('Next notes', () => workspace.run(() => showNotes(notebookId, offset + 50))));
+        if (offset || offset + 50 < result.total) {
+            const pager = element('div', 'creator-actions creator-actions--pair');
+            if (offset) pager.append(button('Previous notes', () => workspace.run(() => showNotes(notebookId, Math.max(0, offset - 50)))));
+            if (offset + 50 < result.total) pager.append(button('Next notes', () => workspace.run(() => showNotes(notebookId, offset + 50))));
+            results.append(pager);
+        }
     };
     const { notebooks = [] } = await request('/list');
     for (const notebook of notebooks) libraries.append(button(notebook.name || notebook.title || 'Notebook', () => workspace.run(() => showNotes(notebook.id))));

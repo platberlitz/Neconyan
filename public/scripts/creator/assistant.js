@@ -184,7 +184,7 @@ export async function renderWritingPartner(workspace, main) {
     let instruction = '';
     const requestField = textField('What would you like to work on?', '', value => { instruction = value; }, { rows: 3 });
     main.append(requestField);
-    const shortcuts = element('div', 'creator-actions creator-chip-strip');
+    const shortcuts = element('div', 'creator-actions creator-chip-strip creator-actions--shortcuts');
     for (const task of ['Flesh out their motives', 'Suggest a twist', 'Develop a secret', 'Check consistency', 'Strengthen their voice', 'Write an active greeting', 'Condense without losing facts', 'Suggest useful macros']) {
         shortcuts.append(button(task, () => {
             instruction = task;
@@ -195,7 +195,7 @@ export async function renderWritingPartner(workspace, main) {
     const fields = new Set(['description']);
     const choices = element('fieldset', 'creator-fieldset');
     choices.append(element('legend', '', 'Fields to propose'));
-    const choiceGrid = element('div', 'creator-choice-grid');
+    const choiceGrid = element('div', 'creator-choice-grid creator-choice-grid--fields');
     for (const field of TEXT_FIELDS.filter(field => field !== 'name')) {
         const label = element('label', 'creator-choice-pill');
         const input = element('input'); input.type = 'checkbox';
@@ -206,7 +206,7 @@ export async function renderWritingPartner(workspace, main) {
     }
     choices.append(choiceGrid);
     main.append(choices);
-    const modes = element('div', 'creator-actions');
+    const modes = element('div', 'creator-actions creator-actions--equal-wide');
     for (const [mode, title] of [['full', 'Director + grounded prose'], ['positive', 'Positive guidance only'], ['custom', 'My prose rules']]) {
         const control = button(title, () => workspace.editGlobal(next => { next.writing = { ...next.writing, mode }; }, true), false, 'creator-chip-btn');
         control.setAttribute('aria-pressed', String((draft.writing?.mode ?? 'full') === mode)); modes.append(control);

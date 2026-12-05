@@ -67,7 +67,7 @@ export async function renderInterview(workspace, main) {
             : turn.speaker === 'character' ? getCharacterChatName(draft.card) || translate('Character') : turn.speaker;
         row.append(rendered(element('h4', '', speaker)), rendered(element('p', 'creator-interview-text', turn.text)));
         if (turn.speaker === 'character') {
-            const turnActions = element('div', 'creator-actions');
+            const turnActions = element('div', 'creator-actions creator-actions--equal-wide');
             turnActions.append(button('Review as example', () => {
                 const source = workspace.session.draft;
                 const example = interviewExample(source, turn.id);
@@ -121,7 +121,7 @@ export async function renderInterview(workspace, main) {
         info.append(name);
         const excerptText = String(assistant.instructions ?? '').split('\n')[0].trim();
         if (excerptText) info.append(element('p', 'creator-muted creator-collaborator-excerpt', excerptText));
-        const collabActions = element('div', 'creator-actions');
+        const collabActions = element('div', 'creator-actions creator-actions--pair');
         const askLabel = assistant.name
             ? formatLocaleSlots(translate('Ask ${0}', 'scoped.creator.ask_collaborator_named', { fallbackKey: 'Ask ${0}' }), assistant.name)
             : translate('Ask collaborator', 'scoped.creator.ask_collaborator_unnamed');

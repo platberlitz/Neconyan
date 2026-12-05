@@ -185,7 +185,8 @@ export function renderCreatorServerRequests(workspace, actions) {
                 const { box: rowFeedback } = actionFeedback();
                 const near = { near: rowFeedback };
                 row.append(element('h4', '', `${job.label}: ${job.state}`));
-                row.append(button('Check result', () => workspace.run(async () => {
+                const rowActions = element('div', 'creator-actions creator-actions--pair');
+                rowActions.append(button('Check result', () => workspace.run(async () => {
                     const state = await workspace.session.request('generation', { id, jobId: job.id });
                     if (workspace.session.draft.id !== id || !row.isConnected) return;
                     row.querySelector('[data-creator-server-result]')?.remove();
@@ -215,11 +216,11 @@ export function renderCreatorServerRequests(workspace, actions) {
                     rowFeedback.before(result);
                     if (failure) workspace.status(failure, true, false, rowFeedback);
                 }, near), false, 'creator-chip-btn'));
-                if (!finished(job)) row.append(button('Cancel server request', () => workspace.run(async () => {
+                if (!finished(job)) rowActions.append(button('Cancel server request', () => workspace.run(async () => {
                     await workspace.session.request('generation', { id, jobId: job.id, cancel: true });
                     workspace.status('Cancellation requested. Finished work stays available.');
                 }, near), false, 'creator-chip-btn'));
-                row.append(rowFeedback);
+                row.append(rowActions, rowFeedback);
                 panel.append(row);
             }
         });

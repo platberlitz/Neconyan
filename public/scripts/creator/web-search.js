@@ -215,7 +215,7 @@ export function renderCreatorWebSettings(workspace, { state, onSaved = () => {} 
             say('Web search settings could not be loaded. Check them in Scratchpad Context.', true);
         }
     }), false, 'creator-chip-btn');
-    const actions = element('div', 'creator-actions');
+    const actions = element('div', 'creator-actions creator-actions--pair');
     actions.append(save, refresh);
     panel.append(
         element('p', 'creator-muted', 'The provider is shared with Scratchpad. Set it up once here or in Scratchpad Context; API keys stay in the key manager on this server.'),
