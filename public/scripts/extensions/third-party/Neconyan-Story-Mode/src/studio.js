@@ -53,6 +53,7 @@ let nodes = null;
 let paperStyle = null;
 let controller = null;
 let panels = new Map();
+let headerSlots = new Map();
 let paperListeners = new Set();
 let toneObserver = null;
 let toneMedia = null;
@@ -276,6 +277,7 @@ export function mountStudio() {
     syncZen();
     refreshPaper();
     renderPanels();
+    renderHeaderSlots();
     return nodes;
 }
 
@@ -466,6 +468,36 @@ function renderPanels() {
         const mount = getMountPoint(tab.id);
         if (mount) fillPanel(mount, tab.id);
     }
+}
+
+function renderHeaderSlots() {
+    for (const [name, entry] of headerSlots) {
+        const mount = getMountPoint(name);
+        if (!mount) continue;
+        mount.replaceChildren();
+        try {
+            entry.render(mount);
+        } catch (error) {
+            console.error('[Story Mode] header slot failed', error);
+        }
+    }
+}
+
+/**
+ * Hands a header mount point (`presetSlot`) to a later phase. `render(container)` runs now when the
+ * studio is mounted and again whenever the studio is re-created. Returns a stop function.
+ */
+export function registerHeaderSlot(name, { render } = {}) {
+    if (typeof render !== 'function') return () => {};
+    const entry = { name, render };
+    headerSlots.set(name, entry);
+    renderHeaderSlots();
+    return () => {
+        if (headerSlots.get(name) !== entry) return;
+        headerSlots.delete(name);
+        const mount = getMountPoint(name);
+        if (mount) mount.replaceChildren();
+    };
 }
 
 // ---------------------------------------------------------------- paper and typography

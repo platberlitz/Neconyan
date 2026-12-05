@@ -7,6 +7,9 @@ import * as api from './src/api.js';
 import * as ui from './src/ui.js';
 import { BODY_CLASS, parseStoryArg } from './src/core.js';
 import * as manuscript from './src/manuscript.js';
+import * as selection from './src/selection.js';
+import * as presets from './src/presets.js';
+import * as codex from './src/codex.js';
 
 const subscriptions = [];
 let active = false;
@@ -94,6 +97,7 @@ function scheduleStamp() {
             ui.stampBlocks();
             ui.refreshBar();
             manuscript.renderAll();
+            codex.onChatChanged();
         } catch (error) {
             console.warn('[Story Mode] stamping failed', error);
         }
@@ -114,6 +118,7 @@ function apply({ renderDrawer = true } = {}) {
     }
     api.applyAgentGate();
     ui.applyState(enabled);
+    selection.applyState(enabled);
     window.dispatchEvent(new CustomEvent('neconyan:story-state-changed', { detail: { enabled } }));
     if (renderDrawer) {
         ui.renderDrawer();
@@ -183,7 +188,6 @@ function observeChat() {
     });
     observer.observe(chat, { childList: true, subtree: true });
     ui.checkEditor();
-    ui.refreshTransformRow();
 }
 
 /** Follow the host markers as well as its completion events. */
@@ -205,10 +209,11 @@ function mountAll() {
     }
     mounted = true;
     ui.mountBar();
-    ui.mountTransformRow();
     ui.bindClickToEdit();
     ui.bindEscapeSave();
-    ui.bindSelectionWatch();
+    selection.mount();
+    presets.mount();
+    codex.mount();
     ui.ensureMenuItem({ onToggle: enabled => setEnabled(typeof enabled === 'boolean' ? enabled : !api.isEnabled(), { renderDrawer: true }) });
     ui.ensureDrawer({ onChatToggle: setEnabled, onChange: () => apply() });
     observeChat();
@@ -253,7 +258,7 @@ function start() {
             api.clearRedo();
             api.clearDirection();
             ui.clearDirectionInput();
-            ui.cancelTransform();
+            selection.reset();
             ui.cleanupStamps();
             ui.setBusy(api.isBusy());
             apply();
@@ -306,6 +311,9 @@ function start() {
         busyObserver = null;
         cancelAnimationFrame(stampFrame);
         api.releaseAgentGate();
+        selection.unmount();
+        presets.unmount();
+        codex.unmount();
         ui.unmountAll();
         throw error;
     }
@@ -331,6 +339,9 @@ async function stop() {
     } catch (error) {
         console.warn('[Story Mode] cleanup skipped a step', error);
     }
+    selection.unmount();
+    presets.unmount();
+    codex.unmount();
     ui.unmountAll();
 }
 

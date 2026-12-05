@@ -1261,8 +1261,8 @@
             "tests": 2
         },
         "story-mode-manuscript.e2e.js": {
-            "seconds": 31,
-            "tests": 2
+            "seconds": 63,
+            "tests": 4
         },
         "stream-connection-lost.e2e.js": {
             "seconds": 631,

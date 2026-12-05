@@ -1,5 +1,5 @@
 /**
- * DOM layer: the story bar, the selection-rewrite row, block stamping, the
+ * DOM layer: the story bar, block stamping, the
  * tap-to-edit bridge into the host's own message editor, the wand entry and
  * the settings drawer. The manuscript look itself is style.css under body.sbstory.
  */
@@ -12,7 +12,6 @@ import { applyStudio, typographyChanged, unmountStudio } from './studio.js';
 import { cleanupManuscript, renderAll as renderManuscript } from './manuscript.js';
 
 const BAR_ID = 'sbstory-bar';
-const ROW_ID = 'sbstory-transforms';
 const MENU_ITEM_ID = 'sbstory-menu-item';
 const DRAWER_ID = 'sbstory-settings';
 const HINT_KEY = 'NeconyanStoryMode_editHintShown';
@@ -22,12 +21,6 @@ let directionWrap = null;
 let directionInput = null;
 let wordCount = null;
 let barStatus = null;
-let row = null;
-let rowStatus = null;
-let rowStop = null;
-let transformRequest = null;
-let customInstruction = '';
-let rowSizeObserver = null;
 let thinkingPopup = null;
 let menuItem = null;
 let nativeModeButton = null;
@@ -36,7 +29,6 @@ let drawerHandlers = { onChatToggle: null, onChange: null };
 let menuToggle = null;
 let lastEditor = null;
 let cancelEditorReveal = null;
-let selectionFrame = 0;
 let listenerController = null;
 let drawerIconObserver = null;
 let drawerRerenderPending = false;
@@ -245,7 +237,6 @@ export function clearDirectionInput(submitted) {
 }
 
 export function setBusy(busy) {
-    setRowBusy(busy);
     refreshMenuItem(api.isEnabled());
     if (!bar) {
         return;
@@ -310,266 +301,7 @@ export function refreshBar() {
     }
 }
 
-// ---------------------------------------------------------------- selection rewrites (inside the host editor)
-
-export function mountTransformRow() {
-    if (row) {
-        return row;
-    }
-    row = el('div', { className: 'sbstory-transforms', attrs: { id: ROW_ID, hidden: true, role: 'group', 'aria-label': 'Rewrite the selected text' } });
-    for (const [kind, label, icon, title] of [
-        ['rewrite', 'Rewrite', 'fa-pen-nib', 'Rewrite the selection for clarity and flow'],
-        ['expand', 'Expand', 'fa-up-right-and-down-left-from-center', 'Expand the selection with more detail'],
-        ['compress', 'Compress', 'fa-down-left-and-up-right-to-center', 'Tighten the selection'],
-        ['custom', 'Custom…', 'fa-wand-magic-sparkles', 'Change the selection with your own instruction'],
-    ]) {
-        row.append(iconButton({ icon, label, title, className: 'menu_button sbstory-tbtn', onClick: () => runTransform(kind) }));
-    }
-    rowStop = iconButton({ icon: 'fa-stop', label: 'Stop', title: 'Stop waiting for the rewrite', className: 'menu_button sbstory-tbtn sbstory-stop', onClick: () => cancelTransform({ restoreFocus: true }) });
-    rowStop.hidden = true;
-    rowStatus = el('small', { className: 'sbstory-tstatus' });
-    row.append(rowStop, rowStatus);
-    rowSizeObserver = new ResizeObserver(() => {
-        // Include the margin, sticky offset and breathing room, even when controls or status wrap.
-        const height = row.hidden || !row.isConnected ? 0 : Math.ceil(row.getBoundingClientRect().height) + 20;
-        document.body.style.setProperty('--sbstory-row-slot', `${height}px`);
-    });
-    rowSizeObserver.observe(row);
-    return row;
-}
-
-function currentEditSelection() {
-    const textarea = document.getElementById('curEditTextarea');
-    if (!textarea) {
-        return null;
-    }
-    const start = textarea.selectionStart ?? 0;
-    const end = textarea.selectionEnd ?? 0;
-    return end > start ? { textarea, start, end, direction: textarea.selectionDirection } : null;
-}
-
-function setStatus(text) {
-    if (rowStatus && rowStatus.textContent !== text) {
-        rowStatus.textContent = text;
-    }
-    // One live result survives the selection row closing; the visible row stays quiet.
-    if (text && barStatus && !bar.hidden && barStatus.textContent !== text) {
-        barStatus.textContent = text;
-    }
-}
-
-export function refreshTransformRow() {
-    if (!row) {
-        return;
-    }
-    if (!document.body.classList.contains(BODY_CLASS)) {
-        cancelTransform();
-        hideRow();
-        return;
-    }
-    const selection = currentEditSelection();
-    const textarea = selection?.textarea ?? document.getElementById('curEditTextarea');
-    if (!textarea || (!selection && !transformRequest)) {
-        hideRow();
-        return;
-    }
-    const host = textarea.parentElement;
-    if (host && (row.parentElement !== host || row.previousElementSibling !== textarea)) {
-        host.insertBefore(row, textarea.nextSibling);
-    }
-    row.hidden = false;
-    setRowBusy(api.isBusy());
-}
-
-function hideRow() {
-    if (row) {
-        row.hidden = true;
-    }
-    document.body.style.removeProperty('--sbstory-row-slot');
-    if (!transformRequest) {
-        setStatus('');
-    }
-}
-
-function setRowBusy(busy) {
-    if (!row) {
-        return;
-    }
-    row.toggleAttribute('data-busy', busy);
-    row.setAttribute('aria-busy', String(Boolean(busy)));
-    for (const button of row.querySelectorAll('.sbstory-tbtn:not(.sbstory-stop)')) {
-        button.disabled = Boolean(busy);
-    }
-    if (rowStop) {
-        rowStop.hidden = !transformRequest;
-    }
-}
-
-function currentTransform(request) {
-    const { textarea, context, character, message, mesid } = request;
-    return transformRequest === request && !request.controller.signal.aborted
-        && document.body.classList.contains(BODY_CLASS) && sameChat(context)
-        && api.currentCharacter() === character && context.chat?.[mesid] === message
-        && textarea.isConnected && textarea === document.getElementById('curEditTextarea');
-}
-
-function originalSelection(request) {
-    return request.textarea.value === request.value
-        && request.textarea.selectionStart === request.start && request.textarea.selectionEnd === request.end;
-}
-
-function restoreTransformFocus(request) {
-    if (currentTransform(request) && originalSelection(request)) {
-        request.textarea.focus({ preventScroll: true });
-        request.textarea.setSelectionRange(request.start, request.end, request.direction);
-    }
-}
-
-async function askInstruction(request) {
-    const { context } = request;
-    if (typeof context.Popup === 'function') {
-        const content = el('div');
-        content.append(
-            el('h3', { text: 'Custom rewrite', attrs: { id: 'sbstory-custom-title' } }),
-            el('p', { text: 'What should change in the selected passage?', attrs: { id: 'sbstory-custom-help' } }),
-        );
-        const popup = new context.Popup(content, context.POPUP_TYPE.INPUT, customInstruction, { okButton: 'Rewrite', cancelButton: 'Cancel' });
-        popup.dlg.setAttribute('aria-labelledby', 'sbstory-custom-title');
-        popup.mainInput.setAttribute('aria-labelledby', 'sbstory-custom-title');
-        popup.mainInput.setAttribute('aria-describedby', 'sbstory-custom-help');
-        popup.dlg.addEventListener('keydown', containPopupKeys);
-        const cancel = () => void popup.completeCancelled();
-        request.controller.signal.addEventListener('abort', cancel, { once: true });
-        try {
-            return await popup.show();
-        } finally {
-            request.controller.signal.removeEventListener('abort', cancel);
-            restoreTransformFocus(request);
-        }
-    }
-    return globalThis.prompt?.('What should change in the selected passage?', customInstruction) ?? null;
-}
-
-async function runTransform(kind) {
-    const selection = currentEditSelection();
-    if (!selection || transformRequest || api.isBusy() || !document.body.classList.contains(BODY_CLASS)) {
-        return;
-    }
-    const { textarea, start, end } = selection;
-    const value = textarea.value;
-    const controller = new AbortController();
-    const context = { ...api.ctx() };
-    const mesid = Number(textarea.closest('.mes')?.getAttribute('mesid'));
-    const request = { ...selection, value, controller, context, mesid, message: context.chat?.[mesid], character: api.currentCharacter() };
-    transformRequest = request;
-    api.setTransformBusy(true);
-    try {
-        let instruction = '';
-        if (kind === 'custom') {
-            setStatus('Waiting for your instruction.');
-            const answer = await askInstruction(request);
-            if (!currentTransform(request)) {
-                return;
-            }
-            if (answer === null || answer === undefined || answer === false || !String(answer).trim()) {
-                restoreTransformFocus(request);
-                setStatus('Rewrite cancelled. Your text is unchanged.');
-                return;
-            }
-            instruction = String(answer);
-            customInstruction = instruction;
-        }
-        if (!currentTransform(request) || !originalSelection(request)) {
-            if (currentTransform(request)) {
-                setStatus('The text or selection changed. Select the passage again to rewrite it.');
-            }
-            return;
-        }
-        setStatus('Working...');
-        const result = await api.runTransform({ kind, instruction, value, start, end, signal: controller.signal });
-        if (!currentTransform(request)) {
-            return;
-        }
-        if (!result) {
-            setStatus('Nothing came back. Your text is unchanged; try again.');
-            return;
-        }
-        if (!originalSelection(request)) {
-            setStatus('The text or selection changed while waiting, so nothing was replaced.');
-            return;
-        }
-        textarea.focus();
-        textarea.setSelectionRange(start, end);
-        let undoable = false;
-        try {
-            undoable = document.execCommand?.('insertText', false, result) === true;
-        } catch {
-            // Fall back below when the browser does not support undoable scripted insertion.
-        }
-        if (!undoable) {
-            textarea.setRangeText(result, start, end, 'select');
-            textarea.dispatchEvent(new Event('input', { bubbles: true }));
-        }
-        textarea.setSelectionRange(start, start + result.length);
-        if (kind === 'custom') {
-            customInstruction = '';
-        }
-        setStatus(undoable ? 'Replaced. Ctrl+Z undoes it; Done or Escape keeps it.' : 'Replaced. Done or Escape keeps it.');
-    } catch (error) {
-        if (!currentTransform(request)) {
-            return;
-        }
-        if (error?.name === 'AbortError') {
-            setStatus('Stopped.');
-        } else {
-            console.error('[Story Mode] rewrite failed', error);
-            setStatus('Rewrite failed. Your text is unchanged; try again.');
-        }
-    } finally {
-        if (transformRequest === request) {
-            transformRequest = null;
-            api.setTransformBusy(false);
-            refreshTransformRow();
-        }
-    }
-}
-
-export function cancelTransform({ restoreFocus = false } = {}) {
-    const request = transformRequest;
-    if (!request) {
-        return;
-    }
-    if (restoreFocus) {
-        restoreTransformFocus(request);
-    }
-    transformRequest = null;
-    request.controller.abort();
-    api.setTransformBusy(false);
-    setStatus(sameChat(request.context) ? 'Stopped. No text was replaced.' : '');
-    refreshTransformRow();
-}
-
-function scheduleSelectionRefresh() {
-    cancelAnimationFrame(selectionFrame);
-    selectionFrame = requestAnimationFrame(() => refreshTransformRow());
-}
-
-export function bindSelectionWatch() {
-    if (document.documentElement.dataset.sbstorySelection) {
-        return;
-    }
-    listenerController ??= new AbortController();
-    const { signal } = listenerController;
-    document.documentElement.dataset.sbstorySelection = '1';
-    document.addEventListener('selectionchange', scheduleSelectionRefresh, { signal });
-    for (const type of ['mouseup', 'keyup', 'touchend', 'select']) {
-        document.addEventListener(type, (event) => {
-            if (event.target instanceof Element && event.target.id === 'curEditTextarea') {
-                scheduleSelectionRefresh();
-            }
-        }, { capture: true, signal });
-    }
-}
+// ---------------------------------------------------------------- host editor
 
 /** Called from the #chat mutation observer: notices a host editor opening so an unchanged close keeps its cuts. */
 export function checkEditor() {
@@ -584,22 +316,18 @@ export function checkEditor() {
         }
     }
     const textarea = document.getElementById('curEditTextarea');
-    if (transformRequest && !currentTransform(transformRequest)) {
-        cancelTransform();
-    }
     if (lastEditor?.textarea === textarea) {
         return;
     }
     cancelEditorReveal?.();
     if (lastEditor && !textarea && sameChat(lastEditor.context) && !api.isBusy()) {
         const focused = document.activeElement;
-        if (!focused || focused === document.body || lastEditor.mes.contains(focused) || row?.contains(focused)) {
+        if (!focused || focused === document.body || lastEditor.mes.contains(focused)) {
             lastEditor.mes.querySelector('.mes_edit')?.focus({ preventScroll: true });
         }
     }
     lastEditor = null;
     if (!textarea) {
-        hideRow();
         return;
     }
     const mes = textarea.closest('.mes');
@@ -938,19 +666,6 @@ export function bindClickToEdit() {
     }
     listenerController ??= new AbortController();
     chat.dataset.sbstoryBound = '1';
-    document.addEventListener('click', (event) => {
-        if (!transformRequest || !(event.target instanceof Element)) {
-            return;
-        }
-        if (event.target.closest('.mes_edit, .mes_edit_done, .mes_edit_cancel, .mes_edit_up, .mes_edit_down, .mes_edit_copy, .mes_edit_delete, .mes_delete, .mes_hide, .mes_unhide, .mes_swipe_picker, .mes_reasoning_edit, .mes_reasoning_edit_done, .mes_reasoning_edit_cancel, .mes_edit_add_reasoning, .mes_reasoning_delete, #mes_stop')) {
-            // Host controls commit synchronously before their first await. Cancel before they see the click.
-            cancelTransform();
-        } else if (event.target.closest('#send_but, #mes_continue, #option_continue, #option_regenerate, #mes_impersonate, #option_impersonate, #sb_prose_polisher_but, .swipe_left, .swipe_right, .mes_delete_add_swipe')) {
-            event.preventDefault();
-            event.stopImmediatePropagation();
-            setStatus('Stop the rewrite before changing the story.');
-        }
-    }, { capture: true, signal: listenerController.signal });
     chat.addEventListener('click', (event) => {
         if (!document.body.classList.contains(BODY_CLASS)) {
             return;
@@ -959,11 +674,10 @@ export function bindClickToEdit() {
         if (!(target instanceof Element)) {
             return;
         }
-        if (target.closest('#curEditTextarea, #sbstory-transforms, a, img, video, audio, summary, details, button, input, textarea, select, label, [role="button"], [tabindex], [contenteditable], .interactable, .mes_buttons, .mes_edit_buttons, .swipe_left, .swipeRightBlock, .code-copy, .mes_reasoning_details')) {
+        if (target.closest('#curEditTextarea, a, img, video, audio, summary, details, button, input, textarea, select, label, [role="button"], [tabindex], [contenteditable], .interactable, .mes_buttons, .mes_edit_buttons, .swipe_left, .swipeRightBlock, .code-copy, .mes_reasoning_details')) {
             return;
         }
         if (api.isBusy()) {
-            if (transformRequest) setStatus('Stop the rewrite before editing another passage.');
             return;
         }
         const editing = document.getElementById('curEditTextarea');
@@ -1073,18 +787,18 @@ export function bindEscapeSave() {
         if (popupOpen) {
             return;
         }
+        // A Studio surface is open over the page (the selection tools, a preview card, the connection popover).
+        // It owns Escape through its own capture listener, which runs first and stops this handler.
+        // When it let the key through, the key was not meant for it and the passage must not be saved behind it.
+        // A surface that is fading out has already stopped listening, so the edit keeps its Escape.
+        if (document.querySelector('.sbstory-float:not([hidden]):not([data-ui-closing="true"])')) {
+            return;
+        }
         const editButton = event.target instanceof Element ? event.target.closest('.mes_edit') : null;
         if (event.key === ' ' && editButton && !editButton.classList.contains('disabled') && !event.altKey && !event.ctrlKey && !event.metaKey) {
             event.preventDefault();
             event.stopImmediatePropagation();
             editButton.click();
-            return;
-        }
-        if (transformRequest && ((event.key === 'Enter' && (event.altKey || event.ctrlKey || (event.target?.id === 'send_textarea' && !event.shiftKey)))
-            || (event.key === 'ArrowUp' && composerIdle()))) {
-            event.preventDefault();
-            event.stopImmediatePropagation();
-            setStatus('Stop the rewrite before changing the story.');
             return;
         }
         if (event.altKey && !event.metaKey) {
@@ -1115,16 +829,10 @@ export function bindEscapeSave() {
         if (event.key !== 'Escape') {
             return;
         }
-        if (transformRequest) {
-            event.preventDefault();
-            event.stopImmediatePropagation();
-            cancelTransform({ restoreFocus: true });
-            return;
-        }
         const textarea = document.getElementById('curEditTextarea');
         const editingMessage = textarea?.closest('.mes');
         const focused = document.activeElement;
-        if (!textarea || (focused !== textarea && !row?.contains(focused) && !editingMessage?.contains(focused))) {
+        if (!textarea || (focused !== textarea && !editingMessage?.contains(focused))) {
             return;
         }
         if (document.querySelector('.autoComplete-wrap[data-macros-autocomplete-style], .autoComplete-detailsWrap[data-macros-autocomplete-style]')) {
@@ -1633,29 +1341,19 @@ export function applyState(enabled) {
     if (enabled) {
         showEditHintOnce();
         checkEditor();
-        refreshTransformRow();
         stampBlocks();
         renderManuscript();
     } else {
-        cancelTransform();
         cancelEditorReveal?.();
         lastEditor = null;
         cleanupStamps();
-        hideRow();
     }
 }
 
 export function unmountAll() {
-    cancelTransform();
     cancelEditorReveal?.();
-    rowSizeObserver?.disconnect();
-    rowSizeObserver = null;
-    document.body.style.removeProperty('--sbstory-row-slot');
     listenerController?.abort();
     listenerController = null;
-    cancelAnimationFrame(selectionFrame);
-    selectionFrame = 0;
-    delete document.documentElement.dataset.sbstorySelection;
     delete document.documentElement.dataset.sbstoryEscape;
     const chat = document.getElementById('chat');
     if (chat) {
@@ -1668,7 +1366,6 @@ export function unmountAll() {
     drawerIconObserver?.disconnect();
     drawerIconObserver = null;
     bar?.remove();
-    row?.remove();
     menuItem?.remove();
     nativeModeButton?.remove();
     window.removeEventListener('neconyan:hopper-state-changed', refreshNativeMode);
@@ -1679,9 +1376,6 @@ export function unmountAll() {
     directionInput = null;
     wordCount = null;
     barStatus = null;
-    row = null;
-    rowStatus = null;
-    rowStop = null;
     menuItem = null;
     nativeModeButton = null;
     drawer = null;

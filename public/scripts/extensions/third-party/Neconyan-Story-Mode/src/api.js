@@ -9,6 +9,7 @@ import {
     PROMPT_DIRECTION_KEY,
     PROMPT_RULES_KEY,
     SETTINGS_KEY,
+    adjustCuts,
     buildDirection,
     buildManuscript,
     buildRules,
@@ -25,6 +26,7 @@ import {
 } from './core.js';
 import { normalizeOutline } from './binder.js';
 import { beatDirection, normalizeBeats, pendingBeatAt } from './beats.js';
+import { ROLE_BEATS, ROLE_CONTINUATION, ROLE_SELECTION, resolveRoleRoute } from './routing.js';
 
 /** extension_prompt_types.IN_CHAT / extension_prompt_roles.SYSTEM */
 const IN_CHAT = 1;
@@ -549,6 +551,8 @@ export function onMessageEdited(index) {
         return false;
     }
     dropCuts(id);
+    // Hand edits move the text, so earlier selection edits of this chat can no longer be placed.
+    clearSelectionHistory();
     return true;
 }
 
@@ -824,11 +828,17 @@ async function continueUnlocked({ hasText: hasTextHint = false, direction = '', 
         }
         started = true;
         hooks.beforeGeneration?.();
-        const outcome = await context.generate('continue', {
+        const options = {
             suppressAutoContinue: true,
             suppressUserMessage: Boolean(target),
             maxOutputTokens: getSettings().maxTokens,
-        });
+        };
+        // Only the saved-passage job can read a connection bound to this role, so ask for that job explicitly.
+        const route = continuationRoute(Boolean(action.beatId));
+        if (route.connectionProfileId && !target) {
+            Object.assign(options, route, { skipNativeRoleplay: false });
+        }
+        const outcome = await context.generate('continue', options);
         if (outcome?.native) {
             action.native = true;
             await finalizeNative(action, outcome);
@@ -1313,9 +1323,21 @@ export function releaseAgentGate(store = agentStore) {
     store?.setRuntimeAgentFilter(SETTINGS_KEY, null);
 }
 
+// ---------------------------------------------------------------- saved-connection routing
+
+/** The saved connection a continuation uses: Scene Beats when a beat steers it, otherwise Prose Continuation. */
+export function continuationRoute(beatSteered = false) {
+    return resolveRoleRoute(getSettings(), beatSteered ? ROLE_BEATS : ROLE_CONTINUATION);
+}
+
+/** The saved connection bound to a request role, or {} when the role follows the active connection. */
+export function getRoleBinding(role) {
+    return resolveRoleRoute(getSettings(), role);
+}
+
 // ---------------------------------------------------------------- selection transforms
 
-export async function runTransform({ kind, instruction = '', value, start, end, signal }) {
+export async function runTransform({ kind, instruction = '', tone = '', value, start, end, signal }) {
     // The UI owns transformBusy across its dialog and request. Do not reject that reservation.
     if (busy || isInflight() || hostGenerating() || hostSwiping() || transformRequest) return '';
     signal?.throwIfAborted();
@@ -1335,7 +1357,7 @@ export async function runTransform({ kind, instruction = '', value, start, end, 
     signal?.addEventListener('abort', release, { once: true });
     refreshBusy();
     try {
-        const { systemPrompt, prompt, responseLength } = buildTransformPrompt(kind, { ...window, instruction });
+        const { systemPrompt, prompt, responseLength } = buildTransformPrompt(kind, { ...window, instruction, tone });
         const raw = getSettings().transformsUseFullContext
             ? await context.generateQuietPrompt({ quietPrompt: `${systemPrompt}\n\n${prompt}`, skipWIAN: true, responseLength, signal, preserveReasoningBudget: true })
             : await context.generateRaw({ systemPrompt, prompt, responseLength, signal, preserveReasoningBudget: true });
@@ -1349,6 +1371,196 @@ export async function runTransform({ kind, instruction = '', value, start, end, 
         signal?.removeEventListener('abort', release);
         release();
     }
+}
+
+/**
+ * Rewrites a selected passage. When the Selection Tools role names a saved connection the request
+ * goes through Connection Manager, which reads that profile and preset without changing the active
+ * ones. Otherwise it runs in-process like the editor's rewrite row. Either way the reply keeps the
+ * writer's thinking budget and stops on `signal`.
+ * Returns the replacement passage, or '' when the request could not run or was stopped.
+ */
+export async function transformSelection(options) {
+    const route = resolveRoleRoute(getSettings(), ROLE_SELECTION);
+    if (route.connectionProfileId) {
+        const routed = await runRoutedTransform(options, route);
+        if (routed !== null) return routed;
+    }
+    return runTransform(options);
+}
+
+/**
+ * The Connection Manager path. Resolves to null, so the caller uses the in-process path, only when
+ * Connection Manager cannot run the request at all (not installed, disabled). A failed request throws.
+ */
+async function runRoutedTransform({ kind, instruction = '', tone = '', value, start, end, signal }, route) {
+    if (busy || isInflight() || hostGenerating() || hostSwiping() || transformRequest) return null;
+    signal?.throwIfAborted();
+    const window = contextWindow(value, start, end);
+    if (!window.selection.trim()) return '';
+    let service = ctx().ConnectionManagerRequestService ?? null;
+    if (!service) {
+        try {
+            service = (await import('../../../shared.js')).ConnectionManagerRequestService ?? null;
+        } catch {
+            service = null;
+        }
+    }
+    if (!service) {
+        console.warn('[Story Mode] Connection Manager is unavailable; the selection rewrite used the active connection.');
+        return null;
+    }
+    const request = {};
+    transformRequest = request;
+    const release = () => {
+        if (transformRequest === request) {
+            transformRequest = null;
+            refreshBusy();
+        }
+    };
+    signal?.addEventListener('abort', release, { once: true });
+    refreshBusy();
+    try {
+        const { systemPrompt, prompt, responseLength } = buildTransformPrompt(kind, { ...window, instruction, tone });
+        let raw;
+        try {
+            raw = await service.sendRequest(
+                route.connectionProfileId,
+                [{ role: 'system', content: systemPrompt }, { role: 'user', content: prompt }],
+                responseLength,
+                { signal, extractData: true, includePreset: true, presetName: route.presetName },
+            );
+        } catch (error) {
+            if (error?.message === 'Connection Manager is not available') {
+                console.warn('[Story Mode] Connection Manager is off; the selection rewrite used the active connection.');
+                return null;
+            }
+            if (/^Profile not found/u.test(String(error?.message ?? ''))) {
+                throw new Error('The saved connection for Selection Tools no longer exists. Pick another in Role Routing.');
+            }
+            throw error;
+        }
+        signal?.throwIfAborted();
+        const result = cleanTransformResult(
+            typeof raw === 'string' ? raw : String(raw?.content ?? raw?.text ?? raw?.message?.content ?? ''),
+            window.selection,
+        );
+        if (!result) return '';
+        const leading = window.selection.match(/^\s*/u)?.[0] ?? '';
+        const trailing = window.selection.match(/\s*$/u)?.[0] ?? '';
+        return `${leading}${result}${trailing}`;
+    } finally {
+        signal?.removeEventListener('abort', release);
+        release();
+    }
+}
+
+// ---------------------------------------------------------------- selection edits
+
+/** Chat identity -> the selection edits still open to undo, oldest first. Holds ranges only, never prose from other blocks. */
+const selectionHistory = new Map();
+const SELECTION_HISTORY_LIMIT = 40;
+
+function rememberSelectionChange(key, change) {
+    const stack = selectionHistory.get(key) ?? [];
+    stack.push(change);
+    while (stack.length > SELECTION_HISTORY_LIMIT) stack.shift();
+    selectionHistory.set(key, stack);
+}
+
+/** Forgets the undoable selection edits of a chat (it changed by hand, or closed). */
+export function clearSelectionHistory(key = chatIdentity()) {
+    selectionHistory.delete(key);
+}
+
+export function canUndoSelectionEdit() {
+    return (selectionHistory.get(chatIdentity())?.length ?? 0) > 0;
+}
+
+function clampRange(text, start, end) {
+    const length = text.length;
+    const from = Math.min(length, Math.max(0, Math.trunc(Number(start) || 0)));
+    const to = Math.min(length, Math.max(from, Math.trunc(Number(end) || 0)));
+    return { from, to };
+}
+
+async function applySelectionEditUnlocked({ index, start, end, replacement, expected, record = true }) {
+    if (!await finishOpenEdit()) return null;
+    const action = { ...captureChat() };
+    const message = action.chat[Number(index)];
+    if (!message) return null;
+    const before = String(message.mes ?? '');
+    const text = String(replacement ?? '');
+    const { from, to } = clampRange(before, start, end);
+    if (to === from && text === '') return null;
+    const removed = before.slice(from, to);
+    // The passage changed after the selection was read: its range no longer holds the same words.
+    if (typeof expected === 'string' && removed !== expected) return null;
+    const after = `${before.slice(0, from)}${text}${before.slice(to)}`;
+    if (after === before) return null;
+    const rollback = structuredClone(message);
+    // Cuts are read against the text they were recorded for, then moved past the edit.
+    const cuts = getCuts(message);
+    message.mes = after;
+    if (cuts.length) {
+        setCuts(message, adjustCuts(cuts, from, to, text.length) ?? []);
+    }
+    syncSwipe(message);
+    const attempted = structuredClone(message);
+    try {
+        await saveChat(action);
+    } catch (error) {
+        // An unsaved replacement would look kept until the next reload, so the passage goes back.
+        if (action.chat[Number(index)] === message) {
+            restoreMessage(message, rollback, attempted);
+            await saveRollback(action);
+        }
+        throw error;
+    } finally {
+        await renderMessage(action, Number(index), message);
+    }
+    const change = { key: action.key, index: Number(index), start: from, end: from + text.length, removed, inserted: text };
+    if (record) rememberSelectionChange(action.key, change);
+    return change;
+}
+
+/**
+ * Replaces a range of a stored block with new text and saves the chat. A continuation's cut after
+ * the edit moves with the text; one inside the edited range is dropped, as after any manual edit.
+ * With `expected`, nothing is applied unless the range still holds that text.
+ * Resolves to the applied change, or null when nothing was applied.
+ */
+export async function applySelectionEdit({ index, start, end, replacement, expected }) {
+    return locked(() => applySelectionEditUnlocked({ index, start, end, replacement, expected }));
+}
+
+/** Reverts the newest selection edit of this chat. Resolves to the reverted change, or null. */
+export async function undoSelectionEdit() {
+    return locked(async () => {
+        const key = chatIdentity();
+        const stack = selectionHistory.get(key) ?? [];
+        while (stack.length > 0) {
+            const change = stack.pop();
+            const message = messageAt(change.index);
+            // A later hand edit moved the text: the older edits of this chat cannot be placed safely.
+            if (!message || String(message.mes ?? '').slice(change.start, change.end) !== change.inserted) {
+                stack.length = 0;
+                break;
+            }
+            let reverted;
+            try {
+                reverted = await applySelectionEditUnlocked({
+                    index: change.index, start: change.start, end: change.end, replacement: change.removed, expected: change.inserted, record: false,
+                });
+            } catch (error) {
+                // The rewrite is still in place, so the same undo stays available.
+                stack.push(change);
+                throw error;
+            }
+            if (reverted) return change;
+        }
+        return null;
+    });
 }
 
 // ---------------------------------------------------------------- slash command
