@@ -5063,7 +5063,6 @@ body.neconyan .ica--standalone-title { display: none; }
 
 .ica--card-mobile-phase { display: none; }
 @media (max-width: 768px) {
-    :root[data-neconyan-mode='simple'] #ica--settings :is(.ica--overview-stat:has(#ica--companion-count), #ica--agent-token-counter) { display: none; }
     #ica--settings .ica--more-tools > summary { width: 100%; justify-content: center; box-sizing: border-box; }
     #ica--settings .ica--filter { flex-direction: row; }
     #ica--settings .ica--timing-field { flex: 0 0 148px; min-width: 0; }

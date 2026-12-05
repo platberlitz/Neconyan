@@ -81,13 +81,12 @@ const REWRITES = [
     },
     {
         file: 'public/css/neconyan-calico.css',
-        from: ':root[data-neconyan-palette=\'calico\'] body.neconyan :is(.sb-shell-callout, .sb-theme-card, .sb-settings-group, .sb-admin-card, .sb-agent-card, .sb-character-editor-identity, .sb-character-editor-field-box)',
+        from: ':root[data-neconyan-palette=\'calico\'] body.neconyan :is(.sb-shell-callout, .sb-theme-card, .sb-settings-group, .sb-admin-card, .sb-character-editor-identity, .sb-character-editor-field-box)',
         to: [
             ':root[data-neconyan-palette=\'calico\'] body.neconyan .sb-shell-callout',
             ':root[data-neconyan-palette=\'calico\'] body.neconyan .sb-theme-card',
             ':root[data-neconyan-palette=\'calico\'] body.neconyan .sb-settings-group',
             ':root[data-neconyan-palette=\'calico\'] body.neconyan .sb-admin-card',
-            ':root[data-neconyan-palette=\'calico\'] body.neconyan .sb-agent-card',
             ':root[data-neconyan-palette=\'calico\'] body.neconyan .sb-character-editor-identity',
             ':root[data-neconyan-palette=\'calico\'] body.neconyan .sb-character-editor-field-box',
         ],

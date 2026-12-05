@@ -448,7 +448,7 @@
 }
 
 /* Settings groups and cards: rounded group boxes. */
-:root[data-sb-theme='windows-xp'] body.neconyan:not(.sbterm) :is(.sb-theme-card, .sb-settings-group, .sb-shell-callout, .sb-admin-card, .sb-agent-card) {
+:root[data-sb-theme='windows-xp'] body.neconyan:not(.sbterm) :is(.sb-theme-card, .sb-settings-group, .sb-shell-callout, .sb-admin-card) {
     background: color-mix(in srgb, var(--xp-face) 60%, var(--xp-field));
     border: 1px solid var(--xp-group-edge);
     border-radius: 4px;
