@@ -1,7 +1,6 @@
 import { describe, expect, test } from '@jest/globals';
 
 import {
-    createToolingUiHydrationLifecycle,
     TOOLING_UI_HYDRATION_STATUS,
     buildToolingCaptureFilename,
     normalizeToolingCaptureRange,
@@ -99,15 +98,5 @@ describe('tooling UI hydration helper', () => {
             shouldWait: true,
             timeoutMs: 1500,
         });
-    });
-
-    test('creates a stable lifecycle seam for future runtime wiring', () => {
-        const lifecycle = createToolingUiHydrationLifecycle();
-
-        expect(lifecycle.library.status).toBe(TOOLING_UI_HYDRATION_STATUS);
-        expect(lifecycle.library.resolveHydration).toBe(resolveLazyToolingLibraryHydration);
-        expect(lifecycle.capture.normalizeRange).toBe(normalizeToolingCaptureRange);
-        expect(lifecycle.capture.buildFilename).toBe(buildToolingCaptureFilename);
-        expect(lifecycle.capture.resolveAssetWait).toBe(resolveToolingAssetWait);
     });
 });

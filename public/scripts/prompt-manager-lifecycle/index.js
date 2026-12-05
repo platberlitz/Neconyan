@@ -102,21 +102,3 @@ export function resolvePromptManagerScrollRestore({
         shouldRestoreAfterAnimationFrame: shouldRestore,
     };
 }
-
-/**
- * Creates the compatibility-facing prompt manager lifecycle seam.
- * Runtime call sites should depend on this shape instead of individual helpers.
- * @returns {object}
- */
-export function createPromptManagerLifecycle() {
-    return {
-        render: {
-            mode: PROMPT_MANAGER_RENDER_MODE,
-            skipReason: PROMPT_MANAGER_RENDER_SKIP_REASON,
-            resolveState: resolvePromptManagerRenderState,
-        },
-        scroll: {
-            resolveRestore: resolvePromptManagerScrollRestore,
-        },
-    };
-}

@@ -46,12 +46,15 @@ function getMediaQueryPxValues(cssSource) {
 // bar on the character tabs with display:flex !important and
 // visibility:visible !important to beat the JS inline hide, and pins
 // #HotSwapWrapper padding:0 !important against the base flex-container rules.
+// neconyan-mobile-shell.css lowered 685 -> 551, neconyan-tabs.css 389 -> 368,
+// neconyan-chat-styles.css 225 -> 220, neconyan-theme.css 161 -> 116 after
+// dead CSS cleanup.
 const FORK_SHEET_IMPORTANT_BUDGETS = Object.freeze({
-    'neconyan-mobile-shell.css': 685,
+    'neconyan-mobile-shell.css': 551,
     'neconyan-paper-theme.css': 55,
-    'neconyan-tabs.css': 389,
-    'neconyan-chat-styles.css': 225,
-    'neconyan-theme.css': 161,
+    'neconyan-tabs.css': 368,
+    'neconyan-chat-styles.css': 220,
+    'neconyan-theme.css': 116,
 });
 
 const FORK_DISTINCT_BREAKPOINT_BUDGET = 18;

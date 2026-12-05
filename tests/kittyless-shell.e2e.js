@@ -78,7 +78,7 @@ for (const phone of [false, true]) {
         });
         expect(image.url).toContain('shell-kittyless.webp');
         expect([image.width, image.height]).toEqual([1536, 1024]);
-        const hiddenDecorations = await page.evaluate(() => [...document.querySelectorAll('.neconyan-whiskers,.neconyan-home-cat,.neconyan-cat-mark,.neconyan-empty-illustration')]
+        const hiddenDecorations = await page.evaluate(() => [...document.querySelectorAll('.neconyan-whiskers,.neconyan-home-cat,.neconyan-empty-illustration')]
             .filter(element => getComputedStyle(element).display !== 'none').length);
         expect(hiddenDecorations).toBe(0);
         expect(await page.locator('.neconyan-home-intro').evaluate(el => getComputedStyle(el, '::before').display)).toBe('none');

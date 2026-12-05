@@ -125,7 +125,7 @@
 :root[data-sb-theme='kittyless'] body.neconyan:not(.sbterm) .neconyan-home-footer { padding-top: 0; border: 0; }
 
 /* The rest of the shell uses the same solid surfaces without changing chat layouts. */
-:root[data-sb-theme='kittyless'] body.neconyan:not(.sbterm) :is(.sb-theme-card, .sb-settings-group, .sb-shell-callout, .sb-admin-card, .sb-agent-card) {
+:root[data-sb-theme='kittyless'] body.neconyan:not(.sbterm) :is(.sb-theme-card, .sb-settings-group, .sb-shell-callout, .sb-admin-card) {
     background: var(--neco-surface);
     border: 1px solid var(--kittyless-line);
     border-radius: 20px;

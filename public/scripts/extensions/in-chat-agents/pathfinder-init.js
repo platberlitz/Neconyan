@@ -114,4 +114,3 @@ export function teardownPathfinder() {
 }
 
 export { runDiagnostics };
-export { getPathfinderToolDefinitions };

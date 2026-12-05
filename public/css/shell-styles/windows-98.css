@@ -475,7 +475,7 @@
 }
 
 /* Settings groups and cards: etched group boxes. */
-:root[data-sb-theme='windows-98'] body.neconyan:not(.sbterm) :is(.sb-theme-card, .sb-settings-group, .sb-shell-callout, .sb-admin-card, .sb-agent-card) {
+:root[data-sb-theme='windows-98'] body.neconyan:not(.sbterm) :is(.sb-theme-card, .sb-settings-group, .sb-shell-callout, .sb-admin-card) {
     background: var(--w98-face);
     border: 0;
     border-radius: 0;

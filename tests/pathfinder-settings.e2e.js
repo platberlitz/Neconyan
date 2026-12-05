@@ -87,6 +87,7 @@ async function openSettings(page, baseURL) {
         const tree = await import('/scripts/extensions/in-chat-agents/pathfinder/tree-store.js');
         const runner = await import('/scripts/extensions/in-chat-agents/agent-runner.js');
         const pathfinder = await import('/scripts/extensions/in-chat-agents/pathfinder-init.js');
+        const { getPathfinderToolDefinitions } = await import('/scripts/extensions/in-chat-agents/pathfinder/tool-definitions.js');
         const world = await import('/scripts/world-info.js');
         const memory = await import('/scripts/extensions/in-chat-agents/pathfinder/summary-memory-store.js');
         const ctx = window.SillyTavern.getContext();
@@ -106,7 +107,7 @@ async function openSettings(page, baseURL) {
             const response = await fetch('/__pathfinder-test-generation', { method: 'POST', body: JSON.stringify(messages), signal });
             return response.text();
         };
-        const tools = pathfinder.getPathfinderToolDefinitions();
+        const tools = getPathfinderToolDefinitions();
         store.setGlobalSettings({ enabled: true, pathfinderEnabled: true, separateRecentChats: false });
         store.loadAgents([{
             id: 'pf-e2e-agent', name: 'Pathfinder', category: 'tool', sourceTemplateId: 'tpl-pathfinder', enabled: true, tools,

@@ -114,7 +114,7 @@ body.neconyan {
 :root[data-neconyan-accent='custom']:not([data-sb-theme='windows-98'], [data-sb-theme='windows-xp']) body.neconyan:not(.sbterm) :is(
     #neconyan-workspace-rail button:is([aria-current='page'], .is-active),
     #sb-mobile-nav .sb-nav-item:is([aria-current='page'], .is-active),
-    .sb-shell-tab.is-active, .sb-character-shell-tab.is-active, .sb-settings-tab-btn.active,
+    .sb-shell-tab.is-active, .sb-settings-tab-btn.active,
     #right-nav-panel .sb-character-editor-subtab.is-active,
     .sb-conversation-settings-nav button[aria-current='page']
 ) {

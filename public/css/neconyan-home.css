@@ -128,7 +128,6 @@ body.neconyan .neconyan-assistant-picker {
 .neconyan-assistant-picker-heading h2 { margin: 2px 0 6px; }
 .neconyan-assistant-picker-heading p:not(.neconyan-eyebrow) { margin: 0; max-width: 62ch; color: var(--neco-muted); line-height: 1.5; }
 .neconyan-eyebrow { margin: 0; color: var(--neco-ginger-hover); font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
-.neconyan-cat-mark { color: var(--neco-ginger); font-size: 32px; line-height: 1; transform: rotate(-18deg); }
 
 .neconyan-assistant-list { display: grid; gap: 40px; padding-top: 20px; container-type: inline-size; }
 .neconyan-assistant-row {
@@ -201,7 +200,6 @@ body.neconyan .neconyan-home.welcomePanel--listOnly > .neconyan-assistant-picker
     body.neconyan .neconyan-home-intro,
     body.neconyan .neconyan-assistant-picker { padding: 18px 14px; border-radius: 20px; }
     .neconyan-assistant-picker-heading { margin-bottom: 14px; }
-    .neconyan-assistant-picker-heading .neconyan-cat-mark { display: none; }
 }
 
 @container (max-width: 560px) {

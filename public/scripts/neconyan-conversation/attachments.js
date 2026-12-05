@@ -22,7 +22,7 @@ import {
 import { createConversationMessageAnchors, createConversationSubmissionKey, getConversationMessageRevision } from './message-identity-utils.js';
 import { observeNativeConversationJob } from './native-jobs.js';
 import { preflightConversationBinding } from './bindings.js';
-import { getConversationPersonaName } from './personas.js';
+import { getConversationPersonaName, getConversationScenarioAvatar } from './personas.js';
 import { formatConversationFileSize } from './prompt.js';
 import { scheduleInterfaceRefresh } from './render-scheduler.js';
 import { escapeHtmlText } from './render-utils.js';
@@ -41,10 +41,12 @@ import { moveConversationTimelineWindowToLatest } from './timeline-window.js';
 import { handleConversationSlashAction } from './timeline-slash-commands.js';
 import { splitChatroomMessages } from './typing.js';
 
-function buildConversationUserMessageExtra(replyTarget = null) {
+export function buildConversationUserMessageExtra(replyTarget = null, { personaId, avatar, groupId } = {}) {
+    const scenarioAvatar = getConversationScenarioAvatar(personaId, { avatar, groupId });
     return {
         conversation_mode_user: true,
         ...(replyTarget ? { conversation_reply_to: replyTarget } : {}),
+        ...(scenarioAvatar ? { scenario_avatar: scenarioAvatar } : {}),
     };
 }
 
@@ -397,8 +399,9 @@ async function submitAcceptedSend({ avatar, branchId, groupId, personaId, text, 
                 messages: [{ mes: text }],
             }, account);
             const messages = [];
+            const scenarioAvatarContext = { personaId, avatar, groupId };
             if (pendingFiles.length) {
-                const messageInput = { role: 'user', name: userName, mes: text, extra: buildConversationUserMessageExtra(replyReference) };
+                const messageInput = { role: 'user', name: userName, mes: text, extra: buildConversationUserMessageExtra(replyReference, scenarioAvatarContext) };
                 await populateConversationUserAttachments(messageInput, account);
                 if (!String(messageInput.mes || '').trim() && !getConversationMediaAttachments(messageInput).length && !getConversationFileAttachments(messageInput).length) {
                     toastr.warning('No attachments were added. Try a different file.');
@@ -412,7 +415,7 @@ async function submitAcceptedSend({ avatar, branchId, groupId, personaId, text, 
             } else {
                 let includeReplyTarget = true;
                 for (const messageText of splitChatroomMessages(text)) {
-                    messages.push({ mes: messageText, extra: buildConversationUserMessageExtra(includeReplyTarget ? replyReference : null) });
+                    messages.push({ mes: messageText, extra: buildConversationUserMessageExtra(includeReplyTarget ? replyReference : null, scenarioAvatarContext) });
                     includeReplyTarget = false;
                 }
             }

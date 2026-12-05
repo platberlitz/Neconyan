@@ -70,11 +70,13 @@ for (const phone of [true, false]) {
                 const core = await import('/script.js');
                 const personas = await import('/scripts/personas.js');
                 const conversationPersonas = await import('/scripts/neconyan-conversation/personas.js');
-                const { appendConversationMessage } = await import('/scripts/neconyan-conversation/message-writer.js');
+                const { buildConversationUserMessageExtra } = await import('/scripts/neconyan-conversation/attachments.js');
                 const avatar = core.characters[Number(core.this_chid)].avatar;
                 conversationPersonas.setActiveConversationPersonaAppendixIds(personas.user_avatar, ['winter'], { avatar, groupId: '' });
                 const roleplay = await core.sendMessageAsUser('Portrait snapshot test', '');
-                const conversation = await appendConversationMessage('Portrait snapshot test', { role: 'user', name: 'Rin', groupId: '' }, avatar);
+                const conversation = {
+                    extra: buildConversationUserMessageExtra(null, { personaId: personas.user_avatar, avatar, groupId: '' }),
+                };
                 window.scenarioAvatarMessages = { roleplay, conversation };
                 return { roleplay: roleplay.force_avatar, conversation: conversation.extra.scenario_avatar };
             });

@@ -129,25 +129,3 @@ export function resolveGenerationOutputBufferState({
         shouldBuffer: Boolean(canInterceptMainOutput && isStreaming && hasPostMainInterceptors),
     };
 }
-
-/**
- * Creates the compatibility-facing generation lifecycle seam.
- * Runtime call sites should depend on this shape instead of individual helpers.
- * @returns {object}
- */
-export function createGenerationLifecycle() {
-    return {
-        ui: {
-            state: GENERATION_LIFECYCLE_UI_STATE,
-            resolveLockState: resolveGenerationUiLockState,
-            resolveUnblockState: resolveGenerationUnblockState,
-        },
-        stop: {
-            abortReason: GENERATION_LIFECYCLE_ABORT_REASON,
-            resolveState: resolveStopGenerationState,
-        },
-        output: {
-            resolveBufferState: resolveGenerationOutputBufferState,
-        },
-    };
-}

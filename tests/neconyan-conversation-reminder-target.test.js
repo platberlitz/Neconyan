@@ -63,7 +63,6 @@ await jest.unstable_mockModule('../public/scripts/neconyan-conversation/interfac
 await jest.unstable_mockModule('../public/scripts/neconyan-conversation/media.js', () => ({
     getCharacterForAvatar: () => ({ avatar: 'char.png', name: 'Aster' }),
 }));
-await jest.unstable_mockModule('../public/scripts/neconyan-conversation/message-writer.js', () => ({ appendConversationMessage: jest.fn() }));
 await jest.unstable_mockModule('../public/scripts/neconyan-conversation/pals-rail.js', () => ({
     getConversationRailItems: () => [],
     getCurrentGroupConversationMembers: () => [],

@@ -168,18 +168,3 @@ export function resolveExtensionActivationState({
         disabledDependencies,
     };
 }
-
-/**
- * Creates the compatibility-facing extension boot lifecycle seam.
- * Runtime call sites should depend on this shape instead of individual helpers.
- * @returns {object}
- */
-export function createExtensionBootLifecycle() {
-    return {
-        action: EXTENSION_BOOT_ACTIVATION_ACTION,
-        normalizeId: normalizeExtensionBootId,
-        resolveManifestRegistration: resolveExtensionManifestRegistration,
-        sortEntries: sortExtensionBootEntries,
-        resolveActivationState: resolveExtensionActivationState,
-    };
-}

@@ -1,7 +1,6 @@
 import { describe, expect, test } from '@jest/globals';
 
 import {
-    createExtensionBootLifecycle,
     EXTENSION_BOOT_ACTIVATION_ACTION,
     normalizeExtensionBootId,
     resolveExtensionActivationState,
@@ -147,15 +146,5 @@ describe('extension boot lifecycle helper', () => {
             invalidDependencies: true,
             shouldActivate: true,
         });
-    });
-
-    test('creates a stable lifecycle seam for future runtime wiring', () => {
-        const lifecycle = createExtensionBootLifecycle();
-
-        expect(lifecycle.action).toBe(EXTENSION_BOOT_ACTIVATION_ACTION);
-        expect(lifecycle.normalizeId).toBe(normalizeExtensionBootId);
-        expect(lifecycle.resolveManifestRegistration).toBe(resolveExtensionManifestRegistration);
-        expect(lifecycle.sortEntries).toBe(sortExtensionBootEntries);
-        expect(lifecycle.resolveActivationState).toBe(resolveExtensionActivationState);
     });
 });

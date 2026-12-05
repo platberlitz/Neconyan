@@ -195,8 +195,7 @@ describe('icons only top bar', () => {
         }
 
         expect(cssSource).toMatch(/:root\[data-sb-topbar-icons-only='true'\] #sb-left-shell-toggle,\n:root\[data-sb-topbar-icons-only='true'\] #sb-right-shell-toggle \{\n\s*display: none;\n\}/);
-        expect(mobileCss).toContain(':root:not([data-sb-topbar-icons-only=\'true\'])[data-sb-mobile-nav-layout=\'horizontal\'][data-sb-mobile-nav-customize=\'shown\'] #sb-left-shell-toggle');
-        expect(mobileCss).toContain(':root:not([data-sb-topbar-icons-only=\'true\'])[data-sb-mobile-nav-replacement=\'shown\'] #sb-left-shell-toggle');
+        expect(mobileCss).not.toContain(':root:not([data-sb-topbar-icons-only=\'true\'])');
 
         // The parking machinery and its bay are gone entirely.
         expect(normalizedTabsSource).not.toContain('SB_TOPBAR_PARKED_IDS');
@@ -205,18 +204,17 @@ describe('icons only top bar', () => {
         expect(cssSource).not.toContain('#sb-topbar-parked');
     });
 
-    test('uses the Characters anchor as a page only in icons-only mode', () => {
+    test('uses the Characters anchor as a page button in the icons-only bar', () => {
         const activationSource = getFunctionSource('activateCharacterTopbarButton');
-        expect(activationSource).toContain('if (isTopbarIconsOnlyActive())');
         expect(activationSource).toContain('openCharacterPanelTab(NN_CHARACTER_PANEL_DEFAULT_TAB);');
-        expect(activationSource).toContain('toggleCharacterPanel();');
+        expect(activationSource).not.toContain('toggleCharacterPanel');
 
         const buildSource = getFunctionSource('buildTopBar');
         expect(buildSource).toContain('activateCharacterTopbarButton,');
 
         const proxyStateSource = getFunctionSource('syncProxyButtonState');
         expect(proxyStateSource).toContain('const isCharacterButton = proxyButton.id === \'sb-character-toggle\';');
-        expect(proxyStateSource).toContain('if (isCharacterButton && isTopbarIconsOnlyActive())');
+        expect(proxyStateSource).toContain('if (isCharacterButton) {');
         expect(proxyStateSource).toContain('isCharacterPanelTabOpen(NN_CHARACTER_PANEL_DEFAULT_TAB)');
         expect(proxyStateSource).toContain('proxyButton.classList.remove(\'is-open\', \'is-pinned\');');
         expect(proxyStateSource).toContain('proxyButton.classList.toggle(\'is-current\', isCurrent);');
@@ -227,7 +225,7 @@ describe('icons only top bar', () => {
         expect(pageStateSource).toContain('syncCharacterTopbarButtonState();');
     });
 
-    test('clears shell page highlights after native drawer dismissal only in icons-only mode', () => {
+    test('clears shell page highlights after native drawer dismissal', () => {
         const activeStateSource = getFunctionSource('isTopbarPageActive');
         expect(activeStateSource).toContain('isShellTabOpen(page.shellKey, page.tabId)');
 
@@ -236,10 +234,10 @@ describe('icons only top bar', () => {
 
         const observerSource = getFunctionSource('observeProxyButton');
         expect(observerSource).toContain('syncProxyButtonState(proxyButton, sourceIcon);');
-        expect(observerSource).toContain('if (isTopbarIconsOnlyActive()) {\n            queueTopbarPageStateSync();\n        }');
+        expect(observerSource).toContain('queueTopbarPageStateSync();');
     });
 
-    test('keeps one canonical button order per mode instead of moving buttons around', () => {
+    test('keeps one canonical button order instead of moving buttons around', () => {
         // appendChild on a node the group already holds is a move, so replaying a whole order is
         // idempotent -- unlike remembering a nextSibling that a neighbouring move can detach.
         const orderSource = getFunctionSource('getTopbarGroupOrder');
@@ -254,14 +252,6 @@ describe('icons only top bar', () => {
         const homeIndex = orderSource.indexOf('\'sb-home-toggle\'');
         expect(orderSource.indexOf('quickAccessIds')).toBeLessThan(homeIndex);
         expect(homeIndex).toBeLessThan(orderSource.indexOf('characters.leadId'));
-    });
-
-    test('leaves the button sequence unchanged when the option is off', () => {
-        // The clusters are display:none while the mode is off, so the "off" order has to reproduce
-        // the bar exactly as it has always been -- toggling must not reshuffle anything else.
-        const orderSource = getFunctionSource('getTopbarGroupOrder');
-        expect(orderSource).toContain('left.push(\'sb-shortcut-left\', \'sb-shortcut-slot3\', \'sb-shortcut-slot4\');');
-        expect(orderSource).toContain('right.push(\'sb-shortcut-slot6\', \'sb-shortcut-slot5\', \'sb-shortcut-right\');');
         expect(cssSource).toMatch(/\.sb-topbar-pages \{\n(?:[^}]*\n)?\s*display: none;/);
     });
 
@@ -269,7 +259,7 @@ describe('icons only top bar', () => {
         // The right group is pinned at its natural width in the overflow state, so on a phone a
         // four-icon right cluster would starve the scrolling left strip.
         const orderSource = getFunctionSource('getTopbarGroupOrder');
-        expect(orderSource).toContain('if (iconsOnly && mobile) {');
+        expect(orderSource).toContain('if (mobile) {');
         expect(orderSource).toContain('left.push(\'sb-topbar-divider-characters\', characters.railId);');
         expect(orderSource).toContain('right.push(\'sb-topbar-divider-characters\', characters.leadId, characters.railId);');
         expect(getFunctionSource('syncTopbarGroupOrder')).toContain('mobile: isMobileViewport(),');
@@ -283,7 +273,8 @@ describe('icons only top bar', () => {
         expect(normalizedTabsSource).toContain('function createTopbarClusterDivider(');
         const orderSource = getFunctionSource('getTopbarGroupOrder');
         expect(orderSource).toContain('\'sb-topbar-divider-customize\',');
-        expect(orderSource).toContain('right.push(\'sb-home-toggle\', \'sb-topbar-divider-home\');');
+        expect(orderSource).toContain('\'sb-home-toggle\',');
+        expect(orderSource).toContain('\'sb-topbar-divider-home\',');
 
         const baseRule = cssSource.match(/\.sb-topbar-cluster-divider \{[^}]*\}/);
         expect(baseRule).not.toBeNull();
@@ -364,7 +355,7 @@ describe('icons only top bar', () => {
         expect(dedupeSource).not.toContain('style.setProperty(\'display\'');
         expect(dedupeSource).toContain('const claimedByClusters = new Set(Array.from(clusterButtons).filter(isActuallyVisible).map(button => button.dataset.sbTopbarPage));');
         expect(dedupeSource).toContain('\'sb-topbar-shortcut-duplicate\'');
-        expect(dedupeSource).toContain('iconsOnly && claimedByClusters.has(getShortcutTarget(side))');
+        expect(dedupeSource).toContain('claimedByClusters.has(getShortcutTarget(side))');
         expect(normalizedTabsSource).not.toContain('sb-topbar-page-duplicate');
         expect(cssSource).toContain(':root[data-sb-topbar-icons-only=\'true\'] .sb-topbar-shortcut-duplicate');
     });
@@ -384,20 +375,16 @@ describe('icons only top bar', () => {
         expect(collectSource).toContain('advanced: entry.advanced === true || NN_ADVANCED_SEARCH_ROUTES.has');
     });
 
-
-
-
-
     test('retires the Advanced toggle and keeps every control available', () => {
         expect(normalizedTabsSource).not.toContain('id: \'sb-advanced-toggle\'');
         expect(normalizedTabsSource).not.toContain('function toggleAdvancedMode()');
         expect(normalizedTabsSource).not.toContain('function setTopbarIconsOnly(mode, enabled');
-        expect(normalizedTabsSource).toContain('function isTopbarIconsOnlyActive()');
-        const activeSource = getFunctionSource('isTopbarIconsOnlyActive');
-        expect(activeSource).toContain('return true;');
+        expect(normalizedTabsSource).not.toContain('function isTopbarIconsOnlyActive()');
+        expect(normalizedTabsSource).toContain('document.documentElement.dataset.sbTopbarIconsOnly = \'true\';');
         expect(normalizedTabsSource).toContain('document.documentElement.dataset.neconyanMode = \'advanced\';');
         const orderSource = getFunctionSource('getTopbarGroupOrder');
-        expect(orderSource).toContain('right.push(\'sb-home-toggle\', \'sb-topbar-divider-home\');');
+        expect(orderSource).toContain('\'sb-home-toggle\',');
+        expect(orderSource).toContain('\'sb-topbar-divider-home\',');
         expect(normalizedTabsSource).not.toContain('Advanced mode (show all controls)');
     });
 
@@ -407,10 +394,6 @@ describe('icons only top bar', () => {
         expect(activationSource).not.toContain('setTopbarIconsOnly');
         expect(getFunctionSource('cycleTopBarLabel')).not.toContain('setAdvancedMode');
     });
-
-
-
-
 
     test('keeps shell focus on a visible control', () => {
         // Workspace and Customize are hidden in icons-only mode, so shell-close focus falls back
@@ -422,7 +405,7 @@ describe('icons only top bar', () => {
 
     test('keeps the character toggle measurable for anchored extension dropdowns', () => {
         const layoutSource = getFunctionSource('syncTopbarIconsOnlyLayout');
-        expect(layoutSource).toContain('classList.toggle(\'sb-proxy-button-icon-only\', iconsOnly)');
+        expect(layoutSource).toContain('classList.add(\'sb-proxy-button-icon-only\')');
         expect(layoutSource).not.toContain('style.display');
 
         const applySource = getFunctionSource('applyTopbarIconsOnlyPreference');

@@ -115,22 +115,3 @@ export function resolveToolingAssetWait({
         timeoutMs: normalizedTimeoutMs,
     };
 }
-
-/**
- * Creates the compatibility-facing tooling UI hydration seam.
- * Runtime call sites should depend on this shape instead of individual helpers.
- * @returns {object}
- */
-export function createToolingUiHydrationLifecycle() {
-    return {
-        library: {
-            status: TOOLING_UI_HYDRATION_STATUS,
-            resolveHydration: resolveLazyToolingLibraryHydration,
-        },
-        capture: {
-            normalizeRange: normalizeToolingCaptureRange,
-            buildFilename: buildToolingCaptureFilename,
-            resolveAssetWait: resolveToolingAssetWait,
-        },
-    };
-}

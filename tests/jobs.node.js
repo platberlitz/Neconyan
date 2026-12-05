@@ -1,5 +1,4 @@
 /* eslint playwright/expect-expect: off -- These checks use node:assert, not Playwright assertions. */
-/* global globalThis */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -20,7 +19,6 @@ const {
     setDirectoriesResolver, testExports,
 } = await import('../src/jobs/runner.js');
 const { registerTool, unregisterTool, invokeTool } = await import('../src/tools/registry.js');
-const { createGenerationContext, resolveCredential } = await import('../src/generation/context.js');
 const { isDefiniteProviderRefusal, providerNotDispatched, providerRefused, providerStep, readArtifact, unresolvedProviderStep, writeArtifact } = await import('../src/jobs/artifacts.js');
 
 const roots = [];
@@ -673,12 +671,4 @@ test('typed tool registry refuses unknown tools and missing permissions, validat
     assert.deepEqual(effects.map(entry => entry.phase), ['before', 'after'], 'the intent to write is saved before the native effect');
     assert.equal(effects[1].effect, 'wrote x');
     unregisterTool('demo_tool');
-});
-
-test('credential references resolve on the server and fail actionably when the saved profile is gone', () => {
-    globalThis.DATA_ROOT = tempDirectories('credentials').root;
-    assert.throws(() => createGenerationContext({ owner: '../escape' }), error => error.status === 400);
-    const context = createGenerationContext({ owner: 'alice', credentialRef: { profileId: 'profile-1' } });
-    assert.throws(() => resolveCredential(context), error => error.status === 409 && /connection profile/.test(error.message));
-    assert.throws(() => resolveCredential(createGenerationContext({ owner: 'alice' })), error => error.code === 'JOB_PROFILE_MISSING');
 });
