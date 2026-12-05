@@ -13,6 +13,7 @@
 - **Settings** now sorts everything into six tabs, **Appearance**, **Layout**, **Chat**, **Privacy & alerts**, **Account & data** and **Advanced**, reopens on the last one you used, uses plainer names such as **Theme colours**, **Chat style** and **On this phone** (searching an old name still finds it), lets Miso's **Help me choose** jump straight to each setting, hides **Advanced** in **Simple Mode** and only shows the iPhone or Android streaming options on that kind of phone.
 - Button pairs and multi-button rows in **Scratchpad** now match each other in width and height on phones and desktops, including the **Scratchpad** header, the **Chat**, **Context** and **Sessions** tabs, the tools above a reply, change and share cards, saved notes and the confirm buttons in Scratchpad dialogs.
 - In all 17 languages, the new **Settings** tabs now appear translated, including **Layout**, **Privacy & alerts** and **Account & data**, their section headings such as **Chat style**, **Memory saving** and **Reply streaming**, the pop-up position choices and the **Settings →** directions that point you to an option.
+- **Scratchpad** quick prompts now fade out before they reach a rail arrow on desktop and phone, so a prompt no longer shows partly hidden behind the arrow.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -27,6 +28,7 @@
 - PR #1119 (2026-12-05) `feat(scratchpad): show token counts and share every lorebook entry`
 - PR #1120 (2026-12-05) `feat(settings): sort settings into six plain-English tabs`
 - PR #1121 (2026-12-05) `fix(scratchpad): make button pairs match in size`
+- PR #1123 (2026-12-05) `fix(scratchpad): keep quick prompts clear of the rail arrows`
 - PR #1124 (2026-12-05) `fix(i18n): translate the new Settings tabs and sections in 17 locales`
 
 ## v1.6.2
