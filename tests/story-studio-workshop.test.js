@@ -774,5 +774,11 @@ describe('the Workshop stylesheet', () => {
         expect(css).toMatch(/\.sbstory-workshop-composer \{\s*display: flex;\s*flex-direction: column;/);
         expect(css).toMatch(/@media \(pointer: coarse\), \(max-width: 768px\)[\s\S]*\.sbstory-workshop-send[\s\S]*\{\s*min-height: 44px;/);
     });
+
+    test('wraps quick prompts and personas as compact pills and keeps the transcript visible', () => {
+        expect(css).toContain(':is(.sbstory-workshop-personas, .sbstory-workshop-chips) .menu_button.sbstory-chip { flex: 0 1 auto; width: auto;');
+        expect(css).toMatch(/\.sbstory-workshop-messages \{[^}]*flex: 1 1 auto;[^}]*min-height: 160px;[^}]*overflow-y: auto;/);
+        expect(css).toContain('.sbstory-workshop-messages > .sbstory-workshop-empty:only-child {');
+    });
 });
 

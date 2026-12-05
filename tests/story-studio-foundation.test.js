@@ -297,6 +297,34 @@ describe('Story Studio shell contract', () => {
         expect(manuscript).toContain('node.append(h(\'span\', \'sbstory-btn-label\', label(\'+ Beat\', \'beat_add\')));');
     });
 
+    it('paints the writing dock, the manuscript and the message tools from the paper', () => {
+        const css = source('style.css');
+        // The dock takes the paper's chrome and ink, so it is light on light paper and dark on dark paper.
+        const dock = css.indexOf('html body.sbstory.sbstory-studio #form_sheld {');
+        expect(dock).toBeGreaterThan(-1);
+        const dockRule = css.slice(dock, css.indexOf('}', dock));
+        expect(dockRule).toContain('--neco-surface: var(--sbst-chrome);');
+        expect(dockRule).toContain('--SmartThemeBodyColor: var(--sbst-ink);');
+        expect(dockRule).toContain('--sb-button-bg: var(--sbst-raised);');
+        // The chat bar wraps inside the manuscript column instead of scrolling its tools out of sight.
+        expect(css).toContain('html body.sbstory.sbstory-studio #form_sheld #sb-bottom-chat-bar {\n    flex-wrap: wrap;');
+        // Cat ears and sleeping cats stay off the manuscript and the dock.
+        expect(css).toContain('html body.sbstory.sbstory-studio :is(#form_sheld, #send_form).neconyan-cat-panel::before');
+        expect(css).toContain('html body.sbstory.sbstory-studio #chat .mes > .neconyan-message-sleeper');
+        // The chosen typeface reaches every prose element a chat style may restyle.
+        expect(css).toContain('#chat .mes .mes_text :is(p, li, blockquote, q, em, i, strong, b, span, font, h1, h2, h3, h4, h5, h6)');
+        // Message tools rest until a pointer or keyboard reaches the passage.
+        expect(css).toMatch(/@media \(hover: hover\) and \(pointer: fine\)[\s\S]*:is\(:hover, :focus-within\) \.mes_buttons \{\s*opacity: 1;/);
+        // Three panes leave the manuscript about 580px at 1280px with the sidebar open.
+        expect(css).toContain('--sbst-binder-width: clamp(180px, 15vw, 280px);');
+        expect(css).toContain('--sbst-inspector-width: clamp(232px, 20.5vw, 320px);');
+        // Header focus rings sit inside the button, so the header never clips them.
+        expect(css).toMatch(/#sbstory-studio-header :is\(\.menu_button, button, select, a\):focus-visible \{[^}]*outline-offset: -2px;/);
+        // A replacement right after a deletion keeps a gap, so the two words never read as one.
+        expect(css).toContain('.sbstory-diff-body .sbstory-diff-joined {');
+        expect(source('src/selection.js')).toContain('\'sbstory-diff-joined\'');
+    });
+
     it('avoids crypto.randomUUID and CSS line comments in the extension', () => {
         for (const file of ['index.js', 'src/api.js', 'src/beats.js', 'src/binder.js', 'src/core.js', 'src/manuscript.js', 'src/papers.js', 'src/studio.js', 'src/ui.js']) {
             expect(source(file)).not.toContain('crypto.randomUUID');
