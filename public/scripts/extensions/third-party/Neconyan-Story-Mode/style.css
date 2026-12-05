@@ -1772,6 +1772,11 @@ html body.sbstory.sbstory-studio #sheld .menu_button:is(.sbstory-mini, .sbstory-
     box-shadow: none;
 }
 
+/* Muted ink is too faint on a dark accent's tint, so a hovered pending beat reads in full ink. */
+html body.sbstory.sbstory-studio #sheld .menu_button.sbstory-beat-row-pending:hover:not(.disabled):not([disabled]) {
+    color: var(--sbst-ink);
+}
+
 html body.sbstory.sbstory-studio #sheld .menu_button.sbstory-chip[aria-pressed="true"]:not(.disabled):not([disabled]),
 html body.sbstory.sbstory-studio #sheld .menu_button.sbstory-beat-pill[aria-expanded="true"]:not(.disabled):not([disabled]) {
     background: color-mix(in srgb, var(--neco-ginger) 22%, var(--sbst-raised));
@@ -1796,11 +1801,16 @@ html body.sbstory.sbstory-studio #sheld .menu_button.sbstory-swatch[aria-pressed
 html body.sbstory.sbstory-studio #sheld .menu_button:is(.sbstory-beat-write, .sbstory-draft-generate):not(.disabled):not([disabled]) {
     border-color: transparent;
     background: var(--neco-ginger);
-    color: var(--neco-on-accent, #fff);
+    color: var(--neco-on-accent);
 }
 
+/* The hover accent follows the secondary colour and can sit far from the main
+   one, so hover keeps the contrast-matched fill and only deepens the edge. */
 html body.sbstory.sbstory-studio #sheld .menu_button:is(.sbstory-beat-write, .sbstory-draft-generate):hover:not(.disabled):not([disabled]) {
-    background: var(--neco-ginger-hover, var(--neco-ginger));
+    background: var(--neco-ginger);
+    box-shadow:
+        inset 0 0 0 2px color-mix(in srgb, var(--neco-on-accent) 35%, transparent),
+        inset 0 -2px 0 color-mix(in srgb, var(--neco-on-accent) 18%, transparent);
 }
 
 /* Narrow binders stack the kind, title and word count instead of colliding */
@@ -1968,7 +1978,8 @@ html body.sbstory.sbstory-studio #sbstory-binder {
 }
 
 .sbstory-float .menu_button.sbstory-chip.sbstory-diff-accept:hover:not(:disabled) {
-    background: var(--neco-ginger-hover, var(--neco-ginger));
+    background: var(--neco-ginger);
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--neco-on-accent) 35%, transparent);
 }
 
 .sbstory-float .menu_button.sbstory-chip:focus-visible,

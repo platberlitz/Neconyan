@@ -297,6 +297,23 @@ describe('Story Studio shell contract', () => {
         expect(manuscript).toContain('node.append(h(\'span\', \'sbstory-btn-label\', label(\'+ Beat\', \'beat_add\')));');
     });
 
+    it('keeps accent-filled labels readable on hover with any accent', () => {
+        // The hover accent follows the secondary colour, so a hovered fill keeps the main accent and its contrast-matched ink.
+        for (const file of ['style.css', 'workshop.css']) {
+            const css = source(file);
+            expect(css).not.toContain('--neco-ginger-hover');
+            expect(css).not.toMatch(/var\(--neco-on-accent,\s*#/u);
+        }
+        const css = source('style.css');
+        const hover = css.indexOf('#sheld .menu_button:is(.sbstory-beat-write, .sbstory-draft-generate):hover:not(.disabled):not([disabled]) {');
+        expect(hover).toBeGreaterThan(-1);
+        expect(css.slice(hover, css.indexOf('}', hover))).toContain('background: var(--neco-ginger);');
+        // A pending beat's muted ink is too faint on a dark accent's tint, so it reads in full ink when hovered.
+        const pending = css.indexOf('#sheld .menu_button.sbstory-beat-row-pending:hover:not(.disabled):not([disabled]) {');
+        expect(pending).toBeGreaterThan(-1);
+        expect(css.slice(pending, css.indexOf('}', pending))).toContain('color: var(--sbst-ink);');
+    });
+
     it('paints the writing dock, the manuscript and the message tools from the paper', () => {
         const css = source('style.css');
         // The dock takes the paper's chrome and ink, so it is light on light paper and dark on dark paper.
