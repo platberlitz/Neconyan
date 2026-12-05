@@ -1,1 +1,0 @@
-In all 17 languages, the new **Settings** tabs now appear translated, including **Layout**, **Privacy & alerts** and **Account & data**, their section headings such as **Chat style**, **Memory saving** and **Reply streaming**, the pop-up position choices and the **Settings →** directions that point you to an option.
