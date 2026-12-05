@@ -8,6 +8,7 @@ import { evaluateTrigger, findKeyMatches, testEntryKeys } from '../../../../neco
 
 export const ENTITY_SOURCE_LOREBOOK = 'lorebook';
 export const ENTITY_SOURCE_MEWMORY = 'mewmory';
+export const ENTITY_SOURCE_MERGED = 'merged';
 
 const MAX_NAME_LENGTH = 80;
 const MAX_ENTITIES = 400;
@@ -28,7 +29,23 @@ function aliasList(value) {
     return [...new Set(value.map(cleanName).filter((name) => name && name.length <= MAX_NAME_LENGTH))];
 }
 
-/** Lorebook entries → one entity per primary key of an enabled entry. */
+/** A key written as a regular expression (`/pattern/flags`) cannot be marked as a plain name. */
+function isRegexKey(value) {
+    return /^\/.+\/[a-z]*$/isu.test(String(value ?? '').trim());
+}
+
+function plainKeys(list) {
+    return (Array.isArray(list) ? list : []).filter((key) => !isRegexKey(key)).map(cleanName).filter(Boolean);
+}
+
+function foldName(value) {
+    return cleanName(value).toLowerCase();
+}
+
+/**
+ * Lorebook entries → one entity per primary key of an enabled entry. The entry's secondary
+ * keys ride along as aliases on its first entity, so they highlight in the prose too.
+ */
 export function lorebookEntities(entries) {
     const out = [];
     for (const entry of Array.isArray(entries) ? entries : []) {
@@ -36,15 +53,23 @@ export function lorebookEntities(entries) {
             continue;
         }
         const keys = Array.isArray(entry.key) ? entry.key : [];
+        const primary = new Set(plainKeys(keys).map(foldName));
+        const secondary = [...new Set(plainKeys(entry.keysecondary))].filter((key) => !primary.has(foldName(key)));
+        let first = true;
         for (let index = 0; index < keys.length && out.length < MAX_ENTITIES; index++) {
+            if (isRegexKey(keys[index])) {
+                continue;
+            }
             const name = cleanName(keys[index]);
             if (!name) {
                 continue;
             }
+            const aliases = first ? secondary : [];
+            first = false;
             out.push({
                 id: `lore:${entry.world ?? ''}:${entry.uid ?? ''}:${index}`,
                 name,
-                aliases: [],
+                aliases,
                 source: ENTITY_SOURCE_LOREBOOK,
                 world: String(entry.world ?? ''),
                 uid: entry.uid,
@@ -86,6 +111,84 @@ export function mewmoryEntities(records) {
 
 export function entityKeyList(entity) {
     return [entity?.name, ...(Array.isArray(entity?.aliases) ? entity.aliases : [])].filter((key) => typeof key === 'string' && key.trim());
+}
+
+/**
+ * Lorebook and Mewmory entities with one card per thing: when a Mewmory entity shares a name
+ * or alias with a lorebook entry, the entry's entities and that record become one merged
+ * entity carrying both sources. Everything else passes through unchanged.
+ */
+export function mergeEntities(lore, memory) {
+    const entryOrder = [];
+    const byEntry = new Map();
+    for (const entity of Array.isArray(lore) ? lore : []) {
+        const key = `${entity.world ?? ''}\u0000${entity.uid ?? ''}`;
+        if (!byEntry.has(key)) {
+            byEntry.set(key, []);
+            entryOrder.push(key);
+        }
+        byEntry.get(key).push(entity);
+    }
+    const nameIndex = new Map();
+    for (const key of entryOrder) {
+        for (const entity of byEntry.get(key)) {
+            for (const name of entityKeyList(entity)) {
+                if (!nameIndex.has(foldName(name))) nameIndex.set(foldName(name), key);
+            }
+        }
+    }
+    const matched = new Map();
+    const loose = [];
+    for (const record of Array.isArray(memory) ? memory : []) {
+        const key = entityKeyList(record).map((name) => nameIndex.get(foldName(name))).find(Boolean);
+        if (key && !matched.has(key)) matched.set(key, record);
+        else loose.push(record);
+    }
+    const out = [];
+    for (const key of entryOrder) {
+        const list = byEntry.get(key);
+        const record = matched.get(key);
+        if (!record) {
+            out.push(...list);
+            continue;
+        }
+        const [first] = list;
+        const seen = new Set([foldName(first.name)]);
+        const aliases = [];
+        for (const name of [...list.flatMap(entityKeyList), ...entityKeyList(record)]) {
+            if (seen.has(foldName(name))) continue;
+            seen.add(foldName(name));
+            aliases.push(cleanName(name));
+        }
+        out.push({
+            id: `merged:${first.world ?? ''}:${first.uid ?? ''}`,
+            name: first.name,
+            aliases,
+            source: ENTITY_SOURCE_MERGED,
+            world: first.world,
+            uid: first.uid,
+            key: first.key,
+            title: first.title,
+            summary: first.summary || record.summary,
+            memorySummary: record.summary,
+            recordId: record.recordId,
+            pinned: record.pinned === true,
+            isCharacter: record.isCharacter === true,
+            constant: list.some((entity) => entity.constant === true),
+        });
+    }
+    return [...out, ...loose].slice(0, MAX_ENTITIES);
+}
+
+/** Case-insensitive search over Mewmory records: names, aliases and text. Empty query matches everything. */
+export function searchMemoryRecords(records, query) {
+    const list = (Array.isArray(records) ? records : []).filter((record) => record && record.excluded !== true);
+    const needle = String(query ?? '').trim().toLowerCase();
+    if (!needle) {
+        return list;
+    }
+    return list.filter((record) => [record.name, record.text, record.summary, ...(Array.isArray(record.aliases) ? record.aliases : [])]
+        .some((field) => String(field ?? '').toLowerCase().includes(needle)));
 }
 
 /** A stable fingerprint of a set of entities, so an unchanged set restamps nothing. */

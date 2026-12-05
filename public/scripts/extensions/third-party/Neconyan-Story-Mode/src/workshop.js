@@ -14,6 +14,7 @@
 import * as api from '../../../../scratchpad/api.js';
 import { MAX_MANUSCRIPT_BYTES, applyStoryStudioRevisions, parseStoryStudioRevisions } from '../../../../scratchpad/story-studio.js';
 import { getAssistantGender, getAssistantIconSrc } from '../../../../neconyan-assistant-art.js';
+import { createCharacterChat, setCharacterChatOpener } from './character-chat.js';
 
 const PANEL_ID = 'sbstory-inspector-workshop';
 const STYLE_ID = 'sbstory-workshop-style';
@@ -125,6 +126,8 @@ const PLANNING_SECTIONS = Object.freeze([
     Object.freeze({ key: 'rules', header: '[Story rules]', cap: 32 * 1024 }),
     Object.freeze({ key: 'direction', header: '[Direction for the next passage]', cap: 16 * 1024 }),
     Object.freeze({ key: 'note', header: '[Author\'s Note]', cap: 32 * 1024 }),
+    Object.freeze({ key: 'codex', header: '[Active Codex entries]', cap: 48 * 1024 }),
+    Object.freeze({ key: 'memory', header: '[Mewmory: what the story remembers]', cap: 32 * 1024 }),
 ]);
 
 function textOf(value) {
@@ -204,7 +207,7 @@ export function formatBeats(beats) {
 
 /** Accepts the loose shapes a host may use for its manuscript context and returns plain-text parts. */
 export function normaliseManuscriptParts(context) {
-    if (typeof context === 'string') return { prose: context, outline: '', beats: '', rules: '', direction: '', note: '' };
+    if (typeof context === 'string') return { prose: context, outline: '', beats: '', rules: '', direction: '', note: '', codex: '', memory: '' };
     const source = context && typeof context === 'object' ? context : {};
     return {
         prose: firstText(source.prose, source.text, source.manuscript, source.body),
@@ -213,6 +216,8 @@ export function normaliseManuscriptParts(context) {
         rules: firstText(source.rules, source.storyRules, source.instruction),
         direction: firstText(source.direction, source.storyDirection),
         note: firstText(source.authorsNote, source.authorNote, source.authors_note, source.note),
+        codex: firstText(source.codex, source.lore, source.worldInfo),
+        memory: firstText(source.memory, source.mewmory),
     };
 }
 
@@ -372,6 +377,11 @@ export function effectiveConnection(session, persona, override = null) {
     if (override) return override;
     const settings = session?.settings ?? {};
     return settings.assistantConnections?.[persona] ?? settings.connection ?? { kind: 'current' };
+}
+
+/** The connection override for one speaker: its own profile when one is assigned, else the shared Workshop override. */
+export function speakerConnection(override = null, profileId = null) {
+    return normaliseConnectionOverride(profileId) ?? override ?? null;
 }
 
 /** The session changes needed before `persona` can answer alone: its speaker, no round table, and the Workshop connection when one is set. */
@@ -840,6 +850,42 @@ export function excerpt(text, max = 160) {
     return `${flat.slice(0, Math.max(0, max - 3)).trimEnd()}...`;
 }
 
+export const WORKSHOP_VIEWS = Object.freeze([
+    Object.freeze({ id: 'editorial', label: 'Editorial' }),
+    Object.freeze({ id: 'character', label: 'Character Chat' }),
+]);
+
+const HANDOFF_NOTE_CHARS = 2000;
+const HANDOFF_CODEX_CHARS = 4000;
+
+/** A Workshop note as plain text for the Codex or the Author's Note: no fenced blocks, no Markdown markers. */
+export function plainNoteText(text, max = HANDOFF_CODEX_CHARS) {
+    const lines = String(text ?? '')
+        .replace(/```[\s\S]*?(?:```|$)/g, '')
+        .split('\n')
+        .map(line => stripInline(line.replace(/^\s{0,3}#{1,6}\s+/, '').replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '- ')).trimEnd());
+    const joined = lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    return joined.length > max ? `${joined.slice(0, max - 3).trimEnd()}...` : joined;
+}
+
+/** The note text handed to the Author's Note, bounded to a size the note can carry. */
+export function noteHandoffText(text) {
+    return plainNoteText(text, HANDOFF_NOTE_CHARS);
+}
+
+/** A Codex entry drafted from a Workshop idea: a short title, its keys and the idea as content. */
+export function codexIdea(text) {
+    const raw = String(text ?? '');
+    const heading = raw.match(/^\s{0,3}#{1,6}\s+(.+)$/m)?.[1] ?? raw.match(/\*\*([^*\n]{2,60})\*\*/)?.[1] ?? '';
+    const content = plainNoteText(raw);
+    const fallback = content.split(/(?<=[.!?])\s|\n/)[0] ?? '';
+    let title = stripInline(heading || fallback).replace(/[:.!?]+$/, '').trim();
+    if (title.length > 60) title = `${title.slice(0, 57).trimEnd()}...`;
+    if (!title) title = 'Workshop idea';
+    const keys = title.length <= 40 && !title.endsWith('...') && title !== 'Workshop idea' ? [title] : [];
+    return { title, content, keys };
+}
+
 /** The stage of a streaming reply in words for the status line. */
 export function stageLabel(stage) {
     switch (stage) {
@@ -880,7 +926,15 @@ const state = {
     preview: null,
     confirmClear: false,
     override: null,
-    versions: { personas: 0, thread: 0, chips: 0, messages: 0, preview: 0, composer: 0, status: 0 },
+    view: 'editorial',
+    undo: null,
+    noteHandoff: null,
+    assistantProfiles: {},
+    profiles: [],
+    profilesOpen: false,
+    charChat: null,
+    stopOpener: null,
+    versions: { switcher: 0, personas: 0, thread: 0, chips: 0, messages: 0, handoff: 0, preview: 0, composer: 0, status: 0 },
     painted: {},
     watch: null,
     frame: null,
@@ -888,7 +942,7 @@ const state = {
     onGenderChange: null,
 };
 
-const REGIONS = ['personas', 'thread', 'chips', 'messages', 'preview', 'composer', 'status'];
+const REGIONS = ['switcher', 'personas', 'thread', 'chips', 'messages', 'handoff', 'preview', 'composer', 'status'];
 
 function bump(...regions) {
     for (const region of regions) state.versions[region] += 1;
@@ -1127,7 +1181,14 @@ function buildSkeleton() {
         void stopTurn();
     });
 
-    root.append(ui.personas, ui.threadbar, ui.chips, ui.messages, ui.preview, ui.form, ui.status);
+    ui.switcher = h('div', 'sbstory-workshop-switcher');
+    ui.handoff = h('section', 'sbstory-workshop-handoff');
+    ui.handoff.setAttribute('aria-label', 'Send to Author\'s Note');
+    ui.handoff.hidden = true;
+    ui.character = h('div', 'sbstory-workshop-character');
+    ui.character.hidden = true;
+
+    root.append(ui.switcher, ui.personas, ui.threadbar, ui.chips, ui.messages, ui.handoff, ui.preview, ui.form, ui.status, ui.character);
     ui.form.append(ui.input, ui.send);
     return ui;
 }
@@ -1139,10 +1200,63 @@ function render(container) {
     state.painted = {};
     container.replaceChildren(state.ui.root);
     paint(true);
+    if (state.view === 'character') void mountCharacterChat();
     void refreshBucket();
 }
 
 const PAINTERS = {
+    switcher(ui) {
+        ui.switcher.replaceChildren();
+        ui.root.dataset.sbstoryView = state.view;
+        ui.character.hidden = state.view !== 'character';
+        const views = h('div', 'sbstory-workshop-segmented sbstory-workshop-views', '', { role: 'group', 'aria-label': 'Workshop view' });
+        for (const item of WORKSHOP_VIEWS) {
+            const tab = h('button', 'menu_button sbstory-workshop-button sbstory-workshop-view', item.label, {
+                type: 'button',
+                'data-view': item.id,
+                'aria-pressed': item.id === state.view ? 'true' : 'false',
+            });
+            tab.addEventListener('mousedown', event => event.preventDefault());
+            tab.addEventListener('click', () => setView(item.id));
+            views.append(tab);
+        }
+        ui.switcher.append(views);
+        if (state.view !== 'editorial') return;
+        const toggle = iconButton('fa-plug', 'Connections', 'sbstory-workshop-profiles-toggle', { 'aria-expanded': state.profilesOpen ? 'true' : 'false' });
+        toggle.addEventListener('click', () => {
+            state.profilesOpen = !state.profilesOpen;
+            if (state.profilesOpen) void loadAssistantProfiles();
+            bump('switcher');
+        });
+        ui.switcher.append(toggle);
+        if (state.profilesOpen) ui.switcher.append(profilesPanel());
+    },
+    handoff(ui) {
+        ui.handoff.replaceChildren();
+        const handoff = state.noteHandoff;
+        ui.handoff.hidden = !handoff;
+        if (!handoff) return;
+        ui.handoff.append(h('p', 'sbstory-workshop-preview-title', 'Send to Author\'s Note'));
+        ui.handoff.append(h('p', 'sbstory-workshop-handoff-text', excerpt(handoff.text, 320)));
+        const hasNote = Boolean(String(handoff.current ?? '').trim());
+        ui.handoff.append(h('p', 'sbstory-workshop-handoff-note', hasNote ? 'Add it after the current note, or replace the note?' : 'The Author\'s Note is empty. This becomes the note.'));
+        const row = h('div', 'sbstory-workshop-preview-actions');
+        const append = h('button', 'menu_button menu_button_primary sbstory-workshop-apply sbstory-workshop-note-append', hasNote ? 'Append' : 'Send', { type: 'button' });
+        append.addEventListener('click', () => void sendNoteHandoff('append'));
+        row.append(append);
+        if (hasNote) {
+            const replace = iconButton('fa-right-left', 'Replace', 'sbstory-workshop-note-replace');
+            replace.addEventListener('click', () => void sendNoteHandoff('replace'));
+            row.append(replace);
+        }
+        const cancel = iconButton('fa-xmark', 'Cancel', 'sbstory-workshop-note-cancel');
+        cancel.addEventListener('click', () => {
+            state.noteHandoff = null;
+            bump('handoff');
+        });
+        row.append(cancel);
+        ui.handoff.append(row);
+    },
     personas(ui) {
         ui.personas.replaceChildren();
         const mode = getMode();
@@ -1291,7 +1405,15 @@ const PAINTERS = {
         }
         if (state.notice) {
             ui.status.classList.add('is-notice');
-            ui.status.textContent = state.notice;
+            if (!state.undo || state.undo.notice !== state.notice) {
+                ui.status.textContent = state.notice;
+                return;
+            }
+            ui.status.classList.add('has-undo');
+            const undo = iconButton('fa-rotate-left', 'Undo', 'sbstory-workshop-undo');
+            undo.disabled = state.undo.busy === true;
+            undo.addEventListener('click', () => void undoRevision());
+            ui.status.append(h('span', 'sbstory-workshop-status-text', state.notice), undo);
             return;
         }
         if (state.busy && state.turn) {
@@ -1380,6 +1502,13 @@ function renderNote(note) {
         const preview = iconButton('fa-pen', `Preview & Apply ${handoffs.revisions.length === 1 ? 'Revision' : 'Revisions'}`, 'sbstory-workshop-revise');
         preview.addEventListener('click', () => void openRevisionPreview(handoffs.revisions));
         footer.append(preview);
+    }
+    if (!live && text.trim() && note.state !== 'failed' && note.state !== 'unconfirmed') {
+        const codex = iconButton('fa-book', 'Save to Codex', 'sbstory-workshop-codex');
+        codex.addEventListener('click', () => void saveIdeaToCodex(text));
+        const handoff = iconButton('fa-feather', 'Send to Author\'s Note', 'sbstory-workshop-note-handoff');
+        handoff.addEventListener('click', () => void openNoteHandoff(text));
+        footer.append(codex, handoff);
     }
     article.append(footer);
     return article;
@@ -1729,13 +1858,13 @@ function buildGenders() {
     return Object.fromEntries(ROOM_ORDER.map(id => [id, getAssistantGender(id)]));
 }
 
-async function acknowledgeConnection(session, persona) {
-    const connection = effectiveConnection(session, persona, state.override);
+async function acknowledgeConnection(session, persona, override = state.override) {
+    const connection = effectiveConnection(session, persona, override);
     if (connection?.kind !== 'current') return null;
     const custom = state.deps.acknowledgeConnection;
     if (typeof custom === 'function') return (await custom()) ?? null;
     try {
-        const host = await import('../../../../script.js');
+        const host = await import('../../../../../script.js');
         try {
             return host.getActiveGenerationAcknowledgement();
         } catch {
@@ -1890,7 +2019,8 @@ async function runStep({ prompt, chip, index, total, step, notes }) {
     if (!session) throw new Error('The Workshop thread could not be created.');
     const latest = await callGetter('getWorkshopConnection');
     if (latest !== undefined) state.override = normaliseConnectionOverride(latest);
-    const changes = planSpeakerChanges(session, step.persona, state.override);
+    const speaker = await assistantOverride(step.persona);
+    const changes = planSpeakerChanges(session, step.persona, speaker);
     if (changes) {
         const result = await api.updateSession(state.wire, session.id, changes);
         if (result?.bucket) applyBucket(result.bucket);
@@ -1899,7 +2029,7 @@ async function runStep({ prompt, chip, index, total, step, notes }) {
     if (!manuscript.trim()) state.notice = 'No manuscript to share yet, so the Workshop only saw your question.';
     else if (truncated) state.notice = 'The manuscript is longer than the Workshop can share, so part of it was left out.';
     bump('status');
-    const acknowledgement = await acknowledgeConnection(session, step.persona);
+    const acknowledgement = await acknowledgeConnection(session, step.persona, speaker);
     const body = buildWorkshopRequest({
         submissionKey: api.newSubmissionKey(),
         source: state.wire,
@@ -2019,16 +2149,225 @@ async function applyPreview() {
         bump('status');
         return;
     }
+    const before = await readCurrentProse();
     try {
         const outcome = await apply({ text: preview.text, revisions: preview.applicable, results: preview.results });
         if (outcome === false) throw new Error('The manuscript could not be updated.');
         state.notice = preview.applicable.length === 1 ? 'Applied 1 change to the manuscript.' : `Applied ${preview.applicable.length} changes to the manuscript.`;
+        state.undo = { notice: state.notice, before, after: preview.text, busy: false };
         state.preview = null;
         state.error = '';
     } catch (error) {
+        state.undo = null;
         state.error = `The manuscript could not be updated. ${describeError(error)}`.trim();
     }
     bump('preview', 'status');
+}
+
+/** Restores the manuscript as it was before the last applied revision, then forgets the undo. */
+async function undoRevision() {
+    const undo = state.undo;
+    if (!undo || undo.busy) return;
+    const restore = state.deps.undoManuscriptRevision;
+    if (typeof restore !== 'function') {
+        state.undo = null;
+        state.error = 'Undo is not set up here.';
+        bump('status');
+        return;
+    }
+    undo.busy = true;
+    bump('status');
+    try {
+        const outcome = await restore({ text: undo.before, revised: undo.after });
+        if (outcome === false) throw new Error('The manuscript could not be restored.');
+        state.undo = null;
+        state.error = '';
+        state.notice = 'Undid the revision. The manuscript is back as it was.';
+    } catch (error) {
+        undo.busy = false;
+        state.error = `The revision could not be undone. ${describeError(error)}`.trim();
+    }
+    bump('status');
+}
+
+async function saveIdeaToCodex(text) {
+    const save = state.deps.saveToCodex;
+    if (typeof save !== 'function') {
+        state.error = 'Saving to the Codex is not set up here.';
+        bump('status');
+        return;
+    }
+    try {
+        const idea = codexIdea(text);
+        await save(idea);
+        state.error = '';
+        state.notice = `Saved "${idea.title}" to the Codex. Check the keys before the next send.`;
+    } catch (error) {
+        state.error = `The idea could not be saved to the Codex. ${describeError(error)}`.trim();
+    }
+    bump('status');
+}
+
+async function sendNoteHandoff(mode) {
+    const handoff = state.noteHandoff;
+    if (!handoff) return;
+    const send = state.deps.sendToAuthorsNote;
+    if (typeof send !== 'function') {
+        state.noteHandoff = null;
+        state.error = 'Sending to the Author\'s Note is not set up here.';
+        bump('handoff', 'status');
+        return;
+    }
+    try {
+        await send(handoff.text, { mode: mode === 'replace' ? 'replace' : 'append' });
+        state.noteHandoff = null;
+        state.error = '';
+        state.notice = mode === 'replace' ? 'Replaced the Author\'s Note.' : 'Added to the Author\'s Note.';
+    } catch (error) {
+        state.error = `The Author's Note could not be updated. ${describeError(error)}`.trim();
+    }
+    bump('handoff', 'status');
+}
+
+async function openNoteHandoff(text) {
+    let current = '';
+    try {
+        current = String((await state.deps.getAuthorsNote?.()) ?? '');
+    } catch {
+        current = '';
+    }
+    state.noteHandoff = { text: noteHandoffText(text), current };
+    bump('handoff');
+}
+
+// ---------------------------------------------------------------------------
+// Views and per-assistant connections
+// ---------------------------------------------------------------------------
+
+function setView(view) {
+    const next = view === 'character' ? 'character' : 'editorial';
+    if (state.view === next) return;
+    state.view = next;
+    bump('switcher');
+    if (next === 'character') void mountCharacterChat();
+}
+
+function characterChat() {
+    if (state.charChat) return state.charChat;
+    const deps = state.deps;
+    const extra = deps.characterChat && typeof deps.characterChat === 'object' ? deps.characterChat : {};
+    const pick = (...names) => names.map(name => deps[name]).find(value => typeof value === 'function');
+    state.charChat = createCharacterChat({
+        getPassages: pick('getStoryPassages'),
+        getChapters: pick('getChapters'),
+        getSummariesBefore: pick('getSummariesBefore'),
+        getCharacters: pick('getStoryCharacters'),
+        getRoleBinding: pick('getRoleBinding'),
+        getRoleTemperature: pick('getRoleTemperature'),
+        isBusy: pick('isBusy'),
+        ...extra,
+    });
+    return state.charChat;
+}
+
+async function mountCharacterChat() {
+    const target = state.ui?.character;
+    if (!target) return null;
+    try {
+        await characterChat().render(target);
+    } catch (error) {
+        console.warn('[Story Mode] Character Chat could not open', error);
+        const failure = h('p', 'sbstory-charchat-status is-error', `Character Chat could not open. ${describeError(error)}`.trim());
+        failure.setAttribute('role', 'alert');
+        target.replaceChildren(failure);
+    }
+    return state.charChat;
+}
+
+/** Switches to Character Chat locked at a passage (or the latest one with `null`). */
+export async function openCharacterChat(mesId = null) {
+    try {
+        state.deps.openWorkshopTab?.();
+    } catch (error) {
+        console.warn('[Story Mode] The Workshop tab could not open', error);
+    }
+    state.view = 'character';
+    bump('switcher');
+    if (state.ui) paint();
+    const chat = await mountCharacterChat();
+    chat?.openAtCutoff(mesId);
+    return chat;
+}
+
+async function loadAssistantProfiles() {
+    const lister = state.deps.listConnectionProfiles;
+    try {
+        const listed = typeof lister === 'function' ? await lister() : [];
+        state.profiles = (Array.isArray(listed) ? listed : []).filter(item => item && typeof item.id === 'string' && item.id);
+    } catch {
+        state.profiles = [];
+    }
+    const getter = state.deps.getAssistantProfile;
+    const next = {};
+    for (const persona of ROOM_ORDER) {
+        try {
+            const value = typeof getter === 'function' ? await getter(persona) : null;
+            if (typeof value === 'string' && value.trim()) next[persona] = value.trim();
+        } catch {
+            continue;
+        }
+    }
+    state.assistantProfiles = next;
+    bump('switcher');
+}
+
+function profilesPanel() {
+    const panel = h('div', 'sbstory-workshop-profiles', '', { role: 'group', 'aria-label': 'Connection for each assistant' });
+    panel.append(h('p', 'sbstory-workshop-profiles-note', 'Give Miso, Taro or Nori a connection of their own. Workshop connection uses the Workshop role.'));
+    for (const persona of WORKSHOP_PERSONAS) {
+        const field = h('label', 'sbstory-workshop-profile-field');
+        field.append(h('span', 'sbstory-workshop-profile-name', persona.name));
+        const select = h('select', 'sbstory-workshop-profile-select', '', { 'data-assistant': persona.id, 'aria-label': `${persona.name} connection` });
+        select.append(h('option', '', 'Workshop connection', { value: '' }));
+        for (const profile of state.profiles) select.append(h('option', '', profile.name || profile.id, { value: profile.id }));
+        const current = state.assistantProfiles[persona.id] ?? '';
+        if (current && !state.profiles.some(profile => profile.id === current)) select.append(h('option', '', 'Saved profile (not found)', { value: current }));
+        select.value = current;
+        select.disabled = state.busy;
+        select.addEventListener('change', () => void saveAssistantProfile(persona.id, select.value));
+        field.append(select);
+        panel.append(field);
+    }
+    return panel;
+}
+
+async function saveAssistantProfile(persona, profileId) {
+    const setter = state.deps.setAssistantProfile;
+    if (typeof setter !== 'function') {
+        state.error = 'Per-assistant connections are not set up here.';
+        bump('status');
+        return;
+    }
+    try {
+        await setter(persona, profileId);
+        if (profileId) state.assistantProfiles[persona] = profileId;
+        else delete state.assistantProfiles[persona];
+        state.error = '';
+        state.notice = profileId ? `${personaName(persona)} now uses its own connection.` : `${personaName(persona)} uses the Workshop connection again.`;
+    } catch (error) {
+        state.error = `The connection could not be saved. ${describeError(error)}`.trim();
+    }
+    bump('switcher', 'status');
+}
+
+async function assistantOverride(persona) {
+    const getter = state.deps.getAssistantProfile;
+    if (typeof getter !== 'function') return state.override;
+    try {
+        return speakerConnection(state.override, await getter(persona));
+    } catch {
+        return state.override;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2062,12 +2401,18 @@ function stopWatch() {
  * - `getPaperToken()`: accepted for the host's paper context; the Workshop does not depend on it.
  * - `getScratchpadSource()`: the Scratchpad source to use, instead of the open chat.
  * - `acknowledgeConnection()`: supplies the active-connection acknowledgement instead of the host's save flow.
+ * - `undoManuscriptRevision({ text, revised })`: restores the manuscript from before the last applied revision.
+ * - `saveToCodex({ title, content, keys })`, `sendToAuthorsNote(text, { mode })`, `getAuthorsNote()`: note handoffs.
+ * - `getAssistantProfile(id)`, `setAssistantProfile(id, profileId)`, `listConnectionProfiles()`: per-assistant connections.
+ * - `getStoryPassages()`, `getStoryCharacters()`, `getChapters()`, `getSummariesBefore(mesId)`, `characterChat`: Character Chat.
  *
- * Returns `{ stop, refresh, setMode }`.
+ * Returns `{ stop, refresh, setMode, openCharacterChat }`.
  */
 export function installWorkshop(deps = {}) {
     stopWatch();
     cancelPaint();
+    state.stopOpener?.();
+    state.charChat?.stop?.();
     const previous = state.onGenderChange;
     if (previous && typeof window !== 'undefined') window.removeEventListener('neconyan:assistant-gender-changed', previous);
     state.unregister?.();
@@ -2094,7 +2439,15 @@ export function installWorkshop(deps = {}) {
         preview: null,
         confirmClear: false,
         override: null,
-        versions: { personas: 0, thread: 0, chips: 0, messages: 0, preview: 0, composer: 0, status: 0 },
+        view: 'editorial',
+        undo: null,
+        noteHandoff: null,
+        assistantProfiles: {},
+        profiles: [],
+        profilesOpen: false,
+        charChat: null,
+        stopOpener: setCharacterChatOpener(mesId => void openCharacterChat(mesId)),
+        versions: { switcher: 0, personas: 0, thread: 0, chips: 0, messages: 0, handoff: 0, preview: 0, composer: 0, status: 0 },
         painted: {},
         unregister: null,
         onGenderChange: null,
@@ -2123,6 +2476,10 @@ export function installWorkshop(deps = {}) {
             if (state.onGenderChange && typeof window !== 'undefined') window.removeEventListener('neconyan:assistant-gender-changed', state.onGenderChange);
             state.onGenderChange = null;
             cancelPaint();
+            state.stopOpener?.();
+            state.stopOpener = null;
+            state.charChat?.stop?.();
+            state.charChat = null;
             state.ui = null;
             state.busy = false;
         },
@@ -2131,6 +2488,9 @@ export function installWorkshop(deps = {}) {
         },
         setMode(mode) {
             setMode(mode);
+        },
+        openCharacterChat(mesId = null) {
+            return openCharacterChat(mesId);
         },
     };
 }

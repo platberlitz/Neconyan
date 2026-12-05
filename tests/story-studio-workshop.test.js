@@ -564,6 +564,97 @@ describe('installWorkshop', () => {
         expect(applied.results).toEqual([expect.objectContaining({ applied: true })]);
         expect(applied.revisions).toEqual([expect.objectContaining({ action: 'replace' })]);
     });
+
+    test('an applied revision offers a one-click Undo that restores the text before it', async () => {
+        const applyManuscriptRevision = jest.fn(async () => ({ applied: 1 }));
+        const undoManuscriptRevision = jest.fn(async () => ({ reverted: true }));
+        api.readBucket.mockResolvedValue({ bucket: bucketWith([{ id: 'a1', role: 'assistant', assistant: 'miso', text: '```story-studio-revision\n' + revision + '\n```', state: 'done' }]) });
+        mount({ applyManuscriptRevision, undoManuscriptRevision });
+        await handle.refresh();
+        await flush();
+        const panel = document.getElementById('sbstory-inspector-workshop');
+        panel.querySelectorAll('sbstory-workshop-revision-card')[0].querySelectorAll('sbstory-workshop-revise')[0].dispatchEvent(new Event('click'));
+        await flush();
+        await flush();
+        panel.querySelectorAll('sbstory-workshop-revision')[0].querySelectorAll('sbstory-workshop-apply')[0].dispatchEvent(new Event('click'));
+        await until(() => panel.querySelectorAll('sbstory-workshop-undo').length === 1);
+        const status = panel.querySelectorAll('sbstory-workshop-status')[0];
+        expect(status.classList.contains('has-undo')).toBe(true);
+        expect(status.textContent).toContain('Applied 1 change to the manuscript.');
+        panel.querySelectorAll('sbstory-workshop-undo')[0].dispatchEvent(new Event('click'));
+        await until(() => undoManuscriptRevision.mock.calls.length === 1);
+        expect(undoManuscriptRevision).toHaveBeenCalledWith({ text: prose, revised: 'The gate stood open.\n\nA warm wind came through it.\n\nEdda pulled her coat tighter.' });
+        await until(() => panel.querySelectorAll('sbstory-workshop-undo').length === 0);
+        expect(panel.querySelectorAll('sbstory-workshop-status')[0].textContent).toBe('Undid the revision. The manuscript is back as it was.');
+    });
+
+    test('a finished note hands off to the Codex and to the Author\'s Note after a confirm', async () => {
+        const saveToCodex = jest.fn(async () => ({ world: 'Gate', uid: 4 }));
+        const sendToAuthorsNote = jest.fn(async () => true);
+        const getAuthorsNote = jest.fn(async () => 'Keep it wintry.');
+        const note = '**The brass key**\n\nEdda keeps a brass key from her mother. It opens the north gate.';
+        api.readBucket.mockResolvedValue({ bucket: bucketWith([{ id: 'a1', role: 'assistant', assistant: 'miso', text: note, state: 'done' }]) });
+        mount({ saveToCodex, sendToAuthorsNote, getAuthorsNote });
+        await handle.refresh();
+        await flush();
+        const panel = document.getElementById('sbstory-inspector-workshop');
+        panel.querySelectorAll('sbstory-workshop-codex')[0].dispatchEvent(new Event('click'));
+        await until(() => saveToCodex.mock.calls.length === 1);
+        expect(saveToCodex).toHaveBeenCalledWith(expect.objectContaining({ title: 'The brass key', keys: ['The brass key'], content: expect.stringContaining('Edda keeps a brass key') }));
+        await until(() => panel.querySelectorAll('sbstory-workshop-status')[0].textContent.includes('Saved "The brass key" to the Codex.'));
+
+        panel.querySelectorAll('sbstory-workshop-note-handoff')[0].dispatchEvent(new Event('click'));
+        await until(() => panel.querySelectorAll('sbstory-workshop-note-replace').length === 1);
+        expect(sendToAuthorsNote).not.toHaveBeenCalled();
+        expect(panel.querySelectorAll('sbstory-workshop-note-append')[0].textContent).toBe('Append');
+        panel.querySelectorAll('sbstory-workshop-note-replace')[0].dispatchEvent(new Event('click'));
+        await until(() => sendToAuthorsNote.mock.calls.length === 1);
+        expect(sendToAuthorsNote).toHaveBeenCalledWith(expect.stringContaining('Edda keeps a brass key'), { mode: 'replace' });
+        await until(() => panel.querySelectorAll('sbstory-workshop-handoff')[0].hidden === true);
+    });
+
+    test('switches between Editorial and Character Chat without leaving the pane', async () => {
+        mount({ getStoryPassages: () => [{ mesId: 0, text: 'The gate stood open.' }], getStoryCharacters: () => [{ name: 'Edda', traits: 'Stubborn.' }] });
+        await handle.refresh();
+        await flush();
+        const panel = document.getElementById('sbstory-inspector-workshop');
+        const root = panel.querySelectorAll('sbstory-workshop')[0];
+        const views = panel.querySelectorAll('sbstory-workshop-view');
+        expect(views.map(view => view.textContent)).toEqual(['Editorial', 'Character Chat']);
+        expect(root.dataset.sbstoryView).toBe('editorial');
+        views[1].dispatchEvent(new Event('click'));
+        await until(() => panel.querySelectorAll('sbstory-charchat').length === 1);
+        expect(root.dataset.sbstoryView).toBe('character');
+        expect(panel.querySelectorAll('sbstory-workshop-character')[0].hidden).toBe(false);
+        expect(api.createSession).not.toHaveBeenCalled();
+        panel.querySelectorAll('sbstory-workshop-view')[0].dispatchEvent(new Event('click'));
+        await until(() => root.dataset.sbstoryView === 'editorial');
+        expect(panel.querySelectorAll('sbstory-workshop-character')[0].hidden).toBe(true);
+    });
+
+    test('a per-assistant connection profile wins over the Workshop connection for that speaker', async () => {
+        const getAssistantProfile = jest.fn(async persona => (persona === 'miso' ? 'miso-profile' : null));
+        mount({ getAssistantProfile });
+        await handle.refresh();
+        await flush();
+        const panel = document.getElementById('sbstory-inspector-workshop');
+        panel.querySelectorAll('sbstory-workshop-input')[0].value = 'Plot twists?';
+        panel.querySelectorAll('sbstory-workshop-composer')[0].dispatchEvent(new Event('submit'));
+        await until(() => api.sendReply.mock.calls.length > 0);
+        expect(getAssistantProfile).toHaveBeenCalledWith('miso');
+        expect(api.updateSession).toHaveBeenCalledWith(expect.anything(), 'thread-1', expect.objectContaining({ settings: expect.objectContaining({ connection: { kind: 'profile', profileId: 'miso-profile' } }) }));
+        expect(workshop.speakerConnection({ kind: 'profile', profileId: 'workshop' }, '')).toEqual({ kind: 'profile', profileId: 'workshop' });
+        expect(workshop.speakerConnection(null, 'taro-profile')).toEqual({ kind: 'profile', profileId: 'taro-profile' });
+    });
+
+    test('shares active Codex entries and Mewmory after the prose, within the budget', () => {
+        const text = fitStoryManuscript({ prose, codex: 'Brass key (key): opens the north gate.', memory: 'Edda (pinned): stubborn.' }).text;
+        expect(text.indexOf(prose)).toBe(0);
+        expect(text).toContain('[Active Codex entries]\nBrass key (key): opens the north gate.');
+        expect(text).toContain('[Mewmory: what the story remembers]\nEdda (pinned): stubborn.');
+        const huge = fitStoryManuscript({ prose, codex: 'x'.repeat(400 * 1024), memory: 'y'.repeat(400 * 1024) });
+        expect(byteLength(huge.text)).toBeLessThanOrEqual(MANUSCRIPT_BUDGET_BYTES);
+    });
 });
 
 // ---------------------------------------------------------------------------
@@ -602,9 +693,9 @@ describe('the Workshop wired into Story Mode', () => {
         if (!container.querySelectorAll('sbstory-workshop').length) registered.at(-1).entry.render(container);
     }
 
-    test('reads the open story: prose, outline, pending beats, rules, direction and the composed Author\'s Note', () => {
+    test('reads the open story: prose, outline, pending beats, rules, direction and the composed Author\'s Note', async () => {
         const deps = createWorkshopDeps(storyHost());
-        expect(deps.getManuscriptContext()).toEqual({
+        expect(await deps.getManuscriptContext()).toEqual({
             prose,
             outline: '- Act one: the gate',
             beats: [expect.objectContaining({ id: 'b1', status: 'pending' })],
@@ -613,7 +704,7 @@ describe('the Workshop wired into Story Mode', () => {
             authorsNote: 'Keep it wintry. Edda is stubborn.',
         });
         expect(composedAuthorsNote({ chatMetadata: { note_prompt: ' Raw note ' } })).toBe('Raw note');
-        const shared = fitStoryManuscript(deps.getManuscriptContext()).text;
+        const shared = fitStoryManuscript(await deps.getManuscriptContext()).text;
         expect(shared).toEqual(expect.stringContaining('Edda finds the key.'));
         expect(shared).not.toContain('Old beat.');
         expect(shared).toEqual(expect.stringContaining('Keep it wintry. Edda is stubborn.'));
