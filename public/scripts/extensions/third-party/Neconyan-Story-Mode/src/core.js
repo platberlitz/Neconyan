@@ -3,6 +3,7 @@
  * so every function is exercised by test/core.test.js.
  */
 import { DEFAULT_PAPER_SETTINGS, normalizePaperSettings } from './papers.js';
+import { normalizeRoleBindings } from './routing.js';
 
 export const SETTINGS_KEY = 'Neconyan-Story-Mode';
 /** chat_metadata key: { enabled, paper?, outline?, beats? } (outline and beats hold headings and notes, never prose) */
@@ -29,6 +30,7 @@ const LEGACY_RULES = '[Story Mode: you and {{user}} are co-writing one continuou
     + 'Write {{length}}, then stop at a natural beat.]';
 const LEGACY_LENGTH_HINT = 'two to four paragraphs';
 
+/** Settings as stored under extensionSettings; every key is always present after normalisation. */
 export const DEFAULT_SETTINGS = Object.freeze({
     defaultOn: false,
     /** Optional shade on the model's text. Off: the text sits on the theme's own chat background. */
@@ -44,6 +46,10 @@ export const DEFAULT_SETTINGS = Object.freeze({
     allowedAgents: Object.freeze([]),
     ...DEFAULT_PAPER_SETTINGS,
     zen: false,
+    /** Saved-connection routing per request role (see routing.js). Empty means every request follows the active connection. */
+    roleBindings: Object.freeze({}),
+    /** Underline lorebook and memory entity names inside the prose. */
+    entityHighlight: true,
 });
 
 function nonEmptyText(value, fallback) {
@@ -75,6 +81,8 @@ export function normalizeSettings(raw) {
         transformsUseFullContext: source.transformsUseFullContext === true,
         agentGate: source.agentGate === true,
         allowedAgents: Array.isArray(source.allowedAgents) ? [...new Set(source.allowedAgents.filter((id) => typeof id === 'string' && id))] : [],
+        roleBindings: normalizeRoleBindings(source.roleBindings),
+        entityHighlight: source.entityHighlight !== false,
     };
 }
 
@@ -138,6 +146,22 @@ export function getCuts(message) {
         previous = cut;
     }
     return [...cuts];
+}
+
+/**
+ * Moves a block's cut offsets past a text edit at [start, end).
+ * Returns null when a cut sits inside the edited range, so the caller drops the cuts instead of guessing.
+ */
+export function adjustCuts(cuts, start, end, replacementLength) {
+    const list = Array.isArray(cuts) ? cuts : [];
+    if (list.length === 0) {
+        return [];
+    }
+    const delta = replacementLength - (end - start);
+    if (list.some((cut) => cut > start && cut < end)) {
+        return null;
+    }
+    return list.map((cut) => (cut >= end ? cut + delta : cut));
 }
 
 /** Who wrote a block: the model, the user, or the user with the model's continuation appended. */
@@ -271,7 +295,14 @@ export const TRANSFORMS = Object.freeze({
     rewrite: 'Rewrite the passage for clarity and flow while keeping its meaning, voice, tense and point of view.',
     expand: 'Expand the passage with more concrete detail while keeping its intent, continuity and point of view.',
     compress: 'Compress the passage to a tighter version while keeping its essential meaning and continuity.',
+    rephrase: 'Rephrase the passage with different wording while keeping its meaning, tone and point of view.',
+    show: 'Rewrite the passage as scene: replace told statements with concrete action, sensation and detail a reader can see and hear.',
+    dialogue: 'Polish the dialogue in the passage: keep what is said and who says it, make the lines sound spoken, and tighten the tags.',
+    tone: 'Shift the tone of the passage while keeping its events, characters and point of view.',
 });
+
+/** Quick tones offered with the Tone Shift action. */
+export const TONES = Object.freeze(['Tense', 'Tender', 'Melancholic', 'Wry', 'Vivid']);
 
 export const TRANSFORM_SYSTEM = 'You are a line editor working inside a manuscript. Change only the passage you are given; '
     + 'the text around it is context and must not be repeated. Reply with the replacement passage only: no preamble, no quotes, no notes.';
@@ -321,10 +352,18 @@ export function formatDuration(milliseconds) {
     return rem > 0 ? `${m}m ${rem}s` : `${m}m`;
 }
 
-export function buildTransformPrompt(kind, { before = '', selection = '', after = '', instruction = '' } = {}) {
-    const guidance = kind === 'custom'
+/**
+ * Builds the prompt for one selection transform.
+ * `tone` names the target tone for the `tone` kind; `instruction` is the writer's own guidance for `custom`.
+ */
+export function buildTransformPrompt(kind, { before = '', selection = '', after = '', instruction = '', tone = '' } = {}) {
+    let guidance = kind === 'custom'
         ? (String(instruction ?? '').trim() || 'Improve the passage.')
         : (TRANSFORMS[kind] ?? TRANSFORMS.rewrite);
+    const wantedTone = String(tone ?? '').trim();
+    if (kind === 'tone' && wantedTone) {
+        guidance = `${TRANSFORMS.tone} Target tone: ${wantedTone}.`;
+    }
     const parts = [guidance];
     if (before) {
         parts.push(`Text before the passage:\n${before}`);

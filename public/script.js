@@ -10034,6 +10034,9 @@ function removeLastMessage(messageId = null) {
  * @property {boolean} [preserveLastMessage] Whether regeneration should retain the last assistant message as context.
  * @property {ChatMessage} [companionHistoryTarget] Rewrite target whose Companion output must stay excluded during recursive tool calls.
  * @property {boolean} [skipNativeRoleplay] Omit for browser-first routing with required server exceptions; true forces browser generation, false requests a background workflow.
+ * @property {string} [connectionProfileId] A saved Connection Manager profile a Story passage reads on the server. Other workflows ignore it.
+ * @property {string} [presetName] An optional chat completion preset that passage uses with its saved connection.
+ * @property {string} [connectionRole] An optional label the server records for the role the saved connection serves.
  */
 
 /**
@@ -10190,7 +10193,7 @@ function consumePendingUserMessageExtra(message) {
     pendingUserMessageExtra = null;
 }
 
-export async function Generate(type, { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema = null, depth = 0, suppressUserMessage = false, cacheScope = null, preserveLastMessage = false, companionHistoryTarget = null, suppressAutoContinue = false, maxOutputTokens = 0, responseLength = null, preserveReasoningBudget = false, skipNativeRoleplay, preparedNativeRoleplay = null, mewmoryCatchUpOverride } = {}, dryRun = false) {
+export async function Generate(type, { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema = null, depth = 0, suppressUserMessage = false, cacheScope = null, preserveLastMessage = false, companionHistoryTarget = null, suppressAutoContinue = false, maxOutputTokens = 0, responseLength = null, preserveReasoningBudget = false, skipNativeRoleplay, preparedNativeRoleplay = null, mewmoryCatchUpOverride, connectionProfileId = null, presetName = null, connectionRole = null } = {}, dryRun = false) {
     const namingCommit = getPendingChatNameCommit();
     if (!dryRun && namingCommit) await namingCommit;
     if (!dryRun && (isChatNavigationBlocked() || signal?.aborted)) {
@@ -10444,7 +10447,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         if (nativeRoleplay) {
             const native = await nativeRoleplay.workflows.runNativeRoleplayGeneration(type, { page: nativeRoleplay.page, committed: nativeReplacement,
                 maxOutputTokens, jsonSchema, force_chid, force_name2, quiet_prompt, depth, cacheScope, suppressUserMessage,
-                preserveLastMessage, signal, skipNativeRoleplay: false });
+                preserveLastMessage, signal, skipNativeRoleplay: false, connectionProfileId, presetName, connectionRole });
             if (native) return native;
             // A committed replacement never falls back: the message the host would
             // have deleted is still there, so the browser path would generate twice.
@@ -23447,6 +23450,8 @@ jQuery(async function () {
             '#neconyan-chat-link-settings',
             '#neconyan-purrks-popover',
             '#sb-bottom-chat-purrks-btn',
+            // Story Mode's floating selection tools, preview cards and popovers sit over open panes and must not close them on press.
+            '.sbstory-float',
             // Companion windows float beside every drawer and must not close them on press.
             '.ica--cwin',
             '#floatingPrompt',

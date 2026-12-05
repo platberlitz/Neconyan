@@ -3,11 +3,6 @@
    and the bundled mobile paper theme (≤768px) forces bubbles on `.mes` with !important,
    so the reskin mirrors that specificity and relies on loading later. */
 
-body.sbstory {
-    /* ResizeObserver reserves the actual rewrite-row height, including wrapped controls and status. */
-    --sbstory-row-slot: 0px;
-}
-
 /* ---------------------------------------------------------------- story bar (above the composer) */
 
 /* The bar states its own width: themes turn #send_form into a centred column (Moonlit Echoes with
@@ -213,7 +208,6 @@ body.sbstory {
         }
     }
 
-    .sbstory-transforms .sbstory-tbtn,
     .sbstory-dialog .sbstory-dialog-btn,
     .sbstory-dialog .sbstory-thought-copy {
         min-width: 44px;
@@ -442,58 +436,11 @@ body.sbstory #chat .mes .edit_textarea {
     line-height: 1.6 !important;
     color: inherit !important;
     caret-color: var(--color-primary, var(--sb-accent, currentColor));
-    /* revealEditor() scrolls the box to the chat's bottom edge; keep the rewrite row's slot clear
-       under it, or the row sticks up over a short box the moment text is selected. */
-    scroll-margin-bottom: var(--sbstory-row-slot);
-}
-
-/* The slot only exists if there is something to scroll into: while the last block is being edited
-   nothing follows it, so the block itself carries the room. The host's textarea id lifts this above
-   the manuscript padding rule (both !important). */
-body.sbstory #chat .mes.last_mes:has(#curEditTextarea) {
-    padding-bottom: calc(var(--sbstory-row-slot) + 0.85em) !important;
 }
 
 body.sbstory #chat .mes .edit_textarea:focus-visible {
     outline: none;
     box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--sb-focus-ring, var(--SmartThemeQuoteColor)) 70%, transparent) !important;
-}
-
-/* ---------------------------------------------------------------- rewrite row (under the edit box while text is selected) */
-
-.sbstory-transforms {
-    position: -webkit-sticky;
-    position: sticky;
-    bottom: 4px;
-    z-index: 2;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px;
-    margin: 8px 0 0;
-    padding: 4px;
-    border-radius: var(--sb-radius-sm, 10px);
-    /* The theme tint is ~90% opaque; drop its alpha so the text underneath does not ghost through. */
-    background: var(--SmartThemeBlurTintColor);
-    background: rgb(from var(--SmartThemeBlurTintColor) r g b);
-    box-shadow: 0 4px 8px color-mix(in srgb, var(--SmartThemeShadowColor, #000) 16%, transparent);
-}
-
-.sbstory-transforms[hidden] {
-    display: none;
-}
-
-.sbstory-transforms .sbstory-stop[hidden] {
-    display: none;
-}
-
-/* The status is a <small>, so the host's hint styling applies. */
-.sbstory-transforms .sbstory-tstatus {
-    flex-basis: 100%;
-}
-
-.sbstory-transforms .sbstory-tstatus:empty {
-    display: none;
 }
 
 /* ---------------------------------------------------------------- settings drawer */
@@ -1077,10 +1024,25 @@ html body.sbstory.sbstory-studio #sbstory-studio-header {
     align-items: center;
     gap: 6px;
     min-width: 0;
+    flex: 0 1 auto;
+    max-width: 50%;
 }
 
 #sbstory-preset-slot:empty {
     display: none;
+}
+
+/* The switch shows the active profile name, which can be long: it gives way to the title. */
+#sbstory-preset-slot .sbstory-route-trigger {
+    min-width: 0;
+    max-width: 100%;
+}
+
+#sbstory-preset-slot .sbstory-route-trigger .sbstory-chip-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .sbstory-chip {
@@ -1757,6 +1719,10 @@ html body.sbstory.sbstory-studio #sbstory-binder {
         display: none;
     }
 
+    .sbstory-header #sbstory-preset-slot .sbstory-route-trigger {
+        min-width: 44px;
+    }
+
     .sbstory-title {
         font-size: 0.95em;
     }
@@ -1827,6 +1793,666 @@ html body.sbstory.sbstory-studio #sbstory-binder {
     }
 }
 
+/* ---------------------------------------------------------------- floating tools (Phase 3)
+   The selection toolbar, its diff preview, the connection popover and the name card are
+   body-level fixed surfaces, so they escape the panes' clipping and scroll with nothing.
+   Buttons here sit outside #sheld, so they restate the paper fill and the accent themselves. */
+
+.sbstory-float {
+    position: fixed;
+    z-index: var(--sb-z-popout, 4000);
+    box-sizing: border-box;
+    color: var(--sbst-ink, var(--neco-ink));
+    background: var(--sbst-raised, var(--neco-surface));
+    border: 1px solid var(--sbst-border, var(--sb-shell-border, var(--SmartThemeBorderColor)));
+    border-radius: 14px;
+    box-shadow: 0 12px 32px rgb(0 0 0 / 22%);
+    font-family: var(--sbst-font, inherit);
+    font-size: 0.92em;
+    line-height: 1.5;
+}
+
+.sbstory-float[hidden],
+.sbstory-float [hidden],
+.sbstory-float .menu_button.sbstory-chip[hidden] {
+    display: none;
+}
+
+.sbstory-float .menu_button.sbstory-chip {
+    min-height: 34px;
+    padding: 4px 11px;
+    border: 1px solid var(--sbst-border, var(--SmartThemeBorderColor));
+    border-radius: var(--sb-radius-button, 10px);
+    background: var(--sbst-raised, var(--neco-surface));
+    color: var(--sbst-ink, var(--neco-ink));
+    box-shadow: none;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.sbstory-float .menu_button.sbstory-chip:hover:not(:disabled) {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 12%, var(--sbst-raised, var(--neco-surface)));
+}
+
+.sbstory-float .menu_button.sbstory-chip[aria-pressed="true"] {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 22%, var(--sbst-raised, var(--neco-surface)));
+}
+
+/* The one accent fill: accepting a rewrite. */
+.sbstory-float .menu_button.sbstory-chip.sbstory-diff-accept {
+    border-color: var(--neco-ginger);
+    background: var(--neco-ginger);
+    color: var(--neco-on-accent);
+}
+
+.sbstory-float .menu_button.sbstory-chip.sbstory-diff-accept:hover:not(:disabled) {
+    background: var(--neco-ginger-hover, var(--neco-ginger));
+}
+
+.sbstory-float .menu_button.sbstory-chip:focus-visible,
+.sbstory-float input:focus-visible,
+.sbstory-float select:focus-visible {
+    outline: 2px solid var(--neco-ginger);
+    outline-offset: 2px;
+}
+
+.sbstory-toolbar {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-width: calc(100vw - 16px);
+    padding: 6px;
+}
+
+.sbstory-toolbar-row,
+.sbstory-toolbar-extra,
+.sbstory-toolbar-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+}
+
+.sbstory-toolbar-row[hidden],
+.sbstory-toolbar-extra[hidden],
+.sbstory-toolbar-foot[hidden] {
+    display: none;
+}
+
+.sbstory-tstatus {
+    flex: 1 1 100%;
+    min-height: 1.2em;
+    margin: 0 4px;
+    font-size: 0.86em;
+    color: var(--sbst-muted, var(--neco-muted));
+}
+
+.sbstory-tstatus:empty {
+    display: none;
+}
+
+.sbstory-float input.sbstory-instruction,
+.sbstory-float select.sbstory-select {
+    box-sizing: border-box;
+    min-height: 34px;
+    min-width: 0;
+    flex: 1 1 180px;
+    padding: 4px 10px;
+    border: 1px solid var(--sbst-border, var(--SmartThemeBorderColor));
+    border-radius: var(--sb-radius-button, 10px);
+    background: var(--sbst-raised, var(--neco-surface));
+    color: var(--sbst-ink, var(--neco-ink));
+    font: inherit;
+}
+
+.sbstory-custom-instruction {
+    display: flex;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.sbstory-tone-chips {
+    display: flex;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+/* The hidden copy of the editor used to place the toolbar above a phone keyboard. */
+.sbstory-mirror {
+    position: absolute;
+    left: 0;
+    top: 0;
+    visibility: hidden;
+    pointer-events: none;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+}
+
+.sbstory-diff {
+    width: min(560px, calc(100vw - 16px));
+    max-height: min(60vh, 520px);
+    display: flex;
+    flex-direction: column;
+    padding: 10px;
+}
+
+.sbstory-diff-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 10px;
+    margin-bottom: 6px;
+}
+
+.sbstory-diff-title {
+    font-family: var(--sbst-heading-font, inherit);
+    font-size: 1.05em;
+    font-weight: 600;
+}
+
+.sbstory-diff-stats,
+.sbstory-diff-count {
+    font-size: 0.84em;
+    color: var(--sbst-muted, var(--neco-muted));
+}
+
+.sbstory-diff-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    margin-bottom: 6px;
+}
+
+.sbstory-diff-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 8px 10px;
+    border: 1px solid var(--sbst-border, var(--SmartThemeBorderColor));
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--sbst-raised, var(--neco-surface)) 70%, transparent);
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+}
+
+.sbstory-diff-body del {
+    background: color-mix(in srgb, var(--sb-color-danger, #fb7185) 18%, transparent);
+    color: inherit;
+    text-decoration: line-through;
+    text-decoration-color: color-mix(in srgb, var(--sb-color-danger, #fb7185) 70%, transparent);
+}
+
+.sbstory-diff-body ins {
+    background: color-mix(in srgb, var(--neco-ginger) 22%, transparent);
+    color: inherit;
+    text-decoration: none;
+}
+
+.sbstory-diff-clean del {
+    display: none;
+}
+
+.sbstory-diff-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.sbstory-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    max-width: calc(100vw - 16px);
+    padding: 8px 10px 8px 14px;
+}
+
+.sbstory-notice-text {
+    flex: 1 1 160px;
+}
+
+/* The connection and routing popover opened from the studio header. */
+
+.sbstory-route {
+    width: min(440px, calc(100vw - 16px));
+    max-height: calc(var(--sb-shell-viewport-height, 100dvh) - 24px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 12px;
+}
+
+.sbstory-route-section + .sbstory-route-section {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--sbst-border, var(--SmartThemeBorderColor));
+}
+
+.sbstory-float.sbstory-route .sbstory-route-section h4.sbstory-route-title {
+    margin: 0 0 4px;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    font-family: var(--sbst-font, inherit);
+    font-size: 0.8em;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--sbst-muted, var(--neco-muted));
+}
+
+.sbstory-route-note {
+    margin: 0 0 8px;
+    font-size: 0.86em;
+    color: var(--sbst-muted, var(--neco-muted));
+}
+
+.sbstory-route-section .sbstory-select {
+    width: 100%;
+    margin-bottom: 6px;
+}
+
+.sbstory-route-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    padding: 6px 0;
+}
+
+.sbstory-route-label {
+    display: flex;
+    flex-direction: column;
+}
+
+.sbstory-route-name {
+    font-weight: 600;
+}
+
+.sbstory-route-hint {
+    font-size: 0.82em;
+    color: var(--sbst-muted, var(--neco-muted));
+}
+
+/* The name card opened from a highlight in the manuscript. */
+
+.sbstory-entity-card {
+    width: min(320px, calc(100vw - 16px));
+    padding: 10px 12px;
+}
+
+.sbstory-entity-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 8px;
+    margin-bottom: 4px;
+}
+
+.sbstory-entity-name {
+    font-family: var(--sbst-heading-font, inherit);
+    font-size: 1.05em;
+}
+
+.sbstory-entity-source {
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--neco-ginger) 18%, transparent);
+    color: var(--sbst-ink, var(--neco-ink));
+    font-size: 0.74em;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.sbstory-entity-summary {
+    max-height: 9em;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    font-size: 0.9em;
+}
+
+.sbstory-entity-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+/* Highlights are spans around text already rendered; the stored message never changes.
+   A lorebook name is underlined solid, a Mewmory name dashed. */
+
+.sbstory-entity-mark {
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--neco-ginger) 10%, transparent);
+    border-bottom: 1.5px solid color-mix(in srgb, var(--neco-ginger) 55%, transparent);
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+}
+
+.sbstory-entity-mark[data-sbstory-entity^="mem:"] {
+    border-bottom-style: dashed;
+}
+
+.sbstory-entity-mark:hover {
+    background: color-mix(in srgb, var(--neco-ginger) 22%, transparent);
+}
+
+/* Codex and Memory panels */
+
+.sbstory-codex-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 8px;
+}
+
+.sbstory-codex-toolbar input[type="search"],
+#sbstory-inspector-codex .sbstory-codex-field input,
+#sbstory-inspector-codex .sbstory-codex-field textarea,
+#sbstory-inspector-memory .sbstory-note-text {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    padding: 6px 9px;
+    border: 1px solid var(--sbst-border);
+    border-radius: var(--sb-radius-button, 10px);
+    background: var(--sbst-raised);
+    color: var(--sbst-ink);
+    font: inherit;
+    font-size: 0.95em;
+}
+
+.sbstory-codex-toolbar input[type="search"] {
+    flex: 1 1 140px;
+    min-height: 34px;
+}
+
+.sbstory-codex-highlight {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.88em;
+    cursor: pointer;
+}
+
+#sbstory-inspector-codex h4.sbstory-codex-heading,
+#sbstory-inspector-memory h4.sbstory-codex-heading {
+    margin: 12px 0 4px;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    font-family: var(--sbst-font);
+    font-size: 0.8em;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--sbst-muted);
+}
+
+.sbstory-codex-note {
+    margin: 4px 0 6px;
+    font-size: 0.86em;
+    color: var(--sbst-muted);
+}
+
+.sbstory-codex-status {
+    min-height: 1.2em;
+    margin: 4px 0;
+    font-size: 0.84em;
+    color: var(--sbst-muted);
+}
+
+.sbstory-codex-status:empty {
+    display: none;
+}
+
+.sbstory-codex-trace {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.sbstory-codex-trace-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 8px;
+    padding: 3px 8px;
+    border-left: 3px solid var(--sbst-border);
+    background: color-mix(in srgb, var(--sbst-raised) 70%, transparent);
+    border-radius: 0 8px 8px 0;
+}
+
+.sbstory-codex-trace-always {
+    border-left-color: var(--neco-ginger);
+}
+
+.sbstory-codex-trace-matched {
+    border-left-color: color-mix(in srgb, var(--neco-ginger) 60%, var(--sbst-border));
+}
+
+.sbstory-codex-trace-chance {
+    border-left-style: dashed;
+}
+
+.sbstory-codex-trace-state {
+    font-size: 0.82em;
+    color: var(--sbst-muted);
+}
+
+.sbstory-codex-list-head {
+    display: flex;
+    justify-content: flex-end;
+}
+
+.sbstory-codex-count {
+    font-size: 0.82em;
+    color: var(--sbst-muted);
+}
+
+.sbstory-codex-books {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 4px 0 6px;
+}
+
+.sbstory-codex-books .menu_button {
+    min-height: 30px;
+    padding: 2px 10px;
+    font-size: 0.84em;
+}
+
+.sbstory-codex-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.sbstory-codex-row {
+    padding: 6px 0;
+    border-top: 1px solid var(--sbst-border);
+}
+
+.sbstory-codex-row-disabled .sbstory-codex-row-text {
+    opacity: 0.6;
+}
+
+.sbstory-codex-row-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.sbstory-codex-row-keys {
+    font-size: 0.82em;
+    color: var(--sbst-muted);
+    overflow-wrap: anywhere;
+}
+
+.sbstory-codex-row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 4px;
+}
+
+.sbstory-codex-row-actions .menu_button,
+.sbstory-codex-form-actions .menu_button,
+.sbstory-codex-create-actions .menu_button,
+.sbstory-memory-actions .menu_button {
+    min-height: 30px;
+    padding: 2px 10px;
+    font-size: 0.84em;
+}
+
+.sbstory-codex-form,
+.sbstory-codex-create {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.sbstory-codex-field {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.sbstory-codex-field textarea,
+.sbstory-codex-create textarea {
+    min-height: 72px;
+    resize: vertical;
+}
+
+.sbstory-codex-field-label {
+    font-size: 0.82em;
+    color: var(--sbst-muted);
+}
+
+.sbstory-codex-form-actions,
+.sbstory-codex-create-actions {
+    display: flex;
+    gap: 6px;
+}
+
+#sbstory-inspector-codex .sbstory-codex-card-instruction {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 84px;
+    padding: 6px 9px;
+    border: 1px solid var(--sbst-border);
+    border-radius: var(--sb-radius-button, 10px);
+    background: var(--sbst-raised);
+    color: var(--sbst-ink);
+    font: inherit;
+    font-size: 0.95em;
+    resize: vertical;
+}
+
+.sbstory-note-preview {
+    margin: 6px 0;
+    padding: 8px 10px;
+    border: 1px solid var(--sbst-border);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--neco-ginger) 8%, var(--sbst-raised));
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    font-size: 0.9em;
+}
+
+.sbstory-note-preview-empty {
+    color: var(--sbst-muted);
+}
+
+.sbstory-memory-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.sbstory-memory-row {
+    padding-top: 6px;
+    border-top: 1px solid var(--sbst-border);
+}
+
+.sbstory-memory-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 0.9em;
+    overflow-wrap: anywhere;
+}
+
+.sbstory-memory-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 4px;
+}
+
+.sbstory-memory-lines {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 4px 0 8px;
+    padding-left: 1.1em;
+    font-size: 0.9em;
+    overflow-wrap: anywhere;
+}
+
+.sbstory-memory-conflict {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.sbstory-memory-conflict > span {
+    color: var(--sbst-muted);
+}
+
+#sbstory-inspector-memory .sbstory-memory-check {
+    align-self: flex-start;
+    margin: 2px 0 6px;
+}
+
+/* Touch screens get full-size targets on every floating and inspector control. */
+@media (pointer: coarse) {
+    .sbstory-float .menu_button.sbstory-chip,
+    .sbstory-float input.sbstory-instruction,
+    .sbstory-float select.sbstory-select,
+    .sbstory-pane .sbstory-codex-books .menu_button,
+    .sbstory-pane .sbstory-memory-actions .menu_button,
+    .sbstory-pane .sbstory-memory-check.menu_button,
+    .sbstory-pane .sbstory-codex-row-actions .menu_button,
+    .sbstory-pane .sbstory-codex-form-actions .menu_button,
+    .sbstory-pane .sbstory-codex-create-actions .menu_button,
+    .sbstory-pane .sbstory-codex-form input,
+    .sbstory-pane .sbstory-codex-create input,
+    .sbstory-pane .sbstory-codex-toolbar input[type="search"],
+    .sbstory-pane .sbstory-codex-highlight {
+        min-height: 44px;
+    }
+
+    .sbstory-float .menu_button.sbstory-chip {
+        min-width: 44px;
+    }
+}
+
 /* ---------------------------------------------------------------- reduced motion
    Every transition above switches off for people who ask for less motion:
    the system setting, or the app's own Reduced Motion switch. */
@@ -1875,6 +2501,14 @@ html body.sbstory.sbstory-studio #sbstory-binder {
     .sbstory-swatch {
         transition: none;
     }
+
+    .sbstory-float .menu_button.sbstory-chip {
+        transition: none;
+    }
+
+    .sbstory-entity-mark {
+        transition: none;
+    }
 }
 
 body.reduced-motion #sbstory-bar .sbstory-btn,
@@ -1887,6 +2521,8 @@ body.reduced-motion .sbstory-chip,
 body.reduced-motion .sbstory-mini,
 body.reduced-motion .sbstory-entry-jump,
 body.reduced-motion .sbstory-beat-row,
-body.reduced-motion .sbstory-swatch {
+body.reduced-motion .sbstory-swatch,
+body.reduced-motion .sbstory-float .menu_button.sbstory-chip,
+body.reduced-motion .sbstory-entity-mark {
     transition: none;
 }
