@@ -7,8 +7,22 @@
  */
 import * as api from './api.js';
 import { button, floatRoot, hideFloat, isFloatOpen, onDismiss, placeFixed, showFloat } from './dom.js';
-import { FOLLOW_ACTIVE_LABEL, ROLE_DEFINITIONS, roleBindingSummary, withRoleBinding } from './routing.js';
+import {
+    FOLLOW_ACTIVE_LABEL,
+    MAX_TEMPERATURE,
+    MIN_TEMPERATURE,
+    ROLE_DEFINITIONS,
+    normalizeTemperature,
+    roleBindingSummary,
+    withRoleBinding,
+    withRoleTemperature,
+} from './routing.js';
 import { registerHeaderSlot } from './studio.js';
+
+/** Fired on document when Edit Prompt Blocks is pressed and no handler was given; the Studio opens Prompts & Debug. */
+export const EDIT_PROMPT_BLOCKS_EVENT = 'sbstory:edit-prompt-blocks';
+/** Shown in an empty temperature field: the role uses its preset's own value. */
+const TEMPERATURE_PLACEHOLDER = 'Preset';
 
 const PRESET_DEFAULT_LABEL = 'Profile default';
 /** Shown when the active connection has no preset list (a text API without saved presets). */
@@ -58,9 +72,23 @@ export function routingRows(bindings, { profiles = [], presetsFor = () => [] } =
     });
 }
 
-/** The bindings after one role's selects change. An empty profile removes the role's binding. */
-export function changeBinding(bindings, role, { connectionProfileId = '', presetName = '' } = {}) {
-    return withRoleBinding(bindings, role, { connectionProfileId, presetName });
+/**
+ * The bindings after one role's selects change. An empty profile removes the role's connection;
+ * the role's temperature stays unless the change names another.
+ */
+export function changeBinding(bindings, role, { connectionProfileId = '', presetName = '', temperature } = {}) {
+    const kept = temperature === undefined ? bindings?.[role]?.temperature : temperature;
+    return withRoleBinding(bindings, role, { connectionProfileId, presetName, temperature: kept });
+}
+
+/** The bindings after a role's temperature field changes; an empty or invalid value inherits the preset's. */
+export function changeTemperature(bindings, role, value) {
+    return withRoleTemperature(bindings, role, normalizeTemperature(value));
+}
+
+/** How many roles use a saved connection of their own (a temperature alone does not count). */
+export function boundRoleCount(bindings) {
+    return Object.values(bindings ?? {}).filter((binding) => binding?.connectionProfileId).length;
 }
 
 /** The short text on the header button: the active profile and its preset. */
@@ -144,9 +172,35 @@ let stopDismiss = null;
 let listeners = null;
 let popover = null;
 let trigger = null;
+/** The phone header's icon button, when the Studio gives it a slot. */
+let phoneTrigger = null;
+/** The button the open popover hangs from. */
+let anchor = null;
+let stopPhoneSlot = null;
+let editPromptBlocks = null;
+let activePresetLabel = '';
 let activeApi = '';
 let subscriptions = [];
 let renderToken = 0;
+
+function triggers() {
+    return [trigger, phoneTrigger].filter((node) => node?.isConnected !== false && node);
+}
+
+/** Opens Prompts & Debug: the handler given to mount(), else an event the Studio listens for. */
+function openPromptBlocks() {
+    close();
+    if (typeof editPromptBlocks === 'function') {
+        editPromptBlocks();
+        return;
+    }
+    document.dispatchEvent(new CustomEvent(EDIT_PROMPT_BLOCKS_EVENT, { detail: { tab: 'prompts' } }));
+}
+
+/** Sets what Edit Prompt Blocks does; null restores the document event. */
+export function setEditPromptBlocksHandler(handler) {
+    editPromptBlocks = typeof handler === 'function' ? handler : null;
+}
 
 function element(tag, className, text = '', attrs = {}) {
     const node = document.createElement(tag);
@@ -183,14 +237,57 @@ async function snapshot() {
 }
 
 function updateTrigger(view) {
-    if (!trigger) return;
     const roles = api.getSettings().roleBindings ?? {};
-    const label = switchLabel({ profileName: view.selected?.name ?? '', presetName: trigger.dataset.preset ?? '', boundRoles: Object.keys(roles).length });
-    // The label keeps its own span so a long preset name trims instead of covering the title,
-    // and phones show only the icon, as with the other header buttons.
-    trigger.replaceChildren(element('i', 'fa-solid fa-plug', '', { 'aria-hidden': 'true' }), element('span', 'sbstory-chip-label', label));
-    trigger.setAttribute('aria-label', label);
-    trigger.title = view.selected ? `Active connection: ${view.selected.name}. Pick another, or route Studio roles.` : 'Pick the connection and presets Studio roles use.';
+    for (const node of triggers()) {
+        const label = switchLabel({ profileName: view.selected?.name ?? '', presetName: activePresetLabel, boundRoles: boundRoleCount(roles) });
+        // The label keeps its own span so a long preset name trims instead of covering the title,
+        // and phones show only the icon, as with the other header buttons.
+        node.replaceChildren(element('i', 'fa-solid fa-plug', '', { 'aria-hidden': 'true' }), element('span', 'sbstory-chip-label', label));
+        node.setAttribute('aria-label', label);
+        node.title = view.selected ? `Active connection: ${view.selected.name}. Pick another, or route Studio roles.` : 'Pick the connection and presets Studio roles use.';
+    }
+}
+
+/** The per-role temperature field and its reset button. Empty means the role uses its preset's value. */
+function temperatureControl(row) {
+    const wrap = element('div', 'sbstory-route-temperature-wrap');
+    const field = element('input', 'text_pole sbstory-route-temperature', '', {
+        type: 'number',
+        inputmode: 'decimal',
+        min: MIN_TEMPERATURE,
+        max: MAX_TEMPERATURE,
+        step: '0.05',
+        placeholder: TEMPERATURE_PLACEHOLDER,
+        'aria-label': `${row.label} temperature`,
+        title: `Temperature for ${row.label} requests only. Empty uses the preset's own value.`,
+        'data-sbstory-role-temperature': row.role,
+        'data-i18n-ignore': '',
+    });
+    field.value = row.binding.temperature === null || row.binding.temperature === undefined ? '' : String(row.binding.temperature);
+    const reset = button('Reset', {
+        title: `Use the preset's temperature for ${row.label}`,
+        className: 'sbstory-route-temperature-reset',
+        disabled: field.value === '',
+        onClick: () => {
+            field.value = '';
+            commit();
+        },
+    });
+    const commit = () => {
+        const value = normalizeTemperature(field.value);
+        if (field.value !== '' && value === null) {
+            field.setCustomValidity?.(`Pick a temperature from ${MIN_TEMPERATURE} to ${MAX_TEMPERATURE}.`);
+            field.reportValidity?.();
+            return;
+        }
+        field.setCustomValidity?.('');
+        api.updateSettings({ roleBindings: changeTemperature(api.getSettings().roleBindings ?? {}, row.role, value) });
+        field.value = value === null ? '' : String(value);
+        reset.disabled = value === null;
+    };
+    field.addEventListener('change', commit);
+    wrap.append(element('span', 'sbstory-route-temperature-label', 'Temperature', { 'aria-hidden': 'true' }), field, reset);
+    return wrap;
 }
 
 async function renderPopover() {
@@ -202,8 +299,9 @@ async function renderPopover() {
     const bindings = api.getSettings().roleBindings ?? {};
     const presets = view.apiId ? await presetsForApi(view.apiId) : [];
     const activePreset = view.apiId ? await activePresetName(view.apiId) : '';
-    if (token !== renderToken || !popover || !trigger) return;
-    trigger.dataset.preset = activePreset;
+    if (token !== renderToken || !popover || !anchor) return;
+    activePresetLabel = activePreset;
+    for (const node of triggers()) node.dataset.preset = activePreset;
     updateTrigger(view);
     popover.replaceChildren();
 
@@ -276,16 +374,29 @@ async function renderPopover() {
             save();
         });
         presetSelect.addEventListener('change', save);
-        line.append(label, profileSelect, presetSelect);
+        line.append(label, profileSelect, presetSelect, temperatureControl(row));
         routing.append(line);
     }
     popover.append(routing);
+
+    const prompts = element('section', 'sbstory-route-section');
+    prompts.append(
+        element('h4', 'sbstory-route-title', 'Prompt blocks'),
+        element('p', 'sbstory-route-note', 'Change the instructions each role sends, or add blocks of your own.'),
+        button('Edit Prompt Blocks', {
+            title: 'Open Prompts & Debug to edit the prompt blocks',
+            className: 'sbstory-route-prompts',
+            onClick: openPromptBlocks,
+        }),
+    );
+    popover.append(prompts);
     if (isFloatOpen(popover)) place();
 }
 
 function place() {
-    if (!popover || !trigger) return;
-    const rect = trigger.getBoundingClientRect();
+    const from = anchor ?? trigger;
+    if (!popover || !from) return;
+    const rect = from.getBoundingClientRect();
     placeFixed(popover, rect, { prefer: 'below', align: 'start', gap: 6, margin: 8 });
 }
 
@@ -294,24 +405,62 @@ function close() {
     hideFloat(popover);
     stopDismiss?.();
     stopDismiss = null;
-    trigger?.setAttribute('aria-expanded', 'false');
+    for (const node of triggers()) node.setAttribute('aria-expanded', 'false');
 }
 
-function open() {
+function open(from = trigger) {
+    if (!popover || !from) return;
+    anchor = from;
     renderToken++;
     showFloat(popover);
-    trigger.setAttribute('aria-expanded', 'true');
+    from.setAttribute('aria-expanded', 'true');
     void renderPopover().then(place);
     stopDismiss?.();
-    stopDismiss = onDismiss(popover, close, { anchors: [trigger] });
+    stopDismiss = onDismiss(popover, close, { anchors: triggers() });
+}
+
+function toggle(from) {
+    if (popover && isFloatOpen(popover)) {
+        const same = anchor === from;
+        close();
+        if (same) return;
+    }
+    open(from);
+}
+
+/**
+ * The phone header's connection button: an icon-only trigger for the same popover, at least 44px
+ * square. Returns a function that removes it.
+ */
+export function mountPhonePresetButton(container) {
+    if (!container) return () => {};
+    phoneTrigger?.remove();
+    const node = button('Connection', {
+        title: 'Pick the connection and presets Studio roles use',
+        className: 'sbstory-route-trigger sbstory-route-trigger-phone',
+        attrs: { 'aria-haspopup': 'dialog', 'aria-expanded': 'false' },
+        onClick: () => toggle(node),
+    });
+    phoneTrigger = node;
+    container.append(node);
+    void snapshot().then(updateTrigger);
+    return () => {
+        if (anchor === node) close();
+        node.remove();
+        if (phoneTrigger === node) phoneTrigger = null;
+    };
 }
 
 function reposition() {
     if (popover && isFloatOpen(popover)) place();
 }
 
-/** Mounts the switch into the Studio header. Safe to call more than once. */
-export function mount() {
+/**
+ * Mounts the switch into the Studio header, plus the phone header's icon button when the Studio
+ * has a slot for it. Safe to call more than once.
+ */
+export function mount({ onEditPromptBlocks } = {}) {
+    if (onEditPromptBlocks !== undefined) setEditPromptBlocksHandler(onEditPromptBlocks);
     if (stopSlot) return;
     popover = popover ?? floatRoot('sbstory-route', { role: 'dialog', 'aria-label': 'Connection and role routing' });
     popover.addEventListener('pointerdown', (event) => {
@@ -330,7 +479,7 @@ export function mount() {
         if (!type || typeof context.eventSource?.on !== 'function') continue;
         const onChange = () => {
             if (popover && isFloatOpen(popover)) void renderPopover().then(place);
-            else if (trigger) void snapshot().then(updateTrigger);
+            else if (triggers().length > 0) void snapshot().then(updateTrigger);
         };
         context.eventSource.on(type, onChange);
         subscriptions.push({ type, onChange });
@@ -341,12 +490,24 @@ export function mount() {
                 title: 'Pick the connection and presets Studio roles use',
                 className: 'sbstory-route-trigger',
                 attrs: { 'aria-haspopup': 'dialog', 'aria-expanded': 'false' },
-                onClick: () => (isFloatOpen(popover) ? close() : open()),
+                onClick: (event) => toggle(event?.currentTarget ?? trigger),
             });
             container.append(trigger);
             void snapshot().then(updateTrigger);
         },
     });
+    let stopPhoneButton = null;
+    const stopPhoneHeader = registerHeaderSlot('phonePresetSlot', {
+        render: (container) => {
+            stopPhoneButton?.();
+            stopPhoneButton = mountPhonePresetButton(container);
+        },
+    });
+    stopPhoneSlot = () => {
+        stopPhoneButton?.();
+        stopPhoneButton = null;
+        stopPhoneHeader();
+    };
 }
 
 /** Removes the switch and its popover. */
@@ -355,6 +516,11 @@ export function unmount() {
     renderToken++;
     stopSlot?.();
     stopSlot = null;
+    stopPhoneSlot?.();
+    stopPhoneSlot = null;
+    phoneTrigger?.remove();
+    phoneTrigger = null;
+    anchor = null;
     const source = api.ctx()?.eventSource;
     for (const { type, onChange } of subscriptions.splice(0)) {
         source?.removeListener?.(type, onChange);
