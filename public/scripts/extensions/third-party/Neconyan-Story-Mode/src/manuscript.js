@@ -14,12 +14,16 @@ import { BODY_CLASS, countWords } from './core.js';
 import { getCurrentLocale, translate } from '../../../../i18n.js';
 import { formatLocalizedCount } from '../../../../localization-format.js';
 import {
-    addEntry, buildOutlineTree, newEntryId, removeEntry, renameEntry, syncOutline,
+    BINDER_MOUNTS, addEntry, applyBinderView, buildOutlineTree, ensureBinderViews, newEntryId, normalizeBinderView,
+    removeEntry, renameEntry, syncOutline,
 } from './binder.js';
 import {
-    BEAT_LENGTHS, DEFAULT_BEAT_LENGTH, addBeat, beatDirection, beatSummary, getBeat, mergeBeatText,
-    pendingBeatAt, reopenBeat, setBeatStatus, updateBeat,
+    BEAT_LENGTHS, DEFAULT_BEAT_LENGTH, acceptBeat, addBeat, beatDirection, beatPosition, beatSummary, dismissBeat,
+    getBeat, mergeBeatText, moveBeat, pendingBeatAt, reopenBeat, setBeatStatus, updateBeat,
 } from './beats.js';
+import { archivePassage, cachedArchive, loadArchive, renderArchive, resetArchiveCache } from './archive.js';
+import { createTimelineBranch, renderTimelines } from './timelines.js';
+import { setPassageActions } from './variations.js';
 import { closePanes, isDesktopLayout, refreshStudio } from './studio.js';
 
 export const MANUSCRIPT_MOUNTS = Object.freeze({
@@ -35,6 +39,8 @@ let draft = null;
 let renaming = null;
 let controller = null;
 let saves = Promise.resolve();
+let binderView = 'outline';
+let archiveLoading = null;
 const expandedBeats = new Set();
 
 function h(tag, className = '', text = '', attrs = {}) {
@@ -201,8 +207,8 @@ function renderHeadings(outline, tree) {
 
 // ---------------------------------------------------------------- beats
 
-function beatNode(beat) {
-    const node = h('div', `sbstory-beat sbstory-beat-${beat.status}`, '', { 'data-sbstory-beat': beat.id });
+function beatNode(beat, position = { index: 0, count: 1 }) {
+    const node = h('div', `sbstory-beat sbstory-beat-${beat.status}${beat.accepted ? ' sbstory-beat-accepted' : ''}`, '', { 'data-sbstory-beat': beat.id });
     const pending = beat.status === 'pending';
     if (!pending) {
         const pill = h('button', 'menu_button sbstory-beat-pill', '', {
@@ -228,8 +234,20 @@ function beatNode(beat) {
         write.append(h('span', 'sbstory-btn-label', label('Write', 'beat_write')));
         write.classList.add('menu_button_primary', 'sbstory-beat-write');
         actions.append(write);
-    } else {
+    } else if (!beat.accepted) {
         actions.append(toolButton(label('Re-run beat', 'beat_rerun'), 'fa-rotate-left', { 'data-sbstory-beat-do': 'rerun' }));
+    }
+    if (pending || (beat.status === 'written' && !beat.accepted)) {
+        actions.append(toolButton(label('Accept beat', 'beat_accept'), 'fa-check', { 'data-sbstory-beat-do': 'accept' }));
+    }
+    if (pending) {
+        actions.append(toolButton(label('Dismiss beat', 'beat_dismiss'), 'fa-xmark', { 'data-sbstory-beat-do': 'dismiss' }));
+    }
+    if (position.count > 1) {
+        actions.append(
+            toolButton(label('Move beat up', 'beat_up'), 'fa-arrow-up', { 'data-sbstory-beat-do': 'up', disabled: position.index === 0 }),
+            toolButton(label('Move beat down', 'beat_down'), 'fa-arrow-down', { 'data-sbstory-beat-do': 'down', disabled: position.index >= position.count - 1 }),
+        );
     }
     actions.append(
         toolButton(label('Edit beat', 'beat_edit'), 'fa-pen', { 'data-sbstory-beat-do': 'edit' }),
@@ -262,16 +280,31 @@ function renderBeats(beats) {
         const mes = messageEl(beat.anchor);
         if (!mes) continue;
         present.add(beat.id);
-        const signature = `${beat.status}|${beat.text}|${beat.length}|${expandedBeats.has(beat.id)}|${draft?.id === beat.id}`;
+        const position = beatPosition(beats, beat.id);
+        const signature = `${beat.status}|${beat.accepted === true}|${beat.text}|${beat.length}|${expandedBeats.has(beat.id)}|${draft?.id === beat.id}|${position.index}/${position.count}`;
         const node = mes.querySelector(`:scope > [data-sbstory-beat="${beat.id}"]`);
         if (!node) {
-            const fresh = beatNode(beat);
+            const fresh = beatNode(beat, position);
             fresh.dataset.sbstoryKey = signature;
             mes.append(fresh);
         } else if (node.dataset.sbstoryKey !== signature) {
-            const fresh = beatNode(beat);
+            const fresh = beatNode(beat, position);
             fresh.dataset.sbstoryKey = signature;
             node.replaceWith(fresh);
+        }
+    }
+    // Keep sibling beats in their planned order inside the passage.
+    const anchors = new Set(beats.map((beat) => beat.anchor));
+    for (const anchor of anchors) {
+        const mes = messageEl(anchor);
+        if (!mes) continue;
+        const wanted = beats.filter((beat) => beat.anchor === anchor).map((beat) => beat.id);
+        const nodes = [...mes.querySelectorAll(':scope > [data-sbstory-beat]')];
+        const order = nodes.map((node) => node.dataset.sbstoryBeat).filter((id) => wanted.includes(id));
+        if (order.join('\n') === wanted.filter((id) => order.includes(id)).join('\n')) continue;
+        for (const id of wanted) {
+            const node = nodes.find((item) => item.dataset.sbstoryBeat === id);
+            if (node) mes.append(node);
         }
     }
     for (const node of document.querySelectorAll('#chat .mes > [data-sbstory-beat]')) {
@@ -314,8 +347,8 @@ function setBlock(node, signature, build) {
 }
 
 function entryRow(node) {
-    const { entry, words } = node;
-    const row = h('div', `sbstory-entry sbstory-entry-${entry.kind}`, '', { 'data-sbstory-entry-row': entry.id, 'data-sbstory-anchor': entry.anchor });
+    const { entry, words, compacted } = node;
+    const row = h('div', `sbstory-entry sbstory-entry-${entry.kind}${compacted ? ' sbstory-entry-compacted' : ''}`, '', { 'data-sbstory-entry-row': entry.id, 'data-sbstory-anchor': entry.anchor });
     if (renaming === entry.id) {
         const input = h('input', 'text_pole sbstory-entry-rename', '', {
             value: entry.title, maxlength: '120', 'aria-label': label(`${HEADING_LABEL[entry.kind]} title`, `heading_title_${entry.kind}`), 'data-sbstory-rename': entry.id,
@@ -332,6 +365,9 @@ function entryRow(node) {
         h('span', 'sbstory-entry-title', entry.title),
         h('span', 'sbstory-entry-count', wordsLabel(words)),
     );
+    if (compacted) {
+        jump.append(h('span', 'sbstory-entry-badge', label('Compacted', 'compacted'), { title: label('Hidden from the model but still part of the manuscript', 'compacted_title') }));
+    }
     const tools = h('span', 'sbstory-entry-tools');
     tools.append(
         toolButton(label('Rename', 'rename'), 'fa-pen', { 'data-sbstory-do': 'rename', 'data-sbstory-entry-id': entry.id }),
@@ -341,7 +377,38 @@ function entryRow(node) {
     return row;
 }
 
+/** Outline | Timelines | Archive (N): one view of the binder at a time. */
+function renderBinderViews() {
+    const binder = document.getElementById('sbstory-binder');
+    if (!binder) return;
+    const panels = ensureBinderViews(binder);
+    const chatId = api.ctx()?.chatId ?? api.ctx()?.getCurrentChatId?.() ?? null;
+    if (chatId && archiveLoading !== chatId) {
+        archiveLoading = chatId;
+        void loadArchive().then(() => {
+            if (document.body.classList.contains(BODY_CLASS)) applyBinderView(binder, binderView, { archived: cachedArchive().length });
+        });
+    }
+    const archived = cachedArchive().length;
+    applyBinderView(binder, binderView, { archived });
+    if (binderView === 'timelines') {
+        void renderTimelines(panels.timelines);
+    } else if (binderView === 'archive') {
+        void renderArchive(panels.archive, { onChange: renderAll });
+    }
+}
+
+function setBinderView(view) {
+    binderView = normalizeBinderView(view);
+    if (binderView === 'timelines') {
+        const panel = document.getElementById(BINDER_MOUNTS.timelines);
+        if (panel) delete panel.dataset.sbstoryKey;
+    }
+    renderAll();
+}
+
 function renderBinder(outline, tree, beats) {
+    renderBinderViews();
     const list = document.getElementById(MANUSCRIPT_MOUNTS.outline);
     if (list) {
         const rows = [];
@@ -361,7 +428,8 @@ function renderBinder(outline, tree, beats) {
         if (!rows.length) {
             rows.push(h('p', 'sbstory-empty', label('No chapters yet. Add a chapter or scene to start the outline.', 'outline_empty')));
         }
-        setBlock(list, JSON.stringify([outline, renaming]), () => rows);
+        const compacted = [...tree.chapters, ...tree.chapters.flatMap((chapter) => chapter.scenes), ...tree.loose].filter((item) => item.compacted).map((item) => item.entry.id);
+        setBlock(list, JSON.stringify([outline, renaming, compacted]), () => rows);
         queueMicrotask(() => focusRename(list));
     }
     const beatList = document.getElementById(MANUSCRIPT_MOUNTS.beatsList);
@@ -575,7 +643,7 @@ export async function generateBeat(beatId = null) {
         beat = { ...beat, anchor };
     }
     renderAll();
-    await api.continueStory({ hasText: false, direction: beatDirection(beat) });
+    await api.continueStory({ hasText: false, direction: beatDirection(beat), beatId: beat.id });
 }
 
 /** After a passage is written, the beat that asked for it collapses into its pill. */
@@ -623,6 +691,19 @@ function onBeatAction(button) {
                 const beat = getBeat(beats, id);
                 void saveMeta({ beats: setBeatStatus(beats, id, beat?.status === 'archived' ? 'pending' : 'archived', { anchor: beat?.anchor }) }).then(renderAll);
             }
+            break;
+        case 'accept':
+            if (id) void saveMeta({ beats: acceptBeat(beats, id) }).then(renderAll);
+            break;
+        case 'dismiss':
+            if (id) {
+                expandedBeats.delete(id);
+                void saveMeta({ beats: dismissBeat(beats, id) }).then(renderAll);
+            }
+            break;
+        case 'up':
+        case 'down':
+            if (id) void saveMeta({ beats: moveBeat(beats, id, button.dataset.sbstoryBeatDo === 'up' ? -1 : 1) }).then(renderAll);
             break;
         default:
             break;
@@ -689,6 +770,13 @@ function bindManuscript() {
     if (controller) return;
     controller = new AbortController();
     const { signal } = controller;
+    setPassageActions({
+        onBranch: (mesId) => createTimelineBranch(mesId),
+        onArchive: async (mesId) => {
+            const entry = await archivePassage(mesId, '');
+            if (entry) renderAll();
+        },
+    });
     const route = (event, selector, handler) => {
         const target = event.target instanceof Element ? event.target.closest(selector) : null;
         if (target) handler(target);
@@ -700,6 +788,11 @@ function bindManuscript() {
         const target = event.target instanceof Element ? event.target : null;
         if (!target) return;
         if (target.closest('#sbstory-binder')) {
+            const view = target.closest('[data-sbstory-binder-view]');
+            if (view) {
+                setBinderView(view.dataset.sbstoryBinderView);
+                return;
+            }
             const add = target.closest('[data-sbstory-add]');
             if (add) {
                 addHeading(add.dataset.sbstoryAdd);
@@ -743,6 +836,19 @@ function bindManuscript() {
 export function cleanupManuscript() {
     controller?.abort();
     controller = null;
+    setPassageActions({ onBranch: null, onArchive: null });
+    binderView = 'outline';
+    archiveLoading = null;
+    resetArchiveCache();
+    const binder = document.getElementById('sbstory-binder');
+    if (binder?.querySelector(`#${BINDER_MOUNTS.switcher}`)) applyBinderView(binder, 'outline');
+    for (const id of [BINDER_MOUNTS.timelines, BINDER_MOUNTS.archive]) {
+        const node = document.getElementById(id);
+        if (node) {
+            node.replaceChildren();
+            delete node.dataset.sbstoryKey;
+        }
+    }
     draft = null;
     renaming = null;
     expandedBeats.clear();

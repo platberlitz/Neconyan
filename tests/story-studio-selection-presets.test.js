@@ -5,6 +5,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import {
+    MORE_GROUPS,
+    SELECTION_PRESETS,
     TOOLBAR_PRESETS,
     acceptMethod,
     acceptedText,
@@ -12,12 +14,14 @@ import {
     makeVersion,
     selectionSnapshot,
     stepVersion,
+    transformParams,
     versionDiff,
     versionLabel,
+    workshopPayload,
 } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/selection.js';
 import { changeBinding, presetCommand, profileCommand, profileOptions, routingRows, slashQuote, switchLabel } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/presets.js';
 import { FOLLOW_ACTIVE_LABEL, ROLE_BEATS, ROLE_CONTINUATION, ROLE_DEFINITIONS, ROLE_SELECTION, ROLE_WORKSHOP, normalizeRoleBindings, resolveRoleRoute } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/routing.js';
-import { buildTransformPrompt, DEFAULT_SETTINGS, TRANSFORMS } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/core.js';
+import { buildTransformPrompt, DEFAULT_SETTINGS, POV_OPTIONS, TRANSFORMS } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/core.js';
 import { diffStats, diffWords, joinDiff, tokenize } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/diff.js';
 import { mapRenderedRange } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/textmap.js';
 
@@ -37,17 +41,51 @@ describe('selection toolbar presets', () => {
         expect(mapRenderedRange({ raw: 'x', live: 'decorations' }, 0, 5)).toBeNull();
     });
 
-    it('offers the seven Studio presets and a custom instruction, each mapped to a prompt', () => {
-        expect(TOOLBAR_PRESETS.map(preset => preset.label)).toEqual(['Rewrite', 'Expand', 'Shorten', 'Rephrase', 'Show Don\'t Tell', 'Dialogue Polish', 'Tone Shift', 'Custom']);
-        for (const preset of TOOLBAR_PRESETS) {
+    it('keeps the primary row short and moves the rest into grouped More presets, each mapped to a prompt', () => {
+        expect(TOOLBAR_PRESETS.map(preset => preset.label)).toEqual(['Rewrite', 'Expand', 'Shorten', 'Show Don\'t Tell', 'Tone Shift', 'More', 'Custom']);
+        expect(MORE_GROUPS.map(group => group.label)).toEqual(['Craft & Perspective', 'Line Edit & Cleanup']);
+        expect(MORE_GROUPS[0].presets.map(preset => preset.label)).toEqual(['Dialogue Polish', 'Sensory Detail', 'POV Shift', 'Add inner thoughts', 'Show more emotion', 'Convert to dialogue']);
+        expect(MORE_GROUPS[1].presets.map(preset => preset.label)).toEqual(['Fix grammar', 'Passive to active', 'Use different words', 'Fix transitions', 'Remove LLM-isms', 'Rephrase']);
+        for (const preset of [...TOOLBAR_PRESETS, ...MORE_GROUPS.flatMap(group => group.presets)]) {
             expect(preset.title).toBeTruthy();
-            const kinds = TOOLBAR_PRESETS.map(preset => preset.kind).filter(kind => kind !== 'custom');
-            expect(kinds.every(kind => Boolean(TRANSFORMS[kind]))).toBe(true);
         }
-        expect(TOOLBAR_PRESETS.find(preset => preset.label === 'Shorten').kind).toBe('compress');
-        expect(TOOLBAR_PRESETS.find(preset => preset.label === 'Show Don\'t Tell').kind).toBe('show');
-        expect(TOOLBAR_PRESETS.find(preset => preset.label === 'Dialogue Polish').kind).toBe('dialogue');
-        expect(TOOLBAR_PRESETS.find(preset => preset.label === 'Tone Shift').kind).toBe('tone');
+        // 'More' only opens the popover; every other preset runs a transform the core knows.
+        expect(SELECTION_PRESETS.some(preset => preset.kind === 'more')).toBe(false);
+        expect(SELECTION_PRESETS.filter(preset => preset.kind !== 'custom').every(preset => Boolean(TRANSFORMS[preset.kind]))).toBe(true);
+        expect(new Set(SELECTION_PRESETS.map(preset => preset.kind)).size).toBe(SELECTION_PRESETS.length);
+        const byLabel = label => SELECTION_PRESETS.find(preset => preset.label === label).kind;
+        expect(byLabel('Shorten')).toBe('compress');
+        expect(byLabel('Show Don\'t Tell')).toBe('show');
+        expect(byLabel('Dialogue Polish')).toBe('dialogue');
+        expect(byLabel('Tone Shift')).toBe('tone');
+        expect(byLabel('Rephrase')).toBe('rephrase');
+        expect(byLabel('POV Shift')).toBe('pov');
+    });
+
+    it('sends the point of view through the tone and a named character through the instruction', () => {
+        expect(POV_OPTIONS).toEqual(['First person', 'Close third', 'Omniscient', 'Character perspective']);
+        expect(transformParams('pov', { tone: 'First person', instruction: 'ignored' })).toEqual({ kind: 'pov', instruction: '', tone: 'First person' });
+        expect(transformParams('pov', { tone: 'Character perspective', instruction: 'Mara' })).toEqual({ kind: 'pov', instruction: 'Mara', tone: 'Character perspective' });
+        expect(transformParams('custom', { instruction: 'Make it rain' })).toEqual({ kind: 'custom', instruction: 'Make it rain', tone: '' });
+        expect(transformParams('grammar', { tone: 'Wry', instruction: 'x' })).toEqual({ kind: 'grammar', instruction: '', tone: '' });
+        expect(buildTransformPrompt('pov', { before: '', selection: 'I ran.', after: '', tone: 'Close third' }).prompt).toContain('Target point of view: close third.');
+        expect(buildTransformPrompt('pov', { before: '', selection: 'I ran.', after: '', tone: 'Character perspective', instruction: 'Mara' }).prompt).toContain('close to Mara');
+    });
+
+    it('hands the selection to the Workshop with its passage and range', () => {
+        expect(workshopPayload({ surface: 'chat', index: 4, start: 3, end: 9, text: 'candle' })).toEqual({ text: 'candle', mesId: 4, range: { start: 3, end: 9 } });
+        expect(workshopPayload({ surface: 'chat', index: 4, start: 3, end: 3, text: '' })).toBeNull();
+        expect(workshopPayload(null)).toBeNull();
+        const code = source('src/selection.js');
+        expect(code).toContain('export function registerSelectionCallbacks(');
+        expect(code).toContain('\'Send to Workshop\'');
+        expect(code).toContain('floatRoot(\'sbstory-more\', { role: \'dialog\'');
+        expect(code).toContain('\'Copy\'');
+        expect(code).toContain('renderDiffSegments(');
+        // Assistant Help anchors keep their captions even after the move into More.
+        for (const caption of ['Rewrite', 'Expand', 'Shorten', 'Rephrase', 'Dialogue Polish', 'Tone Shift', 'What should change?']) {
+            expect(code).toContain(`'${caption}'`);
+        }
     });
 
     it('names the tone in the prompt and keeps every transform kind the core knows', () => {

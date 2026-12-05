@@ -50,6 +50,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     roleBindings: Object.freeze({}),
     /** Underline lorebook and memory entity names inside the prose. */
     entityHighlight: true,
+    /** Keep the old text as a variation before a large hand edit replaces it. */
+    autoSnapshotEdits: true,
 });
 
 function nonEmptyText(value, fallback) {
@@ -83,6 +85,7 @@ export function normalizeSettings(raw) {
         allowedAgents: Array.isArray(source.allowedAgents) ? [...new Set(source.allowedAgents.filter((id) => typeof id === 'string' && id))] : [],
         roleBindings: normalizeRoleBindings(source.roleBindings),
         entityHighlight: source.entityHighlight !== false,
+        autoSnapshotEdits: source.autoSnapshotEdits !== false,
     };
 }
 
@@ -189,6 +192,21 @@ export function canRevertBlock(message) {
     return !stamped && !message.is_user && !message.is_system;
 }
 
+/**
+ * Prose that Mewmory compacted (or Story Mode hid) out of the prompt. The host
+ * marks it as a system message, but it is still part of the manuscript, so the
+ * reader, word counts and outline keep showing it.
+ */
+export function isCompactedProse(message) {
+    return Boolean(message && message.is_system && !message.extra?.isSmallSys
+        && (message.extra?.mewmoryKeepHidden || message.extra?.[EXTRA_KEY]?.compacted));
+}
+
+/** A block that belongs to the manuscript: visible prose or compacted prose. */
+export function isManuscriptBlock(message) {
+    return Boolean(message) && (!message.is_system || isCompactedProse(message));
+}
+
 /** Indices of blocks whose previous visible block stopped mid-sentence. */
 export function computeJoins(chat) {
     const joins = new Set();
@@ -198,7 +216,7 @@ export function computeJoins(chat) {
     let previous = null;
     for (let i = 0; i < chat.length; i++) {
         const message = chat[i];
-        if (!message || message.is_system) {
+        if (!isManuscriptBlock(message)) {
             continue;
         }
         if (previous && endsMidSentence(previous.mes)) {
@@ -217,7 +235,7 @@ export function buildManuscript(chat) {
     let out = '';
     let previous = null;
     for (const message of chat) {
-        if (!message || message.is_system) {
+        if (!isManuscriptBlock(message)) {
             continue;
         }
         const text = String(message.mes ?? '').trim();
@@ -245,7 +263,7 @@ export function manuscriptSegments(chat) {
     let length = 0;
     let previous = null;
     chat.forEach((message, index) => {
-        if (!message || message.is_system) {
+        if (!isManuscriptBlock(message)) {
             return;
         }
         const raw = String(message.mes ?? '');
@@ -273,7 +291,7 @@ export function manuscriptSegments(chat) {
  */
 export function planManuscriptRevisions(chat, revisions) {
     const working = Array.isArray(chat)
-        ? chat.map((message) => (message && typeof message === 'object' ? { is_system: message.is_system, mes: String(message.mes ?? '') } : null))
+        ? chat.map((message) => (message && typeof message === 'object' ? { is_system: message.is_system, extra: message.extra, mes: String(message.mes ?? '') } : null))
         : [];
     const edits = [];
     const results = [];
@@ -378,10 +396,24 @@ export const TRANSFORMS = Object.freeze({
     show: 'Rewrite the passage as scene: replace told statements with concrete action, sensation and detail a reader can see and hear.',
     dialogue: 'Polish the dialogue in the passage: keep what is said and who says it, make the lines sound spoken, and tighten the tags.',
     tone: 'Shift the tone of the passage while keeping its events, characters and point of view.',
+    sensory: 'Enrich the passage with sensory detail: sound, smell, touch, taste and light, grounded in what the point-of-view character would notice. Keep its events and pacing.',
+    pov: 'Retell the passage from a different point of view while keeping its events, dialogue and order.',
+    thoughts: 'Add the point-of-view character\'s inner thoughts to the passage, woven between the existing lines, while keeping its events and voice.',
+    emotion: 'Bring out more emotion in the passage through reactions, body language and inner response, while keeping its events and restraint where it serves the scene.',
+    todialogue: 'Convert the narrated exchange in the passage into spoken dialogue between the characters, keeping what is communicated and who says it.',
+    grammar: 'Fix grammar, spelling and punctuation in the passage. Change nothing else: keep the wording, voice and style.',
+    active: 'Rewrite passive constructions in the passage in the active voice, keeping its meaning, tense and style.',
+    words: 'Replace repeated, flat or overused words in the passage with fresher, more precise ones while keeping its meaning and voice.',
+    transitions: 'Smooth the transitions in the passage so each sentence and paragraph leads into the next, keeping its content and voice.',
+    llmisms: 'Remove machine-sounding habits from the passage: stock phrases, hedging, purple filler, tidy summaries and repeated sentence rhythms. Keep its events, meaning and voice.',
+    refine: 'Revise the whole passage while keeping its events, voice, tense and point of view.',
 });
 
 /** Quick tones offered with the Tone Shift action. */
 export const TONES = Object.freeze(['Tense', 'Tender', 'Melancholic', 'Wry', 'Vivid']);
+
+/** Viewpoints offered with the POV Shift action. */
+export const POV_OPTIONS = Object.freeze(['First person', 'Close third', 'Omniscient', 'Character perspective']);
 
 export const TRANSFORM_SYSTEM = 'You are a line editor working inside a manuscript. Change only the passage you are given; '
     + 'the text around it is context and must not be repeated. Reply with the replacement passage only: no preamble, no quotes, no notes.';
@@ -436,12 +468,21 @@ export function formatDuration(milliseconds) {
  * `tone` names the target tone for the `tone` kind; `instruction` is the writer's own guidance for `custom`.
  */
 export function buildTransformPrompt(kind, { before = '', selection = '', after = '', instruction = '', tone = '' } = {}) {
+    const note = String(instruction ?? '').trim();
     let guidance = kind === 'custom'
-        ? (String(instruction ?? '').trim() || 'Improve the passage.')
+        ? (note || 'Improve the passage.')
         : (TRANSFORMS[kind] ?? TRANSFORMS.rewrite);
     const wantedTone = String(tone ?? '').trim();
     if (kind === 'tone' && wantedTone) {
         guidance = `${TRANSFORMS.tone} Target tone: ${wantedTone}.`;
+    }
+    if (kind === 'pov' && wantedTone) {
+        guidance = wantedTone === 'Character perspective' && note
+            ? `${TRANSFORMS.pov} Target point of view: close to ${note}.`
+            : `${TRANSFORMS.pov} Target point of view: ${wantedTone.toLowerCase()}.`;
+    }
+    if (kind === 'refine' && note) {
+        guidance = `${TRANSFORMS.refine} ${note}`;
     }
     const parts = [guidance];
     if (before) {
@@ -456,7 +497,8 @@ export function buildTransformPrompt(kind, { before = '', selection = '', after 
     return {
         systemPrompt: TRANSFORM_SYSTEM,
         prompt: parts.join('\n\n'),
-        responseLength: clampTokens(estimateTokens(selection) * factor),
+        // A whole passage can run long; give it room so the rewrite is not cut off mid-scene.
+        responseLength: clampTokens(estimateTokens(selection) * factor, 64, kind === 'refine' ? 2048 : 1024),
     };
 }
 

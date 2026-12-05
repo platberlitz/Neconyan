@@ -37,7 +37,6 @@ function cleanText(text) {
     return String(text ?? '').replace(/\r\n?/gu, '\n').trim().slice(0, TEXT_MAX);
 }
 
-/** Drops malformed beats and keeps document order (anchor, then position). Always returns a new array. */
 /** Adds text to a beat draft on its own line, keeping within the beat's length limit. */
 export function mergeBeatText(current, addition) {
     const before = String(current ?? '').replace(/\r\n?/gu, '\n').trim();
@@ -46,6 +45,7 @@ export function mergeBeatText(current, addition) {
     return (before ? `${before}\n${extra}` : extra).slice(0, TEXT_MAX);
 }
 
+/** Drops malformed beats and keeps their saved order. Always returns a new array. */
 export function normalizeBeats(raw) {
     if (!Array.isArray(raw)) {
         return [];
@@ -63,14 +63,18 @@ export function normalizeBeats(raw) {
         }
         const id = typeof item.id === 'string' && item.id && !seen.has(item.id) ? item.id : newBeatId();
         seen.add(id);
-        beats.push({
+        const status = BEAT_STATUSES.includes(item.status) ? item.status : 'pending';
+        const beat = {
             id,
             anchor,
             text,
             length: Object.hasOwn(BEAT_LENGTHS, item.length) ? item.length : DEFAULT_BEAT_LENGTH,
-            status: BEAT_STATUSES.includes(item.status) ? item.status : 'pending',
+            status,
             written: Number.isInteger(item.written) && item.written >= 0 ? item.written : null,
-        });
+        };
+        // Accepted beats are locked as written; the flag is only stored when set.
+        if (item.accepted === true && status === 'written') beat.accepted = true;
+        beats.push(beat);
     }
     return beats;
 }
@@ -102,7 +106,48 @@ export function updateBeat(beats, id, patch) {
 }
 
 export function setBeatStatus(beats, id, status, { written } = {}) {
-    return updateBeat(beats, id, { status, written: status === 'written' ? (written ?? null) : null });
+    return updateBeat(beats, id, { status, written: status === 'written' ? (written ?? null) : null, accepted: false });
+}
+
+/**
+ * Accepts a beat: it counts as written by the passage it sits under (or the one
+ * that already fulfilled it) and is locked against re-runs until reopened.
+ */
+export function acceptBeat(beats, id) {
+    const beat = getBeat(beats, id);
+    if (!beat || beat.status === 'archived') return normalizeBeats(beats);
+    return updateBeat(beats, id, { status: 'written', written: beat.written ?? beat.anchor, accepted: true });
+}
+
+/** Dismisses a beat without writing it: it is removed from the plan. */
+export function dismissBeat(beats, id) {
+    return removeBeat(beats, id);
+}
+
+/**
+ * Moves a beat one place up (`-1`) or down (`1`) among the beats under the
+ * same message. Beats under other messages keep their places.
+ */
+export function moveBeat(beats, id, offset) {
+    const next = normalizeBeats(beats);
+    const index = next.findIndex((beat) => beat.id === id);
+    if (index < 0 || (offset !== -1 && offset !== 1)) return next;
+    const anchor = next[index].anchor;
+    const siblings = next.map((beat, at) => (beat.anchor === anchor ? at : -1)).filter((at) => at >= 0);
+    const position = siblings.indexOf(index);
+    const target = siblings[position + offset];
+    if (target === undefined) return next;
+    [next[index], next[target]] = [next[target], next[index]];
+    return next;
+}
+
+/** Where a beat sits among its siblings: `{ index, count }`. */
+export function beatPosition(beats, id) {
+    const all = normalizeBeats(beats);
+    const beat = all.find((item) => item.id === id);
+    if (!beat) return { index: -1, count: 0 };
+    const siblings = all.filter((item) => item.anchor === beat.anchor);
+    return { index: siblings.findIndex((item) => item.id === id), count: siblings.length };
 }
 
 export function removeBeat(beats, id) {
@@ -137,7 +182,7 @@ export function reopenBeat(beats, id, { anchor } = {}) {
     const next = normalizeBeats(beats);
     return next.map((beat) => (
         beat.id === id
-            ? { ...beat, status: 'pending', written: null, anchor: Number.isInteger(anchor) ? anchor : beat.anchor }
+            ? { id: beat.id, anchor: Number.isInteger(anchor) ? anchor : beat.anchor, text: beat.text, length: beat.length, status: 'pending', written: null }
             : beat
     ));
 }

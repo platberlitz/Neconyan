@@ -158,3 +158,30 @@ export function joinDiff(segments = [], side = 'after') {
         .map((segment) => segment.text)
         .join('');
 }
+
+/**
+ * Draws diff runs as text, `del` and `ins` nodes in a fragment. A removal and
+ * its replacement side by side get the joined class, so they never read as
+ * one word.
+ */
+export function renderDiffSegments(segments = [], doc = globalThis.document) {
+    const fragment = doc.createDocumentFragment();
+    let previous = 'same';
+    for (const segment of segments) {
+        if (segment.type === 'same') {
+            fragment.append(doc.createTextNode(segment.text));
+        } else {
+            const mark = doc.createElement(segment.type === 'del' ? 'del' : 'ins');
+            mark.textContent = segment.text;
+            if (previous !== 'same' && previous !== segment.type) mark.className = 'sbstory-diff-joined';
+            fragment.append(mark);
+        }
+        previous = segment.type;
+    }
+    return fragment;
+}
+
+/** A word-level diff of two passages, ready to append to a preview body. */
+export function renderWordDiff(beforeText, afterText, doc = globalThis.document) {
+    return renderDiffSegments(diffWords(String(beforeText ?? ''), String(afterText ?? '')), doc);
+}
