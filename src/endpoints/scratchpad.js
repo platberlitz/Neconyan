@@ -46,6 +46,7 @@ import { captureImageTargetsLocked, capturePersonaTargetLocked } from '../scratc
 import { updateWebSearchLocked, webSearchState, webSearchStateLocked } from '../scratchpad/web-search.js';
 import { removeScratchpadGalleryImagesLocked, scratchpadGalleryLocked } from '../scratchpad/image-gallery.js';
 import { portableSettings } from '../../public/scripts/scratchpad/portable-settings.js';
+import { countMessageTokens } from '../generation/message-token-counts.js';
 
 export const router = express.Router();
 
@@ -336,9 +337,12 @@ router.post('/session/clear', (request, response) => change(request, response, (
     clearSession(bucket, requireId(body.sessionId, 'session'));
 }));
 
-router.post('/message/update', (request, response) => change(request, response, (bucket, body) => {
-    updateMessage(bucket, requireId(body.sessionId, 'session'), requireId(body.messageId, 'message'), body.text);
-}));
+router.post('/message/update', async (request, response) => {
+    const tokenCount = typeof request.body?.text === 'string' ? await countMessageTokens(request.body.text) : undefined;
+    change(request, response, (bucket, body) => {
+        updateMessage(bucket, requireId(body.sessionId, 'session'), requireId(body.messageId, 'message'), body.text, { tokenCount });
+    });
+});
 
 router.post('/message/delete', (request, response) => change(request, response, (bucket, body) => {
     deleteMessage(bucket, requireId(body.sessionId, 'session'), requireId(body.messageId, 'message'));

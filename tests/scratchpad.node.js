@@ -63,6 +63,9 @@ test('Companion notes stay off by default, travel in context setups and are read
     assert.equal(store.normaliseSettings({}).include.companionNotes, false);
     assert.equal(store.normaliseSettings({ include: { companionNotes: true } }).include.companionNotes, true);
     assert.equal(store.normaliseSettings({ include: { companionNotes: 'yes' } }).include.companionNotes, false);
+    assert.equal(store.defaultSettings().include.allLore, false);
+    assert.equal(store.normaliseSettings({ include: { allLore: true } }).include.allLore, true);
+    assert.equal(store.normaliseSettings({ include: { allLore: 'yes' } }).include.allLore, false);
     const a = account(t);
     const session = startSession(a, { include: { companionNotes: true } });
     assert.equal(session.settings.include.companionNotes, true);
@@ -1410,7 +1413,7 @@ test('saved context setups keep only portable choices, are account-owned and pro
     assert.deepEqual(saved.setups, [{
         name: 'Lean read',
         settings: {
-            depth: 4, include: { card: false, persona: true, authorsNote: true, lore: true, preset: true, hidden: false, agents: false, regex: false, cssSnippets: false, dialogueColors: false, mewmory: false, problems: false, appEvidence: false, appSource: false, lastPrompt: true, companionNotes: false },
+            depth: 4, include: { card: false, persona: true, authorsNote: true, lore: true, preset: true, hidden: false, agents: false, regex: false, cssSnippets: false, dialogueColors: false, mewmory: false, problems: false, appEvidence: false, appSource: false, lastPrompt: true, companionNotes: false, allLore: false },
             maxTokens: 512, stream: false, webSearch: true, readLinks: true, prefill: 'Ideas:', partialPrefill: '', feedbackTone: 'harsher', compareConnection: null,
         },
     }], 'the shared feedback tone travels, per-assistant tones stay with their session, and compare stays off unless the setup chose it');
@@ -1587,6 +1590,7 @@ test('a reply runs as a server job, streams a preview and settles into the saved
     assert.equal(getJob(a.directories, accepted.job.id).state, 'completed');
     const [user, reply] = a.read(SOURCE).sessions[0].messages;
     assert.equal(user.text, 'What is Nova hiding in this scene?');
+    assert.ok(user.token_count > 0, 'the sent message keeps its own token count');
     assert.equal(reply.state, 'done');
     assert.equal(reply.text, 'Nova is hiding the letter.');
     assert.equal(reply.reasoning, 'thought it through');
@@ -1927,6 +1931,20 @@ test('edited replies keep the long reply limit while typed messages keep the sho
     assert.equal(store.updateMessage(bucket, 's1', 'r1', 'z'.repeat(store.MAX_INPUT_BYTES + 1)).text.length, store.MAX_INPUT_BYTES + 1);
     assert.throws(() => store.updateMessage(bucket, 's1', 'u1', 'z'.repeat(store.MAX_INPUT_BYTES + 1)), error => error.code === 'SCRATCHPAD_TEXT_TOO_LARGE');
     assert.equal(store.updateMessage(bucket, 's1', 'u1', 'z'.repeat(store.MAX_INPUT_BYTES)).text.length, store.MAX_INPUT_BYTES);
+});
+
+test('edited messages keep a fresh token count instead of losing it', () => {
+    const bucket = { sessions: [{ id: 's1', messages: [
+        { id: 'u1', role: 'user', text: 'question', token_count: 1 },
+        { id: 'r1', role: 'assistant', assistant: 'taro', state: 'done', text: 'answer', token_count: 1, reasoning_tokens: 7 },
+    ] }] };
+    assert.equal(store.updateMessage(bucket, 's1', 'u1', 'a longer question', { tokenCount: 3 }).token_count, 3);
+    const reply = store.updateMessage(bucket, 's1', 'r1', 'a longer answer', { tokenCount: 4 });
+    assert.equal(reply.token_count, 4);
+    assert.equal(reply.reasoning_tokens, 7, 'editing the answer leaves the thinking count alone');
+    assert.equal('token_count' in store.updateMessage(bucket, 's1', 'u1', 'no count'), false, 'a failed count drops the stale number');
+    const normalised = store.testExports.normaliseMessage({ id: 'u2', role: 'user', text: 'hi', token_count: 2 });
+    assert.equal(normalised.token_count, 2, 'user messages keep their count when saved');
 });
 
 test('finished thinking is retained across provider formats when streaming is off', () => {

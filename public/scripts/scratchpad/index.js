@@ -12,6 +12,7 @@ import { extension_settings } from '../extensions.js';
 import * as i18n from '../i18n.js';
 import { formatInterfaceCount, formatLocaleNumber, formatLocaleSlots } from '../localization-format.js';
 import { updateMessageTokenCounts } from '../message-token-counts.js';
+import { getPositiveTokenCount } from '../reasoning-token-accounting.js';
 import { getAssistantGender, getAssistantIconSrc } from '../neconyan-assistant-art.js';
 import { append, clear, h, formatBytes } from '../notebooks/dom.js';
 import { callGenericPopup, POPUP_RESULT, POPUP_TYPE } from '../popup.js';
@@ -88,7 +89,7 @@ import {
 
 const { t, translate } = i18n;
 
-const STYLESHEET = 'css/neconyan-scratchpad.css?v=20261205-catelier-button-symmetry';
+const STYLESHEET = 'css/neconyan-scratchpad.css?v=20261205-scratchpad-token-counts';
 const PHONE_QUERY = '(max-width: 768px)';
 const PREFS_KEY = 'neconyanScratchpad';
 const DEFAULT_WIDTH = 420;
@@ -205,7 +206,7 @@ const DEFAULT_SETTINGS = Object.freeze({
     depth: 15,
     picked: [],
     notes: [],
-    include: { card: true, persona: true, authorsNote: true, lore: true, preset: false, hidden: false, agents: false, regex: false, cssSnippets: false, dialogueColors: false, mewmory: false, problems: false, appEvidence: false, appSource: false, lastPrompt: false, companionNotes: false },
+    include: { card: true, persona: true, authorsNote: true, lore: true, preset: false, hidden: false, agents: false, regex: false, cssSnippets: false, dialogueColors: false, mewmory: false, problems: false, appEvidence: false, appSource: false, lastPrompt: false, companionNotes: false, allLore: false },
     loreOverrides: {},
     lorebook: '',
     lorebooks: [],
@@ -897,6 +898,8 @@ function buildChatPanel() {
         onkeydown: onComposerKey,
         oninput: onComposerInput,
     });
+    el.draftTokens = h('span', { class: 'scratchpad-draft-tokens', title: t`Message tokens (estimate)`, hidden: true });
+    el.composerField = h('div', { class: 'scratchpad-composer-field' }, el.composer, el.draftTokens);
     el.queue = h('section', { class: 'scratchpad-queue', 'aria-label': t`Queued next`, hidden: true });
     el.send = iconButton('', () => onSendButton(), { icon: 'fa-paper-plane', className: 'scratchpad-send', title: t`Send`, primary: true });
     el.webSearch = iconButton(t`Web search`, () => { closeComposeMenu(); void toggleWebSearch(); },
@@ -964,7 +967,7 @@ function buildChatPanel() {
         el.overview,
         el.replyStatus,
         el.messages,
-        h('div', { class: 'scratchpad-compose' }, el.quickBar, el.attachments, el.fileStatus, el.talkBar, el.queue, h('div', { class: 'scratchpad-compose-row' }, el.composeActions, el.composer, el.dictate, el.talk, el.send)),
+        h('div', { class: 'scratchpad-compose' }, el.quickBar, el.attachments, el.fileStatus, el.talkBar, el.queue, h('div', { class: 'scratchpad-compose-row' }, el.composeActions, el.composerField, el.dictate, el.talk, el.send)),
     ]);
 }
 
@@ -1766,7 +1769,32 @@ function onComposerKey(event) {
     else void send();
 }
 
+let draftTokenTimer = 0;
+let draftTokenText = '';
+
+function scheduleDraftTokens() {
+    const node = app.el.draftTokens;
+    const text = String(app.el.composer?.value ?? '');
+    if (!node || text === draftTokenText) return;
+    draftTokenText = text;
+    clearTimeout(draftTokenTimer);
+    if (!text.trim()) {
+        node.hidden = true;
+        node.textContent = '';
+        return;
+    }
+    draftTokenTimer = setTimeout(async () => {
+        const tokens = await estimateTokens(text);
+        if (draftTokenText !== text) return;
+        const count = getPositiveTokenCount(tokens);
+        node.hidden = !count;
+        node.textContent = count ? `${count}t` : '';
+        node.setAttribute('aria-label', `${t`Message tokens (estimate)`}: ${count}`);
+    }, 250);
+}
+
 function fitComposer() {
+    scheduleDraftTokens();
     const composer = app.el.composer;
     if (!composer?.isConnected) return;
     composer.style.height = '';
@@ -1997,12 +2025,40 @@ function renderOverview() {
         h('i', { class: 'fa-solid fa-chevron-right', 'aria-hidden': 'true' }),
         ...sessionAssistants(session).map(id => h('img', { src: assistantPortrait(id), alt: assistantInfo(id).name, width: 24, height: 24 })),
         h('span', { class: 'scratchpad-overview-name', text: name, ...(app.source && session?.name ? { 'data-i18n-ignore': '' } : {}) }),
+        app.source ? sessionTokensNode(session) : null,
         randomReplyEnabled() ? h('span', { class: 'scratchpad-badge', text: t`Random` }) : null,
         app.source ? compareBadge(session) : null,
         sharedFeedbackTone() === DEFAULT_FEEDBACK_TONE ? null : h('span', { class: 'scratchpad-badge scratchpad-tone-badge', text: feedbackToneLabel(sharedFeedbackTone()) }),
         session?.temporary ? h('span', { class: 'scratchpad-badge', text: t`Temporary` }) : null,
         app.source ? h('span', { class: 'scratchpad-overview-context', 'data-i18n-ignore': '', text: contextSummary(currentSettings()) }) : null,
     ]);
+}
+
+function sessionTokenTotals(session) {
+    const totals = { token_count: 0, reasoning_tokens: 0 };
+    for (const message of session?.messages ?? []) {
+        if (message.state === 'pending') continue;
+        totals.token_count += getPositiveTokenCount(message.token_count);
+        totals.reasoning_tokens += getPositiveTokenCount(message.reasoning_tokens);
+    }
+    return totals;
+}
+
+function fillSessionTokens(node, totals) {
+    updateMessageTokenCounts(node, totals, { outputLabel: t`Session tokens` });
+    node.hidden = !node.firstChild;
+    return node;
+}
+
+function sessionTokensNode(session) {
+    return fillSessionTokens(h('span', { class: 'scratchpad-session-tokens' }), sessionTokenTotals(session));
+}
+
+function refreshSessionTokens() {
+    const totals = sessionTokenTotals(activeSession());
+    for (const node of [app.el.summary, app.el.overviewBar].flatMap(root => [...root?.querySelectorAll('.scratchpad-session-tokens') ?? []])) {
+        fillSessionTokens(node, totals);
+    }
 }
 
 function toggleOverview() {
@@ -2028,6 +2084,7 @@ function renderChat() {
         const assistant = assistantInfo(session?.assistant ?? app.assistant);
         append(el.summary, [
             h('span', { text: session ? session.name : t`New session with ${assistant.name}`, ...(session?.name ? { 'data-i18n-ignore': '' } : {}) }),
+            sessionTokensNode(session),
             settings.roundTable ? h('span', { class: 'scratchpad-badge', text: t`Round table: ${sessionAssistants(session).length}` }) : null,
             compareBadge(session, settings),
             randomReplyEnabled() ? h('span', { class: 'scratchpad-summary-context', text: t`One random assistant replies per message` }) : null,
@@ -2172,6 +2229,7 @@ function renderMessages() {
         app.openMenusSessionId = session?.id ?? '';
     }
     clear(list);
+    refreshSessionTokens();
     if (!app.source) {
         list.append(h('div', { class: 'scratchpad-empty' },
             h('p', { text: t`Open a Roleplay or Conversation chat, then come back here to talk with your chosen assistant.` })));
@@ -2307,6 +2365,7 @@ function renderMessage(session, message, { latest, retry }) {
         }
     }
     if (assistant) updateMessageTokenCounts(author, message.state === 'pending' ? replyPreview(message) : message, { pending: message.state === 'pending' });
+    else updateMessageTokenCounts(author, message, { outputLabel: t`Message tokens` });
 
     if (app.editing === message.id) {
         article.append(renderEditor(session, message));
@@ -4176,6 +4235,7 @@ function renderContext({ force = true } = {}) {
     const active = document.activeElement;
     const selector = !panel.contains(active) ? '' : active.id ? `#${CSS.escape(active.id)}` : active.dataset.contextControl
         ? `[data-context-control="${CSS.escape(active.dataset.contextControl)}"]` : '';
+    const loreHeight = panel.querySelector('.scratchpad-lore')?.offsetHeight ?? 0;
     let renderedScrollTop = 0;
     const restore = (afterLore = false) => {
         if (afterLore && panel.scrollTop !== renderedScrollTop) return;
@@ -4289,11 +4349,14 @@ function renderContext({ force = true } = {}) {
         h('ul', { class: 'scratchpad-chip-hints' }, storyHints.map(({ id, label, hint }) => h('li', { id }, h('strong', { text: label }), ' ', h('span', { text: hint })))),
         showLore ? contextDrawer('lore', t`Lorebook entries`, {
             badge: live => {
+                if (live.include?.allLore === true) return t`Every entry`;
                 const count = Object.keys(live.loreOverrides ?? {}).length;
                 return count ? formatInterfaceCount('context_overrides', count, i18n) : t`Auto`;
             },
-            open: Object.keys(settings.loreOverrides ?? {}).length > 0,
-        }, untitled(renderLore(settings, () => restore(true)))) : null);
+            open: include.allLore === true || Object.keys(settings.loreOverrides ?? {}).length > 0,
+        },
+        checkbox(t`Share every entry`, include.allLore === true, value => void updateSettings({ include: { allLore: value } }, { rerenderContext: true }), t`Sends every readable entry in the active lorebooks, not only the ones whose keywords appear. Entries set to Never stay out.`),
+        untitled(renderLore(settings, () => restore(true), loreHeight))) : null);
 
     const notes = contextDrawer('notes', t`Saved notes`, {
         badge: live => {
@@ -4717,9 +4780,10 @@ function renderPicks(settings) {
     return section;
 }
 
-function renderLore(settings, onRendered) {
+function renderLore(settings, onRendered, holdHeight = 0) {
     const section = h('section', { class: 'scratchpad-section' }, h('h3', { class: 'scratchpad-section-title', text: t`Lorebook entries` }));
     const list = h('div', { class: 'scratchpad-lore' }, h('p', { class: 'scratchpad-muted', text: t`Loading lorebook entries...` }));
+    if (holdHeight) list.style.minHeight = `${holdHeight}px`;
     section.append(list);
     const key = app.contextKey;
     const source = app.source;
@@ -4727,6 +4791,7 @@ function renderLore(settings, onRendered) {
     collectLore({ source, settings, scanText }).then(lore => {
         if (key !== app.contextKey || !list.isConnected) return;
         clear(list);
+        list.style.minHeight = '';
         if (!lore.entries.length) {
             list.append(h('p', { class: 'scratchpad-muted', text: lore.books.length ? t`The active lorebooks have no entries Scratchpad can read.` : t`No lorebooks are active in this chat.` }));
             return;
@@ -4754,6 +4819,7 @@ function renderLore(settings, onRendered) {
     }).catch(error => {
         if (!list.isConnected) return;
         clear(list);
+        list.style.minHeight = '';
         list.append(h('p', { class: 'scratchpad-error', text: error?.message || t`Lorebook entries could not be read.` }));
     }).finally(() => { if (key === app.contextKey && list.isConnected) onRendered(); });
     return section;
@@ -4763,7 +4829,7 @@ function renderLoreEntry(entry) {
     const overrides = currentSettings().loreOverrides ?? {};
     const current = overrides[loreOverrideKey(entry)] ?? 'auto';
     const status = entry.included
-        ? (entry.reason === 'constant' ? t`Shared: always active` : entry.reason === 'always' ? t`Shared: set to Always` : t`Shared: keyword found`)
+        ? (entry.reason === 'constant' ? t`Shared: always active` : entry.reason === 'always' ? t`Shared: set to Always` : entry.reason === 'all' ? t`Shared: every entry is on` : t`Shared: keyword found`)
         : t`Not shared right now`;
     const title = entry.titleFallback ? t`Entry ${entry.uid}` : entry.title;
     const choices = h('div', { class: 'scratchpad-segment', role: 'group', 'aria-label': t`Share ${title}` });

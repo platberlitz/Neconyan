@@ -699,6 +699,8 @@ describe('Scratchpad Context refresh lifecycle', () => {
             pendingReply: () => null,
             contextSummary: () => 'Reading the latest 15 messages',
             updateMessageTokenCounts() {},
+            refreshSessionTokens() {},
+            sessionTokensNode: () => null,
             renderReply: (_session, message) => node('div', { class: 'scratchpad-reply', text: message.text }),
             renderWebSearchSources: () => null,
             renderWebPages: () => null,

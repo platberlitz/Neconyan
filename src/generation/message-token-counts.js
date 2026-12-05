@@ -8,6 +8,17 @@ export function getReplyReasoning(reply) {
     }) || reply.response?.choices?.[0]?.message?.reasoning_content || reply.response?.choices?.[0]?.message?.reasoning || reply.response?.thinking || '';
 }
 
+/** One message's display count with the same default counter, or undefined when the tokenizer is unavailable. */
+export async function countMessageTokens(text) {
+    try {
+        const { count } = await getCounter();
+        const tokens = count(typeof text === 'string' ? text : '');
+        return Number.isSafeInteger(tokens) && tokens >= 0 ? tokens : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
 /** Local display counts, using the same default counter as server-owned Roleplay. */
 export async function createMessageTokenCounter(publish, { signal, interval = 500 } = {}) {
     const { count } = await getCounter();

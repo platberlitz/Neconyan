@@ -1,0 +1,1 @@
+**Scratchpad** now shows token counts on your own messages, keeps them after an edit, adds a running **Session tokens** total and a live estimate while you type; the **Lorebook entries** group gains **Share every entry** to send the whole book, and pressing **Always**, **Never** or **Auto** on an entry no longer makes the Context tab jump down.

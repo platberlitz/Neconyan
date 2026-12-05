@@ -595,6 +595,31 @@ describe('General Scratchpad context', () => {
         expect(lore.entries.map(entry => [entry.world, entry.uid])).toEqual([['Harbour', 0], ['Garden', 0]]);
     });
 
+    test('Share every entry sends every readable entry past the usual caps, except ones set to Never', async () => {
+        home.visible = true;
+        const entries = {};
+        for (let uid = 0; uid < 50; uid += 1) entries[uid] = { uid, comment: `Room ${uid}`, key: [`room${uid}`], content: `ROOM-${uid} ${'x'.repeat(900)}` };
+        entries[50] = { uid: 50, comment: 'Secret', key: ['room1'], agentBlacklisted: true, content: 'HIDDEN-SECRET' };
+        entries[51] = { uid: 51, comment: 'Off', key: ['room1'], disable: true, content: 'HIDDEN-OFF' };
+        books.set('Harbour', { entries });
+        const source = currentSource();
+        const base = { ...settings, lorebook: 'Harbour', lorebooks: ['Harbour'], loreOverrides: { 'Harbour::7': 'never' } };
+        const usual = await collectLore({ source, settings: base, scanText: 'room1 and room2' });
+        expect(usual.entries.filter(entry => entry.included).map(entry => entry.uid)).toEqual([1, 2]);
+
+        const every = { ...base, include: { ...settings.include, allLore: true } };
+        const lore = await collectLore({ source, settings: every, scanText: 'room1 and room2' });
+        const shared = lore.entries.filter(entry => entry.included);
+        expect(shared).toHaveLength(49);
+        expect(shared.map(entry => entry.uid)).not.toContain(7);
+        expect(lore.entries.find(entry => entry.uid === 7).shareReason).toBe('marked Never');
+        expect(lore.entries.find(entry => entry.uid === 1).reason).toBe('keyword');
+        expect(lore.entries.find(entry => entry.uid === 30).reason).toBe('all');
+        const { text } = await buildContext({ source, settings: every });
+        expect(text).toContain('ROOM-49 ');
+        expect(text).not.toMatch(/ROOM-7 |HIDDEN-/);
+    });
+
     test('plain no-chat and unselected Conversation never borrow the underlying Roleplay card', async () => {
         avatar = '';
         expect(currentSource().avatar).toBeUndefined();
