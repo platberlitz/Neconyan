@@ -495,7 +495,7 @@ test.describe('S1 accounts mode', () => {
         // Sign out: the sign-in page is Italian. The new account's tour card would cover Log out.
         await page.evaluate(() => document.querySelector('[data-tour-coach-skip]')?.click());
         await page.evaluate(() => window.NeconyanShell.openTab('right', 'settings'));
-        await page.locator('.sb-settings-tab-btn[data-tab="cache-account"]').click();
+        await page.locator('.sb-settings-tab-btn[data-tab="account-data"]').click();
         await page.locator('#logout_button').click();
         await expect(page).toHaveURL(/\/login/);
         await expect.poll(() => loginMismatches(page, 'it-it'), { timeout: 20000 }).toEqual([]);

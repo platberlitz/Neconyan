@@ -29,7 +29,7 @@ function codeMessage(code) {
         case 'ROLEPLAY_ACCOUNT_UNAVAILABLE':
             return t`This account is still being prepared or repaired. Reload the page, then try again.`;
         case 'ROLEPLAY_FOREIGN_SOURCE':
-            return t`This chat's saved files need recovery. Open Settings > System & Device > Import & Restore > Repair transferred data.`;
+            return t`This chat's saved files need recovery. Open Settings → Account & data → Import & Restore → Repair transferred data.`;
         case 'ROLEPLAY_SOURCE_MISSING':
             return t`The chat or character for this reply is missing, so the reply was not saved.`;
         case 'ROLEPLAY_JOB_REJECTED':

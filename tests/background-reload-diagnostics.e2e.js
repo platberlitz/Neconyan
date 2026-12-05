@@ -236,7 +236,7 @@ test('Stay open in the background reports real playback, treats a plain pause as
         HTMLMediaElement.prototype.play = function () { window.__playCalls++; return play.call(this); };
     });
     await page.evaluate(() => window.NeconyanShell.openTab('right', 'settings'));
-    await page.locator('.sb-settings-tab-btn[data-tab="system-device"]').filter({ visible: true }).first().click();
+    await page.locator('.sb-settings-tab-btn[data-tab="account-data"]').filter({ visible: true }).first().click();
     const group = page.locator('#background_keep_alive_group');
     // The drawer holding the group may already be open.
     if (!await group.isVisible()) await page.locator('#sb-aggressive-dom-unload-drawer > .inline-drawer-toggle').first().click();

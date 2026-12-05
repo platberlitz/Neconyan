@@ -34,7 +34,7 @@ for (const phone of [false, true]) test(`${phone ? 'phone' : 'desktop'} backgrou
     const page = await account.open({ workspace: false });
     if (ios) await applyIOSOnlyCss(page, { inPlace: true });
     await page.evaluate(() => window.NeconyanShell.openTab('right', 'settings'));
-    await page.getByRole('button', { name: 'System & Device', exact: true }).click();
+    await page.locator('.sb-settings-tab-btn[data-tab="account-data"]').click();
     await page.locator('#sb-aggressive-dom-unload-drawer > .inline-drawer-header').click();
     const toggle = page.locator('#background_memory_saver');
     await expect(toggle).not.toBeChecked();

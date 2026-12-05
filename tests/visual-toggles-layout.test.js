@@ -24,16 +24,21 @@ const GROUPS = {
         'messageReasoningEffortEnabled',
     ],
     'Chat layout': ['waifuMode', 'hideChatAvatarsEnabled', 'expandMessageActions', 'click_to_edit', 'compact_input_area'],
-    Characters: ['hotswapEnabled', 'bogus_folders', 'zoomed_avatar_magnification'],
-    'Settings and sliders': ['sb_auto_close_inline_drawers', 'enableZenSliders', 'enableLabMode'],
 };
 
 function getSection() {
     const start = indexHtml.indexOf('<div id="ThemeTogglesSection"');
     expect(start).toBeGreaterThan(-1);
-    const end = indexHtml.indexOf('<div name="themeToggles"', start);
-    const closing = indexHtml.indexOf('</section>\n', indexHtml.lastIndexOf('nn-vt-group', indexHtml.indexOf('enableLabMode', end)));
+    const closing = indexHtml.indexOf('<!-- end Appearance inline-drawer-content -->', start);
+    expect(closing).toBeGreaterThan(start);
     return indexHtml.slice(start, closing);
+}
+
+function getDrawer(id) {
+    const start = indexHtml.indexOf(`<div id="${id}"`);
+    expect(start).toBeGreaterThan(-1);
+    const next = indexHtml.indexOf('class="inline-drawer wide100p', indexHtml.indexOf('>', start));
+    return indexHtml.slice(start, next);
 }
 
 function getGroups(section) {
@@ -67,10 +72,25 @@ describe('Visual Toggles layout', () => {
         }
     });
 
-    test('tag folders open Tag Management from a labelled button, not a warning icon', () => {
+    test('character and slider switches moved to the drawers that hold them', () => {
         const section = getSection();
-        expect(section).toMatch(/<button type="button" class="nn-vt-action tags_view">[\s\S]*?<span>Manage tags<\/span>\s*<\/button>/);
-        expect(section).not.toContain('fa-circle-exclamation');
+        for (const id of ['hotswapEnabled', 'bogus_folders', 'zoomed_avatar_magnification', 'sb_auto_close_inline_drawers', 'enableZenSliders', 'enableLabMode']) {
+            expect(section).not.toContain(`id="${id}"`);
+        }
+        const characters = getDrawer('CharacterHandlingSection');
+        for (const id of ['hotswapEnabled', 'bogus_folders', 'zoomed_avatar_magnification']) {
+            expect(characters).toContain(`<input id="${id}" type="checkbox" />`);
+        }
+        const sliders = getDrawer('sb-reply-sliders-drawer');
+        for (const id of ['sb_auto_close_inline_drawers', 'enableZenSliders', 'enableLabMode']) {
+            expect(sliders).toContain(`<input id="${id}" type="checkbox" />`);
+        }
+    });
+
+    test('tag folders open Tag Management from a labelled button, not a warning icon', () => {
+        const characters = getDrawer('CharacterHandlingSection');
+        expect(characters).toMatch(/<button type="button" class="nn-vt-action tags_view">[\s\S]*?<span>Manage tags<\/span>\s*<\/button>/);
+        expect(characters).not.toContain('fa-circle-exclamation');
     });
 
     test('short model name sits under the model name toggle and dims while it is off', () => {

@@ -5,8 +5,10 @@ import { accountStorage } from './util/AccountStorage.js';
 import { t } from './i18n.js';
 import { createDefaultLowMemoryPreferences, getLowMemoryState } from './low-memory-mode.js';
 import { BUNDLED_MOVING_UI_NAMES, getEffectiveFastUiMode, getEffectiveLowMemoryPolicy, power_user, syncLowMemorySettingsUi } from './power-user.js';
-import { isSimpleModeEnabled, setSimpleModeEnabled } from './neconyan-simple-mode.js';
+import { isSimpleModeEnabled, setSimpleModeEnabled, SIMPLE_MODE_EVENT } from './neconyan-simple-mode.js';
 import { foldSearchText } from './util/fuzzy-search.js';
+import { isIOSWebKitPlatform } from './mobile-send-button.js';
+import { isAndroidStreamingPlatform } from './mobile-streaming.js';
 
 /**
  * Neconyan Settings Tabs Overhaul
@@ -86,12 +88,14 @@ import { foldSearchText } from './util/fuzzy-search.js';
         /* Declarative visibility rules based on active tab.
            Only drawers that carry a tag are hidden. An untagged drawer -- a third-party one that
            landed here after tagDrawersWithCategories() last ran -- stays visible rather than
-           vanishing from all four tabs; tagUntaggedDrawers() then settles it into one. */
+           vanishing from every tab; tagUntaggedDrawers() then settles it into one. */
         #user-settings-block-content:not([data-search-active="true"])[data-active-tab="appearance"] .inline-drawer[data-settings-tab]:not([data-settings-tab="appearance"]),
-        #user-settings-block-content:not([data-search-active="true"])[data-active-tab="chat-writing"] .inline-drawer[data-settings-tab]:not([data-settings-tab="chat-writing"]),
-        #user-settings-block-content:not([data-search-active="true"])[data-active-tab="system-device"] .inline-drawer[data-settings-tab]:not([data-settings-tab="system-device"]),
-        #user-settings-block-content:not([data-search-active="true"])[data-active-tab="cache-account"] .inline-drawer[data-settings-tab]:not([data-settings-tab="cache-account"]),
-        #user-settings-block-content:not([data-search-active="true"])[data-active-tab="device-sync"] .inline-drawer[data-settings-tab]:not([data-settings-tab="device-sync"]) {
+        #user-settings-block-content:not([data-search-active="true"])[data-active-tab="layout"] .inline-drawer[data-settings-tab]:not([data-settings-tab="layout"]),
+        #user-settings-block-content:not([data-search-active="true"])[data-active-tab="chat"] .inline-drawer[data-settings-tab]:not([data-settings-tab="chat"]),
+        #user-settings-block-content:not([data-search-active="true"])[data-active-tab="privacy-alerts"] .inline-drawer[data-settings-tab]:not([data-settings-tab="privacy-alerts"]),
+        #user-settings-block-content:not([data-search-active="true"])[data-active-tab="account-data"] .inline-drawer[data-settings-tab]:not([data-settings-tab="account-data"]),
+        #user-settings-block-content:not([data-search-active="true"])[data-active-tab="advanced"] .inline-drawer[data-settings-tab]:not([data-settings-tab="advanced"]),
+        #user-settings-block-content .inline-drawer[data-sb-platform-hidden="true"] {
             display: none !important;
         }
 
@@ -146,8 +150,9 @@ import { foldSearchText } from './util/fuzzy-search.js';
             // Give parent drawer header a cleaner title
             const mainHeaderSpan = parentAppearance.querySelector(':scope > .inline-drawer-header b span');
             if (mainHeaderSpan) {
-                mainHeaderSpan.textContent = 'UI Theme';
-                mainHeaderSpan.setAttribute('data-i18n', 'UI Theme');
+                mainHeaderSpan.textContent = 'Theme';
+                mainHeaderSpan.setAttribute('data-i18n', 'Theme');
+                mainHeaderSpan.closest('.inline-drawer-header')?.setAttribute('data-sb-search-aliases', 'UI Theme');
             }
 
             // Keep palettes and accent controls separate from full UI themes
@@ -180,12 +185,10 @@ import { foldSearchText } from './util/fuzzy-search.js';
                 col1.appendChild(togglesSec);
             }
 
-            // Find Theme Colors inline-drawer
-            const themeColorsDrawer = Array.from(parentAppearance.querySelectorAll('.inline-drawer')).find(drawer => {
-                const header = drawer.querySelector('.inline-drawer-header');
-                return header && header.textContent.includes('Theme Colors');
-            });
-            if (themeColorsDrawer) {
+            // Theme colours: found by the colour picker block it holds, never by its translated title
+            const themeColorsDrawer = document.getElementById('sb-theme-colors-drawer')
+                || parentAppearance.querySelector('#color-picker-block')?.closest('.inline-drawer');
+            if (themeColorsDrawer && themeColorsDrawer !== parentAppearance) {
                 themeColorsDrawer.id = 'sb-theme-colors-drawer';
                 themeColorsDrawer.classList.add('sb-settings-subdrawer');
                 col1.appendChild(themeColorsDrawer);
@@ -198,8 +201,8 @@ import { foldSearchText } from './util/fuzzy-search.js';
                 avatarChatDrawer.id = 'sb-avatar-chat-styles-drawer';
                 avatarChatDrawer.className = 'inline-drawer wide100p flexFlowColumn sb-settings-subdrawer';
                 avatarChatDrawer.innerHTML = `
-                    <div class="inline-drawer-toggle inline-drawer-header userSettingsInnerExpandable" title="Customize avatar shapes and chat bubble layouts.">
-                        <b><i class="fa-solid fa-wand-magic-sparkles"></i> <span>Avatar &amp; Chat Styles</span></b>
+                    <div class="inline-drawer-toggle inline-drawer-header userSettingsInnerExpandable" title="Avatar shapes, chat layout, reply buttons and media." data-i18n="[title]Avatar shapes, chat layout, reply buttons and media." data-sb-search-aliases="Avatar &amp; Chat Styles, Avatar Style">
+                        <b><i class="fa-solid fa-wand-magic-sparkles"></i> <span data-i18n="Chat style">Chat style</span></b>
                         <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
                     </div>
                     <div class="inline-drawer-content sb-settings-subdrawer-body" style="display:none">
@@ -213,53 +216,52 @@ import { foldSearchText } from './util/fuzzy-search.js';
 
         const col2 = document.querySelector('[name="UserSettingsSecondColumn"]');
 
-        // Wrap iOS WebKit Streaming Stability in its own inline-drawer
-        const iosBlock = document.querySelector('[name="IOSWebKitStreamingToggles"]');
-        if (iosBlock && col2 && !document.getElementById('sb-ios-webkit-streaming-drawer')) {
-            const iosDrawer = document.createElement('div');
-            iosDrawer.id = 'sb-ios-webkit-streaming-drawer';
-            iosDrawer.className = 'inline-drawer wide100p flexFlowColumn sb-settings-subdrawer';
-            iosDrawer.innerHTML = `
-                <div class="inline-drawer-toggle inline-drawer-header userSettingsInnerExpandable" title="Controls iPhone and iPad WebKit safeguards for long streamed generations.">
-                    <b><i class="fa-solid fa-mobile-screen-button"></i> <span>iOS Streaming Stability</span></b>
+        // Phone streaming safeguards: each gets its own drawer, shown only on its own platform.
+        const streamingDrawers = [
+            {
+                name: 'IOSWebKitStreamingToggles',
+                id: 'sb-ios-webkit-streaming-drawer',
+                icon: 'fa-mobile-screen-button',
+                label: 'iOS Streaming Stability',
+                title: 'Safeguards for iPhone and iPad while long replies stream in.',
+            },
+            {
+                name: 'AndroidStreamingToggles',
+                id: 'sb-android-streaming-drawer',
+                icon: 'fa-mobile-screen',
+                label: 'Android Streaming Stability',
+                title: 'Safeguards for Android browsers while long replies stream in.',
+            },
+        ];
+        for (const { name: blockName, id, icon, label, title } of streamingDrawers) {
+            const block = document.querySelector(`[name="${blockName}"]`);
+            if (!block || !col2 || document.getElementById(id)) continue;
+            const drawer = document.createElement('div');
+            drawer.id = id;
+            drawer.className = 'inline-drawer wide100p flexFlowColumn sb-settings-subdrawer';
+            drawer.innerHTML = `
+                <div class="inline-drawer-toggle inline-drawer-header userSettingsInnerExpandable" title="${title}" data-i18n="[title]${title}">
+                    <b><i class="fa-solid ${icon}"></i> <span data-i18n="${label}">${label}</span></b>
                     <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
                 </div>
                 <div class="inline-drawer-content sb-settings-subdrawer-body" style="display:none">
                 </div>
             `;
-            iosBlock.parentNode.insertBefore(iosDrawer, iosBlock);
-            iosDrawer.querySelector('.inline-drawer-content').appendChild(iosBlock);
-            col2.appendChild(iosDrawer);
+            block.parentNode.insertBefore(drawer, block);
+            drawer.querySelector('.inline-drawer-content').appendChild(block);
+            col2.appendChild(drawer);
         }
+        applyStreamingPlatformGates();
 
-        // Wrap Android Streaming Stability in its own inline-drawer
-        const androidBlock = document.querySelector('[name="AndroidStreamingToggles"]');
-        if (androidBlock && col2 && !document.getElementById('sb-android-streaming-drawer')) {
-            const androidDrawer = document.createElement('div');
-            androidDrawer.id = 'sb-android-streaming-drawer';
-            androidDrawer.className = 'inline-drawer wide100p flexFlowColumn sb-settings-subdrawer';
-            androidDrawer.innerHTML = `
-                <div class="inline-drawer-toggle inline-drawer-header userSettingsInnerExpandable" title="Controls Android browser safeguards for long streamed generations.">
-                    <b><i class="fa-solid fa-mobile-screen"></i> <span>Android Streaming Stability</span></b>
-                    <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
-                </div>
-                <div class="inline-drawer-content sb-settings-subdrawer-body" style="display:none">
-                </div>
-            `;
-            androidBlock.parentNode.insertBefore(androidDrawer, androidBlock);
-            androidDrawer.querySelector('.inline-drawer-content').appendChild(androidBlock);
-            col2.appendChild(androidDrawer);
-        }
-
-        // Wrap Memory and performance in its own inline-drawer
+        // Memory saving: low-memory mode, background saving and staying open.
         const domUnloadBlock = document.querySelector('[name="AggressiveDomUnloadToggles"]');
         if (domUnloadBlock && col2 && !document.getElementById('sb-aggressive-dom-unload-drawer')) {
             const domUnloadDrawer = document.createElement('div');
             domUnloadDrawer.id = 'sb-aggressive-dom-unload-drawer';
             domUnloadDrawer.className = 'inline-drawer wide100p flexFlowColumn sb-settings-subdrawer nn-settings-cards';
             domUnloadDrawer.innerHTML = `
-                <div class="inline-drawer-toggle inline-drawer-header userSettingsInnerExpandable" title="Uses lighter display settings on devices with very little memory. Your saved choices are kept." data-i18n="[title]Uses lighter display settings on devices with very little memory. Your saved choices are kept.">
-                    <b><i class="fa-solid fa-memory"></i> <span data-i18n="Memory and performance">Memory and performance</span></b>
+                <div class="inline-drawer-toggle inline-drawer-header userSettingsInnerExpandable" title="Uses lighter display settings on devices with very little memory. Your saved choices are kept." data-i18n="[title]Uses lighter display settings on devices with very little memory. Your saved choices are kept." data-sb-search-aliases="Memory and performance">
+                    <b><i class="fa-solid fa-memory"></i> <span data-i18n="Memory saving">Memory saving</span></b>
                     <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
                 </div>
                 <div class="inline-drawer-content sb-settings-subdrawer-body" style="display:none">
@@ -268,6 +270,26 @@ import { foldSearchText } from './util/fuzzy-search.js';
             domUnloadBlock.parentNode.insertBefore(domUnloadDrawer, domUnloadBlock);
             domUnloadDrawer.querySelector('.inline-drawer-content').appendChild(domUnloadBlock);
             col2.appendChild(domUnloadDrawer);
+        }
+    }
+
+    // The iOS and Android streaming safeguards only do anything on their own platform, so other
+    // devices never see them, not even in search results. Saved choices are kept either way.
+    function applyStreamingPlatformGates(navigatorRef = globalThis.navigator) {
+        const gates = [
+            ['sb-ios-webkit-streaming-drawer', isIOSWebKitPlatform(navigatorRef)],
+            ['sb-android-streaming-drawer', isAndroidStreamingPlatform(navigatorRef)],
+        ];
+        for (const [id, applies] of gates) {
+            const drawer = document.getElementById(id);
+            if (!(drawer instanceof HTMLElement)) continue;
+            if (applies) {
+                drawer.removeAttribute('data-sb-platform-hidden');
+                drawer.removeAttribute('data-sb-search-index-ignore');
+            } else {
+                drawer.setAttribute('data-sb-platform-hidden', 'true');
+                drawer.setAttribute('data-sb-search-index-ignore', 'true');
+            }
         }
     }
 
@@ -285,7 +307,7 @@ import { foldSearchText } from './util/fuzzy-search.js';
             ['ChatCharactersSection', 'fa-comments'],
             ['CharacterHandlingSection', 'fa-address-card'],
             ['AutoSwipeContinueSection', 'fa-forward'],
-            ['ChatFineTuningSection', 'fa-sliders'],
+            ['ChatFineTuningSection', 'fa-screwdriver-wrench'],
             ['MovingUISection', 'fa-up-down-left-right'],
             ['CustomCSS-block', 'fa-code'],
             ['GoogleFont-block', 'fa-font'],
@@ -294,11 +316,11 @@ import { foldSearchText } from './util/fuzzy-search.js';
         ]);
         const textIcons = [
             [/auto.?complete/i, 'fa-keyboard'],
-            [/theme\s*color/i, 'fa-fill-drip'],
+            [/theme\s*colou?r/i, 'fa-fill-drip'],
             [/visual\s*toggle/i, 'fa-toggle-on'],
             [/page\s*size|clarity/i, 'fa-ruler-combined'],
-            [/avatar.*chat/i, 'fa-wand-magic-sparkles'],
-            [/google\s*font/i, 'fa-font'],
+            [/avatar.*chat|chat\s*style/i, 'fa-wand-magic-sparkles'],
+            [/google\s*font|^\s*fonts\s*$/i, 'fa-font'],
             [/custom\s*css/i, 'fa-code'],
         ];
 
@@ -398,7 +420,7 @@ import { foldSearchText } from './util/fuzzy-search.js';
         const drawer = document.createElement('div');
         drawer.id = 'nn-retired-content-drawer';
         drawer.className = 'inline-drawer wide100p flexFlowColumn sb-settings-subdrawer neconyan-retired-content-drawer';
-        drawer.dataset.settingsTab = 'cache-account';
+        drawer.dataset.settingsTab = 'account-data';
         const toggle = document.createElement('button');
         toggle.type = 'button';
         toggle.className = 'inline-drawer-toggle inline-drawer-header neconyan-retired-content-toggle';
@@ -649,10 +671,10 @@ import { foldSearchText } from './util/fuzzy-search.js';
             const accountDrawer = document.createElement('div');
             accountDrawer.id = 'sb-account-settings-drawer';
             accountDrawer.className = 'inline-drawer wide100p flexFlowColumn sb-settings-subdrawer';
-            accountDrawer.setAttribute('data-settings-tab', 'cache-account');
+            accountDrawer.setAttribute('data-settings-tab', 'account-data');
             accountDrawer.innerHTML = `
-                <div class="inline-drawer-toggle inline-drawer-header userSettingsInnerExpandable" title="Manage your user account, login sessions, and administrative controls.">
-                    <b><i class="fa-solid fa-user-shield"></i> <span>Account Settings</span></b>
+                <div class="inline-drawer-toggle inline-drawer-header userSettingsInnerExpandable" title="Your account, sign-in passkeys and admin controls." data-i18n="[title]Your account, sign-in passkeys and admin controls." data-sb-search-aliases="Cache &amp; Account, Passkeys">
+                    <b><i class="fa-solid fa-user-shield"></i> <span data-i18n="Account Settings">Account Settings</span></b>
                     <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
                 </div>
                 <div class="inline-drawer-content sb-settings-subdrawer-body" style="display:block">
@@ -679,13 +701,13 @@ import { foldSearchText } from './util/fuzzy-search.js';
             const cacheDrawer = document.createElement('div');
             cacheDrawer.id = 'sb-cache-settings-drawer';
             cacheDrawer.className = 'inline-drawer wide100p flexFlowColumn sb-settings-subdrawer';
-            cacheDrawer.setAttribute('data-settings-tab', 'cache-account');
+            cacheDrawer.setAttribute('data-settings-tab', 'account-data');
             cacheDrawer.innerHTML = `
-                <div class="inline-drawer-toggle inline-drawer-header userSettingsInnerExpandable" title="Clear temporary files, browser cache, and other local data.">
-                    <b><i class="fa-solid fa-broom"></i> <span>Cache &amp; Storage Utilities</span></b>
+                <div class="inline-drawer-toggle inline-drawer-header userSettingsInnerExpandable" title="Clear temporary files, the browser cache and other data saved on this device." data-i18n="[title]Clear temporary files, the browser cache and other data saved on this device." data-sb-search-aliases="Cache &amp; Account">
+                    <b><i class="fa-solid fa-broom"></i> <span data-i18n="Cache &amp; Storage Utilities">Cache &amp; Storage Utilities</span></b>
                     <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
                 </div>
-                <div class="inline-drawer-content sb-settings-subdrawer-body" style="display:block">
+                <div class="inline-drawer-content sb-settings-subdrawer-body" style="display:none">
                 </div>
             `;
             cacheActions.parentNode.insertBefore(cacheDrawer, cacheActions);
@@ -696,51 +718,97 @@ import { foldSearchText } from './util/fuzzy-search.js';
         createRetiredContentDrawer(col2 || col1);
     }
 
+    // Every drawer this fork owns, tab by tab, in the order it appears on that tab.
+    const SETTINGS_TAB_LAYOUT = Object.freeze({
+        'appearance': Object.freeze([
+            'AppearanceSection',
+            'sb-theme-presets-drawer',
+            'sb-shell-style-drawer',
+            'sb-panel-look-drawer',
+            'sb-theme-colors-drawer',
+            'sb-avatar-chat-styles-drawer',
+            'AppearanceLayoutSection',
+            'ThemeTogglesSection',
+            'sb-interface-drawer',
+            'sb-paper-texture-drawer',
+            'GoogleFont-block',
+            'CustomCSS-block',
+        ]),
+        'layout': Object.freeze([
+            'sb-simple-mode-drawer',
+            'sb-page-tours-drawer',
+            'DesktopSection',
+            'MobileSection',
+            'sb-quick-access-shortcuts-drawer',
+            'sb-topbar-label-drawer',
+            'MovingUISection',
+        ]),
+        'chat': Object.freeze([
+            'ChatCharactersSection',
+            'CharacterHandlingSection',
+            'sb-character-prompts-drawer',
+            'AutoSwipeContinueSection',
+        ]),
+        'privacy-alerts': Object.freeze([
+            'sb-notifications-drawer',
+            'sb-privacy-drawer',
+        ]),
+        'account-data': Object.freeze([
+            'sb-account-settings-drawer',
+            'nn-device-sync-drawer',
+            'SillyTavernImportSection',
+            'sb-cache-settings-drawer',
+            'nn-retired-content-drawer',
+            'sb-aggressive-dom-unload-drawer',
+        ]),
+        'advanced': Object.freeze([
+            'AutoCompleteToggle',
+            'ChatFineTuningSection',
+            'sb-prompt-context-drawer',
+            'sb-developer-drawer',
+            'sb-reply-sliders-drawer',
+            'sb-reply-display-drawer',
+            'sb-ios-webkit-streaming-drawer',
+            'sb-android-streaming-drawer',
+        ]),
+    });
+
+    function findSettingsLayoutDrawer(idOrName) {
+        return document.getElementById(idOrName) || document.querySelector(`[name="${idOrName}"]`);
+    }
+
     function tagDrawersWithCategories() {
-        const mappings = {
-            // Appearance Tab
-            'AppearanceSection': 'appearance',
-            'sb-theme-presets-drawer': 'appearance',
-            'sb-theme-colors-drawer': 'appearance',
-            'sb-avatar-chat-styles-drawer': 'appearance',
-            'AppearanceLayoutSection': 'appearance',
-            'ThemeTogglesSection': 'appearance',
-            'CustomCSS-block': 'appearance',
-            'GoogleFont-block': 'appearance',
-            'MovingUISection': 'appearance',
-
-            // Chat & Writing Tab
-            'ChatCharactersSection': 'chat-writing',
-            'CharacterHandlingSection': 'chat-writing',
-            'AutoSwipeContinueSection': 'chat-writing',
-            'AutoCompleteToggle': 'chat-writing', // will match name attribute or ID
-            'ChatFineTuningSection': 'chat-writing',
-
-            // System & Device Tab
-            'SillyTavernImportSection': 'system-device',
-            'DesktopSection': 'system-device',
-            'MobileSection': 'system-device',
-            'sb-ios-webkit-streaming-drawer': 'system-device',
-            'sb-android-streaming-drawer': 'system-device',
-            'sb-aggressive-dom-unload-drawer': 'system-device',
-
-            // Cache & Account Tab
-            'sb-account-settings-drawer': 'cache-account',
-            'sb-cache-settings-drawer': 'cache-account',
-        };
-
-        for (const [idOrName, tab] of Object.entries(mappings)) {
-            const el = document.getElementById(idOrName) || document.querySelector(`[name="${idOrName}"]`);
-            if (el) {
-                el.setAttribute('data-settings-tab', tab);
+        for (const [tab, ids] of Object.entries(SETTINGS_TAB_LAYOUT)) {
+            for (const idOrName of ids) {
+                const el = findSettingsLayoutDrawer(idOrName);
+                if (el && el.getAttribute('data-settings-tab') !== tab) {
+                    el.setAttribute('data-settings-tab', tab);
+                }
             }
         }
+    }
+
+    // The settings columns render as one flowing list (display: contents), so the order on screen
+    // is the order in the page. Put this fork's drawers in tab order, at the end of the second
+    // column, and leave anything else (extension drawers) where it already is. Moves happen only
+    // when the order is wrong, so running this again after late drawers arrive costs nothing.
+    function arrangeSettingsDrawers() {
+        const col2 = document.querySelector('[name="UserSettingsSecondColumn"]');
+        if (!(col2 instanceof HTMLElement)) return;
+        const ordered = Object.values(SETTINGS_TAB_LAYOUT)
+            .flat()
+            .map(findSettingsLayoutDrawer)
+            .filter(drawer => drawer instanceof HTMLElement && drawer.closest('#user-settings-block-content'));
+        const inPlace = ordered.every((drawer, index) => drawer.parentElement === col2
+            && (index === 0 || ordered[index - 1].compareDocumentPosition(drawer) & Node.DOCUMENT_POSITION_FOLLOWING));
+        if (inPlace) return;
+        col2.append(...ordered);
     }
 
     // Third-party extensions append their settings drawers long after initialize() runs, and the
     // map above only knows this fork's own drawers. Give the leftovers a home so they show up in
     // exactly one tab instead of every tab.
-    const DEFAULT_SETTINGS_TAB = 'system-device';
+    const DEFAULT_SETTINGS_TAB = 'advanced';
     const SETTINGS_SEARCH_DELAY_MS = 120;
 
     function tagUntaggedDrawers() {
@@ -756,16 +824,58 @@ import { foldSearchText } from './util/fuzzy-search.js';
 
     const SETTINGS_CATEGORIES = Object.freeze([
         { id: 'appearance', label: 'Appearance', icon: 'fa-palette' },
-        { id: 'chat-writing', label: 'Chat & Writing', icon: 'fa-comments' },
-        { id: 'system-device', label: 'System & Device', icon: 'fa-laptop-code' },
-        { id: 'cache-account', label: 'Cache & Account', icon: 'fa-user-shield' },
-        { id: 'device-sync', label: 'Device sync', icon: 'fa-arrows-rotate' },
+        { id: 'layout', label: 'Layout', icon: 'fa-table-columns' },
+        { id: 'chat', label: 'Chat', icon: 'fa-comments' },
+        { id: 'privacy-alerts', label: 'Privacy & alerts', icon: 'fa-bell' },
+        { id: 'account-data', label: 'Account & data', icon: 'fa-user-shield' },
+        { id: 'advanced', label: 'Advanced', icon: 'fa-flask' },
     ]);
+    // Tab ids from before the six-tab layout. Saved choices, links and extensions that still use
+    // them land on the tab that now holds those settings.
+    const LEGACY_SETTINGS_CATEGORY_IDS = Object.freeze({
+        'chat-writing': 'chat',
+        'system-device': 'account-data',
+        'cache-account': 'account-data',
+        'device-sync': 'account-data',
+    });
+    const SETTINGS_CATEGORY_STORAGE_KEY = 'sb-settings-category';
+    const SIMPLE_MODE_HIDDEN_CATEGORIES = Object.freeze(new Set(['advanced']));
     const settingsControllerState = { controller: null };
     const extensionsControllerState = { controller: null };
 
+    function resolveSettingsCategoryId(categoryId) {
+        const id = LEGACY_SETTINGS_CATEGORY_IDS[categoryId] || categoryId;
+        return SETTINGS_CATEGORIES.some(category => category.id === id) ? id : null;
+    }
+
     function getSettingsCategory(categoryId) {
-        return SETTINGS_CATEGORIES.find(category => category.id === categoryId) || SETTINGS_CATEGORIES[0];
+        const id = resolveSettingsCategoryId(categoryId);
+        return SETTINGS_CATEGORIES.find(category => category.id === id) || SETTINGS_CATEGORIES[0];
+    }
+
+    function isSettingsCategoryAvailable(categoryId) {
+        return !(SIMPLE_MODE_HIDDEN_CATEGORIES.has(categoryId) && isSimpleModeEnabled());
+    }
+
+    function readSavedSettingsCategory() {
+        try {
+            const saved = globalThis.localStorage?.getItem(SETTINGS_CATEGORY_STORAGE_KEY);
+            const categoryId = resolveSettingsCategoryId(saved);
+            if (categoryId && categoryId !== saved) {
+                globalThis.localStorage.setItem(SETTINGS_CATEGORY_STORAGE_KEY, categoryId);
+            }
+            return categoryId;
+        } catch {
+            return null;
+        }
+    }
+
+    function saveSettingsCategory(categoryId) {
+        try {
+            globalThis.localStorage?.setItem(SETTINGS_CATEGORY_STORAGE_KEY, categoryId);
+        } catch {
+            // Private browsing can refuse storage; the tab still switches.
+        }
     }
 
     function getSettingsTopDrawers(content) {
@@ -775,7 +885,17 @@ import { foldSearchText } from './util/fuzzy-search.js';
 
         return Array.from(content.querySelectorAll('.inline-drawer[data-settings-tab]')).filter(drawer => (
             !drawer.parentElement?.closest('.inline-drawer[data-settings-tab]')
+            && drawer.getAttribute('data-sb-platform-hidden') !== 'true'
+            && isSettingsCategoryAvailable(drawer.dataset.settingsTab)
         ));
+    }
+
+    // Renamed settings keep their old names as search aliases, so 'UI Theme' still finds Theme.
+    function getSettingsDrawerSearchText(drawer) {
+        const aliases = [drawer, ...drawer.querySelectorAll('[data-sb-search-aliases]')]
+            .map(element => element.getAttribute('data-sb-search-aliases') || '')
+            .filter(Boolean);
+        return [drawer.textContent, ...aliases].join(' ');
     }
 
     function normalizeSettingsSearchText(value) {
@@ -913,7 +1033,7 @@ import { foldSearchText } from './util/fuzzy-search.js';
         }
         if (power_user.aggressive_dom_unload) {
             const windowSize = Number(power_user.aggressive_dom_window_size) || 5;
-            locked.chatTruncation = `Aggressive unloading keeps the chat at ${windowSize} messages. Turn off Enable aggressive unloading in Settings → System & Device before changing Messages to load.`;
+            locked.chatTruncation = `Unload older messages keeps the chat at ${windowSize} messages. Turn it off, just below Messages to load in Settings → Chat → Chat & messages, before changing Messages to load.`;
         }
         return locked;
     }
@@ -1027,8 +1147,36 @@ import { foldSearchText } from './util/fuzzy-search.js';
         return JSON.stringify(power_user.low_memory_preferences ?? null);
     }
 
+    function findMisoSettingControl(settingId) {
+        if (settingId === 'simpleMode') return document.getElementById('sb-simple-mode-input');
+        if (settingId === 'kittyless') return document.getElementById('sb-kittyless-enabled-input');
+        if (settingId === 'compactMode') {
+            const mode = globalThis.NeconyanShell?.isMobileViewport?.() ? 'mobile' : 'desktop';
+            return document.querySelector(`[data-sb-compact-mode-input="${mode}"]`);
+        }
+        return misoControl(settingId);
+    }
+
+    // 'Find it in' on a Miso pick: open the right tab and drawer, then scroll to the control.
+    function revealMisoSetting(settingId) {
+        const control = findMisoSettingControl(settingId);
+        if (!(control instanceof HTMLElement)) return false;
+        const target = control.closest('.nn-vt-row, .nn-cw-field, .sb-theme-slider-group, label') || control;
+        if (typeof globalThis.NeconyanShell?.revealSettingsElement === 'function') {
+            globalThis.NeconyanShell.revealSettingsElement(target);
+            return true;
+        }
+        const drawer = target.closest('.inline-drawer[data-settings-tab]');
+        if (drawer instanceof HTMLElement) {
+            settingsControllerState.controller?.setCategory(drawer.dataset.settingsTab);
+        }
+        target.scrollIntoView({ block: 'center' });
+        return true;
+    }
+
     function createMisoGuideDeps() {
         return {
+            revealSetting: revealMisoSetting,
             getValues: getMisoValues,
             getLockedSettings: getMisoLockedSettings,
             getBlockedReason: getMisoBlockedReason,
@@ -1147,27 +1295,16 @@ import { foldSearchText } from './util/fuzzy-search.js';
         noResults.textContent = 'No settings match that search.';
         noResults.hidden = true;
 
-        const mobileSelect = markSearchIndexIgnored(document.createElement('select'));
-        mobileSelect.className = 'sb-settings-category-select';
-        mobileSelect.setAttribute('aria-label', 'Settings category');
-        mobileSelect.name = 'sb-settings-category';
-        mobileSelect.hidden = false;
-
         for (const category of SETTINGS_CATEGORIES) {
             const button = document.createElement('button');
             button.type = 'button';
             button.className = 'sb-settings-tab-btn';
             button.dataset.tab = category.id;
-            button.innerHTML = `<i class="fa-solid ${category.icon}" aria-hidden="true"></i><span>${category.label}</span>`;
+            button.innerHTML = `<i class="fa-solid ${category.icon}" aria-hidden="true"></i><span data-i18n="${category.label}">${category.label}</span>`;
             nav.appendChild(button);
-
-            const option = document.createElement('option');
-            option.value = category.id;
-            option.textContent = category.label;
-            mobileSelect.appendChild(option);
         }
 
-        navColumn.append(nav, mobileSelect);
+        navColumn.append(nav);
         layout.append(navColumn, detail);
         sourceParent.insertBefore(layout, content);
         detail.append(searchBar, misoGuideRoot, heading, resultCount, noResults, content);
@@ -1179,7 +1316,6 @@ import { foldSearchText } from './util/fuzzy-search.js';
             heading,
             resultCount,
             noResults,
-            mobileSelect,
             searchInput,
             askMiso,
             misoGuideRoot,
@@ -1194,12 +1330,18 @@ import { foldSearchText } from './util/fuzzy-search.js';
             return null;
         }
 
-        let activeCategory = getSettingsCategory(refs.content.dataset.activeTab).id;
+        const pickAvailableCategory = categoryId => {
+            const resolved = getSettingsCategory(categoryId).id;
+            return isSettingsCategoryAvailable(resolved) ? resolved : SETTINGS_CATEGORIES[0].id;
+        };
+
+        let activeCategory = pickAvailableCategory(readSavedSettingsCategory() || refs.content.dataset.activeTab);
         let query = '';
         let drawers = [];
 
-        const setCategory = categoryId => {
-            activeCategory = getSettingsCategory(categoryId).id;
+        const setCategory = (categoryId, { persist = true } = {}) => {
+            activeCategory = pickAvailableCategory(categoryId);
+            if (persist) saveSettingsCategory(activeCategory);
             const category = getSettingsCategory(activeCategory);
             for (const root of [refs.layout, refs.detail, refs.content, refs.settingsBlock]) {
                 root?.setAttribute('data-active-tab', activeCategory);
@@ -1214,10 +1356,7 @@ import { foldSearchText } from './util/fuzzy-search.js';
                     button.removeAttribute('aria-current');
                 }
             });
-            refs.mobileSelect.value = activeCategory;
-            if (activeCategory === 'device-sync') {
-                void import('./neconyan-device-sync.js').then(({ mountDeviceSync }) => mountDeviceSync(document.getElementById('nn-device-sync')));
-            }
+            return activeCategory;
         };
 
         const applySearch = () => {
@@ -1233,7 +1372,7 @@ import { foldSearchText } from './util/fuzzy-search.js';
 
             let matches = 0;
             for (const drawer of drawers) {
-                const isMatch = !query || normalizeSettingsSearchText(drawer.textContent).includes(query);
+                const isMatch = !query || normalizeSettingsSearchText(getSettingsDrawerSearchText(drawer)).includes(query);
                 // Only real changes: every hidden write restyles the whole panel, because
                 // :has() rules elsewhere watch the attribute.
                 if (drawer.hidden === isMatch) drawer.hidden = !isMatch;
@@ -1266,9 +1405,10 @@ import { foldSearchText } from './util/fuzzy-search.js';
                 applySearch();
             });
         });
-        refs.mobileSelect.addEventListener('change', () => {
-            clearSettingsSearch(refs.searchInput);
-            setCategory(refs.mobileSelect.value);
+        globalThis.addEventListener?.(SIMPLE_MODE_EVENT, () => {
+            if (!isSettingsCategoryAvailable(activeCategory)) {
+                setCategory(SETTINGS_CATEGORIES[0].id);
+            }
             applySearch();
         });
         refs.content.addEventListener('sb:reveal-search-target', event => {
@@ -1276,12 +1416,19 @@ import { foldSearchText } from './util/fuzzy-search.js';
         });
 
         const refresh = () => {
-            setCategory(activeCategory);
+            setCategory(activeCategory, { persist: false });
             applySearch();
         };
 
+        const selectCategory = categoryId => {
+            clearSettingsSearch(refs.searchInput);
+            const selected = setCategory(categoryId);
+            applySearch();
+            return selected;
+        };
+
         refresh();
-        return { refs, refresh, revealTarget };
+        return { refs, refresh, revealTarget, setCategory: selectCategory, getCategory: () => activeCategory };
     }
 
     function setupSearchIntegration(controller) {
@@ -1318,6 +1465,7 @@ import { foldSearchText } from './util/fuzzy-search.js';
                 ensureMovingUIPresetCards();
                 tagDrawersWithCategories();
                 tagUntaggedDrawers();
+                arrangeSettingsDrawers();
                 controller?.refresh();
             });
         });
@@ -1989,6 +2137,48 @@ import { foldSearchText } from './util/fuzzy-search.js';
         return state;
     }
 
+    // Device sync loads its module and asks the server for its state only when someone opens the
+    // drawer, so the Account & data tab stays quick for everyone else.
+    function createDeviceSyncDrawer(content) {
+        if (document.getElementById('nn-device-sync-drawer')) return;
+        const drawer = document.createElement('div');
+        drawer.id = 'nn-device-sync-drawer';
+        drawer.className = 'inline-drawer wide100p flexFlowColumn sb-settings-subdrawer';
+        drawer.setAttribute('data-settings-tab', 'account-data');
+        drawer.innerHTML = `
+            <div class="inline-drawer-toggle inline-drawer-header userSettingsInnerExpandable" title="Encrypted files, WebDAV, a secret GitHub Gist or direct pairing between your own installations." data-i18n="[title]Encrypted files, WebDAV, a secret GitHub Gist or direct pairing between your own installations." data-sb-search-aliases="Sync devices">
+                <b><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i> <span data-i18n="Device sync">Device sync</span></b>
+                <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
+            </div>
+            <div class="inline-drawer-content sb-settings-subdrawer-body" style="display:none"></div>
+        `;
+        const root = document.getElementById('nn-device-sync') || document.createElement('section');
+        root.id = 'nn-device-sync';
+        root.removeAttribute('data-settings-tab');
+        root.className = '';
+        root.setAttribute('aria-label', t`Device sync`);
+        if (!root.dataset.mounted) {
+            root.textContent = 'Encrypted files, WebDAV, a secret GitHub Gist and direct pairing. Share between separate installations.';
+        }
+        const body = drawer.querySelector('.inline-drawer-content');
+        body.append(root);
+        let mountStarted = false;
+        // A drawer left open last time is reopened without a click, so watch the body itself too.
+        const openWatcher = new MutationObserver(() => {
+            if (body.style.display !== 'none' && !body.hidden) mount();
+        });
+        const mount = () => {
+            if (mountStarted) return;
+            mountStarted = true;
+            openWatcher.disconnect();
+            void import('./neconyan-device-sync.js').then(({ mountDeviceSync }) => mountDeviceSync(root));
+        };
+        openWatcher.observe(body, { attributes: true, attributeFilter: ['style', 'hidden'] });
+        drawer.querySelector('.inline-drawer-toggle').addEventListener('click', mount, { once: true });
+        drawer.addEventListener('sb:reveal-search-target', mount, { once: true });
+        content.append(drawer);
+    }
+
     function initializeSettings() {
         const content = document.getElementById('user-settings-block-content');
         if (!(content instanceof HTMLElement) || content.children.length === 0 || settingsControllerState.controller) {
@@ -2000,18 +2190,16 @@ import { foldSearchText } from './util/fuzzy-search.js';
         ensureSettingsHeaderIcons();
         ensureMovingUIPresetCards();
         promoteCacheAccount();
-        if (!document.getElementById('nn-device-sync')) {
-            const syncDrawer = document.createElement('section');
-            syncDrawer.id = 'nn-device-sync';
-            syncDrawer.className = 'inline-drawer wide100p';
-            syncDrawer.dataset.settingsTab = 'device-sync';
-            syncDrawer.setAttribute('aria-label', t`Device sync`);
-            syncDrawer.textContent = 'Device sync: encrypted files, WebDAV, secret GitHub Gist and direct pairing. Share between separate installations.';
-            content.append(syncDrawer);
-        }
+        createDeviceSyncDrawer(content);
         tagDrawersWithCategories();
         tagUntaggedDrawers();
+        arrangeSettingsDrawers();
         settingsControllerState.controller = createSettingsController(content);
+        globalThis.NeconyanSettingsTabs = Object.freeze({
+            setCategory: categoryId => settingsControllerState.controller?.setCategory(categoryId),
+            getCategory: () => settingsControllerState.controller?.getCategory() || null,
+            resolveCategory: resolveSettingsCategoryId,
+        });
         setupSearchIntegration(settingsControllerState.controller);
         watchForLateDrawers(settingsControllerState.controller);
     }

@@ -20,7 +20,7 @@ for (const phone of [false, true]) {
             const skip = page.getByRole('button', { name: 'Skip', exact: true });
             if (await skip.isVisible()) await skip.click();
             await page.evaluate(() => NeconyanShell.openTab('right', 'settings'));
-            await page.locator('#sb-settings-tabs [data-tab="system-device"]').click();
+            await page.locator('#sb-settings-tabs [data-tab="layout"]').click();
             const input = page.locator(`#sb-${phone ? 'mobile' : 'desktop'}-nav-icon-only-input`);
             const section = page.locator(`#${phone ? 'Mobile' : 'Desktop'}Section > .inline-drawer-header`);
             if (!(await input.isVisible())) {
