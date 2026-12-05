@@ -192,9 +192,15 @@ describe('Story Studio Codex entries', () => {
         expect(rows[0]).toMatchObject({ active: true, state: 'always', world: 'Towns' });
         expect(rows[1]).toMatchObject({ active: false });
         const lit = traceContext(entries, 'A candle guttered.');
-        expect(lit.find(row => row.title === 'Candle')).toMatchObject({ active: true });
+        expect(lit.find(row => row.title === 'Candle')).toMatchObject({ active: true, state: 'matched' });
         expect(lit.find(row => row.title === 'Harrowsgate').state).toBe('always');
         expect(lit.find(row => row.title === 'Candle').keys).toEqual(['candle']);
+    });
+
+    it('labels a keyword entry as matched and a rolled entry with its own percentage', () => {
+        const rolled = traceContext([{ uid: 9, world: 'Towns', comment: 'Fog', key: ['fog'], probability: 40, constant: false }], 'Fog rolled in.');
+        expect(rolled[0]).toMatchObject({ active: true, state: 'chance', probability: 40 });
+        expect(source('src/codex.js')).toContain('`chance ${Math.round(row.probability ?? 0)}%`');
     });
 
     it('forces a whole entry, content included, for the next reply', () => {

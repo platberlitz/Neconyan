@@ -457,7 +457,7 @@ function updateTrace() {
         }));
         nodes.trace.lastElementChild.append(
             h('span', 'sbstory-codex-trace-title', row.title),
-            h('span', 'sbstory-codex-trace-state', row.state === 'always' ? 'always' : row.state === 'chance' ? `chance ${Math.round((row.probability ?? 0) * 100)}%` : row.keys[0] ? `key: ${row.keys[0]}` : 'key'),
+            h('span', 'sbstory-codex-trace-state', row.state === 'always' ? 'always' : row.state === 'chance' ? `chance ${Math.round(row.probability ?? 0)}%` : row.keys[0] ? `key: ${row.keys[0]}` : 'key'),
         );
     }
     const resting = rows.filter((item) => !item.active).length;
