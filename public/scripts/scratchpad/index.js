@@ -89,7 +89,7 @@ import {
 
 const { t, translate } = i18n;
 
-const STYLESHEET = 'css/neconyan-scratchpad.css?v=20261205-settings-reorg';
+const STYLESHEET = 'css/neconyan-scratchpad.css?v=20261206-scratchpad-button-symmetry';
 const PHONE_QUERY = '(max-width: 768px)';
 const PREFS_KEY = 'neconyanScratchpad';
 const DEFAULT_WIDTH = 420;
@@ -784,7 +784,7 @@ function build() {
     el.close = iconButton(t`Back to chat`, () => {
         if (app.source?.kind === 'notebook') void openNotebook(app.source);
         else hideScratchpad();
-    }, { icon: 'fa-comments', className: 'scratchpad-close' });
+    }, { icon: 'fa-comments', className: 'scratchpad-close', title: t`Back to chat` });
 
     el.tabs = {};
     el.panels = {};
@@ -959,7 +959,8 @@ function buildChatPanel() {
     });
     el.overview = h('div', { id: 'scratchpad-overview', class: 'scratchpad-overview' },
         // Library and reply controls wrap after the current assistant choices.
-        h('div', { class: 'scratchpad-chat-top' }, el.overviewToggle, el.assistantPicker, el.manageAssistants, el.roundTable, el.randomReply, el.pinnedNote),
+        h('div', { class: 'scratchpad-chat-top' }, el.overviewToggle, el.assistantPicker,
+            h('div', { class: 'scratchpad-chat-tools' }, el.manageAssistants, el.roundTable, el.randomReply, el.pinnedNote)),
         h('div', { class: 'scratchpad-tone-row' }, el.feedbackTone, el.toneOverrides),
         el.summary);
     append(el.panels.chat, [
@@ -5197,10 +5198,10 @@ function renderSessions() {
             h('div', { class: 'scratchpad-session-actions' },
                 active
                     ? h('span', { class: 'scratchpad-badge', text: t`Open` })
-                    : labelAction(iconButton(t`Open`, async () => {
+                    : labelAction(iconButton('', async () => {
                         await change(source => api.activateSession(source, session.id), t`Scratchpad could not open that session.`);
                         selectTab('chat');
-                    }, { icon: 'fa-folder-open' }), t`Open ${session.name}`),
+                    }, { icon: 'fa-folder-open', title: t`Open` }), t`Open ${session.name}`),
                 session.temporary ? null : labelAction(iconButton('', () => void pinSession(session, !session.pinned), {
                     icon: 'fa-thumbtack', title: session.pinned ? t`Unpin session` : t`Pin session`, pressed: session.pinned === true, className: 'scratchpad-session-pin',
                 }), session.pinned ? t`Unpin ${session.name}` : t`Pin ${session.name}`),
