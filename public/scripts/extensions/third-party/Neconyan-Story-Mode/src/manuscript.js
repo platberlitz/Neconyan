@@ -295,7 +295,7 @@ function renderAddBeat(beats) {
             type: 'button', 'data-sbstory-beat-do': 'add', 'data-i18n-ignore': '',
             title: label('Describe what happens next', 'beat_add_title'), 'aria-haspopup': 'dialog',
         });
-        node.append(h('i', 'fa-solid fa-plus', '', { 'aria-hidden': 'true' }), h('span', 'sbstory-btn-label', label('+ Beat', 'beat_add')));
+        node.append(h('span', 'sbstory-btn-label', label('+ Beat', 'beat_add')));
         mes.append(node);
     }
     // A beat planned after the button existed lands below it; the button returns to the end.

@@ -293,6 +293,8 @@ describe('Story Studio shell contract', () => {
         expect(studio).toContain('node.addEventListener(\'click\', () => closePane(side))');
         // '+ Beat' stays the last node of its passage.
         expect(manuscript).toContain('if (mes.lastElementChild !== node) mes.append(node);');
+        // Its label already starts with '+', like '+ Chapter' and '+ Scene', so it draws no second plus icon.
+        expect(manuscript).toContain('node.append(h(\'span\', \'sbstory-btn-label\', label(\'+ Beat\', \'beat_add\')));');
     });
 
     it('avoids crypto.randomUUID and CSS line comments in the extension', () => {
