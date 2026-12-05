@@ -1,1 +1,0 @@
-Server-side writing that asks to keep a model's reasoning budget, such as Story Mode rewrites, now keeps it instead of spending it all on the reply, and Story Studio can now give Miso, Taro and Nori a manuscript to review in Scratchpad.
