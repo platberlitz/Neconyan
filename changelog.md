@@ -17,6 +17,7 @@
 - PR #1114 (2026-12-04) `chore: remove dead and deprecated code`
 - PR #1115 (2026-12-05) `chore: remove remaining dead code, unused CSS, and lifecycle wrappers`
 - PR #1116 (2026-12-05) `feat(import): redesign import from URL dialog`
+- PR #1117 (2026-12-05) `chore(release): bump staging version to 1.7.0`
 
 ## v1.6.2
 
