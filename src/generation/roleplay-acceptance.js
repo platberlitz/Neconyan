@@ -18,7 +18,7 @@ import { normalizeLocator, readJson } from '../mewmory/store.js';
 import { roleplayAccountBase, saveRoleplayAccount, withRoleplayAccount } from '../roleplay-store.js';
 import { getJob, releaseJob } from '../jobs/store.js';
 import { captureRoleplaySourceFromSavedChatLocked, readRoleplayChatLocked, readRoleplayEntityLocked } from './roleplay-source.js';
-import { captureGenerationBinding, getChatProfileContextLimit } from './profiles.js';
+import { captureGenerationBinding, captureProfilePresetBinding, getChatProfileContextLimit, resolveGenerationProfile } from './profiles.js';
 import { readNativeMediaJobPublicationForOwner, readNativeMediaJobResultForOwner } from './media-jobs.js';
 import { captureRoleplayNamedWorkflow, ROLEPLAY_WORKFLOW_NAMES } from './roleplay-workflow-named.js';
 import { admitRoleplayWorkflowJob, captureRoleplayWorkflowRequest, MAX_WORKFLOW_TOKENS } from './roleplay-workflow.js';
@@ -35,7 +35,10 @@ const MAX_REVISION_BYTES = 512 * 1024;
 const MAX_BUNDLED_MACRO_BYTES = 64 * 1024;
 const BUNDLED_MACRO_NAMES = ['dialoguecolors'];
 const LEGACY_REPLY_BACKENDS = new Set(['kobold', 'novel', 'horde']);
-const SUBMISSION = ['key', 'name', 'intent', 'source', 'anchor', 'messageRevision', 'groupRevision', 'maxTokens', 'account', 'acknowledgement', 'bundledMacros', 'browserMacros', 'mewmoryCatchUpOverride'];
+const SUBMISSION = ['key', 'name', 'intent', 'source', 'anchor', 'messageRevision', 'groupRevision', 'maxTokens', 'account', 'acknowledgement', 'bundledMacros', 'browserMacros', 'mewmoryCatchUpOverride',
+    'connectionProfileId', 'presetName', 'connectionRole'];
+const CONNECTION_ROLE = /^[A-Za-z0-9_-]{1,64}$/;
+const MAX_PRESET_NAME = 200;
 const ANCHOR_FIELDS = ['messageIndex', 'chosen'];
 
 const invalid = (message, code = 'roleplay_workflow_invalid') => Object.assign(new Error(message), { status: 400, apiError: code });
@@ -103,6 +106,29 @@ function browserMacros(value) {
     return names;
 }
 
+/**
+ * Story Studio's separate connection for one Story passage: a saved Chat
+ * Completion profile and, optionally, one of that backend's completion presets,
+ * with the Studio role the caller is running. Nothing saved is changed; the
+ * submission only records which saved profile and preset this one passage reads,
+ * and the profile keeps its own preset for every other caller.
+ */
+function connectionOverride(body, name) {
+    const role = body.connectionRole;
+    if (role !== undefined && (typeof role !== 'string' || !CONNECTION_ROLE.test(role))) throw invalid('Invalid Story Studio connection role.');
+    if (body.connectionProfileId === undefined && body.presetName === undefined) {
+        if (role !== undefined) throw invalid('A Story Studio connection role needs a saved connection.');
+        return undefined;
+    }
+    if (name !== 'story.passage') throw invalid('Only a Story passage can use a separate saved connection.');
+    if (typeof body.connectionProfileId !== 'string' || !CONNECTION_ROLE.test(body.connectionProfileId)) throw invalid('Invalid saved connection.');
+    const preset = body.presetName;
+    if (preset !== undefined && (typeof preset !== 'string' || !preset || preset.length > MAX_PRESET_NAME || sanitize(preset) !== preset)) {
+        throw invalid('Invalid completion preset.');
+    }
+    return { role: role ?? '', connectionProfileId: body.connectionProfileId, ...(preset !== undefined ? { presetName: preset } : {}) };
+}
+
 function chatName(value) {
     let chat = savedFilename(value, 'chat name');
     while (/\.jsonl$/i.test(chat)) chat = chat.replace(/\.jsonl$/i, '');
@@ -154,7 +180,9 @@ export function normalizeRoleplayWorkflowSubmission(body = {}) {
     if (maxTokens !== null && (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > MAX_WORKFLOW_TOKENS)) throw invalid('Invalid workflow token limit.');
     const settingsRevision = body.acknowledgement?.settingsRevision;
     if (!Number.isSafeInteger(settingsRevision) || settingsRevision < 0) throw invalid('Invalid settings revision.');
-    return { key, name, named, locator: { chat: chatName(body.source.locator.chat), avatar, group: false },
+    const connection = connectionOverride(body, name);
+    return { key, name, named, ...(connection ? { connection } : {}),
+        locator: { chat: chatName(body.source.locator.chat), avatar, group: false },
         messageIndex, chosen: body.anchor.chosen === true, messageRevision: revision(body.messageRevision, 'message revision'),
         maxTokens, bundledMacros: bundledMacros(body.bundledMacros), browserMacros: browserMacros(body.browserMacros),
         ...(body.mewmoryCatchUpOverride ? { mewmoryCatchUpOverride: body.mewmoryCatchUpOverride } : {}),
@@ -167,7 +195,10 @@ function configuredReplyLength(directories, binding) {
     const settings = readJson(path.join(directories.root, 'settings.json'), {});
     if (binding?.backend === 'text') return { raw: settings.amount_gen, source: 'text-connection' };
     if (LEGACY_REPLY_BACKENDS.has(binding?.backend)) return { raw: settings.amount_gen, source: 'legacy' };
-    return { raw: settings.oai_settings?.openai_max_tokens, source: 'connection' };
+    // A separate saved connection declares its own reply length in its preset.
+    const material = binding?.kind === 'profile' ? resolveGenerationProfile(directories, binding) : null;
+    return { raw: material?.preset?.openai_max_tokens ?? settings.oai_settings?.openai_max_tokens,
+        source: material ? 'profile' : 'connection' };
 }
 
 /**
@@ -275,12 +306,19 @@ export async function acceptRoleplayNamedWorkflow(request, body = {}) {
     if (submission.acknowledgement.account !== owner) throw changed('This account does not match the saved one.');
     const captured = captureWorkflowSource(base, submission.account, submission);
     let binding;
-    try {
-        binding = captureGenerationBinding(directories, { kind: 'active' }, submission.acknowledgement);
-    } catch (error) {
-        // A stale acknowledgement is the one refusal a caller can clear for itself.
-        if (error?.status !== 409) throw error;
-        throw changed('The active connection settings are not acknowledged. Save them before generating a reply.', 'roleplay_settings_ack_required');
+    if (submission.connection) {
+        // A separate saved connection is read, never written: its own refusals
+        // (a missing profile or preset) are returned as they are.
+        const profile = captureGenerationBinding(directories, { kind: 'profile', profileId: submission.connection.connectionProfileId });
+        binding = captureProfilePresetBinding(directories, profile, submission.connection.presetName);
+    } else {
+        try {
+            binding = captureGenerationBinding(directories, { kind: 'active' }, submission.acknowledgement);
+        } catch (error) {
+            // A stale acknowledgement is the one refusal a caller can clear for itself.
+            if (error?.status !== 409) throw error;
+            throw changed('The active connection settings are not acknowledged. Save them before generating a reply.', 'roleplay_settings_ack_required');
+        }
     }
     const maxTokens = workflowTokenLimit(directories, binding, submission.maxTokens);
     const workflow = captureRoleplayWorkflowRequest(base, submission.account, captured.source,
@@ -289,9 +327,12 @@ export async function acceptRoleplayNamedWorkflow(request, body = {}) {
     const accepted = admitRoleplayWorkflowJob(base, submission.account,
         { operationKey: submission.key, source: captured.source, request: workflow });
     if (accepted.jobId) releaseJob(directories, accepted.jobId);
+    const { connection } = submission;
     return { key: submission.key, name: submission.name, jobId: accepted.jobId ?? null,
         created: accepted.created !== false, state: accepted.state ?? null,
         ...(accepted.result ? { result: accepted.result } : {}),
+        ...(connection ? { connection: { kind: 'profile', profileId: binding.profileId, role: connection.role,
+            ...(connection.presetName !== undefined ? { presetName: connection.presetName } : {}) } } : {}),
         capabilities: { ...ROLEPLAY_REPLY_CAPABILITY },
         write: { instanceId: captured.source.instanceId, revision: captured.source.revision } };
 }
