@@ -18,7 +18,9 @@ import { coreImportPath, importExclusionReason } from './import-content-policy.j
 
 const ROOT_FILES = [SETTINGS_FILE, SECRETS_FILE, ENTITY_DATE_ADDED_FILE, ENTITY_LAST_CHAT_FILE];
 const ROOT_DIRECTORIES = [...new Set(Object.values(USER_DIRECTORY_TEMPLATE).filter(Boolean).map(value => value.split('/')[0]))];
-const COMPLETE_ACCOUNT_DIRECTORIES = [...new Set([...ROOT_DIRECTORIES, 'mewmory'])];
+// Folders written by Neconyan features rather than the user directory template; a bare file with one of these names is skipped.
+const FEATURE_DIRECTORIES = ['mewmory', 'story-studio'];
+const COMPLETE_ACCOUNT_DIRECTORIES = [...new Set([...ROOT_DIRECTORIES, ...FEATURE_DIRECTORIES])];
 const MARKERS = [SETTINGS_FILE, 'characters', 'chats', 'group chats', 'groups', 'User Avatars', 'worlds', 'OpenAI Settings', 'themes', 'extensions'];
 const within = (candidate, parent) => candidate === parent || candidate.startsWith(parent + path.sep);
 const overlaps = (left, right) => within(left, right) || within(right, left);
@@ -115,7 +117,7 @@ export function captureFolderImport(base, sourcePath, { extensionsOnly = false, 
         const safe = safeRelativePath(relative);
         if (!safe || !normalized && !coreOnly) return;
         const stat = fs.lstatSync(filename);
-        if (normalized === 'mewmory' && stat.isFile()) return;
+        if (FEATURE_DIRECTORIES.includes(normalized) && stat.isFile()) return;
         if (coreOnly && (!normalized || !coreImportPath(normalized, stat.isDirectory(), parts))) {
             // Inventory excluded files without reading their contents or following links.
             if (stat.isDirectory() && !stat.isSymbolicLink()) {
@@ -219,7 +221,7 @@ export async function captureZipImport(source, { coreOnly = false, parts } = {})
             continue;
         }
         if (!relative) continue;
-        if (relative === 'mewmory' && !entry.name.endsWith('/')) continue;
+        if (FEATURE_DIRECTORIES.includes(relative) && !entry.name.endsWith('/')) continue;
         if (entry.size > BINARY_FILE_LIMIT) throw operationError('A ZIP entry exceeds its file capacity.', 413);
         const type = (entry.attributes >>> 16) & 0xf000;
         if (type && type !== 0x8000 && type !== 0x4000) throw operationError('Linked or special ZIP entries cannot be imported.', 400);

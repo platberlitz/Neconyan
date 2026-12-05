@@ -221,27 +221,50 @@ test('complete folder and native backup imports restore Mewmory while core Chats
     }
 });
 
-for (const mode of ['folder', 'zip']) test(`complete ${mode} import excludes a bare mewmory file`, async t => {
+for (const mode of ['folder', 'zip']) test(`complete ${mode} import excludes bare mewmory and story-studio files`, async t => {
     const p = setup(t, `bare-${mode}`);
     const attachment = 'user/files/bare-control.txt';
     sourceFile(p, 'settings.json', '{"name1":"Bare control"}');
     sourceFile(p, attachment, 'Ordinary attachment');
     sourceFile(p, 'mewmory', 'Not a directory');
+    sourceFile(p, 'story-studio', 'Not a directory');
     assert.equal(fs.existsSync(path.join(p.base.directories.root, 'mewmory')), false);
     let input = { mode: 'folder', path: p.sourceRoot };
     if (mode === 'zip') {
         const filename = path.join(p.sourceRoot, 'bare.zip');
-        await zipFile(filename, [['settings.json', '{"name1":"Bare control"}'], [attachment, 'Ordinary attachment'], ['mewmory', 'Not a directory']]);
+        await zipFile(filename, [['settings.json', '{"name1":"Bare control"}'], [attachment, 'Ordinary attachment'], ['mewmory', 'Not a directory'],
+            ['story-studio', 'Not a directory']]);
         const retained = await retainUploadedArchive(p.base, p.f.scope, 'bare-upload', filename);
         input = { mode: 'zip', inputId: retained.id };
     }
     const accepted = await accept(p, 'bare-import', input);
-    assert.equal(accepted.record.plan.files.some(file => file.relative === 'mewmory'), false);
+    assert.equal(accepted.record.plan.files.some(file => file.relative === 'mewmory' || file.relative === 'story-studio'), false);
     await runOperation(accepted.context);
     assert.equal(readOperation(p.base, 'bare-import').state, 'completed');
     assert.equal(JSON.parse(fs.readFileSync(path.join(p.base.directories.root, 'settings.json'))).name1, 'Bare control');
     assert.equal(fs.readFileSync(path.join(p.base.directories.root, attachment), 'utf8'), 'Ordinary attachment');
     assert.equal(fs.existsSync(path.join(p.base.directories.root, 'mewmory')), false);
+    assert.equal(fs.existsSync(path.join(p.base.directories.root, 'story-studio')), false);
+});
+
+for (const mode of ['folder', 'zip']) test(`complete ${mode} import carries Story Studio sidecars`, async t => {
+    const p = setup(t, `story-studio-${mode}`);
+    const sidecar = 'story-studio/character/0123abcd.story-studio.json';
+    const content = '{"version":1,"chatId":"Source"}';
+    sourceFile(p, 'settings.json', '{"name1":"Studio"}');
+    sourceFile(p, sidecar, content);
+    let input = { mode: 'folder', path: p.sourceRoot };
+    if (mode === 'zip') {
+        const filename = path.join(p.sourceRoot, 'studio.zip');
+        await zipFile(filename, [['settings.json', '{"name1":"Studio"}'], [sidecar, content]]);
+        const retained = await retainUploadedArchive(p.base, p.f.scope, 'studio-upload', filename);
+        input = { mode: 'zip', inputId: retained.id };
+    }
+    const accepted = await accept(p, 'studio-import', input);
+    assert.equal(accepted.record.plan.files.some(file => file.relative === sidecar), true);
+    await runOperation(accepted.context);
+    assert.equal(readOperation(p.base, 'studio-import').state, 'completed');
+    assert.equal(fs.readFileSync(path.join(p.base.directories.root, sidecar), 'utf8'), content);
 });
 
 test('extension sync retains manifest diagnostics and native-name shadowing with the accepted files', async t => {

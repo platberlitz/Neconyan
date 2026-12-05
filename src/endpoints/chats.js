@@ -19,6 +19,7 @@ import { createChatSearchMatcher, foldSearchText } from '../chat-search-matcher.
 import validateAvatarUrlMiddleware from '../middleware/validateFileName.js';
 import { renameChatFile } from '../chat-rename.js';
 import { captureBranchMemory, chatMemoryExists, removeChatMemory, renameChatMemory } from '../mewmory/store.js';
+import { deleteStoryStudioSidecar, renameStoryStudioSidecar } from './story-studio.js';
 import { applyOverflowHiding, prepareAutomaticHiding, prepareMessageHidingPolicy } from '../mewmory/hiding.js';
 import { confirmRoleplayAccount, inspectRoleplayFile, inspectRoleplayFileStat, readRoleplayFile, readRoleplayWriteJournal, roleplayAvatarOwner, roleplayError, roleplayFilePhysical, roleplayHash, roleplayLease, roleplayPathKey,
     sameRoleplayFile, sameRoleplayFileStat, saveRoleplayAccount, withRoleplayAccount, withUntrackedRoleplayFiles } from '../roleplay-store.js';
@@ -2557,7 +2558,11 @@ router.post('/rename', validateAvatarUrlMiddleware, async function (request, res
             const renamed = path.parse(sanitize(String(request.body.renamed_file))).name;
             const handled = protectedChatLifecycle(request, { group: Boolean(request.body.is_group), chat: original,
                 destination: renamed, chatIdHash: request.body.chat_id_hash });
-            if (handled) return response.set('Cache-Control', 'no-store').send({ ...handled, sanitizedFileName: renamed });
+            if (handled) {
+                const sidecarSource = { chat: original, avatar: request.body.avatar_url, group: Boolean(request.body.is_group) };
+                renameStoryStudioSidecar(request.user.directories, sidecarSource, { ...sidecarSource, chat: renamed });
+                return response.set('Cache-Control', 'no-store').send({ ...handled, sanitizedFileName: renamed });
+            }
         } catch (error) { return sendRoleplayError(response, error); }
 
         const pathToFolder = request.body.is_group
@@ -2627,6 +2632,7 @@ router.post('/rename', validateAvatarUrlMiddleware, async function (request, res
                 if (memoryMoved) renameChatMemory(request.user.directories, memoryDestination, memorySource);
                 throw error;
             }
+            renameStoryStudioSidecar(request.user.directories, memorySource, memoryDestination);
             clearDeferredPreWriteBackupSequence(pathToOriginalFile);
             if (isBackupEnabled) {
                 const rekeyResult = runChatRecoveryBestEffort(
@@ -2670,7 +2676,10 @@ router.post('/delete', validateAvatarUrlMiddleware, function (request, response)
         }
         try {
             const handled = protectedChatLifecycle(request, { group: false, chat: path.parse(sanitizedChatFileName).name });
-            if (handled) return response.set('Cache-Control', 'no-store').send(handled);
+            if (handled) {
+                deleteStoryStudioSidecar(request.user.directories, { avatar: request.body.avatar_url, chat: path.parse(sanitizedChatFileName).name, group: false });
+                return response.set('Cache-Control', 'no-store').send(handled);
+            }
         } catch (error) { return sendRoleplayError(response, error); }
         return withUntrackedRoleplayFiles({ owner: request.user.profile.handle, directories: request.user.directories }, [chatFilePath], () => {
             const recoveryTarget = createChatRecoveryTarget(request, false, sanitizedChatFileName);
@@ -2697,6 +2706,7 @@ router.post('/delete', validateAvatarUrlMiddleware, function (request, response)
 
             if (chatFileDeleted) {
                 removeChatMemory(request.user.directories, { avatar: request.body.avatar_url, chat: path.parse(sanitizedChatFileName).name, group: false });
+                deleteStoryStudioSidecar(request.user.directories, { avatar: request.body.avatar_url, chat: path.parse(sanitizedChatFileName).name, group: false });
                 clearDeferredPreWriteBackupSequence(chatFilePath);
                 runChatRecoveryBestEffort(
                     () => clearChatRecoveryState(recoveryTarget),
@@ -2877,7 +2887,10 @@ router.post('/group/delete', (request, response) => {
         const chatFilePath = path.join(request.user.directories.groupChats, chatFileName);
         try {
             const handled = protectedChatLifecycle(request, { group: true, chat: path.parse(chatFileName).name });
-            if (handled) return response.set('Cache-Control', 'no-store').send(handled);
+            if (handled) {
+                deleteStoryStudioSidecar(request.user.directories, { chat: path.parse(chatFileName).name, group: true });
+                return response.set('Cache-Control', 'no-store').send(handled);
+            }
         } catch (error) { return sendRoleplayError(response, error); }
         return withUntrackedRoleplayFiles({ owner: request.user.profile.handle, directories: request.user.directories }, [chatFilePath], () => {
             const recoveryTarget = createChatRecoveryTarget(request, true, chatFileName);
@@ -2905,6 +2918,7 @@ router.post('/group/delete', (request, response) => {
 
             if (chatFileDeleted) {
                 removeChatMemory(request.user.directories, { chat: String(id), group: true });
+                deleteStoryStudioSidecar(request.user.directories, { chat: path.parse(chatFileName).name, group: true });
                 clearDeferredPreWriteBackupSequence(chatFilePath);
                 runChatRecoveryBestEffort(
                     () => clearChatRecoveryState(recoveryTarget),
