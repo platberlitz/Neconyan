@@ -159,7 +159,8 @@ export function traceEntry(entry, tail, { caseSensitive = false, matchWholeWords
     const { outlook, reason, probability } = result.verdict ?? {};
     const keys = (result.primary ?? []).filter((row) => row.matched).map((row) => row.key);
     if (outlook === 'inserted' || outlook === 'probabilistic') {
-        const state = reason === 'always' ? 'always' : outlook === 'probabilistic' ? 'chance' : 'matched';
+        // The key tester's 'always' reason means 'no probability roll', so only a constant entry is always on.
+        const state = outlook === 'probabilistic' ? 'chance' : entry?.constant === true ? 'always' : 'matched';
         return { active: true, state, reason, probability, keys };
     }
     return { active: false, state: 'off', reason, probability, keys };
