@@ -10,6 +10,7 @@
 - The **Import from URL** dialog now puts the URL box at the top with a clearer layout and tucks **Supported sources** (including Botbooru) into an expandable list below so long examples no longer overflow on phones.
 - Button pairs, toggle strips and multi-button action bars in **Catelier** now match each other in width and height across desktop and phone screens, including the **Attach existing** and **New lorebook** bar, draft controls, option grids and confirmation actions.
 - **Scratchpad** now shows token counts on your own messages, keeps them after an edit, adds a running **Session tokens** total and a live estimate while you type; the **Lorebook entries** group gains **Share every entry** to send the whole book, and pressing **Always**, **Never** or **Auto** on an entry no longer makes the Context tab jump down.
+- **Settings** now sorts everything into six tabs, **Appearance**, **Layout**, **Chat**, **Privacy & alerts**, **Account & data** and **Advanced**, reopens on the last one you used, uses plainer names such as **Theme colours**, **Chat style** and **On this phone** (searching an old name still finds it), lets Miso's **Help me choose** jump straight to each setting, hides **Advanced** in **Simple Mode** and only shows the iPhone or Android streaming options on that kind of phone.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -22,6 +23,7 @@
 - PR #1117 (2026-12-05) `chore(release): bump staging version to 1.7.0`
 - PR #1118 (2026-12-05) `fix(catelier): make button pairs and grids symmetrical`
 - PR #1119 (2026-12-05) `feat(scratchpad): show token counts and share every lorebook entry`
+- PR #1120 (2026-12-05) `feat(settings): sort settings into six plain-English tabs`
 
 ## v1.6.2
 

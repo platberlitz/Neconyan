@@ -260,6 +260,13 @@ async function installFailClosedRoutes(page, { light = false, delayLogs = false,
     });
 }
 
+// Cache & Storage Utilities starts closed, so open it before using or measuring its buttons.
+async function openCacheDrawer(page) {
+    const drawer = page.locator('#sb-cache-settings-drawer');
+    if (!await drawer.locator('#clear_all_cache_button').isVisible()) await drawer.locator('.inline-drawer-toggle').first().click();
+    await expect(drawer.locator('#clear_all_cache_button')).toBeVisible();
+}
+
 async function assertSurfaceGeometry(page, surface, coarse) {
     const selectors = {
         settings: '#UI-language-block :is(label, select), #account_controls button, #user-settings-utility-actions :is(.sb-settings-utility-action, .checkbox_label)',
@@ -309,7 +316,7 @@ async function openServer(page) {
 test('account profile keeps identity facts, hooks, current avatar, and touch targets', async ({ page }) => {
     await installFailClosedRoutes(page);
     await openSettings(page);
-    await page.locator('.sb-settings-tab-btn[data-tab="cache-account"]').click();
+    await page.locator('.sb-settings-tab-btn[data-tab="account-data"]').click();
     await page.locator('#account_button').click();
 
     const popup = page.locator('dialog.popup:visible');
@@ -339,6 +346,7 @@ test('account profile keeps identity facts, hooks, current avatar, and touch tar
             cancelledMutations.push(new URL(request.url()).pathname);
         }
     });
+    await openCacheDrawer(page);
     for (const buttonId of ['clear_all_cache_button', 'clear_cookies_cache_button']) {
         await page.locator(`#${buttonId}`).click();
         const confirmation = page.locator('dialog.popup:visible');
@@ -510,9 +518,7 @@ for (const width of [393, 1280, 320]) {
             if (phone) await installIPhoneSafari(context);
             await installFailClosedRoutes(page);
             await openSettings(page);
-            const categories = page.locator('.sb-settings-category-select');
-            if (await categories.isVisible()) await categories.selectOption('appearance');
-            else await page.locator('.sb-settings-tab-btn[data-tab="appearance"]').click();
+            await page.locator('.sb-settings-tab-btn[data-tab="appearance"]').click();
             const block = page.locator('#UI-presets-block');
             if (!await block.isVisible()) await page.locator('#AppearanceSection > .inline-drawer-toggle').click();
             if (phone) await applyIOSOnlyCss(page);
@@ -729,7 +735,7 @@ test('Account shows no-password state and guards Backup re-entry and failed-down
         await route.fulfill({ status: 503, json: { error: 'Backup temporarily unavailable.', notAccepted: true } });
     });
     await openSettings(page);
-    await page.locator('.sb-settings-tab-btn[data-tab="cache-account"]').click();
+    await page.locator('.sb-settings-tab-btn[data-tab="account-data"]').click();
     await page.locator('#account_button').click();
     const popup = page.locator('dialog.popup:visible');
     await expect(popup.locator('.noPassword')).toHaveText('Not set');
@@ -785,12 +791,8 @@ for (const width of [1280, 390, 320]) {
                     await page.screenshot({ path: `${screenshotDir}/${tone}-${width}-${surface}.png`, fullPage: false });
                 };
 
-                const categorySelect = page.locator('.sb-settings-category-select');
-                if (await categorySelect.isVisible()) {
-                    await categorySelect.selectOption('cache-account');
-                } else {
-                    await page.locator('.sb-settings-tab-btn[data-tab="cache-account"]').click();
-                }
+                await page.locator('.sb-settings-tab-btn[data-tab="account-data"]').click();
+                await openCacheDrawer(page);
                 await capture('settings');
                 await assertSurfaceGeometry(page, 'settings', width < 768);
                 await page.locator('#account_button').click();

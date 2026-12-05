@@ -2728,7 +2728,7 @@ function ensureNeconyanRail() {
         icon: 'fa-layer-group',
         onClick: () => {
             setSimpleModeEnabled(false);
-            toastr.info(t`Simple Mode is off. Turn it back on from Settings → Appearance → Simple Mode.`);
+            toastr.info(t`Simple Mode is off. Turn it back on from Settings → Layout → Simple Mode.`);
         },
     });
     delete simpleExit.dataset.neconyanRoute;

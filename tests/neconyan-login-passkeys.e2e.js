@@ -25,7 +25,7 @@ for (const title of ['phone sign-in', 'desktop sign-in']) {
             });
             const openSettings = async () => {
                 await page.evaluate(() => window.NeconyanShell.openTab('right', 'settings'));
-                await page.locator('.sb-settings-tab-btn[data-tab="cache-account"]').click();
+                await page.locator('.sb-settings-tab-btn[data-tab="account-data"]').click();
                 await expect(page.locator('#passkey_controls')).toBeVisible();
             };
             const signIn = async () => {

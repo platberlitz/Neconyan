@@ -1,6 +1,9 @@
 import { describe, expect, test } from '@jest/globals';
+import { readFileSync } from 'node:fs';
+import { load } from 'cheerio';
 import {
     MISO_GUIDE_QUESTIONS,
+    MISO_GUIDE_SETTING_DETAILS,
     MISO_GUIDE_STORAGE_KEY,
     createDefaultMisoGuideAnswers,
     formatMisoSettingValue,
@@ -124,7 +127,7 @@ describe('Miso settings recommendations', () => {
         const compact = result.picks[0];
         expect(compact.title).toBe('Compact layout');
         expect(compact.valueLabel).toBe('On');
-        expect(compact.location).toContain('Appearance');
+        expect(compact.location).toBe('Settings → Layout → On this computer or On this phone');
         expect(compact.reasons.join(' ')).toMatch(/tighter layout/);
         const sound = result.picks.find(pick => pick.settingId === 'messageSound');
         expect(sound.valueLabel).toBe('On');
@@ -158,7 +161,7 @@ describe('Miso settings recommendations', () => {
     });
 
     test('uses a plain locked reason for a window fixed by aggressive unloading', () => {
-        const reason = 'Aggressive unloading keeps the chat at 5 messages. Turn off Enable aggressive unloading in Settings → System & Device before changing Messages to load.';
+        const reason = 'Unload older messages keeps the chat at 5 messages. Turn it off, just below Messages to load in Settings → Chat → Chat & messages, before changing Messages to load.';
         const result = recommendSettings({ device: 'plenty' }, {
             values: { lowMemoryMode: 'on', chatTruncation: 5 },
             locked: { chatTruncation: reason },
@@ -252,5 +255,53 @@ describe('Miso settings recommendations', () => {
     test('exposes four questions in the order the guide walks them', () => {
         expect(MISO_GUIDE_QUESTIONS.map(question => question.id)).toEqual(['look', 'reading', 'chatting', 'device']);
         expect(MISO_GUIDE_QUESTIONS.map(question => question.type)).toEqual(['checkbox', 'checkbox', 'checkbox', 'radio']);
+    });
+
+    test('points every Find it in path at the tab, drawer and group that really hold the setting', () => {
+        const read = file => readFileSync(new URL(`../public/${file}`, import.meta.url), 'utf8');
+        const settingsTabs = read('scripts/neconyan-settings-tabs.js');
+        const $ = load(read('index.html'));
+        const tabLabels = Object.fromEntries([...settingsTabs.matchAll(/\{ id: '([a-z-]+)', label: '([^']+)', icon: 'fa-[a-z-]+' \}/g)].map(match => [match[1], match[2]]));
+        expect(Object.values(tabLabels)).toEqual(['Appearance', 'Layout', 'Chat', 'Privacy & alerts', 'Account & data', 'Advanced']);
+        const layoutBlock = settingsTabs.slice(settingsTabs.indexOf('const SETTINGS_TAB_LAYOUT'), settingsTabs.indexOf('function findSettingsLayoutDrawer'));
+        const tabOfDrawer = new Map();
+        for (const match of layoutBlock.matchAll(/'([a-z-]+)': Object\.freeze\(\[([^\]]*)\]\)/g)) {
+            for (const id of match[2].match(/'[^']+'/g)) tabOfDrawer.set(id.slice(1, -1), match[1]);
+        }
+        const controlsBlock = settingsTabs.slice(settingsTabs.indexOf('const MISO_SETTING_CONTROLS'), settingsTabs.indexOf('const MISO_SETTING_IDS'));
+        const controls = Object.fromEntries([...controlsBlock.matchAll(/(\w+): '([^']+)'/g)].map(match => [match[1], match[2]]));
+        // Blocks the settings script wraps in a drawer of its own at runtime.
+        const wrappedBlocks = { AvatarAndChatDisplay: ['sb-avatar-chat-styles-drawer', 'Chat style'], AggressiveDomUnloadToggles: ['sb-aggressive-dom-unload-drawer', 'Memory saving'] };
+
+        expect(Object.keys(controls).length).toBeGreaterThan(15);
+        for (const [settingId, controlId] of Object.entries(controls)) {
+            const location = MISO_GUIDE_SETTING_DETAILS[settingId].location;
+            const [root, tabLabel, drawerLabel, groupLabel] = location.split(' → ');
+            expect(root).toBe('Settings');
+            const control = $(`#${controlId}`);
+            expect(control.length).toBe(1);
+            let drawerId = null;
+            let drawerTitle = null;
+            for (const ancestor of control.parents().toArray()) {
+                const name = $(ancestor).attr('name');
+                if (wrappedBlocks[name]) {
+                    [drawerId, drawerTitle] = wrappedBlocks[name];
+                    break;
+                }
+                const id = $(ancestor).attr('id') || name;
+                if (tabOfDrawer.has(id)) {
+                    drawerId = id;
+                    drawerTitle = $(ancestor).children('.inline-drawer-header').first().find('b span').first().text().trim();
+                    break;
+                }
+            }
+            expect([settingId, tabLabels[tabOfDrawer.get(drawerId)]]).toEqual([settingId, tabLabel]);
+            expect([settingId, drawerTitle]).toEqual([settingId, drawerLabel]);
+            const groupTitle = groupLabel ? control.closest('section.nn-vt-group').find('h4').first().text().trim() : undefined;
+            expect([settingId, groupTitle]).toEqual([settingId, groupLabel]);
+        }
+        for (const details of Object.values(MISO_GUIDE_SETTING_DETAILS)) {
+            expect(details.location).not.toMatch(/System & Device|Chat & Writing|Cache & Account|UI Theme|>/);
+        }
     });
 });

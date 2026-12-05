@@ -37,7 +37,7 @@ test('M125 passkey captions keep user names raw and resolve both timestamp frame
         await setUserControls(false);
         window.NeconyanShell.openTab('right', 'settings');
     });
-    await page.locator('.sb-settings-tab-btn[data-tab="cache-account"]').click();
+    await page.locator('.sb-settings-tab-btn[data-tab="account-data"]').click();
     const named = page.locator('.passkey-row').filter({ has: page.locator('[data-passkey-id="named"]') });
     const unnamed = page.locator('.passkey-row').filter({ has: page.locator('[data-passkey-id="unnamed"]') });
     await expect(named.locator('strong')).toHaveText('Home');

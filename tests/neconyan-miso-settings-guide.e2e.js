@@ -116,7 +116,7 @@ test('desktop: four questions apply real settings, undo guards an outside change
         const before = await readSettings(page);
 
         await expect(page.locator('#sb-settings-tabs .sb-settings-tab-btn')).toHaveText([
-            'Appearance', 'Chat & Writing', 'System & Device', 'Cache & Account', 'Device sync',
+            'Appearance', 'Layout', 'Chat', 'Privacy & alerts', 'Account & data', 'Advanced',
         ]);
         await expect(page.locator('#sb-settings-tabs')).not.toContainText('Help me choose');
         await openGuide(page);
@@ -190,6 +190,37 @@ test('desktop: four questions apply real settings, undo guards an outside change
         await page.locator('#nn-miso-guide-change').click();
         await expect(page.locator(`${GUIDE} .nn-miso-guide-progress`)).toHaveText('Step 1 of 4');
         await expect(page.locator('#nn-miso-guide-look-compact')).toBeChecked();
+    } finally {
+        await context.close();
+    }
+});
+
+test('each Find it in link opens the tab and drawer that hold the setting', async ({ browser }) => {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' });
+    const page = await context.newPage();
+    await isolateSettingsSaves(page);
+    try {
+        await openSettings(page);
+        await setBaseline(page);
+        await clearMisoAnswers(page);
+        await openGuide(page);
+        await answerAllFour(page);
+
+        const content = page.locator('#user-settings-block-content');
+        const jumps = [
+            { settingId: 'messageSound', path: 'Settings → Privacy & alerts → Notifications', tab: 'privacy-alerts', target: 'label[for="play_message_sound"]' },
+            { settingId: 'messageTokenCount', path: 'Settings → Appearance → Visual Toggles → Message details', tab: 'appearance', target: 'label[for="messageTokensEnabled"]' },
+            { settingId: 'compactMode', path: 'Settings → Layout → On this computer or On this phone', tab: 'layout', target: '#DesktopSection [data-sb-compact-mode-input="desktop"]' },
+        ];
+        for (const jump of jumps) {
+            const row = page.locator(`${GUIDE} .nn-miso-guide-row`).filter({ has: page.locator(`#nn-miso-guide-pick-${jump.settingId}`) });
+            const link = row.getByRole('button', { name: `Find it in ${jump.path}`, exact: true });
+            await expect(link).toBeVisible();
+            await link.click();
+            await expect(content).toHaveAttribute('data-active-tab', jump.tab);
+            await expect(page.locator(`.sb-settings-tab-btn[data-tab="${jump.tab}"]`)).toHaveAttribute('aria-current', 'page');
+            await expect(page.locator(jump.target).first()).toBeInViewport();
+        }
     } finally {
         await context.close();
     }
@@ -365,7 +396,7 @@ test('aggressive unloading skips the impossible messages-to-load suggestion', as
         await guide.getByRole('button', { name: 'Show my settings', exact: true }).click();
         await expect(page.locator('#nn-miso-guide-pick-lowMemoryMode')).toBeChecked();
         await expect(page.locator('#nn-miso-guide-pick-chatTruncation')).toHaveCount(0);
-        await expect(page.locator(`${GUIDE} .nn-miso-guide-skipped`)).toContainText('Aggressive unloading keeps the chat at 5 messages');
+        await expect(page.locator(`${GUIDE} .nn-miso-guide-skipped`)).toContainText('Unload older messages keeps the chat at 5 messages');
 
         await page.locator('#nn-miso-guide-apply').click();
         await expect(page.locator(`${GUIDE} .nn-miso-guide-applied`)).toBeVisible();

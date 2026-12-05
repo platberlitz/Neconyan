@@ -1591,7 +1591,6 @@ body.neconyan .sb-extension-master-item:hover {
     color: var(--neco-ink);
     background: var(--neco-raised);
 }
-body.neconyan .sb-settings-category-select,
 body.neconyan .sb-extensions-select,
 body.neconyan .sb-extensions-list {
     display: none;
@@ -2339,6 +2338,12 @@ body.neconyan #right-nav-panel #rm_group_chats_block #rm_group_top_bar .avatar:n
     body.neconyan .sb-settings-nav-column {
         align-self: stretch;
         min-width: 0;
+    }
+
+    /* The stretched column cannot stick, so the tab list inside it does. */
+    body.neconyan .sb-settings-nav-column > .sb-settings-tabs-nav {
+        position: sticky;
+        top: 0;
     }
 
     body.neconyan .sb-settings-tab-btn {

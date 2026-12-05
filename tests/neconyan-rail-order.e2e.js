@@ -30,7 +30,7 @@ async function ready(page) {
 
 async function settings(page, phone) {
     await page.evaluate(() => window.NeconyanShell.openTab('right', 'settings'));
-    await page.getByRole('button', { name: 'System & Device', exact: true }).click();
+    await page.locator('.sb-settings-tab-btn[data-tab="layout"]').click();
     const section = page.locator(phone ? '#MobileSection' : '#DesktopSection');
     const checkbox = section.locator('[data-sb-rail-reorder-input]');
     if (!await checkbox.isVisible()) await section.locator(':scope > .inline-drawer-header').click();

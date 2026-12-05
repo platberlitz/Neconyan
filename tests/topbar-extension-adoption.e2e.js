@@ -294,7 +294,7 @@ test.describe('third-party top-bar button adoption', () => {
             const perTab = {};
             const activeTab = content.getAttribute('data-active-tab');
 
-            for (const tab of ['appearance', 'chat-writing', 'system-device', 'cache-account']) {
+            for (const tab of ['appearance', 'layout', 'chat', 'privacy-alerts', 'account-data', 'advanced']) {
                 content.setAttribute('data-active-tab', tab);
                 perTab[tab] = window.getComputedStyle(drawer).display;
             }
@@ -304,10 +304,10 @@ test.describe('third-party top-bar button adoption', () => {
             return { tagged: drawer.getAttribute('data-settings-tab'), perTab };
         });
 
-        // Before the fix an untagged drawer matched the hide rule in all four tabs.
+        // Before the fix an untagged drawer matched the hide rule in every tab.
         expect(Object.values(visibility.perTab).filter(display => display !== 'none')).toHaveLength(1);
-        expect(visibility.tagged).toBe('system-device');
-        expect(visibility.perTab['system-device']).not.toBe('none');
+        expect(visibility.tagged).toBe('advanced');
+        expect(visibility.perTab.advanced).not.toBe('none');
     });
 
     test('anchors a fixed extension panel below the whole bar, chat bar row included', async ({ page }) => {

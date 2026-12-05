@@ -50,4 +50,15 @@ describe('Termeownal UI chat control sizes', () => {
         const padding = rules.filter(rule => rule.selector === 'body.neconyan.sbterm #sb-bottom-chat-bar' && /padding-inline\s*:\s*3px/.test(rule.declarations));
         expect(padding.map(rule => rule.media)).toEqual(['screen and (max-width: 768px)']);
     });
+
+    test('the active Settings tab is styled from the attribute the tab row sets', () => {
+        const settingsSource = read('../public/scripts/neconyan-settings-tabs.js');
+        expect(settingsSource).toContain('button.setAttribute(\'aria-current\', \'page\')');
+        const tabSelectors = rules
+            .flatMap(rule => rule.selector.split(/,\s*\n/))
+            .map(selector => selector.trim())
+            .filter(selector => selector.includes('.sb-settings-tab-btn'));
+        expect(tabSelectors.some(selector => selector.includes('[aria-current=\'page\']'))).toBe(true);
+        expect(tabSelectors.filter(selector => selector.includes('aria-selected'))).toEqual([]);
+    });
 });

@@ -1547,7 +1547,7 @@ body.sbterm .sb-settings-tab-btn {
 }
 
 body.sbterm .sb-shell-tab:is(:hover, :focus-visible, [aria-selected='true']),
-body.sbterm .sb-settings-tab-btn:is(:hover, :focus-visible, [aria-selected='true']) {
+body.sbterm .sb-settings-tab-btn:is(:hover, :focus-visible, [aria-current='page']) {
     border-color: var(--sbterm-border) !important;
     background-color: var(--sbterm-accent) !important;
     color: var(--sbterm-selected-fg) !important;
@@ -1557,7 +1557,7 @@ body.sbterm .sb-settings-tab-btn:is(:hover, :focus-visible, [aria-selected='true
    :2127), which §2 remaps to --sbterm-accent — so the accent-filled highlight
    above rendered accent-on-accent in every palette. Icons follow the row. */
 body.sbterm .sb-shell-tab:is(:hover, :focus-visible, [aria-selected='true']) :is(i, svg),
-body.sbterm .sb-settings-tab-btn:is(:hover, :focus-visible, [aria-selected='true']) :is(i, svg) {
+body.sbterm .sb-settings-tab-btn:is(:hover, :focus-visible, [aria-current='page']) :is(i, svg) {
     color: var(--sbterm-selected-fg) !important;
     opacity: 1 !important;
 }

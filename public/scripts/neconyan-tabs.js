@@ -1233,7 +1233,7 @@ const NN_SHELLS = Object.freeze({
         proxyIcon: 'fa-gear',
         proxyLabel: 'Settings',
         title: 'Settings',
-        subtitle: 'Personalize your settings, add/remove extensions, modify server settings, or check logs here.',
+        subtitle: 'Personalise your settings, add/remove extensions, modify server settings, or check logs here.',
         searchPlaceholder: 'Search themes, top bar, backgrounds, or extensions',
         searchExamples: ['theme', 'top bar', 'Appearance', 'notify extension updates'],
         storageKey: NN_STORAGE_KEYS.rightTab,
@@ -3626,10 +3626,17 @@ function getSearchDisplayText(element, fallback = '', { readable = false } = {})
     return clampText(preferredCandidate || candidates[0] || fallback, 110);
 }
 
+// Renamed settings keep their old names as `data-sb-search-aliases`, so searching either name finds them.
+function getSearchAliasText(element) {
+    const drawer = element.matches('.inline-drawer-toggle') ? element.closest('.inline-drawer') : null;
+    return [element.dataset.sbSearchAliases, drawer?.dataset.sbSearchAliases].filter(Boolean).join(' ');
+}
+
 function getSearchText(element, sectionLabel = '', { readable = false } = {}) {
     return normalizeText([
         ...getSearchTextCandidates(element, { readable }),
         sectionLabel,
+        getSearchAliasText(element),
     ].join(' '));
 }
 
@@ -16791,14 +16798,17 @@ function injectSillyTavernImportCard() {
     updateSillyTavernImportInteractivity();
 }
 
-function createThemeSettingsDrawer({ id, title, content, className = '' }) {
+function createThemeSettingsDrawer({ id, title, content, className = '', settingsTab = 'appearance', searchAliases = '' }) {
     const drawer = createElement('section', {
         id,
         className: `inline-drawer sb-theme-settings-drawer ${className}`.trim(),
         attrs: {
-            'data-settings-tab': 'appearance',
+            'data-settings-tab': settingsTab,
         },
     });
+    if (searchAliases) {
+        drawer.dataset.sbSearchAliases = searchAliases;
+    }
     const header = createElement('div', { className: 'inline-drawer-toggle inline-drawer-header' });
     const heading = createElement('strong', { text: title });
     const icon = createElement('div', { className: 'fa-solid fa-circle-chevron-down inline-drawer-icon down' });
@@ -17144,7 +17154,7 @@ function createTopbarLabelOption(mode, part) {
 }
 
 function createSleeperCoatSettingsGroup() {
-    const group = createElement('div', { className: 'sb-sleeper-coat-setting' });
+    const group = createElement('div', { className: 'sb-sleeper-coat-setting sb-interface-settings-group' });
     const caption = createElement('p', {
         className: 'sb-theme-slider-caption',
         text: 'Choose the sleeping cat on your messages and the one on character messages, or start from a ready-made pair. Any coat works on either side.',
@@ -17264,6 +17274,7 @@ function createShortcutSettingsGroup() {
         id: 'sb-quick-access-shortcuts-drawer',
         title: 'Quick Access Shortcuts',
         content: [description, rows],
+        settingsTab: 'layout',
     });
 }
 
@@ -17983,7 +17994,7 @@ function createFrontendIconSettingsGroup() {
         className: 'sb-interface-settings-group sb-frontend-icon-group',
     });
     const header = createElement('div', { className: 'sb-frontend-icon-header' });
-    const title = createElement('strong', { text: 'Frontend Icon' });
+    const title = createElement('strong', { text: 'Tab icon' });
     const description = createElement('p', {
         className: 'sb-theme-slider-caption',
         text: 'Choose the icon for your browser tab and system messages.',
@@ -18175,6 +18186,7 @@ function createTopbarLabelSettingsGroup() {
         id: 'sb-topbar-label-drawer',
         title: 'Top Bar Label',
         content: [description, desktopSection, mobileSection, customTextField, clickCycleOption, marqueeOption],
+        settingsTab: 'layout',
     });
 }
 
@@ -18203,7 +18215,6 @@ function injectThemePicker() {
         ariaLabel: 'Bottom bar size',
         caption: 'Resize the bottom chat bar, send form, and action buttons without editing CSS.',
         onInput: nextValue => setBottomBarScale(nextValue),
-        className: 'sb-interface-settings-group',
     });
     const desktopButtonSliderGroup = createThemeSliderGroup({
         title: 'Desktop Button Size',
@@ -18294,8 +18305,15 @@ function injectThemePicker() {
     });
     const interfaceSettingsGroup = createThemeSettingsDrawer({
         id: 'sb-interface-drawer',
-        title: 'Interface',
-        content: [frontendIconSettingsGroup, bottomBarSliderGroup, createSleeperCoatSettingsGroup()],
+        title: 'Cats & icons',
+        content: [frontendIconSettingsGroup, createSleeperCoatSettingsGroup()],
+        searchAliases: 'Interface, Frontend Icon, Sleeping cat coats',
+    });
+    const paperTextureDrawer = createThemeSettingsDrawer({
+        id: 'sb-paper-texture-drawer',
+        title: 'Paper Texture',
+        content: [paperTextureSettingsGroup],
+        className: 'sb-mobile-setting',
     });
     const panelLookSettingsGroup = createThemeSettingsDrawer({
         id: 'sb-panel-look-drawer',
@@ -18341,6 +18359,7 @@ function injectThemePicker() {
             className: 'sb-theme-slider-caption',
             text: 'Restore page-tour invitations you hid or already tried.',
         }), restoreTourInvites, tourInviteStatus],
+        settingsTab: 'layout',
     });
     const simpleModeChoice = createMobileNavChoice({
         id: 'sb-simple-mode-input',
@@ -18356,7 +18375,11 @@ function injectThemePicker() {
         content: [simpleModeChoice, createElement('p', {
             className: 'sb-theme-slider-caption',
             text: 'Shows what you need to chat and shape it: characters, Persona, Find characters, a short Connections page, Memory, presets, lorebooks, Agents, Notebooks, the Scratchpad and settings. Power tools such as Mewmory, Extensions and the rest of Fine-tuning stay tucked away until you turn this off.',
+        }), createElement('p', {
+            className: 'sb-theme-slider-caption',
+            text: 'The Advanced tab in Settings is tucked away too.',
         })],
+        settingsTab: 'layout',
     });
 
     getMessageStyleSelect()?.addEventListener('change', updateThemePickerUi);
@@ -18386,12 +18409,13 @@ function injectThemePicker() {
             mobileBottomChatBarSettingsGroup,
             mobileRailOrderSettingsGroup,
             mobileBottomChatBarButtonSettingsGroup,
-            paperTextureSettingsGroup,
             mobileQuickActionSettingsGroup,
         );
     }
 
-    const themeSettingsDrawers = [simpleModeSettingsGroup, shellStyleSettingsGroup, panelLookSettingsGroup, interfaceSettingsGroup, topbarLabelSettingsGroup, shortcutSettingsGroup, tourSettingsGroup];
+    placeBottomBarSizeSlider(bottomBarSliderGroup, desktopButtonSliderGroup, mobileButtonSliderGroup);
+
+    const themeSettingsDrawers = [simpleModeSettingsGroup, shellStyleSettingsGroup, panelLookSettingsGroup, interfaceSettingsGroup, paperTextureDrawer, topbarLabelSettingsGroup, shortcutSettingsGroup, tourSettingsGroup];
     if (!(desktopSettingsOutlet instanceof HTMLElement)) {
         card.append(
             desktopNavLayoutSettingsGroup,
@@ -18418,6 +18442,9 @@ function injectThemePicker() {
             mobileQuickActionSettingsGroup,
         );
     }
+    if (!bottomBarSliderGroup.isConnected) {
+        card.append(bottomBarSliderGroup);
+    }
     themeBlock.append(card);
     placeThemeSettingsDrawers(themeBlock, card, themeSettingsDrawers);
     if (!card.hasChildNodes()) {
@@ -18426,6 +18453,18 @@ function injectThemePicker() {
     themeBlock.dataset.themePickerInitialized = 'true';
     updateThemePickerUi();
     updatePanelLookUi();
+}
+
+function placeBottomBarSizeSlider(bottomBarSliderGroup, desktopButtonSliderGroup, mobileButtonSliderGroup) {
+    const mediaQuery = window.matchMedia?.(NN_MOBILE_MEDIA_QUERY);
+    const place = () => {
+        const anchor = mediaQuery?.matches ? mobileButtonSliderGroup : desktopButtonSliderGroup;
+        if (anchor.isConnected && anchor.nextElementSibling !== bottomBarSliderGroup) {
+            anchor.after(bottomBarSliderGroup);
+        }
+    };
+    place();
+    mediaQuery?.addEventListener?.('change', place);
 }
 
 function placeThemeSettingsDrawers(themeBlock, card, drawers) {
@@ -18439,7 +18478,8 @@ function placeThemeSettingsDrawers(themeBlock, card, drawers) {
         'sb-simple-mode-drawer': 'fa-seedling',
         'sb-shell-style-drawer': 'fa-paw',
         'sb-panel-look-drawer': 'fa-layer-group',
-        'sb-interface-drawer': 'fa-sliders',
+        'sb-interface-drawer': 'fa-cat',
+        'sb-paper-texture-drawer': 'fa-scroll',
         'sb-topbar-label-drawer': 'fa-heading',
         'sb-quick-access-shortcuts-drawer': 'fa-bolt',
         'sb-page-tours-drawer': 'fa-route',
@@ -18453,7 +18493,8 @@ function placeThemeSettingsDrawers(themeBlock, card, drawers) {
         if (heading) {
             const label = createElement('b');
             const glyph = createElement('i', { className: `fa-solid ${icons[drawer.id] || 'fa-gear'}`, attrs: { 'aria-hidden': 'true' } });
-            label.append(glyph, ' ', createElement('span', { text: heading.textContent || '' }));
+            const title = heading.textContent || '';
+            label.append(glyph, ' ', createElement('span', { text: title, attrs: { 'data-i18n': title } }));
             heading.replaceWith(label);
         }
         drawer.querySelector(':scope > .sb-theme-settings-drawer-body')?.classList.add('sb-settings-subdrawer-body');
@@ -18768,6 +18809,7 @@ function createSearchIndex(tabState, { includeThemeCard = false, readable = fals
     const excludedSelector = includeThemeCard || readable
         ? '.sb-search-result, [data-sb-search-index-ignore], .sb-legacy-search-hidden, .sb-mobile-quick-actions-group, .sb-desktop-quick-actions-group'
         : '.sb-search-result, [data-sb-search-index-ignore], .sb-theme-card, .sb-legacy-search-hidden';
+    const simpleModeOn = isSimpleModeEnabled();
 
     for (const element of searchRoot.querySelectorAll(readable ? NN_SEARCH_READABLE_TARGET_SELECTOR : NN_SEARCH_TARGET_SELECTOR)) {
         if (!(element instanceof HTMLElement)) {
@@ -18775,6 +18817,11 @@ function createSearchIndex(tabState, { includeThemeCard = false, readable = fals
         }
 
         if (element.closest(excludedSelector) || (readable && element.matches(NN_SEARCH_JUMBLED_ROW_SELECTOR))) {
+            continue;
+        }
+
+        // Simple Mode tucks the Advanced settings tab away, so its settings leave search too.
+        if (simpleModeOn && element.closest('.inline-drawer[data-settings-tab="advanced"]')) {
             continue;
         }
 
@@ -19500,26 +19547,15 @@ function revealSettingsCategoryFor(target) {
         return;
     }
 
+    // The Settings tabs controller owns the active tab; it has already handled the event above when it is listening.
     const taggedDrawer = target.closest('.inline-drawer[data-settings-tab]');
-    if (taggedDrawer instanceof HTMLElement) {
-        const category = taggedDrawer.getAttribute('data-settings-tab');
-        if (category) {
-            settingsContent.setAttribute('data-active-tab', category);
-            const settingsBlock = document.getElementById('user-settings-block');
-            if (settingsBlock) {
-                settingsBlock.setAttribute('data-active-tab', category);
-            }
-            document.querySelectorAll('.sb-settings-tab-btn').forEach(btn => {
-                const isActive = btn.getAttribute('data-tab') === category;
-                btn.classList.toggle('active', isActive);
-                if (isActive) {
-                    btn.setAttribute('aria-current', 'page');
-                } else {
-                    btn.removeAttribute('aria-current');
-                }
-            });
-            return;
+    const settingsTabs = globalThis.NeconyanSettingsTabs;
+    const category = taggedDrawer instanceof HTMLElement ? settingsTabs?.resolveCategory?.(taggedDrawer.getAttribute('data-settings-tab')) : null;
+    if (category) {
+        if (settingsTabs.getCategory?.() !== category) {
+            settingsTabs.setCategory?.(category);
         }
+        return;
     }
 
     settingsContent.setAttribute('data-search-active', 'true');
@@ -23428,6 +23464,11 @@ function initAll() {
         refreshRailQuickActions: refreshNeconyanRailQuickActions,
         openCreator: options => openCharacterPanelTab('creator', options),
         editQuickActions: editNeconyanRailQuickActions,
+        revealSettingsElement(element) {
+            if (element instanceof HTMLElement) {
+                revealSearchMatch('right', { tabId: 'settings', element });
+            }
+        },
         openExtensionSettings,
         openIncludedTool: openNeconyanIncludedToolPage,
         openGallery: openNeconyanGallery,

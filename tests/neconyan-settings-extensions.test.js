@@ -369,9 +369,9 @@ describe('Neconyan settings and extension controllers', () => {
         ]);
     });
 
-    test('keeps generated navigators out of the global search index and provides mobile selectors', () => {
+    test('keeps generated navigators out of the global search index and uses the tab row on phones too', () => {
         expect(shellSource).toContain('[data-sb-search-index-ignore]');
-        expect(source).toContain('className = \'sb-settings-category-select\';');
+        expect(source).not.toContain('sb-settings-category-select');
         expect(source).toContain('className = \'sb-extensions-select\';');
         expect(source).toContain('block.insertBefore(layout, firstHost);');
         expect(source).toContain('No third-party extensions installed. Use Install extension to add one.');

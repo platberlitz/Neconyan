@@ -81,7 +81,10 @@ async function openSync(page) {
     const skip = page.locator('#neconyan-tour-coachmark [data-tour-coach-skip]');
     if (await skip.isVisible()) { await skip.click(); await expect(skip).toBeHidden(); }
     await page.evaluate(() => window.NeconyanShell.openTab('right', 'settings'));
-    await page.locator('.sb-settings-tab-btn[data-tab="device-sync"]').click();
+    await page.locator('.sb-settings-tab-btn[data-tab="account-data"]').click();
+    // The drawer remembers being open, so after a reload it reopens and mounts without a click.
+    const body = page.locator('#nn-device-sync-drawer > .inline-drawer-content');
+    if (!await body.isVisible()) await page.locator('#nn-device-sync-drawer > .inline-drawer-header').click();
     await expect(page.locator('#nn-device-sync-ready')).toBeVisible();
 }
 
@@ -160,7 +163,8 @@ for (const phone of [false, true]) test(`settings ${phone ? 'phone' : 'desktop'}
             await expect(skip).toBeHidden();
         }
         await page.evaluate(() => window.NeconyanShell.openTab('right', 'settings'));
-        await page.locator('.sb-settings-tab-btn[data-tab="device-sync"]').click();
+        await page.locator('.sb-settings-tab-btn[data-tab="account-data"]').click();
+        await page.locator('#nn-device-sync-drawer > .inline-drawer-header').click();
         const sync = page.locator('#nn-device-sync'); await expect(sync.locator('#nn-device-sync-ready')).toBeVisible();
         expect(external).toEqual([]);
         await expect(sync.locator('.nn-sync-method input[type="checkbox"]:checked')).toHaveCount(0);

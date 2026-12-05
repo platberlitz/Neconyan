@@ -883,6 +883,44 @@ describe('Neconyan workspace rail behavior', () => {
         expect(events[0].detail.target).toBe(target);
     });
 
+    test('search switches the Settings tab only through the tabs controller', () => {
+        const source = tabsSource.match(/^function revealSettingsCategoryFor\([\s\S]*?^}/m)[0];
+        expect(source).not.toMatch(/setAttribute\('data-active-tab'/);
+        expect(source).not.toContain('.sb-settings-tab-btn');
+
+        const attributeWrites = [];
+        const Element = class {
+            constructor(drawer = null) { this.drawer = drawer; }
+            dispatchEvent() {}
+            closest(selector) { return selector === '.inline-drawer[data-settings-tab]' ? this.drawer : null; }
+            getAttribute(name) { return name === 'data-settings-tab' ? 'system-device' : null; }
+            setAttribute(name, value) { attributeWrites.push([name, value]); }
+        };
+        const drawer = new Element();
+        const target = new Element(drawer);
+        const content = new Element();
+        content.contains = node => node === target;
+        const calls = [];
+        let current = 'appearance';
+        const runtime = vm.createContext({
+            HTMLElement: Element,
+            CustomEvent: class { constructor(type, options) { this.type = type; Object.assign(this, options); } },
+            document: { getElementById: id => (id === 'user-settings-block-content' ? content : null) },
+            NeconyanSettingsTabs: {
+                resolveCategory: id => ({ 'system-device': 'account-data' })[id] || id,
+                getCategory: () => current,
+                setCategory: id => { calls.push(id); current = id; },
+            },
+        });
+        runtime.globalThis = runtime;
+        vm.runInContext(source, runtime);
+        runtime.revealSettingsCategoryFor(target);
+        expect(calls).toEqual(['account-data']);
+        runtime.revealSettingsCategoryFor(target);
+        expect(calls).toEqual(['account-data']);
+        expect(attributeWrites).toEqual([]);
+    });
+
     test('failed temporary chat creation keeps Home visible', async () => {
         const runtime = createWelcomeRuntime({ newAssistantChat: async () => { throw new Error('save failed'); } });
         await expect(runtime.context.activateNeconyanRailRoute('new-chat')).rejects.toThrow('save failed');

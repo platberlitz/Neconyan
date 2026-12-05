@@ -36,7 +36,7 @@ describe('top-bar extension slot wiring', () => {
     });
 
     test('assigns late third-party drawers to a visible settings tab', () => {
-        expect(settingsTabsSource).toContain('const DEFAULT_SETTINGS_TAB = \'system-device\';');
+        expect(settingsTabsSource).toContain('const DEFAULT_SETTINGS_TAB = \'advanced\';');
         expect(settingsTabsSource).toContain('.inline-drawer:not([data-settings-tab])');
         expect(settingsTabsSource).toContain('tagUntaggedDrawers();');
         expect(settingsTabsSource).toContain('watchForLateDrawers(settingsControllerState.controller);');
