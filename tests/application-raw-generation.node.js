@@ -154,6 +154,71 @@ test('a saved profile has no shared reasoning budget to keep, and any other valu
     assert.equal(readOperation(p.base, 'profile-bad'), null);
 });
 
+test('a background reply sends one temperature to the active connection without saving it', async () => {
+    const { runChatProfile } = await import('../src/generation/service.js');
+    const p = activeFixture('temperature-active');
+    const file = path.join(p.base.directories.root, 'settings.json');
+    const before = fs.readFileSync(file, 'utf8');
+    const sent = [];
+    let rawOptions;
+    const generate = options => {
+        rawOptions = options.rawOptions;
+        return runChatProfile({ ...options, fetch: async (_url, request) => {
+            sent.push(JSON.parse(request.body));
+            return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'Blue' } }] }) };
+        } });
+    };
+    const accepted = await acceptApplicationOperation(p.request, body('temp-active', { profileId: '', temperature: 0.25, acknowledgement: { settingsRevision: 3 } }));
+    await runOperation(p.context(accepted), { generate });
+    assert.deepEqual(rawOptions, { temperature: 0.25 });
+    assert.equal(sent[0].temperature, 0.25);
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
+    // Without a temperature the saved one is sent as before.
+    const plain = await acceptApplicationOperation(p.request, body('temp-plain', { profileId: '', temperature: null, acknowledgement: { settingsRevision: 3 } }));
+    await runOperation(p.context(plain), { generate });
+    assert.equal(rawOptions, undefined);
+    assert.equal(sent[1].temperature, JSON.parse(before).oai_settings.temp_openai);
+});
+
+test('a background reply sends one temperature to a saved profile without changing the profile', async () => {
+    const { runChatProfile } = await import('../src/generation/service.js');
+    const p = prepared('temperature-profile');
+    const file = path.join(p.base.directories.root, 'settings.json');
+    const settings = JSON.parse(fs.readFileSync(file, 'utf8'));
+    fs.writeFileSync(path.join(p.base.directories.root, 'secrets.json'), JSON.stringify({ api_key_openai: [{ id: 'k', value: 'sk-test', active: true }] }));
+    fs.writeFileSync(file, JSON.stringify({ ...settings,
+        extension_settings: { connectionManager: { profiles: [{ id: 'saved', api: 'openai', model: 'gpt-4o', 'secret-id': 'k' }] } } }));
+    const before = fs.readFileSync(file, 'utf8');
+    const sent = [];
+    let binding;
+    const generate = options => {
+        binding = options.binding;
+        return runChatProfile({ ...options, fetch: async (_url, request) => {
+            sent.push(JSON.parse(request.body));
+            return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'Blue' } }] }) };
+        } });
+    };
+    const accepted = await acceptApplicationOperation(p.request, body('temp-profile', { temperature: 1.5 }));
+    await runOperation(p.context(accepted), { generate });
+    assert.equal(binding.kind, 'profile');
+    assert.equal(binding.temperature, 1.5);
+    assert.equal(sent[0].temperature, 1.5);
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
+    const plain = await acceptApplicationOperation(p.request, body('temp-profile-plain'));
+    await runOperation(p.context(plain), { generate });
+    assert.equal(binding.temperature, undefined);
+    assert.notEqual(sent[1].temperature, 1.5);
+});
+
+test('a temperature outside 0 to 2 is refused before any work is accepted', async () => {
+    const p = activeFixture('temperature-bad');
+    for (const [key, temperature] of [['low', -0.1], ['high', 2.01], ['text', '1'], ['nan', Number.NaN]]) {
+        await assert.rejects(acceptApplicationOperation(p.request, body(`temp-${key}`, { temperature })), /temperature between 0 and 2/);
+        assert.equal(readOperation(p.base, `temp-${key}`), null);
+    }
+    await assert.rejects(acceptApplicationOperation(p.request, body('temp-inf', { profileId: '', temperature: Infinity, acknowledgement: { settingsRevision: 3 } })), /temperature between 0 and 2/);
+});
+
 test('the operation endpoint proves a stale active settings acknowledgement was refused before admission', async () => {
     const p = prepared('stale-active');
     const file = path.join(p.base.directories.root, 'settings.json');

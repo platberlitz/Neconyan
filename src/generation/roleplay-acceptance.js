@@ -18,7 +18,7 @@ import { normalizeLocator, readJson } from '../mewmory/store.js';
 import { roleplayAccountBase, saveRoleplayAccount, withRoleplayAccount } from '../roleplay-store.js';
 import { getJob, releaseJob } from '../jobs/store.js';
 import { captureRoleplaySourceFromSavedChatLocked, readRoleplayChatLocked, readRoleplayEntityLocked } from './roleplay-source.js';
-import { captureGenerationBinding, captureProfilePresetBinding, getChatProfileContextLimit, resolveGenerationProfile } from './profiles.js';
+import { captureGenerationBinding, captureProfilePresetBinding, getChatProfileContextLimit, MAX_BINDING_TEMPERATURE, resolveGenerationProfile, withBindingTemperature } from './profiles.js';
 import { readNativeMediaJobPublicationForOwner, readNativeMediaJobResultForOwner } from './media-jobs.js';
 import { captureRoleplayNamedWorkflow, ROLEPLAY_WORKFLOW_NAMES } from './roleplay-workflow-named.js';
 import { admitRoleplayWorkflowJob, captureRoleplayWorkflowRequest, MAX_WORKFLOW_TOKENS } from './roleplay-workflow.js';
@@ -36,7 +36,7 @@ const MAX_BUNDLED_MACRO_BYTES = 64 * 1024;
 const BUNDLED_MACRO_NAMES = ['dialoguecolors'];
 const LEGACY_REPLY_BACKENDS = new Set(['kobold', 'novel', 'horde']);
 const SUBMISSION = ['key', 'name', 'intent', 'source', 'anchor', 'messageRevision', 'groupRevision', 'maxTokens', 'account', 'acknowledgement', 'bundledMacros', 'browserMacros', 'mewmoryCatchUpOverride',
-    'connectionProfileId', 'presetName', 'connectionRole'];
+    'connectionProfileId', 'presetName', 'connectionRole', 'temperature'];
 const CONNECTION_ROLE = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_PRESET_NAME = 200;
 const ANCHOR_FIELDS = ['messageIndex', 'chosen'];
@@ -116,8 +116,10 @@ function browserMacros(value) {
 function connectionOverride(body, name) {
     const role = body.connectionRole;
     if (role !== undefined && (typeof role !== 'string' || !CONNECTION_ROLE.test(role))) throw invalid('Invalid Story Studio connection role.');
+    const temperature = connectionTemperature(body.temperature);
     if (body.connectionProfileId === undefined && body.presetName === undefined) {
         if (role !== undefined) throw invalid('A Story Studio connection role needs a saved connection.');
+        if (temperature !== null) throw invalid('A Story Studio temperature needs a saved connection.');
         return undefined;
     }
     if (name !== 'story.passage') throw invalid('Only a Story passage can use a separate saved connection.');
@@ -126,7 +128,24 @@ function connectionOverride(body, name) {
     if (preset !== undefined && (typeof preset !== 'string' || !preset || preset.length > MAX_PRESET_NAME || sanitize(preset) !== preset)) {
         throw invalid('Invalid completion preset.');
     }
-    return { role: role ?? '', connectionProfileId: body.connectionProfileId, ...(preset !== undefined ? { presetName: preset } : {}) };
+    return {
+        role: role ?? '',
+        connectionProfileId: body.connectionProfileId,
+        ...(preset !== undefined ? { presetName: preset } : {}),
+        ...(temperature !== null ? { temperature } : {}),
+    };
+}
+
+/**
+ * The optional temperature one Studio role sends with its saved connection:
+ * a finite number from 0 to 2, or nothing to keep the profile's own value.
+ */
+function connectionTemperature(value) {
+    if (value === undefined || value === null) return null;
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > MAX_BINDING_TEMPERATURE) {
+        throw invalid('Invalid Story Studio temperature.');
+    }
+    return value;
 }
 
 function chatName(value) {
@@ -310,7 +329,8 @@ export async function acceptRoleplayNamedWorkflow(request, body = {}) {
         // A separate saved connection is read, never written: its own refusals
         // (a missing profile or preset) are returned as they are.
         const profile = captureGenerationBinding(directories, { kind: 'profile', profileId: submission.connection.connectionProfileId });
-        binding = captureProfilePresetBinding(directories, profile, submission.connection.presetName);
+        binding = withBindingTemperature(captureProfilePresetBinding(directories, profile, submission.connection.presetName),
+            submission.connection.temperature ?? null);
     } else {
         try {
             binding = captureGenerationBinding(directories, { kind: 'active' }, submission.acknowledgement);
@@ -332,7 +352,8 @@ export async function acceptRoleplayNamedWorkflow(request, body = {}) {
         created: accepted.created !== false, state: accepted.state ?? null,
         ...(accepted.result ? { result: accepted.result } : {}),
         ...(connection ? { connection: { kind: 'profile', profileId: binding.profileId, role: connection.role,
-            ...(connection.presetName !== undefined ? { presetName: connection.presetName } : {}) } } : {}),
+            ...(connection.presetName !== undefined ? { presetName: connection.presetName } : {}),
+            ...(connection.temperature !== undefined ? { temperature: connection.temperature } : {}) } } : {}),
         capabilities: { ...ROLEPLAY_REPLY_CAPABILITY },
         write: { instanceId: captured.source.instanceId, revision: captured.source.revision } };
 }

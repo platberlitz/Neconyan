@@ -263,6 +263,37 @@ test('browser-local custom macro names travel as names only, with their me alias
     }
 });
 
+test('a Story Studio role sends its own temperature only with its saved connection and only inside 0 to 2', () => {
+    const connection = { connectionProfileId: 'studio-writer', presetName: 'Studio', connectionRole: 'writer' };
+    expect(workflows.storyConnectionFields('story.passage', { ...connection, temperature: 1.25 }))
+        .toEqual({ ...connection, temperature: 1.25 });
+    expect(workflows.storyConnectionFields('story.passage', { ...connection, temperature: 0 })).toEqual({ ...connection, temperature: 0 });
+    expect(workflows.storyConnectionFields('story.passage', { ...connection, temperature: 2 })).toEqual({ ...connection, temperature: 2 });
+    for (const temperature of [null, undefined, -0.1, 2.1, Number.NaN, Number.POSITIVE_INFINITY, '1']) {
+        expect(workflows.storyConnectionFields('story.passage', { ...connection, temperature })).toEqual(connection);
+    }
+    expect(workflows.storyConnectionFields('story.passage', { temperature: 1 })).toEqual({});
+    expect(workflows.storyConnectionFields('roleplay.reply', { ...connection, temperature: 1 })).toEqual({});
+});
+
+test('a Story passage submission carries the role temperature, and other workflows never do', async () => {
+    const pending = workflows.submitRoleplayWorkflow({ name: 'roleplay.reply', connectionProfileId: 'studio-writer', temperature: 1.1 });
+    await settle();
+    const submit = submits().at(-1);
+    expect(submit.body).not.toHaveProperty('temperature');
+    expect(submit.body).not.toHaveProperty('connectionProfileId');
+    await observers.get('job-1').onStop('done');
+    await pending;
+    const story = workflows.submitRoleplayWorkflow({ name: 'story.passage',
+        intent: { prompt: { rules: 'Write as a co-author.', rulesDepth: 1, direction: '', directionDepth: 0 } },
+        connectionProfileId: 'studio-writer', connectionRole: 'writer', temperature: 0.7 });
+    await settle();
+    expect(submits().at(-1).body).toMatchObject({ name: 'story.passage', connectionProfileId: 'studio-writer',
+        connectionRole: 'writer', temperature: 0.7 });
+    await observers.get('job-1').onStop('done');
+    await story;
+});
+
 test('a group turn submits browser-local custom macro names only', async () => {
     MacroRegistry.registerMacro('groupBrowserProbe', { category: 'enhanced-custom', description: 'A private template.',
         handler: () => 'SECRET TEMPLATE OUTPUT' });
