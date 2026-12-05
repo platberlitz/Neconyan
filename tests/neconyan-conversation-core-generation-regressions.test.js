@@ -5,7 +5,6 @@ import { assembleLocaleData } from '../public/scripts/locale-assembly.js';
 import { promptMediaError } from '../public/scripts/prompt-media-policy.js';
 import { localizeString } from '../public/scripts/ui-localization.js';
 
-const appendConversationMessage = jest.fn();
 const addConversationReminder = jest.fn();
 const updateConversationThreadMessage = jest.fn();
 const runtimeStatusOverrides = new Map();
@@ -37,7 +36,6 @@ await jest.unstable_mockModule('../public/scripts/neconyan-conversation/context.
 await jest.unstable_mockModule('../public/scripts/neconyan-conversation/media.js', () => ({
     getCharacterForAvatar: avatar => ({ avatar, name: avatar === 'char.png' ? 'Aster' : 'Partner' }),
 }));
-await jest.unstable_mockModule('../public/scripts/neconyan-conversation/message-writer.js', () => ({ appendConversationMessage }));
 await jest.unstable_mockModule('../public/scripts/neconyan-conversation/partners.js', () => ({
 }));
 await jest.unstable_mockModule('../public/scripts/neconyan-conversation/personas.js', () => ({ getConnectionProfiles: () => [] }));
@@ -93,7 +91,6 @@ describe('Conversation core generated reply regressions', () => {
     beforeEach(() => {
         requestConversationBinding.mockReset();
         waitForNativeConversationJob.mockReset();
-        appendConversationMessage.mockReset().mockImplementation(async (text, options) => ({ id: `message-${appendConversationMessage.mock.calls.length}`, mes: text, ...options }));
         addConversationReminder.mockClear();
         updateConversationThreadMessage.mockClear();
         runtimeStatusOverrides.clear();
@@ -114,7 +111,6 @@ describe('Conversation core generated reply regressions', () => {
         expect(payload).toMatchObject({ context: 'at my desk', sourceMessageId: 'message-9', speakerAvatar: 'partner.png',
             target: { avatar: 'char.png', personaId: 'persona-a.png', branchId: 'main' }, branchCreatedAt: '111' });
         expect(payload.submissionKey).toEqual(expect.any(String));
-        expect(appendConversationMessage).not.toHaveBeenCalled();
         expect(conversationState.imageGenerationActive).toBe(false);
     });
 

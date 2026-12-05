@@ -84,7 +84,7 @@ await jest.unstable_mockModule('../public/scripts/neconyan-conversation/timeline
 }));
 // The rest of what the composer imports; none of it is reached by a refused send.
 await jest.unstable_mockModule('../public/scripts/neconyan-conversation/personas.js', () => ({
-    getConversationPersonaName: () => 'You', getAvailabilityCopy: () => ({ detail: '', label: 'Online' }), getConnectionProfiles: () => [],
+    getConversationPersonaName: () => 'You', getConversationScenarioAvatar: () => '', getAvailabilityCopy: () => ({ detail: '', label: 'Online' }), getConnectionProfiles: () => [],
 }));
 await jest.unstable_mockModule('../public/scripts/neconyan-conversation/prompt.js', () => ({ formatConversationFileSize: () => '' }));
 await jest.unstable_mockModule('../public/scripts/neconyan-conversation/settings-store.js', () => ({ getSettings: () => ({ enabled: true }), saveSettings: jest.fn() }));

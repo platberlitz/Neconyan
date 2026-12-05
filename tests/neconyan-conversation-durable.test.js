@@ -40,6 +40,7 @@ let submitResponse = { ok: true, body: { job: { id: 'job-1' }, inputDurable: tru
 let fetchCalls = [];
 let account = 'alice';
 let preflightCalls = 0;
+let scenarioAvatar = '';
 const bindingRequest = { participants: { 'char.png': { profileId: 'saved', fingerprint: 'a'.repeat(64) } }, acknowledgement: null };
 
 const INPUT_ID = 'sb_conversation_input';
@@ -105,7 +106,10 @@ async function loadAttachments() {
         getCurrentCharAvatar: () => 'char.png',
     }));
     await jest.unstable_mockModule('../public/scripts/neconyan-conversation/native-jobs.js', () => ({ observeNativeConversationJob }));
-    await jest.unstable_mockModule('../public/scripts/neconyan-conversation/personas.js', () => ({ getConversationPersonaName: () => 'You' }));
+    await jest.unstable_mockModule('../public/scripts/neconyan-conversation/personas.js', () => ({
+        getConversationPersonaName: () => 'You',
+        getConversationScenarioAvatar: () => scenarioAvatar,
+    }));
     await jest.unstable_mockModule('../public/scripts/neconyan-conversation/prompt.js', () => ({ formatConversationFileSize: () => '' }));
     await jest.unstable_mockModule('../public/scripts/neconyan-conversation/render-scheduler.js', () => ({ scheduleInterfaceRefresh }));
     await jest.unstable_mockModule('../public/scripts/neconyan-conversation/render-utils.js', () => ({ escapeHtmlText: value => String(value) }));
@@ -422,5 +426,20 @@ describe('durable Conversation composer', () => {
         expect(payloads[0].mode).toBe('reply');
         expect(payloads[0].force).toBe(true);
         expect(payloads[0].triggers.map(trigger => trigger.messageId)).toEqual(['u0']);
+    });
+
+    test('an active scenario avatar is stamped onto submitted user message extras', async () => {
+        scenarioAvatar = '/user/images/persona-notes/persona-note-winter.png';
+        try {
+            const { submitConversationInput } = await loadAttachments();
+            input.value = 'Winter check';
+            await submitConversationInput();
+
+            const payloads = sentPayloads();
+            expect(payloads).toHaveLength(1);
+            expect(payloads[0].messages[0].extra.scenario_avatar).toBe('/user/images/persona-notes/persona-note-winter.png');
+        } finally {
+            scenarioAvatar = '';
+        }
     });
 });
