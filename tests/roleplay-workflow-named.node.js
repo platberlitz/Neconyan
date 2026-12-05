@@ -561,3 +561,68 @@ test('an absent browser-local macro list keeps the captured vocabulary and snaps
     assert.deepEqual(getJob(f.dirs, accepted.jobId).intent.request.worldInfo.browserMacros,
         ['savedmacro', 'me-savedmacro']);
 });
+
+/** A second saved Chat Completion connection with its own preset, for a Story Studio role. */
+function studioConnection(f) {
+    const file = path.join(f.dirs.root, 'settings.json');
+    const settings = JSON.parse(fs.readFileSync(file, 'utf8'));
+    settings.extension_settings.connectionManager.profiles.push({ id: 'studio-writer', name: 'Studio Writer', api: 'custom', model: 'fixture',
+        preset: 'Main', 'api-url': 'http://127.0.0.1:18000/v1' });
+    fs.writeFileSync(file, JSON.stringify(settings));
+    fs.writeFileSync(path.join(f.dirs.openAI_Settings, 'Studio.json'), JSON.stringify({ openai_max_context: 4096, openai_max_tokens: 256 }));
+    const snapshots = () => [file, path.join(f.dirs.openAI_Settings, 'Main.json'), path.join(f.dirs.openAI_Settings, 'Studio.json')]
+        .map(name => fs.readFileSync(name, 'utf8'));
+    return { snapshots };
+}
+
+test('a Story passage can read a separate saved connection and preset for a Story Studio role without changing anything saved', async t => {
+    const f = saved(t);
+    const { snapshots } = studioConnection(f);
+    const before = snapshots();
+    const story = { intent: { prompt: { rules: 'Write as a co-author.', rulesDepth: 1, direction: '', directionDepth: 0 } } };
+    const passage = await f.run('story.passage', { ...story, key: 'named-studio', text: 'A studio passage.', maxTokens: null,
+        connectionProfileId: 'studio-writer', presetName: 'Studio', connectionRole: 'writer' });
+    assert.deepEqual(passage.accepted.connection, { kind: 'profile', profileId: 'studio-writer', role: 'writer', presetName: 'Studio' });
+    const request = getJob(f.dirs, passage.accepted.jobId).intent.request;
+    assert.equal(request.binding.kind, 'profile');
+    assert.equal(request.binding.profileId, 'studio-writer');
+    assert.equal(request.binding.presetOverride, 'Studio');
+    assert.equal(request.maxTokens, 256);
+    assert.equal(passage.calls.count, 1);
+    assert.equal(f.records().at(-1).mes, 'AnswerA studio passage.');
+    // The saved profile keeps its own preset, and neither file was rewritten.
+    assert.deepEqual(snapshots(), before);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(f.dirs.root, 'settings.json'), 'utf8'))
+        .extension_settings.connectionManager.profiles.at(-1).preset, 'Main');
+    // The same passage with the profile's own preset, and no role, is a different request.
+    const own = await f.run('story.passage', { ...story, key: 'named-studio-own', text: 'Its own preset.', maxTokens: null,
+        connectionProfileId: 'studio-writer' });
+    assert.deepEqual(own.accepted.connection, { kind: 'profile', profileId: 'studio-writer', role: '' });
+    assert.equal(getJob(f.dirs, own.accepted.jobId).intent.request.binding.presetOverride, undefined);
+    // A preset with no reply length of its own falls back to the account's reply length.
+    assert.equal(getJob(f.dirs, own.accepted.jobId).intent.request.maxTokens, 512);
+});
+
+test('a separate connection is refused for other workflows, with bad names, or when it is missing; it does not need the active acknowledgement', async t => {
+    const f = saved(t);
+    studioConnection(f);
+    const story = { intent: { prompt: { rules: 'Write as a co-author.', rulesDepth: 1, direction: '', directionDepth: 0 } } };
+    const refused = async (name, extra, status, message) => {
+        await assert.rejects(acceptRoleplayNamedWorkflow(f.request(), f.body(name, { key: `refused-${Math.random()}`, ...extra })),
+            error => error.status === status && error.message.includes(message));
+    };
+    await refused('roleplay.continue', { connectionProfileId: 'studio-writer' }, 400, 'Only a Story passage');
+    await refused('story.passage', { ...story, connectionRole: 'writer' }, 400, 'needs a saved connection');
+    await refused('story.passage', { ...story, connectionProfileId: 'studio-writer', connectionRole: 'lead editor!' }, 400, 'connection role');
+    await refused('story.passage', { ...story, connectionProfileId: 'studio-writer', presetName: '../Main' }, 400, 'completion preset');
+    await refused('story.passage', { ...story, connectionProfileId: 'missing-profile' }, 409, 'no longer exists');
+    await refused('story.passage', { ...story, connectionProfileId: 'studio-writer', presetName: 'Missing' }, 409, 'completion preset no longer exists');
+    // The active connection's settings revision does not govern a saved connection.
+    // `f.body` always stamps the current revision, so an outdated one is written over it.
+    const stale = (key, extra = {}) => ({ ...f.body('story.passage', { ...story, key, ...extra }),
+        acknowledgement: { account: f.owner, settingsRevision: 6 } });
+    const accepted = await acceptRoleplayNamedWorkflow(f.request(), stale('named-studio-stale', { connectionProfileId: 'studio-writer' }));
+    assert.equal(accepted.connection.kind, 'profile');
+    await assert.rejects(acceptRoleplayNamedWorkflow(f.request(), stale('named-active-stale')),
+        error => error.status === 409 && error.apiError === 'roleplay_settings_ack_required');
+});
