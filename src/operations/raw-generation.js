@@ -27,6 +27,8 @@ export async function captureRawGeneration(base, account, input = {}) {
     }
     const reasoningEffort = input.reasoningEffort ?? null;
     if (reasoningEffort !== null && !REASONING_CONTROL_VALUES.includes(reasoningEffort)) throw operationError('Choose a known reasoning effort.', 400);
+    const preserveReasoningBudget = input.preserveReasoningBudget ?? false;
+    if (typeof preserveReasoningBudget !== 'boolean') throw operationError('The reasoning budget choice must be true or false.', 400);
     const saved = readLabSettings(base);
     const macros = { macroEnhanced: captureEnhancedMacros(saved), names: { user: String(saved.name1 || 'User'), char: '' }, variables: {}, extra: { chat: [], chatMetadata: {}, characterScope: 'none' } };
     const messages = [
@@ -35,7 +37,21 @@ export async function captureRawGeneration(base, account, input = {}) {
     ];
     const { binding } = await captureLabConnection(base, { profileId: typeof input.profileId === 'string' ? input.profileId : '',
         acknowledgement: input.acknowledgement, maxTokens, messages }, macros);
-    return { account, binding, macros, maxTokens, messages, ...(reasoningEffort ? { reasoningEffort } : {}) };
+    return { account, binding, macros, maxTokens, messages, ...(reasoningEffort ? { reasoningEffort } : {}), ...(preserveReasoningBudget ? { preserveReasoningBudget } : {}) };
+}
+
+/**
+ * Request-local controls for the provider call. Both only exist for the acknowledged active
+ * Chat Completion connection: a saved profile has no shared allowance to keep, and a text
+ * connection has no separate thinking budget on the server.
+ */
+function rawRequestOptions(plan) {
+    const activeChat = plan.binding.kind === 'active' && plan.binding.backend === 'chat';
+    const rawOptions = {
+        ...(plan.reasoningEffort && activeChat ? { reasoningEffort: plan.reasoningEffort } : {}),
+        ...(plan.preserveReasoningBudget && activeChat ? { preserveReasoningBudget: true } : {}),
+    };
+    return Object.keys(rawOptions).length ? { rawOptions } : {};
 }
 
 export async function runRawGeneration(context, plan, { generate = runChatProfile } = {}) {
@@ -47,7 +63,7 @@ export async function runRawGeneration(context, plan, { generate = runChatProfil
         response = await generate({ context: { directories: context.directories, owner: context.owner }, jobContext: context,
             binding: plan.binding, messages: plan.messages, maxTokens: plan.maxTokens,
             macroEnvironment: createMacroEnvironment(plan.macros), userName: plan.macros.names.user, characterName: '',
-            ...(plan.reasoningEffort && plan.binding.kind === 'active' && plan.binding.backend === 'chat' ? { rawOptions: { reasoningEffort: plan.reasoningEffort } } : {}),
+            ...rawRequestOptions(plan),
             signal: context.signal, stepNamespace: 'raw', beforeDispatch: () => withOperation(context, () => {}) });
     } catch (error) {
         if (error?.code !== 'PROVIDER_OUTCOME_UNKNOWN'

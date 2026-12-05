@@ -102,6 +102,58 @@ test('a plain prompt can turn reasoning off for one request on the active Chat C
     assert.equal(readOperation(p.base, 'effort-bad'), null);
 });
 
+function activeFixture(owner, model = 'fixture') {
+    const p = prepared(owner);
+    const file = path.join(p.base.directories.root, 'settings.json');
+    const settings = JSON.parse(fs.readFileSync(file, 'utf8'));
+    fs.writeFileSync(file, JSON.stringify({ ...settings, _settingsRevision: 3,
+        active_generation: { api: 'openai', source: 'custom', model },
+        oai_settings: { ...settings.oai_settings, chat_completion_source: 'custom', custom_url: 'http://127.0.0.1:6000/v1', custom_model: model, openai_max_tokens: 4096 } }));
+    return p;
+}
+
+test('a background reply can keep the preset reasoning budget on the active Chat Completion connection', async () => {
+    const p = activeFixture('budget');
+    const accepted = await acceptApplicationOperation(p.request, body('keep', { profileId: '', preserveReasoningBudget: true, maxTokens: 64, acknowledgement: { settingsRevision: 3 } }));
+    let rawOptions;
+    await runOperation(p.context(accepted), { generate: async options => { rawOptions = options.rawOptions; return { text: 'Red' }; } });
+    assert.deepEqual(rawOptions, { preserveReasoningBudget: true });
+    assert.equal(JSON.parse(fs.readFileSync(path.join(p.base.directories.root, 'settings.json'), 'utf8')).oai_settings.openai_max_tokens, 4096);
+    // The same flag combines with a request-local reasoning effort.
+    const both = await acceptApplicationOperation(p.request, body('keep-effort', { profileId: '', preserveReasoningBudget: true, reasoningEffort: 'low', acknowledgement: { settingsRevision: 3 } }));
+    await runOperation(p.context(both), { generate: async options => { rawOptions = options.rawOptions; return { text: 'Red' }; } });
+    assert.deepEqual(rawOptions, { reasoningEffort: 'low', preserveReasoningBudget: true });
+});
+
+test('the reasoning budget reaches the provider request as the preset allowance instead of the reply length', async () => {
+    const { runChatProfile } = await import('../src/generation/service.js');
+    // 'fixture' is not a reasoning model, so the reply length caps it either way; a thinking model keeps the allowance.
+    const p = activeFixture('budget-wire', 'gpt-5');
+    const limit = body => body.max_tokens ?? body.max_completion_tokens;
+    const sent = [];
+    const generate = options => runChatProfile({ ...options, fetch: async (_url, request) => {
+        sent.push(JSON.parse(request.body));
+        return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'Blue' } }] }) };
+    } });
+    const kept = await acceptApplicationOperation(p.request, body('wire-keep', { profileId: '', preserveReasoningBudget: true, maxTokens: 64, acknowledgement: { settingsRevision: 3 } }));
+    await runOperation(p.context(kept), { generate });
+    const capped = await acceptApplicationOperation(p.request, body('wire-cap', { profileId: '', maxTokens: 64, acknowledgement: { settingsRevision: 3 } }));
+    await runOperation(p.context(capped), { generate });
+    // The transport applies the request controls before the provider sees the body.
+    assert.equal(limit(sent[0]), 4096);
+    assert.equal(limit(sent[1]), 64);
+});
+
+test('a saved profile has no shared reasoning budget to keep, and any other value is refused', async () => {
+    const p = prepared('budget-profile');
+    const accepted = await acceptApplicationOperation(p.request, body('profile', { preserveReasoningBudget: true, maxTokens: 64 }));
+    let rawOptions = 'unset';
+    await runOperation(p.context(accepted), { generate: async options => { rawOptions = options.rawOptions; return { text: 'Red' }; } });
+    assert.equal(rawOptions, undefined);
+    await assert.rejects(acceptApplicationOperation(p.request, body('profile-bad', { preserveReasoningBudget: 'yes' })), /reasoning budget/);
+    assert.equal(readOperation(p.base, 'profile-bad'), null);
+});
+
 test('the operation endpoint proves a stale active settings acknowledgement was refused before admission', async () => {
     const p = prepared('stale-active');
     const file = path.join(p.base.directories.root, 'settings.json');
