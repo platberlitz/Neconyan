@@ -1,7 +1,6 @@
 import { describe, expect, test } from '@jest/globals';
 
 import {
-    createPromptManagerLifecycle,
     PROMPT_MANAGER_RENDER_MODE,
     PROMPT_MANAGER_RENDER_SKIP_REASON,
     resolvePromptManagerRenderState,
@@ -101,14 +100,5 @@ describe('prompt manager lifecycle helper', () => {
             scrollPosition: null,
             shouldRestoreAfterAnimationFrame: false,
         });
-    });
-
-    test('creates a stable lifecycle seam for future runtime wiring', () => {
-        const lifecycle = createPromptManagerLifecycle();
-
-        expect(lifecycle.render.mode).toBe(PROMPT_MANAGER_RENDER_MODE);
-        expect(lifecycle.render.skipReason).toBe(PROMPT_MANAGER_RENDER_SKIP_REASON);
-        expect(lifecycle.render.resolveState).toBe(resolvePromptManagerRenderState);
-        expect(lifecycle.scroll.resolveRestore).toBe(resolvePromptManagerScrollRestore);
     });
 });

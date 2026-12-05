@@ -348,9 +348,6 @@ test.describe('third-party top-bar button adoption', () => {
         await page.setViewportSize(IPHONE_VIEWPORT);
         await openBarForTest(page);
 
-        await page.evaluate(() => {
-            window.NeconyanShell?.setTopbarIconsOnly?.(true);
-        });
         await waitForAnimationFrames(page, 3);
         await injectCharacterLibraryButton(page);
 

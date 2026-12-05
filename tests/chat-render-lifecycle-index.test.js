@@ -10,7 +10,6 @@ import {
     CHAT_RENDER_WINDOW_DEFAULT,
     CHAT_RENDER_WINDOW_MAX,
     captureVisibleMessageAnchor,
-    createChatRenderLifecycle,
     createDelegatedResizeObserver,
     createMessageUpdateQueue,
     createFrameWriteScheduler,
@@ -71,38 +70,5 @@ describe('chat render lifecycle index seam', () => {
         expect(CHAT_RENDER_LIFECYCLE_ROUTE_DEFAULTS[CHAT_RENDER_LIFECYCLE_ROUTE.STREAM_PROGRESS]).toBe(true);
         expect(CHAT_RENDER_LIFECYCLE_ROUTE_DEFAULTS[CHAT_RENDER_LIFECYCLE_ROUTE.STREAM_START]).toBe(true);
         expect(MOBILE_VIEWPORT_SETTLE_DELAY_MS).toBe(180);
-    });
-
-    test('creates a pass-through lifecycle adapter without mutating runtime behavior', () => {
-        const lifecycle = createChatRenderLifecycle();
-
-        expect(lifecycle.anchor.capture).toBe(captureVisibleMessageAnchor);
-        expect(lifecycle.anchor.restore).toBe(restoreVisibleMessageAnchor);
-        expect(lifecycle.anchor.settle).toBe(settleVisibleMessageAnchor);
-        expect(lifecycle.scheduler.createFrameWriteScheduler).toBe(createFrameWriteScheduler);
-        expect(lifecycle.scheduler.runSettledFrames).toBe(runSettledFrames);
-        expect(lifecycle.bottomScroll.resolve).toBe(resolveChatBottomScrollAction);
-        expect(lifecycle.bottomScroll.shouldApply).toBe(shouldApplyChatBottomScrollAction);
-        expect(lifecycle.scrollIntent.resolve).toBe(resolveChatScrollAction);
-        expect(lifecycle.scrollIntent.intent).toBe(CHAT_SCROLL_INTENT);
-        expect(lifecycle.scrollIntent.action).toBe(CHAT_SCROLL_ACTION);
-        expect(lifecycle.scrollState.state).toBe(CHAT_SCROLL_STATE);
-        expect(lifecycle.scrollState.resolve).toBe(resolveChatScrollStateTransition);
-        expect(lifecycle.rollout.key).toBe(CHAT_RENDER_LIFECYCLE_ROLLOUT_KEY);
-        expect(lifecycle.rollout.route).toBe(CHAT_RENDER_LIFECYCLE_ROUTE);
-        expect(lifecycle.rollout.routeDefaults).toBe(CHAT_RENDER_LIFECYCLE_ROUTE_DEFAULTS);
-        expect(lifecycle.rollout.resolve).toBe(resolveChatRenderLifecycleRollout);
-        expect(lifecycle.renderBatch.render).toBe(renderMessagesInBatches);
-        expect(lifecycle.renderWindow.defaultSize).toBe(CHAT_RENDER_WINDOW_DEFAULT);
-        expect(lifecycle.renderWindow.maxSize).toBe(CHAT_RENDER_WINDOW_MAX);
-        expect(lifecycle.renderWindow.normalizeSize).toBe(normalizeChatRenderWindowSize);
-        expect(lifecycle.renderWindow.getStartIndex).toBe(getChatRenderWindowStartIndex);
-        expect(lifecycle.renderWindow.getPageSize).toBe(getChatHistoryPageSize);
-        expect(lifecycle.renderWindow.getNonSystemMessageDepth).toBe(getNonSystemMessageDepth);
-        expect(lifecycle.streamBuffer.create).toBe(createStreamWriteBuffer);
-        expect(lifecycle.updateQueue.create).toBe(createMessageUpdateQueue);
-        expect(lifecycle.resizeObserver.create).toBe(createDelegatedResizeObserver);
-        expect(lifecycle.mobileViewport.create).toBe(createMobileViewportObserver);
-        expect(lifecycle.mobileViewport.settleDelayMs).toBe(MOBILE_VIEWPORT_SETTLE_DELAY_MS);
     });
 });

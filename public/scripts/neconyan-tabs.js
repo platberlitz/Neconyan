@@ -2885,10 +2885,6 @@ function setCompactMode(enabled, { persist = true } = {}) {
 // Neconyan: the old Advanced/Simple toggle is retired. The app is permanently in its full
 // mode, so every control stays available on every device and the stored preferences are
 // only kept so old settings files keep loading cleanly.
-function isTopbarIconsOnlyActive() {
-    return true;
-}
-
 function applyTopbarIconsOnlyPreference() {
     document.documentElement.dataset.sbTopbarIconsOnly = 'true';
     document.documentElement.dataset.neconyanMode = 'advanced';
@@ -7285,7 +7281,7 @@ function createTopbarClusterDivider(id) {
 // the bar always has: the button sequence never changes between modes, only labels and the added
 // clusters do. Phones fold the Characters pages into the single scrolling left strip, because the
 // right group is pinned at its natural width there and would otherwise starve the strip.
-function getTopbarGroupOrder({ iconsOnly, mobile }) {
+function getTopbarGroupOrder({ mobile }) {
     const [workspace, customize, characters] = NN_TOPBAR_CLUSTERS;
     const quickAccessIds = NN_SHORTCUT_SLOTS.map(side => getShortcutButtonId(side));
     // The divider spans ride the order too; CSS decides when they are visible.
@@ -7302,20 +7298,15 @@ function getTopbarGroupOrder({ iconsOnly, mobile }) {
     // every listed id, so an unlisted element would be pushed to the front of the group as a side
     // effect. It stays out of the left group because that one scrolls in cramped mode, which would
     // clip an adopted extension's dropdown.
-    const right = [TOPBAR_EXTENSION_SLOT_ID, 'sb-topbar-quick-actions'];
+    const right = [
+        TOPBAR_EXTENSION_SLOT_ID,
+        'sb-topbar-quick-actions',
+        ...quickAccessIds,
+        'sb-home-toggle',
+        'sb-topbar-divider-home',
+    ];
 
-    if (iconsOnly) {
-        right.push(...quickAccessIds);
-    } else {
-        left.push('sb-shortcut-left', 'sb-shortcut-slot3', 'sb-shortcut-slot4');
-        right.push('sb-shortcut-slot6', 'sb-shortcut-slot5', 'sb-shortcut-right');
-    }
-
-    // Advanced is a presentation toggle, so it stays between Quick Access and Home in both
-    // layouts. It never changes the shell state or rebuilds the chat surface.
-    right.push('sb-home-toggle', 'sb-topbar-divider-home');
-
-    if (iconsOnly && mobile) {
+    if (mobile) {
         // The characters pages ride the strip, so the divider marks where they start there;
         // the anchor stays pinned right beside Home.
         right.push(characters.leadId);
@@ -7338,7 +7329,6 @@ function syncTopbarGroupOrder() {
     }
 
     const order = getTopbarGroupOrder({
-        iconsOnly: isTopbarIconsOnlyActive(),
         mobile: isMobileViewport(),
     });
 
@@ -7354,10 +7344,8 @@ function syncTopbarGroupOrder() {
 }
 
 function syncTopbarIconsOnlyLayout() {
-    const iconsOnly = isTopbarIconsOnlyActive();
-
     for (const buttonId of NN_TOPBAR_ANCHOR_IDS) {
-        document.getElementById(buttonId)?.classList.toggle('sb-proxy-button-icon-only', iconsOnly);
+        document.getElementById(buttonId)?.classList.add('sb-proxy-button-icon-only');
     }
 
     syncTopbarGroupOrder();
@@ -7365,7 +7353,7 @@ function syncTopbarIconsOnlyLayout() {
     syncTopbarBrandFit();
 
     for (const cluster of NN_TOPBAR_CLUSTERS) {
-        document.getElementById(cluster.railId)?.toggleAttribute('inert', !iconsOnly);
+        document.getElementById(cluster.railId)?.removeAttribute('inert');
     }
 }
 
@@ -7374,7 +7362,6 @@ function syncTopbarIconsOnlyLayout() {
 function syncTopbarIconsOnlyDedupe() {
     const clusterButtons = document.querySelectorAll('.sb-topbar-page-button[data-sb-topbar-page]');
     const claimedByClusters = new Set(Array.from(clusterButtons).filter(isActuallyVisible).map(button => button.dataset.sbTopbarPage));
-    const iconsOnly = isTopbarIconsOnlyActive();
 
     for (const side of NN_SHORTCUT_SLOTS) {
         const button = document.getElementById(getShortcutButtonId(side));
@@ -7382,7 +7369,7 @@ function syncTopbarIconsOnlyDedupe() {
         if (button instanceof HTMLElement) {
             button.classList.toggle(
                 'sb-topbar-shortcut-duplicate',
-                iconsOnly && claimedByClusters.has(getShortcutTarget(side)),
+                claimedByClusters.has(getShortcutTarget(side)),
             );
         }
     }
@@ -7397,12 +7384,6 @@ function syncTopbarBrandFit() {
     const brand = document.querySelector('.sb-topbar-brand');
 
     if (!(inner instanceof HTMLElement) || !(brand instanceof HTMLElement)) {
-        return;
-    }
-
-    if (!isTopbarIconsOnlyActive()) {
-        delete document.documentElement.dataset.sbTopbarBrandCramped;
-        delete document.documentElement.dataset.sbTopbarScroll;
         return;
     }
 
@@ -12308,7 +12289,7 @@ function syncProxyButtonState(proxyButton, sourceIcon) {
     const isPinned = sourceIcon.classList.contains('drawerPinnedOpen');
     const isCharacterButton = proxyButton.id === 'sb-character-toggle';
 
-    if (isCharacterButton && isTopbarIconsOnlyActive()) {
+    if (isCharacterButton) {
         const isCurrent = isCharacterPanelTabOpen(NN_CHARACTER_PANEL_DEFAULT_TAB);
         proxyButton.classList.remove('is-open', 'is-pinned');
         proxyButton.classList.toggle('is-current', isCurrent);
@@ -12325,11 +12306,6 @@ function syncProxyButtonState(proxyButton, sourceIcon) {
     proxyButton.classList.toggle('is-open', isOpen);
     proxyButton.classList.toggle('is-pinned', isPinned);
     proxyButton.setAttribute('aria-expanded', String(isOpen));
-
-    if (isCharacterButton) {
-        proxyButton.classList.remove('is-current');
-        proxyButton.removeAttribute('aria-current');
-    }
 }
 
 function syncCharacterTopbarButtonState() {
@@ -12351,21 +12327,14 @@ function observeProxyButton(buttonId, iconSelector) {
 
     const observer = new MutationObserver(() => {
         syncProxyButtonState(proxyButton, sourceIcon);
-        if (isTopbarIconsOnlyActive()) {
-            queueTopbarPageStateSync();
-        }
+        queueTopbarPageStateSync();
     });
 
     observer.observe(sourceIcon, { attributes: true, attributeFilter: ['class'] });
 }
 
 function activateCharacterTopbarButton() {
-    if (isTopbarIconsOnlyActive()) {
-        openCharacterPanelTab(NN_CHARACTER_PANEL_DEFAULT_TAB);
-        return;
-    }
-
-    toggleCharacterPanel();
+    openCharacterPanelTab(NN_CHARACTER_PANEL_DEFAULT_TAB);
 }
 
 function wasShellJustOpened(shellKey) {

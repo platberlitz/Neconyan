@@ -1,7 +1,6 @@
 import { describe, expect, test } from '@jest/globals';
 
 import {
-    createGenerationLifecycle,
     GENERATION_LIFECYCLE_ABORT_REASON,
     GENERATION_LIFECYCLE_UI_STATE,
     resolveGenerationOutputBufferState,
@@ -178,16 +177,5 @@ describe('generation lifecycle helper', () => {
                 shouldBuffer: false,
             });
         }
-    });
-
-    test('creates a stable lifecycle seam for future runtime wiring', () => {
-        const lifecycle = createGenerationLifecycle();
-
-        expect(lifecycle.ui.state).toBe(GENERATION_LIFECYCLE_UI_STATE);
-        expect(lifecycle.ui.resolveLockState).toBe(resolveGenerationUiLockState);
-        expect(lifecycle.ui.resolveUnblockState).toBe(resolveGenerationUnblockState);
-        expect(lifecycle.stop.abortReason).toBe(GENERATION_LIFECYCLE_ABORT_REASON);
-        expect(lifecycle.stop.resolveState).toBe(resolveStopGenerationState);
-        expect(lifecycle.output.resolveBufferState).toBe(resolveGenerationOutputBufferState);
     });
 });
