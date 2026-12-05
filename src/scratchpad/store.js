@@ -365,6 +365,7 @@ function normaliseMessage(input, { allowInternalKeys = false, allowSwipes = true
         const label = normaliseRehearsalLabel(input.rehearsalLabel);
         if (label) message.rehearsalLabel = label;
     }
+    if (input.storyStudio === true) message.storyStudio = true;
     if (role === 'assistant') {
         message.state = ['pending', 'done', 'failed'].includes(input.state) ? input.state : 'done';
         if (typeof input.jobId === 'string' && input.jobId.length <= 128) message.jobId = input.jobId;
