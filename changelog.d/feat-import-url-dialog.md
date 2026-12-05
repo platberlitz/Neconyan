@@ -1,0 +1,1 @@
+The **Import from URL** dialog now puts the URL box at the top with a clearer layout and tucks **Supported sources** (including Botbooru) into an expandable list below so long examples no longer overflow on phones.

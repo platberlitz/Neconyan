@@ -23818,8 +23818,25 @@ jQuery(async function () {
     });
 
     $(document).on('click', '.external_import_button, #external_import_button', async () => {
-        const html = await renderTemplateAsync('/scripts/templates/importCharacters.html?v=20260929-janny', {}, true, true, true);
-        const input = await callGenericPopup(html, POPUP_TYPE.INPUT, '', { allowVerticalScrolling: true, wider: true, okButton: $('#popup_template').attr('popup-button-import'), rows: 4 });
+        const html = await renderTemplateAsync('/scripts/templates/importCharacters.html?v=20261205-import-url-dialog', {}, true, true, true);
+        const popup = new Popup(html, POPUP_TYPE.INPUT, '', {
+            allowVerticalScrolling: true,
+            okButton: $('#popup_template').attr('popup-button-import'),
+            rows: 4,
+            placeholder: 'https://chub.ai/characters/...\nhttps://janitorai.com/characters/...',
+        });
+
+        const inputSlot = popup.content.querySelector('[data-import-url-input-slot]');
+        if (inputSlot instanceof HTMLElement && popup.mainInput instanceof HTMLTextAreaElement) {
+            popup.mainInput.id = 'neconyan_import_url_input';
+            popup.mainInput.setAttribute('aria-describedby', 'neconyan_import_url_hint');
+            popup.mainInput.setAttribute('spellcheck', 'false');
+            popup.mainInput.setAttribute('autocomplete', 'off');
+            popup.mainInput.setAttribute('autocapitalize', 'off');
+            inputSlot.append(popup.mainInput);
+        }
+
+        const input = await popup.show();
 
         if (!input) {
             console.debug('Custom content import cancelled');
