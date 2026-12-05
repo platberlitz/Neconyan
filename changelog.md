@@ -6,6 +6,7 @@
 - With **Termeownal UI** on, the **More**, **Edit**, **Delete** and **Copy** buttons under each message stay on one line on phones instead of pushing Copy onto a second row, and the bottom chat bar with the persona picker is the same height and button size as it is without Termeownal UI.
 - On an iPhone web app, switching apps while a **Roleplay** or **Conversation** reply is just starting no longer reports **Nothing was generated** while the reply keeps generating; Neconyan now checks with the server first, and a reply it cannot confirm says **Reply not confirmed** instead.
 - **Companion Agents** finishing while you scroll or touch the chat no longer make the page jump down on iPhone Safari, home-screen PWA or desktop.
+- Messages you send in **Conversation** now keep your active **Scenario Note** avatar instead of falling back to your base persona portrait.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -13,6 +14,7 @@
 - PR #1112 (2026-12-04) `docs(readme): refresh Agents and Catelier screenshots for 1.6.2`
 - PR #1113 (2026-12-04) `fix(scroll): stop companion finish viewport jumps during touch scroll`
 - PR #1114 (2026-12-04) `chore: remove dead and deprecated code`
+- PR #1115 (2026-12-05) `chore: remove remaining dead code, unused CSS, and lifecycle wrappers`
 
 ## v1.6.2
 
