@@ -1,4 +1,5 @@
 /* global document, getComputedStyle, Node */
+import { Buffer } from 'node:buffer';
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { IPHONE_SAFARI_CONTEXT, installIPhoneSafari } from './ios-safari-emulation.js';
@@ -82,6 +83,30 @@ async function expectSquares(page, selector, minimum) {
             ? true
             : sizes.map(([width, height]) => `${width.toFixed(1)}x${height.toFixed(1)}`).join(' ');
     }, minimum), { message: `the buttons in ${selector} are squares of at least ${minimum}px` }).toBe(true);
+}
+
+// In a narrow panel the four chat tools form a 2x2 grid. It spans the row from edge to edge,
+// the same width as the other content in the panel, instead of shrinking to its labels on the right.
+async function expectGridFillsRow(page, selector) {
+    await expect.poll(async () => page.evaluate((selector) => {
+        const tools = document.querySelector(selector);
+        const box = tools.getBoundingClientRect();
+        if (getComputedStyle(tools).display !== 'grid') return 'still a single row';
+        const row = tools.parentElement;
+        const rowStyle = getComputedStyle(row);
+        const left = row.getBoundingClientRect().left + parseFloat(rowStyle.paddingLeft);
+        const right = row.getBoundingClientRect().right - parseFloat(rowStyle.paddingRight);
+        const buttons = [...tools.children].map(child => child.getBoundingClientRect());
+        const lines = [buttons.filter((_, index) => index < 2), buttons.filter((_, index) => index >= 2)];
+        const spansRow = Math.abs(box.left - left) <= 1 && Math.abs(box.right - right) <= 1;
+        const evenColumns = lines.every((line) => {
+            const widths = line.map(item => item.width);
+            return Math.abs(widths[0] - widths[1]) < 1 && Math.abs(line[0].left - buttons[0].left) < 1;
+        });
+        return buttons.length === 4 && spansRow && evenColumns
+            ? true
+            : `grid ${box.left.toFixed(1)}..${box.right.toFixed(1)}, row ${left.toFixed(1)}..${right.toFixed(1)}, buttons ${buttons.map(item => item.width.toFixed(1)).join(' ')}`;
+    }, selector), { message: `the 2x2 grid in ${selector} spans the row with even columns` }).toBe(true);
 }
 
 async function closePopup(page) {
@@ -207,7 +232,32 @@ for (const phone of [false, true]) {
             await expect.poll(async () => page.locator('.scratchpad-chat-tools > button').evaluateAll(buttons =>
                 Math.min(...buttons.map(button => button.getBoundingClientRect().height))), { message: 'the chat tools keep a tap target' }).toBeGreaterThanOrEqual(44);
         }
+        // In a narrow panel the four tools pair up in a grid that fills the row.
+        await expectGridFillsRow(page, '.scratchpad-chat-tools');
         await roundTable.click();
+
+        // The picture buttons in the assistant editor keep their compact size beside the portrait;
+        // matching a row never stretches them to the picture's height.
+        await page.locator('.scratchpad-chat-top button[title="Choose or add an assistant"]').click();
+        await page.locator('.scratchpad-library > .scratchpad-library-actions button').first().click();
+        const editor = page.locator('dialog.popup[open]');
+        await editor.locator('.scratchpad-library-picture').waitFor();
+        await editor.locator('input[aria-label="Assistant picture"]').setInputFiles({
+            name: 'symmetry.png', mimeType: 'image/png',
+            buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'),
+        });
+        await expect(editor.locator('button[aria-label="Remove picture"]')).toBeVisible();
+        expect(await editor.locator('.scratchpad-library-picture').evaluate((row) => {
+            const [portrait, ...buttons] = [...row.children].filter(child => child.matches('img, button') && child.getBoundingClientRect().width > 0)
+                .map(child => child.getBoundingClientRect());
+            return {
+                besidePortrait: buttons.every(button => Math.abs(button.top + button.height / 2 - (portrait.top + portrait.height / 2)) < 2),
+                shorterThanPortrait: buttons.every(button => button.height < portrait.height),
+                heights: buttons.map(button => button.height.toFixed(1)).join(' '),
+                portrait: portrait.height.toFixed(1),
+            };
+        })).toEqual(expect.objectContaining({ besidePortrait: true, shorterThanPortrait: true }));
+        await closePopup(page);
 
         if (!phone) {
             // A wide panel gives the header buttons their labels back, each on one line.
