@@ -38,6 +38,14 @@ function cleanText(text) {
 }
 
 /** Drops malformed beats and keeps document order (anchor, then position). Always returns a new array. */
+/** Adds text to a beat draft on its own line, keeping within the beat's length limit. */
+export function mergeBeatText(current, addition) {
+    const before = String(current ?? '').replace(/\r\n?/gu, '\n').trim();
+    const extra = cleanText(addition);
+    if (!extra || before.includes(extra)) return before.slice(0, TEXT_MAX);
+    return (before ? `${before}\n${extra}` : extra).slice(0, TEXT_MAX);
+}
+
 export function normalizeBeats(raw) {
     if (!Array.isArray(raw)) {
         return [];

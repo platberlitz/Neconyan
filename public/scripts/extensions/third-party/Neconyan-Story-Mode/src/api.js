@@ -21,6 +21,7 @@ import {
     extractReasonings,
     getCuts,
     normalizeSettings,
+    planManuscriptRevisions,
     resolveEnabled,
     textRevision,
 } from './core.js';
@@ -1534,6 +1535,87 @@ export async function applySelectionEdit({ index, start, end, replacement, expec
     return locked(() => applySelectionEditUnlocked({ index, start, end, replacement, expected }));
 }
 
+/**
+ * Applies range edits `{ index, from, to, text, removed }` in order, each against its block as the
+ * earlier edits left it, and saves the chat once. Every range is checked before anything changes,
+ * so a stale plan applies nothing. Resolves to the recorded changes, or null.
+ */
+async function applyBlockEditsUnlocked(edits) {
+    if (!Array.isArray(edits) || edits.length === 0) return null;
+    if (!await finishOpenEdit()) return null;
+    const action = { ...captureChat() };
+    const drafts = new Map();
+    const changes = [];
+    for (const edit of edits) {
+        const index = Number(edit.index);
+        const message = action.chat[index];
+        if (!message) return null;
+        const before = drafts.get(index) ?? String(message.mes ?? '');
+        const { from, to } = clampRange(before, edit.from, edit.to);
+        const text = String(edit.text ?? '');
+        if (before.slice(from, to) !== String(edit.removed ?? '')) return null;
+        drafts.set(index, `${before.slice(0, from)}${text}${before.slice(to)}`);
+        changes.push({ key: action.key, index, start: from, end: from + text.length, removed: before.slice(from, to), inserted: text, from, to });
+    }
+    const touched = [...drafts.keys()].map((index) => {
+        const message = action.chat[index];
+        return { index, message, rollback: structuredClone(message), cuts: getCuts(message) };
+    });
+    for (const entry of touched) {
+        let cuts = entry.cuts;
+        for (const change of changes) {
+            if (change.index !== entry.index || !cuts.length) continue;
+            cuts = adjustCuts(cuts, change.from, change.to, change.inserted.length) ?? [];
+        }
+        entry.message.mes = drafts.get(entry.index);
+        if (entry.cuts.length) setCuts(entry.message, cuts);
+        syncSwipe(entry.message);
+        entry.attempted = structuredClone(entry.message);
+    }
+    try {
+        await saveChat(action);
+    } catch (error) {
+        let restored = false;
+        for (const entry of touched) {
+            if (action.chat[entry.index] !== entry.message) continue;
+            restoreMessage(entry.message, entry.rollback, entry.attempted);
+            restored = true;
+        }
+        if (restored) await saveRollback(action);
+        throw error;
+    } finally {
+        for (const entry of touched) await renderMessage(action, entry.index, entry.message);
+    }
+    return changes.map(({ from, to, ...change }) => change);
+}
+
+/**
+ * Applies Workshop revisions written against the continuous manuscript to the blocks that hold
+ * the text, in one save. Nothing changes unless every revision still matches. The edits join the
+ * selection Undo as one step. Resolves to `{ applied, results }`, or false while the story is busy.
+ */
+export async function applyManuscriptRevisions(revisions) {
+    return locked(async () => {
+        if (!await finishOpenEdit()) return { applied: 0, results: [] };
+        const plan = planManuscriptRevisions(captureChat().chat, revisions);
+        if (plan.edits.length === 0 || plan.results.some((result) => !result.applied)) {
+            return { applied: 0, results: plan.results };
+        }
+        const changes = await applyBlockEditsUnlocked(plan.edits);
+        if (!changes) return { applied: 0, results: plan.results };
+        rememberSelectionChange(changes[0].key, { key: changes[0].key, group: changes });
+        return { applied: changes.length, results: plan.results };
+    });
+}
+
+/** Reverts a grouped change (newest edit first) in one save. */
+async function undoGroupedChange(change) {
+    const reverse = [...change.group].reverse().map((edit) => ({
+        index: edit.index, from: edit.start, to: edit.end, text: edit.removed, removed: edit.inserted,
+    }));
+    return applyBlockEditsUnlocked(reverse);
+}
+
 /** Reverts the newest selection edit of this chat. Resolves to the reverted change, or null. */
 export async function undoSelectionEdit() {
     return locked(async () => {
@@ -1541,6 +1623,19 @@ export async function undoSelectionEdit() {
         const stack = selectionHistory.get(key) ?? [];
         while (stack.length > 0) {
             const change = stack.pop();
+            if (Array.isArray(change.group)) {
+                let reverted;
+                try {
+                    reverted = await undoGroupedChange(change);
+                } catch (error) {
+                    stack.push(change);
+                    throw error;
+                }
+                if (reverted) return change;
+                // A later hand edit moved the text: the older edits of this chat cannot be placed safely.
+                stack.length = 0;
+                break;
+            }
             const message = messageAt(change.index);
             // A later hand edit moved the text: the older edits of this chat cannot be placed safely.
             if (!message || String(message.mes ?? '').slice(change.start, change.end) !== change.inserted) {

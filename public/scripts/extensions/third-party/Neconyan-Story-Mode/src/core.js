@@ -233,6 +233,85 @@ export function buildManuscript(chat) {
     return out;
 }
 
+/**
+ * Where each block's trimmed text sits inside `buildManuscript(chat)`:
+ * `{ index, start, end, offset }`, with `offset` the block's leading whitespace.
+ */
+export function manuscriptSegments(chat) {
+    const segments = [];
+    if (!Array.isArray(chat)) {
+        return segments;
+    }
+    let length = 0;
+    let previous = null;
+    chat.forEach((message, index) => {
+        if (!message || message.is_system) {
+            return;
+        }
+        const raw = String(message.mes ?? '');
+        const text = raw.trim();
+        if (!text) {
+            return;
+        }
+        if (previous !== null) {
+            length += endsMidSentence(previous) ? 1 : 2;
+        }
+        segments.push({ index, start: length, end: length + text.length, offset: raw.length - raw.trimStart().length });
+        length += text.length;
+        previous = message.mes;
+    });
+    return segments;
+}
+
+/**
+ * Turns revisions written against the continuous manuscript into edits of the
+ * blocks that hold the text, in the order they apply. Matching follows the
+ * Scratchpad's Story Studio rules: a `find` must occur exactly once, and an
+ * append lands on a new line after the last block. A change that would cross
+ * from one block into the next is refused rather than guessed.
+ * Returns `{ edits: [{ index, from, to, text, removed }], results, text }`.
+ */
+export function planManuscriptRevisions(chat, revisions) {
+    const working = Array.isArray(chat)
+        ? chat.map((message) => (message && typeof message === 'object' ? { is_system: message.is_system, mes: String(message.mes ?? '') } : null))
+        : [];
+    const edits = [];
+    const results = [];
+    (Array.isArray(revisions) ? revisions : []).forEach((revision, position) => {
+        const index = Number.isInteger(revision?.index) ? revision.index : position;
+        const fail = (error, extra = {}) => results.push({ index, applied: false, error, ...extra });
+        const segments = manuscriptSegments(working);
+        let edit;
+        if (revision?.action === 'append') {
+            const addition = String(revision.replace ?? '');
+            const last = segments.at(-1);
+            if (!addition.trim()) return fail('The revision has no text to add.');
+            if (!last) return fail('There is no passage to add to yet.');
+            const from = last.offset + (last.end - last.start);
+            edit = { index: last.index, from, to: from, text: `\n${addition}` };
+        } else {
+            const prose = buildManuscript(working);
+            const raw = String(revision?.find ?? '');
+            const find = prose.includes(raw) ? raw : raw.trim();
+            const matches = find ? prose.split(find).length - 1 : 0;
+            if (matches !== 1) {
+                return fail(matches ? 'The passage appears more than once in the manuscript.' : 'The passage is no longer in the manuscript.', { matches });
+            }
+            const start = prose.indexOf(find);
+            const segment = segments.find((item) => item.start <= start && start + find.length <= item.end);
+            if (!segment) return fail('The passage runs across two blocks, so it cannot be replaced in one piece.');
+            const from = segment.offset + (start - segment.start);
+            edit = { index: segment.index, from, to: from + find.length, text: String(revision.replace ?? '') };
+        }
+        const block = working[edit.index];
+        edit.removed = block.mes.slice(edit.from, edit.to);
+        block.mes = `${block.mes.slice(0, edit.from)}${edit.text}${block.mes.slice(edit.to)}`;
+        edits.push(edit);
+        results.push({ index, applied: true });
+    });
+    return { edits, results, text: buildManuscript(working) };
+}
+
 const segmentedLocales = new Set(['zh-cn', 'zh-tw', 'ja-jp', 'th-th']);
 const wordSegmenters = new Map();
 

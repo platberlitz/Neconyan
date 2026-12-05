@@ -10,8 +10,12 @@ import * as manuscript from './src/manuscript.js';
 import * as selection from './src/selection.js';
 import * as presets from './src/presets.js';
 import * as codex from './src/codex.js';
+import * as studio from './src/studio.js';
+import { createWorkshopDeps } from './src/workshop-host.js';
 
 const subscriptions = [];
+let workshop = null;
+let workshopLoading = null;
 let active = false;
 let mounted = false;
 let changingMode = false;
@@ -201,6 +205,27 @@ function observeBusy() {
     busyObserver.observe(sendForm, { attributes: true, attributeFilter: ['class'] });
 }
 
+/** The Workshop loads after the rest of Story Mode, so a failure there leaves the writing tools working. */
+function mountWorkshop() {
+    if (workshop || workshopLoading) return;
+    const loading = import('./src/workshop.js')
+        .then(({ installWorkshop }) => {
+            if (workshopLoading !== loading || !mounted) return;
+            workshop = installWorkshop(createWorkshopDeps({ api, ui, selection, manuscript, studio }));
+        })
+        .catch(error => console.error('[Story Mode] the Workshop could not start', error))
+        .finally(() => {
+            if (workshopLoading === loading) workshopLoading = null;
+        });
+    workshopLoading = loading;
+}
+
+function unmountWorkshop() {
+    workshopLoading = null;
+    workshop?.stop();
+    workshop = null;
+}
+
 function mountAll() {
     // APP_READY is sticky (the host replays it to late subscribers), so the
     // subscription and the direct fallback below both arrive here: mount once.
@@ -214,6 +239,7 @@ function mountAll() {
     selection.mount();
     presets.mount();
     codex.mount();
+    mountWorkshop();
     ui.ensureMenuItem({ onToggle: enabled => setEnabled(typeof enabled === 'boolean' ? enabled : !api.isEnabled(), { renderDrawer: true }) });
     ui.ensureDrawer({ onChatToggle: setEnabled, onChange: () => apply() });
     observeChat();
@@ -262,6 +288,7 @@ function start() {
             ui.cleanupStamps();
             ui.setBusy(api.isBusy());
             apply();
+            void workshop?.refresh();
         });
         subscribe(context, events.MESSAGE_SENT, (index) => {
             api.onMessageSent(index);
@@ -314,6 +341,7 @@ function start() {
         selection.unmount();
         presets.unmount();
         codex.unmount();
+        unmountWorkshop();
         ui.unmountAll();
         throw error;
     }
@@ -342,6 +370,7 @@ async function stop() {
     selection.unmount();
     presets.unmount();
     codex.unmount();
+    unmountWorkshop();
     ui.unmountAll();
 }
 

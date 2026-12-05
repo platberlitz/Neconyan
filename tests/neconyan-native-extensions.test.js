@@ -89,7 +89,7 @@ describe('Neconyan native extension catalog', () => {
     });
 
     test('keeps legacy IDs and native runtime aliases deduplicated', () => {
-        expect(getNativeExtension('third-party/Neconyan-Story-Mode')?.version).toBe('0.2.4');
+        expect(getNativeExtension('third-party/Neconyan-Story-Mode')?.version).toBe('0.3.0');
         expect(getNativeExtension('Neconyan-Hopper')?.displayName).toBe('Meower');
         expect(getNativeExtension('Neconyan-Terminal-UI')?.displayName).toBe('Termeownal UI');
         expect(getNativeExtension('third-party/Neconyan-Debugger')?.runtimeId).toBe('neconyan-debugger');
