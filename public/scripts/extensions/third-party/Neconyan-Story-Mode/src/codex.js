@@ -120,6 +120,18 @@ function loadMemory() {
     return memoryRequest;
 }
 
+/** Mewmory announces each refresh it makes, so reuse its unfiltered result rather than asking the server again. */
+function onMewmoryUpdated() {
+    if (!document.body.classList.contains('sbstory') || mewmory.loading) return;
+    if (mewmory.view && Object.keys(mewmory.filters || {}).length === 0) {
+        memoryView = mewmory.view;
+        syncEntities();
+        return;
+    }
+    if (mewmory.error) return;
+    void loadMemory().then(syncEntities);
+}
+
 function syncEntities() {
     const next = [...lorebookEntities(entries), ...mewmoryEntities(memoryView?.entities)];
     const changed = entitySignature(next) !== entitySignature(entities);
@@ -765,7 +777,7 @@ export function mount() {
         document.addEventListener('click', onMarkEvent, { ...options, capture: true });
         document.getElementById('sbstory-tab-codex')?.addEventListener('click', () => void refreshCodexData(), options);
         document.getElementById('sbstory-tab-memory')?.addEventListener('click', () => { if (memoryNodes) void drawMemory(memoryNodes.memory); }, options);
-        window.addEventListener('mewmory:updated', () => void loadMemory().then(syncEntities), options);
+        window.addEventListener('mewmory:updated', onMewmoryUpdated, options);
         document.addEventListener('scroll', () => { if (card && isFloatOpen(card)) hideCard(); }, { ...options, capture: true, passive: true });
         listeners = controller;
     }
