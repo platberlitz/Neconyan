@@ -54,7 +54,6 @@ import {
     color,
     recoverFileWriteSync,
     tryWriteFileSync,
-    tryReadFileSync,
     tryDeleteFile,
     isPathUnderParent,
     uuidv4,
@@ -2481,26 +2480,6 @@ router.post('/save', validateAvatarUrlMiddleware, (request, response) => sendPro
 
 // A save that sends only the messages that changed since the version the page last saw or loaded. See prepareBrowserChatPatch.
 router.post('/patch', validateAvatarUrlMiddleware, (request, response) => sendProtectedChatSave(request, response, false, true));
-
-/**
- * Gets the chat as an object.
- * @param {string} chatFilePath The full chat file path.
- * @returns {Array}} If the chatFilePath cannot be read, this will return [].
- */
-export function getChatData(chatFilePath) {
-    let chatData = [];
-
-    const chatJSON = tryReadFileSync(chatFilePath);
-    if (typeof chatJSON === 'string' && chatJSON.length > 0) {
-        const lines = chatJSON.split('\n');
-        // Iterate through the array of strings and parse each line as JSON
-        chatData = lines.map(line => tryParse(line)).filter(x => x);
-    } else if (fs.existsSync(chatFilePath)) {
-        console.warn(`Chat file is empty: ${chatFilePath}.`);
-    }
-
-    return chatData;
-}
 
 router.post('/get', validateAvatarUrlMiddleware, (request, response) => sendProtectedChatLoad(request, response, false));
 

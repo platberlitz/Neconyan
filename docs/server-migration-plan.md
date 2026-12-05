@@ -338,9 +338,10 @@ The older results below describe earlier checkpoints, not the latest totals.
 
 ## Phase 2: shared server execution primitives
 
-- `done` `src/generation/context.js`: explicit job execution context (owner,
-  directories, target, revisions, resolved profile reference). The owner handle is
-  validated before any directory path is built.
+- `done` Explicit job execution context and profile resolution (originally
+  prototyped in `src/generation/context.js`, later removed once callers settled
+  on direct profile resolution in `src/generation/service.js` and
+  `src/generation/profiles.js`).
 - `partial` `src/generation/service.js`: accepted Conversation replies execute
   saved chat profiles through the existing provider transport. Profile controls,
   preset conversion and provider-specific parameters share the browser code;
