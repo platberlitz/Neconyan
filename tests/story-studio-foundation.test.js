@@ -1,0 +1,304 @@
+'use strict';
+
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+import { PAPERS, DEFAULT_PAPER_SETTINGS, contrast, normalizePaperSettings, paperCss, pickPaper, resolvePaper } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/papers.js';
+import { addEntry, anchorRevision, buildOutlineTree, normalizeOutline, removeEntry, renameEntry, syncOutline } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/binder.js';
+import { addBeat, beatDirection, markWritten, normalizeBeats, pendingBeatAt, reopenBeat, setBeatStatus } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/beats.js';
+import { BODY_CLASS, DEFAULT_SETTINGS, countWords, normalizeSettings } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/core.js';
+
+const extensionRoot = new URL('../public/scripts/extensions/third-party/Neconyan-Story-Mode/', import.meta.url);
+const source = relative => readFileSync(fileURLToPath(new URL(relative, extensionRoot)), 'utf8');
+
+describe('Story Studio paper stocks', () => {
+    const stocks = Object.values(PAPERS);
+
+    it('ships five light and five dark stocks with the expected ids and names', () => {
+        expect(stocks.map(paper => paper.id)).toEqual(['parchment', 'vellum', 'cotton', 'linen', 'sage', 'midnight', 'espresso', 'sepia-dusk', 'charcoal', 'forest-ink']);
+        expect(stocks.map(paper => paper.name)).toEqual(['Warm Parchment', 'Cream Vellum', 'Crisp Cotton', 'Laid Linen', 'Sage Ledger', 'Fountain Midnight', 'Espresso Rag', 'Warm Sepia Dusk', 'Charcoal Vellum', 'Forest Ink']);
+        expect(stocks.filter(paper => paper.tone === 'light')).toHaveLength(5);
+        expect(stocks.filter(paper => paper.tone === 'dark')).toHaveLength(5);
+        for (const paper of stocks) {
+            expect(paper.tone === 'dark' ? contrast(paper.ink, paper.sheet) > 7 : true).toBe(true);
+        }
+    });
+
+    it.each(stocks)('$name keeps ink, muted ink and borders readable on every surface', paper => {
+        for (const surface of ['sheet', 'desk', 'chrome', 'raised', 'highlight', 'tint']) {
+            expect(contrast(paper.ink, paper[surface])).toBeGreaterThanOrEqual(4.5);
+        }
+        for (const surface of ['sheet', 'chrome', 'raised']) {
+            expect(contrast(paper.muted, paper[surface])).toBeGreaterThanOrEqual(4.5);
+            expect(contrast(paper.border, paper[surface])).toBeGreaterThanOrEqual(3);
+        }
+        expect(contrast(paper.accent, paper.sheet)).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(paper.onAccent, paper.accent)).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it('writes one rule per stock and per typography choice', () => {
+        const css = paperCss();
+        for (const paper of stocks) {
+            expect(css).toContain(`body.sbstory[data-sbstory-paper='${paper.id}']`);
+        }
+        expect(css).toContain('url(\'/img/neconyan/paper-fibre.webp\')');
+        expect(css).toContain('body.sbstory[data-sbstory-width=\'trade\'] { --sbst-measure: 70ch; }');
+        expect(css).toContain('body.sbstory[data-sbstory-leading=\'book\'] { --sbst-leading: 1.75; }');
+        expect(css).not.toContain('transition');
+    });
+
+    it('fills defaults, drops unknown values and honours the old serif switch', () => {
+        expect(normalizePaperSettings({})).toEqual({ ...DEFAULT_PAPER_SETTINGS });
+        expect(normalizePaperSettings(null)).toEqual({ ...DEFAULT_PAPER_SETTINGS });
+        expect(normalizePaperSettings({ serif: true }).font).toBe('book-serif');
+        expect(normalizePaperSettings({ paper: 'nope', width: 'huge', grain: false })).toMatchObject({ paper: 'auto', width: 'trade', grain: false });
+    });
+
+    it('resolves auto, locked and per-chat papers', () => {
+        const auto = resolvePaper({ settings: DEFAULT_PAPER_SETTINGS, tone: 'dark' });
+        expect(auto).toMatchObject({ id: 'midnight', mode: 'auto' });
+        expect(resolvePaper({ settings: DEFAULT_PAPER_SETTINGS, tone: 'light' }).id).toBe('parchment');
+        expect(resolvePaper({ settings: { paper: 'sage' }, tone: 'dark' })).toMatchObject({ id: 'sage', mode: 'locked' });
+        expect(resolvePaper({ settings: { paper: 'sage' }, override: 'espresso', tone: 'light' })).toMatchObject({ id: 'espresso', mode: 'chat' });
+        expect(resolvePaper({ settings: { paper: 'sage', lightPaper: 'linen' }, override: 'unknown', tone: 'light' })).toMatchObject({ id: 'sage', mode: 'locked' });
+        expect(resolvePaper({ settings: { lightPaper: 'midnight' }, tone: 'light' }).id).toBe('parchment');
+    });
+
+    it('picks a stock for the narrowest scope that decides what is shown', () => {
+        // Auto keeps following the tone; the pick only replaces the half of the pair it belongs to.
+        expect(pickPaper(DEFAULT_PAPER_SETTINGS, 'linen')).toEqual({ lightPaper: 'linen' });
+        expect(pickPaper(DEFAULT_PAPER_SETTINGS, 'espresso')).toEqual({ darkPaper: 'espresso' });
+        expect(resolvePaper({ settings: { ...DEFAULT_PAPER_SETTINGS, ...pickPaper(DEFAULT_PAPER_SETTINGS, 'linen') }, tone: 'light' })).toMatchObject({ id: 'linen', mode: 'auto' });
+        expect(resolvePaper({ settings: { ...DEFAULT_PAPER_SETTINGS, ...pickPaper(DEFAULT_PAPER_SETTINGS, 'linen') }, tone: 'dark' }).id).toBe('midnight');
+        // One stock locked for the account: the pick replaces it.
+        expect(pickPaper({ paper: 'sage' }, 'midnight')).toEqual({ paper: 'midnight' });
+        expect(pickPaper(null, 'sage')).toEqual({ lightPaper: 'sage' });
+        expect(pickPaper(DEFAULT_PAPER_SETTINGS, 'nope')).toEqual({});
+    });
+
+    it('keeps the global settings backward compatible and lets the font drive the serif flag', () => {
+        expect(normalizeSettings({ defaultOn: true, serif: true })).toMatchObject({ defaultOn: true, serif: true, font: 'book-serif', paper: 'auto', zen: false });
+        expect(normalizeSettings({ font: 'typewriter-mono' })).toMatchObject({ serif: false, font: 'typewriter-mono' });
+        expect(Object.keys(normalizeSettings({}))).toEqual(expect.arrayContaining(Object.keys(DEFAULT_SETTINGS)));
+        expect(normalizeSettings({ unknown: 1 })).not.toHaveProperty('unknown');
+    });
+});
+
+describe('Story Studio outline and binder', () => {
+    const chat = [
+        { mes: 'Opening line of the book.' },
+        { mes: 'Second passage with more words here.' },
+        { mes: 'A scene starts here.' },
+        { mes: 'Last passage.' },
+    ];
+    const options = { locale: 'en', countWords };
+
+    it('adds, renames and removes headings without touching prose', () => {
+        let outline = addEntry([], { kind: 'chapter', title: 'The Beginning', anchor: 0 });
+        expect(outline).toHaveLength(1);
+        const chapterId = outline[0].id;
+        outline = addEntry(outline, { kind: 'scene', title: 'A quiet morning', anchor: 2, parent: chapterId });
+        outline = addEntry(outline, { kind: 'bogus', title: 'Nope', anchor: 1 });
+        expect(outline.map(entry => entry.kind)).toEqual(['chapter', 'scene']);
+        expect(outline[0].id.startsWith('crypto')).toBe(false);
+        outline = renameEntry(outline, chapterId, 'Part One');
+        expect(outline[0].title).toBe('Part One');
+        outline = removeEntry(outline, chapterId);
+        expect(outline).toHaveLength(1);
+        expect(outline[0].parent).toBeNull();
+        expect(chat.map(message => message.mes)).toEqual(['Opening line of the book.', 'Second passage with more words here.', 'A scene starts here.', 'Last passage.']);
+    });
+
+    it('re-anchors headings that moved and returns the same array when nothing changed', () => {
+        let outline = addEntry([], { kind: 'chapter', title: 'One', anchor: 1 });
+        const repaired = syncOutline(outline, chat);
+        expect(repaired[0].anchor).toBe(1);
+        expect(typeof repaired[0].rev).toBe('string');
+        expect(syncOutline(repaired, chat)).toBe(repaired);
+        expect(syncOutline(repaired, chat)).toBe(repaired);
+        const shifted = syncOutline(repaired, [{ mes: 'New first.' }, ...chat]);
+        expect(shifted[0].anchor).toBe(2);
+        expect(syncOutline(repaired, [])).toEqual([]);
+    });
+
+    it('keeps a heading on an edited or swiped passage and above a system note', () => {
+        const first = syncOutline(addEntry([], { kind: 'chapter', title: 'One', anchor: 1 }), chat);
+        const rewritten = [{ ...chat[0] }, { mes: 'Rewritten opening that shares nothing with the old text.' }, ...chat.slice(2)];
+        // Editing is a core Story Mode feature: the chapter title above the passage survives it.
+        const edited = syncOutline(first, rewritten);
+        expect(edited).toHaveLength(1);
+        expect(edited[0]).toMatchObject({ id: first[0].id, anchor: 1, title: 'One' });
+        expect(edited[0].rev).not.toBe(first[0].rev);
+        expect(syncOutline(edited, rewritten)).toBe(edited);
+
+        const noted = [{ mes: 'Story Mode is on for this chat.', is_system: true }, ...chat];
+        const aboveNote = syncOutline(addEntry([], { kind: 'chapter', title: 'Front', anchor: 0 }), noted);
+        expect(aboveNote[0]).toMatchObject({ anchor: 0, rev: anchorRevision('Story Mode is on for this chat.') });
+        expect(syncOutline(aboveNote, noted)).toBe(aboveNote);
+    });
+
+    it('moves a heading to the nearest copy of its passage and drops it only when its index is gone', () => {
+        const book = [{ mes: 'Alpha opening.' }, { mes: 'Beta opening.' }, { mes: 'Gamma opening.' }];
+        const pinned = syncOutline(addEntry([], { kind: 'chapter', title: 'One', anchor: 1 }), book);
+        // Two copies of the passage survive a rewrite of the chat; the nearer one wins.
+        const copied = syncOutline(pinned, [{ mes: 'Alpha opening.' }, { mes: 'Replaced.' }, { mes: 'Beta opening.' }, { mes: 'Gamma opening.' }, { mes: 'Beta opening.' }]);
+        expect(copied[0]).toMatchObject({ id: pinned[0].id, anchor: 2 });
+        // The heading's own index is gone, and so is its passage.
+        expect(syncOutline(pinned, [{ mes: 'Only one message is left.' }])).toEqual([]);
+        // The index survives but holds a different passage: the heading stays where it was.
+        const replaced = syncOutline(pinned, [{ mes: 'Alpha opening.' }, { mes: 'Something else.' }, { mes: 'Gamma opening.' }]);
+        expect(replaced[0]).toMatchObject({ id: pinned[0].id, anchor: 1 });
+    });
+
+    it('keeps the saved structure small, ordered and identical across repeated passes', () => {
+        let outline = addEntry([], { kind: 'chapter', title: 'One', anchor: 0 });
+        outline = addEntry(outline, { kind: 'scene', title: 'A quiet morning', anchor: 0, parent: outline[0].id });
+        outline = syncOutline(outline, chat);
+        // A chapter heading always comes before the scenes at the same anchor.
+        expect(outline.map(entry => entry.kind)).toEqual(['chapter', 'scene']);
+        expect(normalizeOutline([...outline].reverse()).map(entry => entry.kind)).toEqual(['chapter', 'scene']);
+        const saved = JSON.stringify(outline);
+        expect(saved.length).toBeLessThan(300);
+        for (const message of chat) {
+            expect(saved).not.toContain(message.mes);
+        }
+        for (let pass = 0; pass < 6; pass++) {
+            outline = normalizeOutline(syncOutline(normalizeOutline(outline), chat));
+        }
+        expect(JSON.stringify(outline)).toBe(saved);
+        for (const entry of outline) {
+            expect(Object.keys(entry).sort()).toEqual(['anchor', 'id', 'kind', 'parent', 'rev', 'title']);
+        }
+        const tree = buildOutlineTree(outline, chat, options);
+        expect(tree.chapters[0].scenes.map(scene => scene.entry.id)).toEqual([outline[1].id]);
+        const beats = normalizeBeats(addBeat([], { text: 'A storm rolls in', anchor: 2 }));
+        const beatsSaved = JSON.stringify(beats);
+        for (let pass = 0; pass < 6; pass++) {
+            expect(JSON.stringify(normalizeBeats(beats))).toBe(beatsSaved);
+        }
+    });
+
+    it('counts words per chapter and scene', () => {
+        const chapter = addEntry([], { kind: 'chapter', title: 'One', anchor: 0 });
+        const withScene = addEntry(chapter, { kind: 'scene', title: 'Scene', anchor: 2, parent: chapter[0].id });
+        const tree = buildOutlineTree(withScene, chat, options);
+        expect(tree.chapters).toHaveLength(1);
+        const words = messages => messages.reduce((total, message) => total + countWords(message.mes, 'en'), 0);
+        expect(tree.chapters[0].words).toBe(words(chat));
+        expect(tree.chapters[0].scenes[0].words).toBe(words(chat.slice(2)));
+        expect(tree.loose).toHaveLength(0);
+        const loose = buildOutlineTree(addEntry([], { kind: 'scene', title: 'Loose', anchor: 3 }), chat, options);
+        expect(loose.loose[0].words).toBe(2);
+        expect(normalizeOutline('bad')).toEqual([]);
+    });
+});
+
+describe('Story Studio scene beats', () => {
+    it('normalises saved beats and feeds a pending beat to the continuation as a direction', () => {
+        const beats = normalizeBeats([{ id: 'b1', anchor: 3, text: '  She opens the  door.  ', length: 'long' }, { anchor: 1, text: '' }, null]);
+        expect(beats).toEqual([{ id: 'b1', anchor: 3, text: 'She opens the  door.', length: 'long', status: 'pending', written: null }]);
+        const direction = beatDirection(beats[0]);
+        expect(direction).toContain('She opens the door.');
+        expect(direction).toContain('300 words');
+        expect(beatDirection({ ...beats[0], length: 'preset' })).not.toContain('words in this passage');
+    });
+
+    it('adds, queues, writes, re-opens and archives beats', () => {
+        let beats = addBeat([], { text: 'A storm rolls in', anchor: 2 });
+        const id = beats[0].id;
+        expect(beats[0].length).toBe('medium');
+        expect(pendingBeatAt(beats, 2).id).toBe(id);
+        expect(pendingBeatAt(beats, 1)).toBeNull();
+        beats = markWritten(beats, { id, index: 3 });
+        expect(beats[0]).toMatchObject({ status: 'written', written: 3 });
+        expect(pendingBeatAt(beats, 2)).toBeNull();
+        beats = reopenBeat(beats, id);
+        expect(beats[0]).toMatchObject({ status: 'pending', written: null });
+        beats = setBeatStatus(beats, id, 'archived');
+        expect(beats[0].status).toBe('archived');
+        expect(addBeat(beats, { text: 'x', anchor: -1 })).toEqual(beats);
+    });
+});
+
+describe('Story Studio shell contract', () => {
+    it('exposes the inspector mount points for later phases', () => {
+        const studio = source('src/studio.js');
+        for (const id of ['sbstory-studio-header', 'sbstory-binder', 'sbstory-inspector', 'sbstory-preset-slot', 'sbstory-inspector-codex', 'sbstory-inspector-workshop', 'sbstory-inspector-memory']) {
+            expect(studio).toContain(`'${id}'`);
+        }
+        expect(studio).toContain('{ id: \'codex\', label: \'Codex\' }');
+        expect(studio).toContain('{ id: \'workshop\', label: \'Workshop\' }');
+        expect(studio).toContain('{ id: \'memory\', label: \'Memory\' }');
+        expect(studio).toContain('export function registerInspectorPanel');
+        expect(studio).toContain('(min-width: 1100px)');
+        expect(studio).toContain(BODY_CLASS);
+    });
+
+    it('fills empty inspector panels and closes panes on every layout', () => {
+        const studio = source('src/studio.js');
+        for (const tab of ['codex', 'workshop', 'memory']) {
+            expect(studio).toContain(`${tab}: '`);
+        }
+        // The placeholder shows until a phase registers a renderer, and again after it stops.
+        expect(studio.match(/fillPanel\(/gu)?.length).toBeGreaterThanOrEqual(4);
+        expect(studio).toContain('h(\'p\', \'sbstory-empty\', text)');
+        // A closed pane is hidden in the three-pane layout too, so none of it covers the manuscript.
+        expect(studio).toContain('showPane(nodes.binder, binderOpen');
+        expect(studio).toContain('showPane(nodes.inspector, inspectorOpen');
+        expect(studio).toContain('pane.hidden = !shown');
+        // Slide-overs start below the studio header, so the header's buttons and the pane's own close button both take a click.
+        expect(studio).toContain('headerSize ??= new ResizeObserver(measureHeader)');
+        expect(studio).toContain('nodes.sheld.style.setProperty(\'--sbst-header-height\'');
+        expect(studio).toContain('nodes.sheld.style.removeProperty(\'--sbst-header-height\')');
+        expect(source('style.css')).toContain('top: calc(var(--sbst-pane-top) + var(--sbst-header-height, 44px));');
+        // The header toggles show their state: an open pane or popover, and Zen, stay marked.
+        expect(studio).toContain('?.setAttribute(\'aria-pressed\', String(zen))');
+        expect(source('style.css')).toContain('.sbstory-chip[aria-expanded="true"]');
+        expect(source('style.css')).toContain('.menu_button.sbstory-chip[aria-expanded="true"]:not(.disabled):not([disabled])');
+    });
+
+    it('picks a paper stock through the narrowest scope and keeps its focus', () => {
+        const studio = source('src/studio.js');
+        expect(studio).toContain('pickPaper(api.getSettings(), stockId)');
+        expect(studio).toContain('await setChatPaper(stockId)');
+        // A note explains a stock saved for the other tone.
+        expect(studio).toContain('\'sbstory-pop-notice\'');
+        expect(source('style.css')).toContain('.sbstory-pop-notice');
+    });
+
+    it('keeps the writing actions accent filled and the inspector tabs labelled as tabs', () => {
+        const css = source('style.css');
+        const studio = source('src/studio.js');
+        const manuscript = source('src/manuscript.js');
+        // The accent fill outranks the plain tool fill by coming later at the same strength.
+        const plain = css.indexOf('#sheld .menu_button:is(.sbstory-mini, .sbstory-beat-add, .sbstory-entry-jump, .sbstory-beat-row):not(.disabled):not([disabled]) {');
+        const accent = css.indexOf('#sheld .menu_button:is(.sbstory-beat-write, .sbstory-draft-generate):not(.disabled):not([disabled]) {');
+        expect(plain).toBeGreaterThan(-1);
+        expect(accent).toBeGreaterThan(plain);
+        expect(css.slice(accent, css.indexOf('}', accent))).toContain('background: var(--neco-ginger);');
+        expect(manuscript).toContain('write.classList.add(\'menu_button_primary\', \'sbstory-beat-write\')');
+        // Tabs skip the host's button class, which the accessibility pass re-labels as a plain button.
+        expect(studio).toContain('h(\'button\', \'sbstory-chip sbstory-tab\'');
+        expect(studio.match(/role: 'tab'/gu)?.length).toBe(1);
+        expect(css).toContain('.sbstory-tab[aria-selected="true"]');
+        // The selected state is written as the strings ARIA needs, and the tab list keeps its arrow keys
+        // from the host's swipe handler, while the manuscript's own arrow guard lets the tabs through.
+        expect(studio).toContain('\'aria-selected\': tab.id === view.tab ? \'true\' : \'false\'');
+        expect(studio).toContain('event.preventDefault();\n    event.stopPropagation();\n    const tab = INSPECTOR_TABS[next];');
+        const ui = source('src/ui.js');
+        const guard = ui.indexOf('if (!onStudioTab && (event.key === \'ArrowLeft\' || event.key === \'ArrowRight\')');
+        expect(guard).toBeGreaterThan(ui.indexOf('closest(\'.sbstory-tab[role="tab"]\')'));
+        // The close chip of each pane closes it.
+        expect(studio).toContain('export function closePane(side)');
+        expect(studio).toContain('node.addEventListener(\'click\', () => closePane(side))');
+        // '+ Beat' stays the last node of its passage.
+        expect(manuscript).toContain('if (mes.lastElementChild !== node) mes.append(node);');
+    });
+
+    it('avoids crypto.randomUUID and CSS line comments in the extension', () => {
+        for (const file of ['index.js', 'src/api.js', 'src/beats.js', 'src/binder.js', 'src/core.js', 'src/manuscript.js', 'src/papers.js', 'src/studio.js', 'src/ui.js']) {
+            expect(source(file)).not.toContain('crypto.randomUUID');
+        }
+        expect(source('style.css')).not.toMatch(/^\s*\/\//m);
+    });
+});

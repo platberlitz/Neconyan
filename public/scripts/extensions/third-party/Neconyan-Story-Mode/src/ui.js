@@ -7,6 +7,9 @@ import * as api from './api.js';
 import { getCurrentLocale, t, translate } from '../../../../i18n.js';
 import { formatLocalizedCount } from '../../../../localization-format.js';
 import { BODY_CLASS, DEFAULT_RULES, classifyBlock, computeJoins, formatDuration } from './core.js';
+import { PAPERS } from './papers.js';
+import { applyStudio, typographyChanged, unmountStudio } from './studio.js';
+import { cleanupManuscript, renderAll as renderManuscript } from './manuscript.js';
 
 const BAR_ID = 'sbstory-bar';
 const ROW_ID = 'sbstory-transforms';
@@ -1103,7 +1106,9 @@ export function bindEscapeSave() {
             }
         }
         // The host swipes the whole last block on a bare ArrowLeft/ArrowRight; in a manuscript that is a stray keypress away from losing a passage.
-        if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && composerIdle()) {
+        // The studio's tab list moves between tabs with the same keys and keeps them from the host itself.
+        const onStudioTab = event.target instanceof Element && Boolean(event.target.closest('.sbstory-tab[role="tab"]'));
+        if (!onStudioTab && (event.key === 'ArrowLeft' || event.key === 'ArrowRight') && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && composerIdle()) {
             event.stopImmediatePropagation();
             return;
         }
@@ -1293,6 +1298,33 @@ function field(labelText, control, hint = '') {
         wrap.append(el('small', { text: hint, attrs: { id } }));
     }
     return wrap;
+}
+
+function paperSelect(settings) {
+    const select = el('select', { className: 'text_pole', attrs: { id: 'sbstory-opt-paper' } });
+    select.append(el('option', { text: 'Auto (light or dark)', attrs: { value: 'auto' } }));
+    for (const paper of Object.values(PAPERS)) {
+        select.append(el('option', { text: `${paper.name} (${paper.tone})`, attrs: { value: paper.id } }));
+    }
+    select.value = settings.paper;
+    select.addEventListener('change', () => {
+        changeTypography({ paper: select.value });
+        drawerHandlers.onChange?.();
+    });
+    return select;
+}
+
+/** Applies a paper or typography setting to the page at once, then keeps the body classes in step. */
+function changeTypography(patch) {
+    typographyChanged(patch);
+    syncAppearanceClasses();
+}
+
+function syncAppearanceClasses() {
+    if (!document.body.classList.contains(BODY_CLASS)) return;
+    const settings = api.getSettings();
+    document.body.classList.toggle('sbstory-serif', settings.serif);
+    document.body.classList.toggle('sbstory-shade', settings.shading);
 }
 
 function agentLabel(agent) {
@@ -1514,7 +1546,7 @@ export function renderDrawer() {
         label: 'Shade the model\'s text',
         checked: settings.shading,
         onChange: (value) => {
-            api.updateSettings({ shading: value });
+            changeTypography({ shading: value });
             drawerHandlers.onChange?.();
         },
     }));
@@ -1523,7 +1555,17 @@ export function renderDrawer() {
         label: 'Serif font in the manuscript',
         checked: settings.serif,
         onChange: (value) => {
-            api.updateSettings({ serif: value });
+            changeTypography({ font: value ? 'book-serif' : 'clean-sans' });
+            drawerHandlers.onChange?.();
+        },
+    }));
+    content.append(field('Paper stock', paperSelect(settings), 'Auto follows the light or dark tone of the app. The Paper & Type button in the studio header has the full gallery.'));
+    content.append(checkboxRow({
+        id: 'sbstory-opt-grain',
+        label: 'Paper grain',
+        checked: settings.grain,
+        onChange: (value) => {
+            changeTypography({ grain: value });
             drawerHandlers.onChange?.();
         },
     }));
@@ -1580,6 +1622,8 @@ export function applyState(enabled) {
     document.body.classList.toggle(BODY_CLASS, enabled);
     document.body.classList.toggle('sbstory-serif', enabled && settings.serif);
     document.body.classList.toggle('sbstory-shade', enabled && settings.shading);
+    applyStudio(enabled);
+    if (!enabled) cleanupManuscript();
     if (bar) {
         placeBar();
         bar.hidden = !enabled;
@@ -1591,6 +1635,7 @@ export function applyState(enabled) {
         checkEditor();
         refreshTransformRow();
         stampBlocks();
+        renderManuscript();
     } else {
         cancelTransform();
         cancelEditorReveal?.();
@@ -1617,6 +1662,8 @@ export function unmountAll() {
         delete chat.dataset.sbstoryBound;
     }
     document.body.classList.remove(BODY_CLASS, 'sbstory-serif', 'sbstory-shade');
+    unmountStudio();
+    cleanupManuscript();
     cleanupStamps();
     drawerIconObserver?.disconnect();
     drawerIconObserver = null;
