@@ -1,0 +1,212 @@
+/* global document, getComputedStyle, Node */
+import { expect } from '@playwright/test';
+import { test } from './neconyan-conversation-durable-fixture.js';
+import { IPHONE_SAFARI_CONTEXT, installIPhoneSafari } from './ios-safari-emulation.js';
+import { openContextDrawer, openScratchpadContext } from './neconyan-scratchpad-context-helpers.js';
+
+/**
+ * Buttons that sit together in Scratchpad read as one set: on every line they share one width,
+ * they all share one height, and no label is clipped. Every row is measured as drawn.
+ */
+
+function measureRow(selector) {
+    const row = document.querySelector(selector);
+    if (!row) return null;
+    const carriesText = node => [...node.childNodes].some(child => child.nodeType === Node.TEXT_NODE && child.textContent.trim());
+    const measure = (element) => {
+        const box = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return {
+            width: box.width,
+            height: box.height,
+            top: box.top,
+            // An icon glyph may spill a little; text that does not fit is the defect.
+            clipped: [element, ...element.querySelectorAll('*')].filter(carriesText).some(node => node.scrollWidth > node.clientWidth + 1),
+            hidden: style.display === 'none' || style.visibility === 'hidden' || box.width === 0 || box.height === 0,
+        };
+    };
+    const buttons = [...row.children]
+        .filter(child => child.matches('button, .menu_button, a.scratchpad-button'))
+        .map(measure)
+        .filter(item => !item.hidden);
+    return buttons.length > 1 ? buttons : null;
+}
+
+function textLines(selector) {
+    return [...document.querySelectorAll(selector)]
+        .filter(button => button.getBoundingClientRect().width > 0)
+        .map((button) => {
+            const range = document.createRange();
+            range.selectNodeContents(button.querySelector('span') ?? button);
+            return new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size;
+        });
+}
+
+function linesOf(buttons) {
+    const lines = [];
+    for (const item of buttons) {
+        const line = lines.find(group => Math.abs(group[0].top - item.top) < 2);
+        if (line) line.push(item);
+        else lines.push([item]);
+    }
+    return lines;
+}
+
+function describeRow(selector, buttons) {
+    const widths = linesOf(buttons).map(line => line.map(item => item.width.toFixed(1)).join(' | ')).join(' / ');
+    const heights = [...new Set(buttons.map(item => item.height.toFixed(1)))].join(', ');
+    return `${selector}: widths ${widths || 'none'}; heights ${heights || 'none'}${buttons.some(item => item.clipped) ? '; a label is clipped' : ''}`;
+}
+
+function isOneSet(buttons) {
+    if (!buttons || buttons.some(item => item.clipped)) return false;
+    const heights = buttons.map(item => item.height);
+    if (Math.max(...heights) - Math.min(...heights) >= 1) return false;
+    return linesOf(buttons).every(line => line.every(item => Math.abs(item.width - line[0].width) < 1));
+}
+
+async function expectOneSet(page, selector) {
+    await expect.poll(async () => {
+        const buttons = await page.evaluate(measureRow, selector);
+        return isOneSet(buttons) ? true : describeRow(selector, buttons ?? []);
+    }, { message: `the buttons in ${selector} read as one set` }).toBe(true);
+}
+
+async function expectSquares(page, selector, minimum) {
+    await expect.poll(async () => page.locator(selector).evaluateAll((buttons, min) => {
+        const sizes = buttons.map((button) => {
+            const box = button.getBoundingClientRect();
+            return [box.width, box.height];
+        }).filter(([width, height]) => width > 0 && height > 0);
+        return sizes.length > 0 && sizes.every(([width, height]) => Math.abs(width - height) < 1 && Math.min(width, height) >= min)
+            ? true
+            : sizes.map(([width, height]) => `${width.toFixed(1)}x${height.toFixed(1)}`).join(' ');
+    }, minimum), { message: `the buttons in ${selector} are squares of at least ${minimum}px` }).toBe(true);
+}
+
+async function closePopup(page) {
+    // Leaving through Cancel keeps the pending changes for the rows that follow.
+    const cancel = page.locator('dialog.popup[open] .popup-button-cancel:visible');
+    if (await cancel.count()) await cancel.first().click();
+    else await page.locator('dialog.popup[open] .popup-button-ok').first().click();
+    await expect(page.locator('dialog.popup[open]')).toHaveCount(0);
+}
+
+for (const phone of [false, true]) {
+    test(`scratchpad button rows are symmetrical on ${phone ? 'phone' : 'desktop'}`, async ({ app }) => {
+        test.setTimeout(300000);
+        const account = await app.account({ phone, contextOptions: phone ? IPHONE_SAFARI_CONTEXT : {} });
+        if (phone) await installIPhoneSafari(account.context, { standalone: true });
+        await account.post('/api/worldinfo/edit', { name: 'Harbour', data: { entries: {
+            0: { uid: 0, comment: 'Ferry', key: ['ferry'], content: 'The old timetable.' },
+        } } });
+        const page = await account.open();
+        await page.evaluate(async () => (await import('/scripts/scratchpad/index.js')).openScratchpad({ tab: 'chat' }));
+        await expect(page.locator('.scratchpad-composer')).toBeEnabled();
+        const source = await page.evaluate(async () => {
+            const { currentSource, wireSource } = await import('/scripts/scratchpad/context.js');
+            return wireSource(currentSource());
+        });
+        // The most recent import opens, so this one goes in first and stays closed.
+        await account.post('/api/scratchpad/session/import', { source, session: { name: 'Earlier session', messages: [
+            { role: 'user', text: 'An older conversation.' },
+        ] } });
+        const changes = [
+            { type: 'character', character: 'Durable Nova', field: 'description', value: 'Nova waits by the quiet harbour.' },
+            { type: 'lorebook', action: 'edit', book: 'Harbour', uid: 0, content: 'The new timetable.' },
+        ];
+        await account.post('/api/scratchpad/session/import', { source, session: { name: 'Symmetry session', messages: [
+            { role: 'user', text: 'What changes do you suggest?' },
+            { role: 'assistant', text: 'Two fixes.\n' + changes.map(change => '```scratchpad-change\n' + JSON.stringify(change) + '\n```').join('\n') },
+            { role: 'assistant', text: 'One more thing.\n```neconyan-share-request\n' + JSON.stringify({ items: ['lastPrompt', 'regex'], reason: 'I need more about you.' }) + '\n```' },
+        ] } });
+        await page.evaluate(async () => (await import('/scripts/scratchpad/index.js')).openScratchpad({ tab: 'chat' }));
+        await expect(page.locator('.scratchpad-change')).toHaveCount(2);
+        await expect(page.locator('.scratchpad-share-actions')).toBeVisible();
+
+        // Beside the chat the header shows icons only: squares, none smaller than a tap target.
+        await expectSquares(page, '.scratchpad-header-actions > button', phone ? 44 : 36);
+        await expectOneSet(page, '.scratchpad-tabs');
+        await expectOneSet(page, '.scratchpad-chat-tools');
+        await expectOneSet(page, '.scratchpad-change-actions');
+        // A share card with three choices lines up as a pair plus one that spans the card.
+        await expectOneSet(page, '.scratchpad-share-actions');
+        expect(await page.locator('.scratchpad-share-actions > button').evaluateAll(buttons => buttons.length)).toBe(3);
+
+        // The message editor splits its row in two.
+        await page.locator('.scratchpad-message.is-user .scratchpad-message-menu > summary').first().click();
+        await page.locator('.scratchpad-message.is-user .scratchpad-message-actions button[title="Edit"]').click();
+        await expectOneSet(page, '.scratchpad-editor-actions');
+        await page.locator('.scratchpad-editor-actions button', { hasText: 'Cancel' }).click();
+        await expect(page.locator('.scratchpad-editor-actions')).toBeHidden();
+
+        // The stops of the compose menu match, once it is open.
+        await page.locator('.scratchpad-compose-row .scratchpad-plus').click();
+        await expect(page.locator('#scratchpad-compose-menu')).toBeVisible();
+        await expectOneSet(page, '#scratchpad-compose-menu');
+        await page.keyboard.press('Escape');
+        await expect(page.locator('#scratchpad-compose-menu')).toBeHidden();
+
+        // Both review dialogs split their confirm row evenly, and a long label wraps whole.
+        await page.locator('.scratchpad-change-actions button').first().click();
+        await expect(page.locator('dialog.popup[open] .popup-controls')).toBeVisible();
+        await expectOneSet(page, 'dialog.popup[open] .popup-controls');
+        await closePopup(page);
+        await page.locator('.scratchpad-review-all').click();
+        await expect(page.locator('.scratchpad-batch')).toBeVisible();
+        await expectOneSet(page, 'dialog.popup[open] .popup-controls');
+        await closePopup(page);
+        await expect(page.locator('.scratchpad-batch')).toBeHidden();
+
+        // The assistant library opens on an even pair.
+        await page.locator('.scratchpad-chat-top button[title="Choose or add an assistant"]').click();
+        await expect(page.locator('.scratchpad-library')).toBeVisible();
+        await expectOneSet(page, '.scratchpad-library > .scratchpad-library-actions');
+        await closePopup(page);
+
+        // With Round table on, the fourth chat tool keeps the set even.
+        const roundTable = page.locator('.scratchpad-chat-tools .scratchpad-round-table');
+        await roundTable.click();
+        await expect(page.locator('.scratchpad-chat-tools .scratchpad-random')).toBeVisible();
+        await expectOneSet(page, '.scratchpad-chat-tools');
+        if (phone) {
+            await expect.poll(async () => page.locator('.scratchpad-chat-tools > button').evaluateAll(buttons =>
+                Math.min(...buttons.map(button => button.getBoundingClientRect().height))), { message: 'the chat tools keep a tap target' }).toBeGreaterThanOrEqual(44);
+        }
+        await roundTable.click();
+
+        if (!phone) {
+            // A wide panel gives the header buttons their labels back, each on one line.
+            const layout = page.locator('.scratchpad-header-actions .scratchpad-layout-toggle');
+            await layout.click();
+            await expect(layout).toContainText('Beside chat');
+            await expectOneSet(page, '.scratchpad-header-actions');
+            await expect.poll(async () => page.evaluate(textLines, '.scratchpad-header-actions > button'), { message: 'the header labels stay on one line' }).toEqual([1, 1, 1]);
+            await expectOneSet(page, '.scratchpad-chat-tools');
+            await expectOneSet(page, '.scratchpad-change-actions');
+            await expectOneSet(page, '.scratchpad-share-actions');
+            await layout.click();
+            await expect(layout).toContainText('Full width');
+        }
+
+        // The Context tab pairs its buttons the same way.
+        await openScratchpadContext(page, 'sharing');
+        await openContextDrawer(page, 'notes');
+        await expect(page.locator('.scratchpad-notes > .scratchpad-note-actions')).toBeVisible();
+        await expectOneSet(page, '.scratchpad-notes > .scratchpad-note-actions');
+        await expectOneSet(page, '.scratchpad-context-tabs');
+
+        // Session tools are one set of squares, Open included.
+        await page.evaluate(async () => (await import('/scripts/scratchpad/index.js')).openScratchpad({ tab: 'sessions' }));
+        const actions = page.locator('.scratchpad-session:not(.is-active) .scratchpad-session-actions').first();
+        await expect(actions).toBeVisible();
+        await expect.poll(async () => actions.evaluate((row) => {
+            const sizes = [...row.querySelectorAll('button')].map((button) => {
+                const box = button.getBoundingClientRect();
+                return `${box.width.toFixed(1)}x${box.height.toFixed(1)}`;
+            });
+            return sizes.length >= 4 && sizes.every(size => size === sizes[0]) ? true : sizes.join(' ');
+        }), { message: 'the session actions are the same size' }).toBe(true);
+        await expectOneSet(page, '#neconyan-scratchpad .scratchpad-session-tools');
+    });
+}

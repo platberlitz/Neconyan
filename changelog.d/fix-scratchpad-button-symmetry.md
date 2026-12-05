@@ -1,0 +1,1 @@
+Button pairs and multi-button rows in **Scratchpad** now match each other in width and height on phones and desktops, including the **Scratchpad** header, the **Chat**, **Context** and **Sessions** tabs, the tools above a reply, change and share cards, saved notes and the confirm buttons in Scratchpad dialogs.

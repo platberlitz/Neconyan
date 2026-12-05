@@ -203,11 +203,46 @@ body.neconyan.neconyan-scratchpad-beside #sheld {
     white-space: nowrap;
 }
 
+/* Header buttons are one row of equal columns: labelled when the panel is wide, squares when narrow. */
 .scratchpad-header-actions {
     display: flex;
-    flex: none;
+    flex: 0 1 34rem;
     gap: 6px;
     margin-inline-start: auto;
+}
+
+.scratchpad-app .scratchpad-header-actions > .scratchpad-button {
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: center;
+    padding-inline: 8px;
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: break-word;
+}
+
+/* The chat tools share one width, capped so a wide panel keeps them as a compact group. The
+   fourth tool only shows while Round table is on. */
+.scratchpad-app .scratchpad-chat-tools {
+    display: flex;
+    flex: 0 1 28rem;
+    gap: 6px;
+    margin-inline-start: auto;
+    min-width: 0;
+}
+
+.scratchpad-app .scratchpad-chat-tools:has(> :nth-child(3):not([hidden])) {
+    flex-basis: 38rem;
+}
+
+.scratchpad-app .scratchpad-chat-tools > .scratchpad-button {
+    flex: 1 1 0;
+    align-self: stretch;
+    width: auto;
+    min-width: 0;
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: break-word;
 }
 
 .scratchpad-app .scratchpad-button {
@@ -2476,6 +2511,7 @@ body.reduced-motion .scratchpad-talk[data-hearing="true"] .scratchpad-talk-level
 }
 
 .scratchpad-segment-choice {
+    min-width: 4.75rem;
     min-height: 32px;
     padding: 4px 12px;
     border: 0;
@@ -2483,6 +2519,7 @@ body.reduced-motion .scratchpad-talk[data-hearing="true"] .scratchpad-talk-level
     color: var(--neco-ink);
     font: inherit;
     font-size: 0.85rem;
+    text-align: center;
     cursor: pointer;
 }
 
@@ -2727,6 +2764,34 @@ body.reduced-motion .scratchpad-talk[data-hearing="true"] .scratchpad-talk-level
     justify-content: flex-end;
 }
 
+/* The assistant editor's picture row: once there is a picture to remove, its two buttons
+   share one width beside the portrait. */
+.scratchpad-library-picture:has(> .scratchpad-library-button + .scratchpad-library-button:not([hidden])) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+    max-width: 25rem;
+}
+
+.scratchpad-library-picture > input[hidden] {
+    display: none;
+}
+
+.scratchpad-library-picture > .scratchpad-library-button:first-of-type {
+    grid-column: 2;
+}
+
+.scratchpad-library-picture > .scratchpad-library-button:last-of-type:not([hidden]) {
+    grid-column: 3;
+}
+
+.scratchpad-library-picture > .scratchpad-library-button {
+    align-self: stretch;
+    width: auto;
+    min-width: 0;
+    text-align: center;
+    white-space: normal;
+}
+
 .scratchpad-library-head {
     display: flex;
     align-items: center;
@@ -2755,6 +2820,101 @@ body.reduced-motion .scratchpad-talk[data-hearing="true"] .scratchpad-talk-level
 
 .scratchpad-library .scratchpad-library-use {
     min-width: 5.75rem;
+}
+
+/* Button pairs: a row built only of buttons splits its width evenly between them, so a
+   pair or a trio reads as one set and stays one height when a label wraps. Rows that also
+   hold text, badges or inputs keep their flow, and the cap keeps a wide panel from
+   stretching a short row across the whole panel. No button drops below the floor: a row too
+   narrow for three wraps into a pair and one full-width button, so every line stays
+   balanced. */
+:is(#neconyan-scratchpad, dialog.popup) :is(.scratchpad-change-actions, .scratchpad-editor-actions, .scratchpad-history-actions, .scratchpad-talk-actions, .scratchpad-share-actions, .scratchpad-library-actions, .scratchpad-note-actions, .scratchpad-web-actions, .scratchpad-generated-actions):has(> :nth-last-child(2)):not(:has(> :not(button, .scratchpad-button))) {
+    width: 100%;
+    max-width: 24rem;
+}
+
+:is(#neconyan-scratchpad, dialog.popup) :is(.scratchpad-change-actions, .scratchpad-editor-actions, .scratchpad-history-actions, .scratchpad-talk-actions, .scratchpad-share-actions, .scratchpad-library-actions, .scratchpad-note-actions, .scratchpad-web-actions, .scratchpad-generated-actions):has(> :nth-last-child(3)):not(:has(> :not(button, .scratchpad-button))) {
+    max-width: 34rem;
+}
+
+:is(#neconyan-scratchpad, dialog.popup) :is(.scratchpad-change-actions, .scratchpad-editor-actions, .scratchpad-history-actions, .scratchpad-talk-actions, .scratchpad-share-actions, .scratchpad-library-actions, .scratchpad-note-actions, .scratchpad-web-actions, .scratchpad-generated-actions):has(> :nth-last-child(4)):not(:has(> :not(button, .scratchpad-button))) {
+    max-width: 44rem;
+}
+
+:is(#neconyan-scratchpad, dialog.popup) :is(.scratchpad-change-actions, .scratchpad-editor-actions, .scratchpad-history-actions, .scratchpad-talk-actions, .scratchpad-share-actions, .scratchpad-library-actions, .scratchpad-note-actions, .scratchpad-web-actions, .scratchpad-generated-actions):has(> :nth-last-child(2)):not(:has(> :not(button, .scratchpad-button))) > :is(button, .scratchpad-button) {
+    flex: 1 1 0;
+    align-self: stretch;
+    width: auto;
+    min-width: min(100%, 5.5rem);
+    margin: 0;
+    padding-inline: 8px;
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: break-word;
+}
+
+/* The message editor sits in a bubble that hugs its text; its pair still needs room. */
+:is(#neconyan-scratchpad, dialog.popup) .scratchpad-editor-actions {
+    min-width: 13rem;
+}
+
+/* The saved-setup row carries one long label: a wider row keeps it short, and in a narrow
+   panel the last button takes a whole line instead of squeezing into three slim columns. */
+:is(#neconyan-scratchpad, dialog.popup) .scratchpad-setups > .scratchpad-note-actions:has(> :nth-last-child(2)) {
+    max-width: 40rem;
+}
+
+:is(#neconyan-scratchpad, dialog.popup) .scratchpad-setups > .scratchpad-note-actions:has(> :nth-last-child(2)) > .scratchpad-button {
+    min-width: min(100%, 8rem);
+}
+
+/* The pair beside an assistant row stays narrow so the name keeps its room. */
+.scratchpad-library-row .scratchpad-library-actions {
+    flex: 0 1 12rem;
+    min-width: 0;
+}
+
+/* A row without an Edit button ends in a button as wide as its neighbours' pairs. */
+.scratchpad-library-row .scratchpad-library-actions > .scratchpad-library-button:only-child {
+    min-width: 5.5rem;
+}
+
+/* A lone button in the assistant editor spans its row like the dialog button below it. */
+:is(#neconyan-scratchpad, dialog.popup) :not(.scratchpad-library-row) > .scratchpad-library-actions:not(:has(> :nth-child(2))) > .scratchpad-library-button {
+    width: 100%;
+}
+
+/* The confirm row of a dialog opened from the Scratchpad splits evenly between its buttons
+   and lets a long label wrap instead of truncating it. The session confirmations borrow the
+   plain host dialog, so the rule follows the open Scratchpad. */
+:root body.neconyan dialog.popup:has([class*=scratchpad-]) .popup-controls > .menu_button,
+:root body.neconyan.neconyan-scratchpad-open dialog.popup .popup-controls > .menu_button {
+    flex: 1 1 0;
+    min-width: min(100%, 8rem);
+    white-space: normal;
+    overflow-wrap: break-word;
+}
+
+:root body.neconyan dialog.popup:has([class*=scratchpad-]) .popup-controls > .menu_button > span,
+:root body.neconyan.neconyan-scratchpad-open dialog.popup .popup-controls > .menu_button > span {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+}
+
+/* The three section tabs split the tab bar evenly. */
+.scratchpad-app .scratchpad-tab {
+    flex: 1 1 0;
+    justify-content: center;
+    min-width: 0;
+    white-space: normal;
+    text-align: center;
+}
+
+/* The quick-prompt toggle matches the pencil beside it when both show only an icon. */
+.scratchpad-app .scratchpad-quick-toggle {
+    min-width: 38px;
+    min-height: 38px;
 }
 
 @media (max-width: 520px) {
@@ -2798,8 +2958,16 @@ body.reduced-motion .scratchpad-talk[data-hearing="true"] .scratchpad-talk-level
 }
 
 @container scratchpad (max-width: 520px) {
-    .scratchpad-app .scratchpad-chat-top > .scratchpad-button {
+    .scratchpad-app .scratchpad-chat-tools > .scratchpad-button {
         padding-inline: 8px;
+    }
+
+    /* Four chat tools pair up rather than squeeze four labels into a narrow panel. */
+    .scratchpad-app .scratchpad-chat-tools:has(> :nth-child(3):not([hidden])) {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-auto-rows: 1fr;
+        flex-basis: auto;
     }
 
     .scratchpad-assistants.has-custom .scratchpad-assistant.is-included span {
@@ -2813,8 +2981,44 @@ body.reduced-motion .scratchpad-talk[data-hearing="true"] .scratchpad-talk-level
     }
 
     .scratchpad-app .scratchpad-layout-toggle span,
-    .scratchpad-app .scratchpad-new-session span {
+    .scratchpad-app .scratchpad-new-session span,
+    .scratchpad-app .scratchpad-close span {
         display: none;
+    }
+
+    /* Without their labels the header buttons become squares like the other icon buttons. */
+    .scratchpad-header-actions {
+        flex: 0 0 auto;
+    }
+
+    .scratchpad-app .scratchpad-header-actions > .scratchpad-button {
+        flex: 0 0 auto;
+        width: 38px;
+        min-height: 38px;
+        padding: 0;
+    }
+
+    /* The share choices carry long labels: two equal buttons, then the last one across the row. */
+    :is(#neconyan-scratchpad, dialog.popup) .scratchpad-share-actions:has(> :nth-last-child(3)):not(:has(> :not(button, .scratchpad-button))) {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-auto-rows: 1fr;
+    }
+
+    :is(#neconyan-scratchpad, dialog.popup) .scratchpad-share-actions:has(> :nth-last-child(3)):not(:has(> :not(button, .scratchpad-button))) > :last-child {
+        grid-column: 1 / -1;
+    }
+
+    /* A row of four or more buttons pairs up in a narrow panel, and a lone last button
+       takes the whole line. */
+    :is(#neconyan-scratchpad, dialog.popup) :is(.scratchpad-change-actions, .scratchpad-editor-actions, .scratchpad-history-actions, .scratchpad-talk-actions, .scratchpad-share-actions, .scratchpad-library-actions, .scratchpad-note-actions, .scratchpad-web-actions, .scratchpad-generated-actions):has(> :nth-last-child(4)):not(:has(> :not(button, .scratchpad-button))) {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-auto-rows: 1fr;
+    }
+
+    :is(#neconyan-scratchpad, dialog.popup) :is(.scratchpad-change-actions, .scratchpad-editor-actions, .scratchpad-history-actions, .scratchpad-talk-actions, .scratchpad-share-actions, .scratchpad-library-actions, .scratchpad-note-actions, .scratchpad-web-actions, .scratchpad-generated-actions):has(> :nth-last-child(4)):has(> :nth-child(odd):last-child):not(:has(> :not(button, .scratchpad-button))) > :last-child {
+        grid-column: 1 / -1;
     }
 
     /* A narrow panel puts the track on its own line so all four stops stay easy to reach. */
@@ -3188,6 +3392,37 @@ body.reduced-motion .scratchpad-drawer > .scratchpad-drawer-summary::before {
     .scratchpad-app .scratchpad-overview-toggle,
     .scratchpad-app .scratchpad-quick-toggle {
         min-width: 44px;
+    }
+
+    .scratchpad-app .scratchpad-header-actions > .scratchpad-button {
+        width: 44px;
+        min-height: 44px;
+    }
+
+    /* A phone dialog's confirm row pairs up: two equal buttons, and a third or a lone one
+       takes the whole next line. Every line shares the tallest button's height. A button the
+       dialog does not use is hidden inline, so the count follows the buttons on show. */
+    :root body.neconyan dialog.popup:has([class*='scratchpad-']) .popup-controls,
+    :root body.neconyan.neconyan-scratchpad-open dialog.popup .popup-controls {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-auto-rows: 1fr;
+    }
+
+    :root body.neconyan dialog.popup:has([class*='scratchpad-']) .popup-controls > :is(.menu_button:nth-last-child(1 of .menu_button:not([style*='display: none'])):nth-child(odd of .menu_button:not([style*='display: none'])), :not(.menu_button)),
+    :root body.neconyan.neconyan-scratchpad-open dialog.popup .popup-controls > :is(.menu_button:nth-last-child(1 of .menu_button:not([style*='display: none'])):nth-child(odd of .menu_button:not([style*='display: none'])), :not(.menu_button)) {
+        grid-column: 1 / -1;
+    }
+
+    /* A row of four or more buttons inside a dialog pairs up the same way. */
+    :is(#neconyan-scratchpad, dialog.popup) :is(.scratchpad-change-actions, .scratchpad-editor-actions, .scratchpad-history-actions, .scratchpad-talk-actions, .scratchpad-share-actions, .scratchpad-library-actions, .scratchpad-note-actions, .scratchpad-web-actions, .scratchpad-generated-actions):has(> :nth-last-child(4)):not(:has(> :not(button, .scratchpad-button))) {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-auto-rows: 1fr;
+    }
+
+    :is(#neconyan-scratchpad, dialog.popup) :is(.scratchpad-change-actions, .scratchpad-editor-actions, .scratchpad-history-actions, .scratchpad-talk-actions, .scratchpad-share-actions, .scratchpad-library-actions, .scratchpad-note-actions, .scratchpad-web-actions, .scratchpad-generated-actions):has(> :nth-last-child(4)):has(> :nth-child(odd):last-child):not(:has(> :not(button, .scratchpad-button))) > :last-child {
+        grid-column: 1 / -1;
     }
 
     .scratchpad-app textarea.scratchpad-composer,
