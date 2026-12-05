@@ -1,23 +1,102 @@
-<h3 data-i18n="Import Characters">Import Characters</h3>
-<h4 data-i18n="Enter the URL of the content to import">Enter the URL of the content to import</h4>
-<div class="sources_list justifyLeft">
-    <span data-i18n="Supported sources:">Supported sources:</span><br>
-    <ul class="marginTop5 li-padding-bot5">
-        <li><span data-i18n="char_import_1">Chub Character (Direct Link or ID)</span><br><span data-i18n="char_import_example">Example:</span> <tt>Anonymous/example-character</tt></li>
-        <li><span data-i18n="char_import_2">Chub Lorebook (Direct Link or ID)</span><br><span data-i18n="char_import_example">Example:</span> <tt>lorebooks/bartleby/example-lorebook</tt></li>
-        <li><span data-i18n="char_import_3">JanitorAI Character (Direct Link or UUID)</span><br><span data-i18n="char_import_example">Example:</span> <tt>ddd1498a-a370-4136-b138-a8cd9461fdfe_character-aqua-the-useless-goddess</tt><br><small data-i18n="char_import_janny_cloudflare">JannyAI links work too. JannyAI sits behind a Cloudflare check: if the import fails, open BotSearcher, choose JannyAI and press &quot;Open JannyAI login window&quot; to pass the check, then import again.</small></li>
-        <li><span data-i18n="char_import_4">Pygmalion.chat Character (Direct Link or UUID)</span><br><span data-i18n="char_import_example">Example:</span> <tt>a7ca95a1-0c88-4e23-91b3-149db1e78ab9</tt></li>
-        <li><span data-i18n="char_import_5">AICharacterCards.com Character (Direct Link or ID)</span><br><span data-i18n="char_import_example">Example:</span> <tt>AICC/aicharcards/the-game-master</tt></li>
-        <li><span data-i18n="char_import_6">Direct PNG Link (refer to</span> <code>config.yaml</code><span data-i18n="char_import_7"> for allowed hosts)</span><br><span data-i18n="char_import_example">Example:</span> <tt>https://files.catbox.moe/notarealfile.png</tt></li>
-        <li><span data-i18n="char_import_8">RisuRealm Character (Direct Link)</span><br><span data-i18n="char_import_example">Example:</span> <tt>https://realm.risuai.net/character/3ca54c71-6efe-46a2-b9d0-4f62df23d712</tt></li>
-        <li><span data-i18n="char_import_10">Perchance Character (Direct Link or UUID + .gz)</span><br><span data-i18n="char_import_example">Example:</span> <tt>https://perchance.org/ai-character-chat?data=Loreena~cb3a1b531477378db7cad0148ba62d71.gz</tt><br><span data-i18n="char_import_example">Example:</span> <tt>Loreena~cb3a1b531477378db7cad0148ba62d71.gz</tt></li>
-    </ul>
+<div id="neconyan_import_url_dialog" class="neconyan-import-url-dialog">
+    <div class="neconyan-import-url-header">
+        <div class="neconyan-import-url-icon" aria-hidden="true">
+            <i class="fa-solid fa-link"></i>
+        </div>
+        <div class="neconyan-import-url-heading">
+            <h3 data-i18n="Import Characters">Import Characters</h3>
+            <p class="neconyan-import-url-intro" data-i18n="Enter the URL of the content to import">Enter the URL of the content to import</p>
+        </div>
+    </div>
+
+    <div class="neconyan-import-url-field">
+        <div class="neconyan-import-url-label-row">
+            <label class="neconyan-import-url-label" for="neconyan_import_url_input" data-i18n="URLs or IDs">URLs or IDs</label>
+            <span class="neconyan-import-url-multiline-badge" data-i18n="One per line">One per line</span>
+        </div>
+        <div class="neconyan-import-url-input-slot" data-import-url-input-slot></div>
+        <p id="neconyan_import_url_hint" class="neconyan-import-url-hint">
+            <span data-i18n="Supports importing multiple characters.">Supports importing multiple characters.</span>
+            <span data-i18n="Write each URL or ID into a new line.">Write each URL or ID into a new line.</span>
+        </p>
+    </div>
+
+    <details class="neconyan-import-url-sources">
+        <summary class="neconyan-import-url-sources-summary">
+            <i class="fa-solid fa-globe neconyan-import-url-sources-icon" aria-hidden="true"></i>
+            <span class="neconyan-import-url-sources-heading">
+                <span class="neconyan-import-url-sources-title" data-i18n="Supported sources:">Supported sources:</span>
+                <span class="neconyan-import-url-sources-preview" data-i18n-ignore>Chub, JanitorAI, Pygmalion, AICharacterCards, Botbooru, RisuRealm, Perchance, PNG</span>
+            </span>
+            <i class="fa-solid fa-chevron-down neconyan-import-url-sources-chevron" aria-hidden="true"></i>
+        </summary>
+        <div class="neconyan-import-url-sources-body">
+            <ul class="neconyan-import-url-source-list">
+                <li class="neconyan-import-url-source-card">
+                    <span class="neconyan-import-url-source-name" data-i18n="char_import_1">Chub Character URL or ID</span>
+                    <span class="neconyan-import-url-source-example">
+                        <span class="neconyan-import-url-example-label" data-i18n="char_import_example">Example:</span>
+                        <code data-i18n-ignore>username/character</code>
+                    </span>
+                </li>
+                <li class="neconyan-import-url-source-card">
+                    <span class="neconyan-import-url-source-name" data-i18n="char_import_2">Chub Lorebook URL or ID</span>
+                    <span class="neconyan-import-url-source-example">
+                        <span class="neconyan-import-url-example-label" data-i18n="char_import_example">Example:</span>
+                        <code data-i18n-ignore>lorebooks/username/lorebook</code>
+                    </span>
+                </li>
+                <li class="neconyan-import-url-source-card neconyan-import-url-source-card-wide">
+                    <span class="neconyan-import-url-source-name" data-i18n="char_import_3">JanitorAI / JannyAI Character URL or UUID</span>
+                    <span class="neconyan-import-url-source-example">
+                        <span class="neconyan-import-url-example-label" data-i18n="char_import_example">Example:</span>
+                        <code data-i18n-ignore>7f4830c0-3772-4a2b-8283-3b27bc19b6bb</code>
+                    </span>
+                    <p class="neconyan-import-url-source-note" data-i18n="char_import_janny_cloudflare">If Cloudflare blocks direct JannyAI fetch, paste the character page HTML/data or open the JannyAI page in another tab with the bridge helper installed.</p>
+                </li>
+                <li class="neconyan-import-url-source-card">
+                    <span class="neconyan-import-url-source-name" data-i18n="char_import_4">Pygmalion.chat Character URL or UUID</span>
+                    <span class="neconyan-import-url-source-example">
+                        <span class="neconyan-import-url-example-label" data-i18n="char_import_example">Example:</span>
+                        <code data-i18n-ignore>7f4830c0-3772-4a2b-8283-3b27bc19b6bb</code>
+                    </span>
+                </li>
+                <li class="neconyan-import-url-source-card">
+                    <span class="neconyan-import-url-source-name" data-i18n="char_import_5">AICharacterCards.com Character URL</span>
+                    <span class="neconyan-import-url-source-example">
+                        <span class="neconyan-import-url-example-label" data-i18n="char_import_example">Example:</span>
+                        <code data-i18n-ignore>https://aicharactercards.com/charactercards/category/author/character/</code>
+                    </span>
+                </li>
+                <li class="neconyan-import-url-source-card">
+                    <span class="neconyan-import-url-source-name" data-i18n="Botbooru Character URL">Botbooru Character URL</span>
+                    <span class="neconyan-import-url-source-example">
+                        <span class="neconyan-import-url-example-label" data-i18n="char_import_example">Example:</span>
+                        <code data-i18n-ignore>https://botbooru.com/character/12345</code>
+                    </span>
+                </li>
+                <li class="neconyan-import-url-source-card">
+                    <span class="neconyan-import-url-source-name" data-i18n="char_import_9">RisuRealm Character URL</span>
+                    <span class="neconyan-import-url-source-example">
+                        <span class="neconyan-import-url-example-label" data-i18n="char_import_example">Example:</span>
+                        <code data-i18n-ignore>https://realm.risuai.net/character/c5174880-08c5-42f7-bc6f-0b367d574898</code>
+                    </span>
+                </li>
+                <li class="neconyan-import-url-source-card">
+                    <span class="neconyan-import-url-source-name" data-i18n="char_import_10">Perchance Character URL</span>
+                    <span class="neconyan-import-url-source-example">
+                        <span class="neconyan-import-url-example-label" data-i18n="char_import_example">Example:</span>
+                        <code data-i18n-ignore>https://perchance.org/ai-character-chat?data=Character~uuid.gz</code>
+                    </span>
+                </li>
+                <li class="neconyan-import-url-source-card">
+                    <span class="neconyan-import-url-source-name" data-i18n="char_import_6">Direct PNG Link</span>
+                    <span class="neconyan-import-url-source-example">
+                        <span class="neconyan-import-url-example-label" data-i18n="char_import_example">Example:</span>
+                        <code data-i18n-ignore>https://example.com/character.png</code>
+                    </span>
+                </li>
+            </ul>
+        </div>
+    </details>
 </div>
-<small>
-    <span data-i18n="Supports importing multiple characters.">
-        Supports importing multiple characters.
-    </span>
-    <span data-i18n="Write each URL or ID into a new line.">
-        Write each URL or ID into a new line.
-    </span>
-</small>
