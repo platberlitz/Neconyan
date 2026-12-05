@@ -7,6 +7,7 @@
 - On an iPhone web app, switching apps while a **Roleplay** or **Conversation** reply is just starting no longer reports **Nothing was generated** while the reply keeps generating; Neconyan now checks with the server first, and a reply it cannot confirm says **Reply not confirmed** instead.
 - **Companion Agents** finishing while you scroll or touch the chat no longer make the page jump down on iPhone Safari, home-screen PWA or desktop.
 - Messages you send in **Conversation** now keep your active **Scenario Note** avatar instead of falling back to your base persona portrait.
+- The **Import from URL** dialog now puts the URL box at the top with a clearer layout and tucks **Supported sources** (including Botbooru) into an expandable list below so long examples no longer overflow on phones.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -15,6 +16,7 @@
 - PR #1113 (2026-12-04) `fix(scroll): stop companion finish viewport jumps during touch scroll`
 - PR #1114 (2026-12-04) `chore: remove dead and deprecated code`
 - PR #1115 (2026-12-05) `chore: remove remaining dead code, unused CSS, and lifecycle wrappers`
+- PR #1116 (2026-12-05) `feat(import): redesign import from URL dialog`
 
 ## v1.6.2
 
