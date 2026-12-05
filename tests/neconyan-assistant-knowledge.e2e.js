@@ -159,12 +159,14 @@ for (const { width, height, tone } of [{ width: 1280, height: 900, tone: 'dark' 
         await expect(page.getByLabel(`Color for ${name}`, { exact: true })).toHaveValue('#aa3377');
         const workspace = await rail(page);
         await workspace.locator('[data-neconyan-route="settings"]').click();
-        for (const [id, label] of [
-            ['sb-theme-presets-drawer', 'Custom RGB Accent'],
-            ['sb-shell-style-drawer', 'Hide cats (Kittyless)'],
-            ['sb-panel-look-drawer', 'Panel opacity'],
-            ['sb-page-tours-drawer', 'Hide all tour buttons'],
+        const settingsTab = tab => page.locator(`.sb-settings-tab-btn[data-tab="${tab}"]`).filter({ visible: true }).first().click();
+        for (const [tab, id, label] of [
+            ['appearance', 'sb-theme-presets-drawer', 'Custom RGB Accent'],
+            ['appearance', 'sb-shell-style-drawer', 'Hide cats (Kittyless)'],
+            ['appearance', 'sb-panel-look-drawer', 'Panel opacity'],
+            ['layout', 'sb-page-tours-drawer', 'Hide all tour buttons'],
         ]) {
+            await settingsTab(tab);
             const drawer = page.locator(`#${id}`);
             const control = drawer.getByText(label, { exact: true });
             if (!await control.isVisible()) await drawer.locator(':scope > .inline-drawer-header').click();
@@ -172,6 +174,7 @@ for (const { width, height, tone } of [{ width: 1280, height: 900, tone: 'dark' 
             expect(await drawer.evaluate(element => element.parentElement === document.getElementById('sb-theme-presets-drawer').parentElement)).toBe(true);
             await drawer.locator(':scope > .inline-drawer-header').click();
         }
+        await settingsTab('appearance');
         const accents = page.locator('#sb-theme-presets-drawer');
         await accents.locator(':scope > .inline-drawer-header').click();
         await accents.getByRole('checkbox', { name: 'Custom RGB Accent', exact: true }).check();
@@ -179,7 +182,7 @@ for (const { width, height, tone } of [{ width: 1280, height: 900, tone: 'dark' 
         await expect(accents.getByText('Secondary Accent', { exact: true })).toBeVisible();
         await accents.locator(':scope > .inline-drawer-header').click();
         const quote = page.locator('#quote-color-picker');
-        if (!await quote.getByRole('button', { name: 'Select Color' }).isVisible()) await page.getByText('Theme Colors', { exact: true }).click();
+        if (!await quote.getByRole('button', { name: 'Select Color' }).isVisible()) await page.getByText('Theme colours', { exact: true }).click();
         await quote.getByRole('button', { name: 'Select Color' }).click();
         const expectedQuote = tone === 'dark' ? 'rgba(170, 187, 204, 1)' : 'rgba(102, 51, 85, 1)';
         await quote.locator('input[data-type="hex"]').fill(tone === 'dark' ? 'AABBCC' : '663355');
@@ -278,7 +281,7 @@ for (const phone of [false, true]) {
             }
             return { revision: KNOWLEDGE_REVISION, results };
         }, refreshedKnowledgeCases);
-        expect(references.revision).toBe(195);
+        expect(references.revision).toBe(196);
         expect(references.results).toHaveLength((13 + refreshedKnowledgeCases.length) * 9);
         expect(references.results.filter(result => !result.found)).toEqual([]);
         expect(references.results.filter(result => result.tokens > 2048)).toEqual([]);
