@@ -4176,6 +4176,7 @@ function renderContext({ force = true } = {}) {
     const active = document.activeElement;
     const selector = !panel.contains(active) ? '' : active.id ? `#${CSS.escape(active.id)}` : active.dataset.contextControl
         ? `[data-context-control="${CSS.escape(active.dataset.contextControl)}"]` : '';
+    const loreHeight = panel.querySelector('.scratchpad-lore')?.offsetHeight ?? 0;
     let renderedScrollTop = 0;
     const restore = (afterLore = false) => {
         if (afterLore && panel.scrollTop !== renderedScrollTop) return;
@@ -4296,7 +4297,7 @@ function renderContext({ force = true } = {}) {
             open: include.allLore === true || Object.keys(settings.loreOverrides ?? {}).length > 0,
         },
         checkbox(t`Share every entry`, include.allLore === true, value => void updateSettings({ include: { allLore: value } }, { rerenderContext: true }), t`Sends every readable entry in the active lorebooks, not only the ones whose keywords appear. Entries set to Never stay out.`),
-        untitled(renderLore(settings, () => restore(true)))) : null);
+        untitled(renderLore(settings, () => restore(true), loreHeight))) : null);
 
     const notes = contextDrawer('notes', t`Saved notes`, {
         badge: live => {
@@ -4720,9 +4721,10 @@ function renderPicks(settings) {
     return section;
 }
 
-function renderLore(settings, onRendered) {
+function renderLore(settings, onRendered, holdHeight = 0) {
     const section = h('section', { class: 'scratchpad-section' }, h('h3', { class: 'scratchpad-section-title', text: t`Lorebook entries` }));
     const list = h('div', { class: 'scratchpad-lore' }, h('p', { class: 'scratchpad-muted', text: t`Loading lorebook entries...` }));
+    if (holdHeight) list.style.minHeight = `${holdHeight}px`;
     section.append(list);
     const key = app.contextKey;
     const source = app.source;
@@ -4730,6 +4732,7 @@ function renderLore(settings, onRendered) {
     collectLore({ source, settings, scanText }).then(lore => {
         if (key !== app.contextKey || !list.isConnected) return;
         clear(list);
+        list.style.minHeight = '';
         if (!lore.entries.length) {
             list.append(h('p', { class: 'scratchpad-muted', text: lore.books.length ? t`The active lorebooks have no entries Scratchpad can read.` : t`No lorebooks are active in this chat.` }));
             return;
@@ -4757,6 +4760,7 @@ function renderLore(settings, onRendered) {
     }).catch(error => {
         if (!list.isConnected) return;
         clear(list);
+        list.style.minHeight = '';
         list.append(h('p', { class: 'scratchpad-error', text: error?.message || t`Lorebook entries could not be read.` }));
     }).finally(() => { if (key === app.contextKey && list.isConnected) onRendered(); });
     return section;
