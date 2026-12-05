@@ -27,7 +27,16 @@ import {
 } from './core.js';
 import { normalizeOutline } from './binder.js';
 import { beatDirection, normalizeBeats, pendingBeatAt } from './beats.js';
-import { ROLE_BEATS, ROLE_CONTINUATION, ROLE_SELECTION, resolveRoleRoute } from './routing.js';
+import {
+    ROLE_BEATS,
+    ROLE_CONTINUATION,
+    ROLE_SELECTION,
+    ROLE_WORKSHOP,
+    normalizeTemperature,
+    normalizeWorkshopAssistantProfiles,
+    resolveRoleRoute,
+    resolveWorkshopRoute,
+} from './routing.js';
 
 /** extension_prompt_types.IN_CHAT / extension_prompt_roles.SYSTEM */
 const IN_CHAT = 1;
@@ -48,12 +57,26 @@ export function toast(kind, message) {
 
 /** Read-only: defaults are filled in on the returned copy, never written into settings.json (only updateSettings writes). */
 export function getSettings() {
-    return normalizeSettings(ctx().extensionSettings?.[SETTINGS_KEY]);
+    const raw = ctx().extensionSettings?.[SETTINGS_KEY];
+    return { ...normalizeSettings(raw), ...studioSettings(raw) };
+}
+
+/** Bounded Studio keys kept beside the core settings: Workshop assistant connections and the global prompt blocks. */
+function studioSettings(raw) {
+    const out = {};
+    const assistants = normalizeWorkshopAssistantProfiles(raw?.workshopAssistantProfiles);
+    if (Object.keys(assistants).length) out.workshopAssistantProfiles = assistants;
+    // prompt-blocks.js normalises and caps this (16 KiB) on every read and write.
+    const config = raw?.promptConfig;
+    if (config && typeof config === 'object' && !Array.isArray(config)) out.promptConfig = config;
+    return out;
 }
 
 export function updateSettings(patch) {
     const context = ctx();
-    const next = normalizeSettings({ ...getSettings(), ...patch });
+    const merged = { ...getSettings(), ...patch };
+    if (patch && Object.hasOwn(patch, 'promptConfig') && !patch.promptConfig) delete merged.promptConfig;
+    const next = { ...normalizeSettings(merged), ...studioSettings(merged) };
     if (context.extensionSettings) {
         context.extensionSettings[SETTINGS_KEY] = next;
         context.saveSettingsDebounced?.();
@@ -151,6 +174,49 @@ export async function updateStoryMeta(patch = {}) {
     try {
         if (await context.saveMetadata({ throwOnError: true }) !== true) {
             throw new Error('The story outline could not be saved.');
+        }
+    } catch (error) {
+        if (meta[CHAT_KEY] === next) {
+            if (previous === undefined) delete meta[CHAT_KEY];
+            else meta[CHAT_KEY] = previous;
+        }
+        throw error;
+    }
+    return true;
+}
+
+/** Studio keys a module may keep in this chat's metadata. Each module normalises and caps its own value. */
+const STUDIO_META_KEYS = Object.freeze(['prewriter', 'contextBudget', 'summaries', 'promptConfig']);
+
+/** A raw Studio value from this chat's metadata (prewriter, contextBudget, summaries, promptConfig), or undefined. */
+export function getStudioMeta(key) {
+    if (!STUDIO_META_KEYS.includes(key)) return undefined;
+    const value = ctx().chatMetadata?.[CHAT_KEY];
+    return value && typeof value === 'object' ? value[key] : undefined;
+}
+
+/**
+ * Writes Studio keys into this chat's metadata, keeping every other key; `undefined` or
+ * null removes a key. Rolls back when the save fails.
+ */
+export async function setStudioMeta(patch = {}) {
+    const context = ctx();
+    const meta = context.chatMetadata;
+    if (!meta) {
+        return false;
+    }
+    const current = meta[CHAT_KEY] && typeof meta[CHAT_KEY] === 'object' ? meta[CHAT_KEY] : {};
+    const previous = meta[CHAT_KEY];
+    const next = { ...current };
+    for (const key of STUDIO_META_KEYS) {
+        if (!Object.hasOwn(patch, key)) continue;
+        if (patch[key] === undefined || patch[key] === null) delete next[key];
+        else next[key] = patch[key];
+    }
+    meta[CHAT_KEY] = next;
+    try {
+        if (await context.saveMetadata({ throwOnError: true }) !== true) {
+            throw new Error('The Story Studio notes could not be saved.');
         }
     } catch (error) {
         if (meta[CHAT_KEY] === next) {
@@ -292,6 +358,11 @@ function chatIdentity(context = ctx()) {
     return context.groupId
         ? `group:${context.groupId}:${context.chatId ?? ''}`
         : `character:${context.characterId ?? ''}:${context.chatId ?? ''}`;
+}
+
+/** The open chat's identity, `group:<id>:<chat>` or `character:<id>:<chat>`. */
+export function chatKey() {
+    return chatIdentity();
 }
 
 function captureChat() {
@@ -566,6 +637,51 @@ export function setHooks(partial) {
     Object.assign(hooks, partial);
 }
 
+const requestListeners = new Set();
+
+/**
+ * Listens to the Studio's own model requests (continue, beat, prewriter, refine, selection,
+ * librarian, directions): once with `phase: 'start'` and once with `phase: 'end'`. Returns an unsubscribe.
+ */
+export function onStudioRequest(listener) {
+    if (typeof listener !== 'function') return () => {};
+    requestListeners.add(listener);
+    return () => requestListeners.delete(listener);
+}
+
+function emitStudioRequest(entry) {
+    for (const listener of requestListeners) {
+        try {
+            listener(entry);
+        } catch (error) {
+            console.warn('[Story Mode] a request listener failed', error);
+        }
+    }
+}
+
+const requestPreparers = new Set();
+
+/**
+ * Runs before every Continue, Retry and beat draft, after the direction is set and before the
+ * request leaves: prompt blocks and chapter summaries refresh their page prompts here.
+ * `preparer(info)` gets `{ kind, role, direction, guided, chatKey }`. Returns an unsubscribe.
+ */
+export function addRequestPreparer(preparer) {
+    if (typeof preparer !== 'function') return () => {};
+    requestPreparers.add(preparer);
+    return () => requestPreparers.delete(preparer);
+}
+
+async function prepareRequest(info) {
+    for (const preparer of requestPreparers) {
+        try {
+            await preparer(info);
+        } catch (error) {
+            console.warn('[Story Mode] a request preparer failed', error);
+        }
+    }
+}
+
 export function isInflight() {
     return inflight !== null;
 }
@@ -772,11 +888,14 @@ function composerHasText(fallback) {
  * user's block first (Generate consumes the textarea for type 'continue') and
  * then continues that block; with an empty composer it extends the last block.
  */
-async function continueUnlocked({ hasText: hasTextHint = false, direction = '', preserveRedo = false, target = null } = {}) {
+async function continueUnlocked({ hasText: hasTextHint = false, direction = '', preserveRedo = false, target = null, beatId = null, temperature = null, kind = '', guided = false } = {}) {
     if (isInflight()) {
         return false;
     }
     const action = { ...captureChat(), direction, success: false, expectCut: false, expectedIndex: -1, mesid: -1, message: null };
+    // A caller drafting a beat names it, so the request uses the Scene Beats connection.
+    if (typeof beatId === 'string' && beatId) action.beatId = beatId;
+    const startedAt = Date.now();
     inflight = action;
     let started = false;
     try {
@@ -839,6 +958,24 @@ async function continueUnlocked({ hasText: hasTextHint = false, direction = '', 
         if (route.connectionProfileId && !target) {
             Object.assign(options, route, { skipNativeRoleplay: false });
         }
+        // The role's temperature rides on this request only (browser and saved-passage paths); presets stay untouched.
+        const requestTemperature = normalizeTemperature(temperature) ?? route.temperature ?? null;
+        if (requestTemperature !== null) options.temperature = requestTemperature;
+        else delete options.temperature;
+        const requestKind = kind || (action.beatId ? 'beat' : 'continue');
+        const requestInfo = {
+            kind: requestKind,
+            role: action.beatId ? ROLE_BEATS : ROLE_CONTINUATION,
+            connectionProfileId: options.connectionProfileId ?? null,
+            presetName: options.presetName ?? null,
+            temperature: requestTemperature,
+            direction: action.direction || '',
+            chatKey: action.key,
+            startedAt,
+        };
+        await prepareRequest({ ...requestInfo, guided: Boolean(guided) });
+        emitStudioRequest({ ...requestInfo, phase: 'start' });
+        action.requestInfo = requestInfo;
         const outcome = await context.generate('continue', options);
         if (outcome?.native) {
             action.native = true;
@@ -854,6 +991,16 @@ async function continueUnlocked({ hasText: hasTextHint = false, direction = '', 
             await finalize(action);
         } else if (inflight === action) {
             inflight = null;
+        }
+        if (action.requestInfo) {
+            emitStudioRequest({
+                ...action.requestInfo,
+                phase: 'end',
+                success: action.success,
+                error: action.error ? String(action.error?.message ?? action.error) : '',
+                mesId: action.mesid,
+                elapsedMs: Date.now() - startedAt,
+            });
         }
     }
     return action.success;
@@ -1336,6 +1483,125 @@ export function getRoleBinding(role) {
     return resolveRoleRoute(getSettings(), role);
 }
 
+/** A Workshop assistant's route: its own saved connection, else Workshop Brainstorming's, else the active one. */
+export function getWorkshopRoute(assistant) {
+    return resolveWorkshopRoute(getSettings(), assistant);
+}
+
+/** `{ temperature }` for Connection Manager's request body, or {} when the role inherits the preset's value. */
+export function temperaturePayload(temperature) {
+    const value = normalizeTemperature(temperature);
+    return value === null ? {} : { temperature: value };
+}
+
+async function connectionService() {
+    let service = ctx().ConnectionManagerRequestService ?? null;
+    if (!service) {
+        try {
+            service = (await import('../../../shared.js')).ConnectionManagerRequestService ?? null;
+        } catch {
+            service = null;
+        }
+    }
+    return service;
+}
+
+function replyText(raw) {
+    return typeof raw === 'string' ? raw : String(raw?.content ?? raw?.text ?? raw?.message?.content ?? '');
+}
+
+const ROLE_LABELS = Object.freeze({
+    prewriter: 'Prewriter',
+    librarian: 'Librarian',
+    beats: 'Scene Beats',
+    selection: 'Selection Tools',
+    workshop: 'Workshop Brainstorming',
+    continuation: 'Prose Continuation',
+});
+
+/**
+ * One Studio side request (prewriter brief, clarifying questions, directions, summaries) for `role`.
+ * A role bound to a saved connection goes through Connection Manager with its preset and, when set,
+ * its temperature in the request body; otherwise it runs in-process on the active connection.
+ * Either way the reply keeps the thinking budget and stops on `signal`. Resolves to the reply text.
+ */
+export async function runRoleRequest(role, { systemPrompt = '', prompt = '', responseLength = 400, signal, kind = role, temperature = null, assistant = '' } = {}) {
+    if (busy || isInflight() || hostGenerating() || hostSwiping() || transformRequest) {
+        throw new Error('Wait for the current reply to finish, then try again.');
+    }
+    signal?.throwIfAborted();
+    const route = role === ROLE_WORKSHOP && assistant ? resolveWorkshopRoute(getSettings(), assistant) : resolveRoleRoute(getSettings(), role);
+    const requestTemperature = normalizeTemperature(temperature) ?? route.temperature ?? null;
+    const request = {};
+    transformRequest = request;
+    const release = () => {
+        if (transformRequest === request) {
+            transformRequest = null;
+            refreshBusy();
+        }
+    };
+    signal?.addEventListener('abort', release, { once: true });
+    refreshBusy();
+    const startedAt = Date.now();
+    const info = {
+        kind,
+        role,
+        connectionProfileId: route.connectionProfileId ?? null,
+        presetName: route.presetName ?? null,
+        temperature: requestTemperature,
+        prompt: `${systemPrompt}\n\n${prompt}`.trim(),
+        chatKey: chatIdentity(),
+        startedAt,
+    };
+    emitStudioRequest({ ...info, phase: 'start' });
+    let text = '';
+    let failure = null;
+    try {
+        let routed = null;
+        if (route.connectionProfileId) {
+            const service = await connectionService();
+            if (service) {
+                try {
+                    routed = await service.sendRequest(
+                        route.connectionProfileId,
+                        [{ role: 'system', content: systemPrompt }, { role: 'user', content: prompt }],
+                        responseLength,
+                        { signal, extractData: true, includePreset: true, presetName: route.presetName },
+                        temperaturePayload(requestTemperature),
+                    );
+                } catch (error) {
+                    if (/^Profile not found/u.test(String(error?.message ?? ''))) {
+                        throw new Error(`The saved connection for ${ROLE_LABELS[role] ?? 'this role'} no longer exists. Pick another in Role Routing.`);
+                    }
+                    if (error?.message !== 'Connection Manager is not available') throw error;
+                }
+            }
+        }
+        if (routed !== null) {
+            text = replyText(routed);
+        } else {
+            const context = ctx();
+            text = replyText(await context.generateRaw({ systemPrompt, prompt, responseLength, signal, preserveReasoningBudget: true }));
+        }
+        signal?.throwIfAborted();
+        return text;
+    } catch (error) {
+        failure = error;
+        throw error;
+    } finally {
+        signal?.removeEventListener('abort', release);
+        release();
+        emitStudioRequest({
+            ...info,
+            phase: 'end',
+            success: !failure,
+            error: failure ? String(failure?.message ?? failure) : '',
+            reply: text,
+            elapsedMs: Date.now() - startedAt,
+        });
+    }
+}
+
 // ---------------------------------------------------------------- selection transforms
 
 export async function runTransform({ kind, instruction = '', tone = '', value, start, end, signal }) {
@@ -1399,14 +1665,7 @@ async function runRoutedTransform({ kind, instruction = '', tone = '', value, st
     signal?.throwIfAborted();
     const window = contextWindow(value, start, end);
     if (!window.selection.trim()) return '';
-    let service = ctx().ConnectionManagerRequestService ?? null;
-    if (!service) {
-        try {
-            service = (await import('../../../shared.js')).ConnectionManagerRequestService ?? null;
-        } catch {
-            service = null;
-        }
-    }
+    const service = await connectionService();
     if (!service) {
         console.warn('[Story Mode] Connection Manager is unavailable; the selection rewrite used the active connection.');
         return null;
@@ -1424,14 +1683,24 @@ async function runRoutedTransform({ kind, instruction = '', tone = '', value, st
     try {
         const { systemPrompt, prompt, responseLength } = buildTransformPrompt(kind, { ...window, instruction, tone });
         let raw;
+        const startedAt = Date.now();
+        const info = {
+            kind: 'selection', role: ROLE_SELECTION, connectionProfileId: route.connectionProfileId, presetName: route.presetName ?? null,
+            temperature: route.temperature ?? null, prompt: `${systemPrompt}\n\n${prompt}`, chatKey: chatIdentity(), startedAt,
+        };
+        emitStudioRequest({ ...info, phase: 'start' });
         try {
+            // The role's temperature rides in the request body only; the saved preset keeps its own.
             raw = await service.sendRequest(
                 route.connectionProfileId,
                 [{ role: 'system', content: systemPrompt }, { role: 'user', content: prompt }],
                 responseLength,
                 { signal, extractData: true, includePreset: true, presetName: route.presetName },
+                temperaturePayload(route.temperature),
             );
+            emitStudioRequest({ ...info, phase: 'end', success: true, reply: replyText(raw), elapsedMs: Date.now() - startedAt });
         } catch (error) {
+            emitStudioRequest({ ...info, phase: 'end', success: false, error: String(error?.message ?? error), elapsedMs: Date.now() - startedAt });
             if (error?.message === 'Connection Manager is not available') {
                 console.warn('[Story Mode] Connection Manager is off; the selection rewrite used the active connection.');
                 return null;
@@ -1442,10 +1711,7 @@ async function runRoutedTransform({ kind, instruction = '', tone = '', value, st
             throw error;
         }
         signal?.throwIfAborted();
-        const result = cleanTransformResult(
-            typeof raw === 'string' ? raw : String(raw?.content ?? raw?.text ?? raw?.message?.content ?? ''),
-            window.selection,
-        );
+        const result = cleanTransformResult(replyText(raw), window.selection);
         if (!result) return '';
         const leading = window.selection.match(/^\s*/u)?.[0] ?? '';
         const trailing = window.selection.match(/\s*$/u)?.[0] ?? '';
