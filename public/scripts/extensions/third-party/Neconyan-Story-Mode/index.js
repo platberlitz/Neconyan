@@ -6,6 +6,7 @@
 import * as api from './src/api.js';
 import * as ui from './src/ui.js';
 import { BODY_CLASS, parseStoryArg } from './src/core.js';
+import * as manuscript from './src/manuscript.js';
 
 const subscriptions = [];
 let active = false;
@@ -92,6 +93,7 @@ function scheduleStamp() {
         try {
             ui.stampBlocks();
             ui.refreshBar();
+            manuscript.renderAll();
         } catch (error) {
             console.warn('[Story Mode] stamping failed', error);
         }
@@ -234,6 +236,7 @@ function start() {
                     return;
                 }
                 if (action.success) ui.clearDirectionInput(action.direction);
+                if (action.success) manuscript.settleBeat(action);
                 ui.reportGenerationResult(action);
                 scheduleStamp();
             },

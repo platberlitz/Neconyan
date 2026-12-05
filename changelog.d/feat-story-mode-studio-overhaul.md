@@ -1,0 +1,1 @@
+**Story Mode** now opens in a full-window **Story Studio**: an **Outline & Binder** and **Inspector** sit beside the manuscript, you can plan passages as scene beats and write them in place, and **Typography & Paper** offers ten light and dark paper stocks with the type to match.

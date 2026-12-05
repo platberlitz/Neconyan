@@ -2,9 +2,10 @@
  * Pure helpers for Story Mode. Nothing in here touches the host or the DOM,
  * so every function is exercised by test/core.test.js.
  */
+import { DEFAULT_PAPER_SETTINGS, normalizePaperSettings } from './papers.js';
 
 export const SETTINGS_KEY = 'Neconyan-Story-Mode';
-/** chat_metadata key: { enabled } */
+/** chat_metadata key: { enabled, paper?, outline?, beats? } (outline and beats hold headings and notes, never prose) */
 export const CHAT_KEY = 'story_mode';
 /** message.extra key: { cuts: number[], revision: string } */
 export const EXTRA_KEY = 'story_mode';
@@ -41,6 +42,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     /** When on, only the In-Chat Agents listed in allowedAgents run while Story Mode is on. */
     agentGate: false,
     allowedAgents: Object.freeze([]),
+    ...DEFAULT_PAPER_SETTINGS,
+    zen: false,
 });
 
 function nonEmptyText(value, fallback) {
@@ -57,10 +60,15 @@ function tokenCap(value, fallback) {
 
 export function normalizeSettings(raw) {
     const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    const { font, ...paper } = normalizePaperSettings(source);
     return {
         defaultOn: source.defaultOn === true,
         shading: source.shading === true,
-        serif: source.serif === true,
+        // The serif switch follows the chosen font, so the old checkbox and the font list agree.
+        serif: font === 'book-serif' || font === 'editorial-serif',
+        font,
+        ...paper,
+        zen: source.zen === true,
         rules: nonEmptyText(source.rules === LEGACY_RULES ? '' : source.rules, DEFAULT_SETTINGS.rules),
         lengthHint: nonEmptyText(source.lengthHint === LEGACY_LENGTH_HINT ? '' : source.lengthHint, DEFAULT_SETTINGS.lengthHint),
         maxTokens: tokenCap(source.maxTokens, DEFAULT_SETTINGS.maxTokens),

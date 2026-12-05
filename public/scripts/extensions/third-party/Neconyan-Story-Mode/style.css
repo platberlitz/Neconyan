@@ -200,6 +200,9 @@ body.sbstory {
         }
         #sbstory-bar .sbstory-words-unit {
             position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
             clip-path: inset(50%);
         }
     }
@@ -739,4 +742,1151 @@ dialog.sbstory-dialog[open]::backdrop {
     word-break: break-word;
     border-top: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor, #fff) 8%, transparent);
     font-family: inherit;
+}
+
+/* ================================================================ Story Studio
+   The studio is #sheld itself: this module only adds children to it (the studio
+   header, the Outline & Binder pane, the Studio Inspector and a scrim) and sets
+   data attributes on body. #chat and the composer keep their host siblings, so
+   the desktop layout is a grid over #sheld; below 1100px the panes become
+   slide-overs, and on phones bottom sheets.
+   Colours come from the paper stock: studio.js sets body[data-sbstory-paper],
+   and papers.js writes the --sbst-* variables for each stock. */
+
+/* Typography defaults sit at a lower weight than the paper sheet's
+   body.sbstory[data-sbstory-*] rules, which load first and must win. */
+body.sbstory {
+    --sbst-font: 'Inter', 'Segoe UI', 'Noto Sans', Arial, sans-serif;
+    --sbst-heading-font: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', 'Noto Serif', Georgia, serif;
+    --sbst-measure: 70ch;
+    --sbst-leading: 1.75;
+    --sbst-grain: none;
+}
+
+html body.sbstory.sbstory-studio {
+    --sbst-binder-width: clamp(184px, 17vw, 280px);
+    --sbst-inspector-width: clamp(224px, 20vw, 320px);
+    --sbst-pane-top: var(--sb-shell-measured-top-offset, var(--sb-topbar-layout-offset, 0px));
+    /* Height of the studio header, kept current by studio.js; slide-overs start below it. */
+    --sbst-header-height: 44px;
+    --sbst-z-pane: calc(var(--sb-z-popout, 4000) - 10);
+    --sbst-z-scrim: calc(var(--sb-z-popout, 4000) - 11);
+}
+
+/* ---------------------------------------------------------------- paper and typography */
+
+/* Calico paints #sheld, #chat and #form_sheld transparent with !important; the
+   studio paints its own desk and sheet one step above that rule. */
+html body.sbstory.sbstory-studio #sheld {
+    background-color: var(--sbst-desk) !important;
+    background-image: var(--sbst-grain);
+    background-size: 256px 256px;
+    background-blend-mode: soft-light;
+}
+
+html body.sbstory.sbstory-studio #chat {
+    background-color: var(--sbst-sheet) !important;
+    background-image: var(--sbst-grain);
+    background-size: 256px 256px;
+    background-blend-mode: soft-light;
+}
+
+html body.sbstory.sbstory-studio #form_sheld {
+    background-color: var(--sbst-chrome) !important;
+}
+
+html body.sbstory.sbstory-studio #chat .mes:not(.smallSysMes):not(.displayNone):not([hidden]) {
+    max-width: min(var(--sbst-measure), 100%);
+    color: var(--sbst-ink);
+}
+
+html body.sbstory.sbstory-studio #chat .mes:not(.smallSysMes) .mes_text {
+    color: var(--sbst-ink);
+    line-height: var(--sbst-leading) !important;
+}
+
+html body.sbstory.sbstory-studio #chat .mes:not(.smallSysMes) .mes_text p {
+    line-height: var(--sbst-leading) !important;
+}
+
+html body.sbstory.sbstory-studio[data-sbstory-font] #chat .mes .mes_text,
+html body.sbstory.sbstory-studio[data-sbstory-font] #chat .mes .edit_textarea {
+    font-family: var(--sbst-font) !important;
+}
+
+/* Book indent: paragraphs open with an indent and no gap; the first after a heading or a speaker stays flush. */
+html body.sbstory.sbstory-studio.sbstory-indent #chat .mes:not(.smallSysMes) .mes_text p {
+    margin: 0 !important;
+    text-indent: 1.6em;
+}
+
+html body.sbstory.sbstory-studio.sbstory-indent #chat .mes:not(.smallSysMes) .mes_text p:first-child,
+html body.sbstory.sbstory-studio.sbstory-indent #chat .mes .sbstory-scene + .mes_block .mes_text p:first-child {
+    text-indent: 0;
+}
+
+/* The AI continuation tint reads from the paper so it stays readable on every stock. */
+html body.sbstory.sbstory-studio.sbstory-shade #chat .mes[data-sbstory-origin="model"]:not(.smallSysMes):not(.displayNone) .mes_text {
+    background: var(--sbst-tint) !important;
+}
+
+html body.sbstory.sbstory-studio.sbstory-shade #chat .mes .mes_text .sbstory-model {
+    background: var(--sbst-highlight);
+}
+
+/* ---------------------------------------------------------------- inline structure */
+
+.sbstory-chapter {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 1.6em 0 1.1em;
+    padding-bottom: 0.6em;
+    border-bottom: 1px solid var(--sbst-border);
+    color: var(--sbst-ink);
+    scroll-margin-top: 16px;
+}
+
+.sbstory-chapter:first-child {
+    margin-top: 0.4em;
+}
+
+.sbstory-heading-kind {
+    font-family: var(--sbst-font);
+    font-size: 0.7em;
+    font-weight: 600;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--sbst-muted);
+}
+
+.sbstory-chapter .sbstory-heading-title {
+    margin: 0;
+    font-family: var(--sbst-heading-font);
+    font-size: 1.75em;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--sbst-ink);
+}
+
+.sbstory-heading-count {
+    font-size: 0.78em;
+    font-variant-numeric: tabular-nums;
+    color: var(--sbst-muted);
+}
+
+.sbstory-scene {
+    display: flex;
+    align-items: center;
+    gap: 0.75em;
+    margin: 1.6em 0 1em;
+    color: var(--sbst-muted);
+    scroll-margin-top: 16px;
+}
+
+.sbstory-scene::before,
+.sbstory-scene::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--sbst-border);
+}
+
+.sbstory-scene .sbstory-heading-title {
+    font-family: var(--sbst-heading-font);
+    font-style: italic;
+    font-size: 1.05em;
+    color: var(--sbst-ink);
+}
+
+/* Scene beats: a pending beat is an open card at the end of the manuscript; once
+   written it folds into a pill that opens on press. */
+
+.sbstory-beat {
+    margin: 1.2em auto 0;
+    max-width: min(var(--sbst-measure), 100%);
+    font-family: var(--sbst-font);
+    font-size: 0.92em;
+    line-height: 1.5;
+    color: var(--sbst-ink);
+}
+
+.sbstory-beat-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5em;
+    padding: 10px 12px;
+    background: var(--sbst-raised);
+    border: 1px solid var(--sbst-border);
+    border-left: 3px solid var(--neco-ginger);
+    border-radius: 10px;
+}
+
+.sbstory-beat-body[hidden] {
+    display: none;
+}
+
+.sbstory-beat-label {
+    flex: none;
+    font-size: 0.78em;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--sbst-muted);
+}
+
+.sbstory-beat-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.sbstory-beat-length {
+    align-self: flex-start;
+    padding: 1px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--sbst-border);
+    color: var(--sbst-muted);
+    font-size: 0.85em;
+    font-variant-numeric: tabular-nums;
+}
+
+.sbstory-beat-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.sbstory-beat-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    min-height: 32px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--sbst-border);
+    background: var(--sbst-raised);
+    color: var(--sbst-muted);
+    font-size: 0.9em;
+    text-align: left;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.sbstory-beat-pill:hover,
+.sbstory-beat-pill[aria-expanded="true"] {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 10%, var(--sbst-raised));
+    color: var(--sbst-ink);
+}
+
+.sbstory-beat-summary {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sbstory-beat-written .sbstory-beat-body,
+.sbstory-beat-archived .sbstory-beat-body {
+    margin-top: 6px;
+}
+
+.sbstory-beat-archived {
+    opacity: 0.6;
+}
+
+.sbstory-beat-add {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    margin: 1.2em auto 0;
+    padding: 4px 14px;
+    border-radius: 999px;
+    border: 1px dashed var(--sbst-border);
+    background: transparent;
+    color: var(--sbst-muted);
+    font-family: var(--sbst-font);
+    font-size: 0.9em;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.sbstory-beat-add:hover {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 10%, transparent);
+    color: var(--sbst-ink);
+}
+
+/* ---------------------------------------------------------------- studio chrome: shared */
+
+.sbstory-header,
+.sbstory-pane,
+.sbstory-draft,
+.sbstory-popover {
+    font-family: var(--sbst-font);
+    color: var(--sbst-ink);
+    box-sizing: border-box;
+}
+
+.sbstory-header *,
+.sbstory-pane *,
+.sbstory-draft *,
+.sbstory-popover * {
+    box-sizing: border-box;
+}
+
+html body.sbstory.sbstory-studio #sbstory-studio-header {
+    position: relative;
+    z-index: calc(var(--sbst-z-pane) + 4);
+    grid-area: header;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 4px 10px;
+    background: var(--sbst-chrome);
+    border-bottom: 1px solid var(--sbst-border);
+}
+
+.sbstory-header-group {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+}
+
+.sbstory-header-center {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+    min-width: 0;
+}
+
+.sbstory-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--sbst-heading-font);
+    font-size: 1.05em;
+    font-weight: 600;
+}
+
+#sbstory-preset-slot {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+#sbstory-preset-slot:empty {
+    display: none;
+}
+
+.sbstory-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 4px 12px;
+    border-radius: var(--sb-radius-button, 10px);
+    border: 1px solid var(--sbst-border);
+    background: var(--sbst-raised);
+    color: var(--sbst-ink);
+    font-family: var(--sbst-font);
+    font-size: 0.9em;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.sbstory-chip:hover {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 12%, var(--sbst-raised));
+}
+
+.sbstory-chip[aria-pressed="true"],
+.sbstory-chip[aria-expanded="true"] {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 22%, var(--sbst-raised));
+    color: var(--sbst-ink);
+}
+
+.sbstory-chip:focus-visible,
+.sbstory-mini:focus-visible,
+.sbstory-beat-pill:focus-visible,
+.sbstory-beat-add:focus-visible,
+.sbstory-beat-row:focus-visible,
+.sbstory-entry-jump:focus-visible,
+.sbstory-scrim:focus-visible {
+    outline: 2px solid var(--neco-ginger);
+    outline-offset: 2px;
+}
+
+.sbstory-mini {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 34px;
+    padding: 4px 10px;
+    border-radius: var(--sb-radius-button, 10px);
+    border: 1px solid var(--sbst-border);
+    background: transparent;
+    color: var(--sbst-muted);
+    font-size: 0.9em;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.sbstory-mini:hover {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 12%, transparent);
+    color: var(--sbst-ink);
+}
+
+.sbstory-pane {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--sbst-chrome);
+    border: 0 solid var(--sbst-border);
+}
+
+.sbstory-pane[hidden] {
+    display: none;
+}
+
+html body.sbstory.sbstory-studio #sbstory-binder {
+    border-right-width: 1px;
+}
+
+html body.sbstory.sbstory-studio #sbstory-inspector {
+    border-left-width: 1px;
+}
+
+.sbstory-pane-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 44px;
+    padding: 6px 10px 6px 14px;
+    flex: none;
+}
+
+.sbstory-pane-subhead {
+    border-top: 1px solid var(--sbst-border);
+    margin-top: 4px;
+}
+
+.sbstory-pane-title {
+    margin: 0;
+    font-family: var(--sbst-heading-font);
+    font-size: 1em;
+    font-weight: 600;
+    color: var(--sbst-ink);
+}
+
+.sbstory-pane-close {
+    min-width: 36px;
+    justify-content: center;
+    padding: 4px 10px;
+}
+
+.sbstory-pane-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 0 12px 10px 14px;
+    flex: none;
+}
+
+#sbstory-outline,
+#sbstory-beats-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0 8px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.sbstory-empty {
+    margin: 6px;
+    font-size: 0.88em;
+    line-height: 1.5;
+    color: var(--sbst-muted);
+}
+
+.sbstory-entry {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.sbstory-entry-nested {
+    padding-left: 16px;
+}
+
+.sbstory-entry-jump {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+        'kind count'
+        'title title';
+    align-items: baseline;
+    gap: 0 8px;
+    flex: 1;
+    min-width: 0;
+    min-height: 44px;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--sbst-ink);
+    font-family: var(--sbst-font);
+    text-align: left;
+    transition: background-color 0.15s ease;
+}
+
+.sbstory-entry-jump:hover {
+    background: color-mix(in srgb, var(--neco-ginger) 12%, transparent);
+}
+
+.sbstory-entry-kind {
+    grid-area: kind;
+    font-size: 0.7em;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--sbst-muted);
+}
+
+.sbstory-entry-chapter .sbstory-entry-title {
+    font-family: var(--sbst-heading-font);
+    font-weight: 600;
+}
+
+.sbstory-entry-title {
+    grid-area: title;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sbstory-entry-count {
+    grid-area: count;
+    font-size: 0.78em;
+    font-variant-numeric: tabular-nums;
+    color: var(--sbst-muted);
+    white-space: nowrap;
+}
+
+.sbstory-entry-tools {
+    display: flex;
+    gap: 2px;
+    flex: none;
+}
+
+.sbstory-entry-tools .sbstory-mini {
+    min-height: 36px;
+    padding: 4px 8px;
+}
+
+.sbstory-entry-rename {
+    flex: 1;
+    min-height: 36px;
+    margin: 2px 0;
+}
+
+.sbstory-beat-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--sbst-ink);
+    font-family: var(--sbst-font);
+    font-size: 0.9em;
+    text-align: left;
+    transition: background-color 0.15s ease;
+}
+
+.sbstory-beat-row:hover {
+    background: color-mix(in srgb, var(--neco-ginger) 12%, transparent);
+}
+
+.sbstory-beat-row-pending {
+    color: var(--sbst-muted);
+}
+
+/* Inspector tabs: a horizontal rail that pans sideways on phones and wraps in a narrow pane. */
+.sbstory-inspector-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 0 10px 8px 12px;
+    flex: none;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    touch-action: pan-x;
+    scrollbar-width: none;
+}
+
+.sbstory-inspector-tabs::-webkit-scrollbar {
+    display: none;
+}
+
+.sbstory-inspector-tabs .sbstory-chip {
+    flex: none;
+    padding-left: 9px;
+    padding-right: 9px;
+}
+
+/* Tabs carry the chip look without the host's button class: the host's accessibility
+   pass would otherwise re-label every such button as a plain button. */
+
+.sbstory-tab {
+    cursor: pointer;
+    justify-content: center;
+    font-weight: 500;
+    white-space: nowrap;
+    margin: 4px 0;
+}
+
+.sbstory-tab[aria-selected="true"] {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 22%, var(--sbst-raised));
+}
+
+.sbstory-inspector-panel {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 4px 12px 14px;
+    font-size: 0.92em;
+    line-height: 1.5;
+}
+
+.sbstory-inspector-panel[hidden] {
+    display: none;
+}
+
+.sbstory-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: var(--sbst-z-scrim);
+    border: 0;
+    background: rgb(0 0 0 / 45%);
+    cursor: pointer;
+}
+
+.sbstory-scrim[hidden] {
+    display: none;
+}
+
+/* Zen Focus Mode keeps the manuscript alone; the header stays for the way back. */
+
+/* ---------------------------------------------------------------- typography and paper popover */
+
+.sbstory-popover {
+    position: fixed;
+    z-index: calc(var(--sbst-z-pane) + 5);
+    width: min(420px, calc(100vw - 16px));
+    max-height: calc(var(--sb-shell-viewport-height, 100dvh) - var(--sbst-pane-top) - 16px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 12px;
+    background: var(--sbst-raised);
+    border: 1px solid var(--sbst-border);
+    border-radius: 14px;
+    box-shadow: 0 12px 32px rgb(0 0 0 / 22%);
+}
+
+.sbstory-popover[hidden] {
+    display: none;
+}
+
+.sbstory-popover-head {
+    margin-bottom: 8px;
+}
+
+.sbstory-pop-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 10px;
+}
+
+.sbstory-pop-label {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 0.72em;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--sbst-muted);
+}
+
+.sbstory-stock-group {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    margin-bottom: 8px;
+}
+
+.sbstory-swatch {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 6px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--sbst-border);
+    background: var(--sbst-raised);
+    color: var(--sbst-ink);
+    font-size: 0.86em;
+    text-align: left;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.sbstory-swatch-chip {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    background: var(--sbst-swatch);
+    border: 1px solid rgb(0 0 0 / 18%);
+}
+
+.sbstory-swatch:hover {
+    border-color: var(--neco-ginger);
+}
+
+.sbstory-swatch[aria-pressed="true"] {
+    border-color: var(--neco-ginger);
+    box-shadow: inset 0 0 0 1px var(--neco-ginger);
+}
+
+/* The stock Auto keeps for the other tone: outlined, so the pair reads at a glance. */
+.sbstory-swatch-follows {
+    border-style: dashed;
+}
+
+/* A note left by a stock picked for the other tone; it says where the pick went. */
+.sbstory-pop-notice {
+    margin: 10px 0 0;
+    font-size: 0.86em;
+    line-height: 1.5;
+    color: var(--sbst-muted);
+}
+
+.sbstory-pop-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin: 10px 0;
+}
+
+.sbstory-pop-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.sbstory-pop-field label {
+    font-size: 0.78em;
+    color: var(--sbst-muted);
+}
+
+html body.sbstory.sbstory-studio .sbstory-pop-field select,
+html body.sbstory.sbstory-studio .sbstory-entry-rename,
+html body.sbstory.sbstory-studio .sbstory-draft-text {
+    background: var(--sbst-sheet);
+    color: var(--sbst-ink);
+    border: 1px solid var(--sbst-border);
+    border-radius: var(--neconyan-control-radius, 10px);
+}
+
+/* ---------------------------------------------------------------- beat draft card */
+
+html body.sbstory.sbstory-studio #sbstory-beat-draft {
+    margin: 0 0 8px;
+    padding: 10px 12px;
+    background: var(--sbst-raised);
+    border: 1px solid var(--sbst-border);
+    border-radius: 14px;
+    font-size: 0.92em;
+}
+
+#sbstory-beat-draft[hidden] {
+    display: none;
+}
+
+.sbstory-draft-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+}
+
+.sbstory-draft-text {
+    display: block;
+    width: 100%;
+    min-height: 72px;
+    resize: vertical;
+    font-family: var(--sbst-font);
+    font-size: 1em;
+    line-height: 1.5;
+    padding: 8px 10px;
+}
+
+.sbstory-draft-lengths {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 8px 0;
+}
+
+.sbstory-draft-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.sbstory-draft-actions .menu_button {
+    min-height: 40px;
+}
+
+/* ---------------------------------------------------------------- layout: below the three-pane width (slide-overs) */
+
+html body.sbstory.sbstory-studio #sbstory-binder,
+html body.sbstory.sbstory-studio #sbstory-inspector {
+    position: fixed;
+    /* Below the studio header, which stays on top so its toggles and the pane's own close button both stay reachable. */
+    top: calc(var(--sbst-pane-top) + var(--sbst-header-height, 44px));
+    bottom: 0;
+    width: min(360px, 88vw);
+    z-index: var(--sbst-z-pane);
+    box-shadow: 0 12px 32px rgb(0 0 0 / 28%);
+}
+
+html body.sbstory.sbstory-studio #sbstory-binder {
+    left: var(--neco-sidebar-offset, 0px);
+    border-right-width: 1px;
+}
+
+html body.sbstory.sbstory-studio #sbstory-inspector {
+    right: 0;
+    border-left-width: 1px;
+}
+
+/* ---------------------------------------------------------------- layout: desktop, three panes */
+
+@media (min-width: 1100px) {
+    html body.sbstory.sbstory-studio #sheld {
+        display: grid;
+        grid-template-columns: var(--sbst-binder-width) minmax(0, 1fr) var(--sbst-inspector-width);
+        grid-template-rows: auto auto minmax(0, 1fr) auto;
+        grid-template-areas:
+            'top top top'
+            'header header header'
+            'binder chat inspector'
+            'binder dock inspector';
+        background: var(--sbst-desk);
+        background-image: var(--sbst-grain);
+        background-size: 256px 256px;
+    }
+
+    html body.sbstory.sbstory-studio #sheld > #sheldheader {
+        grid-area: top;
+    }
+
+    html body.sbstory.sbstory-studio #sheld > #sbstory-binder {
+        grid-area: binder;
+        position: static;
+        width: auto;
+        box-shadow: none;
+        border-right-width: 1px;
+    }
+
+    html body.sbstory.sbstory-studio #sheld > #sbstory-inspector {
+        grid-area: inspector;
+        position: static;
+        width: auto;
+        box-shadow: none;
+        border-left-width: 1px;
+    }
+
+    html body.sbstory.sbstory-studio #sheld > #chat {
+        grid-area: chat;
+        min-height: 0;
+        align-self: stretch;
+    }
+
+    html body.sbstory.sbstory-studio #sheld > #form_sheld {
+        grid-area: dock;
+        align-self: end;
+        background: var(--sbst-chrome);
+        border-top: 1px solid var(--sbst-border);
+    }
+
+    html body.sbstory.sbstory-studio #sheld > #sbstory-scrim {
+        display: none;
+    }
+
+    html body.sbstory.sbstory-studio.sbstory-zen #sheld > #sbstory-scrim {
+        display: none;
+    }
+
+    /* Zen Focus Mode hides both panes on every layout; the data attributes close their columns. */
+    html body.sbstory.sbstory-studio.sbstory-zen #sheld > #sbstory-binder,
+    html body.sbstory.sbstory-studio.sbstory-zen #sheld > #sbstory-inspector {
+        display: none;
+    }
+
+    /* A closed pane gives its column back to the manuscript. */
+    html body.sbstory.sbstory-studio[data-sbstory-binder='closed'] #sheld {
+        grid-template-columns: minmax(0, 0px) minmax(0, 1fr) var(--sbst-inspector-width);
+    }
+
+    html body.sbstory.sbstory-studio[data-sbstory-inspector='closed'] #sheld {
+        grid-template-columns: var(--sbst-binder-width) minmax(0, 1fr) minmax(0, 0px);
+    }
+
+    html body.sbstory.sbstory-studio[data-sbstory-binder='closed'][data-sbstory-inspector='closed'] #sheld {
+        grid-template-columns: minmax(0, 0px) minmax(0, 1fr) minmax(0, 0px);
+    }
+}
+
+/* ---------------------------------------------------------------- button fills follow the paper stock
+   The host paints every .menu_button with the app theme, so the studio restates its fills with the
+   pane id behind them. The text is dark ink on light stocks, which vanished on the host fill. */
+
+html body.sbstory.sbstory-studio #sheld .menu_button:is(.sbstory-chip, .sbstory-beat-pill, .sbstory-swatch):not(.disabled):not([disabled]) {
+    background: var(--sbst-raised);
+    color: var(--sbst-ink);
+}
+
+html body.sbstory.sbstory-studio #sheld .menu_button:is(.sbstory-mini, .sbstory-beat-add, .sbstory-entry-jump, .sbstory-beat-row):not(.disabled):not([disabled]) {
+    background: transparent;
+    box-shadow: none;
+}
+
+html body.sbstory.sbstory-studio #sheld .menu_button:is(.sbstory-chip, .sbstory-beat-pill, .sbstory-swatch):hover:not(.disabled):not([disabled]) {
+    background: color-mix(in srgb, var(--neco-ginger) 12%, var(--sbst-raised));
+}
+
+html body.sbstory.sbstory-studio #sheld .menu_button:is(.sbstory-mini, .sbstory-beat-add, .sbstory-entry-jump, .sbstory-beat-row):hover:not(.disabled):not([disabled]) {
+    background: color-mix(in srgb, var(--neco-ginger) 12%, transparent);
+    box-shadow: none;
+}
+
+html body.sbstory.sbstory-studio #sheld .menu_button.sbstory-chip[aria-pressed="true"]:not(.disabled):not([disabled]),
+html body.sbstory.sbstory-studio #sheld .menu_button.sbstory-beat-pill[aria-expanded="true"]:not(.disabled):not([disabled]) {
+    background: color-mix(in srgb, var(--neco-ginger) 22%, var(--sbst-raised));
+    color: var(--sbst-ink);
+}
+
+/* A header toggle whose pane or popover is open stays marked. */
+
+html body.sbstory.sbstory-studio #sheld .menu_button.sbstory-chip[aria-expanded="true"]:not(.disabled):not([disabled]) {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 22%, var(--sbst-raised));
+    color: var(--sbst-ink);
+}
+
+html body.sbstory.sbstory-studio #sheld .menu_button.sbstory-swatch[aria-pressed="true"]:not(.disabled):not([disabled]) {
+    background: var(--sbst-raised);
+}
+
+/* The two writing actions carry the accent fill. They sit after the plain fills
+   above because the Write button also wears the small tool class. */
+
+html body.sbstory.sbstory-studio #sheld .menu_button:is(.sbstory-beat-write, .sbstory-draft-generate):not(.disabled):not([disabled]) {
+    border-color: transparent;
+    background: var(--neco-ginger);
+    color: var(--neco-on-accent, #fff);
+}
+
+html body.sbstory.sbstory-studio #sheld .menu_button:is(.sbstory-beat-write, .sbstory-draft-generate):hover:not(.disabled):not([disabled]) {
+    background: var(--neco-ginger-hover, var(--neco-ginger));
+}
+
+/* Narrow binders stack the kind, title and word count instead of colliding */
+
+html body.sbstory.sbstory-studio #sbstory-binder {
+    container-type: inline-size;
+}
+
+@container (max-width: 239px) {
+    .sbstory-entry-jump {
+        grid-template-areas:
+            'kind'
+            'title'
+            'count';
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+/* ---------------------------------------------------------------- layout: phone (compact strip and bottom sheets) */
+
+@media (max-width: 768px) {
+    html body.sbstory.sbstory-studio #sbstory-studio-header {
+        position: sticky;
+        top: 0;
+        padding: 2px 6px;
+        gap: 4px;
+    }
+
+    .sbstory-header .sbstory-chip {
+        min-height: 44px;
+        min-width: 44px;
+        justify-content: center;
+        padding: 4px 8px;
+    }
+
+    .sbstory-header .sbstory-chip-label {
+        display: none;
+    }
+
+    .sbstory-title {
+        font-size: 0.95em;
+    }
+
+    html body.sbstory.sbstory-studio #sbstory-binder,
+    html body.sbstory.sbstory-studio #sbstory-inspector {
+        top: auto;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        width: auto;
+        min-height: min(300px, calc(var(--sb-shell-viewport-height, 100dvh) * 0.42));
+        max-height: calc(var(--sb-shell-viewport-height, 100dvh) - var(--sbst-pane-top) - 56px);
+        border: 0;
+        border-top: 1px solid var(--sbst-border);
+        border-radius: 18px 18px 0 0;
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    .sbstory-pane-head {
+        min-height: 48px;
+    }
+
+    .sbstory-pane-close,
+    .sbstory-pane .sbstory-chip,
+    .sbstory-pane .sbstory-mini {
+        min-height: 44px;
+        min-width: 44px;
+    }
+
+    .sbstory-entry-jump,
+    .sbstory-beat-row {
+        min-height: 44px;
+    }
+
+    .sbstory-entry-tools .sbstory-mini {
+        min-height: 44px;
+    }
+
+    .sbstory-beat-pill,
+    .sbstory-beat-add,
+    .sbstory-mini {
+        min-height: 44px;
+    }
+
+    .sbstory-popover {
+        left: 8px;
+        right: 8px;
+        width: auto;
+    }
+
+    .sbstory-pop-fields {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    html body.sbstory.sbstory-studio #sbstory-beat-draft {
+        font-size: 1em;
+    }
+
+    .sbstory-draft-actions .menu_button,
+    .sbstory-draft-lengths .menu_button,
+    .sbstory-draft .sbstory-mini,
+    .sbstory-entry-tools .sbstory-mini,
+    .sbstory-beat .menu_button,
+    .sbstory-beat .sbstory-mini {
+        min-height: 44px;
+        min-width: 44px;
+    }
+}
+
+/* ---------------------------------------------------------------- reduced motion
+   Every transition above switches off for people who ask for less motion:
+   the system setting, or the app's own Reduced Motion switch. */
+
+@media (prefers-reduced-motion: reduce) {
+    #sbstory-bar .sbstory-btn {
+        transition: none;
+    }
+
+    body.sbstory #chat .mes .mes_buttons .sbstory-thinking-btn {
+        transition: none;
+    }
+
+    .sbstory-dialog-btn {
+        transition: none;
+    }
+
+    .sbstory-thought-copy {
+        transition: none;
+    }
+
+    .sbstory-beat-pill {
+        transition: none;
+    }
+
+    .sbstory-beat-add {
+        transition: none;
+    }
+
+    .sbstory-chip {
+        transition: none;
+    }
+
+    .sbstory-mini {
+        transition: none;
+    }
+
+    .sbstory-entry-jump {
+        transition: none;
+    }
+
+    .sbstory-beat-row {
+        transition: none;
+    }
+
+    .sbstory-swatch {
+        transition: none;
+    }
+}
+
+body.reduced-motion #sbstory-bar .sbstory-btn,
+body.reduced-motion #chat .mes .mes_buttons .sbstory-thinking-btn,
+body.reduced-motion .sbstory-dialog-btn,
+body.reduced-motion .sbstory-thought-copy,
+body.reduced-motion .sbstory-beat-pill,
+body.reduced-motion .sbstory-beat-add,
+body.reduced-motion .sbstory-chip,
+body.reduced-motion .sbstory-mini,
+body.reduced-motion .sbstory-entry-jump,
+body.reduced-motion .sbstory-beat-row,
+body.reduced-motion .sbstory-swatch {
+    transition: none;
 }

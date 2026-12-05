@@ -23,6 +23,8 @@ import {
     resolveEnabled,
     textRevision,
 } from './core.js';
+import { normalizeOutline } from './binder.js';
+import { beatDirection, normalizeBeats, pendingBeatAt } from './beats.js';
 
 /** extension_prompt_types.IN_CHAT / extension_prompt_roles.SYSTEM */
 const IN_CHAT = 1;
@@ -102,6 +104,58 @@ export async function setChatFlag(enabled) {
         throw error;
     }
     presentation = null;
+    return true;
+}
+
+/** This chat's structural data, normalised: headings, beats and the chat's own paper lock. Read-only. */
+export function getStoryMeta() {
+    const value = ctx().chatMetadata?.[CHAT_KEY];
+    const source = value && typeof value === 'object' ? value : {};
+    return {
+        outline: normalizeOutline(source.outline),
+        beats: normalizeBeats(source.beats),
+        paper: typeof source.paper === 'string' && source.paper ? source.paper : null,
+    };
+}
+
+/**
+ * Replaces the outline, the beats or the chat's paper lock while keeping every
+ * other key (the enabled flag included). Rolls back when the save fails.
+ */
+export async function updateStoryMeta(patch = {}) {
+    const context = ctx();
+    const meta = context.chatMetadata;
+    if (!meta) {
+        return false;
+    }
+    const current = meta[CHAT_KEY] && typeof meta[CHAT_KEY] === 'object' ? meta[CHAT_KEY] : {};
+    const previous = meta[CHAT_KEY];
+    const next = { ...current };
+    if (Object.hasOwn(patch, 'outline')) {
+        next.outline = normalizeOutline(patch.outline);
+    }
+    if (Object.hasOwn(patch, 'beats')) {
+        next.beats = normalizeBeats(patch.beats);
+    }
+    if (Object.hasOwn(patch, 'paper')) {
+        if (patch.paper) {
+            next.paper = String(patch.paper);
+        } else {
+            delete next.paper;
+        }
+    }
+    meta[CHAT_KEY] = next;
+    try {
+        if (await context.saveMetadata({ throwOnError: true }) !== true) {
+            throw new Error('The story outline could not be saved.');
+        }
+    } catch (error) {
+        if (meta[CHAT_KEY] === next) {
+            if (previous === undefined) delete meta[CHAT_KEY];
+            else meta[CHAT_KEY] = previous;
+        }
+        throw error;
+    }
     return true;
 }
 
@@ -749,6 +803,15 @@ async function continueUnlocked({ hasText: hasTextHint = false, direction = '', 
         action.expectCut = hasText;
         action.expectedIndex = hasText ? chat.length : -1;
         action.mesid = hasText ? -1 : last;
+        // A pending beat under the last block steers a plain Continue; it is a direction, never a user bubble.
+        if (!direction && !hasText) {
+            const beat = pendingBeatAt(getStoryMeta().beats, last);
+            if (beat) {
+                direction = beatDirection(beat);
+                action.direction = direction;
+                action.beatId = beat.id;
+            }
+        }
         if (direction) {
             setDirection(direction);
         } else {

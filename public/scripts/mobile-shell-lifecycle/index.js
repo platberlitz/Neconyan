@@ -939,6 +939,8 @@ const MOBILE_DOCUMENT_PAN_BACKGROUND_SELECTOR = [
 
 const MOBILE_DOCUMENT_PAN_GUARD_SELECTOR = [
     '#sheld',
+    '#sbstory-inspector',
+    '#sbstory-binder',
     '#chat',
     '#form_sheld',
     '#top-bar',
@@ -1024,6 +1026,7 @@ const MOBILE_DOCUMENT_PAN_HORIZONTAL_SCROLL_SELECTOR = [
     '.notes-property-table-scroll',
     '.sbpl-tabs',
     '.sbwil-tabs',
+    '.sbstory-inspector-tabs',
 ].join(', ');
 
 const MOBILE_DOCUMENT_PAN_EDITABLE_SELECTOR = [
