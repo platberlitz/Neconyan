@@ -793,7 +793,6 @@ for (const width of [1280, 390, 320]) {
                 await page.waitForFunction(() => document.querySelector('[data-assistant-picker]')?.dataset.assistantBusy !== 'true');
                 await dismissStoryHint(page);
                 await page.locator('#send_textarea').fill('Keep this draft while I explore the native tools.');
-                await expect(page.locator('#chat .mes_text').first()).toHaveCSS('font-family', /Nunito/);
 
                 await page.evaluate(() => window.NeconyanShell.openTab('characters', 'characters'));
                 if (width === 320) {
@@ -825,8 +824,11 @@ for (const width of [1280, 390, 320]) {
                     await expect(page.locator('body')).not.toHaveClass(/sbstory/);
                     await page.evaluate(() => window.NeconyanShell.openTab('characters', 'characters'));
                 }
+                // Story Mode stays on from the previous width and sets its own Paper & Type font, so check the chat font outside it.
+                await expect(page.locator('#chat .mes_text').first()).toHaveCSS('font-family', /Nunito/);
                 await (await modeButton(page, width, 'story')).click();
                 await expect(page.locator('body')).toHaveClass(/sbstory/);
+                await expect(page.locator('#chat .mes_text').first()).toHaveCSS('font-family', /Inter/);
                 await expect(page.locator('#sbstory-bar')).toBeVisible();
                 await dismissStoryHint(page);
                 await expect(page.locator('#send_textarea')).toHaveValue('Keep this draft while I explore the native tools.');
