@@ -15,6 +15,7 @@ import { DEFAULT_FEEDBACK_TONE } from '../../public/scripts/scratchpad/feedback-
 import { feedbackToneInstructions } from './feedback-tone.js';
 import { scratchpadImageSourceLabels } from './image-sources.js';
 import { MAX_SHARE_DEPTH, SHARE_HINTS, SHARE_ITEM_KEYS, SHARE_LABELS, SHARE_REQUEST_FENCE } from '../../public/scripts/scratchpad/share-request.js';
+import { MANUSCRIPT_ACK, storyStudioInstructions } from '../../public/scripts/scratchpad/story-studio.js';
 
 export const CHANGE_FENCE = 'scratchpad-change';
 const CARD_CACHE = new Map();
@@ -295,7 +296,7 @@ function changeInstructions({ lore, character, chat, members, notebook, persona,
     ].join('\n');
 }
 
-export function buildScratchpadSystemPrompt({ assistant, gender, persona: savedPersona, assistantNames = {}, userName, characterName, sourceKind = 'roleplay', capabilities = {}, help = '', participants = [], randomReply = false, customPrompt, userInstructions = '', webSearch = false, webPages = false, imageEditing = false, feedbackTone = DEFAULT_FEEDBACK_TONE, generalLoreCount = 1 }) {
+export function buildScratchpadSystemPrompt({ assistant, gender, persona: savedPersona, assistantNames = {}, userName, characterName, sourceKind = 'roleplay', capabilities = {}, help = '', participants = [], randomReply = false, customPrompt, userInstructions = '', webSearch = false, webPages = false, imageEditing = false, feedbackTone = DEFAULT_FEEDBACK_TONE, generalLoreCount = 1, storyStudio = null }) {
     const persona = savedPersona ?? readAssistantPersona(assistant, gender);
     const names = { user: userName || 'User', char: persona.name };
     const story = characterName ? `the story chat with ${characterName}` : 'the story chat';
@@ -308,6 +309,8 @@ export function buildScratchpadSystemPrompt({ assistant, gender, persona: savedP
             ? `You are talking directly with ${names.user} in General Scratchpad. No story chat is open and no story messages are shared. ${names.user} shared one lorebook by hand for this session; it is reference material, not evidence of a live story. Any supplied character card is reference material too. Only selected, shared cards, the shared persona (including its Scenario Notes) and that one lorebook may receive change suggestions. Never propose story message edits here, or edits to any other lorebook.`
             : `You are talking directly with ${names.user} in General Scratchpad. No story chat is open and no story messages or lorebooks are shared. Any supplied character card is reference material, not evidence of a live story. Only selected, shared cards and the shared persona (including its Scenario Notes) may receive field-change suggestions. Never propose story message or lorebook edits here.`;
     if (general) capabilities = { ...capabilities, chat: false, lore: generalLore, members: [], preset: [], authorsNote: false };
+    // Story Studio adds the manuscript instructions to whichever prompt is in use.
+    const studio = storyStudio?.enabled ? storyStudioInstructions({ ...storyStudio, userName: names.user }) : '';
     const sections = [
         `You are ${persona.name}, ${savedPersona ? 'the user\'s chosen assistant' : 'one of the three Neconyan assistants (Miso, Taro and Nori)'}. ${general ? contextNotice : `You are working in Scratchpad, a private side discussion beside ${names.user}'s ${story.replace(/^the /, '')}.`}`,
         `Stay fully in character as ${persona.name} in every reply. Scratchpad is separate from the user's story, not separate from your personality. Your temperament, humour, reactions and relationship with ${names.user} shape how you explain, question, disagree, comfort and joke, including during practical help.`,
@@ -326,6 +329,7 @@ export function buildScratchpadSystemPrompt({ assistant, gender, persona: savedP
         capabilities.lastPrompt ? LAST_PROMPT_INSTRUCTIONS : '',
         capabilities.companionNotes ? COMPANION_NOTES_INSTRUCTIONS : '',
         shareRequestInstructions(capabilities),
+        studio,
         changeInstructions({ ...capabilities, conversation: sourceKind === 'conversation' }),
     ];
     const customLore = generalLore || Boolean(capabilities.problems && capabilities.lore);
@@ -333,7 +337,7 @@ export function buildScratchpadSystemPrompt({ assistant, gender, persona: savedP
         ? [customPrompt, contextNotice && !customPrompt.includes(contextNotice) ? contextNotice : '', webSearch ? WEB_SEARCH_INSTRUCTIONS : '', webPages ? WEB_PAGES_INSTRUCTIONS : '', capabilities.appEvidence ? APP_EVIDENCE_INSTRUCTIONS : '', capabilities.appSource ? APP_SOURCE_INSTRUCTIONS : '',
             capabilities.lastPrompt ? LAST_PROMPT_INSTRUCTIONS : '',
             capabilities.companionNotes ? COMPANION_NOTES_INSTRUCTIONS : '',
-            shareRequestInstructions(capabilities),
+            shareRequestInstructions(capabilities), studio,
             capabilities.notebook || capabilities.persona || capabilities.preset?.length || capabilities.agents || capabilities.authorsNote || capabilities.regex || capabilities.cssSnippets || capabilities.dialogueColors || capabilities.mewmory || capabilities.problems || generalLore ? changeInstructions({ lore: customLore, notebook: capabilities.notebook, persona: capabilities.persona, preset: capabilities.preset, agents: capabilities.agents, authorsNote: capabilities.authorsNote, regex: capabilities.regex, cssSnippets: capabilities.cssSnippets, dialogueColors: capabilities.dialogueColors, mewmory: capabilities.mewmory, problems: capabilities.problems }) : ''].filter(Boolean).join('\n\n')
         : sections.filter(Boolean).join('\n\n');
     const reference = help ? `Neconyan reference for app questions (use it only when ${names.user} asks how something in Neconyan works):\n${help}` : '';
@@ -353,11 +357,15 @@ function comparedSibling(first, next) {
         && next.assistant === first.assistant && !first.attachments?.length && !next.attachments?.length);
 }
 
-export function buildScratchpadMessages({ system, context, notebookContext = '', mewmoryContext = '', pinnedNote = '', summary = '', history, text, attachments = [], userMessageId, assistant, assistantNames = {}, webSearchPlaceholder = '', webPagesPlaceholder = '', sourceLookupPlaceholder = '' }) {
+export function buildScratchpadMessages({ system, context, notebookContext = '', mewmoryContext = '', manuscriptContext: sharedManuscript = '', pinnedNote = '', summary = '', history, text, attachments = [], userMessageId, assistant, assistantNames = {}, webSearchPlaceholder = '', webPagesPlaceholder = '', sourceLookupPlaceholder = '' }) {
     const messages = [{ role: 'system', content: system }];
     if (context) {
         messages.push({ role: 'user', content: `<story_context>\n${context}\n</story_context>` });
         messages.push({ role: 'assistant', content: SCRATCHPAD_CONTEXT_ACK });
+    }
+    if (sharedManuscript) {
+        messages.push({ role: 'user', content: sharedManuscript });
+        messages.push({ role: 'assistant', content: MANUSCRIPT_ACK });
     }
     if (notebookContext) {
         messages.push({ role: 'user', content: `<notebook_context>\n${notebookContext}\n</notebook_context>` });

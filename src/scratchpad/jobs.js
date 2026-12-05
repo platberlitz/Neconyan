@@ -6,6 +6,7 @@ import { scratchpadPrefill, joinScratchpadPrefill } from '../../public/scripts/s
 import { roundToDiscuss } from '../../public/scripts/scratchpad/discuss.js';
 import { canRehearse, normaliseRehearsalLabel, REHEARSAL_INSTRUCTIONS, REHEARSAL_REQUEST } from '../../public/scripts/scratchpad/rehearsal.js';
 import { assistantFeedbackTone } from '../../public/scripts/scratchpad/feedback-tone.js';
+import { manuscriptContext, normaliseStoryStudioRequest } from '../../public/scripts/scratchpad/story-studio.js';
 import { runChatProfile, validateActiveGenerationContext } from '../generation/service.js';
 import { countMessageTokens, createMessageTokenCounter } from '../generation/message-token-counts.js';
 import { captureGenerationBinding, resolveGenerationProfile } from '../generation/profiles.js';
@@ -166,6 +167,9 @@ export function normaliseReplyRequest(body = {}) {
     if (rehearsal && (!canRehearse(source) || body.discuss === true)) throw fail('SCRATCHPAD_REHEARSAL_INVALID', 'Open a story chat to rehearse its next reply.');
     const text = rehearsal && !typed.trim() ? REHEARSAL_REQUEST : typed;
     const rehearsalLabel = rehearsal ? normaliseRehearsalLabel(body.rehearsalLabel) : '';
+    // Story Studio is an opt-in manuscript context for one message; it cannot share a message with a rehearsal.
+    const studio = normaliseStoryStudioRequest(body, fail);
+    if (studio.storyStudio && rehearsal) throw fail('SCRATCHPAD_STORY_STUDIO_INVALID', 'Story Studio and rehearsal cannot be used in the same message.');
     if (!regenerate && !replyTo && !text.trim() && !attachments.length) throw fail('SCRATCHPAD_TEXT_REQUIRED', 'Write a message or attach a file first.');
     return {
         submissionKey,
@@ -176,6 +180,7 @@ export function normaliseReplyRequest(body = {}) {
         discuss: !regenerate && body.discuss === true,
         rehearsal,
         ...(rehearsalLabel ? { rehearsalLabel } : {}),
+        ...(studio.storyStudio ? { storyStudio: true, manuscript: studio.manuscript } : {}),
         text,
         attachments,
         context: boundedText(body.context, MAX_CONTEXT_BYTES, 'The shared context'),
@@ -237,6 +242,9 @@ export function planReply(session, request, chooseIndex = randomInt) {
             throw fail('SCRATCHPAD_DISCUSS_INVALID', 'A discussion needs a round table and finished answers from at least two assistants to your latest message.', 409);
         }
         const rehearsal = unanswered ? unanswered.rehearsal === true : request.rehearsal === true;
+        // The manuscript itself is never stored: only the message flag is, and each request carries the text again.
+        const storyStudio = unanswered ? unanswered.storyStudio === true : request.discuss
+            ? messages.findLast(message => message.role === 'user')?.storyStudio === true : request.storyStudio === true;
         // Compare sends one message to the main assistant on two connections. Round tables, discussions and rehearsals keep one reply per assistant.
         const compareConnection = !request.discuss && !rehearsal && !session.settings.roundTable ? session.settings.compareConnection ?? null : null;
         const assistants = compareConnection ? [session.assistant]
@@ -248,7 +256,7 @@ export function planReply(session, request, chooseIndex = randomInt) {
         if (messages.length + (unanswered ? 0 : 1) + (compareConnection ? 2 : assistants.length) > MAX_MESSAGES) throw fail('SCRATCHPAD_SESSION_FULL', 'This session is full. Start a new session to keep talking.', 409);
         const compact = planSummary(session, unanswered ? messages.slice(0, -1) : messages);
         const label = !rehearsal ? '' : normaliseRehearsalLabel(unanswered ? unanswered.rehearsalLabel : request.rehearsalLabel);
-        return { userMessageId: unanswered?.id ?? newScratchpadId(), prompt: unanswered?.text ?? request.text, rehearsal, ...(label ? { rehearsalLabel: label } : {}),
+        return { userMessageId: unanswered?.id ?? newScratchpadId(), prompt: unanswered?.text ?? request.text, rehearsal, ...(label ? { rehearsalLabel: label } : {}), ...(storyStudio ? { storyStudio: true } : {}),
             attachments: unanswered?.attachments ?? request.attachments ?? [], history: historyFrom(compact.messages), summary: compact.summary, replace: null, assistants,
             ...(compareConnection ? { compareConnection } : {}) };
     }
@@ -260,6 +268,7 @@ export function planReply(session, request, chooseIndex = randomInt) {
     }
     const reply = messages[replyIndex];
     const rehearsal = reply.rehearsal === true;
+    const storyStudio = reply.storyStudio === true;
     const label = rehearsal ? normaliseRehearsalLabel(reply.rehearsalLabel) : '';
     if (rehearsal && !canRehearse(request.source)) throw fail('SCRATCHPAD_REHEARSAL_INVALID', 'Open the original story chat to rehearse this reply again.');
     if (replySwipes(reply).length >= MAX_REPLY_SWIPES) throw fail('SCRATCHPAD_SWIPE_LIMIT', `This reply has ${MAX_REPLY_SWIPES} versions. Send a new message to keep talking.`, 409);
@@ -269,7 +278,7 @@ export function planReply(session, request, chooseIndex = randomInt) {
             ? 'Return to the original Scratchpad context before trying this reply again.' : 'Open the original chat before trying this reply again.', 409);
     }
     const compact = planSummary(session, messages.slice(0, userIndex));
-    return { userMessageId: messages[userIndex].id, prompt: messages[userIndex].text, rehearsal, ...(label ? { rehearsalLabel: label } : {}), attachments: messages[userIndex].attachments ?? [], history: historyFrom(compact.messages), summary: compact.summary, replace: reply.id, assistants: [reply.assistant || session.assistant],
+    return { userMessageId: messages[userIndex].id, prompt: messages[userIndex].text, rehearsal, ...(label ? { rehearsalLabel: label } : {}), ...(storyStudio ? { storyStudio: true } : {}), attachments: messages[userIndex].attachments ?? [], history: historyFrom(compact.messages), summary: compact.summary, replace: reply.id, assistants: [reply.assistant || session.assistant],
         // A compared reply tries again on the connection it first used.
         ...(reply.connection ? { replyConnection: reply.connection } : {}), ...(reply.compareGroup ? { compareGroup: reply.compareGroup } : {}) };
 }
@@ -300,6 +309,7 @@ export async function acceptScratchpadReply(request, body = {}) {
         ...(input.attachments.length ? { attachments: input.attachments } : {}),
         ...(input.rehearsal ? { rehearsal: true } : {}),
         ...(input.rehearsalLabel ? { rehearsalLabel: input.rehearsalLabel } : {}),
+        ...(input.storyStudio ? { storyStudio: true, manuscript: input.manuscript } : {}),
         context: input.context, help: input.help, capabilities: input.capabilities, names: input.names, chatProfileId: input.chatProfileId, genders: input.genders,
         ...(input.targets !== undefined ? { targets: input.targets } : {}) });
     const duplicate = existingSubmission(directories, owner, input, requestHash);
@@ -355,13 +365,14 @@ export async function acceptScratchpadReply(request, body = {}) {
         const selection = effectiveConnection(speaker.connection, input.chatProfileId);
         const binding = captureGenerationBinding(directories, selection, body.acknowledgement);
         const material = resolveGenerationProfile(directories, binding);
-        const system = buildScratchpadSystemPrompt({ ...speaker, assistantNames: planned.assistantNames, userName: input.names.user, participants: planned.participants, randomReply: planned.randomReply,
+        const system = buildScratchpadSystemPrompt({ ...speaker, assistantNames: planned.assistantNames,
+            storyStudio: planned.storyStudio ? { enabled: true, shared: Boolean(input.manuscript?.trim()), writersRoom: planned.participants.length > 1 || planned.randomReply, userName: input.names.user } : null, userName: input.names.user, participants: planned.participants, randomReply: planned.randomReply,
             characterName: input.names.character, sourceKind: input.source.kind, generalLoreCount: planned.sharedLorebookCount, webSearch: Boolean(planned.webSearch), webPages: Boolean(planned.webPages), imageEditing: imageAvailability.edit === true,
             capabilities: { ...input.capabilities, appSource: Boolean(planned.sourceLookup), persona: planned.sharedPersona, preset: planned.sharedPreset, agents: input.capabilities.agents === true && planned.sharedAgents, authorsNote: input.capabilities.authorsNote === true && planned.sharedAuthorsNote, companionNotes: input.capabilities.companionNotes === true && planned.sharedCompanionNotes, regex: input.capabilities.regex === true && planned.sharedRegex, cssSnippets: input.capabilities.cssSnippets === true && planned.sharedCssSnippets, dialogueColors: input.capabilities.dialogueColors === true && planned.sharedDialogueColors, lore: input.capabilities.lore === true && planned.sharedLorebook, image: Boolean(images), avatar: Boolean(images && planned.targets.length), notebook: Boolean(planned.notebook.text), mewmory: planned.mewmory.correctable === true, shareable: undefined, shareDepth: undefined, ...planned.share }, help: input.help });
         if (planned.rehearsal) system.text = [REHEARSAL_INSTRUCTIONS, speaker.userInstructions].filter(Boolean).join('\n\n');
         const buildMessages = history => buildScratchpadMessages({ system: system.text, context: input.context, notebookContext: planned.notebook.text, history, text: planned.prompt, attachments: planned.attachments, assistant: speaker.assistant, assistantNames: planned.assistantNames,
             userMessageId: planned.userMessageId, summary: planned.summary ? summaryContext(SUMMARY_PLACEHOLDER) : '',
-            pinnedNote: planned.pinnedNote, mewmoryContext: planned.mewmory.text, webSearchPlaceholder: planned.webSearch ? WEB_SEARCH_PLACEHOLDER : '', webPagesPlaceholder: planned.webPages ? WEB_PAGES_PLACEHOLDER : '',
+            pinnedNote: planned.pinnedNote, mewmoryContext: planned.mewmory.text, manuscriptContext: planned.storyStudio ? manuscriptContext(input.manuscript ?? '') : '', webSearchPlaceholder: planned.webSearch ? WEB_SEARCH_PLACEHOLDER : '', webPagesPlaceholder: planned.webPages ? WEB_PAGES_PLACEHOLDER : '',
             sourceLookupPlaceholder: planned.sourceLookup ? SOURCE_LOOKUP_PLACEHOLDER : '' });
         let messages = buildMessages(planned.history);
         // Reserve each speaker's share of the request limit before adding optional pictures.
@@ -394,7 +405,7 @@ export async function acceptScratchpadReply(request, body = {}) {
             userName: names.user, characterName: names.char, rawOptions, preparedMessages, stream: planned.stream, webSearch: planned.webSearch,
             summaryIndex, searchIndex, webPages: planned.webPages, pagesIndex,
             ...(planned.sourceLookup ? { sourceLookup: planned.sourceLookup, sourceIndex } : {}), prefillReply: prefill.reply,
-            ...(planned.rehearsal ? { rehearsal: true } : {}), ...(imageFallback.length ? { imageFallback } : {}), functionTools: preparedMessages && !planned.rehearsal ? scratchpadCharacterTools() : [] };
+            ...(planned.rehearsal ? { rehearsal: true } : {}), ...(planned.storyStudio ? { storyStudio: true } : {}), ...(imageFallback.length ? { imageFallback } : {}), functionTools: preparedMessages && !planned.rehearsal ? scratchpadCharacterTools() : [] };
     }));
     const savedRequest = { source: input.source, sessionId: input.sessionId, summary: planned.summary, ...(replies.length === 1 ? replies[0] : { replies }) };
     if (bytes(JSON.stringify(savedRequest)) > 15 * 1024 * 1024) {
@@ -443,7 +454,7 @@ export async function acceptScratchpadReply(request, body = {}) {
             const contextSource = Object.fromEntries(Object.entries(input.source).filter(([key]) => key !== 'scope'));
             const shared = input.source.kind === 'general' && input.capabilities.character ? { sharedAvatar: input.source.avatar } : {};
             if (!input.regenerate && !input.replyTo) nameFromFirstMessage(session, input.text);
-            const mode = planned.rehearsal ? { rehearsal: true, ...(planned.rehearsalLabel ? { rehearsalLabel: planned.rehearsalLabel } : {}) } : {};
+            const mode = { ...(planned.rehearsal ? { rehearsal: true, ...(planned.rehearsalLabel ? { rehearsalLabel: planned.rehearsalLabel } : {}) } : {}), ...(planned.storyStudio ? { storyStudio: true } : {}) };
             if (!input.regenerate && !input.replyTo) session.messages.push({ id: planned.userMessageId, role: 'user', text: input.text, ...mode, ...(input.attachments.length ? { attachments: input.attachments } : {}), ...(userTokens === undefined ? {} : { token_count: userTokens }), created, contextSource });
             const pending = replies.map(reply => ({ id: reply.replyId, role: 'assistant', text: '', created, contextSource, ...shared,
                 targets: planned.targets, sharedPersona: planned.sharedPersona, sharedPreset: planned.sharedPreset, imageNames: input.names, imagePersonaId: planned.imagePersonaId,
