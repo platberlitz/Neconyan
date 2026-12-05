@@ -205,7 +205,7 @@ const DEFAULT_SETTINGS = Object.freeze({
     depth: 15,
     picked: [],
     notes: [],
-    include: { card: true, persona: true, authorsNote: true, lore: true, preset: false, hidden: false, agents: false, regex: false, cssSnippets: false, dialogueColors: false, mewmory: false, problems: false, appEvidence: false, appSource: false, lastPrompt: false, companionNotes: false },
+    include: { card: true, persona: true, authorsNote: true, lore: true, preset: false, hidden: false, agents: false, regex: false, cssSnippets: false, dialogueColors: false, mewmory: false, problems: false, appEvidence: false, appSource: false, lastPrompt: false, companionNotes: false, allLore: false },
     loreOverrides: {},
     lorebook: '',
     lorebooks: [],
@@ -4289,11 +4289,14 @@ function renderContext({ force = true } = {}) {
         h('ul', { class: 'scratchpad-chip-hints' }, storyHints.map(({ id, label, hint }) => h('li', { id }, h('strong', { text: label }), ' ', h('span', { text: hint })))),
         showLore ? contextDrawer('lore', t`Lorebook entries`, {
             badge: live => {
+                if (live.include?.allLore === true) return t`Every entry`;
                 const count = Object.keys(live.loreOverrides ?? {}).length;
                 return count ? formatInterfaceCount('context_overrides', count, i18n) : t`Auto`;
             },
-            open: Object.keys(settings.loreOverrides ?? {}).length > 0,
-        }, untitled(renderLore(settings, () => restore(true)))) : null);
+            open: include.allLore === true || Object.keys(settings.loreOverrides ?? {}).length > 0,
+        },
+        checkbox(t`Share every entry`, include.allLore === true, value => void updateSettings({ include: { allLore: value } }, { rerenderContext: true }), t`Sends every readable entry in the active lorebooks, not only the ones whose keywords appear. Entries set to Never stay out.`),
+        untitled(renderLore(settings, () => restore(true)))) : null);
 
     const notes = contextDrawer('notes', t`Saved notes`, {
         badge: live => {
@@ -4763,7 +4766,7 @@ function renderLoreEntry(entry) {
     const overrides = currentSettings().loreOverrides ?? {};
     const current = overrides[loreOverrideKey(entry)] ?? 'auto';
     const status = entry.included
-        ? (entry.reason === 'constant' ? t`Shared: always active` : entry.reason === 'always' ? t`Shared: set to Always` : t`Shared: keyword found`)
+        ? (entry.reason === 'constant' ? t`Shared: always active` : entry.reason === 'always' ? t`Shared: set to Always` : entry.reason === 'all' ? t`Shared: every entry is on` : t`Shared: keyword found`)
         : t`Not shared right now`;
     const title = entry.titleFallback ? t`Entry ${entry.uid}` : entry.title;
     const choices = h('div', { class: 'scratchpad-segment', role: 'group', 'aria-label': t`Share ${title}` });

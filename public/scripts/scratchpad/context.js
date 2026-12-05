@@ -475,6 +475,7 @@ export async function collectLore({ source, settings, scanText = '', rehearsalCh
         .filter(entry => entry && !entry.disable && !entry.agentBlacklisted && entry.world !== undefined && entry.uid !== undefined);
     const overrides = settings?.loreOverrides || {};
     const lower = scanText.toLowerCase();
+    const everyEntry = settings?.include?.allLore === true;
     const listed = usable.map(entry => {
         const key = loreOverrideKey(entry);
         const override = overrides[key] || null;
@@ -484,6 +485,7 @@ export async function collectLore({ source, settings, scanText = '', rehearsalCh
         else if (override === 'never') reason = null;
         else if (entry.constant) reason = 'constant';
         else if (keys.some(item => keyMatches(item, scanText, lower))) reason = 'keyword';
+        else if (everyEntry) reason = 'all';
         if (!general && settings?.include?.lore === false) reason = null;
         if (trial && key === trialKey) reason = 'rehearsal';
         return {
@@ -502,14 +504,15 @@ export async function collectLore({ source, settings, scanText = '', rehearsalCh
             ...loreActivation(entry),
         };
     });
-    const rank = { rehearsal: -1, always: 0, constant: 1, keyword: 2 };
+    const rank = { rehearsal: -1, always: 0, constant: 1, keyword: 2, all: 3 };
     const candidates = listed.filter(item => item.reason).sort((a, b) => rank[a.reason] - rank[b.reason]);
     let used = 0;
     let count = 0;
     for (const item of candidates) {
-        if (count >= MAX_LORE_ENTRIES) break;
+        const unlimited = everyEntry || item.reason === 'always' || item.reason === 'rehearsal';
+        if (count >= MAX_LORE_ENTRIES && !unlimited) continue;
         const size = item.content.length;
-        if (used + size > MAX_LORE_CHARS && item.reason !== 'always' && item.reason !== 'rehearsal') continue;
+        if (used + size > MAX_LORE_CHARS && !unlimited) continue;
         item.included = true;
         used += size;
         count += 1;

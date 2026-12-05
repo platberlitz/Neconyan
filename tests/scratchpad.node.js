@@ -63,6 +63,9 @@ test('Companion notes stay off by default, travel in context setups and are read
     assert.equal(store.normaliseSettings({}).include.companionNotes, false);
     assert.equal(store.normaliseSettings({ include: { companionNotes: true } }).include.companionNotes, true);
     assert.equal(store.normaliseSettings({ include: { companionNotes: 'yes' } }).include.companionNotes, false);
+    assert.equal(store.defaultSettings().include.allLore, false);
+    assert.equal(store.normaliseSettings({ include: { allLore: true } }).include.allLore, true);
+    assert.equal(store.normaliseSettings({ include: { allLore: 'yes' } }).include.allLore, false);
     const a = account(t);
     const session = startSession(a, { include: { companionNotes: true } });
     assert.equal(session.settings.include.companionNotes, true);
@@ -1410,7 +1413,7 @@ test('saved context setups keep only portable choices, are account-owned and pro
     assert.deepEqual(saved.setups, [{
         name: 'Lean read',
         settings: {
-            depth: 4, include: { card: false, persona: true, authorsNote: true, lore: true, preset: true, hidden: false, agents: false, regex: false, cssSnippets: false, dialogueColors: false, mewmory: false, problems: false, appEvidence: false, appSource: false, lastPrompt: true, companionNotes: false },
+            depth: 4, include: { card: false, persona: true, authorsNote: true, lore: true, preset: true, hidden: false, agents: false, regex: false, cssSnippets: false, dialogueColors: false, mewmory: false, problems: false, appEvidence: false, appSource: false, lastPrompt: true, companionNotes: false, allLore: false },
             maxTokens: 512, stream: false, webSearch: true, readLinks: true, prefill: 'Ideas:', partialPrefill: '', feedbackTone: 'harsher', compareConnection: null,
         },
     }], 'the shared feedback tone travels, per-assistant tones stay with their session, and compare stays off unless the setup chose it');
