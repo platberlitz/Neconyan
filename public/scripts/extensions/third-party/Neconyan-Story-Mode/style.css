@@ -711,8 +711,9 @@ body.sbstory {
 }
 
 html body.sbstory.sbstory-studio {
-    --sbst-binder-width: clamp(184px, 17vw, 280px);
-    --sbst-inspector-width: clamp(224px, 20vw, 320px);
+    /* At 1280 with the sidebar open: binder ~192, manuscript >= 580, inspector ~262. */
+    --sbst-binder-width: clamp(180px, 15vw, 280px);
+    --sbst-inspector-width: clamp(232px, 20.5vw, 320px);
     --sbst-pane-top: var(--sb-shell-measured-top-offset, var(--sb-topbar-layout-offset, 0px));
     /* Height of the studio header, kept current by studio.js; slide-overs start below it. */
     --sbst-header-height: 44px;
@@ -738,8 +739,81 @@ html body.sbstory.sbstory-studio #chat {
     background-blend-mode: soft-light;
 }
 
+/* The writing dock takes the paper's chrome: the shell's composer, chat bar
+   and Calico panels read these tokens, so they follow light and dark stocks. */
 html body.sbstory.sbstory-studio #form_sheld {
+    --neco-surface: var(--sbst-chrome);
+    --neco-raised: var(--sbst-raised);
+    --neco-ink: var(--sbst-ink);
+    --neco-muted: var(--sbst-muted);
+    --neco-border: var(--sbst-border);
+    --neco-panel-gradient: var(--sbst-chrome);
+    --SmartThemeBodyColor: var(--sbst-ink);
+    --SmartThemeEmColor: var(--sbst-muted);
+    --SmartThemeBorderColor: var(--sbst-border);
+    --SmartThemeBlurTintColor: var(--sbst-chrome);
+    --SmartThemeChatTintColor: var(--sbst-sheet);
+    --sb-shell-border: var(--sbst-border);
+    --sb-shell-surface: var(--sbst-chrome);
+    --sb-composer-surface-bg: var(--sbst-chrome);
+    --sb-composer-surface-base: var(--sbst-chrome);
+    --sb-chatbar-surface-bg: var(--sbst-chrome);
+    --sb-chat-surface-bg: var(--sbst-sheet);
+    --sb-surface-elevated: var(--sbst-raised);
+    --color-surface-strong: var(--sbst-raised);
+    --sb-button-bg: var(--sbst-raised);
+    --sb-button-hover: var(--sbst-tint);
     background-color: var(--sbst-chrome) !important;
+    color: var(--sbst-ink);
+}
+
+/* In the centre column the chat bar is narrower than the shell expects: it
+   wraps the chat management buttons onto a second line instead of scrolling
+   them out of view and squeezing the chat picker and search. */
+html body.sbstory.sbstory-studio #form_sheld #sb-bottom-chat-bar {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    overflow-x: visible;
+}
+
+html body.sbstory.sbstory-studio #form_sheld #sb-bottom-chat-bar #sb-bottom-chat-picker-button {
+    flex: 0 1 180px;
+}
+
+html body.sbstory.sbstory-studio #form_sheld #sb-bottom-chat-bar .sb-bottom-chat-search-field {
+    flex: 1 1 140px;
+}
+
+html body.sbstory.sbstory-studio #form_sheld #sb-bottom-chat-bar .sb-bottom-chat-nav-actions {
+    padding-inline-end: 0;
+    border-inline-end: 0;
+}
+
+/* Faded or ginger labels drop below AA on light paper; use the paper's muted ink. */
+html body.sbstory.sbstory-studio #form_sheld #sbstory-bar .sbstory-words {
+    opacity: 1;
+    color: var(--sbst-muted);
+}
+
+html body.sbstory.sbstory-studio #form_sheld #send_form.no-connection #neconyan_connect_button {
+    color: var(--sbst-ink);
+}
+
+/* Calico's cat ears and sleeping cats sit on the dock and between passages;
+   on the manuscript they cover Continue, the word count and prose. */
+html body.sbstory.sbstory-studio :is(#form_sheld, #send_form).neconyan-cat-panel::before,
+html body.sbstory.sbstory-studio :is(#form_sheld, #send_form).neconyan-cat-panel::after,
+html body.sbstory.sbstory-studio #chat .mes > .neconyan-message-sleeper {
+    display: none !important;
+}
+
+html body.sbstory.sbstory-studio #chat .mes.mes.mes[mesid] {
+    margin-top: 0 !important;
+}
+
+html body.sbstory.sbstory-studio #chat {
+    padding-top: 28px !important;
+    scroll-padding-top: 28px;
 }
 
 html body.sbstory.sbstory-studio #chat .mes:not(.smallSysMes):not(.displayNone):not([hidden]) {
@@ -756,9 +830,50 @@ html body.sbstory.sbstory-studio #chat .mes:not(.smallSysMes) .mes_text p {
     line-height: var(--sbst-leading) !important;
 }
 
+/* Paper & Type font reaches every prose node, so chat styles that set a font
+   on paragraphs or inline runs cannot pull the manuscript back to their own. */
 html body.sbstory.sbstory-studio[data-sbstory-font] #chat .mes .mes_text,
+html body.sbstory.sbstory-studio[data-sbstory-font] #chat .mes .mes_text :is(p, li, blockquote, q, em, i, strong, b, span, font, h1, h2, h3, h4, h5, h6),
 html body.sbstory.sbstory-studio[data-sbstory-font] #chat .mes .edit_textarea {
     font-family: var(--sbst-font) !important;
+}
+
+/* Message controls step out of the prose: with a mouse they wait on a small
+   paper panel at the passage's top corner until the passage is hovered or focused. */
+html body.sbstory.sbstory-studio #chat .mes:not(.smallSysMes) .mes_buttons {
+    --SmartThemeBodyColor: var(--sbst-ink);
+    color: var(--sbst-muted);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    html body.sbstory.sbstory-studio #chat .mes:not(.smallSysMes) {
+        position: relative;
+    }
+
+    html body.sbstory.sbstory-studio:not(.expandMessageActions) #chat .mes:not(.smallSysMes):not(.is_editing) .ch_name {
+        position: absolute;
+        inset-block-start: 0;
+        inset-inline-end: 12px;
+        float: none;
+        z-index: 2;
+        pointer-events: none;
+    }
+
+    html body.sbstory.sbstory-studio:not(.expandMessageActions) #chat .mes:not(.smallSysMes):not(.is_editing) .mes_buttons {
+        padding: 2px 4px;
+        border: 1px solid var(--sbst-border);
+        border-radius: var(--sb-radius-button, 10px);
+        background: var(--sbst-raised);
+        box-shadow: 0 4px 14px color-mix(in srgb, var(--sbst-ink) 14%, transparent);
+        translate: 0 -55%;
+        opacity: 0;
+        pointer-events: none;
+    }
+
+    html body.sbstory.sbstory-studio:not(.expandMessageActions) #chat .mes:not(.smallSysMes):is(:hover, :focus-within) .mes_buttons {
+        opacity: 1;
+        pointer-events: auto;
+    }
 }
 
 /* Book indent: paragraphs open with an indent and no gap; the first after a heading or a speaker stays flush. */
@@ -1082,6 +1197,12 @@ html body.sbstory.sbstory-studio #sbstory-studio-header {
 .sbstory-scrim:focus-visible {
     outline: 2px solid var(--neco-ginger);
     outline-offset: 2px;
+}
+
+/* The header is a tight bar; an inset ring stays whole at its edges. */
+#sbstory-studio-header :is(.menu_button, button, select, a):focus-visible {
+    outline: 2px solid var(--neco-ginger);
+    outline-offset: -2px;
 }
 
 .sbstory-mini {
@@ -1981,17 +2102,33 @@ html body.sbstory.sbstory-studio #sbstory-binder {
     overflow-wrap: break-word;
 }
 
-.sbstory-diff-body del {
-    background: color-mix(in srgb, var(--sb-color-danger, #fb7185) 18%, transparent);
+/* Removed words read rose and struck through, added words sage; both keep the
+   paper's ink, so the tint never decides contrast on light or dark stock. */
+.sbstory-diff-body :is(del, ins) {
+    padding: 0 2px;
+    border-radius: 3px;
     color: inherit;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+}
+
+.sbstory-diff-body del {
+    background: color-mix(in srgb, var(--sb-color-danger, #e11d48) 16%, transparent);
     text-decoration: line-through;
-    text-decoration-color: color-mix(in srgb, var(--sb-color-danger, #fb7185) 70%, transparent);
+    text-decoration-thickness: 1.5px;
+    text-decoration-color: color-mix(in srgb, var(--sb-color-danger, #e11d48) 75%, var(--sbst-ink, currentColor));
 }
 
 .sbstory-diff-body ins {
-    background: color-mix(in srgb, var(--neco-ginger) 22%, transparent);
-    color: inherit;
+    background: color-mix(in srgb, var(--sb-color-success, #4f9a62) 24%, transparent);
     text-decoration: none;
+    box-shadow: inset 0 -1.5px 0 color-mix(in srgb, var(--sb-color-success, #4f9a62) 70%, transparent);
+}
+
+/* A replacement is a removal and an insertion with no text between them;
+   src/selection.js marks the second one so the pair never fuses into one word. */
+.sbstory-diff-body .sbstory-diff-joined {
+    margin-inline-start: 0.3em;
 }
 
 .sbstory-diff-clean del {

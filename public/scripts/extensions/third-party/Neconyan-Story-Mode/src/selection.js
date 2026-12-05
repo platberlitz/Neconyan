@@ -12,6 +12,7 @@ import * as api from './api.js';
 import { TONES } from './core.js';
 import { diffStats, diffWords } from './diff.js';
 import { button, floatRoot, hideFloat, isFloatOpen, onDismiss, placeFixed, showFloat, viewportRect } from './dom.js';
+import { STUDIO_MOUNTS } from './studio.js';
 import { mapRenderedRange } from './textmap.js';
 
 /** The actions on the toolbar, in order. `kind` is the transform api.transformSelection runs. */
@@ -243,13 +244,30 @@ export function editorAnchor(textarea, start, end) {
     }
 }
 
+/** Bottom edge of the studio header, which floating surfaces must stay below. */
+export function studioChromeBottom() {
+    const header = document.getElementById(STUDIO_MOUNTS.header);
+    if (!header || header.hidden) return 0;
+    const rect = header.getBoundingClientRect();
+    return rect.height > 0 ? rect.bottom : 0;
+}
+
 function placeToolbar() {
     if (!current) return;
-    placeFixed(toolbar, anchorFor(current) ?? viewportCenter(), { prefer: 'above', align: 'center', gap: 8, margin: 8 });
+    placeFixed(toolbar, anchorFor(current) ?? viewportCenter(), { prefer: 'above', align: 'center', gap: 8, margin: 8, minTop: studioChromeBottom() });
 }
 
 function placePreview() {
-    placeFixed(preview, anchorFor(current) ?? previewSelection?.rect ?? viewportCenter(), { prefer: 'below', align: 'center', gap: 8, margin: 8 });
+    const anchor = anchorFor(current) ?? previewSelection?.rect ?? viewportCenter();
+    placeFixed(preview, belowToolbar(anchor), { prefer: 'below', align: 'center', gap: 8, margin: 8, minTop: studioChromeBottom() });
+}
+
+/** A toolbar that had to drop below the selection pushes the preview down with it, so neither covers the other. */
+function belowToolbar(anchor) {
+    if (!isFloatOpen(toolbar)) return anchor;
+    const bar = toolbar.getBoundingClientRect();
+    if (bar.height <= 0 || bar.top < anchor.bottom) return anchor;
+    return { left: anchor.left, right: anchor.right, width: anchor.width, top: anchor.top, bottom: bar.bottom, height: bar.bottom - anchor.top };
 }
 
 /** Keeps the open surfaces beside the selection while the page, the keyboard or the pinch zoom moves. */
@@ -500,6 +518,7 @@ export async function run(kind, { tone = '', instruction: text = instruction } =
             job = null;
             api.setTransformBusy(false);
             if (isFloatOpen(toolbar)) showToolbar();
+            if (isFloatOpen(preview)) placePreview();
         }
     }
 }
@@ -539,9 +558,16 @@ function renderPreviewBody() {
         return;
     }
     body.classList.remove('sbstory-diff-clean');
+    let previous = 'same';
     for (const segment of versionDiff(previewSelection?.text, version)) {
         if (segment.type === 'same') body.append(document.createTextNode(segment.text));
-        else body.append(Object.assign(document.createElement(segment.type === 'del' ? 'del' : 'ins'), { textContent: segment.text }));
+        else {
+            const mark = Object.assign(document.createElement(segment.type === 'del' ? 'del' : 'ins'), { textContent: segment.text });
+            // A removal and its replacement side by side get a small gap so they never read as one word.
+            if (previous !== 'same' && previous !== segment.type) mark.className = 'sbstory-diff-joined';
+            body.append(mark);
+        }
+        previous = segment.type;
     }
 }
 
@@ -690,7 +716,7 @@ function showNotice(target) {
     notice.querySelector('.sbstory-notice-text').textContent = 'Replaced.';
     notice.querySelector('.sbstory-notice-undo').hidden = !api.canUndoSelectionEdit?.();
     showFloat(notice);
-    placeFixed(notice, target.rect ?? viewportCenter(), { prefer: 'below', align: 'center', gap: 8, margin: 8 });
+    placeFixed(notice, target.rect ?? viewportCenter(), { prefer: 'below', align: 'center', gap: 8, margin: 8, minTop: studioChromeBottom() });
     stopNoticeDismiss?.();
     stopNoticeDismiss = onDismiss(notice, hideNotice, { anchors: [toolbar] });
     clearTimeout(noticeTimer);

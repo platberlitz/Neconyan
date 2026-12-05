@@ -50,11 +50,38 @@
 #sbstory-inspector-workshop .sbstory-workshop-chips {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 4px;
 }
 
 #sbstory-inspector-workshop .sbstory-workshop-personas .sbstory-workshop-persona {
     font-weight: 600;
+}
+
+/* Personas and quick asks are compact pills that wrap several to a row in the
+   narrow inspector column, leaving the notes room to show. Phones and touch
+   screens raise them back to 44px below. */
+body.sbstory #sbstory-inspector-workshop :is(.sbstory-workshop-personas, .sbstory-workshop-chips) .menu_button.sbstory-chip {
+    flex: 0 1 auto;
+    width: auto;
+    min-width: 0;
+    min-height: 30px;
+    margin: 0;
+    gap: 5px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 0.78em;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+
+body.sbstory #sbstory-inspector-workshop .sbstory-workshop-personas .sbstory-workshop-portrait {
+    width: 20px;
+    height: 20px;
+}
+
+body.sbstory #sbstory-inspector-workshop .sbstory-workshop-personas .sbstory-workshop-room-portrait {
+    width: 16px;
+    height: 16px;
 }
 
 #sbstory-inspector-workshop .sbstory-workshop-threadbar {
@@ -130,7 +157,7 @@
     flex: 1 1 auto;
     flex-direction: column;
     gap: 10px;
-    min-height: 180px;
+    min-height: 160px;
     padding-right: 2px;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -142,6 +169,13 @@
     color: var(--sbst-muted);
     font-size: 0.92em;
     text-align: center;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-messages > .sbstory-workshop-empty:only-child {
+    margin: 16px 12px;
+    padding: 14px 12px;
+    border: 1px dashed var(--sbst-border);
+    border-radius: var(--sb-radius-button, 10px);
 }
 
 #sbstory-inspector-workshop .sbstory-workshop-turn,
@@ -637,6 +671,11 @@ body.sbstory #sbstory-inspector-workshop .menu_button:is(.sbstory-workshop-send,
 
     body.sbstory #sbstory-inspector-workshop .menu_button:is(.sbstory-workshop-button, .sbstory-workshop-send, .sbstory-workshop-apply, .sbstory-workshop-persona, .sbstory-workshop-quick):not(.is-stop):not(.disabled):not([disabled]) {
         min-height: 44px;
+    }
+
+    body.sbstory #sbstory-inspector-workshop :is(.sbstory-workshop-personas, .sbstory-workshop-chips) .menu_button.sbstory-chip {
+        padding: 4px 12px;
+        font-size: 0.88em;
     }
 }
 

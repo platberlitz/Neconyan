@@ -120,9 +120,12 @@ function clamp(low, value, high) {
 /**
  * Places a fixed surface beside a rectangle (a selection or a button), inside the visual viewport.
  * It prefers the requested side and flips when that side is cut off by the keyboard or screen edge.
+ * `minTop` keeps it below fixed chrome (such as the studio header) that it must not cover.
  */
-export function placeFixed(node, anchor, { prefer = 'below', align = 'center', gap = 8, margin = 8 } = {}) {
-    const view = viewportRect();
+export function placeFixed(node, anchor, { prefer = 'below', align = 'center', gap = 8, margin = 8, minTop = 0 } = {}) {
+    const screen = viewportRect();
+    const ceiling = Math.min(Math.max(screen.top, Number(minTop) || 0), screen.bottom - margin * 2);
+    const view = { ...screen, top: ceiling, height: screen.bottom - ceiling };
     node.style.maxWidth = `${Math.max(160, Math.floor(view.width - margin * 2))}px`;
     node.style.maxHeight = `${Math.max(160, Math.floor(view.height - margin * 2))}px`;
     const width = node.offsetWidth;

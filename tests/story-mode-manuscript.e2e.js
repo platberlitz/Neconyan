@@ -9,7 +9,7 @@ for (const width of [393, 1280]) {
     test.describe(`Story manuscript at ${width}px`, () => {
         test.use({ viewport: { width, height: width === 393 ? 852 : 900 }, hasTouch: width === 393, isMobile: width === 393 });
 
-        test('joins prose, keeps only end sleepers and still opens the editor', async ({ page }) => {
+        test('joins prose, rests the sleepers and still opens the editor', async ({ page }) => {
             await page.route('**/api/settings/save', route => acknowledgeSettingsSave(route));
             await openQuietChatForSmoke(page);
             const skip = page.locator('[data-tour-coach-skip]');
@@ -42,10 +42,10 @@ for (const width of [393, 1280]) {
             const rows = page.locator('#chat > .mes');
             await expect(rows).toHaveCount(5);
             await expect(rows.nth(2)).toHaveAttribute('data-sbstory-join', '');
+            // The Studio manuscript is one sheet, so no sleeping cat sits on a passage.
             for (let i = 0; i < 5; i++) {
-                const end = i === 0 || i === 4;
-                await expect(rows.nth(i)).toHaveCSS('margin-top', end ? '44px' : '0px');
-                await expect(rows.nth(i).locator(':scope > .neconyan-message-sleeper')).toHaveCSS('display', end ? 'block' : 'none');
+                await expect(rows.nth(i)).toHaveCSS('margin-top', '0px');
+                await expect(rows.nth(i).locator(':scope > .neconyan-message-sleeper')).toHaveCSS('display', 'none');
                 // Manuscript paragraphs drop the chat bubble frame from flat chat styles.
                 const block = rows.nth(i).locator('.mes_block');
                 await expect(block).toHaveCSS('border-top-width', '0px');
@@ -63,6 +63,12 @@ for (const width of [393, 1280]) {
                 await page.locator('#send_textarea').focus();
                 await rows.first().locator('.mes_text').tap();
             } else {
+                // Message actions float over the passage corner only while it is hovered.
+                const actions = rows.first().locator('.mes_buttons');
+                await page.mouse.move(1, 1);
+                await expect(actions).toHaveCSS('opacity', '0');
+                await rows.first().hover();
+                await expect(actions).toHaveCSS('opacity', '1');
                 await rows.first().locator('.mes_text').click();
             }
             await expect(rows.first().locator('.edit_textarea')).toBeVisible();
@@ -155,6 +161,9 @@ for (const width of [393, 1280]) {
             const box = await toolbar.boundingBox();
             expect(box.x).toBeGreaterThanOrEqual(0);
             expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+            // The toolbar never covers the Studio header; near the top it drops below the selection.
+            const headerBottom = await page.locator('#sbstory-studio-header').evaluate(node => node.getBoundingClientRect().bottom);
+            expect(box.y).toBeGreaterThanOrEqual(headerBottom + 8);
 
             // The preview shows a word diff, keeps every version and replaces only the selected words.
             await toolbar.locator('.sbstory-tool', { hasText: 'Rewrite' }).click();
@@ -162,6 +171,13 @@ for (const width of [393, 1280]) {
             await expect(preview).toBeVisible();
             await expect(preview.locator('.sbstory-diff-body ins').first()).toBeVisible();
             await expect(preview.locator('.sbstory-diff-body del').first()).toBeVisible();
+            // A replacement that follows a removed word keeps a gap so the pair never reads as one word.
+            const joined = preview.locator('.sbstory-diff-body del + ins.sbstory-diff-joined').last();
+            await expect(joined).toHaveText('slid');
+            expect(parseFloat(await joined.evaluate(node => window.getComputedStyle(node).marginInlineStart))).toBeGreaterThan(2);
+            const toolbarBox = await toolbar.boundingBox();
+            const previewBox = await preview.boundingBox();
+            expect(previewBox.y >= toolbarBox.y + toolbarBox.height || previewBox.y + previewBox.height <= toolbarBox.y).toBe(true);
             await preview.locator('.sbstory-diff-again').click();
             await expect(preview.locator('.sbstory-diff-count')).toContainText('2');
             await preview.locator('.sbstory-diff-accept').click();

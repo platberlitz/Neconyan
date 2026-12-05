@@ -241,6 +241,25 @@ describe('request routing contracts', () => {
         expect(dom).toContain('{ distance: 0 }');
     });
 
+    it('keeps the selection toolbar and preview below the studio header', () => {
+        const dom = source('src/dom.js');
+        const [, params, body] = dom.match(/export function placeFixed\(([^)]*\} = \{\})\) \{([\s\S]*?)\n\}/);
+        const clamp = (low, value, high) => Math.min(high, Math.max(low, value));
+        const viewportRect = () => ({ left: 0, top: 0, right: 1280, bottom: 900, width: 1280, height: 900 });
+        const placeFixed = new Function('viewportRect', 'clamp', `return function placeFixed(${params}) {${body}\n};`)(viewportRect, clamp);
+        const node = () => ({ style: {}, offsetWidth: 600, offsetHeight: 54 });
+        const firstLine = { left: 500, right: 800, width: 300, top: 130, bottom: 150, height: 20 };
+        // Without a ceiling the toolbar would sit over the header at y 68.
+        expect(placeFixed(node(), firstLine, { prefer: 'above' }).top).toBe(68);
+        // With the header bottom as the ceiling it flips below the selection instead.
+        expect(placeFixed(node(), firstLine, { prefer: 'above', minTop: 99 }).top).toBe(158);
+        const tall = { style: {}, offsetWidth: 600, offsetHeight: 840 };
+        expect(placeFixed(tall, firstLine, { prefer: 'below', minTop: 99 }).top).toBeGreaterThanOrEqual(107);
+        const selection = source('src/selection.js');
+        expect(selection.match(/minTop: studioChromeBottom\(\)/g).length).toBeGreaterThanOrEqual(3);
+        expect(selection).toContain('STUDIO_MOUNTS.header');
+    });
+
     it('writes toggle buttons as aria-pressed true or false, never an empty attribute', () => {
         const dom = source('src/dom.js');
         expect(dom.match(/'aria-pressed': pressedValue\(pressed\)/g)).toHaveLength(2);
