@@ -140,6 +140,40 @@ for (const phone of [false, true]) {
         await page.locator('.scratchpad-editor-actions button', { hasText: 'Cancel' }).click();
         await expect(page.locator('.scratchpad-editor-actions')).toBeHidden();
 
+        // A generated picture that can become an avatar has two links and a review button. In a
+        // picture column that is too narrow for all three, the links pair up and the review takes
+        // the whole line, both lines one height. Only the image card is substituted.
+        const pictureRow = '.scratchpad-generated-actions';
+        await page.evaluate((selector) => {
+            const card = document.createElement('div');
+            card.className = 'scratchpad-change scratchpad-image-card';
+            const pictures = document.createElement('div');
+            pictures.className = 'scratchpad-generated-images';
+            pictures.style.width = '216px';
+            const figure = document.createElement('figure');
+            figure.className = 'scratchpad-generated-figure';
+            const row = document.createElement('figcaption');
+            row.className = selector.slice(1);
+            for (const [tag, text, className] of [['a', 'Open', 'scratchpad-button scratchpad-image-link'], ['a', 'Download', 'scratchpad-button scratchpad-image-link'], ['button', 'Use as avatar', 'menu_button scratchpad-button']]) {
+                const item = document.createElement(tag);
+                item.className = className;
+                item.textContent = text;
+                if (tag === 'a') item.href = '#';
+                row.append(item);
+            }
+            figure.append(row);
+            pictures.append(figure);
+            card.append(pictures);
+            document.querySelector('.scratchpad-message.is-assistant').append(card);
+        }, pictureRow);
+        await expect(page.locator(pictureRow)).toBeVisible();
+        await expectOneSet(page, pictureRow);
+        // The review takes the whole line below the pair of links.
+        expect(await page.locator(pictureRow).evaluate((row) => {
+            const [open, download, review] = [...row.children].map(item => item.getBoundingClientRect().width);
+            return review > open + download;
+        })).toBe(true);
+
         // The stops of the compose menu match, once it is open.
         await page.locator('.scratchpad-compose-row .scratchpad-plus').click();
         await expect(page.locator('#scratchpad-compose-menu')).toBeVisible();

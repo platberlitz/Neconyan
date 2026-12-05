@@ -2851,6 +2851,9 @@ body.reduced-motion .scratchpad-talk[data-hearing="true"] .scratchpad-talk-level
     text-align: center;
     white-space: normal;
     overflow-wrap: break-word;
+    /* Links inherit a taller line than buttons; on separate lines of a wrapped row that left
+       them a pixel apart. */
+    line-height: 1.2;
 }
 
 /* The message editor sits in a bubble that hugs its text; its pair still needs room. */
