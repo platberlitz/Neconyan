@@ -99,13 +99,35 @@ function isConfirmedFailure(error) {
     return error.status >= 400 && (error.status < 500 || (error.code?.startsWith?.('SCRATCHPAD_') && error.code !== 'SCRATCHPAD_FAILED'));
 }
 
-/** Retry an uncertain acceptance with its original identity and context. */
-export async function sendReply(body) {
+// A Story Studio manuscript can be 1.5 MiB, so the key carries a short fingerprint of its text instead of a copy.
+function manuscriptFingerprint(manuscript) {
+    let hash = 0x811c9dc5;
+    for (let index = 0; index < manuscript.length; index++) {
+        hash ^= manuscript.charCodeAt(index);
+        hash = Math.imul(hash, 0x01000193) >>> 0;
+    }
+    return `${manuscript.length}:${hash.toString(36)}`;
+}
+
+/**
+ * Names the reply that a retry may reuse: the same account, session, text and mode,
+ * carrying the same Story Studio manuscript.
+ */
+export function replyRetryKey(body, userHandle = getCurrentUserHandle()) {
     const source = body.source;
     const generalContext = source?.kind === 'general' ? [source.avatar || '', source.contextMode || '', source.personaId || ''] : [];
-    const key = JSON.stringify([getCurrentUserHandle(), source?.kind, source?.key, generalContext, body.sessionId,
-        body.regenerate || '', body.text || '', body.attachments ?? [], body.replyTo || '', body.discuss === true, body.rehearsal === true]);
+    const studio = body?.storyStudio === true;
+    return JSON.stringify([userHandle, source?.kind, source?.key, generalContext, body?.sessionId,
+        body?.regenerate || '', body?.text || '', body?.attachments ?? [], body?.replyTo || '', body?.discuss === true, body?.rehearsal === true,
+        studio, studio && typeof body.manuscript === 'string' ? manuscriptFingerprint(body.manuscript) : '']);
+}
+
+/** Retry an uncertain acceptance with its original identity and context. */
+export async function sendReply(body) {
+    const key = replyRetryKey(body);
     let request = unconfirmedSends.get(key);
+    // Fingerprints can collide, so a stored request is reused only when it holds the very same manuscript.
+    if (request && request.manuscript !== body.manuscript) request = undefined;
     if (!request) {
         if (unconfirmedSends.size >= MAX_UNCONFIRMED_SENDS) {
             throw new ScratchpadRequestError(uiText('Several replies could not be confirmed. Reload the page and check those sessions before sending more.'));

@@ -1,0 +1,641 @@
+/* ---------------------------------------------------------------- Story Studio Workshop
+   Loaded on demand by src/workshop.js from the Studio's Workshop tab, so it is
+   never part of the blocking stylesheet budget. Colours come from the paper
+   stock (--sbst-*) and the accent (--neco-ginger); no fixed hex except the
+   accent text fallback the studio already uses. */
+
+#sbstory-inspector-workshop .sbstory-workshop {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 100%;
+    color: var(--sbst-ink);
+    font-family: var(--sbst-font);
+    font-size: 1rem;
+    line-height: var(--sbst-leading, 1.6);
+}
+
+#sbstory-inspector-workshop .sbstory-workshop [hidden] {
+    display: none;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-portrait {
+    width: 24px;
+    height: 24px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    object-fit: cover;
+    background: var(--sbst-raised);
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-room-portraits {
+    display: inline-flex;
+    flex: 0 0 auto;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-room-portrait {
+    width: 18px;
+    height: 18px;
+    margin-left: -6px;
+    border: 1px solid var(--sbst-raised);
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-room-portrait:first-child {
+    margin-left: 0;
+}
+
+/* ---------------------------------------------------------------- who to ask, threads, quick asks */
+
+#sbstory-inspector-workshop .sbstory-workshop-personas,
+#sbstory-inspector-workshop .sbstory-workshop-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-personas .sbstory-workshop-persona {
+    font-weight: 600;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-threadbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-thread-select {
+    flex: 1 1 140px;
+    min-width: 0;
+    min-height: 36px;
+    padding: 4px 28px 4px 10px;
+    border: 1px solid var(--sbst-border);
+    border-radius: var(--sb-radius-button, 10px);
+    background-color: var(--sbst-raised);
+    color: var(--sbst-ink);
+    font-family: var(--sbst-font);
+    font-size: 0.92em;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-confirm {
+    display: flex;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border-radius: var(--sb-radius-button, 10px);
+    background: var(--sbst-tint);
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-confirm-yes {
+    border-color: var(--sb-color-danger, var(--sbst-border));
+    color: var(--sb-color-danger, var(--sbst-ink));
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-confirm-text {
+    flex: 1 1 120px;
+    font-size: 0.92em;
+}
+
+/* ---------------------------------------------------------------- notes */
+
+#sbstory-inspector-workshop .sbstory-workshop-messages {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 180px;
+    padding-right: 2px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-empty {
+    margin: 12px 0;
+    color: var(--sbst-muted);
+    font-size: 0.92em;
+    text-align: center;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-turn,
+#sbstory-inspector-workshop .sbstory-workshop-note {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--sbst-border);
+    border-radius: 12px;
+    background: var(--sbst-sheet);
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-turn {
+    gap: 10px;
+    border-style: dashed;
+    background: transparent;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-turn-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    color: var(--sbst-muted);
+    font-size: 0.85em;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-note[data-sbstory-persona='miso'] {
+    border-inline-start: 3px solid var(--sbst-accent);
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-note[data-sbstory-persona='taro'] {
+    border-inline-start: 3px solid color-mix(in srgb, var(--neco-ginger) 55%, var(--sbst-ink));
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-note[data-sbstory-persona='nori'] {
+    border-inline-start: 3px solid color-mix(in srgb, var(--neco-ginger) 30%, var(--sbst-ink));
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-user {
+    align-self: flex-end;
+    max-width: 88%;
+    padding: 8px 12px;
+    border-radius: 14px 14px 4px 14px;
+    background: color-mix(in srgb, var(--neco-ginger) 18%, var(--sbst-raised));
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-user-text {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-note-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-note-name {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-note-state,
+#sbstory-inspector-workshop .sbstory-workshop-step-state {
+    color: var(--sbst-muted);
+    font-size: 0.85em;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-note-state:not(:empty)::before,
+#sbstory-inspector-workshop .sbstory-workshop-step.is-streaming .sbstory-workshop-step-state::before {
+    content: '';
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: var(--neco-ginger);
+    vertical-align: middle;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-note-error,
+#sbstory-inspector-workshop .sbstory-workshop-preview-error {
+    margin: 0;
+    color: var(--sb-color-danger, var(--sbst-ink));
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-thinking {
+    margin: 0;
+    color: var(--sbst-muted);
+    font-style: italic;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-steps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    margin: 0;
+    padding: 8px 12px;
+    list-style: none;
+    border: 1px solid var(--sbst-border);
+    border-radius: 12px;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-step {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.88em;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-step .sbstory-workshop-portrait {
+    width: 18px;
+    height: 18px;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-step.is-failed .sbstory-workshop-step-state {
+    color: var(--sb-color-danger, var(--sbst-ink));
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-step.is-skipped,
+#sbstory-inspector-workshop .sbstory-workshop-step.is-queued {
+    opacity: 0.7;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-markdown {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-markdown > :first-child {
+    margin-top: 0;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-markdown > :last-child {
+    margin-bottom: 0;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-p {
+    margin: 0 0 0.6em;
+    white-space: pre-wrap;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-heading {
+    margin: 0.9em 0 0.4em;
+    font-weight: 700;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-heading.is-level-1,
+#sbstory-inspector-workshop .sbstory-workshop-heading.is-level-2 {
+    font-size: 1.08em;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0 0 0.6em;
+    padding-inline-start: 1.4em;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-item-text {
+    flex: 1 1 200px;
+    min-width: 0;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-quote {
+    margin: 0 0 0.6em;
+    padding: 4px 10px;
+    border-inline-start: 3px solid var(--sbst-accent);
+    color: var(--sbst-muted);
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-hr {
+    margin: 10px 0;
+    border: 0;
+    border-top: 1px solid var(--sbst-border);
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-link {
+    color: var(--neco-ginger);
+    text-decoration: underline;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-code:not(.sbstory-workshop-pre) {
+    padding: 1px 5px;
+    border-radius: 5px;
+    background: var(--sbst-raised);
+    font-family: var(--hypr-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    font-size: 0.9em;
+}
+
+/* ---------------------------------------------------------------- fenced code: copy icon top-right, handoffs */
+
+#sbstory-inspector-workshop .sbstory-workshop-code {
+    display: flow-root;
+    container-type: inline-size;
+    margin: 0 0 0.6em;
+    border: 1px solid var(--sbst-border);
+    border-radius: 10px;
+    background: var(--sbst-raised);
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-code .sbstory-workshop-copy {
+    float: right;
+    margin: 4px 4px 4px 8px;
+}
+
+/* In the narrow inspector column a floating button would squeeze the code to
+   a word a line, so the button takes its own row above it instead. */
+@container (max-width: 259px) {
+    #sbstory-inspector-workshop .sbstory-workshop-code .sbstory-workshop-copy {
+        float: none;
+        margin: 4px 4px 0 auto;
+    }
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-pre {
+    margin: 0;
+    padding: 10px 12px;
+    max-height: 360px;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-family: var(--hypr-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    font-size: 0.88em;
+    line-height: 1.5;
+    background: transparent;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-code > .sbstory-workshop-revision-card,
+#sbstory-inspector-workshop .sbstory-workshop-code > .sbstory-workshop-beat-all {
+    margin: 8px 8px 0 12px;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-code > .sbstory-workshop-beat-all {
+    float: right;
+    clear: right;
+    margin: 0 4px 4px 8px;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-revision-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--sbst-sheet);
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-revision-reason,
+#sbstory-inspector-workshop .sbstory-workshop-change,
+#sbstory-inspector-workshop .sbstory-workshop-preview-reason {
+    margin: 0;
+    font-size: 0.92em;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-change-kind {
+    font-weight: 600;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-change ins,
+#sbstory-inspector-workshop .sbstory-workshop-change del {
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-change ins {
+    background: color-mix(in srgb, var(--sb-color-success, var(--neco-ginger)) 24%, transparent);
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-change del {
+    background: color-mix(in srgb, var(--sb-color-danger, var(--sbst-muted)) 22%, transparent);
+    color: var(--sbst-muted);
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-change-arrow {
+    color: var(--sbst-muted);
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-actions:empty {
+    display: none;
+}
+
+/* ---------------------------------------------------------------- revision preview */
+
+#sbstory-inspector-workshop .sbstory-workshop-revision {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--neco-ginger);
+    border-radius: 12px;
+    background: var(--sbst-sheet);
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-preview-title {
+    margin: 0;
+    font-weight: 700;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-preview-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-preview-item {
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--sbst-raised);
+    font-size: 0.92em;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-preview-item.is-failed {
+    border: 1px solid var(--sb-color-danger, var(--sbst-border));
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-preview-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+/* ---------------------------------------------------------------- composer and status */
+
+#sbstory-inspector-workshop .sbstory-workshop-composer {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    position: sticky;
+    bottom: 0;
+    padding-top: 6px;
+    background: var(--sbst-desk);
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 84px;
+    max-height: 40vh;
+    padding: 8px 10px;
+    resize: vertical;
+    border: 1px solid var(--sbst-border);
+    border-radius: 10px;
+    background-color: var(--sbst-sheet);
+    color: var(--sbst-ink);
+    font-family: var(--sbst-font);
+    font-size: 1em;
+    line-height: var(--sbst-leading, 1.6);
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-input:focus-visible,
+#sbstory-inspector-workshop .sbstory-workshop-thread-select:focus-visible {
+    outline: 2px solid var(--neco-ginger);
+    outline-offset: 1px;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-status {
+    min-height: 1.4em;
+    margin: 0;
+    color: var(--sbst-muted);
+    font-size: 0.88em;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-status.is-error {
+    color: var(--sb-color-danger, var(--sbst-ink));
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-status.is-busy::before {
+    content: '';
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: var(--neco-ginger);
+    vertical-align: middle;
+}
+
+#sbstory-inspector-workshop .sbstory-workshop-clipboard {
+    position: fixed;
+    top: 0;
+    left: -9999px;
+    opacity: 0;
+}
+
+/* ---------------------------------------------------------------- buttons follow the paper and the accent
+   The host repaints every .menu_button with the app theme and the studio
+   restates its own fills behind #sheld, so the Workshop states its fills at a
+   higher weight, as the studio does. Nothing here carries a hex colour. */
+
+body.sbstory #sbstory-inspector-workshop .menu_button.sbstory-workshop-button:not(.disabled):not([disabled]),
+body.sbstory #sbstory-inspector-workshop .menu_button.sbstory-workshop-send.is-stop:not(.disabled):not([disabled]) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 4px 10px;
+    border: 1px solid var(--sbst-border);
+    border-radius: var(--sb-radius-button, 10px);
+    background: var(--sbst-raised);
+    box-shadow: none;
+    color: var(--sbst-ink);
+    font-family: var(--sbst-font);
+    font-size: 0.88em;
+    line-height: 1.2;
+}
+
+body.sbstory #sbstory-inspector-workshop .menu_button.sbstory-workshop-button:not(.disabled):not([disabled]):hover,
+body.sbstory #sbstory-inspector-workshop .menu_button.sbstory-workshop-send.is-stop:not(.disabled):not([disabled]):hover {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 12%, var(--sbst-raised));
+    color: var(--sbst-ink);
+}
+
+body.sbstory #sbstory-inspector-workshop .menu_button.sbstory-workshop-button:focus-visible,
+body.sbstory #sbstory-inspector-workshop .menu_button.sbstory-workshop-send:focus-visible {
+    outline: 2px solid var(--neco-ginger);
+    outline-offset: 2px;
+}
+
+body.sbstory #sbstory-inspector-workshop .menu_button.sbstory-workshop-button:is(.disabled, [disabled]),
+body.sbstory #sbstory-inspector-workshop .menu_button.sbstory-workshop-send:is(.disabled, [disabled]):not(.is-stop) {
+    opacity: 0.55;
+    box-shadow: none;
+}
+
+body.sbstory #sbstory-inspector-workshop .menu_button.sbstory-workshop-copy.is-copied {
+    border-color: transparent;
+    background: var(--neco-ginger);
+    color: var(--neco-on-accent, #fff);
+}
+
+/* Send and Apply carry the accent fill, like the studio's Write button. */
+
+body.sbstory #sbstory-inspector-workshop .menu_button:is(.sbstory-workshop-send, .sbstory-workshop-apply):not(.is-stop):not(.disabled):not([disabled]) {
+    min-height: 40px;
+    border-color: transparent;
+    background: var(--neco-ginger);
+    color: var(--neco-on-accent, #fff);
+    font-weight: 600;
+}
+
+body.sbstory #sbstory-inspector-workshop .menu_button:is(.sbstory-workshop-send, .sbstory-workshop-apply):not(.is-stop):not(.disabled):not([disabled]):hover {
+    background: var(--neco-ginger-hover, var(--neco-ginger));
+}
+
+/* ---------------------------------------------------------------- phones: targets stay at least 44px */
+
+@media (pointer: coarse), (max-width: 768px) {
+    #sbstory-inspector-workshop .sbstory-workshop-personas .menu_button,
+    #sbstory-inspector-workshop .sbstory-workshop-chips .menu_button,
+    #sbstory-inspector-workshop .sbstory-workshop-actions .menu_button,
+    #sbstory-inspector-workshop .sbstory-workshop-threadbar .menu_button,
+    #sbstory-inspector-workshop .sbstory-workshop-code .menu_button,
+    #sbstory-inspector-workshop .sbstory-workshop-revision-card .menu_button,
+    #sbstory-inspector-workshop .sbstory-workshop-preview-actions .menu_button,
+    #sbstory-inspector-workshop .sbstory-workshop-composer .menu_button {
+        min-height: 44px;
+    }
+
+    #sbstory-inspector-workshop .sbstory-workshop-thread-select {
+        min-height: 44px;
+        font-size: 1em;
+    }
+
+    #sbstory-inspector-workshop .sbstory-workshop-messages {
+        min-height: 220px;
+    }
+
+    body.sbstory #sbstory-inspector-workshop .menu_button:is(.sbstory-workshop-button, .sbstory-workshop-send, .sbstory-workshop-apply, .sbstory-workshop-persona, .sbstory-workshop-quick):not(.is-stop):not(.disabled):not([disabled]) {
+        min-height: 44px;
+    }
+}
+
+/* ---------------------------------------------------------------- motion: honour the system setting and the app's own switch */
+
+#sbstory-inspector-workshop .menu_button.sbstory-workshop-button,
+#sbstory-inspector-workshop .menu_button.sbstory-workshop-send,
+#sbstory-inspector-workshop .sbstory-workshop-apply,
+#sbstory-inspector-workshop .sbstory-workshop-input {
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #sbstory-inspector-workshop .menu_button.sbstory-workshop-button,
+    #sbstory-inspector-workshop .menu_button.sbstory-workshop-send,
+    #sbstory-inspector-workshop .sbstory-workshop-apply,
+    #sbstory-inspector-workshop .sbstory-workshop-input {
+        transition: none;
+    }
+}
+
+body.reduced-motion #sbstory-inspector-workshop .menu_button.sbstory-workshop-button,
+body.reduced-motion #sbstory-inspector-workshop .menu_button.sbstory-workshop-send,
+body.reduced-motion #sbstory-inspector-workshop .sbstory-workshop-apply,
+body.reduced-motion #sbstory-inspector-workshop .sbstory-workshop-input {
+    transition: none;
+}

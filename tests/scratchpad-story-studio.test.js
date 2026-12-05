@@ -1,7 +1,18 @@
-import { describe, expect, test } from '@jest/globals';
+import { beforeEach, expect, jest, test } from '@jest/globals';
+/* global globalThis */
 
 const { MAX_MANUSCRIPT_BYTES, MAX_MANUSCRIPT_REVISIONS, MANUSCRIPT_ACK, applyStoryStudioRevisions, manuscriptContext, normaliseStoryStudioRequest, parseStoryStudioRevisions, storyStudioInstructions } =
     await import('../public/scripts/scratchpad/story-studio.js');
+
+/* The send route lives in api.js, which reads the account and headers from the host. */
+let account = 'owner';
+const fetchMock = jest.fn();
+globalThis.fetch = fetchMock;
+jest.unstable_mockModule('../public/script.js', () => ({ getRequestHeaders: () => ({}) }));
+jest.unstable_mockModule('../public/scripts/user.js', () => ({ getCurrentUserHandle: () => account }));
+jest.unstable_mockModule('../public/scripts/localization-format.js', () => ({ formatLocaleSlots: (text, value) => text.replace('${0}', String(value)) }));
+jest.unstable_mockModule('../public/scripts/ui-text.js', () => ({ uiText: text => text }));
+const { replyRetryKey, sendReply } = await import('../public/scripts/scratchpad/api.js');
 
 const fail = (code, message, status = 400) => Object.assign(new Error(message), { code, status });
 const read = body => normaliseStoryStudioRequest(body, fail);
@@ -123,5 +134,47 @@ describe('Story Studio revision blocks', () => {
         expect(applyStoryStudioRevisions('First.', parseStoryStudioRevisions('```story-studio-revision\n{"action":"append","replace":"Second.","reason":"More."}\n```')).text).toBe('First.\nSecond.');
         expect(applyStoryStudioRevisions('First.\n', parseStoryStudioRevisions('```story-studio-revision\n{"action":"append","replace":"Second.","reason":"More."}\n```')).text).toBe('First.\nSecond.');
         expect(applyStoryStudioRevisions('First.', [{ index: 0, error: 'Broken.' }])).toEqual({ text: 'First.', results: [{ index: 0, applied: false, error: 'Broken.' }] });
+    });
+});
+
+describe('the Story Studio retry key', () => {
+    const studio = (manuscript, extra = {}) => ({ submissionKey: 'first', source: { kind: 'roleplay', key: 'story' }, sessionId: 'session', text: 'Plot twists?', storyStudio: true, manuscript, ...extra });
+    const receipt = body => ({ job: { id: 'saved-job' }, bucket: { source: body.source } });
+
+    beforeEach(() => {
+        fetchMock.mockReset();
+    });
+
+    test('marks a Story Studio send with a short fingerprint of its manuscript, not a copy of it', () => {
+        const manuscript = 'The gate stood open. '.repeat(20000);
+        const key = replyRetryKey(studio(manuscript));
+        expect(key).not.toContain('The gate stood open');
+        const fingerprint = JSON.parse(key).slice(-2);
+        expect(fingerprint[0]).toBe(true);
+        expect(fingerprint[1]).toMatch(new RegExp(`^${manuscript.length}:[0-9a-z]+$`));
+        const plain = JSON.parse(replyRetryKey({ ...studio(manuscript), storyStudio: false }));
+        expect(plain.slice(-2)).toEqual([false, '']);
+        expect(JSON.stringify(plain)).not.toContain('The gate stood open');
+        expect(replyRetryKey(studio('one'))).not.toBe(replyRetryKey(studio('eno')));
+        expect(replyRetryKey(studio(manuscript))).not.toBe(replyRetryKey({ ...studio(manuscript), text: 'Continuity check?' }));
+    });
+
+    test('a lost acceptance is retried with the original request when the manuscript is unchanged', async () => {
+        const body = studio('The gate stood open.');
+        fetchMock.mockRejectedValueOnce(new Error('Offline'));
+        await expect(sendReply(body)).rejects.toThrow();
+        fetchMock.mockResolvedValueOnce(Response.json(receipt(body)));
+        await expect(sendReply({ ...body, submissionKey: 'second' })).resolves.toEqual(receipt(body));
+        expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual(body);
+    });
+
+    test('a changed manuscript is a new request, even at the same length', async () => {
+        const body = studio('The gate stood open.');
+        fetchMock.mockRejectedValueOnce(new Error('Offline'));
+        await expect(sendReply(body)).rejects.toThrow();
+        const edited = { ...body, submissionKey: 'second', manuscript: 'The gate stood shut.' };
+        fetchMock.mockResolvedValueOnce(Response.json(receipt(edited)));
+        await sendReply(edited);
+        expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual(edited);
     });
 });
