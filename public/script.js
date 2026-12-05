@@ -9846,7 +9846,10 @@ export async function generateRaw({ prompt = '', api = null, instructOverride = 
         try {
             const { getOperationClient } = await import('./scripts/operations-client.js');
             const client = await getOperationClient();
+            // The reasoning budget travels with the request: a short helper reply keeps the preset's
+            // total allowance for thinking models instead of capping it at the visible reply length.
             const input = { prompt, systemPrompt, ...(Number(responseLength) >= 1 ? { maxTokens: Math.min(32768, Math.floor(Number(responseLength))) } : {}),
+                ...(preserveReasoningBudget ? { preserveReasoningBudget: true } : {}),
                 ...(typeof reasoningEffort === 'string' ? { reasoningEffort } : {}) };
             const record = await runAcknowledgedGeneration(client, 'raw-generation', input, {
                 // The model is part of the scope: switching models never replays another model's request.
