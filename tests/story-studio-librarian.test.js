@@ -348,7 +348,9 @@ describe('Librarian requests and storage', () => {
             throw new Error('Connection Manager is not available');
         });
         await expect(sendRoleRequest({ context: { generateRaw, ConnectionManagerRequestService: { sendRequest } }, role: 'librarian', system: 'S', user: 'U', binding: { connectionProfileId: 'x' } })).resolves.toBe('fallback');
-        expect(generateRaw).toHaveBeenCalledWith(expect.objectContaining({ systemPrompt: 'S', prompt: 'U', preserveReasoningBudget: true }));
+        expect(generateRaw).toHaveBeenCalledWith(expect.objectContaining({ systemPrompt: 'S', prompt: 'U', preserveReasoningBudget: true, temperature: null }));
+        await sendRoleRequest({ context: { generateRaw }, role: 'librarian', system: 'S', user: 'U', binding: { temperature: 0.4 } });
+        expect(generateRaw).toHaveBeenLastCalledWith(expect.objectContaining({ preserveReasoningBudget: true, temperature: 0.4 }));
         await expect(sendRoleRequest({ context: { ConnectionManagerRequestService: { sendRequest: async () => {
             throw new Error('Profile not found: x');
         } } }, role: 'librarian', system: 'S', user: 'U', binding: { connectionProfileId: 'x' } })).rejects.toThrow('The connection profile saved for the librarian role is gone.');
@@ -362,7 +364,7 @@ describe('Librarian requests and storage', () => {
             return { ok: true, status: 200, json: async () => ({ state: { librarian: { contradictions: [] } } }) };
         };
         const headers = { 'X-CSRF-Token': 'abc' };
-        const identity = { chatId: 'Edda - 1', avatar: 'edda.png', groupId: '' };
+        const identity = { scope: 'character', chatId: 'Edda - 1', characterAvatar: 'edda.png', groupId: null };
         await expect(fetchStudioState({ fetchImpl, headers, identity })).resolves.toEqual({ librarian: { contradictions: [] } });
         await expect(saveStudioState({ librarian: emptyLibrarianState() }, { fetchImpl, headers, identity })).resolves.toBe(true);
         expect(calls.map(call => call.url)).toEqual([STATE_GET_URL, STATE_SAVE_URL]);
@@ -416,6 +418,8 @@ describe('installLibrarian', () => {
             chatMetadata,
             saveMetadataDebounced: jest.fn(),
             getCurrentChatId: () => 'Edda - 1',
+            characterId: 0,
+            characters: [{ name: 'Edda', avatar: 'edda.png' }],
             getRequestHeaders: () => ({ 'X-CSRF-Token': 'abc' }),
         };
         const fetchImpl = jest.fn(async (url, init) => {
@@ -570,6 +574,7 @@ describe('installLibrarian', () => {
     test('keeps its growing state out of settings and message extras', () => {
         const source = fs.readFileSync(librarianPath, 'utf8');
         expect(source).not.toMatch(/accountStorage|extra\.story_mode|saveSettings/);
-        expect(source).toContain('STATE_SAVE_URL = \'/api/story-studio/state/save\'');
+        expect(source).toContain('from \'./state-contract.js\'');
+        expect(STATE_SAVE_URL).toBe('/api/story-studio/state/save');
     });
 });

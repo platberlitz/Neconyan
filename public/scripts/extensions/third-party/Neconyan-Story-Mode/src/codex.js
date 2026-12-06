@@ -30,12 +30,12 @@ export * from './codex-model.js';
 
 const renderers = {};
 let stopCodex = null;
-let stopMemory = null;
 let listeners = null;
 let card = null;
 let cardAbort = null;
 let cardTimer = 0;
 let cardSticky = false;
+let cardAnchor = null;
 let entities = [];
 let entries = [];
 let entriesRequest = null;
@@ -65,8 +65,23 @@ function sameEntry(entry, world, uid) {
     return String(entry?.world ?? '') === String(world ?? '') && String(entry?.uid) === String(uid);
 }
 
+let memoryHost = null;
+
 function mountOf(name) {
+    if (name === 'memory') return memoryHost?.isConnected ? memoryHost : null;
     return document.getElementById(`sbstory-inspector-${name}`);
+}
+
+/** The Author's Note and Mewmory controls, drawn inside the Librarian's Memory tab. */
+export function renderMemoryPanel(container) {
+    if (!container) return;
+    memoryHost = container;
+    renderMemory(container);
+}
+
+function openMemory() {
+    if (typeof hooks.openMemory === 'function') hooks.openMemory();
+    else openInspectorTab('librarian');
 }
 
 function rerender(name) {
@@ -209,6 +224,7 @@ function clearMarks(root) {
 export function renderEntityMarks() {
     if (!highlightOn()) {
         if (document.querySelector(`#chat .${MARK_CLASS}`)) forEachBlock(clearMarks);
+        hideCard();
         return;
     }
     const signature = entitySignature(entities);
@@ -224,6 +240,7 @@ export function renderEntityMarks() {
         const spans = plan.plan.length ? applyMarks(plan, (tag) => document.createElement(tag), (value) => document.createTextNode(value)) : [];
         text.dataset.sbstoryEntityStamp = `${plan.key}:${spans.length}`;
     });
+    if (cardAnchor && !cardAnchor.isConnected) hideCard();
 }
 
 function findEntity(id) {
@@ -233,6 +250,7 @@ function findEntity(id) {
 function hideCard() {
     window.clearTimeout(cardTimer);
     cardSticky = false;
+    cardAnchor = null;
     if (card && isFloatOpen(card)) hideFloat(card);
     cardAbort?.();
     cardAbort = null;
@@ -298,6 +316,7 @@ function showCard(span) {
     card.setAttribute('aria-label', `${model.name}: quick facts`);
     cardAbort?.();
     cardAbort = onDismiss(card, hideCard, { anchors: [span] });
+    cardAnchor = span;
     // The card is measured for placement, so it is shown first.
     showFloat(card);
     placeFixed(card, span.getBoundingClientRect(), { prefer: 'below', align: 'center' });
@@ -441,7 +460,7 @@ function otherMatches(result) {
     const note = noteText();
     if (result.note && note.trim()) {
         rows.push(otherMatchRow('note', 'Author\'s Note', excerptOf(note, result.query), [
-            button('Open', { className: 'sbstory-codex-open-note', onClick: () => openInspectorTab('memory') }),
+            button('Open', { className: 'sbstory-codex-open-note', onClick: openMemory }),
         ]));
     }
     const instruction = characterInstruction();
@@ -1192,10 +1211,7 @@ export function mount(options = null) {
         renderers.codex = renderCodex;
         stopCodex = registerInspectorPanel('codex', { render: renderCodex });
     }
-    if (!stopMemory) {
-        renderers.memory = renderMemory;
-        stopMemory = registerInspectorPanel('memory', { render: renderMemory });
-    }
+    renderers.memory = renderMemory;
     if (!listeners) {
         const controller = new AbortController();
         const options = { signal: controller.signal };
@@ -1203,7 +1219,7 @@ export function mount(options = null) {
         document.addEventListener('mouseout', onMarkEvent, { ...options, capture: true });
         document.addEventListener('click', onMarkEvent, { ...options, capture: true });
         document.getElementById('sbstory-tab-codex')?.addEventListener('click', () => void refreshCodexData(), options);
-        document.getElementById('sbstory-tab-memory')?.addEventListener('click', () => { if (memoryNodes) void drawMemory(memoryNodes.memory); }, options);
+        document.getElementById('sbstory-tab-librarian')?.addEventListener('click', () => { if (memoryNodes && mountOf('memory')) void drawMemory(memoryNodes.memory); }, options);
         window.addEventListener('mewmory:updated', onMewmoryUpdated, options);
         document.addEventListener('scroll', () => { if (card && isFloatOpen(card)) hideCard(); }, { ...options, capture: true, passive: true });
         listeners = controller;
@@ -1212,7 +1228,8 @@ export function mount(options = null) {
 
 /** Called when the chat or its messages change: redraws highlights with the names already loaded. */
 export function onChatChanged() {
-    hideCard();
+    // Story tools such as the passage bar also change the chat; the card stays while its name is still on the page.
+    if (!cardAnchor?.isConnected) hideCard();
     if (highlightOn()) scheduleDataRefresh();
     else renderEntityMarks();
 }
@@ -1220,9 +1237,8 @@ export function onChatChanged() {
 export function unmount() {
     hideCard();
     stopCodex?.();
-    stopMemory?.();
     stopCodex = null;
-    stopMemory = null;
+    memoryHost = null;
     listeners?.abort();
     listeners = null;
     window.clearTimeout(refreshTimer);

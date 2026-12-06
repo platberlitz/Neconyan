@@ -216,7 +216,7 @@ describe('createCharacterChat', () => {
         const deps = {
             document: doc,
             getContext: () => ({ chatId: 'chat-1', characterId: 0, characters: [{ name: 'Edda', avatar: 'edda.png', description: 'A farm girl.' }] }),
-            getStateIdentity: () => ({ chatId: 'chat-1', avatar: 'edda.png', groupId: null }),
+            getStateIdentity: () => ({ scope: 'character', chatId: 'chat-1', characterAvatar: 'edda.png', groupId: null }),
             fetch: fetchImpl,
             getRequestHeaders: () => ({ 'X-CSRF-Token': 'token' }),
             getPassages: () => PASSAGES,

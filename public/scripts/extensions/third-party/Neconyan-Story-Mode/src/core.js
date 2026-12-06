@@ -45,6 +45,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     agentGate: false,
     allowedAgents: Object.freeze([]),
     ...DEFAULT_PAPER_SETTINGS,
+    /** Manuscript text size in px; 0 follows the app's own message text size. */
+    fontSize: 0,
     zen: false,
     /** Saved-connection routing per request role (see routing.js). Empty means every request follows the active connection. */
     roleBindings: Object.freeze({}),
@@ -56,6 +58,15 @@ export const DEFAULT_SETTINGS = Object.freeze({
 
 function nonEmptyText(value, fallback) {
     return typeof value === 'string' && value.trim() ? value : fallback;
+}
+
+/** The Font Size range in the typography popover; 0 means 'follow the app'. */
+export const FONT_SIZE_BOUNDS = Object.freeze({ min: 12, max: 28, step: 1 });
+
+export function normalizeFontSize(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number) || number <= 0) return 0;
+    return Math.round(Math.min(FONT_SIZE_BOUNDS.max, Math.max(FONT_SIZE_BOUNDS.min, number)));
 }
 
 function tokenCap(value, fallback) {
@@ -76,6 +87,7 @@ export function normalizeSettings(raw) {
         serif: font === 'book-serif' || font === 'editorial-serif',
         font,
         ...paper,
+        fontSize: normalizeFontSize(source.fontSize),
         zen: source.zen === true,
         rules: nonEmptyText(source.rules === LEGACY_RULES ? '' : source.rules, DEFAULT_SETTINGS.rules),
         lengthHint: nonEmptyText(source.lengthHint === LEGACY_LENGTH_HINT ? '' : source.lengthHint, DEFAULT_SETTINGS.lengthHint),

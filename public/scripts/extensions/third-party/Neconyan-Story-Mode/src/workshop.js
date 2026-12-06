@@ -1817,7 +1817,34 @@ async function applyChip(chip) {
 }
 
 async function readSelection() {
-    return (await callGetter('getSelectedText')) ?? '';
+    const live = (await callGetter('getSelectedText')) ?? '';
+    return String(live).trim() ? live : (state.sentSelection?.text ?? '');
+}
+
+/**
+ * Send to Workshop: opens the Editorial view with the selected passage loaded under the
+ * 'Ask about selection' chip, so the writer only has to press Send (or edit the question first).
+ */
+export async function sendSelectionToWorkshop(payload) {
+    const text = typeof payload?.text === 'string' ? payload.text.trim() : '';
+    if (!text) return false;
+    state.sentSelection = { text, mesId: Number.isInteger(payload.mesId) ? payload.mesId : null };
+    try {
+        state.deps.openWorkshopTab?.();
+    } catch (error) {
+        console.warn('[Story Mode] The Workshop tab could not open', error);
+    }
+    if (state.view !== 'editorial') {
+        state.view = 'editorial';
+        bump('switcher');
+    }
+    const chip = WORKSHOP_CHIPS.find(item => item.id === 'selection');
+    if (chip) await applyChip(chip);
+    const where = state.sentSelection.mesId === null ? '' : ` from Passage #${state.sentSelection.mesId}`;
+    state.notice = `Selection loaded${where}. Press Send to ask about it.`;
+    bump('status');
+    if (state.ui) paint();
+    return true;
 }
 
 async function readCurrentProse() {
@@ -2406,7 +2433,7 @@ function stopWatch() {
  * - `getAssistantProfile(id)`, `setAssistantProfile(id, profileId)`, `listConnectionProfiles()`: per-assistant connections.
  * - `getStoryPassages()`, `getStoryCharacters()`, `getChapters()`, `getSummariesBefore(mesId)`, `characterChat`: Character Chat.
  *
- * Returns `{ stop, refresh, setMode, openCharacterChat }`.
+ * Returns `{ stop, refresh, setMode, openCharacterChat, sendSelection }`.
  */
 export function installWorkshop(deps = {}) {
     stopWatch();
@@ -2446,6 +2473,7 @@ export function installWorkshop(deps = {}) {
         profiles: [],
         profilesOpen: false,
         charChat: null,
+        sentSelection: null,
         stopOpener: setCharacterChatOpener(mesId => void openCharacterChat(mesId)),
         versions: { switcher: 0, personas: 0, thread: 0, chips: 0, messages: 0, handoff: 0, preview: 0, composer: 0, status: 0 },
         painted: {},
@@ -2491,6 +2519,9 @@ export function installWorkshop(deps = {}) {
         },
         openCharacterChat(mesId = null) {
             return openCharacterChat(mesId);
+        },
+        sendSelection(payload) {
+            return sendSelectionToWorkshop(payload);
         },
     };
 }

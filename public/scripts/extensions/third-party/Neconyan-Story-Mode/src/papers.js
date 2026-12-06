@@ -20,7 +20,7 @@ export const PAPER_TONES = Object.freeze(['light', 'dark']);
 export const PAPERS = Object.freeze({
     parchment: {
         id: 'parchment', name: 'Warm Parchment', tone: 'light',
-        desk: '#d9c9a5', sheet: '#f6ecd4', chrome: '#efe1c0', raised: '#fbf4e3',
+        desk: '#d9c9a5', sheet: '#f6eedc', chrome: '#efe1c0', raised: '#fbf4e3',
         ink: '#2b2118', muted: '#66594a', border: '#8f7a4e', highlight: '#efd9a8', tint: '#e3d2b0',
         accent: '#8a5a2b', onAccent: '#fff8ec',
     },
@@ -50,7 +50,7 @@ export const PAPERS = Object.freeze({
     },
     midnight: {
         id: 'midnight', name: 'Fountain Midnight', tone: 'dark',
-        desk: '#0b1020', sheet: '#141b33', chrome: '#0f1529', raised: '#1c2542',
+        desk: '#0b1020', sheet: '#1a1f29', chrome: '#0f1529', raised: '#1c2542',
         ink: '#e6e8f2', muted: '#a4abc6', border: '#64719b', highlight: '#1d2a4d', tint: '#182243',
         accent: '#9db9ff', onAccent: '#0b1020',
     },
@@ -81,8 +81,8 @@ export const PAPERS = Object.freeze({
 });
 
 export const FONT_STACKS = Object.freeze({
-    'book-serif': { id: 'book-serif', name: 'Book serif', stack: '"Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", "Noto Serif", Georgia, serif' },
-    'editorial-serif': { id: 'editorial-serif', name: 'Editorial serif', stack: '"Source Serif 4", "Source Serif Pro", "Literata", "PT Serif", "Libre Baskerville", "Times New Roman", serif' },
+    'book-serif': { id: 'book-serif', name: 'Book serif', stack: '"Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", "Noto Serif", Georgia, "Liberation Serif", serif' },
+    'editorial-serif': { id: 'editorial-serif', name: 'Editorial serif', stack: '"Source Serif 4", "Source Serif Pro", "Literata", "PT Serif", "Libre Baskerville", "Times New Roman", "Liberation Serif", serif' },
     'clean-sans': { id: 'clean-sans', name: 'Clean sans', stack: '"Inter", "Segoe UI", "Helvetica Neue", "Noto Sans", Arial, sans-serif' },
     'typewriter-mono': { id: 'typewriter-mono', name: 'Typewriter mono', stack: '"JetBrains Mono", "IBM Plex Mono", "Courier New", "Noto Sans Mono", monospace' },
 });

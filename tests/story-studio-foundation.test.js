@@ -259,12 +259,14 @@ describe('Story Studio scene beats', () => {
 describe('Story Studio shell contract', () => {
     it('exposes the inspector mount points for later phases', () => {
         const studio = source('src/studio.js');
-        for (const id of ['sbstory-studio-header', 'sbstory-binder', 'sbstory-inspector', 'sbstory-preset-slot', 'sbstory-inspector-codex', 'sbstory-inspector-workshop', 'sbstory-inspector-memory']) {
+        for (const id of ['sbstory-studio-header', 'sbstory-binder', 'sbstory-inspector', 'sbstory-preset-slot', 'sbstory-inspector-codex', 'sbstory-inspector-workshop', 'sbstory-inspector-librarian', 'sbstory-inspector-prompts', 'sbstory-phone-preset-slot']) {
             expect(studio).toContain(`'${id}'`);
         }
         expect(studio).toContain('{ id: \'codex\', label: \'Codex\' }');
         expect(studio).toContain('{ id: \'workshop\', label: \'Workshop\' }');
-        expect(studio).toContain('{ id: \'memory\', label: \'Memory\' }');
+        expect(studio).toContain('{ id: \'librarian\', label: \'Librarian\' }');
+        expect(studio).toContain('{ id: \'prompts\', label: \'Prompts & Debug\' }');
+        expect(studio).not.toContain('sbstory-inspector-memory');
         expect(studio).toContain('export function registerInspectorPanel');
         expect(studio).toContain('(min-width: 1100px)');
         expect(studio).toContain(BODY_CLASS);
@@ -272,7 +274,7 @@ describe('Story Studio shell contract', () => {
 
     it('fills empty inspector panels and closes panes on every layout', () => {
         const studio = source('src/studio.js');
-        for (const tab of ['codex', 'workshop', 'memory']) {
+        for (const tab of ['codex', 'workshop', 'librarian', 'prompts']) {
             expect(studio).toContain(`${tab}: '`);
         }
         // The placeholder shows until a phase registers a renderer, and again after it stops.

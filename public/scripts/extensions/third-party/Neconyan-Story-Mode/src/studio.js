@@ -1,7 +1,8 @@
 /**
  * The Story Studio shell: the studio header, the Outline & Binder pane, the
- * Studio Inspector with its three mount points, the slide-over drawers and
- * phone sheets, Zen Focus Mode, and the paper and typography popover.
+ * Studio Inspector with its four mount points, the slide-over drawers and
+ * phone sheets, Zen Focus Mode, the desktop resize handles, and the paper and
+ * typography popover. Pane state and widths are kept per device (layout-store.js).
  *
  * With Story Mode on, `#sheld` itself becomes the studio: this module only adds
  * children to it (the header, the two panes and a scrim) and sets data
@@ -11,7 +12,8 @@
  * here needs to change for that.
  */
 import * as api from './api.js';
-import { BODY_CLASS } from './core.js';
+import { BODY_CLASS, FONT_SIZE_BOUNDS } from './core.js';
+import { WIDTH_BOUNDS, clampWidth, readLayout, writeLayout } from './layout-store.js';
 import {
     FONT_STACKS, LINE_HEIGHTS, PAGE_WIDTHS, PAPERS, PARAGRAPH_STYLES, PAPER_TONES,
     paperCss, pickPaper, resolvePaper,
@@ -25,24 +27,31 @@ export const STUDIO_MOUNTS = Object.freeze({
     binder: 'sbstory-binder',
     inspector: 'sbstory-inspector',
     presetSlot: 'sbstory-preset-slot',
+    phonePresetSlot: 'sbstory-phone-preset-slot',
     codex: 'sbstory-inspector-codex',
     workshop: 'sbstory-inspector-workshop',
-    memory: 'sbstory-inspector-memory',
+    librarian: 'sbstory-inspector-librarian',
+    prompts: 'sbstory-inspector-prompts',
     popover: 'sbstory-paper-popover',
 });
 
 export const INSPECTOR_TABS = Object.freeze([
     { id: 'codex', label: 'Codex' },
     { id: 'workshop', label: 'Workshop' },
-    { id: 'memory', label: 'Memory' },
+    { id: 'librarian', label: 'Librarian' },
+    { id: 'prompts', label: 'Prompts & Debug' },
 ]);
 
 /** What an inspector panel says until a later phase fills it through registerInspectorPanel(). */
 const PANEL_PLACEHOLDERS = Object.freeze({
     codex: 'Nothing is in the Codex yet.',
     workshop: 'The Workshop has nothing to show yet.',
-    memory: 'No memory notes yet.',
+    librarian: 'The Librarian has nothing to show yet.',
+    prompts: 'No prompt blocks or debug traces yet.',
 });
+
+/** Header actions other modules own; Prompt Blocks opens its own tab when nobody claims it. */
+const actions = { onWizard: null, onExport: null, onPromptBlocks: null };
 
 const media = {
     desktop: '(min-width: 1100px)',
@@ -58,8 +67,9 @@ let paperListeners = new Set();
 let toneObserver = null;
 let toneMedia = null;
 let headerSize = null;
-// Panes start open in the three-pane layout and closed below it, where they are slide-overs.
-const view = { binder: null, inspector: null, tab: 'codex', popover: false, notice: null };
+/* Panes start open in the three-pane layout and closed below it, where they are slide-overs. */
+const view = { binder: null, inspector: null, tab: 'codex', popover: false, notice: null, zen: null };
+let layoutLoaded = false;
 
 function h(tag, className = '', text = '', attrs = {}) {
     const node = document.createElement(tag);
@@ -197,11 +207,17 @@ function buildHeader() {
     const inspectorToggle = button('sbstory-inspector-toggle', 'fa-sliders', 'Inspector', { 'aria-controls': STUDIO_MOUNTS.inspector, 'aria-expanded': 'true' });
     inspectorToggle.addEventListener('click', () => togglePane('inspector'));
     const zenToggle = button('sbstory-zen-toggle', 'fa-moon', 'Zen', { 'aria-pressed': 'false', title: 'Zen Focus Mode: hide both side panes' });
-    zenToggle.addEventListener('click', () => setZen(!api.getSettings().zen));
+    zenToggle.addEventListener('click', () => setZen(!isZen()));
     const paperToggle = button('sbstory-paper-toggle', 'fa-font', 'Paper & Type', { 'aria-controls': STUDIO_MOUNTS.popover, 'aria-expanded': 'false' });
     paperToggle.addEventListener('click', () => setPopover(!view.popover));
-    start.append(binderToggle, inspectorToggle);
-    end.append(zenToggle, paperToggle);
+    const promptsButton = button('sbstory-prompts-button', 'fa-layer-group', 'Prompt Blocks', { title: 'Prompt Blocks: the notes added to every story request' });
+    promptsButton.addEventListener('click', () => runAction('onPromptBlocks'));
+    const wizardButton = button('sbstory-wizard-button', 'fa-wand-magic-sparkles', 'Story Wizard', { title: 'Story Wizard: set up a story by answering a few questions' });
+    wizardButton.addEventListener('click', () => runAction('onWizard'));
+    const exportButton = button('sbstory-export-button', 'fa-file-export', 'Export', { title: 'Export the story as Markdown, HTML, plain text or a Story Bundle' });
+    exportButton.addEventListener('click', () => runAction('onExport'));
+    start.append(binderToggle, inspectorToggle, h('div', 'sbstory-phone-preset-slot', '', { id: STUDIO_MOUNTS.phonePresetSlot }));
+    end.append(promptsButton, wizardButton, exportButton, zenToggle, paperToggle);
     center.append(h('div', 'sbstory-preset-slot', '', { id: STUDIO_MOUNTS.presetSlot }), h('span', 'sbstory-title', 'Story Studio'));
     header.append(start, center, end);
     header.append(buildPopover());
@@ -224,6 +240,113 @@ function buildBinder() {
     return binder;
 }
 
+const RESIZE_LABELS = Object.freeze({ binder: 'Resize the Outline pane', inspector: 'Resize the Inspector pane' });
+const RESIZE_STEP = 16;
+/* The manuscript column keeps at least this much room while a pane is dragged wider. */
+const MANUSCRIPT_MIN = 360;
+
+function paneWidth(side) {
+    const pane = nodes?.[side];
+    const measured = pane && !pane.hidden ? pane.getBoundingClientRect().width : 0;
+    return clampWidth(side, measured) ?? WIDTH_BOUNDS[side].min;
+}
+
+/** The widest a pane may grow now: its own bound, less what the other pane and the manuscript need. */
+function widthLimit(side) {
+    const other = side === 'binder' ? 'inspector' : 'binder';
+    const otherWidth = isOpen(other) && !isZen() ? paneWidth(other) : 0;
+    const room = Math.floor(window.innerWidth - otherWidth - MANUSCRIPT_MIN);
+    return Math.max(WIDTH_BOUNDS[side].min, Math.min(WIDTH_BOUNDS[side].max, room));
+}
+
+function applyPaneWidth(side, width) {
+    const value = clampWidth(side, width);
+    const name = `--sbst-${side}-width`;
+    if (value === null) document.body.style.removeProperty(name);
+    else document.body.style.setProperty(name, `${value}px`);
+    const handle = nodes?.[`${side}Handle`];
+    if (handle) handle.setAttribute('aria-valuenow', String(value ?? paneWidth(side)));
+    return value;
+}
+
+/** Sets a pane width within its bounds; `save` keeps it for this device. Null goes back to the default width. */
+export function setPaneWidth(side, width, { save = true } = {}) {
+    if (side !== 'binder' && side !== 'inspector') return null;
+    const value = width === null ? null : Math.min(widthLimit(side), clampWidth(side, width) ?? WIDTH_BOUNDS[side].min);
+    applyPaneWidth(side, value);
+    if (save) writeLayout({ [`${side}Width`]: value });
+    return value;
+}
+
+function buildResizeHandle(side) {
+    const bounds = WIDTH_BOUNDS[side];
+    const handle = h('div', `sbstory-resize-handle sbstory-resize-${side}`, '', {
+        role: 'separator', tabindex: '0', 'aria-orientation': 'vertical', 'aria-label': RESIZE_LABELS[side],
+        'aria-controls': STUDIO_MOUNTS[side], 'aria-valuemin': bounds.min, 'aria-valuemax': bounds.max,
+        title: `${RESIZE_LABELS[side]}. Double-click to reset`,
+    });
+    handle.dataset.sbstoryResize = side;
+    /* Dragging right widens the Outline and narrows the Inspector, which sits on the other side. */
+    const direction = side === 'binder' ? 1 : -1;
+    let drag = null;
+    handle.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        drag = { x: event.clientX, width: paneWidth(side), pointer: event.pointerId };
+        handle.setPointerCapture?.(event.pointerId);
+        document.body.classList.add('sbstory-resizing');
+    });
+    handle.addEventListener('pointermove', (event) => {
+        if (!drag || event.pointerId !== drag.pointer) return;
+        setPaneWidth(side, drag.width + (event.clientX - drag.x) * direction, { save: false });
+    });
+    const finish = (event) => {
+        if (!drag || event.pointerId !== drag.pointer) return;
+        drag = null;
+        handle.releasePointerCapture?.(event.pointerId);
+        document.body.classList.remove('sbstory-resizing');
+        setPaneWidth(side, paneWidth(side));
+    };
+    handle.addEventListener('pointerup', finish);
+    handle.addEventListener('pointercancel', finish);
+    handle.addEventListener('dblclick', () => setPaneWidth(side, null));
+    handle.addEventListener('keydown', (event) => {
+        const current = paneWidth(side);
+        let next = null;
+        if (event.key === 'ArrowRight') next = current + RESIZE_STEP * direction;
+        else if (event.key === 'ArrowLeft') next = current - RESIZE_STEP * direction;
+        else if (event.key === 'Home') next = bounds.min;
+        else if (event.key === 'End') next = bounds.max;
+        if (next === null) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setPaneWidth(side, next);
+    });
+    return handle;
+}
+
+/** Reads this device's pane layout once per page; later changes write straight back to it. */
+function loadLayout() {
+    if (layoutLoaded) return;
+    layoutLoaded = true;
+    const layout = readLayout();
+    /* Open or closed panes are restored only in the three-pane layout; phone sheets always start closed. */
+    if (isDesktopLayout()) {
+        if (layout.binder) view.binder = layout.binder;
+        if (layout.inspector) view.inspector = layout.inspector;
+    }
+    if (layout.tab && INSPECTOR_TABS.some((tab) => tab.id === layout.tab)) view.tab = layout.tab;
+    view.zen = layout.zen;
+}
+
+function rememberPanes() {
+    if (!isDesktopLayout()) return;
+    const patch = {};
+    if (view.binder) patch.binder = view.binder;
+    if (view.inspector) patch.inspector = view.inspector;
+    if (Object.keys(patch).length) writeLayout(patch);
+}
+
 /** Creates the shell once and places it inside #sheld, which keeps its host siblings. */
 export function mountStudio() {
     if (nodes) {
@@ -235,9 +358,12 @@ export function mountStudio() {
     if (!sheld) {
         return null;
     }
+    loadLayout();
     const header = buildHeader();
     const binder = buildBinder();
     const inspector = buildInspector();
+    const binderHandle = buildResizeHandle('binder');
+    const inspectorHandle = buildResizeHandle('inspector');
     const scrim = h('button', 'sbstory-scrim', '', { type: 'button', id: 'sbstory-scrim', 'aria-label': 'Close the open panel', tabindex: '-1', hidden: true });
     scrim.addEventListener('click', () => {
         view.binder = 'closed';
@@ -247,7 +373,8 @@ export function mountStudio() {
     const chat = document.getElementById('chat');
     sheld.prepend(header);
     sheld.insertBefore(binder, chat ?? null);
-    sheld.append(inspector, scrim);
+    sheld.insertBefore(binderHandle, chat ?? null);
+    sheld.append(inspectorHandle, inspector, scrim);
     document.addEventListener('keydown', (event) => {
         if (event.key === 'Escape' && view.popover) {
             event.preventDefault();
@@ -269,7 +396,10 @@ export function mountStudio() {
     toneMedia.addEventListener?.('change', refreshPaper, { signal: controller.signal });
     // The panes change from columns to slide-overs at the studio width.
     window.matchMedia(media.desktop).addEventListener?.('change', syncPanes, { signal: controller.signal });
-    nodes = { sheld, header, binder, inspector, scrim };
+    nodes = { sheld, header, binder, inspector, scrim, binderHandle, inspectorHandle };
+    const layout = readLayout();
+    applyPaneWidth('binder', layout.binderWidth);
+    applyPaneWidth('inspector', layout.inspectorWidth);
     headerSize ??= new ResizeObserver(measureHeader);
     headerSize.observe(header);
     measureHeader();
@@ -297,7 +427,8 @@ export function unmountStudio() {
     view.popover = false;
     view.notice = null;
     const body = document.body;
-    body.classList.remove(STUDIO_CLASS, 'sbstory-indent', 'sbstory-zen');
+    for (const name of ['--sbst-binder-width', '--sbst-inspector-width', '--sbst-font-size']) body.style.removeProperty(name);
+    body.classList.remove(STUDIO_CLASS, 'sbstory-indent', 'sbstory-zen', 'sbstory-resizing');
     for (const name of Object.keys(body.dataset)) {
         if (name.startsWith('sbstory')) delete body.dataset[name];
     }
@@ -402,25 +533,34 @@ function syncPanes() {
     // Below the three-pane width the panes are slide-overs; the scrim closes them.
     const overlay = !isDesktopLayout() && (binderOpen || inspectorOpen);
     nodes.scrim.hidden = !overlay;
+    nodes.binderHandle.hidden = !binderOpen;
+    nodes.inspectorHandle.hidden = !inspectorOpen;
+    rememberPanes();
+}
+
+/** Zen is kept per device; a device that never chose follows the older account-wide setting. */
+export function isZen() {
+    if (typeof view.zen === 'boolean') return view.zen;
+    return api.getSettings().zen === true;
 }
 
 export async function setZen(enabled) {
-    document.body.classList.toggle('sbstory-zen', Boolean(enabled));
+    view.zen = Boolean(enabled);
+    document.body.classList.toggle('sbstory-zen', view.zen);
     syncPanes();
-    try {
-        await api.updateSettings({ zen: Boolean(enabled) });
-    } catch (error) {
-        console.warn('[Story Mode] Zen preference was not saved', error);
-    }
+    writeLayout({ zen: view.zen });
 }
 
 function syncZen() {
-    document.body.classList.toggle('sbstory-zen', api.getSettings().zen === true);
+    document.body.classList.toggle('sbstory-zen', isZen());
+    syncPanes();
 }
 
 export function openInspectorTab(id) {
     if (!INSPECTOR_TABS.some((tab) => tab.id === id)) return;
     view.tab = id;
+    writeLayout({ tab: id });
+    if (isZen()) void setZen(false);
     openPane('inspector');
     for (const tab of INSPECTOR_TABS) {
         const selected = tab.id === id;
@@ -439,7 +579,35 @@ export function currentTab() {
     return view.tab;
 }
 
-/** A mount point by name: codex, workshop, memory, presetSlot, binder or header. */
+/** Claims the header actions: `onWizard`, `onExport` and `onPromptBlocks`. Returns a stop function. */
+export function configureStudio(handlers = {}) {
+    const previous = { ...actions };
+    for (const key of Object.keys(actions)) {
+        if (typeof handlers[key] === 'function') actions[key] = handlers[key];
+    }
+    return () => Object.assign(actions, previous);
+}
+
+/** Runs a header action. Returns false when nothing claimed it, so a caller can fall back. */
+export function runAction(name) {
+    const handler = actions[name];
+    if (typeof handler === 'function') {
+        Promise.resolve()
+            .then(() => handler())
+            .catch((error) => {
+                console.error(`[Story Mode] ${name} failed`, error);
+                api.toast('error', 'That did not open. Try again.');
+            });
+        return true;
+    }
+    if (name === 'onPromptBlocks') {
+        openInspectorTab('prompts');
+        return true;
+    }
+    return false;
+}
+
+/** A mount point by name: codex, workshop, librarian, prompts, presetSlot, phonePresetSlot, binder or header. */
 export function getMountPoint(name) {
     return document.getElementById(STUDIO_MOUNTS[name]) ?? null;
 }
@@ -510,6 +678,48 @@ export function applyTypography() {
     body.dataset.sbstoryLeading = settings.lineHeight;
     body.dataset.sbstoryGrain = settings.grain ? 'on' : 'off';
     body.classList.toggle('sbstory-indent', settings.paragraph === 'indent');
+    const size = Number(settings.fontSize) || 0;
+    if (size > 0) {
+        body.dataset.sbstoryFontSize = 'custom';
+        body.style.setProperty('--sbst-font-size', `${size}px`);
+    } else {
+        delete body.dataset.sbstoryFontSize;
+        body.style.removeProperty('--sbst-font-size');
+    }
+}
+
+/** Font Size: a slider with − and + steppers and an 'App size' reset, saved with the Story Mode settings. */
+function fontSizeControl(settings, change) {
+    const wrap = h('div', 'sbstory-pop-field sbstory-pop-font-size');
+    const id = 'sbstory-pop-font-size';
+    const current = Number(settings.fontSize) || 0;
+    const shown = current || 16;
+    const label = h('label', '', 'Font Size', { for: id });
+    const row = h('div', 'sbstory-font-size-row');
+    const output = h('output', 'sbstory-font-size-value', current ? `${current}px` : 'App size', { for: id, 'aria-live': 'polite' });
+    const step = (delta) => change({ fontSize: Math.min(FONT_SIZE_BOUNDS.max, Math.max(FONT_SIZE_BOUNDS.min, shown + delta)) });
+    const smaller = chip('A−', { 'data-sbstory-focus': 'font-size-down', 'aria-label': 'Smaller text', title: 'Smaller text', disabled: current === FONT_SIZE_BOUNDS.min });
+    smaller.classList.add('sbstory-font-size-step');
+    smaller.addEventListener('click', () => step(-FONT_SIZE_BOUNDS.step));
+    const slider = h('input', 'sbstory-font-size-slider', '', {
+        id, type: 'range', min: FONT_SIZE_BOUNDS.min, max: FONT_SIZE_BOUNDS.max, step: FONT_SIZE_BOUNDS.step,
+        value: shown, 'data-sbstory-focus': id, 'aria-valuetext': current ? `${current} pixels` : 'App size',
+    });
+    slider.addEventListener('change', () => change({ fontSize: Number(slider.value) }));
+    slider.addEventListener('input', () => {
+        document.body.style.setProperty('--sbst-font-size', `${slider.value}px`);
+        document.body.dataset.sbstoryFontSize = 'custom';
+        output.textContent = `${slider.value}px`;
+    });
+    const larger = chip('A+', { 'data-sbstory-focus': 'font-size-up', 'aria-label': 'Larger text', title: 'Larger text', disabled: current === FONT_SIZE_BOUNDS.max });
+    larger.classList.add('sbstory-font-size-step');
+    larger.addEventListener('click', () => step(FONT_SIZE_BOUNDS.step));
+    const reset = chip('App size', { 'data-sbstory-focus': 'font-size-reset', 'aria-pressed': String(!current), title: 'Use the app\'s own message text size' });
+    reset.classList.add('sbstory-font-size-reset');
+    reset.addEventListener('click', () => change({ fontSize: 0 }));
+    row.append(smaller, slider, larger, output);
+    wrap.append(label, row, reset);
+    return wrap;
 }
 
 /** Resolves the stock for this chat and paints it: body[data-sbstory-paper] plus body.sbstory-paper-tone. */
@@ -703,6 +913,7 @@ function renderPopover() {
         selectControl('sbstory-pop-width', 'Page width', Object.values(PAGE_WIDTHS), settings.width, (width) => change({ width })),
         selectControl('sbstory-pop-leading', 'Line height', Object.values(LINE_HEIGHTS), settings.lineHeight, (lineHeight) => change({ lineHeight })),
         selectControl('sbstory-pop-paragraph', 'Paragraphs', Object.values(PARAGRAPH_STYLES), settings.paragraph, (paragraph) => change({ paragraph })),
+        fontSizeControl(settings, change),
     );
     const toggles = h('div', 'sbstory-pop-row');
     const grain = toggleChip('sbstory-pop-grain', 'Paper grain', settings.grain, 'A faint fibre texture behind the page');

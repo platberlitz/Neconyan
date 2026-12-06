@@ -45,6 +45,13 @@ async function providedText(name) {
     }
 }
 
+/** Story passages Character Chat can be locked to: every visible message with text, by its chat index. */
+export function storyPassages(chat) {
+    return (Array.isArray(chat) ? chat : [])
+        .map((message, mesId) => ({ mesId, name: message?.name ?? '', text: message && !message.is_system ? String(message.mes ?? '') : '' }))
+        .filter(item => item.text.trim());
+}
+
 /** The Author's Note as the next reply receives it, character and persona notes included. */
 export function composedAuthorsNote(context) {
     return text(context?.extensionPrompts?.[AUTHORS_NOTE_PROMPT]?.value) || text(context?.chatMetadata?.note_prompt);
@@ -142,6 +149,7 @@ export function createWorkshopDeps(host) {
         },
         getAuthorsNote: () => text(api.ctx()?.chatMetadata?.note_prompt),
         getStoryCharacters: () => (provided.getStoryCharacters ? provided.getStoryCharacters() : []),
+        getStoryPassages: () => (provided.getStoryPassages ? provided.getStoryPassages() : storyPassages(api.ctx()?.chat)),
         getChapters: () => (provided.getChapters ? provided.getChapters() : []),
         getSummariesBefore: mesId => (provided.getSummariesBefore ? provided.getSummariesBefore(mesId) : []),
         getRoleBinding: role => api.getRoleBinding(role),

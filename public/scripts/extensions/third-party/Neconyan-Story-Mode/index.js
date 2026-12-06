@@ -12,6 +12,7 @@ import * as presets from './src/presets.js';
 import * as codex from './src/codex.js';
 import * as studio from './src/studio.js';
 import { createWorkshopDeps } from './src/workshop-host.js';
+import * as wiring from './src/studio-wiring.js';
 
 const subscriptions = [];
 let workshop = null;
@@ -102,6 +103,7 @@ function scheduleStamp() {
             ui.refreshBar();
             manuscript.renderAll();
             codex.onChatChanged();
+            wiring.refreshStudioWiring();
         } catch (error) {
             console.warn('[Story Mode] stamping failed', error);
         }
@@ -220,6 +222,12 @@ function mountWorkshop() {
     workshopLoading = loading;
 }
 
+/** Resolves to the Workshop once its lazy import has finished, or null. */
+async function getWorkshop() {
+    if (!workshop && workshopLoading) await workshopLoading;
+    return workshop;
+}
+
 function unmountWorkshop() {
     workshopLoading = null;
     workshop?.stop();
@@ -237,9 +245,10 @@ function mountAll() {
     ui.bindClickToEdit();
     ui.bindEscapeSave();
     selection.mount();
-    presets.mount();
+    presets.mount({ onEditPromptBlocks: () => studio.runAction('onPromptBlocks') });
     codex.mount();
     mountWorkshop();
+    wiring.installStudioWiring({ getWorkshop });
     ui.ensureMenuItem({ onToggle: enabled => setEnabled(typeof enabled === 'boolean' ? enabled : !api.isEnabled(), { renderDrawer: true }) });
     ui.ensureDrawer({ onChatToggle: setEnabled, onChange: () => apply() });
     observeChat();
@@ -289,6 +298,7 @@ function start() {
             ui.setBusy(api.isBusy());
             apply();
             void workshop?.refresh();
+            wiring.studioChatChanged();
         });
         subscribe(context, events.MESSAGE_SENT, (index) => {
             api.onMessageSent(index);
@@ -341,6 +351,7 @@ function start() {
         selection.unmount();
         presets.unmount();
         codex.unmount();
+        wiring.stopStudioWiring();
         unmountWorkshop();
         ui.unmountAll();
         throw error;
@@ -370,6 +381,7 @@ async function stop() {
     selection.unmount();
     presets.unmount();
     codex.unmount();
+    wiring.stopStudioWiring();
     unmountWorkshop();
     ui.unmountAll();
 }

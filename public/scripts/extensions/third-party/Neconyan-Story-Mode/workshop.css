@@ -1090,14 +1090,14 @@ body.sbstory #sbstory-inspector-librarian .menu_button.sbstory-librarian-button:
     margin-top: 8px;
 }
 
-#sbstory-inspector-memory .sbstory-note-timing {
+#sbstory-inspector-librarian .sbstory-note-timing {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
     margin: 6px 0;
 }
 
-#sbstory-inspector-memory .sbstory-note-timing-field {
+#sbstory-inspector-librarian .sbstory-note-timing-field {
     flex: 1 1 8em;
 }
 
@@ -1153,7 +1153,7 @@ body.sbstory #sbstory-inspector-librarian .menu_button.sbstory-librarian-button:
     #sbstory-inspector-librarian .sbstory-librarian-toggle,
     #sbstory-inspector-codex .sbstory-codex-optimize .menu_button,
     #sbstory-inspector-codex .sbstory-codex-match .menu_button,
-    #sbstory-inspector-memory .sbstory-note-timing input,
+    #sbstory-inspector-librarian .sbstory-note-timing input,
     .sbstory-entity-card .sbstory-entity-actions .menu_button {
         min-height: 44px;
     }

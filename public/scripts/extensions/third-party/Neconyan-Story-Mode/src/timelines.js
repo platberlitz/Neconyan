@@ -8,6 +8,7 @@
 import * as api from './api.js';
 import { CHAT_KEY, countWords, isManuscriptBlock } from './core.js';
 import { confirmPopup, sidecarIdentity, storyStateRequest } from './archive.js';
+import { cloneBody, locatorIsComplete } from './state-contract.js';
 import { h } from './dom.js';
 
 const FORK_LABEL_CHARS = 48;
@@ -235,11 +236,9 @@ export async function createTimelineBranch(mesId, title = '') {
     } catch (error) {
         console.warn('[Story Studio] Timeline details not saved', error);
     }
-    await storyStateRequest('clone', {
-        from: parentIdentity,
-        to: sidecarIdentity(opened, name),
-        forkMesId: mesId,
-    });
+    if (locatorIsComplete(parentIdentity)) {
+        await storyStateRequest('clone', cloneBody(parentIdentity, sidecarIdentity(opened, name).chatId, mesId));
+    }
     return name;
 }
 

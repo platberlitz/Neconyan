@@ -634,7 +634,8 @@ export function mountVariations() {
         if (mesId !== null) showPassageBar(mesId);
     };
     document.addEventListener('pointerover', show, { signal, passive: true });
-    document.addEventListener('pointerdown', show, { signal, passive: true });
+    // Taps open the bar on release: opening it on press moves the passage before the tap lands.
+    document.addEventListener('click', show, { signal, passive: true });
     document.addEventListener('focusin', show, { signal });
 }
 

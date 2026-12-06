@@ -36,11 +36,20 @@ for (const [locale, prose, unit, tooltip] of [
         const manuscript = await page.evaluate(async () => (await import('/scripts/extensions/third-party/Neconyan-Story-Mode/src/api.js')).manuscript());
         expect(manuscript).toMatchObject({ words: 3, text: prose });
         await expect(button).toBeEnabled();
-        const downloading = page.waitForEvent('download');
         await button.click();
+        const dialog = page.locator('#sbstory-export-dialog');
+        await expect(dialog).toBeVisible();
+        await dialog.locator('label[data-sbstory-option="text"]').click();
+        const fileName = (await dialog.locator('.sbstory-export-filename-value').textContent()).trim();
+        expect(fileName).toMatch(/\.txt$/u);
+        const downloading = page.waitForEvent('download');
+        await dialog.locator('.sbstory-export-primary').click();
         const download = await downloading;
-        expect(download.suggestedFilename()).toBe(manuscript.fileName);
-        expect(await readFile(await download.path(), 'utf8')).toBe(prose);
+        expect(download.suggestedFilename()).toBe(fileName);
+        const exported = await readFile(await download.path(), 'utf8');
+        expect(exported.trim().split('\n').at(-1)).toBe(prose);
+        expect(exported).not.toContain('Never export this.');
+        await expect(dialog).toHaveCount(0);
         await page.evaluate(async () => {
             window.SillyTavern.getContext().chat[0].mes = '…';
             (await import('/scripts/extensions/third-party/Neconyan-Story-Mode/src/ui.js')).refreshBar();

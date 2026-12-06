@@ -10,10 +10,10 @@
  * modules are reached through `deps` or loaded lazily at the point of use.
  */
 import { diffStats, diffWords } from './diff.js';
+import { STATE_GET_URL, STATE_SAVE_URL, locatorIsComplete, saveBody, stateLocator } from './state-contract.js';
 
+export { STATE_GET_URL, STATE_SAVE_URL };
 export const ROLE_LIBRARIAN = 'librarian';
-export const STATE_GET_URL = '/api/story-studio/state/get';
-export const STATE_SAVE_URL = '/api/story-studio/state/save';
 export const LIBRARIAN_PANEL = 'librarian';
 export const LIBRARIAN_TABS = Object.freeze([
     Object.freeze({ id: 'continuity', label: 'Continuity' }),
@@ -49,6 +49,7 @@ function clean(value, max = LIBRARIAN_LIMITS.text) {
 }
 
 function intOrNull(value) {
+    if (value === null || value === undefined || value === '') return null;
     const number = Number(value);
     return Number.isInteger(number) && number >= 0 ? number : null;
 }
@@ -451,23 +452,17 @@ export async function sendRoleRequest({ context, role, system, user = '', messag
     }
     if (typeof context?.generateRaw !== 'function') throw new Error('No connection is ready for this request.');
     const prompt = turns.length === 1 ? turns[0].content : turns.map(item => `${item.role === 'assistant' ? '[Reply]' : '[Message]'}\n${item.content}`).join('\n\n');
-    return replyText(await context.generateRaw({ systemPrompt: system, prompt, responseLength: maxTokens, signal, preserveReasoningBudget: true }));
+    return replyText(await context.generateRaw({ systemPrompt: system, prompt, responseLength: maxTokens, signal, preserveReasoningBudget: true, temperature: Number.isFinite(heat) ? heat : null }));
 }
 
-/** The chat a Story Studio state belongs to. */
+/** The chat a Story Studio state belongs to, in the server's locator shape. */
 export function stateIdentity(context) {
-    const character = context?.characterId != null ? context?.characters?.[context.characterId] : null;
-    const chatId = typeof context?.getCurrentChatId === 'function' ? context.getCurrentChatId() : context?.chatId;
-    return {
-        chatId: chatId == null ? '' : String(chatId),
-        avatar: String(character?.avatar ?? ''),
-        groupId: context?.groupId == null ? '' : String(context.groupId),
-    };
+    return stateLocator(context);
 }
 
 /** Reads the chat's Story Studio state from the server. `null` when there is none or the route is missing. */
 export async function fetchStudioState({ fetchImpl = globalThis.fetch, headers = {}, identity = {}, signal } = {}) {
-    if (!identity?.chatId || typeof fetchImpl !== 'function') return null;
+    if (!locatorIsComplete(identity) || typeof fetchImpl !== 'function') return null;
     const response = await fetchImpl(STATE_GET_URL, { method: 'POST', headers, body: JSON.stringify(identity), signal });
     if (response?.status === 404) return null;
     if (!response?.ok) throw new Error(`Story Studio state did not load (${response?.status ?? 'no response'}).`);
@@ -478,8 +473,8 @@ export async function fetchStudioState({ fetchImpl = globalThis.fetch, headers =
 
 /** Saves one part of the chat's Story Studio state, such as `{ librarian }` or `{ characterChats }`. */
 export async function saveStudioState(patch, { fetchImpl = globalThis.fetch, headers = {}, identity = {}, signal } = {}) {
-    if (!identity?.chatId || typeof fetchImpl !== 'function') return false;
-    const response = await fetchImpl(STATE_SAVE_URL, { method: 'POST', headers, body: JSON.stringify({ ...identity, patch }), signal });
+    if (!locatorIsComplete(identity) || typeof fetchImpl !== 'function') return false;
+    const response = await fetchImpl(STATE_SAVE_URL, { method: 'POST', headers, body: JSON.stringify(saveBody(identity, patch)), signal });
     if (!response?.ok) throw new Error(`Story Studio state was not saved (${response?.status ?? 'no response'}).`);
     return true;
 }
