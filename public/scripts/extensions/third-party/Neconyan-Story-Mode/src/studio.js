@@ -14,6 +14,7 @@
 import * as api from './api.js';
 import { BODY_CLASS, FONT_SIZE_BOUNDS } from './core.js';
 import { WIDTH_BOUNDS, clampWidth, readLayout, writeLayout } from './layout-store.js';
+import { button as menuButton, floatRoot, hideFloat, isFloatOpen, onDismiss, placeFixed, showFloat } from './dom.js';
 import {
     FONT_STACKS, LINE_HEIGHTS, PAGE_WIDTHS, PAPERS, PARAGRAPH_STYLES, PAPER_TONES,
     paperCss, pickPaper, resolvePaper,
@@ -51,7 +52,10 @@ const PANEL_PLACEHOLDERS = Object.freeze({
 });
 
 /** Header actions other modules own; Prompt Blocks opens its own tab when nobody claims it. */
-const actions = { onWizard: null, onExport: null, onPromptBlocks: null };
+const actions = { onWizard: null, onExport: null, onPromptBlocks: null, onPrewriteSection: null };
+
+/** The phone header's `...` menu, in order. Zen is a check box; the rest run and close the menu. */
+const MORE_MENU_LABEL = 'More studio tools';
 
 const media = {
     desktop: '(min-width: 1100px)',
@@ -216,8 +220,13 @@ function buildHeader() {
     wizardButton.addEventListener('click', () => runAction('onWizard'));
     const exportButton = button('sbstory-export-button', 'fa-file-export', 'Export', { title: 'Export the story as Markdown, HTML, plain text or a Story Bundle' });
     exportButton.addEventListener('click', () => runAction('onExport'));
+    const moreButton = button('sbstory-more-button', 'fa-ellipsis', MORE_MENU_LABEL, { 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': 'sbstory-studio-menu' });
+    moreButton.addEventListener('click', () => toggleStudioMenu());
+    // Phones trade these four chips for the `...` menu, which keeps the title its room.
+    const tools = h('div', 'sbstory-header-tools');
+    tools.append(promptsButton, wizardButton, exportButton, zenToggle);
     start.append(binderToggle, inspectorToggle, h('div', 'sbstory-phone-preset-slot', '', { id: STUDIO_MOUNTS.phonePresetSlot }));
-    end.append(promptsButton, wizardButton, exportButton, zenToggle, paperToggle);
+    end.append(tools, paperToggle, moreButton);
     center.append(h('div', 'sbstory-preset-slot', '', { id: STUDIO_MOUNTS.presetSlot }), h('span', 'sbstory-title', 'Story Studio'));
     header.append(start, center, end);
     header.append(buildPopover());
@@ -397,6 +406,7 @@ export function mountStudio() {
     // The panes change from columns to slide-overs at the studio width.
     window.matchMedia(media.desktop).addEventListener?.('change', syncPanes, { signal: controller.signal });
     nodes = { sheld, header, binder, inspector, scrim, binderHandle, inspectorHandle };
+    window.addEventListener('resize', () => closeStudioMenu(), { signal: controller.signal });
     const layout = readLayout();
     applyPaneWidth('binder', layout.binderWidth);
     applyPaneWidth('inspector', layout.inspectorWidth);
@@ -423,6 +433,9 @@ export function unmountStudio() {
         }
         nodes.sheld.style.removeProperty('--sbst-header-height');
     }
+    closeStudioMenu();
+    nodes.menu?.remove();
+    nodes.menu = null;
     nodes = null;
     view.popover = false;
     view.notice = null;
@@ -438,6 +451,7 @@ export function unmountStudio() {
 export function applyStudio(enabled) {
     const body = document.body;
     if (!enabled) {
+        closeStudioMenu();
         setPopover(false);
         body.classList.remove(STUDIO_CLASS, 'sbstory-indent', 'sbstory-zen', 'sbstory-paper-dark');
         for (const name of Object.keys(body.dataset)) {
@@ -530,6 +544,7 @@ function syncPanes() {
     document.getElementById('sbstory-binder-toggle')?.setAttribute('aria-expanded', String(binderOpen));
     document.getElementById('sbstory-inspector-toggle')?.setAttribute('aria-expanded', String(inspectorOpen));
     document.getElementById('sbstory-zen-toggle')?.setAttribute('aria-pressed', String(zen));
+    nodes.menu?.querySelector('[data-sbstory-menu-zen]')?.setAttribute('aria-checked', String(zen));
     // Below the three-pane width the panes are slide-overs; the scrim closes them.
     const overlay = !isDesktopLayout() && (binderOpen || inspectorOpen);
     nodes.scrim.hidden = !overlay;
@@ -577,6 +592,89 @@ export function openInspectorTab(id) {
 
 export function currentTab() {
     return view.tab;
+}
+
+// ---------------------------------------------------------------- phone `...` menu
+
+let stopMenuDismiss = null;
+
+/** Closes the `...` menu. `restoreFocus` puts keyboard focus back on its button. */
+function closeStudioMenu({ restoreFocus = false } = {}) {
+    stopMenuDismiss?.();
+    stopMenuDismiss = null;
+    const menu = nodes?.menu;
+    if (menu && isFloatOpen(menu)) hideFloat(menu);
+    if (restoreFocus) document.getElementById('sbstory-more-button')?.focus({ preventScroll: true });
+    document.getElementById('sbstory-more-button')?.setAttribute('aria-expanded', 'false');
+}
+
+function studioMenuItem(label, { icon, checked = null, onClick, dataset } = {}) {
+    const node = menuButton(label, {
+        className: 'sbstory-studio-menu-item',
+        onClick,
+        attrs: { role: checked === null ? 'menuitem' : 'menuitemcheckbox', ...(checked === null ? {} : { 'aria-checked': String(checked) }), ...(dataset ?? {}) },
+    });
+    if (icon) node.prepend(h('i', `fa-solid ${icon}`, '', { 'aria-hidden': 'true' }));
+    return node;
+}
+
+/** Builds the menu's entries from the actions claimed so far, so unclaimed tools are left out. */
+function studioMenuItems() {
+    const run = (name, fallback) => () => {
+        closeStudioMenu();
+        if (!runAction(name)) fallback?.();
+    };
+    const zen = isZen();
+    const zenItem = studioMenuItem('Zen Focus Mode', {
+        icon: 'fa-moon', checked: zen, dataset: { sbstoryMenuZen: '' },
+        onClick: () => {
+            closeStudioMenu({ restoreFocus: true });
+            void setZen(!zen);
+        },
+    });
+    return [
+        studioMenuItem('Prompt Blocks', { icon: 'fa-layer-group', onClick: run('onPromptBlocks') }),
+        studioMenuItem('Story Wizard', { icon: 'fa-wand-magic-sparkles', onClick: run('onWizard') }),
+        studioMenuItem('Export', { icon: 'fa-file-export', onClick: run('onExport') }),
+        actions.onPrewriteSection
+            ? studioMenuItem('Clarify & Brief', { icon: 'fa-clipboard-list', onClick: () => { closeStudioMenu(); void actions.onPrewriteSection('plan'); } })
+            : null,
+        actions.onPrewriteSection
+            ? studioMenuItem('Directions', { icon: 'fa-signs-post', onClick: () => { closeStudioMenu(); void actions.onPrewriteSection('directions'); } })
+            : null,
+        zenItem,
+    ].filter(Boolean);
+}
+
+/** Opens or closes the phone header's `...` menu: a body-level float under its button. */
+function toggleStudioMenu() {
+    const anchor = document.getElementById('sbstory-more-button');
+    if (!anchor || !nodes) return;
+    const menu = nodes.menu ??= floatRoot('sbstory-studio-menu', { id: 'sbstory-studio-menu', role: 'menu', 'aria-label': MORE_MENU_LABEL });
+    if (isFloatOpen(menu)) {
+        closeStudioMenu({ restoreFocus: true });
+        return;
+    }
+    setPopover(false);
+    const items = studioMenuItems();
+    menu.replaceChildren(...items);
+    menu.onkeydown = (event) => {
+        const at = items.indexOf(document.activeElement);
+        let next = null;
+        if (event.key === 'ArrowDown') next = (at + 1) % items.length;
+        else if (event.key === 'ArrowUp') next = (at - 1 + items.length) % items.length;
+        else if (event.key === 'Home') next = 0;
+        else if (event.key === 'End') next = items.length - 1;
+        else if (event.key === 'Tab') closeStudioMenu();
+        if (next === null) return;
+        event.preventDefault();
+        items[next].focus();
+    };
+    showFloat(menu);
+    placeFixed(menu, anchor.getBoundingClientRect(), { prefer: 'below', align: 'end' });
+    anchor.setAttribute('aria-expanded', 'true');
+    stopMenuDismiss = onDismiss(menu, (reason) => closeStudioMenu({ restoreFocus: reason !== 'outside' }), { anchors: [anchor] });
+    items[0].focus({ preventScroll: true });
 }
 
 /** Claims the header actions: `onWizard`, `onExport` and `onPromptBlocks`. Returns a stop function. */

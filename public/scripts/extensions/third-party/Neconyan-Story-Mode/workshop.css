@@ -551,7 +551,7 @@ body.sbstory #sbstory-inspector-workshop .sbstory-workshop-personas .sbstory-wor
 
 #sbstory-inspector-workshop .sbstory-workshop-input:focus-visible,
 #sbstory-inspector-workshop .sbstory-workshop-thread-select:focus-visible {
-    outline: 2px solid var(--neco-ginger);
+    outline: 2px solid var(--sbst-focus-ring, var(--neco-ginger));
     outline-offset: 1px;
 }
 
@@ -616,7 +616,7 @@ body.sbstory #sbstory-inspector-workshop .menu_button.sbstory-workshop-send.is-s
 
 body.sbstory #sbstory-inspector-workshop .menu_button.sbstory-workshop-button:focus-visible,
 body.sbstory #sbstory-inspector-workshop .menu_button.sbstory-workshop-send:focus-visible {
-    outline: 2px solid var(--neco-ginger);
+    outline: 2px solid var(--sbst-focus-ring, var(--neco-ginger));
     outline-offset: 2px;
 }
 
@@ -738,7 +738,7 @@ body.sbstory #sbstory-inspector-workshop .sbstory-workshop-segmented .menu_butto
 }
 
 #sbstory-inspector-workshop :is(.sbstory-workshop-profile-select, .sbstory-charchat select, .sbstory-charchat input, .sbstory-charchat textarea):focus-visible {
-    outline: 2px solid var(--neco-ginger);
+    outline: 2px solid var(--sbst-focus-ring, var(--neco-ginger));
     outline-offset: 1px;
 }
 
@@ -968,7 +968,7 @@ body.sbstory #sbstory-inspector-librarian .menu_button.sbstory-librarian-button:
 }
 
 body.sbstory #sbstory-inspector-librarian .menu_button.sbstory-librarian-button:focus-visible {
-    outline: 2px solid var(--neco-ginger);
+    outline: 2px solid var(--sbst-focus-ring, var(--neco-ginger));
     outline-offset: 2px;
 }
 
