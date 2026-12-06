@@ -134,6 +134,21 @@ for (const phone of [false, true]) {
                     expect(item.height).toBeGreaterThanOrEqual(43.5);
                     expect(item.clipped).toBe(false);
                 }
+
+                // An active request adds Cancel active request as one full-width row below the unchanged pair.
+                const cancel = creator.locator('.creator-header-actions [data-creator-cancel-request]');
+                await cancel.evaluate((node) => { node.hidden = false; });
+                const activeMetrics = await measureGroup(creator.locator('.creator-header-actions'));
+                await cancel.evaluate((node) => { node.hidden = true; });
+                const activeItem = (text) => activeMetrics.items.find((item) => item.text === text);
+                const [review, server, cancelItem] = ['Review & save', 'Server requests', 'Cancel active request'].map(activeItem);
+                const idleItem = (text) => headerMetrics.items.find((item) => item.text === text);
+                expect(Math.abs(server.top - review.top)).toBeLessThanOrEqual(1);
+                expect(Math.abs(review.top - idleItem('Review & save').top)).toBeLessThanOrEqual(1);
+                expect(Math.abs(server.left - idleItem('Server requests').left)).toBeLessThanOrEqual(1);
+                expect(cancelItem.top).toBeGreaterThan(review.top + review.height);
+                expect(cancelItem.width).toBeGreaterThanOrEqual(review.width + server.width);
+                expect(cancelItem.clipped).toBe(false);
             }
 
             // Dossier: All/None pair + target toggles

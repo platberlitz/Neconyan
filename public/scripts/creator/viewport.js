@@ -24,7 +24,8 @@ export function rememberCreatorViewport(host) {
 }
 
 const SCROLLING = new Set(['auto', 'scroll', 'overlay']);
-// Scroll positions are whole pixels (WebKit rounds down), so what a correction could not scroll joins the next one.
+// Scroll positions are whole pixels (WebKit rounds down), so what a correction could not scroll joins the next one,
+// whichever part of the page made it: the header and the live output move the same reader.
 const unscrolled = new WeakMap();
 
 /**
@@ -34,15 +35,15 @@ const unscrolled = new WeakMap();
 export function keepCreatorPlace(container, skip, change) {
     const anchor = [...container.children].find(node => !node.matches(skip) && node.getClientRects().length);
     const before = anchor?.getBoundingClientRect().top;
+    const doc = container.ownerDocument;
     // Checked before the change, which can clamp the scroll position when the page gets shorter.
-    const carried = unscrolled.get(container);
+    const carried = unscrolled.get(doc);
     const rest = carried && carried.node.scrollTop === carried.top ? carried.rest : 0;
     change();
     if (before === undefined || !anchor.isConnected) return;
     let shift = anchor.getBoundingClientRect().top - before;
     // Browser scroll anchoring may already have kept the place.
     if (Math.abs(shift) < 1) return;
-    const doc = container.ownerDocument;
     const scrollers = [];
     let bottom = doc.defaultView.innerHeight;
     for (let node = container.parentElement; node; node = node.parentElement) {
@@ -53,13 +54,13 @@ export function keepCreatorPlace(container, skip, change) {
     // A change below the view moves nothing the reader can see.
     if (before >= bottom) return;
     shift += rest;
-    unscrolled.delete(container);
+    unscrolled.delete(doc);
     for (const node of scrollers) {
         const top = node.scrollTop;
         node.scrollTop = top + shift;
         shift -= node.scrollTop - top;
         if (Math.abs(shift) < 1) {
-            unscrolled.set(container, { node, top: node.scrollTop, rest: shift });
+            unscrolled.set(doc, { node, top: node.scrollTop, rest: shift });
             return;
         }
     }

@@ -1,0 +1,1 @@
+On phones, **Catelier** no longer jumps the page down when **Cancel active request** appears or disappears while a reply is being written; the button now sits on its own row under **Review & save** and **Server requests**, and the section you are reading stays where you left it.
