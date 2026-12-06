@@ -89,7 +89,7 @@ import {
 
 const { t, translate } = i18n;
 
-const STYLESHEET = 'css/neconyan-scratchpad.css?v=20261206-catelier-header-jump';
+const STYLESHEET = 'css/neconyan-scratchpad.css?v=20261206-scratchpad-summary-wrap';
 const PHONE_QUERY = '(max-width: 768px)';
 const PREFS_KEY = 'neconyanScratchpad';
 const DEFAULT_WIDTH = 420;
@@ -868,6 +868,11 @@ function buildChatPanel() {
         onChange: tone => void changeFeedbackTone(tone) });
     el.toneOverrides = h('span', { class: 'scratchpad-tone-overrides', 'data-i18n-ignore': '' });
     el.summary = h('div', { class: 'scratchpad-summary' });
+    let summaryFrame = 0;
+    new ResizeObserver(() => {
+        cancelAnimationFrame(summaryFrame);
+        summaryFrame = requestAnimationFrame(fitSummaryRow);
+    }).observe(el.summary);
     el.messages = h('div', { class: 'scratchpad-messages' });
     trackScrollMotion(el.messages);
     el.replyStatus = h('div', { class: 'sr-only', role: 'status' });
@@ -2072,6 +2077,20 @@ function toggleOverview() {
     if (stick) scrollMessages(true);
 }
 
+/*
+ * History must not wrap onto a row of its own: the taller summary would push the message list down while someone reads.
+ * Only then do the reading summary, Change and History share one row, with the summary text wrapping instead.
+ */
+function fitSummaryRow() {
+    const reading = app.el.summary?.querySelector('.scratchpad-summary-reading');
+    if (!reading) return;
+    reading.classList.remove('scratchpad-summary-reading-packed');
+    const history = reading.querySelector('.scratchpad-history-button');
+    const change = history?.previousElementSibling;
+    if (!change || !history.getClientRects().length) return;
+    reading.classList.toggle('scratchpad-summary-reading-packed', history.getBoundingClientRect().top - change.getBoundingClientRect().top > 1);
+}
+
 function renderChat() {
     const el = app.el;
     const session = activeSession();
@@ -2090,14 +2109,17 @@ function renderChat() {
             compareBadge(session, settings),
             randomReplyEnabled() ? h('span', { class: 'scratchpad-summary-context', text: t`One random assistant replies per message` }) : null,
             session?.temporary ? h('span', { class: 'scratchpad-badge', text: t`Temporary` }) : null,
-            h('span', { class: 'scratchpad-summary-context', 'data-i18n-ignore': '', text: contextSummary(settings) }),
-            iconButton(translate('Change', 'scoped.action.change'), () => {
-                app.contextSubTab = 'sharing';
-                writePrefs();
-                selectTab('context');
-            }, { className: 'scratchpad-link' }),
-            historyCount() ? iconButton(t`History`, () => void openChangeHistory(), { icon: 'fa-clock-rotate-left', className: 'scratchpad-link scratchpad-history-button', title: t`Change history (${historyCount()})` }) : null,
+            h('span', { class: 'scratchpad-summary-reading' }, [
+                h('span', { class: 'scratchpad-summary-context', 'data-i18n-ignore': '', text: contextSummary(settings) }),
+                iconButton(translate('Change', 'scoped.action.change'), () => {
+                    app.contextSubTab = 'sharing';
+                    writePrefs();
+                    selectTab('context');
+                }, { className: 'scratchpad-link' }),
+                historyCount() ? iconButton(t`History`, () => void openChangeHistory(), { icon: 'fa-clock-rotate-left', className: 'scratchpad-link scratchpad-history-button', title: t`Change history (${historyCount()})` }) : null,
+            ]),
         ]);
+        fitSummaryRow();
     }
     renderOverview();
     renderQuickBar(session);

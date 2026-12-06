@@ -503,6 +503,22 @@ body.neconyan.neconyan-scratchpad-beside #sheld {
     color: var(--neco-muted);
 }
 
+.scratchpad-summary-reading {
+    display: contents;
+}
+
+/* When History would wrap onto a row of its own, it shares the row with Change and the reading summary wraps instead. */
+.scratchpad-summary-reading.scratchpad-summary-reading-packed {
+    display: flex;
+    align-items: center;
+    gap: 4px 10px;
+    min-width: 0;
+}
+
+.scratchpad-summary-reading-packed > .scratchpad-link {
+    flex: none;
+}
+
 .scratchpad-muted {
     margin: 0;
     font-size: 0.88rem;
