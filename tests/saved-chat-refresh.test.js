@@ -32,7 +32,9 @@ function fixture() {
         cancelDebouncedMetadataSave: no, ensureMessageMediaIsArray: no,
         saveItemizedPrompts: async () => {}, loadItemizedPrompts: async () => {},
         takeChatReloadReadingAnchor: () => null, isChatScrolledNearBottom: () => true,
-        isChatScrollInMotion: () => false, isChatTouchScrollInMotion: () => false, runWhenChatScrollSettles: callback => callback(), runWhenChatTouchScrollStops: callback => callback(),
+        isChatScrollInMotion: () => false, isChatTouchScrollInMotion: () => false, isChatScrollMoving: () => false,
+        CHAT_SCROLL_SETTLE_MAX_WAIT_MS: 6000,
+        runWhenChatScrollSettles: callback => callback(), runWhenChatTouchScrollStops: callback => callback(),
         captureVisibleChatMessageAnchor: () => null, normalizeChatReloadReadingAnchor: anchor => anchor,
         redisplayChat: redraw, pruneRenderedChatMessagesToWindow: no, syncRenderedChatLastMessageClass: no,
         syncChatHistoryWindowControls: no, refreshSwipeButtons: no, scrollLoadedChatToBottomThroughLifecycle: no,
@@ -476,7 +478,7 @@ test('a saved chat refresh waits for active scrolling after reading from the ser
     const { runtime, read, redraw } = fixture();
     let inMotion = false;
     const settleWaiters = [];
-    runtime.isChatScrollInMotion = () => inMotion;
+    runtime.isChatScrollMoving = () => inMotion;
     runtime.runWhenChatScrollSettles = callback => settleWaiters.push(callback);
     const staleAnchor = { messageId: '0', offsetTop: 320, part: null, fallback: null };
     const freshAnchor = { messageId: '0', offsetTop: 120, part: null, fallback: null };
@@ -511,6 +513,67 @@ test('a saved chat refresh waits for active scrolling after reading from the ser
 
     expect(redraw).toHaveBeenCalledTimes(1);
     expect(held).toEqual([freshAnchor]);
+});
+
+test('a finger resting still on the chat does not hold back the saved reply or its reading place', async () => {
+    const { runtime, redraw } = fixture();
+    // The finger is down, so the old checks report motion, but nothing is scrolling.
+    runtime.isChatScrollInMotion = () => true;
+    runtime.isChatTouchScrollInMotion = () => true;
+    runtime.isChatScrollMoving = () => false;
+    runtime.runWhenChatScrollSettles = jest.fn();
+    let previewTop = 300;
+    const previewText = { isConnected: true, getBoundingClientRect: () => ({ top: previewTop }) };
+    runtime.chatElement[0].getBoundingClientRect = () => ({ top: 100 });
+    runtime.chatElement.find = selector => Object.assign(selector === '#neconyan-roleplay-preview .mes_text' ? [previewText] : [], { remove: () => {} });
+    const anchor = { messageId: '1', offsetTop: 200, part: '.mes_text', content: null, fallback: null };
+    runtime.takeChatReloadReadingAnchor = () => anchor;
+    runtime.captureContentAnchor = () => null;
+    runtime.isChatScrolledNearBottom = () => false;
+    const restores = [];
+    runtime.restoreVisibleChatMessageAnchor = (value, options) => { restores.push(options); return true; };
+    const held = [];
+    runtime.holdChatReloadReadingAnchor = value => { held.push(value); return true; };
+    redraw.mockImplementation(async ({ onBeforeCommit, onCommit }) => { previewTop = 280; onBeforeCommit(); onCommit(); });
+
+    await runtime.refreshCurrentChatFromSaved();
+
+    expect(runtime.runWhenChatScrollSettles).not.toHaveBeenCalled();
+    expect(redraw).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(JSON.stringify(restores))).toEqual([{ immediate: true }]);
+    expect(held).toHaveLength(1);
+});
+
+test('both scroll waits in one saved refresh share a single deadline', async () => {
+    const { runtime, read, redraw } = fixture();
+    let moving = true;
+    const waits = [];
+    runtime.isChatScrollMoving = () => moving;
+    runtime.runWhenChatScrollSettles = (callback, options) => waits.push({ callback, options });
+    let releaseRead;
+    read.mockImplementation(() => new Promise(resolve => { releaseRead = resolve; }));
+    redraw.mockImplementation(async ({ onBeforeCommit, onCommit }) => { onBeforeCommit(); onCommit(); });
+
+    const refreshPromise = runtime.refreshCurrentChatFromSaved();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(waits).toHaveLength(1);
+    // Still scrolling when the first wait gives up; the saved chat arrives during the next scroll.
+    waits[0].callback();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    releaseRead({ records: [{ chat_metadata: { stylePins: ['kept'] } }, { mes: 'Updated saved reply.', extra: {} }], evidence: {} });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(waits).toHaveLength(2);
+    expect(redraw).not.toHaveBeenCalled();
+    moving = false;
+    waits[1].callback();
+    await refreshPromise;
+
+    expect(redraw).toHaveBeenCalledTimes(1);
+    expect(waits[0].options.isMoving).toBe(runtime.isChatScrollMoving);
+    expect(waits[1].options).toBe(waits[0].options);
+    expect(waits[0].options.deadline).toBeGreaterThan(Date.now());
+    expect(waits[0].options.deadline).toBeLessThanOrEqual(Date.now() + 6000);
 });
 
 test('finishHandover attaches the replacement reserve to the saved reply row, not an earlier reading anchor', async () => {

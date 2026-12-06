@@ -58,6 +58,24 @@ describe('held chat reader changes', () => {
         expect(state.applied).toBe(1);
     });
 
+    test('a correction measured under a finger resting still lands at once and replaces held ones', () => {
+        const { chat, queue, stop } = setup();
+        queue.shift(40);
+        queue.shift(-120, { immediate: true });
+        expect(chat.scrollTop).toBe(880);
+        expect(queue.pendingShift).toBe(0);
+        stop();
+        expect(chat.scrollTop).toBe(880);
+    });
+
+    test('a correction measured under a resting finger that finds the reader in place drops held ones', () => {
+        const { chat, queue, stop } = setup();
+        queue.shift(40);
+        queue.shift(0, { immediate: true });
+        stop();
+        expect(chat.scrollTop).toBe(1000);
+    });
+
     test('corrections that cancel out still keep one wait queued', () => {
         const { state, chat, queue, stop } = setup();
         queue.shift(40);
