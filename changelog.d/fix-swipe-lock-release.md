@@ -1,0 +1,1 @@
+A quick second tap on the swipe arrows at the bottom of a chat is no longer ignored after switching **Response controls** or after the controls under the last reply move; the chat now stays at the bottom instead of stopping just above it.

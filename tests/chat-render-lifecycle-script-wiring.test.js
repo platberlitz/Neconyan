@@ -922,4 +922,14 @@ describe('chat render lifecycle script wiring', () => {
         // restoreVisibleChatMessageAnchor already syncs after its own correction.
         expect(getSource(findFunctionDeclaration('restoreVisibleChatMessageAnchor'))).toContain('syncChatBlockHeightsAboveViewport();');
     });
+
+    test('response controls moving under the last reply keep a reader at the bottom there, so the next swipe is not held', () => {
+        const runnerCall = findNode(scriptAst, node => node.type === 'CallExpression' && node.callee?.name === 'setReaderChangeRunner');
+        const runnerSource = getSource(runnerCall);
+        expect(runnerSource).toContain('{ keepBottom = false } = {}');
+        expect(runnerSource).toContain('keepBottom ? changeChatChromeForReader(mutate) : changeMessagesBelowReader(rows, mutate)');
+
+        const controlsSource = readFileSync(path.join(repoRoot, 'public/scripts/desktop-response-controls.js'), 'utf8');
+        expect(controlsSource).toContain('changeRowsForReader(chat, affectedRows, apply, { keepBottom: true });');
+    });
 });
