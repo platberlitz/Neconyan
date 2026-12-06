@@ -1,0 +1,1 @@
+**Find it in** links in Miso's **Help me choose** guide and settings search results now scroll all the way to the setting once its section has opened, instead of stopping short above it, and the **Chat style** link now lands on the style gallery.
