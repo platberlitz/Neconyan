@@ -49,6 +49,7 @@
 - PR #1135 (2026-12-06) `fix(conversation): keep Send busy while a lost submission is resent`
 - PR #1136 (2026-12-06) `fix(swipe): keep the chat at the bottom when response controls move`
 - PR #1137 (2026-12-06) `fix(quick-image-gen): bundle relay, handle redirects and trust R2 hosts`
+- PR #1138 (2026-12-06) `test(scratchpad): match the phone header and accessibility checks to the app`
 
 ## v1.6.2
 
