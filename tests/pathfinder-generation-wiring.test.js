@@ -141,6 +141,7 @@ function createHost({ agentsExtension = false } = {}) {
                 return [openAiCalls, claudeCalls, googleCalls, cohereCalls].some(calls => calls.length > 0);
             },
         },
+        getExcludedCompanionPromptIds: () => new Set(),
         selectCompanionChatHistory: () => [], consolidateCompanionChatHistory: () => ({ host: null, entries: [] }),
         buildCompanionChatHistoryBlocks: () => [], COMPANION_HISTORY_PROMPT_KEY_PREFIX: 'inchat_agent_companion_history_',
         PromptReasoning: class { removePrefix(text) { return text; } },

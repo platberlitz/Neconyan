@@ -431,7 +431,7 @@ function buildToolbarHtml({ globallyEnabled, totalNotes }) {
 function buildSectionModeHtml(mode, companionCount) {
     return `
                 <div class="ica--cdash-section-actions">
-                    ${buildRowActionHtml('mode-select', 'fa-list-check', 'Select', { title: 'Pick companions to batch, keep in history or clean up together', pressed: mode === 'select', disabled: companionCount === 0 })}
+                    ${buildRowActionHtml('mode-select', 'fa-list-check', 'Select', { title: 'Pick companions to batch, include in note history or clean up together', pressed: mode === 'select', disabled: companionCount === 0 })}
                     ${buildRowActionHtml('mode-reorder', 'fa-arrows-up-down', 'Reorder', { title: 'Change the order companions run and appear in', pressed: mode === 'reorder', disabled: companionCount < 2 })}
                 </div>`;
 }
@@ -448,8 +448,8 @@ function buildBulkBarHtml(companions, noteCounts) {
                 ${buildRowActionHtml('select-none', 'fa-xmark', 'None', { title: 'Clear the selection' })}
                 ${buildRowActionHtml('bulk-batch', 'fa-layer-group', 'Batch together', { title: 'Run the selected companions in one request', disabled: count < 2 })}
                 ${buildRowActionHtml('bulk-unbatch', 'fa-link-slash', 'Stop batching', { title: 'Run each selected companion in its own request', disabled: count === 0 })}
-                ${buildRowActionHtml('bulk-history-on', 'fa-clock-rotate-left', 'Keep in chat', { title: 'Send the selected companions\' notes with later prompts', disabled: count === 0 })}
-                ${buildRowActionHtml('bulk-history-off', 'fa-eye-slash', 'Stop keeping', { title: 'Stop sending the selected companions\' notes with later prompts', disabled: count === 0 })}
+                ${buildRowActionHtml('bulk-history-on', 'fa-clock-rotate-left', 'Include note history', { title: 'Include note history for selected companions', disabled: count === 0 })}
+                ${buildRowActionHtml('bulk-history-off', 'fa-eye-slash', 'Stop including note history', { title: 'Stop including note history for selected companions', disabled: count === 0 })}
                 ${buildRowActionHtml('bulk-clean', 'fa-broom', 'Clean up notes', { title: 'Remove saved notes from the selected companions', disabled: selectedNotes === 0 })}
             </div>
             <p class="ica--cdash-hint">Batched companions share one request when their connection, model and context settings match. Notes kept in chat are sent with later prompts.</p>`;
@@ -608,8 +608,8 @@ async function handleBulkAction(action) {
             .map(agent => withCompanionConfig(agent, { includeInChatHistory: enabled }));
         await saveCompanionDrafts(drafts, 'Chat history');
         toastr.success(enabled
-            ? `${countLabel(selected.length, 'companion')} now keep their notes in chat.`
-            : `${countLabel(selected.length, 'companion')} no longer keep their notes in chat.`);
+            ? 'Note history turned on for selected companions.'
+            : 'Note history turned off for selected companions.');
         return;
     }
 
@@ -1123,6 +1123,10 @@ export async function openCompanionDashboard() {
     bindCompanionQuickControls(root[0], {
         scope: 'dashboard',
         displayAgentName: dashboardHooks?.displayAgentName,
+        refreshPromptControls: async () => {
+            await dashboardHooks?.refreshPromptControls?.();
+            if (activeDashboardPopup && root[0]?.isConnected) rerender();
+        },
         save: async (_agentId, draft) => {
             if (dashboardSaving) {
                 toastr.info('Still saving the last change. Try again in a moment.');

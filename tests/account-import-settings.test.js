@@ -8,7 +8,7 @@ const functions = ['saveSettings', 'pauseSettingsForAccountImport'].map(name =>
 
 function fixture() {
     const context = {
-        getCurrentUserHandle: () => 'alice', settingsSaveQueue: Promise.resolve(), pendingSettingsAcknowledgements: 0,
+        getCurrentUserHandle: () => 'alice', settingsSaveQueue: Promise.resolve(), settingsLoadRevision: 0, pendingSettingsAcknowledgements: 0,
         accountImportSettingsPause: null, acknowledgedGenerationSettings: { saved: true },
         saveSettingsInner: jest.fn(async () => true), saveSettingsDebounced: jest.fn(), cancelDebounce: jest.fn(),
     };
@@ -46,6 +46,30 @@ test('observing a retained import pauses without writing over its captured setti
     await f.pauseSettingsForAccountImport({ flush: false });
     expect(await f.saveSettings(0, { returnResult: true })).toBe(false);
     expect(f.saveSettingsInner).not.toHaveBeenCalled();
+});
+
+test('a settings import prevents an outstanding extension update from acknowledging into the old workspace', async () => {
+    const f = fixture();
+    const reached = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const acknowledge = jest.fn();
+    f.saveSettingsInner.mockImplementationOnce(async (_counter, _account, _recovery, { extensionSettingsUpdate }) => {
+        expect(extensionSettingsUpdate.isCurrent()).toBe(true);
+        reached.resolve();
+        await release.promise;
+        if (!extensionSettingsUpdate.isCurrent()) return false;
+        extensionSettingsUpdate.acknowledge();
+        return true;
+    });
+    const update = f.saveSettings(0, { returnResult: true, extensionSettingsUpdate: { isCurrent: () => true, acknowledge } });
+    await reached.promise;
+    const pause = f.pauseSettingsForAccountImport();
+    release.resolve();
+    await expect(update).resolves.toBe(false);
+    const resume = await pause;
+    expect(acknowledge).not.toHaveBeenCalled();
+    expect(f.saveSettingsInner).toHaveBeenCalledTimes(2);
+    resume();
 });
 
 test('a refused final save releases the pause so settings can be saved normally', async () => {

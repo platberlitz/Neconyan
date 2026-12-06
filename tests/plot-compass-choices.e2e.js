@@ -2,7 +2,8 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { expect } from '@playwright/test';
-import { test, acknowledgeActiveSettings } from './neconyan-conversation-durable-fixture.js';
+import { test, acknowledgeActiveSettings, waitForAgentsFirstStart } from './neconyan-conversation-durable-fixture.js';
+import { searchAgentList } from './in-chat-agents-e2e-helpers.js';
 import { startNativeReply } from './native-roleplay-helpers.js';
 
 test.setTimeout(300000);
@@ -20,15 +21,136 @@ const NOTE = [
     '**Next move:** 2. Let the rival crew burst in while Mira is mid-sentence.',
 ].join('\n');
 
-async function createChat(account, avatar, fileName, messages = []) {
+async function createChat(account, avatar, fileName, messages = [], metadata = {}) {
     const request = { avatar_url: avatar, file_name: fileName };
     const vacant = await account.context.request.post('/api/chats/get', { headers: account.headers, data: { ...request, allow_create: true } });
     expect(vacant.ok()).toBe(true);
     const vacancy = JSON.parse(vacant.headers()['x-neconyan-roleplay']);
-    await account.post('/api/chats/save', { ...request, chat: [{ chat_metadata: {} }, ...messages],
+    await account.post('/api/chats/save', { ...request, chat: [{ chat_metadata: metadata }, ...messages],
         roleplay: { account: vacancy.account, vacancy: vacancy.vacancy, operationKey: randomUUID() } });
     return request;
 }
+
+test('excluded Plot Compass and Dice Roller keep their picks and rolls while both prompt paths omit their directives', async ({ app }) => {
+    const account = await app.account({ activeConnection: true, seedConversation: false, configureSettings(saved) {
+        saved.accountStorage = { ...saved.accountStorage, 'NeconyanTutorialStatus.v1': 'skipped', 'NeconyanTutorialHidden.v1': 'true' };
+        saved.extension_settings.inChatAgents = { globalSettings: { enabled: true, connectionProfile: 'durable', trackerCompanionAutoLoopVersion: 4 } };
+    } });
+    const page = await account.open({ workspace: false });
+    const plotId = 'plot-exclusion-fixture';
+    const diceId = await page.evaluate(async plotId => {
+        const store = await import('/scripts/extensions/in-chat-agents/agent-store.js');
+        const plot = await (await fetch('/scripts/extensions/in-chat-agents/templates/plot-compass-companion.json')).json();
+        await store.saveAgent({ ...plot, id: plotId, name: 'Opening Direction', sourceTemplateId: plot.id, enabled: true, version: 2,
+            connectionProfile: 'durable', companion: { ...plot.companion, trigger: 'manual', displayMode: 'panel',
+                includeInChatHistory: false, feedback: { enabled: false, depth: 2 } } });
+        const diceTemplate = await (await fetch('/scripts/extensions/in-chat-agents/templates/dice-roller-companion.json')).json();
+        const installedDice = store.getAgents().find(agent => agent.sourceTemplateId === diceTemplate.id || agent.id === diceTemplate.id);
+        const dice = installedDice ?? { ...diceTemplate, id: 'dice-exclusion-fixture', sourceTemplateId: diceTemplate.id };
+        await store.saveAgent({ ...dice, enabled: true });
+        window.NeconyanShell.openTab('left', 'agents');
+        window.toastr?.remove();
+        return dice.id;
+    }, plotId);
+    await acknowledgeActiveSettings(page);
+    const setExclusion = async (id, name, excluded) => {
+        await page.evaluate(() => window.NeconyanShell.openTab('left', 'agents'));
+        await searchAgentList(page, name, { agentId: id, count: 1 });
+        const checkbox = page.locator(`.ica--agent-card[data-agent-id="${id}"]`).getByRole('checkbox', { name: 'Keep this companion out of the chat prompt', exact: true });
+        await checkbox.setChecked(excluded);
+        await expect.poll(async () => {
+            const ids = JSON.parse((await account.post('/api/settings/get')).settings).extension_settings.inChatAgents?.excludedCompanionPromptIds;
+            return ids?.includes(id) ?? false;
+        }).toBe(excluded);
+    };
+    const roll = '🎲 Pick the lock - rolled 18 vs 12 (1d20: 18) - SUCCESS';
+    const chosen = { number: 1, text: 'Mira bribes the night guard with a forged pass.' };
+    const directive = `[User's chosen direction]\n1. ${chosen.text}`;
+    const diceDirective = 'Pick the lock: SUCCESS. It succeeds. Show it working cleanly.';
+    const reply = 'The guard pockets the pass.';
+    const timestamp = new Date('2025-01-01T00:00:00Z').toISOString();
+    app.provider.mode.reply = { choices: [{ message: { role: 'assistant', content: reply }, finish_reason: 'stop' }] };
+    const assertDirectives = (content, excluded) => {
+        if (excluded) {
+            expect(content).not.toContain(directive);
+            expect(content).not.toContain(diceDirective);
+        } else {
+            expect(content.split(directive)).toHaveLength(2);
+            expect(content.split(diceDirective)).toHaveLength(2);
+        }
+    };
+    for (const phase of ['baseline', 'excluded', 'restored']) {
+        const excluded = phase === 'excluded';
+        if (phase !== 'baseline') {
+            await setExclusion(plotId, 'Opening Direction', excluded);
+            await setExclusion(diceId, 'Dice Roller', excluded);
+        }
+        for (const server of [false, true]) {
+            const chatName = `Prompt directives ${phase} ${server ? 'server' : 'browser'}`;
+            const request = await createChat(account, account.avatar, chatName, [
+                { name: 'You', is_user: true, is_system: false, mes: roll, send_date: timestamp, extra: {} },
+                { name: 'Durable Nova', is_user: false, is_system: false, mes: 'The old route is closed.', send_date: timestamp, extra: {} },
+            ], { inChatAgentPlotCompassOpeningNotes: { [plotId]: { status: 'done', content: NOTE,
+                format: 'markdown', updatedAt: timestamp, plotCompassChoice: chosen } } });
+            // Use the first excluded browser request in the same tab, then exercise the saved preference on fresh load.
+            if (excluded && server) {
+                await page.reload({ waitUntil: 'domcontentloaded' });
+                await page.waitForFunction(() => document.body.classList.contains('neconyan-rail-ready'));
+                await waitForAgentsFirstStart(page);
+            }
+            await page.evaluate(async ({ avatar, chatName }) => {
+                const core = await import('/script.js');
+                window.NeconyanShell.closeAgents();
+                await core.getCharacters();
+                await core.selectCharacterById(core.characters.findIndex(character => character.avatar === avatar), { switchMenu: false });
+                if (!await core.openSavedCharacterChat(avatar, chatName)) throw new Error(`${chatName} did not open.`);
+                window.toastr?.remove();
+                document.querySelectorAll('[data-crash-action="dismiss"]').forEach(button => button.click());
+            }, { avatar: account.avatar, chatName });
+            await expect(page.locator('#chat .mes_text').filter({ hasText: 'rolled 18 vs 12' })).toBeVisible();
+            if (!server || excluded) {
+                const inspected = await page.evaluate(async () => {
+                    const core = await import('/script.js');
+                    let result;
+                    const capture = (data, dryRun) => { if (dryRun) result = data.prompt; };
+                    core.eventSource.on(core.event_types.GENERATE_AFTER_DATA, capture);
+                    try { await core.Generate('regenerate', { skipNativeRoleplay: true }, true); }
+                    finally { core.eventSource.removeListener(core.event_types.GENERATE_AFTER_DATA, capture); }
+                    return result;
+                });
+                expect(inspected).toBeDefined();
+                assertDirectives(inspected.map(message => message.content).join('\n'), excluded);
+            }
+            const previousCalls = app.provider.calls.length;
+            await acknowledgeActiveSettings(page);
+            if (server) {
+                const submitted = page.waitForResponse(response => response.url().endsWith('/api/roleplay/workflow/submit') && response.ok());
+                await startNativeReply(page, 'regenerate');
+                await account.settled((await (await submitted).json()).jobId);
+            } else {
+                await page.evaluate(async () => { void (await import('/script.js')).Generate('regenerate', { skipNativeRoleplay: true }); });
+            }
+            await expect(page.locator('#chat .mes').last()).toContainText(reply, { timeout: 60000 });
+            await expect.poll(() => page.evaluate(async () => !(await import('/script.js')).is_send_press), { timeout: 30000 }).toBe(true);
+            const calls = app.provider.calls.slice(previousCalls);
+            expect(calls).toHaveLength(1);
+            const content = calls[0].messages.map(message => message.content).join('\n');
+            assertDirectives(content, excluded);
+            expect(content).toContain(roll);
+            const saved = await account.post('/api/chats/get', request);
+            expect(saved[0].chat_metadata.inChatAgentPlotCompassOpeningNotes[plotId].plotCompassChoice).toEqual(chosen);
+            expect(saved[1].mes).toBe(roll);
+            if (excluded) {
+                const panel = page.locator('#ica--tracker-panel');
+                await page.evaluate(async () => (await import('/scripts/extensions/in-chat-agents/companion/companion-panel.js')).openCompanionPanel());
+                const pick = panel.locator(`[data-agent-id="${plotId}"] .ica--plot-choice`).first();
+                await expect(pick).toBeVisible();
+                await expect(pick).toHaveAttribute('aria-pressed', 'true');
+                await page.evaluate(async () => (await import('/scripts/extensions/in-chat-agents/companion/companion-panel.js')).closeCompanionPanel());
+            }
+        }
+    }
+});
 
 async function settle(locator) {
     await locator.evaluate(root => Promise.all(root.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => undefined))));

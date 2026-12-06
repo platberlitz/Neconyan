@@ -1,6 +1,8 @@
 /* global window, document */
 import { expect, test } from '@playwright/test';
 
+const historyName = 'Include note history in the prompt';
+
 async function openCardConnections(card) {
     const links = card.locator('.ica--companion-quick-links');
     if (!await links.evaluate(details => details.open)) await links.locator(':scope > summary').click();
@@ -179,10 +181,10 @@ for (const width of [393, 1280]) {
                 const first = cards.filter({ has: page.locator(`.ica--card-name:text-is("${prefix} 0")`) });
                 storageRequests.length = 0;
                 const historyStart = Date.now();
-                const keep = first.locator('.ica--companion-quick').getByLabel('Keep in chat', { exact: true });
+                const keep = first.locator('.ica--companion-quick').getByLabel(historyName, { exact: true });
                 await keep.check();
-                await expect(first.locator('.ica--companion-quick').getByLabel('Keep in chat', { exact: true })).toBeChecked();
-                await expect(first.locator('.ica--companion-quick').getByLabel('Keep in chat', { exact: true })).toBeFocused();
+                await expect(keep).toBeChecked();
+                await expect(keep).toBeFocused();
                 timings.history = { milliseconds: Date.now() - historyStart, requests: [...storageRequests] };
                 expect(storageRequests.filter(path => path.startsWith('/api/in-chat-agents/'))).toEqual(['/api/in-chat-agents/save']);
                 expect(await page.evaluate(async id => {
@@ -191,8 +193,8 @@ for (const width of [393, 1280]) {
                 }, ids[0])).toBe(true);
                 await first.getByRole('button', { name: 'Quick settings', exact: true }).click();
                 const settings = page.getByRole('dialog', { name: 'Quick settings', exact: true });
-                await settings.getByLabel('Keep all saved notes', { exact: true }).uncheck();
-                await settings.getByLabel('Notes to keep when not keeping all').fill('3');
+                await settings.getByLabel('Include all completed notes', { exact: true }).uncheck();
+                await settings.getByRole('spinbutton', { name: 'History count', exact: true }).fill('3');
                 await settings.getByLabel('Order', { exact: true }).fill('42');
                 await page.route('**/api/in-chat-agents/save', async route => {
                     await page.unroute('**/api/in-chat-agents/save');
@@ -200,7 +202,7 @@ for (const width of [393, 1280]) {
                 });
                 await settings.getByRole('button', { name: 'Save changes' }).click();
                 await expect(settings.getByRole('alert')).toBeVisible();
-                await expect(settings.getByLabel('Notes to keep when not keeping all')).toHaveValue('3');
+                await expect(settings.getByRole('spinbutton', { name: 'History count', exact: true })).toHaveValue('3');
                 expect((await readAgents())[0].companion.chatHistoryDepth).toBe(1);
                 await settings.getByRole('button', { name: 'Save changes' }).click();
                 await expect(settings).toHaveCount(0);
@@ -347,7 +349,7 @@ for (const width of [393, 1280]) {
                 await page.evaluate(() => window.NeconyanShell.openTab('left', 'agents'));
                 await expect(page.locator('#ica--settings')).toBeVisible();
                 await searchForAgent(page, `${prefix} 0`, ids[0]);
-                await expect(first.locator('.ica--companion-quick').getByLabel('Keep in chat', { exact: true })).toBeChecked();
+                await expect(keep).toBeChecked();
                 await expect(first.locator('.ica--companion-quick [data-quick-depth]')).toHaveValue('3');
                 expect((await readAgents())[0]).toMatchObject({ modelOverride: 'shared-test-model', companion: { batchAgentIds: [ids[3], ids[1]], contextRecipientAgentIds: [ids[1]], chatHistoryDepth: 3 } });
                 await first.getByRole('button', { name: 'Quick settings', exact: true }).click();

@@ -6,6 +6,7 @@ describe('in-chat agent scoped enabled state', () => {
     let context;
     let extensionSettings;
     let saveSettingsDebounced;
+    let saveSettings;
 
     async function importStore() {
         jest.resetModules();
@@ -13,11 +14,12 @@ describe('in-chat agent scoped enabled state', () => {
         context = { groupId: null };
         extensionSettings = {};
         saveSettingsDebounced = jest.fn();
+        saveSettings = jest.fn(async () => true);
 
         await jest.unstable_mockModule('../public/script.js', () => ({
             getRequestHeaders: jest.fn(() => ({})),
             saveSettingsDebounced,
-            saveSettings: jest.fn(async () => true),
+            saveSettings,
         }));
 
         await jest.unstable_mockModule('../public/scripts/extensions.js', () => ({
@@ -71,6 +73,46 @@ describe('in-chat agent scoped enabled state', () => {
         expect(store.getAgentById('created')).toMatchObject({ ...record, companion: { maxTokens: 64000, trigger: 'auto' } });
         expect(globalThis.fetch).toHaveBeenCalledTimes(1);
         expect(globalThis.fetch.mock.calls[0][0]).toBe('/api/in-chat-agents/list');
+    });
+
+    test('a rejected companion preference keeps the previous setting and can be retried without changing any Agent records', async () => {
+        const store = await importStore();
+        useAgents(store);
+        const original = structuredClone(store.getAgents());
+        extensionSettings.inChatAgents = { unrelated: true, excludedCompanionPromptIds: ['other'] };
+        saveSettings.mockImplementationOnce(async (_counter, { extensionSettingsUpdate }) => {
+            const payload = { ...extensionSettings };
+            expect(extensionSettingsUpdate.apply(payload)).toBe(true);
+            expect(payload.inChatAgents.excludedCompanionPromptIds).toEqual(['other', 'agent-individual']);
+            expect(extensionSettings.inChatAgents.excludedCompanionPromptIds).toEqual(['other']);
+            return undefined;
+        });
+        await expect(store.setCompanionPromptExcluded('agent-individual', true)).rejects.toThrow('Could not save');
+        expect(store.isCompanionPromptExcluded('agent-individual')).toBe(false);
+        saveSettings.mockImplementationOnce(async (_counter, { extensionSettingsUpdate }) => {
+            const payload = { ...extensionSettings };
+            if (!extensionSettingsUpdate.isCurrent() || !extensionSettingsUpdate.apply(payload)) return false;
+            extensionSettingsUpdate.acknowledge();
+            return true;
+        });
+        await expect(store.setCompanionPromptExcluded('agent-individual', true)).resolves.toBe(true);
+        expect(extensionSettings.inChatAgents).toEqual({ unrelated: true, excludedCompanionPromptIds: ['other', 'agent-individual'] });
+        expect(store.getAgents()).toEqual(original);
+        expect(saveSettingsDebounced).not.toHaveBeenCalled();
+    });
+
+    test('a settings replacement invalidates an in-flight companion edit even without an account handle', async () => {
+        const store = await importStore();
+        extensionSettings.inChatAgents = { excludedCompanionPromptIds: ['existing'] };
+        saveSettings.mockImplementationOnce(async (_counter, { extensionSettingsUpdate }) => {
+            expect(extensionSettingsUpdate.isCurrent()).toBe(true);
+            expect(extensionSettingsUpdate.apply({ ...extensionSettings })).toBe(true);
+            await Promise.resolve();
+            extensionSettings.inChatAgents = { newSetting: true };
+            return extensionSettingsUpdate.isCurrent();
+        });
+        await expect(store.setCompanionPromptExcluded('agent-individual', true)).rejects.toThrow('Could not save');
+        expect(extensionSettings.inChatAgents).toEqual({ newSetting: true });
     });
 
     test('normalises how many recent messages a reply rewrite may read and the Length Trimmer target', async () => {

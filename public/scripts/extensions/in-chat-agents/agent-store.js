@@ -4,6 +4,7 @@ import { uuidv4 } from '../../utils.js';
 import { normalizePromptTransformContextMessages } from './prompt-transform-context.js';
 import { DEFAULT_TRACKER_REPAIR_TIMEOUT_SECONDS, isTrackerRepairRunAgent, normalizeTrackerRepairTimeoutSeconds } from './tracker-repair-run.js';
 import { AGENT_STORAGE_LIMITS, getAgentRecordError, isAgentRecordId, isAgentSetupId, mergeAgentSetupRecord, normalizeAgentSetupPreset, normalizeAgentGroup, serializeAgentRecord } from './setup-presets.js';
+import { getExcludedCompanionPromptIds } from './companion/companion-shared.js';
 import {
     AGENT_REGEX_PLACEMENT,
     AGENT_REGEX_SUBSTITUTE,
@@ -230,6 +231,49 @@ export function bindAgentStorageAccount(account, isCurrent = () => true) {
 
 function assertStorageContext(context) {
     if (context !== storageContext || !context.isCurrent()) throw new Error('The active account changed. Reload the agent library.');
+}
+
+export function isCompanionPromptExcluded(agentId) {
+    return getExcludedCompanionPromptIds(extension_settings).has(agentId);
+}
+
+function writeExcludedCompanionPromptIds(settings, ids) {
+    const agentSettings = { ...settings.inChatAgents };
+    if (ids.length) agentSettings.excludedCompanionPromptIds = ids;
+    else delete agentSettings.excludedCompanionPromptIds;
+    settings.inChatAgents = agentSettings;
+}
+
+/** Queue an account-only change. Publish it only when the settings save is acknowledged. */
+export async function setCompanionPromptExcluded(agentId, excluded, { isCurrent = () => true } = {}) {
+    if (!isAgentRecordId(agentId)) throw new Error('Invalid agent identifier.');
+    const context = storageContext;
+    let snapshot = null;
+    let nextIds;
+    let changed = false;
+    const saveResult = await saveSettings(0, {
+        returnResult: true,
+        extensionSettingsUpdate: {
+            isCurrent: () => context === storageContext && context.isCurrent() && isCurrent()
+                && (!snapshot || changed || snapshot.ids === extension_settings.inChatAgents?.excludedCompanionPromptIds),
+            apply(payload) {
+                snapshot = { ids: extension_settings.inChatAgents?.excludedCompanionPromptIds };
+                const ids = getExcludedCompanionPromptIds(payload);
+                if (ids.has(agentId) === excluded) return false;
+                if (excluded) ids.add(agentId);
+                else ids.delete(agentId);
+                nextIds = [...ids];
+                writeExcludedCompanionPromptIds(payload, nextIds);
+                return true;
+            },
+            acknowledge() {
+                writeExcludedCompanionPromptIds(extension_settings, nextIds);
+                changed = true;
+            },
+        },
+    });
+    if (saveResult !== true) throw new Error('Could not save this companion’s chat prompt setting. Try again.');
+    return changed;
 }
 
 async function getStoredRevision(record) {

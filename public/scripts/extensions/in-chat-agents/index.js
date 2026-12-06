@@ -90,6 +90,8 @@ import {
     applyTrackerCompanionAutoLoopDefaults,
     convertAgentExecution,
     isCompanionAgent,
+    isCompanionPromptExcluded,
+    setCompanionPromptExcluded,
     isToolAgent,
     saveGroup,
     deleteGroup,
@@ -150,7 +152,7 @@ import { configureCompanionDashboard, initCompanionWandMenuItem, openCompanionDa
 import { configureCompanionPanel, getCompanionPanelLauncher, initCompanionPanel, refreshCompanionPanel, setCompanionPanelLauncher, updateCompanionPanelHandleVisibility } from './companion/companion-panel.js';
 import { attachTextareaFullscreen } from './textarea-fullscreen.js';
 import { openAgentQuickSettings } from './quick-settings.js';
-import { bindCompanionQuickControls, buildCompanionQuickControlsHtml } from './companion/companion-quick-controls.js';
+import { bindCompanionQuickControls, buildCompanionQuickControlsHtml, getCompanionHistoryPromptLabel, getCompanionPromptExclusionHelp, prepareCompanionHistoryCount } from './companion/companion-quick-controls.js';
 import { renderTemplateAsync } from '../../templates.js';
 import { registerStartupTask } from '../../startup-readiness.js';
 import { registerSettingsSetupTask } from '../../settings-setup.js';
@@ -2035,6 +2037,7 @@ function buildAgentQuickSummary(agent) {
         companionExecution ? translate('Companion note') : translate('Prompt or reply'),
         t`Order ${getAgentOrderValue(agent)}`,
     ];
+    if (companionExecution && isCompanionPromptExcluded(agent.id)) parts.push(translate('Kept out of the chat prompt'));
     const injectsBeforeReply = agent.phase === 'pre' || agent.phase === 'both';
     if (!companionExecution && injectsBeforeReply && !isPreGenerationInterceptAgent(agent) && agent.injection.position === 1) {
         parts.push(t`depth ${agent.injection.depth}`);
@@ -2055,7 +2058,8 @@ function getAgentCardPhaseLabel(agent) {
     return AGENT_PHASE_LABELS[agent?.phase] || agent?.phase || '';
 }
 
-function buildCompanionFeedbackPreviewText(agent) {
+function buildCompanionFeedbackPreviewText(agent, excluded = isCompanionPromptExcluded(agent.id)) {
+    if (excluded) return translate('Kept out of the chat prompt');
     const companion = getCompanionConfig(agent);
     if (!companion.feedback.enabled) {
         return 'Feedback is disabled for this companion.';
@@ -2077,11 +2081,11 @@ function buildCompanionFeedbackPreviewText(agent) {
     return `[${agent.name || 'Companion'} - auxiliary notes]\n${body}`;
 }
 
-async function previewCompanionFeedbackPrompt(agent) {
-    const previewText = buildCompanionFeedbackPreviewText(agent);
+async function previewCompanionFeedbackPrompt(agent, excluded) {
+    const previewText = buildCompanionFeedbackPreviewText(agent, excluded);
     const previewHtml = $(
         `<div class="ica--prompt-preview">
-            <div class="ica--regex-note">Preview of the agent prompt added before the next reply when feedback is on.</div>
+            <div class="ica--regex-note">Preview of current notes for the next reply.</div>
             <pre>${escapeHtml(previewText)}</pre>
         </div>`,
     );
@@ -3148,12 +3152,6 @@ function updateBulkBar() {
     $('#ica--bulkBar button').not('#ica--bulkSelectAll, #ica--bulkClear, #ica--bulkCancel').prop('disabled', count === 0);
     $('#ica--bulkConnect').prop('disabled', companions < 2);
     $('#ica--bulkHistory, #ica--bulkHistoryOff, #ica--bulkHistoryDepth').prop('disabled', companions === 0);
-    $('#ica--bulkHistory').attr('title', formatLocaleSlots(companions === 1
-        ? translate('Keep notes from ${0} selected companion in chat', 'scoped.ica.kept_companion_one')
-        : translate('Keep notes from ${0} selected companions in chat', 'scoped.ica.kept_companion_many'), companions))
-        .attr('data-i18n-ignore', '').find('span').text(translate('Keep in chat'));
-    $('#ica--bulkHistoryDepthLabel').text(translate('Notes', 'scoped.ica.kept_notes_label', { fallbackKey: 'Notes' }))
-        .attr('data-i18n-ignore', '');
     $('#ica--bulkBar').toggle(selectModeActive);
     $('#ica--selectMode').toggleClass('is-active', selectModeActive);
 }
@@ -4287,12 +4285,12 @@ function getEditorSectionAvailability({ companion, phase, category, feedback }) 
 }
 
 async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker = false } = {}) {
-    const savedAgentIsCurrent = captureAgentSaveGuard(agentId ? [agentId] : []);
+    let savedAgentIsCurrent = captureAgentSaveGuard(agentId ? [agentId] : []);
     const accountIsCurrent = captureAgentSaveGuard();
     const existingAgent = agentId ? getAgentById(agentId) : null;
     if (agentId && !existingAgent) return;
     const agent = existingAgent ? structuredClone(existingAgent) : (draft ?? createDefaultAgent());
-    const originalAgentState = JSON.stringify(agent);
+    let savedExclusion = isCompanionPromptExcluded(agent.id);
     if (!agent) return;
 
     // Check if this is a Pawthfinder agent - open special settings panel
@@ -4316,6 +4314,7 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
     }
 
     const editorEl = $(html);
+    const exclusionInput = editorEl.find('#ica--editor-companion-excludePrompt').prop('checked', savedExclusion);
     let editorClosed = false;
     let editorRevision = 0;
     let editorRequest = null;
@@ -4388,8 +4387,9 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
     editorEl.find('#ica--editor-companion-includeSystemPrompt').prop('checked', companion.includeSystemPrompt);
     editorEl.find('#ica--editor-companion-includeHistory').prop('checked', companion.includeHistory);
     editorEl.find('#ica--editor-companion-includeInChatHistory').prop('checked', companion.includeInChatHistory);
-    editorEl.find('#ica--editor-companion-chatHistoryDepth').val(companion.chatHistoryDepth);
-    editorEl.find('#ica--editor-companion-includeAllChatHistory').prop('checked', companion.includeAllChatHistory);
+    const historyDepthInput = editorEl.find('#ica--editor-companion-chatHistoryDepth').val(companion.chatHistoryDepth);
+    const allHistoryInput = editorEl.find('#ica--editor-companion-includeAllChatHistory').prop('checked', companion.includeAllChatHistory);
+    const historyCount = prepareCompanionHistoryCount(historyDepthInput[0], allHistoryInput[0], editorEl.find('#ica--companion-history-latest')[0]);
     editorEl.find('#ica--editor-companion-chatHistoryPlacement').val(companion.chatHistoryPlacement ?? 'latest');
     editorEl.find('#ica--editor-companion-chatHistoryInsertDepth').val(companion.chatHistoryInsertDepth ?? '');
     editorEl.find('#ica--editor-companion-keepInChatHistoryWhenHostHidden').prop('checked', companion.keepInChatHistoryWhenHostHidden);
@@ -4721,12 +4721,20 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
 
         executionSelect.prop('disabled', category === 'companion');
         editorEl.find('#ica--companion-section').toggle(companionExecution);
-        const showChatHistoryOptions = companionExecution && editorEl.find('#ica--editor-companion-includeInChatHistory').prop('checked');
+        const excluded = exclusionInput.prop('checked');
+        const history = editorEl.find('#ica--editor-companion-includeInChatHistory').prop('checked');
+        const showChatHistoryOptions = companionExecution && (history || excluded);
+        const blockPlacement = editorEl.find('#ica--editor-companion-chatHistoryPlacement').val() === 'block';
+        editorEl.find('#ica--companion-exclude-help').text(getCompanionPromptExclusionHelp(agent)).attr('data-i18n-ignore', '');
+        editorEl.find('#ica--companion-prompt-paused').prop('hidden', !excluded);
+        editorEl.find('#ica--companion-history-label').text(getCompanionHistoryPromptLabel(category)).attr('data-i18n-ignore', '');
+        editorEl.find('#ica--companion-tracker-feedback-help').prop('hidden', category !== 'tracker');
+        editorEl.find('[data-companion-prompt-setting]').prop('disabled', excluded);
         editorEl.find('#ica--companion-chat-history-row').toggle(showChatHistoryOptions);
-        editorEl.find('#ica--editor-companion-chatHistoryDepth').prop('disabled', editorEl.find('#ica--editor-companion-includeAllChatHistory').prop('checked'));
+        historyDepthInput.prop('disabled', excluded || allHistoryInput.prop('checked'));
+        historyCount.sync();
         editorEl.find('#ica--companion-chat-history-placement-note').toggle(isEditorKeptNotesBlock());
-        editorEl.find('#ica--companion-chat-history-insert-depth').toggle(isEditorKeptNotesBlock());
-        editorEl.find('#ica--companion-feedback-depth-row').toggle(editorEl.find('#ica--editor-companion-feedbackEnabled').prop('checked'));
+        editorEl.find('#ica--companion-chat-history-insert-depth').toggle(blockPlacement || excluded);
         editorEl.find('#ica--companion-batch-row').toggle(companionExecution);
         editorEl.find('#ica--companion-batch-select-row').toggle(companionExecution && editorEl.find('#ica--editor-companion-batch').prop('checked'));
         editorEl.find('#ica--companion-context-recipient-row').toggle(companionExecution);
@@ -4772,7 +4780,7 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
             includeSystemPrompt: root.find('#ica--editor-companion-includeSystemPrompt').prop('checked'),
             includeHistory: root.find('#ica--editor-companion-includeHistory').prop('checked'),
             includeInChatHistory: root.find('#ica--editor-companion-includeInChatHistory').prop('checked'),
-            chatHistoryDepth: Number(root.find('#ica--editor-companion-chatHistoryDepth').val()) || current.chatHistoryDepth,
+            chatHistoryDepth: Number(historyCount.read()) || current.chatHistoryDepth,
             includeAllChatHistory: root.find('#ica--editor-companion-includeAllChatHistory').prop('checked'),
             chatHistoryPlacement: root.find('#ica--editor-companion-chatHistoryPlacement').val()?.toString() || current.chatHistoryPlacement,
             chatHistoryInsertDepth: parseCompanionChatHistoryInsertDepth(root.find('#ica--editor-companion-chatHistoryInsertDepth').val(), current.chatHistoryInsertDepth),
@@ -4810,8 +4818,8 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         editorEl.find('#ica--editor-companion-includeSystemPrompt').prop('checked', nextCompanion.includeSystemPrompt);
         editorEl.find('#ica--editor-companion-includeHistory').prop('checked', nextCompanion.includeHistory);
         editorEl.find('#ica--editor-companion-includeInChatHistory').prop('checked', nextCompanion.includeInChatHistory);
-        editorEl.find('#ica--editor-companion-chatHistoryDepth').val(nextCompanion.chatHistoryDepth);
-        editorEl.find('#ica--editor-companion-includeAllChatHistory').prop('checked', nextCompanion.includeAllChatHistory);
+        allHistoryInput.prop('checked', nextCompanion.includeAllChatHistory);
+        historyCount.write(nextCompanion.chatHistoryDepth);
         editorEl.find('#ica--editor-companion-chatHistoryPlacement').val(nextCompanion.chatHistoryPlacement ?? 'latest');
         editorEl.find('#ica--editor-companion-chatHistoryInsertDepth').val(nextCompanion.chatHistoryInsertDepth ?? '');
         editorEl.find('#ica--editor-companion-keepInChatHistoryWhenHostHidden').prop('checked', nextCompanion.keepInChatHistoryWhenHostHidden);
@@ -4832,7 +4840,7 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         updateCompanionEditorVisibility();
         syncEditorViewSections();
     });
-    editorEl.find('#ica--editor-execution, #ica--editor-companion-feedbackEnabled, #ica--editor-companion-includeInChatHistory, #ica--editor-companion-includeAllChatHistory, #ica--editor-companion-chatHistoryPlacement, #ica--editor-chatroom-style, #ica--editor-director-voice').on('change', () => {
+    editorEl.find('#ica--editor-execution, #ica--editor-companion-excludePrompt, #ica--editor-companion-feedbackEnabled, #ica--editor-companion-includeInChatHistory, #ica--editor-companion-includeAllChatHistory, #ica--editor-companion-chatHistoryPlacement, #ica--editor-chatroom-style, #ica--editor-director-voice').on('change', () => {
         updateCompanionEditorVisibility();
         syncEditorViewSections();
     });
@@ -5261,16 +5269,15 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
             execution: 'companion',
             companion: readCompanionConfigFromEditor(editorEl, agent),
         };
-        await previewCompanionFeedbackPrompt(previewAgent);
+        await previewCompanionFeedbackPrompt(previewAgent, exclusionInput.prop('checked'));
     });
 
     if (autoOpenCompanionMaker) {
         setTimeout(() => editorEl.find('#ica--editor-companion-maker').trigger('click'), 50);
     }
 
-    async function saveEditorChanges() {
-        if (!savedAgentIsCurrent()) throw new Error('The agent or account changed. Reopen the editor before saving.');
-        // Read values back
+    function readAgentEditorDraft(baseAgent) {
+        const agent = structuredClone(baseAgent);
         agent.name = nameInput.val().toString().trim() || 'Untitled Agent';
         if (companionStarterName && agent.name === DEFAULT_COMPANION_NAME) agent.companionStarterName = true;
         else delete agent.companionStarterName;
@@ -5361,20 +5368,36 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         if (editorEl.find('#ica--editor-type-quiet').prop('checked')) genTypes.push('quiet');
         agent.conditions.generationTypes = genTypes;
 
-        if (JSON.stringify(agent) !== originalAgentState || agent.phaseLocked) {
-            lockBundledAgentCustomization(agent, template);
-        }
+        return agent;
+    }
 
-        await saveAgent(agent, { isCurrent: () => !editorClosed && accountIsCurrent() });
-        if (isCompanionAgent(agent) && await syncCompanionChatHistoryConfig(agent) > 0) {
-            saveChatDebounced({ deferBackup: false });
+    // Compare the form with its own initial values, including defaults supplied
+    // by controls. A preference edit alone must not normalise the saved Agent.
+    let savedDraft = null;
+    let savedAgentEdits = false;
+    async function saveEditorChanges(draft, draftState, excluded) {
+        if (!savedAgentIsCurrent()) throw new Error('The agent or account changed. Reopen the editor before saving.');
+        if (draftState !== savedDraft) {
+            lockBundledAgentCustomization(draft, template);
+            await saveAgent(draft, { isCurrent: () => !editorClosed && accountIsCurrent() });
+            savedDraft = draftState;
+            savedAgentEdits = true;
+            savedAgentIsCurrent = captureAgentSaveGuard([draft.id]);
+            if (isCompanionAgent(draft) && await syncCompanionChatHistoryConfig(draft) > 0) {
+                saveChatDebounced({ deferBackup: false });
+            }
+            refreshRegexSnapshotsForAgent(draft.id);
+            renderAgentList();
+            refreshCompanionPanel();
+            refreshCompanionCards();
+            updateCompanionButtonVisibility();
+            notifyTaroGuide();
         }
-        refreshRegexSnapshotsForAgent(agent.id);
-        renderAgentList();
-        refreshCompanionPanel();
-        refreshCompanionCards();
-        updateCompanionButtonVisibility();
-        notifyTaroGuide();
+        if (isCompanionAgent(draft) && excluded !== savedExclusion) {
+            const changed = await setCompanionPromptExcluded(draft.id, excluded, { isCurrent: () => !editorClosed && accountIsCurrent() });
+            savedExclusion = excluded;
+            if (changed) await refreshSavedAgents([]);
+        }
     }
 
     editorEl.on('input', '#ica--editor-prompt', function () {
@@ -5405,12 +5428,14 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
             }
             const errorElement = editorEl.find('#ica--editor-save-error');
             errorElement.prop('hidden', true).text('').removeAttr('data-error-kind');
+            const draft = readAgentEditorDraft(agent);
+            const draftState = JSON.stringify(draft);
             const companion = isEditorCompanionExecution();
             const phase = editorEl.find('#ica--editor-phase').val();
             const needsPrompt = companion
                 || (['pre', 'both'].includes(phase) && editorEl.find('#ica--editor-pre-mode').val() === 'intercept')
                 || (!companion && editorEl.find('#ica--editor-pp-promptEnabled').prop('checked'));
-            if (needsPrompt && !String(editorEl.find('#ica--editor-prompt').val() || '').trim()) {
+            if (draftState !== savedDraft && needsPrompt && !draft.prompt.trim()) {
                 errorElement.text('Add instructions before saving this agent.').attr('data-error-kind', 'validation').prop('hidden', false);
                 activeEditorView = 'basics';
                 syncEditorViewSections();
@@ -5430,11 +5455,12 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
             });
             instance.okButton.textContent = 'Saving';
             try {
-                await saveEditorChanges();
+                await saveEditorChanges(draft, draftState, exclusionInput.prop('checked'));
                 return true;
             } catch (error) {
                 console.error('Could not save agent:', error);
-                errorElement.text(`Could not save this agent. Your changes are still here. ${error.message || 'Try again.'}`).attr('data-error-kind', 'save').prop('hidden', false);
+                const message = error.message || 'Try again.';
+                errorElement.text(savedAgentEdits ? `Agent changes were saved. ${message}` : `Your changes are still here. ${message}`).attr('data-error-kind', 'save').prop('hidden', false);
                 errorElement[0]?.scrollIntoView({ block: 'nearest' });
                 return false;
             } finally {
@@ -5455,6 +5481,7 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         },
     });
     await decorateAgentControls(editorEl[0]);
+    if (existingAgent) savedDraft = JSON.stringify(readAgentEditorDraft(agent));
     await popup.show();
 }
 
@@ -7553,6 +7580,7 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
         openCompanionDraftEditor: ({ autoOpenCompanionMaker = false } = {}) => openEditor(null, { draft: buildCompanionDraftAgent(), autoOpenCompanionMaker }),
         toggleAgentEnabled,
         convertAgent: applyAgentExecutionConversion,
+        refreshPromptControls: () => refreshSavedAgents([]),
         getVisibleAgents: getVisibleInChatAgents,
         getLastAssistantMessageIndex,
         saveCompanionAgents: saveCompanionAgentDrafts,
@@ -7565,6 +7593,7 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
         loadDisplayNames,
         openEditor: agentId => openEditor(agentId),
         refreshAgentList: () => renderAgentList(),
+        refreshPromptControls: () => refreshSavedAgents([]),
         saveCompanionDraft: draft => saveCompanionAgentDrafts([draft], 'Companion settings'),
         openConnections: agentId => openQuickSettings([agentId], 'connections'),
         getVisibleAgents: getVisibleInChatAgents,
@@ -7694,19 +7723,20 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
         const depth = depthInput?.value.trim() ? Number(depthInput.value) : 'all';
         await setAgentsChatHistory([...selectedAgentIds], true, depth);
         toastr.success(depth === 'all'
-            ? 'Selected companions keep all their notes in chat.'
-            : formatLocaleSlots(depth === 1
-                ? translate('Selected companions keep their last ${0} note in chat.', 'scoped.ica.keep_selected_note_one')
-                : translate('Selected companions keep their last ${0} notes in chat.', 'scoped.ica.keep_selected_note_many'), depth));
+            ? 'Note history set to all completed notes for selected companions.'
+            : depth === 1
+                ? 'Note history set to the latest note for selected companions.'
+                : formatLocaleSlots(translate('Note history set to the latest ${0} notes for selected companions.'), depth));
     }));
     $('#ica--bulkHistoryOff').on('click', agentAction(async () => {
         await setAgentsChatHistory([...selectedAgentIds], false);
-        toastr.success('Selected companions no longer keep notes in chat.');
+        toastr.success('Note history turned off for selected companions.');
     }));
     bindCompanionQuickControls(document.getElementById('ica--agentList'), {
         scope: 'card',
         displayAgentName,
         save: (_, draft) => saveCompanionAgentDrafts([draft], 'Companion settings'),
+        refreshPromptControls: () => refreshSavedAgents([]),
         openMore: id => openQuickSettings([id], 'connections'),
     });
     $('#ica--bulkEnable').on('click', agentAction(async () => {

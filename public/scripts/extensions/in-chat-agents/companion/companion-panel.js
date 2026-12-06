@@ -3666,6 +3666,7 @@ export function initCompanionPanel() {
     bindCompanionQuickControls($('#ica--tracker-panel')[0], {
         scope: 'panel',
         displayAgentName: panelHooks?.displayAgentName,
+        refreshPromptControls: panelHooks?.refreshPromptControls,
         save: async (_, draft) => {
             if (typeof panelHooks?.saveCompanionDraft !== 'function') throw new Error('Companion settings are not available.');
             await panelHooks.saveCompanionDraft(draft);

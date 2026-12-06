@@ -316,7 +316,7 @@ import { stripTrackerMandatoryMarkers } from './scripts/tracker-mandatory-marker
 import { resolveRegexScriptsForSnapshot } from './scripts/extensions/in-chat-agents/regex-snapshot-store.js';
 import { prepareSavedRoleplayRegexDisplay } from './scripts/extensions/in-chat-agents/regex-display-ingress.js';
 import { isAgentWorkPending, waitForAgentWorkIdle } from './scripts/extensions/in-chat-agents/agent-work-state.js';
-import { buildCompanionChatHistoryBlocks, COMPANION_HISTORY_PROMPT_KEY_PREFIX, consolidateCompanionChatHistory, hasCompanionChatHistoryForHiddenHost, selectCompanionChatHistory, stripEmptyOutputSentinelLines } from './scripts/extensions/in-chat-agents/companion/companion-shared.js';
+import { buildCompanionChatHistoryBlocks, COMPANION_HISTORY_PROMPT_KEY_PREFIX, COMPANION_PROMPT_KEY_PREFIX, consolidateCompanionChatHistory, getExcludedCompanionPromptIds, hasCompanionChatHistoryForHiddenHost, selectCompanionChatHistory, stripEmptyOutputSentinelLines } from './scripts/extensions/in-chat-agents/companion/companion-shared.js';
 import { IN_CHAT_AGENT_PROMPT_KEY_PREFIX, instrumentInChatAgentPromptValue, trimOldestRetainedContribution } from './scripts/in-chat-agent-inspection.js';
 import { initLogprobs, saveLogprobsForActiveMessage } from './scripts/logprobs.js';
 import { FILTER_STATES, FILTER_TYPES, FilterHelper, isFilterState } from './scripts/filters.js';
@@ -1373,6 +1373,7 @@ let lastSavedSettings = null;
 let downloadedSettings = null;
 let pendingSettingsAcknowledgements = 0;
 let settingsSaveQueue = Promise.resolve();
+let settingsLoadRevision = 0;
 let accountImportSettingsPause = null;
 let settingsConflictReloadRequired = false;
 let settingsConflictPromptOpen = false;
@@ -10296,6 +10297,13 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     let restoreGroupPreviewScope = null;
     try {
         console.log('Generate entered');
+        const excludedCompanionPromptIds = type === 'quiet' ? new Set() : getExcludedCompanionPromptIds(extension_settings);
+        // Clear previous Companion blocks even if the Agent extension cannot run its own listeners.
+        if (excludedCompanionPromptIds.size && (!dryRun || !activeGenerationRun)) {
+            for (const key of Object.keys(extension_prompts)) {
+                if (key.startsWith(COMPANION_PROMPT_KEY_PREFIX)) delete extension_prompts[key];
+            }
+        }
         // Neconyan Stage 9: one decision for this call site, taken before the host
         // touches the chat, so the destructive browser steps and the server workflow
         // cannot disagree about who owns this generation. A plain send has no
@@ -10406,7 +10414,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         // Occurs only if the generation is not aborted due to slash commands execution
         const companionFeedbackTarget = companionHistoryTarget
         ?? (type === 'continue' || type === 'swipe' || type === 'regenerate' ? lastMessage : null);
-        await eventSource.emit(event_types.GENERATION_AFTER_COMMANDS, type, { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, cacheScope: resolvedCacheScope, preserveLastMessage, companionHistoryTarget: companionFeedbackTarget, isAuxiliaryGeneration, depth, ...requestControls }, dryRun);
+        await eventSource.emit(event_types.GENERATION_AFTER_COMMANDS, type, { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, cacheScope: resolvedCacheScope, preserveLastMessage, companionHistoryTarget: companionFeedbackTarget, excludedCompanionPromptIds, isAuxiliaryGeneration, depth, ...requestControls }, dryRun);
         if (!isCurrent()) return;
 
         // Neconyan Stage 9: every host step above has already happened, so the user's
@@ -10589,7 +10597,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         const mewmorySourceIndices = new Map(chat.map((message, index) => [message, index]));
         let coreChat = chat.filter(x => !x.is_system
         || (canUseTools && Array.isArray(x.extra?.tool_invocations))
-        || hasCompanionChatHistoryForHiddenHost(x));
+        || hasCompanionChatHistoryForHiddenHost(x, excludedCompanionPromptIds));
         if (generationChatFilter) {
             coreChat = coreChat.filter((message, index) => generationChatFilter(message, index, coreChat));
         }
@@ -10610,6 +10618,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         const visibleCompanionPolicyMessages = filterGroupPromptMessages(companionPolicyMessages);
         const companionChatHistory = selectCompanionChatHistory(companionCandidateMessages, {
             policyMessages: visibleCompanionPolicyMessages,
+            excludedPromptIds: excludedCompanionPromptIds,
         });
         const {
             host: consolidatedCompanionHistoryHost,
@@ -15814,6 +15823,10 @@ export async function getSettings(initLoaderHandle = null, initialData = null) {
         conversationSync.bindConversationAccount(data.inChatAgentAccount);
         bindRoleplayAccount(data.inChatAgentAccount, data.roleplayAccount);
         settings = JSON.parse(data.settings);
+        settingsLoadRevision++;
+        if (!Object.hasOwn(settings.extension_settings ?? {}, 'inChatAgents') && extension_settings.inChatAgents) {
+            delete extension_settings.inChatAgents.excludedCompanionPromptIds;
+        }
         lastServerSettingsVersion = normalizeSettingsVersion(settings._version);
         const conversationBaseline = structuredClone(settings.extension_settings?.neconyan_conversation ?? {});
         const conversationVersion = lastServerSettingsVersion;
@@ -15963,15 +15976,20 @@ export async function getSettings(initLoaderHandle = null, initialData = null) {
 }
 
 //MARK: saveSettings()
-export async function saveSettings(loopCounter = 0, { returnResult = false, skipIfUnchanged = false, force = false } = {}) {
+export async function saveSettings(loopCounter = 0, { returnResult = false, skipIfUnchanged = false, force = false, extensionSettingsUpdate = null } = {}) {
     const account = getCurrentUserHandle();
     if (accountImportSettingsPause?.account === account) {
         accountImportSettingsPause.dirty = true;
         return returnResult ? false : undefined;
     }
+    const loadedRevision = extensionSettingsUpdate ? settingsLoadRevision : null;
+    const update = extensionSettingsUpdate && {
+        ...extensionSettingsUpdate,
+        isCurrent: () => loadedRevision === settingsLoadRevision && accountImportSettingsPause?.account !== account && extensionSettingsUpdate.isCurrent(),
+    };
     pendingSettingsAcknowledgements++;
     const saveTask = settingsSaveQueue.then(() => account === getCurrentUserHandle()
-        ? saveSettingsInner(loopCounter, account, true, { skipIfUnchanged, force })
+        ? saveSettingsInner(loopCounter, account, true, { skipIfUnchanged, force, extensionSettingsUpdate: update })
         : false);
     settingsSaveQueue = saveTask.catch(() => {});
     try {
@@ -16200,7 +16218,13 @@ function matchesDownloadedSettings(account, payload, serializedPayload) {
     }
 }
 
-async function saveSettingsInner(loopCounter = 0, account = getCurrentUserHandle(), allowSamePageRecovery = true, { skipIfUnchanged = false, force = false } = {}) {
+async function saveSettingsInner(loopCounter = 0, account = getCurrentUserHandle(), allowSamePageRecovery = true, { skipIfUnchanged = false, force = false, extensionSettingsUpdate = null } = {}) {
+    const isCurrent = () => account === getCurrentUserHandle() && (!extensionSettingsUpdate || extensionSettingsUpdate.isCurrent());
+    if (!isCurrent()) return false;
+    const updatedExtensionSettings = extensionSettingsUpdate ? buildSettingsPayloadExtensionSettings() : null;
+    // A queued edit can already match the latest acknowledged value. In that
+    // case there is no preference change to save, even if other settings are dirty.
+    if (extensionSettingsUpdate && !extensionSettingsUpdate.apply(updatedExtensionSettings)) return true;
     cancelDebounce(scheduleSettingsSave);
     if (recentSamePageServerWrite && recentSamePageServerWrite.account !== account) recentSamePageServerWrite = null;
     acknowledgedGenerationSettings = null;
@@ -16234,7 +16258,7 @@ async function saveSettingsInner(loopCounter = 0, account = getCurrentUserHandle
     }
     // A control changed in memory without asking for a save still needs a real one, or the
     // reused acknowledgement no longer describes the settings the request will run with.
-    if (skipIfUnchanged && lastSavedSettings?.account === account
+    if (!extensionSettingsUpdate && skipIfUnchanged && lastSavedSettings?.account === account
         && lastSavedSettings.revision === settingsMutationRevision
         && matchesLiveGenerationSettings(lastSavedSettings.acknowledgement?.controls)) {
         acknowledgedGenerationSettings = lastSavedSettings.acknowledgement;
@@ -16261,7 +16285,7 @@ async function saveSettingsInner(loopCounter = 0, account = getCurrentUserHandle
         swipes: swipes,
         horde_settings: horde_settings,
         power_user: power_user,
-        extension_settings: buildSettingsPayloadExtensionSettings(),
+        extension_settings: updatedExtensionSettings ?? buildSettingsPayloadExtensionSettings(),
         tags: tags,
         tag_map: tag_map,
         nai_settings: nai_settings,
@@ -16289,6 +16313,7 @@ async function saveSettingsInner(loopCounter = 0, account = getCurrentUserHandle
             // each one would upload every setting again.
             acknowledgedGenerationSettings = lastSavedSettings.acknowledgement;
             lastSavedSettings = { ...lastSavedSettings, revision: payloadRevision };
+            extensionSettingsUpdate?.acknowledge();
             return true;
         }
         if (!lastSavedSettings && matchesDownloadedSettings(account, payload, serializedPayload)) {
@@ -16298,6 +16323,7 @@ async function saveSettingsInner(loopCounter = 0, account = getCurrentUserHandle
                 controls: generationSettingsSnapshot(payload),
             };
             lastSavedSettings = { account, body: serializedPayload, acknowledgement: acknowledgedGenerationSettings, revision: payloadRevision };
+            extensionSettingsUpdate?.acknowledge();
             return true;
         }
         lastSavedSettings = null;
@@ -16311,16 +16337,16 @@ async function saveSettingsInner(loopCounter = 0, account = getCurrentUserHandle
             body: serializedPayload,
             cache: 'no-cache',
         });
-        if (account !== getCurrentUserHandle()) return false;
+        if (!isCurrent()) return false;
         const result = await fetch('/api/settings/save', saveSettingsRequest);
-        if (account !== getCurrentUserHandle()) return false;
+        if (!isCurrent()) return false;
 
         if (result.status === 409) {
             const conflict = await result.json().catch(() => ({}));
-            if (account !== getCurrentUserHandle()) return false;
+            if (!isCurrent()) return false;
             if (allowSamePageRecovery && conflict?.error === 'settings_conflict') {
                 const proof = await recoverSamePageSettingsConflict(account, payload._settingsRevision);
-                if (account !== getCurrentUserHandle()) return false;
+                if (!isCurrent()) return false;
                 if (accountImportSettingsPause?.account === account) {
                     accountImportSettingsPause.dirty = true;
                     return false;
@@ -16328,7 +16354,7 @@ async function saveSettingsInner(loopCounter = 0, account = getCurrentUserHandle
                 if (proof && proof.account === account && proof.previousSettingsRevision === payload._settingsRevision
                     && lastServerSettingsRevision === proof.settingsRevision) {
                     // Rebuild from current memory on the one retry. Never resend serializedPayload.
-                    return await saveSettingsInner(loopCounter, account, false, { force });
+                    return await saveSettingsInner(loopCounter, account, false, { force, extensionSettingsUpdate });
                 }
             }
             lastServerSettingsVersion = normalizeSettingsVersion(conflict?.version);
@@ -16344,7 +16370,7 @@ async function saveSettingsInner(loopCounter = 0, account = getCurrentUserHandle
         }
 
         const saveResult = await result.json().catch(() => ({}));
-        if (account !== getCurrentUserHandle()) return false;
+        if (!isCurrent()) return false;
         if (!Number.isSafeInteger(saveResult?.settingsRevision) || saveResult.settingsRevision <= payload._settingsRevision) {
             throw Object.assign(new Error('Settings save returned an invalid settings revision'), { saveFailure: 'server' });
         }
@@ -16362,12 +16388,13 @@ async function saveSettingsInner(loopCounter = 0, account = getCurrentUserHandle
         const accepted = rememberSavedSettings(account, serializedPayload, submittedVersion, payload, acknowledgedGenerationSettings);
 
         settings = payload;
+        extensionSettingsUpdate?.acknowledge();
         await eventSource.emit(event_types.SETTINGS_UPDATED);
-        if (account !== getCurrentUserHandle()) return false;
+        if (!isCurrent()) return false;
         lastSavedSettings = accepted ? { ...accepted, revision: payloadRevision } : null;
         return true;
     } catch (error) {
-        if (account !== getCurrentUserHandle()) return false;
+        if (!isCurrent()) return false;
         console.error('Error saving settings:', error);
         toastr.error(settingsSaveFailureMessage(saveFailureKind(error)), t`Settings could not be saved`);
         return false;

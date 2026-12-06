@@ -176,6 +176,8 @@ beforeAll(async () => {
         convertAgentExecution: jest.fn(() => false),
         resolveCompanionConnectionProfile: jest.fn(value => value ?? ''),
         isCompanionAgent: jest.fn(agent => agent?.execution === 'companion' || agent?.category === 'companion'),
+        isCompanionPromptExcluded: jest.fn(() => false),
+        setCompanionPromptExcluded: jest.fn(),
         isToolAgent: jest.fn(agent => agent?.category === 'tool'),
         isPathfinderSubmoduleEnabled: jest.fn(() => false),
         findTemplateForAgentSnapshot: jest.fn(() => null),

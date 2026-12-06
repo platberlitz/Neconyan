@@ -1,6 +1,7 @@
 import { describe, test, expect, jest, beforeAll } from '@jest/globals';
 
 let agents = [];
+const excluded = new Set();
 let quick;
 
 beforeAll(async () => {
@@ -16,6 +17,8 @@ beforeAll(async () => {
         getAgents: () => agents,
         getCompanionConfig: agent => ({ includeInChatHistory: false, includeAllChatHistory: true, chatHistoryDepth: 1, dependencies: [], contextRecipientAgentIds: [], batchAgentIds: [], ...agent?.companion }),
         isCompanionAgent: agent => agent?.execution === 'companion',
+        isCompanionPromptExcluded: id => excluded.has(id),
+        setCompanionPromptExcluded: jest.fn(),
     }));
     quick = await import('../public/scripts/extensions/in-chat-agents/companion/companion-quick-controls.js');
 });
@@ -94,24 +97,24 @@ describe('companion quick controls', () => {
         expect(html).toContain('More connection options');
     });
 
-    test('the depth insertion control only renders when Keep in chat is enabled', () => {
+    test('the block depth shortcut renders with history enabled', () => {
         const disabled = quick.buildCompanionQuickControlsHtml(companion('a', 'Alpha', { includeInChatHistory: false, chatHistoryInsertDepth: 5 }));
         expect(disabled).not.toContain('data-quick-insert-depth');
         const saved = quick.buildCompanionQuickControlsHtml(companion('a', 'Alpha', { includeInChatHistory: true, chatHistoryInsertDepth: 5 }));
         expect(saved).toContain('data-quick-insert-depth');
         expect(saved).toContain('value="5"');
         const blank = quick.buildCompanionQuickControlsHtml(companion('a', 'Alpha', { includeInChatHistory: true }));
-        expect(blank).toContain('data-quick-insert-depth aria-label="Depth to insert kept notes for Alpha (blank uses the agent\'s fields)"');
+        expect(blank).toMatch(/<span>Block depth<\/span>\s*<input[^>]+data-quick-insert-depth/);
         expect(blank).toContain('placeholder="Auto"');
     });
 
     test.each(['', '1', '2', '21'])('the standalone notes label precedes its accessible history input with value "%s"', value => {
         const agent = quick.applyCompanionQuickChange(companion('a', 'Alpha'), { kind: 'depth', value });
         const html = quick.buildCompanionQuickControlsHtml(agent);
-        expect(html).toMatch(/<span data-i18n-ignore>Notes<\/span>\s*<input type="number"[^>]+data-quick-depth/);
-        expect(html).toContain(`min="1" step="1" inputmode="numeric" placeholder="All" value="${value}" data-quick-depth aria-label="Notes to keep in chat history for Alpha (blank keeps all)"`);
-        expect(quick.describePausedCompanionSummary(agent, [])).toBe(value ? 'Notes kept in chat: ' + value : 'Keep in chat: All');
-        expect(quick.describePausedCompanionSummary(companion('a', 'Alpha'), [])).toBe('Not kept in chat');
+        expect(html).toMatch(/<span>History count<\/span>\s*(?:<span aria-hidden="true">Latest<\/span>\s*)?<input type="number"[^>]+data-quick-depth/);
+        expect(html).toContain(`min="1" step="1" inputmode="numeric" placeholder="All" value="${value}" data-quick-depth`);
+        expect(quick.describePausedCompanionSummary(agent, [])).toBe(`Note history in the prompt: ${value ? 'Latest ' + value : 'All'}`);
+        expect(quick.describePausedCompanionSummary(companion('a', 'Alpha'), [])).toBe('Note history is off');
     });
 
     test('folds paused companion cards into a quiet 1-line summary and expands them when enabled', () => {
@@ -122,7 +125,7 @@ describe('companion quick controls', () => {
         const paused = quick.buildCompanionQuickControlsHtml(agents[0], { scope: 'card', enabled: false });
         expect(paused).toContain('ica--companion-quick--paused');
         expect(paused).toContain('data-companion-quick-paused="true"');
-        expect(paused).toContain('Notes kept in chat: 3 · Runs after Beta');
+        expect(paused).toContain('Note history in the prompt: Latest 3 · Runs after Beta');
         expect(paused).not.toContain('data-quick-keep');
         expect(paused).not.toContain('ica--companion-quick-links');
 
@@ -130,6 +133,113 @@ describe('companion quick controls', () => {
         expect(active).not.toContain('ica--companion-quick--paused');
         expect(active).toContain('data-quick-keep');
         expect(active).toContain('ica--companion-quick-links');
+    });
+
+    test('exclusion leaves independently saved history and current notes visible and disabled', () => {
+        const agent = companion('tracker', 'Tracker', {
+            includeInChatHistory: true, includeAllChatHistory: false, chatHistoryDepth: 4, chatHistoryInsertDepth: 2,
+            feedback: { enabled: false, depth: 3 },
+        }, { category: 'tracker' });
+        expect(quick.applyCompanionQuickChange(agent, { kind: 'exclude', checked: true })).toEqual({ excluded: true });
+        expect(quick.applyCompanionQuickChange(agent, { kind: 'feedback', checked: true }).companion.feedback).toEqual({ enabled: true, depth: 3 });
+        expect(quick.applyCompanionQuickChange(agent, { kind: 'feedbackDepth', value: '10' }).companion.feedback).toEqual({ enabled: false, depth: 10 });
+        expect(quick.applyCompanionQuickChange(agent, { kind: 'feedbackDepth', value: '11' })).toBeNull();
+        excluded.add(agent.id);
+        try {
+            const html = quick.buildCompanionQuickControlsHtml(agent);
+            expect(html).toContain('data-quick-exclude checked>');
+            expect(html).toContain('Kept out of the chat prompt');
+            expect(html).toContain('Include tracker history in the prompt');
+            expect(html).toContain('data-quick-keep checked disabled');
+            expect(html).toContain('value="4" data-quick-depth disabled');
+            expect(html).toContain('<span aria-hidden="true">Latest</span>');
+            expect(html).toContain('value="2" data-quick-insert-depth disabled');
+            expect(html).toContain('data-quick-feedback disabled');
+            expect(html).toContain('value="3" data-quick-feedback-depth disabled');
+            expect(quick.describePausedCompanionSummary(agent, [])).toBe('Kept out of the chat prompt');
+        } finally {
+            excluded.delete(agent.id);
+        }
+    });
+
+    test('shows All without overwriting a saved or edited bounded count', () => {
+        const input = { value: '4', addEventListener: jest.fn() };
+        const all = { checked: true };
+        const latest = { hidden: false };
+        const count = quick.prepareCompanionHistoryCount(input, all, latest);
+        const rememberInput = input.addEventListener.mock.calls[0][1];
+
+        count.sync();
+        expect(latest.hidden).toBe(true);
+        expect(input.value).toBe('');
+        expect(count.read()).toBe('4');
+        all.checked = false;
+        count.sync();
+        expect(latest.hidden).toBe(false);
+        expect(input.value).toBe('4');
+        input.value = '7';
+        rememberInput();
+        all.checked = true;
+        count.sync();
+        expect(input.value).toBe('');
+        expect(count.read()).toBe('7');
+        count.write(5);
+        expect(count.read()).toBe('5');
+        all.checked = false;
+        count.sync();
+        expect(input.value).toBe('5');
+    });
+
+    test('the panel remembers its prompt disclosure by companion without opening Connections or saving settings', () => {
+        const alpha = companion('panel-alpha', 'Alpha', { includeInChatHistory: true, chatHistoryDepth: 5 });
+        const beta = companion('panel-beta', 'Beta');
+        agents = [alpha, beta];
+        const settings = '[data-quick-prompt-settings]';
+        const connections = '.ica--companion-quick-links';
+        const nativeDetails = global.HTMLDetailsElement;
+        class Details {
+            constructor(agentId, selector, open) {
+                this.agentId = agentId;
+                this.selector = selector;
+                this.open = open;
+            }
+            matches(selector) { return this.selector === selector; }
+            closest() { return { getAttribute: () => this.agentId }; }
+            querySelector() { return null; }
+        }
+        const listeners = new Map();
+        const root = { dataset: {}, addEventListener: (name, handler) => listeners.set(name, handler) };
+        const save = jest.fn();
+        const refreshPromptControls = jest.fn();
+        const panelHtml = agent => quick.buildCompanionQuickControlsHtml(agent, { scope: 'panel' });
+        const promptDisclosure = /<details[^>]+data-quick-prompt-settings(?: open)?>/;
+        const readDisclosure = agent => panelHtml(agent).match(promptDisclosure)?.[0];
+
+        global.HTMLDetailsElement = Details;
+        try {
+            quick.bindCompanionQuickControls(root, { scope: 'panel', save, refreshPromptControls });
+            expect(readDisclosure(alpha)).toMatch(/data-quick-prompt-settings>$/);
+            expect(panelHtml(alpha)).toContain('aria-label="What the chat model sees">What the chat model sees</summary>');
+            expect(quick.buildCompanionQuickControlsHtml(alpha)).not.toContain('data-quick-prompt-settings');
+            expect(quick.buildCompanionQuickControlsHtml(alpha, { scope: 'dashboard' })).not.toContain('data-quick-prompt-settings');
+
+            listeners.get('toggle')({ target: new Details(alpha.id, settings, true) });
+            expect(readDisclosure(alpha)).toMatch(/data-quick-prompt-settings open>$/);
+            expect(readDisclosure(beta)).toMatch(/data-quick-prompt-settings>$/);
+            expect(quick.isCompanionLinksOpen('panel', alpha.id)).toBe(false);
+
+            listeners.get('toggle')({ target: new Details(alpha.id, connections, true) });
+            listeners.get('toggle')({ target: new Details(alpha.id, settings, false) });
+            expect(readDisclosure(alpha)).toMatch(/data-quick-prompt-settings>$/);
+            expect(quick.isCompanionLinksOpen('panel', alpha.id)).toBe(true);
+            expect(alpha.companion.chatHistoryDepth).toBe(5);
+            expect(save).not.toHaveBeenCalled();
+            expect(refreshPromptControls).not.toHaveBeenCalled();
+        } finally {
+            quick.setCompanionLinksOpen('panel', alpha.id, false);
+            if (nativeDetails) global.HTMLDetailsElement = nativeDetails;
+            else delete global.HTMLDetailsElement;
+        }
     });
 
     test('a closed Connections panel leaves its checkbox groups out until it opens', () => {

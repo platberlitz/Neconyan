@@ -489,6 +489,8 @@ describe('in-chat agent post-processing runner', () => {
             getPromptTransformMode: jest.fn(agent => agent?.postProcess?.promptTransformMode === 'append' ? 'append' : 'rewrite'),
             isAgentHidden: jest.fn(agentId => new Set(globalSettings.hiddenCompanionAgentIds ?? []).has(String(agentId ?? '').trim())),
             isAgentRuntimeAllowed: jest.fn(() => true),
+            isCompanionPromptExcluded: jest.fn(agentId => extensionSettings.inChatAgents?.excludedCompanionPromptIds?.includes(agentId) ?? false),
+            setCompanionPromptExcluded: jest.fn(async () => true),
             isTrackerFixAgent: jest.fn(agent => {
                 if (agent?.category !== 'tracker') return false;
                 if (agent.phase === 'post' || agent.phase === 'both') return true;
@@ -1062,9 +1064,12 @@ describe('in-chat agent post-processing runner', () => {
         registerCompanionRuntime({ injectCompanionFeedbackPrompts });
         initAgentRunner();
 
-        await eventSource.emit(eventTypes.GENERATION_AFTER_COMMANDS, 'normal', {}, false);
+        const excludedCompanionPromptIds = new Set([companionAgent.id]);
+        await eventSource.emit(eventTypes.GENERATION_AFTER_COMMANDS, 'normal', { excludedCompanionPromptIds }, false);
 
-        expect(injectCompanionFeedbackPrompts).toHaveBeenCalledWith([companionAgent], { excludeMessage: null, generationType: 'normal' });
+        expect(injectCompanionFeedbackPrompts).toHaveBeenCalledWith([companionAgent], {
+            excludeMessage: null, excludedPromptIds: excludedCompanionPromptIds, generationType: 'normal',
+        });
         expect(extensionPrompts[`inchat_agent_${companionAgent.id}`]).toBeUndefined();
     });
 
@@ -3814,6 +3819,57 @@ describe('in-chat agent post-processing runner', () => {
         expect(extensionPrompts.inchat_agent_companion_tracker_echo_guard).toBeUndefined();
         expect(reputationPrompt).toContain('[REP|Guild|Warm|Trusted]');
         expect(eventPrompt).toContain('[EVENT|Plot|Ambush at the gate|Tonight]');
+    });
+
+    test('dry-run rebuilds companion blocks and tracker guards after changing prompt exclusion', async () => {
+        const excluded = createCompanionAgent({ id: 'excluded', prompt: 'Return [PRIVATE|...] and [/PRIVATE].',
+            companion: { feedback: { enabled: true, depth: 1 } } });
+        const kept = createCompanionAgent({ id: 'kept', prompt: 'Write shared tracker lines.',
+            companion: { feedback: { enabled: true, depth: 1 } } });
+        const retained = createCompanionAgent({ id: 'retained', prompt: 'Return [OLD|...] and [/OLD].',
+            companion: { includeInChatHistory: true, feedback: { enabled: false, depth: 1 } } });
+        const dice = createCompanionAgent({ id: 'dice', sourceTemplateId: 'tpl-dice-roller-companion' });
+        const plot = createCompanionAgent({ id: 'plot', sourceTemplateId: 'tpl-plot-compass-companion' });
+        enabledAgents = [retained, excluded, kept, dice, plot];
+        const { initAgentRunner } = await import('../public/scripts/extensions/in-chat-agents/agent-runner.js');
+        const runner = await import('../public/scripts/extensions/in-chat-agents/companion/companion-runner.js');
+        initAgentRunner();
+        runner.initCompanionRunner();
+        const reply = { mes: 'Reply', name: 'Assistant', is_user: false, is_system: false, extra: {} };
+        const roll = '🎲 Pick the lock - rolled 18 vs 12 (1d20: 18) - SUCCESS';
+        chat.push(reply, { mes: roll, name: 'Traveler', is_user: true, is_system: false, extra: {} });
+        runner.setCompanionResult(reply, retained, { status: 'done', content: '[OLD|Retained]\n[/OLD]' });
+        runner.setCompanionResult(reply, excluded, { status: 'done', content: '[PRIVATE|Note]\n[/PRIVATE]\nprivate-line|private value\nshared|old value' });
+        runner.setCompanionResult(reply, kept, { status: 'done', content: 'shared|kept value\nshared|another value' });
+        runner.setCompanionResult(reply, plot, { status: 'done', content: '**Possible developments:**\n1. A storm arrives.\n2. The host confesses.\n**Next move:** 1. A storm arrives.',
+            plotCompassChoice: { number: 1, text: 'A storm arrives.' } });
+        const savedChat = structuredClone(chat);
+        const preview = () => eventSource.emit(eventTypes.GENERATION_AFTER_COMMANDS, 'normal', {}, true);
+        const key = id => `inchat_agent_companion_${id}`;
+        const promptBlocks = () => Object.fromEntries(Object.entries(extensionPrompts).filter(([, prompt]) => prompt.value));
+
+        // Seed the standalone guard before previewing the same chat with feedback companions active.
+        runner.injectCompanionFeedbackPrompts([retained]);
+        expect(extensionPrompts[key('tracker_echo_guard')].value).toContain('[OLD|...]');
+        await preview();
+        const baseline = structuredClone(promptBlocks());
+        expect(baseline[key('excluded')].value).toMatch(/\[PRIVATE\|\.\.\.\].*\[OLD\|\.\.\.\].*private-line\|\.\.\..*shared\|\.\.\./);
+        expect(baseline[key('dice')].value).toContain('Pick the lock: SUCCESS.');
+        expect(baseline[key('plot')].value).toContain('The user picked this direction for the next response.');
+
+        extensionSettings.inChatAgents = { excludedCompanionPromptIds: [retained.id, excluded.id, dice.id, plot.id] };
+        await preview();
+        for (const id of ['retained', 'excluded', 'dice', 'plot', 'tracker_echo_guard']) {
+            expect(extensionPrompts[key(id)]?.value ?? '').toBe('');
+        }
+        expect(extensionPrompts[key('kept')].value).toContain('shared|...');
+        expect(extensionPrompts[key('kept')].value).not.toMatch(/PRIVATE|OLD|private-line/);
+        expect(runner.stripAuxiliaryTrackerEchoes('[PRIVATE|New]\n[/PRIVATE]\nprivate-line|new\n[OLD|New]\n[/OLD]\nStory.', undefined, enabledAgents)).toBe('Story.');
+        expect(chat).toEqual(savedChat);
+
+        delete extensionSettings.inChatAgents.excludedCompanionPromptIds;
+        await preview();
+        expect(promptBlocks()).toEqual(baseline);
     });
 
     test('builds bare-tag examples for delimiter-free companion trackers', async () => {

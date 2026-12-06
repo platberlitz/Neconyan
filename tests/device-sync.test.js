@@ -54,4 +54,15 @@ describe('Device sync shell and shipping contracts', () => {
         expect(ui).toContain('location.reload()');
         expect(ui).not.toContain('adoptServerSettingsWrite(');
     });
+
+    test('settings replacements invalidate queued extension edits before loading the replacement preference', () => {
+        const core = read('public/script.js');
+        const load = core.slice(core.indexOf('export async function getSettings('), core.indexOf('//MARK: saveSettings()'));
+        const save = core.slice(core.indexOf('export async function saveSettings('), core.indexOf('export async function pauseSettingsForAccountImport('));
+        expect(load.indexOf('settings = JSON.parse(data.settings);')).toBeLessThan(load.indexOf('settingsLoadRevision++;'));
+        expect(load.indexOf('settingsLoadRevision++;')).toBeLessThan(load.indexOf('await loadExtensionSettings(settings'));
+        expect(load).toContain('delete extension_settings.inChatAgents.excludedCompanionPromptIds;');
+        expect(save).toContain('loadedRevision === settingsLoadRevision');
+        expect(save).toContain('accountImportSettingsPause?.account !== account');
+    });
 });

@@ -12,11 +12,19 @@ describe('settings saves skip unchanged serialisation', () => {
     });
 
     test('an unchanged helper save returns before the payload is built', () => {
-        const fastPath = source.indexOf('if (skipIfUnchanged && lastSavedSettings?.account === account');
+        const save = source.indexOf('async function saveSettingsInner(');
+        const fastPath = source.indexOf('if (!extensionSettingsUpdate && skipIfUnchanged && lastSavedSettings?.account === account', save);
         const payload = source.indexOf('    const payload = {\n        _version: lastServerSettingsVersion,', fastPath);
-        expect(fastPath).toBeGreaterThan(-1);
+        expect(save).toBeGreaterThan(-1);
+        expect(fastPath).toBeGreaterThan(save);
         expect(payload).toBeGreaterThan(fastPath);
-        expect(source).toContain('lastSavedSettings.revision === settingsMutationRevision');
+
+        const earlyBuild = source.slice(save, fastPath);
+        expect(earlyBuild).toContain('const updatedExtensionSettings = extensionSettingsUpdate ? buildSettingsPayloadExtensionSettings() : null;');
+        expect(source.slice(save, payload).match(/buildSettingsPayloadExtensionSettings\(\)/g)).toHaveLength(1);
+        expect(source.slice(fastPath, payload)).toContain('lastSavedSettings.revision === settingsMutationRevision');
+        expect(source.slice(fastPath, payload)).toContain('return true;');
+        expect(source.indexOf('extension_settings: updatedExtensionSettings ?? buildSettingsPayloadExtensionSettings()', payload)).toBeGreaterThan(payload);
     });
 
     test('a completed save records the revision its body was built from', () => {

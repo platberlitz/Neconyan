@@ -272,7 +272,7 @@ describe('Phase 5: Full Editor rebalance, multi-pickers, Cancel guard and Quick 
             'Use default connection',
             'Recent messages to read',
             'Skip user messages',
-            'Notes it remembers',
+            'What the chat model sees',
             'How it runs',
             'Shares one request with',
             'Sends notes to',

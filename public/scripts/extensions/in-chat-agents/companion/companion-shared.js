@@ -394,7 +394,17 @@ export function getActiveCompanionResults(message) {
     return stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {};
 }
 
-export const COMPANION_HISTORY_PROMPT_KEY_PREFIX = 'inchat_agent_companion_history_';
+export const COMPANION_PROMPT_KEY_PREFIX = 'inchat_agent_companion_';
+export const COMPANION_HISTORY_PROMPT_KEY_PREFIX = `${COMPANION_PROMPT_KEY_PREFIX}history_`;
+
+/** The persisted account preference uses opaque Agent IDs, including IDs of removed Agents. */
+export function getExcludedCompanionPromptIds(extensionSettings) {
+    const ids = extensionSettings?.inChatAgents?.excludedCompanionPromptIds;
+    return new Set(Array.isArray(ids)
+        ? ids.filter(id => typeof id === 'string' && id.length > 0 && id === id.trim())
+        : []);
+}
+
 /** Where kept notes go: the newest reply, the reply each note was written for, or one labelled block. */
 export const COMPANION_CHAT_HISTORY_PLACEMENTS = Object.freeze(['latest', 'source', 'block']);
 
@@ -483,31 +493,33 @@ export function isRetainedCompanionResult(result) {
 /**
  * Whether a hidden host has retained Companion output configured to remain in context.
  * @param {object} message
+ * @param {Set<string>} [excludedPromptIds]
  * @returns {boolean}
  */
-export function hasCompanionChatHistoryForHiddenHost(message) {
+export function hasCompanionChatHistoryForHiddenHost(message, excludedPromptIds) {
     if (!message?.is_system || message?.is_user) {
         return false;
     }
 
-    return Object.values(getActiveCompanionResults(message))
-        .some(result => isRetainedCompanionResult(result) && result.keepInChatHistoryWhenHostHidden === true);
+    return Object.entries(getActiveCompanionResults(message))
+        .some(([id, result]) => !excludedPromptIds?.has(id) && isRetainedCompanionResult(result) && result.keepInChatHistoryWhenHostHidden === true);
 }
 
 /**
  * Uses explicit policies when supplied, otherwise the latest retained result for each Companion.
  * @param {object[]} policyMessages
  * @param {Record<string, object>|null} policies
+ * @param {Set<string>} [excludedPromptIds]
  * @returns {Map<string, object>}
  */
-function collectCompanionHistoryPolicies(policyMessages = [], policies = null) {
+function collectCompanionHistoryPolicies(policyMessages = [], policies = null, excludedPromptIds) {
     const policyByAgent = new Map(policies ? Object.entries(policies) : []);
 
     for (const message of policies ? [] : policyMessages) {
         if (!message || message.is_user) continue;
 
         for (const [agentId, result] of Object.entries(getActiveCompanionResults(message))) {
-            if (isRetainedCompanionResult(result)) {
+            if (!excludedPromptIds?.has(agentId) && isRetainedCompanionResult(result)) {
                 policyByAgent.set(agentId, result);
             }
         }
@@ -519,18 +531,18 @@ function collectCompanionHistoryPolicies(policyMessages = [], policies = null) {
 /**
  * Selects the latest retained results for each Companion across the supplied candidate messages.
  * @param {object[]} messages
- * @param {{ policyMessages?: object[], policies?: Record<string, object>|null }} options
+ * @param {{ policyMessages?: object[], policies?: Record<string, object>|null, excludedPromptIds?: Set<string> }} options
  * @returns {Map<object, Set<string>>}
  */
-export function selectCompanionChatHistory(messages = [], { policyMessages = messages, policies = null } = {}) {
-    const policyByAgent = collectCompanionHistoryPolicies(policyMessages, policies);
+export function selectCompanionChatHistory(messages = [], { policyMessages = messages, policies = null, excludedPromptIds } = {}) {
+    const policyByAgent = collectCompanionHistoryPolicies(policyMessages, policies, excludedPromptIds);
     const candidatesByAgent = new Map();
 
     for (const message of messages) {
         if (!message || message.is_user) continue;
 
         for (const [agentId, result] of Object.entries(getActiveCompanionResults(message))) {
-            if (!isRetainedCompanionResult(result)) continue;
+            if (excludedPromptIds?.has(agentId) || !isRetainedCompanionResult(result)) continue;
 
             if (!message.is_system || result.keepInChatHistoryWhenHostHidden === true) {
                 const candidates = candidatesByAgent.get(agentId) ?? [];

@@ -61,12 +61,13 @@ export function applyAgentHistoryRegex(text, record, scripts, depth, snapshot, e
 }
 
 /** Prompt-only notes keep the macro identity and regex depth of the message that originally hosted them. */
-export function prepareCompanionPromptHistory(records, snapshot, environment, { scripts = [], policies } = {}) {
+export function prepareCompanionPromptHistory(records, snapshot, environment, { scripts = [], policies, excludedCompanionPromptIds } = {}) {
     const messages = records.slice(1);
     const indices = new Map(messages.map((message, index) => [message, index]));
-    const core = messages.filter(message => !message.is_system || message.extra?.tool_invocations || hasCompanionChatHistoryForHiddenHost(message));
+    const excludedPromptIds = new Set(excludedCompanionPromptIds);
+    const core = messages.filter(message => !message.is_system || message.extra?.tool_invocations || hasCompanionChatHistoryForHiddenHost(message, excludedPromptIds));
     const candidates = core.filter(message => !(snapshot.global.trigger === 'continue' && message === messages.at(-1)));
-    const selections = selectCompanionChatHistory(candidates, { policyMessages: messages, policies });
+    const selections = selectCompanionChatHistory(candidates, { policyMessages: messages, policies, excludedPromptIds });
     const resolve = message => content => {
         const names = environment.names;
         environment.names = { ...names, char: String(message.name ?? '').trim() || names.char };

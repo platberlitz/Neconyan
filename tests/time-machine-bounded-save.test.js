@@ -1,6 +1,8 @@
 import { describe, expect, jest, test } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { getExcludedCompanionPromptIds } from '../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
+import { isAgentRecordId } from '../public/scripts/extensions/in-chat-agents/setup-presets.js';
 
 // Run the real save, adoption and conflict-recovery bodies against a small host fixture.
 const source = readFileSync(new URL('../public/script.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -30,6 +32,7 @@ function runtime({ version = 8, revision = 4, wait = 1000 } = {}) {
     const context = {
         account: 'alice',
         settingsSaveQueue: Promise.resolve(),
+        settingsLoadRevision: 0,
         pendingSettingsAcknowledgements: 0,
         accountImportSettingsPause: null,
         settingsConflictReloadRequired: false,
@@ -118,6 +121,130 @@ function withBodies(context, responses) {
     });
     return bodies;
 }
+
+function companionPreferenceRuntime() {
+    const context = runtime();
+    context.CONVERSATION_STORE_KEY = 'neconyan_conversation';
+    context.getExcludedCompanionPromptIds = getExcludedCompanionPromptIds;
+    context.isAgentRecordId = isAgentRecordId;
+    context.storageContext = { account: null, isCurrent: () => true };
+    context.extension_settings = { neconyan_conversation: { native: true }, inChatAgents: { globalSettings: { enabled: true } } };
+    const store = readFileSync(new URL('../public/scripts/extensions/in-chat-agents/agent-store.js', import.meta.url), 'utf8');
+    runInNewContext([
+        ...['buildSettingsPayloadExtensionSettings', 'rememberSavedSettings', 'matchesDownloadedSettings'].map(local),
+        ...['isCompanionPromptExcluded', 'writeExcludedCompanionPromptIds', 'setCompanionPromptExcluded'].map(name => store.match(new RegExp(`(?:export )?(?:async )?function ${name}\\([\\s\\S]*?\\n\\}`))[0].replace('export ', '')),
+    ].join('\n'), context);
+    return context;
+}
+
+describe('queued companion prompt settings', () => {
+    test.each([true, false])('isolates a pending preference from live settings and ordinary saves when acknowledged=%s', async acknowledged => {
+        const context = companionPreferenceRuntime();
+        const reached = Promise.withResolvers();
+        const release = Promise.withResolvers();
+        const bodies = [];
+        const notified = [];
+        context.eventSource.emit.mockImplementation(async () => { notified.push(context.isCompanionPromptExcluded('tracker')); });
+        context.fetch = jest.fn(async (_url, options) => {
+            bodies.push(JSON.parse(options.body));
+            if (bodies.length === 1) {
+                reached.resolve();
+                await release.promise;
+                return acknowledged ? success(9, 5) : { ok: false, status: 500, json: async () => ({}) };
+            }
+            return success();
+        });
+        const outcome = context.setCompanionPromptExcluded('tracker', true).then(
+            value => ({ value }),
+            error => ({ message: error.message }),
+        );
+        await reached.promise;
+        expect(context.isCompanionPromptExcluded('tracker')).toBe(false);
+        expect(bodies[0].extension_settings).not.toHaveProperty('neconyan_conversation');
+        expect(bodies[0].extension_settings.inChatAgents.excludedCompanionPromptIds).toEqual(['tracker']);
+        context.extension_settings.inChatAgents = { ...context.extension_settings.inChatAgents, globalSettings: { enabled: false } };
+        const ordinary = context.saveSettings(0, { returnResult: true });
+        release.resolve();
+        await expect(outcome).resolves.toEqual(acknowledged
+            ? { value: true }
+            : { message: 'Could not save this companion’s chat prompt setting. Try again.' });
+        await expect(ordinary).resolves.toBe(true);
+        expect(context.isCompanionPromptExcluded('tracker')).toBe(acknowledged);
+        expect(bodies[1].extension_settings.inChatAgents).toEqual({
+            globalSettings: { enabled: false },
+            ...(acknowledged ? { excludedCompanionPromptIds: ['tracker'] } : {}),
+        });
+        expect(notified).toEqual(acknowledged ? [true, true] : [false]);
+    });
+
+    test('two queued owners merge, unchanged values skip saves and the last removal drops the key', async () => {
+        const context = companionPreferenceRuntime();
+        const bodies = withBodies(context, [success(9, 5), success(10, 6), success(11, 7), success(12, 8)]);
+        await expect(context.setCompanionPromptExcluded('tracker', false)).resolves.toBe(false);
+        expect(context.extension_settings.inChatAgents).not.toHaveProperty('excludedCompanionPromptIds');
+        await expect(Promise.all([
+            context.setCompanionPromptExcluded('tracker', true),
+            context.setCompanionPromptExcluded('companion', true),
+        ])).resolves.toEqual([true, true]);
+        await expect(context.setCompanionPromptExcluded('tracker', true)).resolves.toBe(false);
+        await context.setCompanionPromptExcluded('tracker', false);
+        await context.setCompanionPromptExcluded('companion', false);
+        expect(bodies.map(body => body.extension_settings.inChatAgents.excludedCompanionPromptIds)).toEqual([
+            ['tracker'], ['tracker', 'companion'], ['companion'], undefined,
+        ]);
+        expect(context.extension_settings.inChatAgents).toEqual({ globalSettings: { enabled: true } });
+    });
+
+    test('a proven same-page conflict rebuilds the patched body from current settings', async () => {
+        const context = companionPreferenceRuntime();
+        const recover = jest.fn(async () => {
+            expect(context.isCompanionPromptExcluded('tracker')).toBe(false);
+            expect(context.adoptServerSettingsWrite({ account: 'alice', previousVersion: 8, previousSettingsRevision: 4, version: 9, settingsRevision: 5 })).toBe(true);
+            context.extension_settings.inChatAgents.globalSettings.enabled = false;
+            return { account: 'alice', previousSettingsRevision: 4, version: 9, settingsRevision: 5 };
+        });
+        context.registerSamePageServerWriteRecovery({ account: 'alice', recover });
+        const bodies = withBodies(context, [conflict(), success()]);
+        await expect(context.setCompanionPromptExcluded('tracker', true)).resolves.toBe(true);
+        expect(bodies.map(body => body.extension_settings.inChatAgents)).toEqual([
+            { globalSettings: { enabled: true }, excludedCompanionPromptIds: ['tracker'] },
+            { globalSettings: { enabled: false }, excludedCompanionPromptIds: ['tracker'] },
+        ]);
+        expect(context.eventSource.emit).toHaveBeenCalledTimes(1);
+    });
+
+    test.each(['accepted', 'downloaded'])('acknowledges an equal %s body without uploading it', async source => {
+        const warmContext = companionPreferenceRuntime();
+        const bodies = withBodies(warmContext, [success(9, 5)]);
+        await warmContext.setCompanionPromptExcluded('tracker', true);
+        const context = companionPreferenceRuntime();
+        const body = JSON.stringify(bodies[0]);
+        if (source === 'accepted') context.lastSavedSettings = { account: 'alice', body, acknowledgement: context.acknowledgedGenerationSettings };
+        else context.downloadedSettings = { account: 'alice', version: 8, settingsRevision: 4, text: body };
+        await expect(context.setCompanionPromptExcluded('tracker', true)).resolves.toBe(true);
+        expect(context.isCompanionPromptExcluded('tracker')).toBe(true);
+        expect(context.fetch).not.toHaveBeenCalled();
+    });
+
+    test.each(['invalid acknowledgement', 'settings replaced', 'unproven conflict'])('leaves the saved preference intact after %s', async failure => {
+        const context = companionPreferenceRuntime();
+        context.fetch = jest.fn(async () => {
+            if (failure === 'unproven conflict') return conflict();
+            if (failure === 'settings replaced') {
+                context.settingsLoadRevision++;
+                context.extension_settings.inChatAgents = { globalSettings: { replaced: true } };
+            }
+            return failure === 'settings replaced' ? success() : success(8, 4);
+        });
+        await expect(context.setCompanionPromptExcluded('tracker', true)).rejects.toThrow('Could not save');
+        expect(context.isCompanionPromptExcluded('tracker')).toBe(false);
+        expect(context.extension_settings.inChatAgents).toEqual(failure === 'settings replaced'
+            ? { globalSettings: { replaced: true } }
+            : { globalSettings: { enabled: true } });
+        expect(context.eventSource.emit).not.toHaveBeenCalled();
+        expect(context.fetch).toHaveBeenCalledTimes(1);
+    });
+});
 
 describe('settings saves before generation', () => {
     test('the skip path does not restore the old acknowledgement after adopting a server write', async () => {
