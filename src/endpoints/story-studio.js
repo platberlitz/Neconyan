@@ -53,17 +53,23 @@ function cleanId(value, label) {
     return id;
 }
 
+function hasValue(value) {
+    return value !== undefined && value !== null && value !== '';
+}
+
 /**
  * Normalises a sidecar locator. Accepts the request shape ({ scope, characterAvatar, groupId, chatId }) and the
- * Mewmory-style chat locator ({ group, avatar, chat }) used by the chat lifecycle hooks.
+ * Mewmory-style chat locator ({ group, avatar, chat }) used by the chat lifecycle hooks. Without `scope`, a
+ * `group` flag or a non-empty `groupId` names a group chat, so clients that send `{ chatId, avatar, groupId }`
+ * reach the same sidecar the group chat's rename and delete hooks use.
  */
 export function normalizeStoryStudioLocator(input, chatIdField = 'chatId') {
     const source = isPlainObject(input) ? input : {};
-    const scope = typeof source.scope === 'string' ? source.scope : (source.group ? 'group' : 'character');
+    const scope = typeof source.scope === 'string' ? source.scope : (source.group || hasValue(source.groupId) ? 'group' : 'character');
     if (!SCOPES.has(scope)) throw new StoryStudioError(400, 'STORY_STUDIO_INVALID_REQUEST', 'Scope must be character or group.');
     const chatId = cleanId(source[chatIdField] ?? source.chat, 'chat id');
     if (scope === 'group') {
-        const groupId = source.groupId === undefined || source.groupId === null || source.groupId === '' ? null : cleanId(source.groupId, 'group id');
+        const groupId = hasValue(source.groupId) ? cleanId(source.groupId, 'group id') : null;
         return { scope, groupId, characterAvatar: null, chatId };
     }
     const characterAvatar = cleanId(source.characterAvatar ?? source.avatar, 'character avatar');
@@ -277,6 +283,17 @@ export function deleteStoryStudioSidecar(directories, locatorInput) {
         console.warn('[Story Studio] Could not remove the sidecar for a deleted chat:', error?.message || error);
         return false;
     }
+}
+
+/**
+ * Removes the sidecars of a deleted group's chats. Best-effort: returns how many were removed.
+ */
+export function deleteGroupStoryStudioSidecars(directories, chatIds) {
+    let removed = 0;
+    for (const chat of Array.isArray(chatIds) ? chatIds : []) {
+        if (deleteStoryStudioSidecar(directories, { group: true, chat })) removed++;
+    }
+    return removed;
 }
 
 function route(url, handler) {

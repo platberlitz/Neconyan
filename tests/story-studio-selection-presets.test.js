@@ -242,7 +242,7 @@ describe('request routing contracts', () => {
         expect(workflows).toContain('...connection,');
         const script = readFileSync(new URL('../public/script.js', import.meta.url), 'utf8');
         expect(script).toMatch(/connectionProfileId = null, presetName = null, connectionRole = null/);
-        expect(script).toContain('connectionRole }');
+        expect(script).toMatch(/presetName, connectionRole,\s+temperature: normalizeRequestTemperature\(temperature\) \}/u);
         const shared = readFileSync(new URL('../public/scripts/extensions/shared.js', import.meta.url), 'utf8');
         expect(shared).toContain('custom?.presetName');
         expect(shared).toContain('presetOverride');
