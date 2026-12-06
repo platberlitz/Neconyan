@@ -42,6 +42,8 @@ async function captureReviewComparison(page, size) {
 
 for (const { size, phone, checkLayout, checkMenu, checkReview } of layouts) {
     test(`${size} keeps Scratchpad keyboard navigation and review controls usable`, async ({ app }) => {
+        // Like the other Scratchpad suites: the fixture's cold app load alone takes longer than the 30s default on a busy machine.
+        test.setTimeout(180000);
         const account = await app.account({ phone });
         const page = await account.open();
         const open = () => page.evaluate(async () => (await import('/scripts/scratchpad/index.js')).openScratchpad({ tab: 'chat' }));
