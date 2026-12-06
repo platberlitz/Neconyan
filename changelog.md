@@ -27,6 +27,7 @@
 - Fixed **Back to note** in Scratchpad: when you open it from a note, its close button now says it returns to the note instead of to the chat, on phones and in a narrow panel where only the icon shows.
 - **Find it in** links in Miso's **Help me choose** guide and settings search results now scroll all the way to the setting once its section has opened, instead of stopping short above it, and the **Chat style** link now lands on the style gallery.
 - Opening a Catelier draft from outside its page, such as a Scratchpad link, while Catelier is still saving or loading the **Drafts** page now waits for that to finish and then opens the draft, instead of leaving the **Drafts** page on screen.
+- A **More** menu you tap on a message just after a chat loads no longer closes again by itself; the automatic keyboard focus that follows a chat load now steps back once you have already tapped, typed or scrolled.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -58,6 +59,7 @@
 - PR #1140 (2026-12-06) `fix(scratchpad): name the close button after where it returns`
 - PR #1141 (2026-12-06) `fix(settings): wait for drawers to open before scrolling to a setting`
 - PR #1142 (2026-12-06) `fix(creator): wait for a running save before opening a draft`
+- PR #1143 (2026-12-06) `fix(chat): do not close menus with the chat-open composer focus`
 
 ## v1.6.2
 

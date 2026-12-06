@@ -1,1 +1,0 @@
-A **More** menu you tap on a message just after a chat loads no longer closes again by itself; the automatic keyboard focus that follows a chat load now steps back once you have already tapped, typed or scrolled.
