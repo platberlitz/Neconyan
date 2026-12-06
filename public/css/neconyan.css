@@ -1023,6 +1023,13 @@ body.neconyan #chat .extraMesButtons.visible,
 body.neconyan.expandMessageActions #chat .extraMesButtons {
     display: grid !important;
 }
+/* Taller than the chat area (a phone with every bundled tool): keep its top edge in view and scroll the rest inside. */
+body.neconyan #chat .extraMesButtons.neconyan-menu-clamped {
+    max-height: var(--neconyan-menu-max-height);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+}
 body.neconyan #chat .extraMesButtons > * {
     display: inline-flex;
     align-items: center;

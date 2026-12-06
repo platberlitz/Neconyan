@@ -1,0 +1,1 @@
+The **More** menu under a chat message now stays inside the chat area when it opens: its first item no longer hides under the top bar, and on a phone a menu taller than the chat scrolls inside itself instead of running under the composer.
