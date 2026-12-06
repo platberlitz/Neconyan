@@ -85,6 +85,40 @@ const contrast = (page, rootSelector, itemSelector) => page.locator(rootSelector
 // eslint-disable-next-line playwright/no-standalone-expect -- Comparing two captured states of one page.
 const near = (value, reference, tolerance, what) => expect(Math.abs(value - reference), what).toBeLessThanOrEqual(tolerance);
 
+// A five-line character chat in the Roleplay shell, with the Termeownal UI extension available but off.
+async function openActionRowChat(app, phone) {
+    const account = await app.account({ phone, activeConnection: true, seedConversation: false, configureSettings(saved) {
+        // The opt-in extension loads with its UI switched off, so one page shows both states.
+        const settings = saved.extension_settings;
+        settings.bundledOptInProcessedExtensions = [...new Set([...(settings.bundledOptInProcessedExtensions || []), EXTENSION])];
+        settings.disabledExtensions = (settings.disabledExtensions || []).filter(name => name !== EXTENSION);
+        settings[SETTINGS_KEY] = { version: 4, enabled: false, palette: 'inherit', crt: false, minimal: false, topbarVisible: null, avatarVisible: true,
+            avatarTint: false, chatTopbarVisible: null, bottomBarVisible: null, kittyless: null };
+        saved.power_user.timestamp_model_name = true;
+        saved.power_user.timestamp_reasoning_effort = true;
+        saved.power_user.timestamp_model_icon = false;
+    } });
+    const page = await account.open({ workspace: false, readyTimeout: 60000 });
+    await page.addStyleTag({ content: '#toast-container, #nn-update-toast { visibility: hidden; }' });
+    await page.evaluate(async ({ avatar, lines, generation }) => {
+        const core = await import('/script.js');
+        window.__terminalUiCore = core;
+        await core.getCharacters();
+        await core.selectCharacterById(core.characters.findIndex(character => character.avatar === avatar), { switchMenu: false });
+        const context = window.SillyTavern.getContext();
+        document.querySelector('#chat').replaceChildren();
+        context.chat.length = 0;
+        for (const [index, [name, mes]] of lines.entries()) {
+            const is_user = name === null;
+            context.chat.push({ name: is_user ? 'User' : name, is_user, is_system: false, mes,
+                send_date: new Date(Date.UTC(2026, 11, 4, 9, index)).toISOString(), extra: is_user ? {} : generation });
+        }
+        await core.printMessages();
+    }, { avatar: account.avatar, lines, generation });
+    await expect(page.locator('#chat .mes[mesid]')).toHaveCount(lines.length);
+    return page;
+}
+
 async function setTerminalUi(page, enabled) {
     await page.locator('#sbterm-enabled').evaluate((element, value) => {
         element.checked = value;
@@ -99,34 +133,7 @@ for (const phone of [true, false]) {
 
     test(`Termeownal UI keeps message actions on one row and the chat bar at the host size on ${viewport}`, async ({ app }, info) => {
         test.setTimeout(180000);
-        const account = await app.account({ phone, activeConnection: true, seedConversation: false, configureSettings(saved) {
-            // The opt-in extension loads with its UI switched off, so one page shows both states.
-            const settings = saved.extension_settings;
-            settings.bundledOptInProcessedExtensions = [...new Set([...(settings.bundledOptInProcessedExtensions || []), EXTENSION])];
-            settings.disabledExtensions = (settings.disabledExtensions || []).filter(name => name !== EXTENSION);
-            settings[SETTINGS_KEY] = { version: 4, enabled: false, palette: 'inherit', crt: false, minimal: false, topbarVisible: null, avatarVisible: true,
-                avatarTint: false, chatTopbarVisible: null, bottomBarVisible: null, kittyless: null };
-            saved.power_user.timestamp_model_name = true;
-            saved.power_user.timestamp_reasoning_effort = true;
-            saved.power_user.timestamp_model_icon = false;
-        } });
-        const page = await account.open({ workspace: false, readyTimeout: 60000 });
-        await page.addStyleTag({ content: '#toast-container, #nn-update-toast { visibility: hidden; }' });
-        await page.evaluate(async ({ avatar, lines, generation }) => {
-            const core = await import('/script.js');
-            await core.getCharacters();
-            await core.selectCharacterById(core.characters.findIndex(character => character.avatar === avatar), { switchMenu: false });
-            const context = window.SillyTavern.getContext();
-            document.querySelector('#chat').replaceChildren();
-            context.chat.length = 0;
-            for (const [index, [name, mes]] of lines.entries()) {
-                const is_user = name === null;
-                context.chat.push({ name: is_user ? 'User' : name, is_user, is_system: false, mes,
-                    send_date: new Date(Date.UTC(2026, 11, 4, 9, index)).toISOString(), extra: is_user ? {} : generation });
-            }
-            await core.printMessages();
-        }, { avatar: account.avatar, lines, generation });
-        await expect(page.locator('#chat .mes[mesid]')).toHaveCount(lines.length);
+        const page = await openActionRowChat(app, phone);
 
         const capture = async () => {
             await afterPaint(page);
@@ -193,5 +200,43 @@ for (const phone of [true, false]) {
             expect(samples.length, `${group} contrast samples`).toBeGreaterThan(0);
             expect(Math.min(...samples.map(sample => sample.ratio)), `${group} label contrast`).toBeGreaterThanOrEqual(4.5);
         }
+    });
+}
+
+for (const phone of [true, false]) {
+    const viewport = phone ? 'phone' : 'desktop';
+
+    test(`Termeownal UI keeps a More menu open when it is opened as the chat loads on ${viewport}`, async ({ app }) => {
+        test.setTimeout(180000);
+        const page = await openActionRowChat(app, phone);
+        const focus = () => page.evaluate(() => ({ ...window.__chatOpenFocus, active: document.activeElement?.id }));
+
+        // Opening a chat focuses the composer a moment later, with a click that also closes open menus.
+        // Let the focus that belongs to this opening land first, so the count below holds only later ones.
+        await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe('send_textarea');
+        await page.evaluate(() => {
+            window.__chatOpenFocus = { composerClicks: 0 };
+            document.getElementById('send_textarea').addEventListener('click', () => { window.__chatOpenFocus.composerClicks++; }, { capture: true });
+        });
+        // Reload the chat and tap More straight after. The tap is sent from inside the page in the same
+        // step as the reload, because on a slow runner a trip back to the test runner outlasts that moment.
+        await page.evaluate(async () => {
+            await window.__terminalUiCore.getChat({ switchMenu: false });
+            const hint = [...document.querySelectorAll('#chat .mes[mesid]')].at(-1).querySelector('.extraMesButtonsHint');
+            // The events a tap sends.
+            hint.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true }));
+            hint.click();
+        });
+        const menu = page.locator('#chat .mes[mesid]').last().locator('.extraMesButtons');
+        await expect(menu).toHaveClass(/\bvisible\b/);
+        await page.waitForTimeout(1000);
+        await expect(menu).toHaveClass(/\bvisible\b/);
+        expect(await focus(), 'the composer focus stood back').toMatchObject({ composerClicks: 0 });
+
+        // Without any input the composer still receives the focus and its click.
+        await page.evaluate(() => { window.__chatOpenFocus.composerClicks = 0; });
+        await page.evaluate(async () => { await window.__terminalUiCore.getChat({ switchMenu: false }); });
+        await expect.poll(() => page.evaluate(() => window.__chatOpenFocus.composerClicks)).toBe(1);
+        expect((await focus()).active).toBe('send_textarea');
     });
 }
