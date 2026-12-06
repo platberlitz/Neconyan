@@ -260,6 +260,15 @@ describe('Librarian state', () => {
         expect(metadata.story_mode.counts).toEqual({ openContradictions: 2, pendingSuggestions: 3 });
         expect(syncCountsToMetadata(metadata, { openContradictions: 2, pendingSuggestions: 3 })).toBe(false);
     });
+
+    test('leaves a chat the Librarian never checked untouched', () => {
+        const metadata = { tainted: true };
+        expect(syncCountsToMetadata(metadata, { openContradictions: 0, pendingSuggestions: 0 })).toBe(false);
+        expect(metadata).toEqual({ tainted: true });
+        expect(syncCountsToMetadata(metadata, { openContradictions: 1, pendingSuggestions: 0 })).toBe(true);
+        expect(syncCountsToMetadata(metadata, { openContradictions: 0, pendingSuggestions: 0 })).toBe(true);
+        expect(metadata.story_mode.counts).toEqual({ openContradictions: 0, pendingSuggestions: 0 });
+    });
 });
 
 describe('the Librarian waits for the Send lock', () => {
