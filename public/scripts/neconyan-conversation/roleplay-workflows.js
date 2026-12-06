@@ -1308,11 +1308,34 @@ async function acknowledgedSettingsRevision({ force = false } = {}) {
 }
 
 /**
+ * The saved connection a Story passage reads. Only `story.passage` may carry one,
+ * and only a named profile makes the route real: a bare preset or role is dropped.
+ * The server reads the profile without changing anything the page has selected.
+ * A role's temperature travels only as a finite number from 0 to 2; anything else
+ * keeps the profile's own temperature.
+ */
+export function storyConnectionFields(name, { connectionProfileId, presetName, connectionRole, temperature } = {}) {
+    if (name !== 'story.passage') return {};
+    const profileId = typeof connectionProfileId === 'string' ? connectionProfileId.trim() : '';
+    if (!profileId) return {};
+    const preset = typeof presetName === 'string' ? presetName.trim() : '';
+    const role = typeof connectionRole === 'string' ? connectionRole.trim() : '';
+    const roleTemperature = typeof temperature === 'number' && Number.isFinite(temperature) && temperature >= 0 && temperature <= 2
+        ? temperature : null;
+    return {
+        connectionProfileId: profileId,
+        ...(preset ? { presetName: preset } : {}),
+        ...(role ? { connectionRole: role } : {}),
+        ...(roleTemperature !== null ? { temperature: roleTemperature } : {}),
+    };
+}
+
+/**
  * Submit one named workflow. The chat is saved first, so the message the user is
  * looking at is the message the server anchors its write to, and an uncertain
  * response keeps the whole payload so an identical retry cannot duplicate it.
  */
-export async function submitRoleplayWorkflow({ name, intent: named = {}, page = [], messageIndex = null, maxTokens = 0, account = getCurrentUserHandle(), mewmoryCatchUpOverride }) {
+export async function submitRoleplayWorkflow({ name, intent: named = {}, page = [], messageIndex = null, maxTokens = 0, account = getCurrentUserHandle(), mewmoryCatchUpOverride, connectionProfileId = null, presetName = null, connectionRole = null, temperature = null }) {
     const intent = Array.isArray(page) && page.length ? { ...named, page } : named;
     const anchorKind = ROLEPLAY_WORKFLOW_ANCHORS[name];
     if (!anchorKind) throw new Error(`Unknown named Roleplay workflow: ${name}`);
@@ -1323,10 +1346,11 @@ export async function submitRoleplayWorkflow({ name, intent: named = {}, page = 
         : anchorKind === 'end' ? chat.length - 1
             : anchorKind === 'block' ? finalBlockMessageIndex() : finalModelMessageIndex();
     if (!Number.isSafeInteger(anchorIndex) || anchorIndex < 0) throw new Error('The saved Roleplay chat has no message to answer.');
+    const connection = storyConnectionFields(name, { connectionProfileId, presetName, connectionRole, temperature });
     const restore = beginRoleplayReplacement(name, anchorIndex,
         () => account === getCurrentUserHandle() && matchesCurrentWorkflowLocator(locator));
     try {
-        const accepted = await submitRoleplayWorkflowRequest({ name, intent, locator, anchorIndex, chosen, maxTokens, account, mewmoryCatchUpOverride });
+        const accepted = await submitRoleplayWorkflowRequest({ name, intent, locator, anchorIndex, chosen, maxTokens, account, mewmoryCatchUpOverride, connection });
         void accepted.finished.then(restore);
         return accepted;
     } catch (error) {
@@ -1340,16 +1364,17 @@ function preloadRoleplayPreview() {
     void import('./roleplay-preview.js').catch(() => {});
 }
 
-async function submitRoleplayWorkflowRequest({ name, intent, locator, anchorIndex, chosen, maxTokens, account, mewmoryCatchUpOverride }) {
+async function submitRoleplayWorkflowRequest({ name, intent, locator, anchorIndex, chosen, maxTokens, account, mewmoryCatchUpOverride, connection = {} }) {
     preloadRoleplayPreview();
     const stamp = roleplayAccountStamp().account;
-    const signature = JSON.stringify([account, name, intent, anchorIndex, chosen, maxTokens, locator, stamp, mewmoryCatchUpOverride]);
+    const signature = JSON.stringify([account, name, intent, anchorIndex, chosen, maxTokens, locator, stamp, mewmoryCatchUpOverride, connection]);
     const known = pending.get(account);
     const browserMacros = captureBrowserMacros();
     let payload = known?.signature === signature ? known.payload : {
         key: createKey(name),
         name,
         intent,
+        ...connection,
         // An uncertain submission reuses its capture and key, even if the page changed.
         bundledMacros: await captureBundledMacros(),
         ...(browserMacros.length ? { browserMacros } : {}),
@@ -1594,7 +1619,7 @@ export async function submitRoleplayGroupTurn({ groupId, forcedAvatars, generati
  * paid call this migration must never make, so a refused call still returns a
  * result and the host never generates a second time.
  */
-export async function runNativeRoleplayGeneration(type, { committed = false, page = null, maxOutputTokens = 0, signal = null, skipNativeRoleplay = false, mewmoryCatchUpOverride } = {}) {
+export async function runNativeRoleplayGeneration(type, { committed = false, page = null, maxOutputTokens = 0, signal = null, skipNativeRoleplay = false, mewmoryCatchUpOverride, connectionProfileId = null, presetName = null, connectionRole = null, temperature = null } = {}) {
     const refuse = () => {
         globalThis.toastr?.error?.('A Roleplay workflow is already running.', 'Nothing was generated');
         return { native: true, name: null, key: null, jobId: null, state: 'refused', result: null, refused: true };
@@ -1665,7 +1690,8 @@ export async function runNativeRoleplayGeneration(type, { committed = false, pag
             let receipt;
             try {
                 accepted = await submitRoleplayWorkflow({ name, intent: workflowIntent(name), page: prompts,
-                    maxTokens: Number(maxOutputTokens) > 0 ? Number(maxOutputTokens) : 0, mewmoryCatchUpOverride: override });
+                    maxTokens: Number(maxOutputTokens) > 0 ? Number(maxOutputTokens) : 0, mewmoryCatchUpOverride: override,
+                    connectionProfileId, presetName, connectionRole, temperature });
                 currentJobId = accepted.jobId ?? null;
                 if (stopRequested) onStop();
                 firstAttempt = false;

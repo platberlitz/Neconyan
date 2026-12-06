@@ -102,6 +102,123 @@ test('a plain prompt can turn reasoning off for one request on the active Chat C
     assert.equal(readOperation(p.base, 'effort-bad'), null);
 });
 
+function activeFixture(owner, model = 'fixture') {
+    const p = prepared(owner);
+    const file = path.join(p.base.directories.root, 'settings.json');
+    const settings = JSON.parse(fs.readFileSync(file, 'utf8'));
+    fs.writeFileSync(file, JSON.stringify({ ...settings, _settingsRevision: 3,
+        active_generation: { api: 'openai', source: 'custom', model },
+        oai_settings: { ...settings.oai_settings, chat_completion_source: 'custom', custom_url: 'http://127.0.0.1:6000/v1', custom_model: model, openai_max_tokens: 4096 } }));
+    return p;
+}
+
+test('a background reply can keep the preset reasoning budget on the active Chat Completion connection', async () => {
+    const p = activeFixture('budget');
+    const accepted = await acceptApplicationOperation(p.request, body('keep', { profileId: '', preserveReasoningBudget: true, maxTokens: 64, acknowledgement: { settingsRevision: 3 } }));
+    let rawOptions;
+    await runOperation(p.context(accepted), { generate: async options => { rawOptions = options.rawOptions; return { text: 'Red' }; } });
+    assert.deepEqual(rawOptions, { preserveReasoningBudget: true });
+    assert.equal(JSON.parse(fs.readFileSync(path.join(p.base.directories.root, 'settings.json'), 'utf8')).oai_settings.openai_max_tokens, 4096);
+    // The same flag combines with a request-local reasoning effort.
+    const both = await acceptApplicationOperation(p.request, body('keep-effort', { profileId: '', preserveReasoningBudget: true, reasoningEffort: 'low', acknowledgement: { settingsRevision: 3 } }));
+    await runOperation(p.context(both), { generate: async options => { rawOptions = options.rawOptions; return { text: 'Red' }; } });
+    assert.deepEqual(rawOptions, { reasoningEffort: 'low', preserveReasoningBudget: true });
+});
+
+test('the reasoning budget reaches the provider request as the preset allowance instead of the reply length', async () => {
+    const { runChatProfile } = await import('../src/generation/service.js');
+    // 'fixture' is not a reasoning model, so the reply length caps it either way; a thinking model keeps the allowance.
+    const p = activeFixture('budget-wire', 'gpt-5');
+    const limit = body => body.max_tokens ?? body.max_completion_tokens;
+    const sent = [];
+    const generate = options => runChatProfile({ ...options, fetch: async (_url, request) => {
+        sent.push(JSON.parse(request.body));
+        return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'Blue' } }] }) };
+    } });
+    const kept = await acceptApplicationOperation(p.request, body('wire-keep', { profileId: '', preserveReasoningBudget: true, maxTokens: 64, acknowledgement: { settingsRevision: 3 } }));
+    await runOperation(p.context(kept), { generate });
+    const capped = await acceptApplicationOperation(p.request, body('wire-cap', { profileId: '', maxTokens: 64, acknowledgement: { settingsRevision: 3 } }));
+    await runOperation(p.context(capped), { generate });
+    // The transport applies the request controls before the provider sees the body.
+    assert.equal(limit(sent[0]), 4096);
+    assert.equal(limit(sent[1]), 64);
+});
+
+test('a saved profile has no shared reasoning budget to keep, and any other value is refused', async () => {
+    const p = prepared('budget-profile');
+    const accepted = await acceptApplicationOperation(p.request, body('profile', { preserveReasoningBudget: true, maxTokens: 64 }));
+    let rawOptions = 'unset';
+    await runOperation(p.context(accepted), { generate: async options => { rawOptions = options.rawOptions; return { text: 'Red' }; } });
+    assert.equal(rawOptions, undefined);
+    await assert.rejects(acceptApplicationOperation(p.request, body('profile-bad', { preserveReasoningBudget: 'yes' })), /reasoning budget/);
+    assert.equal(readOperation(p.base, 'profile-bad'), null);
+});
+
+test('a background reply sends one temperature to the active connection without saving it', async () => {
+    const { runChatProfile } = await import('../src/generation/service.js');
+    const p = activeFixture('temperature-active');
+    const file = path.join(p.base.directories.root, 'settings.json');
+    const before = fs.readFileSync(file, 'utf8');
+    const sent = [];
+    let rawOptions;
+    const generate = options => {
+        rawOptions = options.rawOptions;
+        return runChatProfile({ ...options, fetch: async (_url, request) => {
+            sent.push(JSON.parse(request.body));
+            return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'Blue' } }] }) };
+        } });
+    };
+    const accepted = await acceptApplicationOperation(p.request, body('temp-active', { profileId: '', temperature: 0.25, acknowledgement: { settingsRevision: 3 } }));
+    await runOperation(p.context(accepted), { generate });
+    assert.deepEqual(rawOptions, { temperature: 0.25 });
+    assert.equal(sent[0].temperature, 0.25);
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
+    // Without a temperature the saved one is sent as before.
+    const plain = await acceptApplicationOperation(p.request, body('temp-plain', { profileId: '', temperature: null, acknowledgement: { settingsRevision: 3 } }));
+    await runOperation(p.context(plain), { generate });
+    assert.equal(rawOptions, undefined);
+    assert.equal(sent[1].temperature, JSON.parse(before).oai_settings.temp_openai);
+});
+
+test('a background reply sends one temperature to a saved profile without changing the profile', async () => {
+    const { runChatProfile } = await import('../src/generation/service.js');
+    const p = prepared('temperature-profile');
+    const file = path.join(p.base.directories.root, 'settings.json');
+    const settings = JSON.parse(fs.readFileSync(file, 'utf8'));
+    fs.writeFileSync(path.join(p.base.directories.root, 'secrets.json'), JSON.stringify({ api_key_openai: [{ id: 'k', value: 'sk-test', active: true }] }));
+    fs.writeFileSync(file, JSON.stringify({ ...settings,
+        extension_settings: { connectionManager: { profiles: [{ id: 'saved', api: 'openai', model: 'gpt-4o', 'secret-id': 'k' }] } } }));
+    const before = fs.readFileSync(file, 'utf8');
+    const sent = [];
+    let binding;
+    const generate = options => {
+        binding = options.binding;
+        return runChatProfile({ ...options, fetch: async (_url, request) => {
+            sent.push(JSON.parse(request.body));
+            return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'Blue' } }] }) };
+        } });
+    };
+    const accepted = await acceptApplicationOperation(p.request, body('temp-profile', { temperature: 1.5 }));
+    await runOperation(p.context(accepted), { generate });
+    assert.equal(binding.kind, 'profile');
+    assert.equal(binding.temperature, 1.5);
+    assert.equal(sent[0].temperature, 1.5);
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
+    const plain = await acceptApplicationOperation(p.request, body('temp-profile-plain'));
+    await runOperation(p.context(plain), { generate });
+    assert.equal(binding.temperature, undefined);
+    assert.notEqual(sent[1].temperature, 1.5);
+});
+
+test('a temperature outside 0 to 2 is refused before any work is accepted', async () => {
+    const p = activeFixture('temperature-bad');
+    for (const [key, temperature] of [['low', -0.1], ['high', 2.01], ['text', '1'], ['nan', Number.NaN]]) {
+        await assert.rejects(acceptApplicationOperation(p.request, body(`temp-${key}`, { temperature })), /temperature between 0 and 2/);
+        assert.equal(readOperation(p.base, `temp-${key}`), null);
+    }
+    await assert.rejects(acceptApplicationOperation(p.request, body('temp-inf', { profileId: '', temperature: Infinity, acknowledgement: { settingsRevision: 3 } })), /temperature between 0 and 2/);
+});
+
 test('the operation endpoint proves a stale active settings acknowledgement was refused before admission', async () => {
     const p = prepared('stale-active');
     const file = path.join(p.base.directories.root, 'settings.json');

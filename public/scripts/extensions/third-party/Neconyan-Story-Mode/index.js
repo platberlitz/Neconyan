@@ -6,8 +6,17 @@
 import * as api from './src/api.js';
 import * as ui from './src/ui.js';
 import { BODY_CLASS, parseStoryArg } from './src/core.js';
+import * as manuscript from './src/manuscript.js';
+import * as selection from './src/selection.js';
+import * as presets from './src/presets.js';
+import * as codex from './src/codex.js';
+import * as studio from './src/studio.js';
+import { createWorkshopDeps } from './src/workshop-host.js';
+import * as wiring from './src/studio-wiring.js';
 
 const subscriptions = [];
+let workshop = null;
+let workshopLoading = null;
 let active = false;
 let mounted = false;
 let changingMode = false;
@@ -92,6 +101,9 @@ function scheduleStamp() {
         try {
             ui.stampBlocks();
             ui.refreshBar();
+            manuscript.renderAll();
+            codex.onChatChanged();
+            wiring.refreshStudioWiring();
         } catch (error) {
             console.warn('[Story Mode] stamping failed', error);
         }
@@ -112,6 +124,7 @@ function apply({ renderDrawer = true } = {}) {
     }
     api.applyAgentGate();
     ui.applyState(enabled);
+    selection.applyState(enabled);
     window.dispatchEvent(new CustomEvent('neconyan:story-state-changed', { detail: { enabled } }));
     if (renderDrawer) {
         ui.renderDrawer();
@@ -181,7 +194,6 @@ function observeChat() {
     });
     observer.observe(chat, { childList: true, subtree: true });
     ui.checkEditor();
-    ui.refreshTransformRow();
 }
 
 /** Follow the host markers as well as its completion events. */
@@ -195,6 +207,33 @@ function observeBusy() {
     busyObserver.observe(sendForm, { attributes: true, attributeFilter: ['class'] });
 }
 
+/** The Workshop loads after the rest of Story Mode, so a failure there leaves the writing tools working. */
+function mountWorkshop() {
+    if (workshop || workshopLoading) return;
+    const loading = import('./src/workshop.js')
+        .then(({ installWorkshop }) => {
+            if (workshopLoading !== loading || !mounted) return;
+            workshop = installWorkshop(createWorkshopDeps({ api, ui, selection, manuscript, studio }));
+        })
+        .catch(error => console.error('[Story Mode] the Workshop could not start', error))
+        .finally(() => {
+            if (workshopLoading === loading) workshopLoading = null;
+        });
+    workshopLoading = loading;
+}
+
+/** Resolves to the Workshop once its lazy import has finished, or null. */
+async function getWorkshop() {
+    if (!workshop && workshopLoading) await workshopLoading;
+    return workshop;
+}
+
+function unmountWorkshop() {
+    workshopLoading = null;
+    workshop?.stop();
+    workshop = null;
+}
+
 function mountAll() {
     // APP_READY is sticky (the host replays it to late subscribers), so the
     // subscription and the direct fallback below both arrive here: mount once.
@@ -203,10 +242,13 @@ function mountAll() {
     }
     mounted = true;
     ui.mountBar();
-    ui.mountTransformRow();
     ui.bindClickToEdit();
     ui.bindEscapeSave();
-    ui.bindSelectionWatch();
+    selection.mount();
+    presets.mount({ onEditPromptBlocks: () => studio.runAction('onPromptBlocks') });
+    codex.mount();
+    mountWorkshop();
+    wiring.installStudioWiring({ getWorkshop });
     ui.ensureMenuItem({ onToggle: enabled => setEnabled(typeof enabled === 'boolean' ? enabled : !api.isEnabled(), { renderDrawer: true }) });
     ui.ensureDrawer({ onChatToggle: setEnabled, onChange: () => apply() });
     observeChat();
@@ -234,6 +276,7 @@ function start() {
                     return;
                 }
                 if (action.success) ui.clearDirectionInput(action.direction);
+                if (action.success) manuscript.settleBeat(action);
                 ui.reportGenerationResult(action);
                 scheduleStamp();
             },
@@ -250,10 +293,12 @@ function start() {
             api.clearRedo();
             api.clearDirection();
             ui.clearDirectionInput();
-            ui.cancelTransform();
+            selection.reset();
             ui.cleanupStamps();
             ui.setBusy(api.isBusy());
             apply();
+            void workshop?.refresh();
+            wiring.studioChatChanged();
         });
         subscribe(context, events.MESSAGE_SENT, (index) => {
             api.onMessageSent(index);
@@ -303,6 +348,11 @@ function start() {
         busyObserver = null;
         cancelAnimationFrame(stampFrame);
         api.releaseAgentGate();
+        selection.unmount();
+        presets.unmount();
+        codex.unmount();
+        wiring.stopStudioWiring();
+        unmountWorkshop();
         ui.unmountAll();
         throw error;
     }
@@ -328,6 +378,11 @@ async function stop() {
     } catch (error) {
         console.warn('[Story Mode] cleanup skipped a step', error);
     }
+    selection.unmount();
+    presets.unmount();
+    codex.unmount();
+    wiring.stopStudioWiring();
+    unmountWorkshop();
     ui.unmountAll();
 }
 

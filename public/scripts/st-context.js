@@ -122,6 +122,7 @@ import { ConnectionManagerRequestService } from './extensions/shared.js';
 import { updateReasoningUI, parseReasoningFromString, getReasoningTemplateByName } from './reasoning.js';
 import { IGNORE_SYMBOL } from './constants.js';
 import { macros } from './macros/macro-system.js';
+import { activeConnectionTakesTemperature } from './generation-temperature.js';
 
 export function getContext() {
     return {
@@ -162,6 +163,15 @@ export function getContext() {
         deleteMessage,
         generate: Generate,
         generationSupportsRequestControls: true,
+        /**
+         * True when `generate` and `generateRaw` send a one-request `temperature` on the active connection
+         * (Chat or Text Completion) without a saved profile. A Story passage with `connectionProfileId` takes
+         * it on any connection. Server-routed replies without a profile keep the saved temperature; the
+         * GENERATION_AFTER_COMMANDS event carries `temperature` only when it is sent.
+         */
+        get generationTakesRequestTemperature() {
+            return activeConnectionTakesTemperature(main_api);
+        },
         sendStreamingRequest,
         sendGenerationRequest,
         stopGeneration,

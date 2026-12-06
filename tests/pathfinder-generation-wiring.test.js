@@ -7,6 +7,7 @@ import { EventEmitter } from '../public/lib/eventemitter.js';
 import { event_types } from '../public/scripts/events.js';
 import { resolveGenerationUiLockState, resolveGenerationUnblockState, resolveStopGenerationState } from '../public/scripts/generation-lifecycle/index.js';
 import { limitGenerationProse, isGenerationLengthFinish } from '../public/scripts/generation-request-controls.js';
+import { appliedRequestTemperature, normalizeRequestTemperature } from '../public/scripts/generation-temperature.js';
 import { buildAssistantKnowledge, getAssistantKnowledgeBudget } from '../public/scripts/neconyan-assistant-knowledge.js';
 import { isChatNavigationBlocked } from '../public/scripts/chat-navigation-flight.js';
 import { getPendingChatNameCommit } from '../public/scripts/chat-label.js';
@@ -95,6 +96,7 @@ function createHost({ agentsExtension = false } = {}) {
         eventSource: events, event_types,
         resolveGenerationUiLockState, resolveGenerationUnblockState, resolveStopGenerationState,
         limitGenerationProse, isGenerationLengthFinish,
+        appliedRequestTemperature, normalizeRequestTemperature,
         buildAssistantKnowledge, getAssistantKnowledgeBudget,
         activeGenerationRun: null, activeRoleplayJob: null, chatSendStartRevision: 0, agentGenerationContextProvider: null, abortController: null,
         generationChatFilter: null,

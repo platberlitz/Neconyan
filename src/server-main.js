@@ -99,6 +99,7 @@ import { init as statsInit, onExit as statsOnExit } from './endpoints/stats.js';
 import { checkForNewContent, PRESET_CONTENT_TYPES } from './endpoints/content-manager.js';
 import { init as settingsInit } from './endpoints/settings.js';
 import { ServerStartup, setupPrivateEndpoints } from './server-startup.js';
+import { router as storyStudioRouter } from './endpoints/story-studio.js';
 import { writeStartupNote } from './startup-note.js';
 import { diskCache } from './endpoints/characters.js';
 import { migrateFlatSecrets } from './endpoints/secrets.js';
@@ -546,6 +547,7 @@ app.use('/api/roleplay/images', express.json({ limit: '64kb', inflate: false }))
 app.use('/api/roleplay', express.json({ limit: '256kb' }), express.urlencoded({ extended: false, limit: '256kb' }));
 app.use('/api/notebooks', express.json({ limit: '8mb' }), express.urlencoded({ extended: false, limit: '256kb' }));
 app.use('/api/scratchpad', express.json({ limit: '4mb' }), express.urlencoded({ extended: false, limit: '256kb' }));
+app.use('/api/story-studio', express.json({ limit: '4mb' }));
 app.use('/api/creator', express.json({ limit: '24mb' }));
 app.use('/api/meower', express.json({ limit: '32kb' }), express.urlencoded({ extended: false, limit: '32kb' }));
 app.use('/api/labs', express.json({ limit: '32mb' }), express.urlencoded({ extended: false, limit: '32mb' }));
@@ -626,6 +628,7 @@ app.get('/api/whats-new', async function (_, response) {
 });
 
 setupPrivateEndpoints(app);
+app.use('/api/story-studio', storyStudioRouter);
 
 /**
  * Tasks that need to be run before the server starts listening.

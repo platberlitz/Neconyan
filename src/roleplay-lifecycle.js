@@ -20,6 +20,7 @@ import { applyPreparedBranchMemoryCapture, assertPreparedBranchMemory, prepareBr
 import { read as readCharacterCard, write as writeCharacterCard } from './character-card-parser.js';
 import { MAX_ARCHIVE_BYTES, chatMemoryExists, removeChatMemory, removeSourceMemory, renameCharacterMemory, renameChatMemory } from './mewmory/store.js';
 import { createEntityDateAdded, removeEntityDateAdded } from './entity-date-added.js';
+import { deleteStoryStudioSidecar } from './endpoints/story-studio.js';
 import { getJob } from './jobs/store.js';
 import { bindRoleplayScratchpadsLocked } from './scratchpad/store.js';
 import { decodeFileWriteRecovery, fsyncDirectorySync, humanizedDateTime, tryWriteFileSync, FILE_WRITE_RECOVERY_SUFFIX } from './util.js';
@@ -1333,8 +1334,11 @@ function applyLifecycleTask(scope, task, host) {
     if (['chat-memory-remove', 'source-memory-remove', 'chat-memory-rename', 'character-memory-rename'].includes(task.task)) {
         // Chat and card files have already been committed. An unreadable auxiliary store must not freeze future saves.
         try {
-            if (task.task === 'chat-memory-remove') removeChatMemory(scope.directories, task.locator);
-            else if (task.task === 'source-memory-remove') removeSourceMemory(scope.directories, task);
+            if (task.task === 'chat-memory-remove') {
+                // The Story Studio sidecar is per-chat state too; its helper never throws.
+                deleteStoryStudioSidecar(scope.directories, task.locator);
+                removeChatMemory(scope.directories, task.locator);
+            } else if (task.task === 'source-memory-remove') removeSourceMemory(scope.directories, task);
             else if (task.task === 'chat-memory-rename') renameChatMemory(scope.directories, task.from, task.to, { resume: true });
             else renameCharacterMemory(scope.directories, task.from, task.to, { resume: true });
         } catch (error) { console.warn('Could not finish Mewmory maintenance after a saved chat or card change.', error); }

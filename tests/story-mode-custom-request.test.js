@@ -110,6 +110,24 @@ describe('final Custom request controls', () => {
         expect(result.max_tokens).toBe(enabled ? 8192 : 64);
     });
 
+    test.each([0, 0.35, 1.2, 2])('forwards a Story Studio role temperature override of %s with the request controls', async temperature => {
+        const result = await sendCustom({
+            temperature,
+            request_controls: { responseLength: 400, preserveReasoningBudget: true },
+        });
+        expect(result.temperature).toBe(temperature);
+        expect(result.max_tokens).toBe(400);
+    });
+
+    test('lets a Custom YAML temperature win over the per-role override, as with any other sampler', async () => {
+        const result = await sendCustom({
+            temperature: 0.4,
+            custom_include_body: 'temperature: 0.9',
+            request_controls: { maxOutputTokens: 160 },
+        });
+        expect(result.temperature).toBe(0.9);
+    });
+
     test('restores a response limit if Custom excludes removed all budget fields', async () => {
         const result = await sendCustom({ custom_exclude_body: '- max_tokens', request_controls: { maxOutputTokens: 160 } });
         expect(result.max_tokens).toBe(160);
