@@ -12,6 +12,7 @@ import { getFileNameValidationFunction } from '../middleware/validateFileName.js
 import { clearChatRecoveryState, createGroupChatTarget, markChatDeleted, runChatRecoveryBestEffort } from '../chat-recovery.js';
 import { ensureEntityDateAdded, reconcileEntityDateAdded, removeEntityDateAdded } from '../entity-date-added.js';
 import { removeChatMemory } from '../mewmory/store.js';
+import { deleteGroupStoryStudioSidecars } from './story-studio.js';
 import { readRoleplayEntityLocked } from '../generation/roleplay-source.js';
 import { commitRoleplayLifecycleLocked, commitSingleGroupUpdateLocked, roleplayTrackedInstance } from '../roleplay-lifecycle.js';
 import { roleplayError, roleplayHash, roleplayLease, saveRoleplayAccount, withRoleplayAccount, withUntrackedRoleplayFiles } from '../roleplay-store.js';
@@ -418,6 +419,8 @@ router.post('/delete', getFileNameValidationFunction('id'), async (request, resp
                     fs.unlinkSync(pathToGroup);
                 }
             });
+        // Protected groups remove these through the lifecycle's chat-memory-remove task.
+        deleteGroupStoryStudioSidecars(request.user.directories, chatFiles.map(chatFile => path.parse(chatFile).name));
         try {
             removeEntityDateAdded(dateAddedRoot, 'groups', groupFileName);
         } catch (metadataError) {

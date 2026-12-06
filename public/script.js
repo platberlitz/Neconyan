@@ -466,6 +466,7 @@ import { installToastMinimumDuration } from './scripts/toast-duration.js';
 import { appendComposerSendAdditions, discardComposerSend, prepareComposerSend } from './scripts/composer-send-hooks.js';
 import { registerBackgroundMemoryHandler } from './scripts/background-memory-saver.js';
 import { claimChatOpenRequest, followRenamedCharacter, forgetRenamedCharacter, markChatOpenRequests, noteRenamedCharacter } from './scripts/chat-open-requests.js';
+import { activeConnectionTakesTemperature, appliedRequestTemperature, normalizeRequestTemperature, withRequestTemperature } from './scripts/generation-temperature.js';
 
 const DEFERRED_STARTUP_STYLESHEETS = Object.freeze([
     { href: 'css/bright.min.css', id: 'deferred-highlight-theme-css' },
@@ -9835,9 +9836,13 @@ export async function generateRaw({ prompt = '', api = null, instructOverride = 
     }
 
     // Neconyan: a plain text prompt runs as one retained server job, so closing the page cannot drop
-    // it and an unknown model outcome is never sent again. Chat-message arrays, prefills, schemas,
-    // explicit backends and sampler overrides still use the page generator.
-    const nativeRaw = !api && !instructOverride && !quietToLoud && !prefill && !jsonSchema && temperature === undefined
+    // it and an unknown model outcome is never sent again. Chat-message arrays, prefills, schemas
+    // and explicit backends still use the page generator. A temperature rides on the job only when
+    // the server would accept it for the active connection; any other value keeps the page path.
+    const rawTemperature = normalizeRequestTemperature(temperature);
+    const nativeTemperature = temperature === undefined || temperature === null
+        || (rawTemperature !== null && activeConnectionTakesTemperature(main_api));
+    const nativeRaw = !api && !instructOverride && !quietToLoud && !prefill && !jsonSchema && nativeTemperature
         && typeof prompt === 'string' && typeof systemPrompt === 'string' && (prompt.trim() || systemPrompt.trim()) && nativeOperationsReady();
     if (nativeRaw) {
         const stop = new AbortController();
@@ -9850,7 +9855,8 @@ export async function generateRaw({ prompt = '', api = null, instructOverride = 
             // total allowance for thinking models instead of capping it at the visible reply length.
             const input = { prompt, systemPrompt, ...(Number(responseLength) >= 1 ? { maxTokens: Math.min(32768, Math.floor(Number(responseLength))) } : {}),
                 ...(preserveReasoningBudget ? { preserveReasoningBudget: true } : {}),
-                ...(typeof reasoningEffort === 'string' ? { reasoningEffort } : {}) };
+                ...(typeof reasoningEffort === 'string' ? { reasoningEffort } : {}),
+                ...(rawTemperature !== null ? { temperature: rawTemperature } : {}) };
             const record = await runAcknowledgedGeneration(client, 'raw-generation', input, {
                 // The model is part of the scope: switching models never replays another model's request.
                 scope: `raw:${getStringHash(JSON.stringify([getGeneratingApi(), getGeneratingModel(), input]))}`,
@@ -10039,6 +10045,9 @@ function removeLastMessage(messageId = null) {
  * @property {string} [connectionProfileId] A saved Connection Manager profile a Story passage reads on the server. Other workflows ignore it.
  * @property {string} [presetName] An optional chat completion preset that passage uses with its saved connection.
  * @property {string} [connectionRole] An optional label the server records for the role the saved connection serves.
+ * @property {number} [temperature] A temperature from 0 to 2 for this request and its owned successors only. The browser
+ * path sends it on the active Chat or Text Completion connection; a server workflow reads it only as a Story passage with
+ * `connectionProfileId`. Anything else keeps the saved temperature. Generation events carry `temperature` only when it is sent.
  */
 
 /**
@@ -10195,7 +10204,7 @@ function consumePendingUserMessageExtra(message) {
     pendingUserMessageExtra = null;
 }
 
-export async function Generate(type, { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema = null, depth = 0, suppressUserMessage = false, cacheScope = null, preserveLastMessage = false, companionHistoryTarget = null, suppressAutoContinue = false, maxOutputTokens = 0, responseLength = null, preserveReasoningBudget = false, skipNativeRoleplay, preparedNativeRoleplay = null, mewmoryCatchUpOverride, connectionProfileId = null, presetName = null, connectionRole = null } = {}, dryRun = false) {
+export async function Generate(type, { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema = null, depth = 0, suppressUserMessage = false, cacheScope = null, preserveLastMessage = false, companionHistoryTarget = null, suppressAutoContinue = false, maxOutputTokens = 0, responseLength = null, preserveReasoningBudget = false, skipNativeRoleplay, preparedNativeRoleplay = null, mewmoryCatchUpOverride, connectionProfileId = null, presetName = null, connectionRole = null, temperature = null } = {}, dryRun = false) {
     const namingCommit = getPendingChatNameCommit();
     if (!dryRun && namingCommit) await namingCommit;
     if (!dryRun && (isChatNavigationBlocked() || signal?.aborted)) {
@@ -10434,6 +10443,10 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             if (!isCurrent()) return;
         }
         requestControls.nativeRoleplay = Boolean(nativeRoleplay);
+        // The route is settled, so the request controls carry a temperature only when it is really sent.
+        const sentTemperature = appliedRequestTemperature(main_api, temperature, nativeRoleplay ? { name: nativeRoleplay.name, connectionProfileId } : null);
+        if (sentTemperature === null) delete requestControls.temperature;
+        else requestControls.temperature = sentTemperature;
 
         // Occurs only if the generation is not aborted due to slash commands execution
         const companionFeedbackTarget = companionHistoryTarget
@@ -10449,7 +10462,8 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         if (nativeRoleplay) {
             const native = await nativeRoleplay.workflows.runNativeRoleplayGeneration(type, { page: nativeRoleplay.page, committed: nativeReplacement,
                 maxOutputTokens, jsonSchema, force_chid, force_name2, quiet_prompt, depth, cacheScope, suppressUserMessage,
-                preserveLastMessage, signal, skipNativeRoleplay: false, connectionProfileId, presetName, connectionRole });
+                preserveLastMessage, signal, skipNativeRoleplay: false, connectionProfileId, presetName, connectionRole,
+                temperature: normalizeRequestTemperature(temperature) });
             if (native) return native;
             // A committed replacement never falls back: the message the host would
             // have deleted is still there, so the browser path would generate twice.
@@ -12892,6 +12906,7 @@ function setInContextMessages(msgInContextCount, type, preserveLastMessage = fal
  * @property {number} [maxOutputTokens]
  * @property {number} [responseLength]
  * @property {boolean} [preserveReasoningBudget]
+ * @property {number} [temperature] Request-local temperature from 0 to 2 for Chat and Text Completion.
  * @property {boolean} [stream] Request-local streaming override.
  * @property {object|null} [recoveryContext]
  */
@@ -12911,7 +12926,7 @@ export async function sendGenerationRequest(type, data, options = {}) {
         return await sendOpenAIRequest(type, data.prompt, signal, options);
     }
 
-    data = applyGenerationRequestControls(data, { model: main_api === 'koboldhorde' ? horde_settings.models : getGeneratingModel(), ...options });
+    data = withRequestTemperature(main_api, applyGenerationRequestControls(data, { model: main_api === 'koboldhorde' ? horde_settings.models : getGeneratingModel(), ...options }), options.temperature);
     if (main_api === 'koboldhorde') {
         return await generateHorde(data.prompt, data, signal, true);
     }
@@ -12964,7 +12979,7 @@ export async function sendStreamingRequest(type, data, options = {}) {
     }
 
     if (main_api !== 'openai') {
-        data = applyGenerationRequestControls(data, { model: getGeneratingModel(), ...options });
+        data = withRequestTemperature(main_api, applyGenerationRequestControls(data, { model: getGeneratingModel(), ...options }), options.temperature);
     }
     setGenerationContext(streamingProcessor.requestAbortController.signal, options.recoveryContext ?? null);
     // Neconyan: a quiet request reports its own errors, so the backends do not toast them as well.
@@ -23901,7 +23916,7 @@ jQuery(async function () {
     });
 
     $(document).on('click', '.external_import_button, #external_import_button', async () => {
-        const html = await renderTemplateAsync('/scripts/templates/importCharacters.html?v=20261206-story-studio-b', {}, true, true, true);
+        const html = await renderTemplateAsync('/scripts/templates/importCharacters.html?v=20261206-story-studio-c', {}, true, true, true);
         const popup = new Popup(html, POPUP_TYPE.INPUT, '', {
             allowVerticalScrolling: true,
             okButton: $('#popup_template').attr('popup-button-import'),

@@ -28,6 +28,7 @@ import { isChatNavigationBlocked } from '../public/scripts/chat-navigation-fligh
 import { getPendingChatNameCommit } from '../public/scripts/chat-label.js';
 import { isSlashCommandText } from '../public/scripts/slash-commands/SlashCommandRuntimeUtils.js';
 import { collectGenerationStream } from '../public/scripts/generation-stream-result.js';
+import * as generationTemperature from '../public/scripts/generation-temperature.js';
 
 const sources = Object.fromEntries(['script.js', 'scripts/openai.js', 'scripts/reasoning.js', 'scripts/stream-completion.js', 'scripts/generation-format.js', 'scripts/group-chats.js', 'scripts/utils.js', 'scripts/sentence-boundaries.js', 'scripts/st-context.js', 'scripts/sse-stream.js', 'scripts/textgen-settings.js'].map(file => {
     const source = readFileSync(new URL(`../public/${file}`, import.meta.url), 'utf8');
@@ -65,6 +66,7 @@ function makeRuntime({ api = 'openai', model = 'gpt-4o', stream = false, buffer 
     };
     const context = vm.createContext({
         ...generationOutcome,
+        ...generationTemperature,
         rememberGroupSpeaker, restoreGroupSpeaker,
         renderGenerationOutcome: jest.fn(),
         StreamingThinkingIndicator: class { update() {} clear() {} },
@@ -579,6 +581,86 @@ describe('request-local output controls', () => {
         expect(reasoningOnlyWarningKind({ lengthStop: true })).toBe('length');
         expect(reasoningOnlyWarningKind({ lengthStop: false })).toBe('reasoning');
         expect(reasoningOnlyWarningKind()).toBe('reasoning');
+    });
+});
+
+describe('one-request temperature on Generate', () => {
+    const quietContinue = { suppressUserMessage: true, suppressAutoContinue: true };
+    const sentTemperatures = eventSource => {
+        const sent = [];
+        eventSource.on(event_types.GENERATION_AFTER_COMMANDS, (_type, options) => sent.push(Object.hasOwn(options, 'temperature') ? options.temperature : 'none'));
+        return sent;
+    };
+
+    // The Text Completion fixture builder sends no saved temperature of its own.
+    test.each([
+        ['openai', false, 0.9], ['textgenerationwebui', false, undefined], ['textgenerationwebui', true, undefined],
+    ])('%s continue (stream %s) sends the temperature for that request only', async (api, stream, saved) => {
+        const { context, requests, eventSource } = makeRuntime({ api, stream });
+        context.chunks = [{ text: 'New prose. ' }];
+        context.oai_settings.temp_openai = 0.9;
+        context.textgen_settings.temp = 0.8;
+        const sent = sentTemperatures(eventSource);
+        await context.Generate('continue', { ...quietContinue, temperature: 0 });
+        await context.Generate('continue', quietContinue);
+        expect(requests).toHaveLength(2);
+        expect(requests[0].body.temperature).toBe(0);
+        expect(requests[1].body.temperature).toBe(saved);
+        expect(sent).toEqual([0, 'none']);
+        // Nothing saved changed: the override lived on one request body.
+        expect(context.oai_settings.temp_openai).toBe(0.9);
+        expect(context.textgen_settings.temp).toBe(0.8);
+    });
+
+    test.each([2.5, -0.1, '0.5', Number.NaN])('a temperature the server would refuse (%p) is never sent', async temperature => {
+        const { context, requests, eventSource } = makeRuntime();
+        context.oai_settings.temp_openai = 0.9;
+        const sent = sentTemperatures(eventSource);
+        await context.Generate('continue', { ...quietContinue, temperature });
+        expect(requests[0].body.temperature).toBe(0.9);
+        expect(sent).toEqual(['none']);
+    });
+
+    test('a connection without request temperature keeps its saved value and the event says so', async () => {
+        const { context, requests, eventSource } = makeRuntime({ api: 'kobold' });
+        const sent = sentTemperatures(eventSource);
+        await context.Generate('continue', { ...quietContinue, temperature: 0.4 });
+        expect(requests).toHaveLength(1);
+        expect(requests[0].body).not.toHaveProperty('temperature');
+        expect(sent).toEqual(['none']);
+    });
+
+    test('the server workflow receives the checked temperature beside the saved connection', async () => {
+        const { context, requests, eventSource } = makeRuntime();
+        const runNativeRoleplayGeneration = jest.fn(async () => ({ native: true, state: 'completed' }));
+        context.nativeRoleplayWorkflowFor = jest.fn(async () => ({ name: 'story.passage', workflows: { runNativeRoleplayGeneration } }));
+        const sent = sentTemperatures(eventSource);
+        const options = { ...quietContinue, skipNativeRoleplay: false, connectionProfileId: 'writer', presetName: 'Prose', connectionRole: 'continuation' };
+        await context.Generate('continue', { ...options, temperature: 0.7 });
+        // Without a saved profile the server keeps the profile-less connection's own temperature.
+        await context.Generate('continue', { ...quietContinue, skipNativeRoleplay: false, temperature: 0.7 });
+        await context.Generate('continue', { ...options, temperature: 2.5 });
+        expect(requests).toHaveLength(0);
+        expect(runNativeRoleplayGeneration.mock.calls.map(([type, call]) => [type, call.connectionProfileId, call.temperature])).toEqual([
+            ['continue', 'writer', 0.7], ['continue', null, 0.7], ['continue', 'writer', null],
+        ]);
+        expect(runNativeRoleplayGeneration.mock.calls[0][1]).toMatchObject({ presetName: 'Prose', connectionRole: 'continuation' });
+        expect(sent).toEqual([0.7, 'none', 'none']);
+    });
+
+    test('a reply workflow never reports a temperature, even with a saved connection', async () => {
+        const { context, eventSource } = makeRuntime();
+        const runNativeRoleplayGeneration = jest.fn(async () => ({ native: true, state: 'completed' }));
+        context.nativeRoleplayWorkflowFor = jest.fn(async () => ({ name: 'roleplay.continue', workflows: { runNativeRoleplayGeneration } }));
+        const sent = sentTemperatures(eventSource);
+        await context.Generate('continue', { ...quietContinue, skipNativeRoleplay: false, connectionProfileId: 'writer', temperature: 0.7 });
+        expect(sent).toEqual(['none']);
+    });
+
+    test('the context reports which active connections take a request temperature', () => {
+        expect(sources['scripts/st-context.js'].source).toContain('get generationTakesRequestTemperature()');
+        expect(['openai', 'textgenerationwebui', 'kobold', 'novel', 'koboldhorde'].map(generationTemperature.activeConnectionTakesTemperature))
+            .toEqual([true, true, false, false, false]);
     });
 });
 
