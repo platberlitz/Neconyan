@@ -65,6 +65,7 @@ import { serveCardScriptSandbox } from './card-script-sandbox.js';
 import { CARD_SCRIPT_SANDBOX_PATH } from '../public/scripts/card-script-sandbox/policy.js';
 import requireHttpsMiddleware from './middleware/requireHttps.js';
 import authRouter, { handleSessionAuthLogin, setAuthRouterBasicAuthMode } from './endpoints/auth.js';
+import { quickImageGenRelayRouter } from './endpoints/quick-image-gen-relay.js';
 import { destroySession, isSessionAuthEnabled } from './middleware/sessionAuth.js';
 import getWhitelistMiddleware from './middleware/whitelist.js';
 import accessLoggerMiddleware, { getAccessLogPath, migrateAccessLog } from './middleware/accessLogWriter.js';
@@ -549,6 +550,9 @@ app.use('/api/creator', express.json({ limit: '24mb' }));
 app.use('/api/meower', express.json({ limit: '32kb' }), express.urlencoded({ extended: false, limit: '32kb' }));
 app.use('/api/labs', express.json({ limit: '32mb' }), express.urlencoded({ extended: false, limit: '32mb' }));
 app.use('/api/operations', express.json({ limit: '32mb' }), express.urlencoded({ extended: false, limit: '32mb' }));
+// Quick Image Gen reaches CivitAI and Replicate through this same-origin relay,
+// which parses its own bounded JSON body and contacts provider hosts only.
+app.use('/api/plugins/quick-image-gen-relay', quickImageGenRelayRouter);
 app.use(express.json({ limit: '500mb' }));
 app.use(express.urlencoded({ extended: true, limit: '500mb' }));
 app.post('/api/ping', (request, response) => {
