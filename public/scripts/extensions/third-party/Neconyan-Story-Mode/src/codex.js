@@ -891,7 +891,7 @@ function renderCodex(container) {
     );
     const search = h('input', 'sbstory-codex-search');
     search.type = 'search';
-    search.placeholder = 'Search entries, notes and memories';
+    search.placeholder = 'Search the Codex';
     search.setAttribute('aria-label', 'Search World Info, the Author\'s Note, the character instruction and Mewmory');
     search.value = filter;
     search.addEventListener('input', () => { filter = search.value; listCodexRows(); updateTrace(); });
