@@ -96,7 +96,7 @@
 }
 
 #sbstory-bar .sbstory-btn:focus-visible {
-    outline: 2px solid var(--SmartThemeQuoteColor);
+    outline: 2px solid var(--sbst-focus-ring);
     outline-offset: 1px;
 }
 
@@ -763,7 +763,61 @@ html body.sbstory.sbstory-studio {
     --sbst-z-scrim: calc(var(--sb-z-popout, 4000) - 11);
 }
 
+/* From 1280 up the panes grow just enough for their tabs to sit on one line:
+   Outline | Timelines | Archive (N) in the Binder, and all four Inspector sections at
+   the Binder's label size. The manuscript keeps about 500px with the sidebar open. */
+@media (min-width: 1280px) {
+    html body.sbstory.sbstory-studio {
+        --sbst-binder-width: clamp(224px, 17.5vw, 300px);
+        --sbst-inspector-width: clamp(312px, 24.375vw, 400px);
+    }
+
+    html body.sbstory .sbstory-inspector-tabs {
+        gap: 2px;
+        padding: 0 6px 8px 8px;
+    }
+
+    html body.sbstory .sbstory-inspector-tabs .sbstory-chip {
+        padding-left: 5px;
+        padding-right: 5px;
+        font-size: 0.8em;
+    }
+}
+
+/* Just above 1280 the header chips take a little less room, so a full character name stays whole. */
+@media (min-width: 1280px) and (max-width: 1439px) {
+    .sbstory-header .sbstory-chip {
+        padding-left: 9px;
+        padding-right: 9px;
+    }
+}
+
 /* ---------------------------------------------------------------- paper and typography */
+
+/* Focus rings lean the accent most of the way towards the page ink, so a pale or a
+   dark accent still draws a 3:1 ring on light and dark stocks and their tinted fields. */
+body.sbstory {
+    --sbst-focus-ring: color-mix(in srgb, var(--neco-ginger) 40%, var(--sbst-ink, var(--neco-ink)));
+    --sb-focus-ring: var(--sbst-focus-ring);
+}
+
+/* The core draws every keyboard ring from the raw accent at (0,3,1); the studio
+   swaps in its own ring colour and leaves where rings are drawn to the core. */
+html body.sbstory.sbstory-studio :is(button, a, input, textarea, select, summary, [tabindex]):focus-visible {
+    outline-color: var(--sbst-focus-ring);
+}
+
+/* Field hints take the stock's muted ink, which keeps 4.5:1 on its tinted fields.
+   The core sheet pins hint colour to --SmartThemeEmColor with !important, so the
+   fields carry the token rather than fight it. */
+html body.sbstory.sbstory-studio :is(#sbstory-binder, #sbstory-inspector, #sbstory-paper-popover, #sbstory-prewrite-tray, .sbstory-wizard, #sbstory-export-dialog) :is(input, textarea) {
+    --SmartThemeEmColor: var(--sbst-muted);
+}
+
+html body.sbstory.sbstory-studio :is(#sbstory-binder, #sbstory-inspector, #sbstory-paper-popover, #sbstory-prewrite-tray, .sbstory-wizard, #sbstory-export-dialog) :is(input, textarea)::placeholder {
+    color: var(--sbst-muted);
+    opacity: 1;
+}
 
 /* Calico paints #sheld, #chat and #form_sheld transparent with !important; the
    studio paints its own desk and sheet one step above that rule. */
@@ -887,8 +941,9 @@ html body.sbstory[data-sbstory-font-size="custom"] #chat .mes:not(.smallSysMes) 
     font-size: var(--sbst-font-size, var(--mainFontSize)) !important;
 }
 
-/* Message controls step out of the prose: with a mouse they wait on a small
-   paper panel at the passage's top corner until the passage is hovered or focused. */
+/* Message controls step out of the prose: with a mouse they wait on a small paper panel in
+   the strip kept clear under the passage, opposite the passage bar, until the passage is
+   hovered or focused. More opens its list downwards over the next passages. */
 html body.sbstory.sbstory-studio #chat .mes:not(.smallSysMes) .mes_buttons {
     --SmartThemeBodyColor: var(--sbst-ink);
     color: var(--sbst-muted);
@@ -901,27 +956,47 @@ html body.sbstory.sbstory-studio #chat .mes:not(.smallSysMes) .mes_buttons {
 
     html body.sbstory.sbstory-studio:not(.expandMessageActions) #chat .mes:not(.smallSysMes):not(.is_editing) .ch_name {
         position: absolute;
-        inset-block-start: 0;
-        inset-inline-end: 12px;
+        inset-block-end: 8px;
+        inset-inline: 12px;
         float: none;
         z-index: 2;
         pointer-events: none;
     }
 
+    /* Static, so the More list below measures against the passage's width, not the panel's. */
     html body.sbstory.sbstory-studio:not(.expandMessageActions) #chat .mes:not(.smallSysMes):not(.is_editing) .mes_buttons {
+        position: static;
+        align-self: flex-start;
+        width: auto;
         padding: 2px 4px;
         border: 1px solid var(--sbst-border);
         border-radius: var(--sb-radius-button, 10px);
         background: var(--sbst-raised);
         box-shadow: 0 4px 14px color-mix(in srgb, var(--sbst-ink) 14%, transparent);
-        translate: 0 -55%;
         opacity: 0;
         pointer-events: none;
     }
 
-    html body.sbstory.sbstory-studio:not(.expandMessageActions) #chat .mes:not(.smallSysMes):is(:hover, :focus-within) .mes_buttons {
+    html body.sbstory.sbstory-studio:not(.expandMessageActions) #chat .mes:not(.smallSysMes):not(.is_editing) .extraMesButtons {
+        position: absolute;
+        inset-block-start: calc(100% + 4px);
+        inset-inline: 0;
+        width: auto;
+        background: var(--sbst-raised);
+    }
+
+    html body.sbstory.sbstory-studio:not(.expandMessageActions) #chat .mes:not(.smallSysMes):has(.extraMesButtons.visible) {
+        z-index: 5;
+    }
+
+    html body.sbstory.sbstory-studio:not(.expandMessageActions) #chat .mes:not(.smallSysMes):is(:hover, :focus-within, :has(.extraMesButtons.visible)) .mes_buttons {
         opacity: 1;
         pointer-events: auto;
+    }
+
+    /* Refine ends in its own buttons, so the message controls wait until it closes. */
+    html body.sbstory.sbstory-studio:not(.expandMessageActions) #chat .mes:not(.smallSysMes):has(.sbstory-refine) .mes_buttons {
+        display: none;
     }
 }
 
@@ -1166,6 +1241,15 @@ html body.sbstory.sbstory-studio #sbstory-studio-header {
     flex: none;
 }
 
+/* Wider screens show every tool as its own chip; phones fold these into the `...` menu. */
+.sbstory-header-tools {
+    display: contents;
+}
+
+.sbstory-header #sbstory-more-button {
+    display: none;
+}
+
 .sbstory-header-center {
     display: flex;
     align-items: center;
@@ -1244,13 +1328,13 @@ html body.sbstory.sbstory-studio #sbstory-studio-header {
 .sbstory-beat-row:focus-visible,
 .sbstory-entry-jump:focus-visible,
 .sbstory-scrim:focus-visible {
-    outline: 2px solid var(--neco-ginger);
+    outline: 2px solid var(--sbst-focus-ring);
     outline-offset: 2px;
 }
 
 /* The header is a tight bar; an inset ring stays whole at its edges. */
 #sbstory-studio-header :is(.menu_button, button, select, a):focus-visible {
-    outline: 2px solid var(--neco-ginger);
+    outline: 2px solid var(--sbst-focus-ring);
     outline-offset: -2px;
 }
 
@@ -2038,9 +2122,13 @@ html body.sbstory.sbstory-studio #sbstory-binder {
         justify-content: center;
     }
 
-    /* Bottom-sheet panes already leave the manuscript whole, so Zen steps aside for the shortcuts. */
-    .sbstory-header #sbstory-zen-toggle {
+    /* Phones fold the tool chips into the `...` menu, so the title keeps its room. */
+    .sbstory-header .sbstory-header-tools {
         display: none;
+    }
+
+    .sbstory-header #sbstory-more-button {
+        display: inline-flex;
     }
 
     .sbstory-header .sbstory-header-group {
@@ -2188,7 +2276,7 @@ html body.sbstory.sbstory-studio #sbstory-binder {
 .sbstory-float .menu_button.sbstory-chip:focus-visible,
 .sbstory-float input:focus-visible,
 .sbstory-float select:focus-visible {
-    outline: 2px solid var(--neco-ginger);
+    outline: 2px solid var(--sbst-focus-ring);
     outline-offset: 2px;
 }
 
@@ -2945,7 +3033,7 @@ html body.sbstory.sbstory-studio #sheld #chat .mes .menu_button.sbstory-chip:is(
 }
 
 body.sbstory #chat .mes .menu_button.sbstory-chip:is(.sbstory-reading-stop, .sbstory-illustration-stop):focus-visible {
-    outline: 2px solid var(--neco-ginger);
+    outline: 2px solid var(--sbst-focus-ring);
     outline-offset: 2px;
 }
 
@@ -3006,7 +3094,7 @@ html body.sbstory.sbstory-studio #sheld #chat .mes .sbstory-illustration .menu_b
 }
 
 body.sbstory #chat .mes .sbstory-illustration .sbstory-illustration-remove:focus-visible {
-    outline: 2px solid var(--neco-ginger);
+    outline: 2px solid var(--sbst-focus-ring);
     outline-offset: 2px;
 }
 
@@ -3269,7 +3357,7 @@ dialog.sbstory-export .sbstory-export-option:has(input:disabled) {
 }
 
 dialog.sbstory-export .sbstory-export-option:focus-within {
-    outline: 2px solid var(--neco-ginger);
+    outline: 2px solid var(--sbst-focus-ring);
     outline-offset: 2px;
 }
 
@@ -3383,7 +3471,7 @@ dialog.sbstory-export .sbstory-export-import[open] > .sbstory-export-import-summ
 }
 
 dialog.sbstory-export .sbstory-export-import-summary:focus-visible {
-    outline: 2px solid var(--neco-ginger);
+    outline: 2px solid var(--sbst-focus-ring);
     outline-offset: 2px;
     border-radius: 6px;
 }
@@ -3667,7 +3755,7 @@ body.reduced-motion dialog.sbstory-export .menu_button.sbstory-chip:not(.disable
 }
 
 #sbstory-wizard-dialog .sbstory-wizard .text_pole:focus-visible {
-    outline: 2px solid var(--neco-ginger);
+    outline: 2px solid var(--sbst-focus-ring);
     outline-offset: 1px;
 }
 
@@ -3975,7 +4063,7 @@ body.reduced-motion dialog.sbstory-export .menu_button.sbstory-chip:not(.disable
 }
 
 #sbstory-wizard-dialog .sbstory-wizard .menu_button.sbstory-chip:focus-visible {
-    outline: 2px solid var(--neco-ginger);
+    outline: 2px solid var(--sbst-focus-ring);
     outline-offset: 2px;
 }
 
@@ -4393,7 +4481,7 @@ html body.sbstory.sbstory-studio #sheld :is(#sbstory-prewrite-tray, #sbstory-ins
 }
 
 #sbstory-prewrite-tray button.sbstory-direction-body:focus-visible {
-    outline: 2px solid var(--neco-ginger);
+    outline: 2px solid var(--sbst-focus-ring);
     outline-offset: -2px;
 }
 
@@ -4542,7 +4630,7 @@ html body.sbstory.sbstory-studio #sheld :is(#sbstory-prewrite-tray, #sbstory-ins
 }
 
 #sbstory-inspector-prompts :is(.sbstory-prompt-preview, .sbstory-prompt-readonly, .sbstory-debug-pre):focus-visible {
-    outline: 2px solid var(--neco-ginger);
+    outline: 2px solid var(--sbst-focus-ring);
     outline-offset: -2px;
 }
 
@@ -4740,7 +4828,7 @@ html body.sbstory.sbstory-studio #sheld :is(#sbstory-prewrite-tray, #sbstory-ins
 }
 
 #sbstory-inspector-prompts .sbstory-debug-entry-head:focus-visible {
-    outline: 2px solid var(--neco-ginger);
+    outline: 2px solid var(--sbst-focus-ring);
     outline-offset: -2px;
 }
 
@@ -4839,7 +4927,7 @@ html body.sbstory.sbstory-studio #sheld :is(#sbstory-prewrite-tray, #sbstory-ins
     }
 
     html body.sbstory.sbstory-studio #sbstory-inspector-prompts input.sbstory-prompt-block-toggle:focus-visible {
-        outline: 2px solid var(--neco-ginger);
+        outline: 2px solid var(--sbst-focus-ring);
         outline-offset: -10px;
     }
 }
@@ -4847,6 +4935,11 @@ html body.sbstory.sbstory-studio #sheld :is(#sbstory-prewrite-tray, #sbstory-ins
 /* ---------------------------------------------------------------- phones */
 
 @media (max-width: 768px) {
+    /* Closed, the tray takes no room at all: its two sections open from the header's `...` menu. */
+    #sbstory-prewrite-tray:not([data-sbstory-prewrite-open]) {
+        display: none;
+    }
+
     #sbstory-prewrite-tray {
         padding-inline: 0;
     }
@@ -4898,7 +4991,9 @@ html body.sbstory.sbstory-studio #sheld #sbstory-binder [hidden] {
 
 html body.sbstory.sbstory-studio #sbstory-binder .sbstory-binder-views {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    /* Each label keeps its natural width and the spare room is shared evenly, so all three fit
+       the narrow desktop binder; wider binders and the phone sheet get equal segments (below). */
+    grid-template-columns: repeat(3, auto);
     gap: 2px;
     flex: none;
     margin: 0 10px 8px 12px;
@@ -4959,14 +5054,21 @@ html body.sbstory.sbstory-studio #sheld #sbstory-binder .sbstory-binder-views .m
 }
 
 html body.sbstory.sbstory-studio #sbstory-binder .sbstory-binder-views .sbstory-binder-view:focus-visible,
-body .sbstory-float.sbstory-passage-menu .sbstory-passage-menu-item:focus-visible {
-    outline: 2px solid var(--neco-ginger);
+body .sbstory-float.sbstory-passage-menu .sbstory-passage-menu-item:focus-visible,
+.sbstory-float.sbstory-studio-menu .sbstory-studio-menu-item:focus-visible {
+    outline: 2px solid var(--sbst-focus-ring);
     outline-offset: -2px;
 }
 
-/* A narrow binder cannot fit three readable labels in a row: the switcher wraps to
-   two even rows, with Archive (N) across the second, and the budget controls stack. */
-@container (max-width: 279px) {
+@container (min-width: 290px) {
+    html body.sbstory.sbstory-studio #sbstory-binder .sbstory-binder-views {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+/* Below 1280 the default binder is too narrow for three labels in a row: the switcher wraps
+   to two even rows, with Archive (N) across the second, and the budget controls stack. */
+@container (max-width: 219px) {
     html body.sbstory.sbstory-studio #sbstory-binder .sbstory-binder-views {
         grid-template-columns: repeat(2, minmax(0, 1fr));
         margin: 0 8px 6px;
@@ -5223,7 +5325,7 @@ html body.sbstory.sbstory-studio #sheld #sbstory-binder .menu_button:is(.sbstory
 
 html body.sbstory.sbstory-studio #sbstory-binder :is(.sbstory-timeline-action, .sbstory-archive-action, .sbstory-budget select, .sbstory-budget input, .sbstory-budget-summary-head):focus-visible,
 body.sbstory #chat :is(.sbstory-passage-bar .menu_button, .sbstory-refine .menu_button, .sbstory-refine input):focus-visible {
-    outline: 2px solid var(--neco-ginger);
+    outline: 2px solid var(--sbst-focus-ring);
     outline-offset: 2px;
 }
 
@@ -5503,10 +5605,16 @@ body.sbstory #chat .sbstory-variation-count {
 }
 
 @media (hover: hover) {
+    /* With a mouse the bar is a small paper panel in the passage's lower corner. Each passage
+       keeps that strip clear below its text, so the panel never covers the last line. */
+    body.sbstory #chat .mes:not([is_system="true"]) .mes_block {
+        padding: 0 0 var(--sbst-passage-strip, 42px) 0 !important;
+    }
+
     /* The host makes .mes position: relative and paint-contained, so the panel sits inside its lower corner. */
     body.sbstory #chat .sbstory-passage-bar {
         position: absolute;
-        inset-block-end: 2px;
+        inset-block-end: 8px;
         inset-inline-end: 12px;
         z-index: 3;
         margin: 0;
@@ -5534,24 +5642,36 @@ body.sbstory #chat .sbstory-variation-count {
         opacity: 1;
         pointer-events: auto;
     }
+
+    /* ... and the kept strip goes with it: Refine already ends in its own buttons. */
+    body.sbstory #chat .mes_block:has(> .sbstory-refine) {
+        padding-bottom: 8px !important;
+    }
+}
+
+/* Touch targets are 44px tall on coarse pointers, so the kept strip grows to match the bar. */
+@media (hover: hover) and (pointer: coarse) {
+    body.sbstory #chat .mes:not([is_system="true"]) .mes_block {
+        --sbst-passage-strip: 56px;
+    }
 }
 
 /* The passage's ... menu: a body-level float under the bar's More button. */
-.sbstory-float:is(.sbstory-passage-menu, .sbstory-more) {
+.sbstory-float:is(.sbstory-passage-menu, .sbstory-studio-menu, .sbstory-more) {
     display: flex;
     flex-direction: column;
     overflow-y: auto;
     overscroll-behavior: contain;
 }
 
-.sbstory-float.sbstory-passage-menu {
+.sbstory-float:is(.sbstory-passage-menu, .sbstory-studio-menu) {
     gap: 2px;
     min-width: 200px;
     max-width: min(300px, calc(100vw - 16px));
     padding: 4px;
 }
 
-body .sbstory-float.sbstory-passage-menu .menu_button.sbstory-passage-menu-item {
+body .sbstory-float:is(.sbstory-passage-menu, .sbstory-studio-menu) .menu_button:is(.sbstory-passage-menu-item, .sbstory-studio-menu-item) {
     display: flex;
     justify-content: flex-start;
     width: 100%;
@@ -5563,15 +5683,21 @@ body .sbstory-float.sbstory-passage-menu .menu_button.sbstory-passage-menu-item 
     white-space: normal;
 }
 
-body .sbstory-float.sbstory-passage-menu .menu_button.sbstory-passage-menu-item:not(.disabled):not([disabled]) {
+body .sbstory-float:is(.sbstory-passage-menu, .sbstory-studio-menu) .menu_button:is(.sbstory-passage-menu-item, .sbstory-studio-menu-item):not(.disabled):not([disabled]) {
     border-color: transparent;
     background: transparent;
     color: var(--sbst-ink, var(--neco-ink));
 }
 
-body .sbstory-float.sbstory-passage-menu .menu_button.sbstory-passage-menu-item:is(:hover, :focus-visible):not(.disabled):not([disabled]) {
+body .sbstory-float:is(.sbstory-passage-menu, .sbstory-studio-menu) .menu_button:is(.sbstory-passage-menu-item, .sbstory-studio-menu-item):is(:hover, :focus-visible):not(.disabled):not([disabled]) {
     border-color: transparent;
     background: color-mix(in srgb, var(--neco-ginger) 14%, var(--sbst-raised, var(--neco-surface)));
+}
+
+/* Zen is a check box: on is the accent edge and tint the selected tabs use. */
+body .sbstory-float.sbstory-studio-menu .menu_button.sbstory-studio-menu-item[aria-checked="true"]:not(.disabled):not([disabled]) {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 22%, var(--sbst-raised, var(--neco-surface)));
 }
 
 /* ---------------------------------------------------------------- inline Whole-Passage Refine */
@@ -5741,7 +5867,7 @@ body.sbstory #chat .sbstory-editor-snapshot {
     padding: 10px;
 }
 
-.sbstory-float:is(.sbstory-passage-menu, .sbstory-more)[hidden] {
+.sbstory-float:is(.sbstory-passage-menu, .sbstory-studio-menu, .sbstory-more)[hidden] {
     display: none;
 }
 
@@ -5825,7 +5951,8 @@ body .sbstory-float.sbstory-toolbar .menu_button.sbstory-chip.sbstory-send-works
     body.sbstory #sheld #chat .sbstory-passage-bar .menu_button.sbstory-chip,
     body.sbstory #sheld #chat .sbstory-refine .menu_button.sbstory-chip,
     body.sbstory #chat .sbstory-refine input.sbstory-refine-instruction,
-    body .sbstory-float.sbstory-passage-menu .menu_button.sbstory-passage-menu-item,
+    body .sbstory-float:is(.sbstory-passage-menu, .sbstory-studio-menu) .menu_button:is(.sbstory-passage-menu-item, .sbstory-studio-menu-item),
+    body .sbstory-float.sbstory-studio-menu .menu_button.sbstory-studio-menu-item,
     body .sbstory-float.sbstory-toolbar .menu_button.sbstory-chip.sbstory-tone-chip {
         min-height: 44px;
     }
@@ -5875,7 +6002,8 @@ body .sbstory-float.sbstory-toolbar .menu_button.sbstory-chip.sbstory-send-works
     .sbstory-binder-view,
     .sbstory-timeline-action,
     .sbstory-archive-action,
-    .sbstory-passage-menu-item {
+    .sbstory-passage-menu-item,
+    .sbstory-studio-menu-item {
         transition: none;
     }
 
@@ -5888,6 +6016,7 @@ body.reduced-motion .sbstory-binder-view,
 body.reduced-motion .sbstory-timeline-action,
 body.reduced-motion .sbstory-archive-action,
 body.reduced-motion .sbstory-passage-menu-item,
+body.reduced-motion .sbstory-studio-menu-item,
 body.reduced-motion #chat .sbstory-passage-bar {
     transition: none;
 }

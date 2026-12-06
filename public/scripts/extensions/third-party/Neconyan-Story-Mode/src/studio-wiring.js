@@ -22,7 +22,7 @@ import { openPassageRefine, registerPassageCallbacks } from './variations.js';
 import { provideWorkshopHost, workshopHostHooks } from './workshop-host.js';
 
 export const PREWRITE_SECTIONS = Object.freeze([
-    { id: 'plan', label: 'Clarify & Brief', icon: 'fa-clipboard-question', title: 'Answer a few questions and build a Brief before the next passage' },
+    { id: 'plan', label: 'Clarify & Brief', icon: 'fa-clipboard-list', title: 'Answer a few questions and build a Brief before the next passage' },
     { id: 'directions', label: 'Directions', icon: 'fa-signs-post', title: 'Suggestion Cards and Guided Mode' },
 ]);
 
@@ -322,7 +322,12 @@ export function installStudioWiring({ getWorkshop } = {}) {
             state.librarian = null;
         };
     });
-    guard('Header actions', () => studio.configureStudio({ onWizard: openWizard, onExport: openExport, onPromptBlocks: openPromptBlocks }));
+    guard('Header actions', () => studio.configureStudio({
+        onWizard: openWizard,
+        onExport: openExport,
+        onPromptBlocks: openPromptBlocks,
+        onPrewriteSection: (id) => setPrewriteSection(id),
+    }));
     guard('Send to Workshop', () => {
         selection.registerSelectionCallbacks({ onSendToWorkshop: payload => void sendSelectionToWorkshop(payload) });
         return () => selection.registerSelectionCallbacks({ onSendToWorkshop: null });

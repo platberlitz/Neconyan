@@ -352,8 +352,24 @@ describe('Story Studio shell contract', () => {
         expect(css.slice(pending, css.indexOf('}', pending))).toContain('color: var(--sbst-ink);');
     });
 
+    it('draws focus rings and field hints that stay visible with pale and dark accents', () => {
+        const css = source('style.css');
+        // Mint on parchment and Plum on midnight vanish as raw accent rings, so rings lean towards the page ink.
+        expect(css).toContain('--sbst-focus-ring: color-mix(in srgb, var(--neco-ginger) 40%, var(--sbst-ink, var(--neco-ink)));');
+        expect(css).toContain('--sb-focus-ring: var(--sbst-focus-ring);');
+        for (const file of ['style.css', 'workshop.css']) {
+            expect(source(file)).not.toMatch(/outline: 2px solid var\(--neco-ginger\)/u);
+        }
+        // The core ring rule outranks component rules, so the studio recolours it rather than restating it.
+        expect(css).toMatch(/html body\.sbstory\.sbstory-studio :is\(button, a, input, textarea, select, summary, \[tabindex\]\):focus-visible \{\s*outline-color: var\(--sbst-focus-ring\);/u);
+        // The core pins hint colour with !important, so the fields swap the token it reads.
+        expect(css).toMatch(/#sbstory-export-dialog\) :is\(input, textarea\) \{\s*--SmartThemeEmColor: var\(--sbst-muted\);/u);
+        expect(css).toMatch(/#sbstory-export-dialog\) :is\(input, textarea\)::placeholder \{\s*color: var\(--sbst-muted\);/u);
+    });
+
     it('paints the writing dock, the manuscript and the message tools from the paper', () => {
         const css = source('style.css');
+        const studioSource = source('src/studio.js');
         // The dock takes the paper's chrome and ink, so it is light on light paper and dark on dark paper.
         const dock = css.indexOf('html body.sbstory.sbstory-studio #form_sheld {');
         expect(dock).toBeGreaterThan(-1);
@@ -368,11 +384,29 @@ describe('Story Studio shell contract', () => {
         expect(css).toContain('html body.sbstory.sbstory-studio #chat .mes > .neconyan-message-sleeper');
         // The chosen typeface reaches every prose element a chat style may restyle.
         expect(css).toContain('#chat .mes .mes_text :is(p, li, blockquote, q, em, i, strong, b, span, font, h1, h2, h3, h4, h5, h6)');
-        // Message tools rest until a pointer or keyboard reaches the passage.
-        expect(css).toMatch(/@media \(hover: hover\) and \(pointer: fine\)[\s\S]*:is\(:hover, :focus-within\) \.mes_buttons \{\s*opacity: 1;/);
+        // Message tools rest until a pointer or keyboard reaches the passage, and stay while More is open.
+        expect(css).toMatch(/@media \(hover: hover\) and \(pointer: fine\)[\s\S]*:is\(:hover, :focus-within, :has\(\.extraMesButtons\.visible\)\) \.mes_buttons \{\s*opacity: 1;/);
+        // They wait in the strip under the passage, never over the first line of prose.
+        expect(css).toMatch(/:not\(\.is_editing\) \.ch_name \{\s*position: absolute;\s*inset-block-end: 8px;/);
+        expect(css).toMatch(/:not\(\.is_editing\) \.extraMesButtons \{\s*position: absolute;\s*inset-block-start: calc\(100% \+ 4px\);/);
         // Three panes leave the manuscript about 580px at 1280px with the sidebar open.
         expect(css).toContain('--sbst-binder-width: clamp(180px, 15vw, 280px);');
         expect(css).toContain('--sbst-inspector-width: clamp(232px, 20.5vw, 320px);');
+        // From 1280 the panes widen a little, so Binder views and Inspector tabs each sit on
+        // one line while the manuscript keeps about 500px.
+        expect(css).toMatch(/@media \(min-width: 1280px\) \{\s*html body\.sbstory\.sbstory-studio \{\s*--sbst-binder-width: clamp\(224px, 17\.5vw, 300px\);\s*--sbst-inspector-width: clamp\(312px, 24\.375vw, 400px\);/);
+        expect(css).toMatch(/\.sbstory-binder-views \{[^}]*grid-template-columns: repeat\(3, auto\);/);
+        // Wider binders and the phone sheet keep three equal segments.
+        expect(css).toMatch(/@container \(min-width: 290px\) \{\s*html body\.sbstory\.sbstory-studio #sbstory-binder \.sbstory-binder-views \{\s*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/);
+        // Phones fold Prompt Blocks, Story Wizard, Export and Zen into the `...` menu, and the
+        // closed pre-write tray takes no height above the Story bar.
+        expect(css).toMatch(/@media \(max-width: 768px\) \{[\s\S]*?\.sbstory-header \.sbstory-header-tools \{\s*display: none;/);
+        expect(css).toMatch(/#sbstory-prewrite-tray:not\(\[data-sbstory-prewrite-open\]\) \{\s*display: none;/);
+        expect(studioSource).toContain('const MORE_MENU_LABEL = \'More studio tools\';');
+        expect(studioSource).toContain('button(\'sbstory-more-button\', \'fa-ellipsis\', MORE_MENU_LABEL,');
+        expect(studioSource).toContain('role: checked === null ? \'menuitem\' : \'menuitemcheckbox\'');
+        // With a mouse every passage keeps a clear strip under its text, so the bar never covers a line.
+        expect(css).toMatch(/@media \(hover: hover\) \{[\s\S]*?\.mes:not\(\[is_system="true"\]\) \.mes_block \{\s*padding: 0 0 var\(--sbst-passage-strip, 42px\) 0 !important;/);
         // Header focus rings sit inside the button, so the header never clips them.
         expect(css).toMatch(/#sbstory-studio-header :is\(\.menu_button, button, select, a\):focus-visible \{[^}]*outline-offset: -2px;/);
         // A replacement right after a deletion keeps a gap, so the two words never read as one.
