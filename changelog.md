@@ -22,6 +22,7 @@
 - On phones, the **Scratchpad** chat no longer jumps down while you read when the **History** link appears after saving an earlier avatar; it now shares a row with **Change** instead of adding a new one under the token count.
 - A quick second tap on the swipe arrows at the bottom of a chat is no longer ignored after switching **Response controls** or after the controls under the last reply move; the chat now stays at the bottom instead of stopping just above it.
 - **Quick Image Gen** now works with CivitAI straight after setup, with no separate server plugin to install; finished CivitAI images download instead of failing with a '502 UnexpectedRedirect' error, and **NanoGPT** images load from their new storage address instead of being refused as untrusted.
+- In **Conversation**, the **Send** button now stays greyed out while a message is still being sent or retried after a dropped connection, instead of looking ready while a tap would be ignored.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -45,6 +46,7 @@
 - PR #1132 (2026-12-06) `fix(catelier): use parseCreatorJson for lorebook lookups`
 - PR #1133 (2026-12-06) `fix(scroll): keep finished roleplay replies in place under a still finger`
 - PR #1134 (2026-12-06) `fix(scratchpad): stop History pushing the phone chat down`
+- PR #1135 (2026-12-06) `fix(conversation): keep Send busy while a lost submission is resent`
 - PR #1136 (2026-12-06) `fix(swipe): keep the chat at the bottom when response controls move`
 - PR #1137 (2026-12-06) `fix(quick-image-gen): bundle relay, handle redirects and trust R2 hosts`
 
