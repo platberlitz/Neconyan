@@ -215,5 +215,56 @@ for (const width of [393, 1280]) {
                 await page.keyboard.press('Escape');
             }
         });
+
+        test('keeps + Beat clear of the swipe arrows on short and long passages', async ({ page }) => {
+            await page.route('**/api/settings/save', route => acknowledgeSettingsSave(route));
+            await openQuietChatForSmoke(page);
+            const skip = page.locator('[data-tour-coach-skip]');
+            if (await skip.isVisible()) await skip.click();
+            await page.addStyleTag({ content: '#toast-container, #nn-update-toast { display: none !important; }' });
+            const long = Array.from({ length: 4 }, (_, index) => `Paragraph ${index + 1}. The tide pulled at the pier while the lamp turned overhead, and every gull on the rail seemed to wait for the same thing she was.`).join('\n\n');
+            for (const [kind, last] of [['short', 'Above her, someone began to wind the lamp.'], ['long', long]]) {
+                await page.evaluate(async last => {
+                    const getContext = window.SillyTavern.getContext;
+                    window.SillyTavern.getContext = () => ({ ...getContext(), saveMetadata: async () => true });
+                    await window.NeconyanShell.activateMode('roleplay');
+                    const context = window.SillyTavern.getContext();
+                    context.chat.splice(0);
+                    document.querySelector('#chat').replaceChildren();
+                    context.chat.push({ name: 'Miso', is_user: false, is_system: false, send_date: Date.now(), mes: 'The lamp was still turning when the boat came in.', extra: {} });
+                    context.chat.push({ name: 'You', is_user: true, is_system: false, send_date: Date.now(), mes: 'She climbed the steps and knocked.', extra: {} });
+                    context.chat.push({ name: 'Miso', is_user: false, is_system: false, send_date: Date.now(), mes: last, extra: {},
+                        swipe_id: 1, swipes: ['An earlier take.', last], swipe_info: [{}, {}] });
+                    await context.printMessages();
+                }, last);
+                await expect.poll(() => page.evaluate(() => window.NeconyanShell.activateMode('story')), { timeout: 30000 }).toBe(true);
+                const message = page.locator('#chat .last_mes');
+                const add = message.locator(':scope > .sbstory-beat-add');
+                await expect(add).toBeVisible();
+                await expect(message.locator('.swipe_left')).toBeVisible();
+                await expect(message.locator('.swipe_right')).toBeVisible();
+                await message.scrollIntoViewIfNeeded();
+
+                const layout = await message.evaluate(node => {
+                    const box = element => element.getBoundingClientRect();
+                    const add = box(node.querySelector(':scope > .sbstory-beat-add'));
+                    const gap = (a, b) => Math.max(b.left - a.right, a.left - b.right, b.top - a.bottom, a.top - b.bottom);
+                    const centre = document.elementFromPoint(add.left + add.width / 2, add.top + add.height / 2);
+                    return {
+                        height: add.height,
+                        tappable: Boolean(centre?.closest('.sbstory-beat-add')),
+                        arrows: ['.swipe_left', '.swipe_right', '.swipeRightBlock', '.swipes-counter'].map(selector => ({ selector, clearance: gap(add, box(node.querySelector(selector))) })),
+                    };
+                });
+                for (const arrow of layout.arrows) {
+                    expect(arrow.clearance, `+ Beat stays clear of ${arrow.selector} on a ${kind} passage`).toBeGreaterThanOrEqual(8);
+                }
+                expect(layout.tappable, '+ Beat is not covered by a swipe arrow').toBe(true);
+                if (phone) expect(layout.height, '+ Beat is tall enough to tap').toBeGreaterThanOrEqual(44);
+                if (kind === 'long' && process.env.STORY_STUDIO_SCREENSHOT_DIR) {
+                    await page.screenshot({ path: `${process.env.STORY_STUDIO_SCREENSHOT_DIR}/beat-swipe-fix-${phone ? 'phone' : 'desktop'}.png` });
+                }
+            }
+        });
     });
 }
