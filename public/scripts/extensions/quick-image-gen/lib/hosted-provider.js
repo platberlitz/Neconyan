@@ -12,7 +12,9 @@ export const PROVIDER_OUTPUT_HOST_SUFFIXES = Object.freeze({
     arliai: ["arliai.com"],
     routeway: ["routeway.ai"],
     navy: ["api.navy", "navy.ai"],
-    nanogpt: ["nano-gpt.com"],
+    // NanoGPT serves finished images from a Cloudflare R2 public bucket. That domain is
+    // HTTPS only, never receives the key, and stays open to the public-host checks.
+    nanogpt: ["nano-gpt.com", "r2.cloudflarestorage.com"],
     chutes: ["chutes.ai"],
     civitai: ["civitai.com", "civitai.green", "civitai.red"],
     nanobanana: ["googleapis.com", "googleusercontent.com"],
@@ -275,6 +277,9 @@ export function getCivitaiWorkflowImageUrls(response) {
     return urls;
 }
 
+const CIVITAI_REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const MAX_CIVITAI_OUTPUT_REDIRECTS = 3;
+
 export async function fetchCivitaiOutput(url, apiKey, {
     fetchImpl = globalThis.fetch,
     signal,
@@ -290,36 +295,37 @@ export async function fetchCivitaiOutput(url, apiKey, {
         throw new Error("CivitAI returned an untrusted output URL");
     }
 
-    const isOrchestrationOutput = parsed.origin === orchestrationOrigin;
-    const response = await fetchImpl(parsed.href, {
-        method: "GET",
-        headers: isOrchestrationOutput ? { Authorization: `Bearer ${apiKey}` } : {},
-        redirect: isOrchestrationOutput ? "manual" : "error",
-        signal,
-    });
-    if (response.type === "opaqueredirect") {
-        throw new Error("CivitAI returned a browser-opaque output redirect; the relay must expose and validate the 308 Location before downloading without credentials");
-    }
-    if (response.status !== 308) return response;
-    if (!isOrchestrationOutput) throw new Error("CivitAI output host returned an unexpected redirect");
+    let current = parsed;
+    for (let hop = 0; ; hop++) {
+        const sendAuthorization = hop === 0 && current.origin === orchestrationOrigin;
+        const response = await fetchImpl(current.href, {
+            method: "GET",
+            headers: sendAuthorization ? { Authorization: `Bearer ${apiKey}` } : {},
+            redirect: "manual",
+            signal,
+        });
+        if (response.type === "opaqueredirect") {
+            throw new Error("CivitAI returned a browser-opaque output redirect; the relay must expose and validate the redirect Location before downloading without credentials");
+        }
+        if (!CIVITAI_REDIRECT_STATUSES.has(response.status)) return response;
+        void response.body?.cancel?.().catch(() => {});
+        if (hop >= MAX_CIVITAI_OUTPUT_REDIRECTS) {
+            throw new Error("CivitAI output redirected too many times");
+        }
 
-    const location = response.headers.get("location");
-    let destination;
-    try {
-        destination = new URL(location, parsed.href);
-    } catch {
-        throw new Error("CivitAI output redirect did not include a valid Location");
+        const location = response.headers.get("location");
+        let destination;
+        try {
+            destination = new URL(location, current.href);
+        } catch {
+            throw new Error("CivitAI output redirect did not include a valid Location");
+        }
+        if (destination.origin === orchestrationOrigin
+            || !isTrustedProviderOutputUrl("civitai", destination.href, orchestrationOrigin)) {
+            throw new Error("CivitAI output redirected to an untrusted host");
+        }
+        current = destination;
     }
-    if (destination.origin === orchestrationOrigin
-        || !isTrustedProviderOutputUrl("civitai", destination.href, orchestrationOrigin)) {
-        throw new Error("CivitAI output redirected to an untrusted host");
-    }
-    return fetchImpl(destination.href, {
-        method: "GET",
-        headers: {},
-        redirect: "error",
-        signal,
-    });
 }
 
 const PNG_SIGNATURE = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);

@@ -1,0 +1,1 @@
+**Quick Image Gen** now works with CivitAI straight after setup, with no separate server plugin to install; finished CivitAI images download instead of failing with a '502 UnexpectedRedirect' error, and **NanoGPT** images load from their new storage address instead of being refused as untrusted.

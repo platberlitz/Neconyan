@@ -559,9 +559,56 @@ test('CivitAI saves a workflow ID and downloads a validated 308 CDN redirect wit
         'Bearer civitai-private-key', 'Bearer civitai-private-key', 'Bearer civitai-private-key', undefined,
     ]);
     assert.equal(calls[2].options.redirect, 'manual');
-    assert.equal(calls[3].options.redirect, 'error');
+    assert.equal(calls[3].options.redirect, 'manual');
     assert.equal(readArtifact(directories, context.job.id, 'provider:quick-image:civitai:0:submit').id, 'workflow-123');
     assert.ok(!JSON.stringify(readArtifact(directories, context.job.id, 'input:quick-image:civitai:0:queued')).includes(settings.civitaiKey));
+});
+
+test('CivitAI follows orchestration-new blob redirects without leaking its key and rejects untrusted redirects', async () => {
+    const directories = tempRoot();
+    const context = jobContext(directories);
+    const settings = { provider: 'civitai', civitaiKey: 'civitai-private-key',
+        civitaiModel: 'urn:air:sdxl:checkpoint:123', sampler: 'euler_a', seed: 12 };
+    saveImageSettings(directories, settings);
+    const calls = [];
+    const blobUrl = 'https://orchestration-new.civitai.com/v2/consumer/blobs/b1-0.jpg?token=sig';
+    const contentUrl = 'https://orchestration-new.civitai.com/v2/consumer/blobs/content/b1-0.jpg?token=sig';
+    const input = { effectId: 'civitai:0', prompt: 'village',
+        settingsFingerprint: quickImageGenSettingsFingerprint(settings), wait: async () => {},
+        fetch: async (url, options) => {
+            calls.push({ url, options });
+            if (url.endsWith('?wait=0')) return jsonResponse({ id: 'workflow-456' }, 201);
+            if (url.endsWith('/workflow-456')) return jsonResponse({ status: 'succeeded', steps: [{ output: {
+                images: [{ url: blobUrl }],
+            } }] });
+            if (url === blobUrl) return new Response('', { status: 302,
+                headers: { location: '/v2/consumer/blobs/content/b1-0.jpg?token=sig' } });
+            assert.equal(url, contentUrl);
+            return new Response(Buffer.from(PNG_BASE64, 'base64'), { status: 200 });
+        } };
+    const image = await generateQuickImageGenJobImage(context, input);
+    assert.equal(image.base64, PNG_BASE64);
+    assert.deepEqual(calls.map(call => call.options.headers?.Authorization), [
+        'Bearer civitai-private-key', 'Bearer civitai-private-key', undefined, undefined,
+    ]);
+
+    const badContext = jobContext(directories);
+    const badCalls = [];
+    await assert.rejects(generateQuickImageGenJobImage(badContext, {
+        effectId: 'civitai:1',
+        prompt: 'village',
+        settingsFingerprint: quickImageGenSettingsFingerprint(settings),
+        wait: async () => {},
+        fetch: async (url, options) => {
+            badCalls.push({ url, options });
+            if (url.endsWith('?wait=0')) return jsonResponse({ id: 'workflow-789' }, 201);
+            if (url.endsWith('/workflow-789')) return jsonResponse({ status: 'succeeded', steps: [{ output: {
+                images: [{ url: blobUrl }],
+            } }] });
+            return new Response('', { status: 302, headers: { location: 'https://evil.example/payload.png' } });
+        },
+    }), /untrusted host/);
+    assert.equal(badCalls.length, 3);
 });
 
 const PIXAI_IMAGE = 'https://images-ng.pixai.art/images/orig/0f6a0d1c-2a39-4f10-9b9e-4c3f1d2e5a7b';
@@ -1214,6 +1261,34 @@ test('NanoGPT refuses private or unsupported references before claiming a paid r
     assert.deepEqual(calls, ['https://nano-gpt.com/api/v1/images/models/model-x/endpoints']);
     assert.equal(readArtifact(directories, context.job.id, 'provider:quick-image:nano:blocked'), undefined);
     assert.notEqual(getJob(directories, context.job.id).recoverability, 'unknown-outcome');
+});
+
+test('NanoGPT downloads Cloudflare R2 output images without sending its key and refuses untrusted hosts', async () => {
+    const directories = tempRoot();
+    const context = jobContext(directories);
+    const settings = { provider: 'nanogpt', nanogptKey: 'nano-private-key', nanogptModel: 'model-x', seed: 9 };
+    saveImageSettings(directories, settings);
+    const r2Url = 'https://a1b2c3d4e5f6.r2.cloudflarestorage.com/generated/out.png?X-Amz-Signature=abc';
+    const calls = [];
+    const image = await generateQuickImageGenJobImage(context, { effectId: 'nano:r2', prompt: 'harbour',
+        settingsFingerprint: quickImageGenSettingsFingerprint(settings), fetch: async (url, options) => {
+            calls.push({ url, options });
+            if (url.endsWith('/endpoints')) return jsonResponse({ endpoints: [{ supported_parameters: { seed: true } }] });
+            if (url === 'https://nano-gpt.com/api/v1/images') return jsonResponse({ data: [{ url: r2Url }] });
+            assert.equal(url, r2Url);
+            assert.equal(options.headers?.Authorization, undefined);
+            assert.equal(options.redirect, 'error');
+            return new Response(Buffer.from(PNG_BASE64, 'base64'), { status: 200 });
+        } });
+    assert.equal(image.base64, PNG_BASE64);
+    assert.equal(calls.length, 3);
+
+    const rejected = jobContext(directories);
+    await assert.rejects(generateQuickImageGenJobImage(rejected, { effectId: 'nano:evil', prompt: 'harbour',
+        settingsFingerprint: quickImageGenSettingsFingerprint(settings), fetch: async (url) => {
+            if (url.endsWith('/endpoints')) return jsonResponse({ endpoints: [{ supported_parameters: { seed: true } }] });
+            return jsonResponse({ data: [{ url: 'https://r2.cloudflarestorage.com.evil.example/out.png' }] });
+        } }), { code: 'QIG_UNSAFE_IMAGE_URL' });
 });
 
 test('Nanobanana saves reference bytes and director settings before its one Gemini request', async () => {
