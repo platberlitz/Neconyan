@@ -5,9 +5,12 @@ import {
     classifyCompanionFailureMessage,
     getCompanionResultFailure,
     getCompanionResultStores,
+    getExcludedCompanionPromptIds,
+    hasCompanionChatHistoryForHiddenHost,
     isRetryableCompanionFailure,
     planCompanionNoteCleanup,
     resolveCompanionChatHistoryInjection,
+    selectCompanionChatHistory,
 } from '../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
 
 function note(content, extra = {}) {
@@ -27,6 +30,31 @@ function reply(results, { swipes = null, swipeId = 0 } = {}) {
 function targetsOf(plan) {
     return plan.targets.map(target => [target.messageIndex, [...target.agentIds].sort()]);
 }
+
+test('reads optional, opaque exclusion IDs without coercion or a settings write', () => {
+    const ids = ['old-id', 'opaque ID', 'old-id', ' padded ', '', ' ', null, 12, { id: 'object' }];
+    const settings = { inChatAgents: { excludedCompanionPromptIds: ids } };
+    const selected = getExcludedCompanionPromptIds(settings);
+    expect([...selected]).toEqual(['old-id', 'opaque ID']);
+    selected.delete('old-id');
+    expect(getExcludedCompanionPromptIds(settings)).toEqual(new Set(['old-id', 'opaque ID']));
+    expect(getExcludedCompanionPromptIds({ inChatAgents: { excludedCompanionPromptIds: 'old-id' } })).toEqual(new Set());
+    expect(getExcludedCompanionPromptIds({ inChatAgents: {} })).toEqual(new Set());
+    expect(getExcludedCompanionPromptIds()).toEqual(new Set());
+});
+
+test('excludes an old missing owner on the selected swipe before preserving its hidden host', () => {
+    const retained = content => note(content, { includeInChatHistory: true, keepInChatHistoryWhenHostHidden: true });
+    const hidden = { ...reply({ keep: retained('Old message copy') }, { swipeId: 1, swipes: [
+        { keep: retained('Inactive swipe') }, { removed: retained('Hidden selected note') },
+    ] }), is_system: true };
+    const visible = reply({ keep: retained('Included note'), removed: retained('Removed note') });
+    const excludedPromptIds = new Set(['removed']);
+    expect(hasCompanionChatHistoryForHiddenHost(hidden)).toBe(true);
+    expect(selectCompanionChatHistory([hidden, visible]).get(hidden)).toEqual(new Set(['removed']));
+    expect(hasCompanionChatHistoryForHiddenHost(hidden, excludedPromptIds)).toBe(false);
+    expect(selectCompanionChatHistory([hidden, visible], { excludedPromptIds })).toEqual(new Map([[visible, new Set(['keep'])]]));
+});
 
 describe('companion failure kinds', () => {
     test('the fixed failure messages name their own kind', () => {

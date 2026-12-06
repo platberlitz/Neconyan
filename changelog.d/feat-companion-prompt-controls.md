@@ -1,0 +1,1 @@
+In the **Companion** panel, expand **What the chat model sees** to choose whether to share tracker or note history, current notes or both. **Keep this companion out of the chat prompt** pauses sharing across your chats without stopping the companion or changing those choices.

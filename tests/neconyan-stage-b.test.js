@@ -166,6 +166,15 @@ describe('Agent setup apply and recovery', () => {
         expect(runtime.presets.size).toBe(0);
     });
 
+    test('setup snapshots omit the account preference and applying a setup preserves it', async () => {
+        const runtime = await storeRuntime();
+        runtime.extensionSettings.inChatAgents = { excludedCompanionPromptIds: ['a'] };
+        const snapshot = runtime.store.createAgentSetupSnapshot();
+        expect(JSON.stringify(snapshot)).not.toContain('excludedCompanionPromptIds');
+        await expect(runtime.store.applyAgentSetupPreset(runtime.preset)).resolves.toBe(true);
+        expect(runtime.extensionSettings.inChatAgents.excludedCompanionPromptIds).toEqual(['a']);
+    });
+
     test('a shared one-agent switch writes once and preserves a concurrent server edit', async () => {
         const runtime = await storeRuntime();
         await runtime.store.saveAgentEnabledState(['a'], false);

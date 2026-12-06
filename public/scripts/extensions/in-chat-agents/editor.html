@@ -191,7 +191,7 @@
                 </button>
             </div>
         </div>
-        <div class="ica--regex-note">A companion writes its own note after each reply instead of changing the reply. Choose Hidden when the note should only be fed back into later replies.</div>
+        <div class="ica--regex-note">Choose where notes appear and which ones the chat model receives.</div>
         <div class="ica--editor-row" id="ica--chatroom-style-row" style="display:none">
             <label>Chatroom Style
                 <select id="ica--editor-chatroom-style" class="text_pole">
@@ -277,43 +277,48 @@
                 <input type="number" id="ica--editor-companion-order" class="text_pole" min="0" max="999" value="100" />
             </label>
         </div>
-        <div class="ica--editor-group-title">Notes it remembers</div>
-        <div class="ica--companion-toggle-grid">
-            <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-includeInChatHistory" /><span>Keep in chat</span></label>
-        </div>
-        <div class="ica--editor-row" id="ica--companion-chat-history-row">
-            <label>Notes to keep when not keeping all
-                <input type="number" id="ica--editor-companion-chatHistoryDepth" class="text_pole" min="1" value="1" />
-            </label>
-            <div class="ica--regex-note">Keeps this agent's most recent notes in the AI's context. Only notes that finished generating are counted.</div>
-            <label>Where kept notes go
-                <select id="ica--editor-companion-chatHistoryPlacement" class="text_pole">
-                    <option value="latest">Newest reply</option>
-                    <option value="source">Each note's own reply</option>
-                    <option value="block">One labelled block</option>
-                </select>
-            </label>
-            <div class="ica--regex-note" id="ica--companion-chat-history-placement-note">A labelled block uses the agent's Position, Depth, Role, and World Info scan fields under What it changes.</div>
-            <div id="ica--companion-chat-history-insert-depth">
-                <label>Insert the block at depth
-                    <input type="number" id="ica--editor-companion-chatHistoryInsertDepth" class="text_pole" min="0" max="99" placeholder="Use the agent's Depth" />
-                </label>
-                <div class="ica--regex-note">Depth Insertion counts messages up from the newest reply, so the labelled block lands there in the chat. Leave blank to use the agent's Position and Depth fields under What it changes.</div>
+        <div id="ica--companion-prompt-controls" role="group" aria-labelledby="ica--companion-prompt-title">
+            <div class="ica--editor-group-title" id="ica--companion-prompt-title">What the chat model sees</div>
+            <div class="ica--companion-toggle-grid">
+                <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-excludePrompt" aria-describedby="ica--companion-exclude-help" /><span>Keep this companion out of the chat prompt</span></label>
             </div>
-            <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-includeAllChatHistory" /><span>Keep all saved notes</span></label>
+            <div class="ica--regex-note" id="ica--companion-exclude-help">This companion can still run, remember its notes and show them where you chose.</div>
+            <div class="ica--regex-note" id="ica--companion-prompt-paused" hidden>Kept out of the chat prompt</div>
+            <div class="ica--companion-toggle-grid">
+                <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-includeInChatHistory" data-companion-prompt-setting /><span id="ica--companion-history-label">Include note history in the prompt</span></label>
+                <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-feedbackEnabled" data-companion-prompt-setting /><span>Include current notes in the prompt</span></label>
+            </div>
+            <div class="ica--editor-row" id="ica--companion-feedback-depth-row">
+                <label>Recent notes to include
+                    <input type="number" id="ica--editor-companion-feedbackDepth" class="text_pole" min="1" max="10" value="1" data-companion-prompt-setting />
+                </label>
+                <div class="ica--regex-note">Adds the most recent notes in a separate block. The default is 1. A note already included in history is sent once.</div>
+                <div class="ica--regex-note" id="ica--companion-tracker-feedback-help" hidden>Converting a tracker to a companion turns this on.</div>
+            </div>
+            <div class="ica--editor-row" id="ica--companion-chat-history-row">
+                <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-includeAllChatHistory" data-companion-prompt-setting /><span>Include all completed notes</span></label>
+                <label>
+                    <span><span>History count</span><span id="ica--companion-history-latest" aria-hidden="true" hidden> · <span>Latest</span></span></span>
+                    <input type="number" id="ica--editor-companion-chatHistoryDepth" class="text_pole" min="1" placeholder="All" value="1" data-companion-prompt-setting />
+                </label>
+                <div class="ica--regex-note">Choose all completed notes or set how many recent notes to include.</div>
+                <label>Where kept notes go
+                    <select id="ica--editor-companion-chatHistoryPlacement" class="text_pole" data-companion-prompt-setting>
+                        <option value="latest">Newest reply</option>
+                        <option value="source">Each note's own reply</option>
+                        <option value="block">One labelled block</option>
+                    </select>
+                </label>
+                <div class="ica--regex-note" id="ica--companion-chat-history-placement-note">A labelled block uses the agent's Position, Depth, Role, and World Info scan fields under What it changes.</div>
+                <div id="ica--companion-chat-history-insert-depth">
+                    <label>Block depth
+                        <input type="number" id="ica--editor-companion-chatHistoryInsertDepth" class="text_pole" min="0" max="99" placeholder="Use the agent's Depth" data-companion-prompt-setting />
+                    </label>
+                    <div class="ica--regex-note">For one labelled block, depth counts messages back from the newest reply. Leave it blank to use the agent’s Position and Depth.</div>
+                </div>
+                <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-keepInChatHistoryWhenHostHidden" data-companion-prompt-setting /><span>Keep notes when the reply is hidden</span></label>
+            </div>
         </div>
-        <details class="ica--advanced-options"><summary>Feedback and hidden replies</summary>
-        <div class="ica--companion-toggle-grid">
-            <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-keepInChatHistoryWhenHostHidden" /><span>Keep notes when the reply is hidden</span></label>
-            <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-feedbackEnabled" /><span>Feed recent notes into future generations</span></label>
-        </div>
-        <div class="ica--editor-row" id="ica--companion-feedback-depth-row">
-            <label>Recent notes to feed back
-                <input type="number" id="ica--editor-companion-feedbackDepth" class="text_pole" min="1" max="10" value="1" />
-            </label>
-            <div class="ica--regex-note">Feedback notes use the agent's Position, Depth, Role, and World Info scan fields under What it changes.</div>
-        </div>
-        </details>
         <div class="ica--editor-group-title">What it reads</div>
         <div class="ica--companion-core-grid">
             <label>Chat messages to read

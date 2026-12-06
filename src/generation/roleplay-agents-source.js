@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { normalizeExtensionBootId } from '../../public/scripts/extension-boot-lifecycle/index.js';
-import { CHATROOM_TEMPLATE_ID, getActiveCompanionResults, getAgentTemplateId, isDiceRollerAgent } from '../../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
+import { CHATROOM_TEMPLATE_ID, getActiveCompanionResults, getAgentTemplateId, getExcludedCompanionPromptIds, isDiceRollerAgent } from '../../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
 import { companionExtraCharacterAvatars } from '../../public/scripts/extensions/in-chat-agents/companion/companion-prompts.js';
 import { agentCollectionDirectory, readAgentCollection, readAgentRecordLocked } from '../in-chat-agent-storage.js';
 import { roleplayError, roleplayHash, roleplayLease, saveRoleplayAccount, withRoleplayAccount } from '../roleplay-store.js';
@@ -82,11 +82,13 @@ export function captureRoleplayAgentSet(lease, settings, { group = false, server
     if (forcedIds.some(id => !agents.some(agent => agent.id === id))) throw fail('A requested manual Agent no longer exists.');
     if (!agents.length && !hasHistory) return empty;
     agents.sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+    const excludedCompanionPromptIds = [...getExcludedCompanionPromptIds(extensions)];
     const helperPrefill = global.helperPrefillMessages ?? '';
     const kimiPartialPrefill = global.kimiPartialPrefill ?? '';
     if (typeof kimiPartialPrefill !== 'string' || Buffer.byteLength(kimiPartialPrefill) > 64 * 1024) throw fail('The saved Agent partial prefill is invalid.');
     if (typeof helperPrefill !== 'string' || Buffer.byteLength(helperPrefill) > 64 * 1024) throw fail('The saved Agent helper messages are invalid.');
     const policy = { version: 1, group: Boolean(group), globalHash: roleplayHash(global), agents, historyAgents, hiddenIds,
+        ...(excludedCompanionPromptIds.length ? { excludedCompanionPromptIds } : {}),
         characterAvatars, historyAgentIds, hasHistory, forcedIds, extraCharacters: [...extraCharacters.values()],
         appendMode: global.appendAgentsExecutionMode === 'sequential' ? 'sequential' : 'parallel',
         companionMode: global.companionExecutionMode === 'sequential' ? 'sequential' : 'parallel',

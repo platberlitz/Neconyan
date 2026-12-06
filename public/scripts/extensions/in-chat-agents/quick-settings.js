@@ -9,15 +9,18 @@ import {
     getAgents,
     getCompanionConfig,
     isCompanionAgent,
+    isCompanionPromptExcluded,
     isToolAgent,
     LENGTH_TRIMMER_TEMPLATE_ID,
     MAX_PROMPT_TRANSFORM_CONTEXT_MESSAGES,
     normalizePromptTransformContextMessages,
     normalizeStringIdList,
     saveAgentBatch,
+    setCompanionPromptExcluded,
     TRANSLATOR_TEMPLATE_ID,
 } from './agent-store.js';
 import { getCompanionReferenceIds } from './companion/companion-shared.js';
+import { getCompanionHistoryPromptLabel, getCompanionPromptExclusionHelp, prepareCompanionHistoryCount } from './companion/companion-quick-controls.js';
 import { populateConnectionProfileSelect } from './profile-utils.js';
 
 const KEEP = '__ica_keep__';
@@ -108,7 +111,8 @@ export async function openAgentQuickSettings(ids, { view = 'settings', lockAgent
         return false;
     }
     if (!agents.length) return;
-    const isCurrent = captureAgentSaveGuard(agents.map(agent => agent.id));
+    let isCurrent = captureAgentSaveGuard(agents.map(agent => agent.id));
+    const accountIsCurrent = captureAgentSaveGuard();
     const bulk = agents.length > 1;
     const companions = agents.filter(isCompanionAgent);
     const first = agents[0];
@@ -119,6 +123,7 @@ export async function openAgentQuickSettings(ids, { view = 'settings', lockAgent
     root.find('[data-selection]').text(bulk ? `${agents.length} agents selected · ${companions.length} companions` : first.name);
     if (!companionOutputs && !bulk && summary) root.find('.ica--quick-summary').text(summary).attr('data-i18n-ignore', '').prop('hidden', false);
     const fields = [];
+    const readFieldValue = field => field.read?.() ?? (field.checkbox ? Boolean(field.input.checked) : field.input.value);
     const addSelect = (section, key, label, options, value, companion = false) => {
         const row = $('<label></label>').text(label);
         const select = $('<select class="text_pole"></select>').attr('aria-label', label);
@@ -132,7 +137,7 @@ export async function openAgentQuickSettings(ids, { view = 'settings', lockAgent
     };
     const addNumber = (section, key, label, value, min, max, companion = false) => {
         const input = $('<input type="number" class="text_pole" step="1">').attr({ min, ...(max ? { max } : {}), placeholder: bulk ? 'Leave unchanged' : '' }).val(bulk ? '' : value);
-        section.append($('<label>').text(label).append(input));
+        section.append($('<label>').append($('<span>').text(label), input));
         fields.push({ input: input[0], key, companion, initial: input.val(), number: true });
     };
     const addCheckbox = (section, key, label, value, companion = false) => {
@@ -151,6 +156,54 @@ export async function openAgentQuickSettings(ids, { view = 'settings', lockAgent
     const addToggle = (section, key, label, value, companion = false) => (bulk
         ? addSelect(section, key, label, yesNo, value, companion)
         : addCheckbox(section, key, label, value, companion));
+    let exclusion;
+    const initiallyExcluded = !bulk && companions.length > 0 && isCompanionPromptExcluded(first.id);
+    if (view === 'settings' && companions.length) {
+        const history = addSection('What the chat model sees');
+        let paused;
+        if (!bulk) {
+            exclusion = $('<input type="checkbox" name="companionExcludePrompt" aria-describedby="ica--quick-prompt-help">').prop('checked', initiallyExcluded);
+            history.append($('<label class="checkbox_label ica--quick-checkbox">').append(exclusion, $('<span>').text('Keep this companion out of the chat prompt')));
+            history.append($('<p id="ica--quick-prompt-help" class="ica--profile-help" data-i18n-ignore>').text(getCompanionPromptExclusionHelp(first)));
+            paused = $('<p class="ica--profile-help" hidden>Kept out of the chat prompt</p>').appendTo(history);
+        }
+        const firstHistoryField = fields.length;
+        addToggle(history, 'includeInChatHistory', bulk ? 'Include note history in the prompt' : getCompanionHistoryPromptLabel(first.category), config.includeInChatHistory, true);
+        if (!bulk) {
+            addToggle(history, 'enabled', 'Include current notes in the prompt', config.feedback.enabled, 'feedback');
+            addNumber(history, 'depth', 'Recent notes to include', config.feedback.depth, 1, 10, 'feedback');
+            history.append('<p class="ica--profile-help">Adds the most recent notes in a separate block. The default is 1. A note already included in history is sent once.</p>');
+            if (first.category === 'tracker') history.append('<p class="ica--profile-help">Converting a tracker to a companion turns this on.</p>');
+        }
+        const all = addToggle(history, 'includeAllChatHistory', 'Include all completed notes', config.includeAllChatHistory, true);
+        addNumber(history, 'chatHistoryDepth', 'History count', config.chatHistoryDepth, 1, null, true);
+        const countField = fields.at(-1);
+        let historyCount;
+        if (!bulk) {
+            const count = $(countField.input).attr('placeholder', 'All');
+            const latest = $('<span aria-hidden="true" hidden> · <span>Latest</span></span>').appendTo(count.prev());
+            historyCount = prepareCompanionHistoryCount(count[0], all[0], latest[0]);
+            countField.read = historyCount.read;
+        }
+        history.append('<p class="ica--profile-help">Choose all completed notes or set how many recent notes to include.</p>');
+        addSelect(history, 'chatHistoryPlacement', 'Where kept notes go', [['latest', 'Newest reply'], ['source', 'Each note\'s own reply'], ['block', 'One labelled block']], config.chatHistoryPlacement, true);
+        addNumber(history, 'chatHistoryInsertDepth', 'Block depth', config.chatHistoryInsertDepth ?? '', 0, 99, true);
+        fields.at(-1).nullable = true;
+        history.append('<p class="ica--profile-help">For one labelled block, depth counts messages back from the newest reply. Leave it blank to use the agent’s Position and Depth.</p>');
+        addToggle(history, 'keepInChatHistoryWhenHostHidden', 'Keep notes when the reply is hidden', config.keepInChatHistoryWhenHostHidden, true);
+        if (!bulk) {
+            const promptFields = fields.slice(firstHistoryField);
+            const updatePromptControls = () => {
+                const excluded = exclusion.prop('checked');
+                paused.prop('hidden', !excluded);
+                for (const { input } of promptFields) input.disabled = excluded;
+                countField.input.disabled ||= all.prop('checked');
+                historyCount.sync();
+            };
+            history.on('change', updatePromptControls);
+            updatePromptControls();
+        }
+    }
     let outputTargets;
     if (companionOutputs) {
         root.find('[data-selection]').text(bulk ? `${agents.length} after-reply agents selected` : first.name);
@@ -217,16 +270,6 @@ export async function openAgentQuickSettings(ids, { view = 'settings', lockAgent
             rewrite.append('<p class="ica--profile-help">Skip user messages counts replies only.</p>');
         }
         if (companions.length) {
-            const history = addSection('Notes it remembers');
-            addToggle(history, 'includeInChatHistory', 'Keep in chat', config.includeInChatHistory, true);
-            addToggle(history, 'includeAllChatHistory', 'Keep all saved notes', config.includeAllChatHistory, true);
-            addNumber(history, 'chatHistoryDepth', 'Notes to keep when not keeping all', config.chatHistoryDepth, 1, null, true);
-            addSelect(history, 'chatHistoryPlacement', 'Where kept notes go', [['latest', 'Newest reply'], ['source', 'Each note\'s own reply'], ['block', 'One labelled block']], config.chatHistoryPlacement ?? 'latest', true);
-            addNumber(history, 'chatHistoryInsertDepth', 'Insert the block at depth', config.chatHistoryInsertDepth ?? '', 0, 99, true);
-            fields.at(-1).nullable = true;
-            history.append('<p class="ica--profile-help">Depth Insertion only applies to one labelled block. It counts messages up from the newest reply; setting it also switches kept notes to a block. Blank follows the agent\'s Position and Depth fields.</p>');
-            addToggle(history, 'keepInChatHistoryWhenHostHidden', 'Keep notes when the reply is hidden', config.keepInChatHistoryWhenHostHidden, true);
-            history.append('<p class="ica--profile-help">Saved companion notes become context for future replies. These settings also update notes in the open chat.</p>');
             const behaviour = addSection('How it runs');
             addSelect(behaviour, 'trigger', 'Run companion', [['auto', 'Automatically after replies'], ['manual', 'Only when I run it']], config.trigger, true);
             addSelect(behaviour, 'displayMode', 'Show notes', [['panel', 'Companion panel'], ['card', 'Under replies'], ['hidden', 'Hidden']], config.displayMode, true);
@@ -251,7 +294,8 @@ export async function openAgentQuickSettings(ids, { view = 'settings', lockAgent
     }
     if (view === 'connections') root.append('<p class="ica--profile-help">Only companions with matching connections, models and context can share a request. Others run separately. Companions must be enabled and scheduled to run.</p>');
     let saving = false;
-    let savedChanges = 0;
+    let savedChanges = false;
+    let savedAgentEdits = false;
     const result = await new Popup(root, POPUP_TYPE.TEXT, '', {
         okButton: 'Save changes', cancelButton: 'Cancel', allowVerticalScrolling: true,
         customButtons: canOpenEditor ? [{
@@ -300,7 +344,7 @@ export async function openAgentQuickSettings(ids, { view = 'settings', lockAgent
                     }
                 }
                 for (const field of fields) {
-                    let value = field.checkbox ? Boolean(field.input.checked) : field.input.value;
+                    let value = readFieldValue(field);
                     if (field.apply ? !field.apply.checked : value === field.initial || value === KEEP || (field.number && value === '' && (!field.nullable || bulk))) continue;
                     if (field.number) value = value === '' ? null : Number(value);
                     if (field.companion && ['batchAgentIds', 'contextRecipientAgentIds'].includes(field.key)) {
@@ -311,7 +355,8 @@ export async function openAgentQuickSettings(ids, { view = 'settings', lockAgent
                         if (field.companion) {
                             if (!isCompanionAgent(draft)) continue;
                             draft.companion = getCompanionConfig(draft);
-                            draft.companion[field.key] = field.checkbox ? value : (['true', 'false'].includes(value) ? value === 'true' : value);
+                            const target = field.companion === 'feedback' ? draft.companion.feedback : draft.companion;
+                            target[field.key] = field.checkbox ? value : (['true', 'false'].includes(value) ? value === 'true' : value);
                             if (field.key === 'chatHistoryInsertDepth' && value !== null) {
                                 draft.companion.chatHistoryPlacement = 'block';
                                 draft.companion.includeInChatHistory = true;
@@ -324,22 +369,38 @@ export async function openAgentQuickSettings(ids, { view = 'settings', lockAgent
                 }
                 if (!bulk && view === 'connections' && companions.length) {
                     const draft = drafts[0];
-                    draft.companion = getCompanionConfig(draft);
+                    const current = getCompanionConfig(draft);
                     for (const field of ['batchAgentIds', 'contextRecipientAgentIds', 'dependencies']) {
                         const selected = new Set(root.find(`input[data-link-field="${field}"]:checked`).toArray()
                             .flatMap(input => $(input).data('referenceValues')));
-                        draft.companion[field] = [...new Set([...config[field].filter(id => selected.has(id)), ...selected])];
+                        const next = [...new Set([...current[field].filter(id => selected.has(id)), ...selected])];
+                        if (JSON.stringify(next) !== JSON.stringify(current[field])) {
+                            draft.companion = { ...current, ...draft.companion, [field]: next };
+                        }
                     }
                 }
                 const changes = drafts.filter((draft, index) => JSON.stringify(draft) !== JSON.stringify(agents[index]));
-                if (!changes.length && popup.result === OPEN_EDITOR) return true;
-                changes.forEach(draft => lockAgent?.(draft));
-                await saveAgentBatch(changes, title);
-                savedChanges = changes.length;
-                // Refresh after the dialog closes so a successful save cannot be retried.
+                if (changes.length) {
+                    changes.forEach(draft => lockAgent?.(draft));
+                    await saveAgentBatch(changes, title);
+                    savedChanges = savedAgentEdits = true;
+                    isCurrent = captureAgentSaveGuard(agents.map(agent => agent.id));
+                    for (let i = 0; i < agents.length; i++) agents[i] = getAgentById(agents[i].id);
+                    for (const field of fields) {
+                        field.initial = readFieldValue(field);
+                    }
+                    await onSaved?.(changes.map(agent => agent.id));
+                }
+                if (exclusion && exclusion.prop('checked') !== initiallyExcluded) {
+                    if (await setCompanionPromptExcluded(first.id, exclusion.prop('checked'), { isCurrent: accountIsCurrent })) {
+                        savedChanges = true;
+                        await onSaved?.([]);
+                    }
+                }
                 return true;
             } catch (error) {
-                root.find('[role="alert"]').text(error.message || String(error)).prop('hidden', false);
+                const message = error.message || String(error);
+                root.find('[role="alert"]').text(savedAgentEdits ? `Agent changes were saved. ${message}` : message).prop('hidden', false);
                 return false;
             } finally {
                 saving = false;
@@ -347,8 +408,7 @@ export async function openAgentQuickSettings(ids, { view = 'settings', lockAgent
             }
         },
     }).show();
-    if (result === POPUP_RESULT.AFFIRMATIVE || (result === OPEN_EDITOR && savedChanges)) {
-        await onSaved?.(agents.map(agent => agent.id));
+    if ((result === POPUP_RESULT.AFFIRMATIVE || result === OPEN_EDITOR) && savedChanges) {
         toastr.success(escapeHtml(companionOutputs ? 'Companion targets saved.' : bulk ? 'Quick settings saved.' : `Settings saved for ${first.name}.`));
     }
     if (result === OPEN_EDITOR) await onOpenEditor(first.id);

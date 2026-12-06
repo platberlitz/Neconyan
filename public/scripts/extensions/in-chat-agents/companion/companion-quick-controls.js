@@ -1,8 +1,37 @@
-import { translate } from '../../../i18n.js';
-import { formatLocaleSlots } from '../../../localization-format.js';
+import { getCurrentLocale, translate } from '../../../i18n.js';
+import { formatInterfaceCount, formatLocaleSlots } from '../../../localization-format.js';
 import { escapeHtml } from '../../../utils.js';
-import { getAgents, getCompanionConfig, isCompanionAgent } from '../agent-store.js';
-import { getCompanionReferenceIds } from './companion-shared.js';
+import { getAgents, getCompanionConfig, isCompanionAgent, isCompanionPromptExcluded, setCompanionPromptExcluded } from '../agent-store.js';
+import { getCompanionReferenceIds, isDiceRollerAgent } from './companion-shared.js';
+
+export function getCompanionHistoryPromptLabel(category) {
+    return category === 'tracker' ? translate('Include tracker history in the prompt') : translate('Include note history in the prompt');
+}
+
+function describeCompanionHistoryCount(all, count) {
+    return all ? translate('All') : formatInterfaceCount('ica_latest_notes', count, { translate, getCurrentLocale });
+}
+
+/** Keep the bounded draft while an empty count field displays the All placeholder. */
+export function prepareCompanionHistoryCount(input, all, latest) {
+    let count = input.value;
+    input.addEventListener('input', () => { count = input.value; });
+    const sync = () => {
+        const value = all.checked ? '' : count;
+        if (input.value !== value) input.value = value;
+        latest.hidden = all.checked;
+    };
+    return {
+        read: () => count,
+        write: (value) => { count = String(value); sync(); },
+        sync,
+    };
+}
+
+export function getCompanionPromptExclusionHelp(agent) {
+    return isDiceRollerAgent(agent) ? translate('You can still roll and see the results.')
+        : translate('This companion can still run, remember its notes and show them where you chose.');
+}
 
 /** Link lists a companion card can change in place, in the order they are shown. */
 export const COMPANION_QUICK_LINKS = Object.freeze([
@@ -12,6 +41,8 @@ export const COMPANION_QUICK_LINKS = Object.freeze([
 ]);
 
 const openLinkPanels = new Set();
+// Keep the disclosure open if its panel entry briefly leaves the rendered list.
+const openPanelPromptSettings = new Set();
 const activeCompanionLinkTab = new Map();
 const companionLinkSearch = new Map();
 const companionLinkSelectedOnly = new Set();
@@ -70,12 +101,12 @@ export function describeCompanionLinks(agent, companions = getOtherCompanions(ag
 export function describePausedCompanionSummary(agent, companions = getOtherCompanions(agent)) {
     const config = getCompanionConfig(agent);
     const parts = [];
-    if (config.includeInChatHistory) {
-        parts.push(config.includeAllChatHistory
-            ? [translate('Keep in chat'), translate('All')].join(': ')
-            : formatLocaleSlots(translate('Notes kept in chat: ${0}', 'scoped.ica.kept_notes_count'), config.chatHistoryDepth));
+    if (isCompanionPromptExcluded(agent.id)) {
+        parts.push(translate('Kept out of the chat prompt'));
+    } else if (config.includeInChatHistory) {
+        parts.push(formatLocaleSlots(translate('Note history in the prompt: ${0}'), describeCompanionHistoryCount(config.includeAllChatHistory, config.chatHistoryDepth)));
     } else {
-        parts.push(translate('Not kept in chat'));
+        parts.push(translate('Note history is off'));
     }
     const linksSummary = describeCompanionLinks(agent, companions);
     if (linksSummary && linksSummary !== 'No other companions yet') {
@@ -85,15 +116,22 @@ export function describePausedCompanionSummary(agent, companions = getOtherCompa
 }
 
 /**
- * Returns a changed copy of a companion for one quick control.
+ * Returns a changed copy of a companion or an account preference for one quick control.
  * @param {object} agent
- * @param {{ kind: 'keep', checked: boolean } | { kind: 'depth', value: string } | { kind: 'insertDepth', value: string } | { kind: 'link', field: string, candidate: object, checked: boolean }} change
+ * @param {{ kind: 'exclude'|'keep'|'feedback', checked: boolean } | { kind: 'depth'|'insertDepth'|'feedbackDepth', value: string } | { kind: 'link', field: string, candidate: object, checked: boolean }} change
  */
 export function applyCompanionQuickChange(agent, change) {
+    if (change.kind === 'exclude') return { excluded: Boolean(change.checked) };
     const draft = structuredClone(agent);
     const config = { ...getCompanionConfig(draft) };
     if (change.kind === 'keep') {
         config.includeInChatHistory = Boolean(change.checked);
+    } else if (change.kind === 'feedback') {
+        config.feedback = { ...config.feedback, enabled: Boolean(change.checked) };
+    } else if (change.kind === 'feedbackDepth') {
+        const count = Number(change.value);
+        if (!Number.isInteger(count) || count < 1 || count > 10) return null;
+        config.feedback = { ...config.feedback, depth: count };
     } else if (change.kind === 'depth') {
         const value = String(change.value ?? '').trim();
         const count = Number(value);
@@ -248,7 +286,7 @@ function fillCompanionQuickGroups(details, scope, displayAgentName) {
 }
 
 /**
- * Keep-in-history switch, notes count and inline connections for one companion.
+ * Prompt controls and inline connections for one companion.
  * Callers bind the controls with {@link readCompanionQuickChange}.
  */
 export function buildCompanionQuickControlsHtml(agent, { scope = 'card', enabled = true, displayAgentName } = {}) {
@@ -263,6 +301,8 @@ export function buildCompanionQuickControlsHtml(agent, { scope = 'card', enabled
                 <span class="ica--companion-quick-paused-summary" data-i18n-ignore>${escapeHtml(pausedSummary)}</span>
             </div>`;
     }
+    const excluded = isCompanionPromptExcluded(agent.id);
+    const disabled = excluded ? ' disabled' : '';
     const depth = config.includeAllChatHistory ? '' : String(config.chatHistoryDepth);
     const insertDepth = config.chatHistoryInsertDepth === null || config.chatHistoryInsertDepth === undefined ? '' : String(config.chatHistoryInsertDepth);
     const open = isCompanionLinksOpen(scope, agent.id);
@@ -271,25 +311,58 @@ export function buildCompanionQuickControlsHtml(agent, { scope = 'card', enabled
     const groups = open
         ? `<div class="ica--companion-quick-groups">${buildCompanionQuickGroupsHtml(agent, companions, { scope, displayAgentName })}</div>`
         : '<div class="ica--companion-quick-groups" data-quick-groups-pending></div>';
-    const insertDepthHtml = config.includeInChatHistory
+    const insertDepthHtml = config.includeInChatHistory || excluded
         ? `
-                <label class="ica--companion-quick-depth ica--companion-quick-insert" title="Depth Insertion: how many messages up from the newest reply the kept-notes block sits. Setting a depth switches kept notes to one labelled block. Leave blank to use the agent's Position and Depth fields.">
-                    <input type="number" class="text_pole" min="0" max="99" step="1" inputmode="numeric" placeholder="${escapeHtml(translate('Auto'))}" value="${insertDepth}" data-quick-insert-depth aria-label="${escapeHtml(formatLocaleSlots(translate('Depth to insert kept notes for ${0} (blank uses the agent\'s fields)', 'scoped.ica.keep_notes_depth_aria'), agent.name))}" data-i18n-ignore>
-                    <span data-i18n-ignore>${escapeHtml(translate('at depth', 'scoped.ica.kept_notes_depth', { fallbackKey: 'at depth' }))}</span>
-                </label>`
+                    <label class="ica--companion-quick-depth ica--companion-quick-insert" title="For one labelled block, depth counts messages back from the newest reply. Leave it blank to use the agent’s Position and Depth.">
+                        <span>Block depth</span>
+                        <input type="number" class="text_pole" min="0" max="99" step="1" inputmode="numeric" placeholder="${escapeHtml(translate('Auto'))}" value="${insertDepth}" data-quick-insert-depth${disabled}>
+                    </label>`
         : '';
+    const feedback = config.feedback;
+    const feedbackHelp = [translate('Adds the most recent notes in a separate block. The default is 1. A note already included in history is sent once.')];
+    if (agent.category === 'tracker') feedbackHelp.push(translate('Converting a tracker to a companion turns this on.'));
+    const promptFields = `
+                <div class="ica--companion-quick-history">
+                    <label class="checkbox_label" title="${escapeHtml(getCompanionPromptExclusionHelp(agent))}">
+                        <input type="checkbox" data-quick-exclude${excluded ? ' checked' : ''}>
+                        <span>Keep this companion out of the chat prompt</span>
+                    </label>
+                    ${excluded ? '<small>Kept out of the chat prompt</small>' : ''}
+                </div>
+                <div class="ica--companion-quick-history">
+                    <label class="checkbox_label">
+                        <input type="checkbox" data-quick-keep${config.includeInChatHistory ? ' checked' : ''}${disabled}>
+                        <span data-i18n-ignore>${escapeHtml(getCompanionHistoryPromptLabel(agent.category))}</span>
+                    </label>
+                    <label class="ica--companion-quick-depth" title="Choose all completed notes or set how many recent notes to include.">
+                        <span>History count</span>
+                        ${depth ? '<span aria-hidden="true">Latest</span>' : ''}
+                        <input type="number" class="text_pole" min="1" step="1" inputmode="numeric" placeholder="${escapeHtml(translate('All'))}" value="${depth}" data-quick-depth${disabled}>
+                    </label>
+                    ${insertDepthHtml}
+                </div>
+                <div class="ica--companion-quick-history">
+                    <label class="checkbox_label" title="${escapeHtml(feedbackHelp.join(' '))}">
+                        <input type="checkbox" data-quick-feedback${feedback?.enabled ? ' checked' : ''}${disabled}>
+                        <span>Include current notes in the prompt</span>
+                    </label>
+                    <label class="ica--companion-quick-depth">
+                        <span>Recent notes to include</span>
+                        <input type="number" class="text_pole" min="1" max="10" step="1" required inputmode="numeric" value="${feedback?.depth ?? 1}" data-quick-feedback-depth${disabled}>
+                    </label>
+                </div>`;
+    const promptSettings = scope === 'panel'
+        ? `<details class="ica--companion-prompt-settings ica--advanced-options" data-quick-prompt-settings${openPanelPromptSettings.has(agent.id) ? ' open' : ''}>
+                <summary class="ica--companion-prompt-summary" aria-label="What the chat model sees">What the chat model sees</summary>
+                ${promptFields}
+            </details>`
+        : `<div role="group" aria-label="What the chat model sees">
+                <div><strong>What the chat model sees</strong></div>
+                ${promptFields}
+            </div>`;
     return `
         <div class="ica--companion-quick" data-companion-quick="${id}">
-            <div class="ica--companion-quick-history">
-                <label class="checkbox_label" title="Saved notes become context for future replies">
-                    <input type="checkbox" aria-label="Keep in chat" data-quick-keep${config.includeInChatHistory ? ' checked' : ''}>
-                    <span>Keep in chat</span>
-                </label>
-                <label class="ica--companion-quick-depth" title="How many recent notes stay in chat history. Leave blank to keep all of them.">
-                    <span data-i18n-ignore>${escapeHtml(translate('Notes', 'scoped.ica.kept_notes_label', { fallbackKey: 'Notes' }))}</span>
-                    <input type="number" class="text_pole" min="1" step="1" inputmode="numeric" placeholder="${escapeHtml(translate('All'))}" value="${depth}" data-quick-depth aria-label="${escapeHtml(formatLocaleSlots(translate('Notes to keep in chat history for ${0} (blank keeps all)', 'scoped.ica.keep_notes_aria'), agent.name))}" data-i18n-ignore>
-                </label>${insertDepthHtml}
-            </div>
+            ${promptSettings}
             <details class="ica--companion-quick-links"${open ? ' open' : ''}${isConnected ? ' data-connected="true"' : ''}>
                 <summary><i class="fa-solid fa-link" aria-hidden="true"></i><span data-i18n="scoped.links.connections">Connections</span><small>${escapeHtml(summaryText)}</small></summary>
                 ${groups}
@@ -300,8 +373,17 @@ export function buildCompanionQuickControlsHtml(agent, { scope = 'card', enabled
 
 /** Turns an input event inside the quick controls into a change for {@link applyCompanionQuickChange}. */
 export function readCompanionQuickChange(target) {
-    if (!(target instanceof HTMLInputElement)) return null;
+    if (!(target instanceof HTMLInputElement) || target.disabled) return null;
+    if (target.matches('[data-quick-exclude]')) return { kind: 'exclude', checked: target.checked };
     if (target.matches('[data-quick-keep]')) return { kind: 'keep', checked: target.checked };
+    if (target.matches('[data-quick-feedback]')) return { kind: 'feedback', checked: target.checked };
+    if (target.matches('[data-quick-feedback-depth]')) {
+        if (!target.checkValidity()) {
+            target.reportValidity();
+            return null;
+        }
+        return { kind: 'feedbackDepth', value: target.value };
+    }
     if (target.matches('[data-quick-depth]')) {
         if (!target.checkValidity()) {
             target.reportValidity();
@@ -325,7 +407,10 @@ export function readCompanionQuickChange(target) {
 
 /** CSS selector that finds the same control again after the list re-renders. */
 export function getCompanionQuickControlSelector(target) {
+    if (target.matches('[data-quick-exclude]')) return '[data-quick-exclude]';
     if (target.matches('[data-quick-keep]')) return '[data-quick-keep]';
+    if (target.matches('[data-quick-feedback]')) return '[data-quick-feedback]';
+    if (target.matches('[data-quick-feedback-depth]')) return '[data-quick-feedback-depth]';
     if (target.matches('[data-quick-depth]')) return '[data-quick-depth]';
     if (target.matches('[data-quick-insert-depth]')) return '[data-quick-insert-depth]';
     if (target.matches('[data-quick-search]')) return '[data-quick-search]';
@@ -340,14 +425,22 @@ export function getCompanionQuickControlSelector(target) {
  * the caller re-renders. `save(agentId, draft)` writes the draft; `openMore(agentId)` opens the
  * full connection options.
  */
-export function bindCompanionQuickControls(root, { scope, save, openMore, displayAgentName, getRoot = () => root }) {
+export function bindCompanionQuickControls(root, { scope, save, refreshPromptControls, openMore, displayAgentName, getRoot = () => root }) {
     if (typeof root?.addEventListener !== 'function' || root.dataset.companionQuickBound === scope) return;
     root.dataset.companionQuickBound = scope;
     root.addEventListener('toggle', event => {
         const details = event.target;
-        if (!(details instanceof HTMLDetailsElement) || !details.matches('.ica--companion-quick-links')) return;
+        if (!(details instanceof HTMLDetailsElement)) return;
+        const isPromptSettings = scope === 'panel' && details.matches('[data-quick-prompt-settings]');
+        if (!isPromptSettings && !details.matches('.ica--companion-quick-links')) return;
         const agentId = details.closest('[data-companion-quick]')?.getAttribute('data-companion-quick');
-        if (agentId) setCompanionLinksOpen(scope, agentId, details.open);
+        if (!agentId) return;
+        if (isPromptSettings) {
+            if (details.open) openPanelPromptSettings.add(agentId);
+            else openPanelPromptSettings.delete(agentId);
+            return;
+        }
+        setCompanionLinksOpen(scope, agentId, details.open);
         if (details.open) fillCompanionQuickGroups(details, scope, displayAgentName);
     }, true);
     // Fill the groups before the summary opens the panel, so it never paints empty.
@@ -442,8 +535,15 @@ export function bindCompanionQuickControls(root, { scope, save, openMore, displa
         const inputsToRestore = container.querySelectorAll('input:enabled');
         inputsToRestore.forEach(input => { input.disabled = true; });
         try {
-            await save(agentId, draft);
+            if (change.kind === 'exclude') {
+                if (await setCompanionPromptExcluded(agentId, draft.excluded)) {
+                    await refreshPromptControls?.();
+                }
+            } else {
+                await save(agentId, draft);
+            }
         } catch (error) {
+            if (change.kind === 'exclude') target.checked = isCompanionPromptExcluded(agentId);
             toastr.error(escapeHtml(error?.message || String(error)), 'Could not save the companion');
         } finally {
             inputsToRestore.forEach(input => { input.disabled = false; });

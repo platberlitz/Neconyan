@@ -28,10 +28,10 @@ const snapshot = { agents: { hiddenIds: [] }, experimentalMacroEngine: false };
 const roll = '\u{1F3B2} Pick the lock - rolled 18 vs 12 (1d20: 18) - SUCCESS';
 const records = (text = roll) => [{ chat_metadata: {} }, { is_user: true, name: 'Ari', mes: text }];
 
-function feedback({ active = [diceAgent()], all = records(), type = 'normal', hidden = [], customPrompt, context } = {}) {
+function feedback({ active = [diceAgent()], all = records(), type = 'normal', hidden = [], excluded = [], customPrompt, context } = {}) {
     const agent = active[0];
     if (agent && customPrompt !== undefined) agent.prompt = customPrompt;
-    return prepareCompanionFeedback(active, [], all, { ...snapshot, agents: { hiddenIds: hidden }, ...context },
+    return prepareCompanionFeedback(active, [], all, { ...snapshot, agents: { hiddenIds: hidden, excludedCompanionPromptIds: excluded }, ...context },
         environment, [], type);
 }
 
@@ -72,4 +72,13 @@ test('disabled, hidden and unchanged turns inject nothing', () => {
     assert.deepEqual(feedback({ all: records('Look around the room.') }).extensions, []);
     assert.deepEqual(feedback({ all: [...records(), { is_user: false, name: 'Nova', mes: 'Reply.' }, { is_user: false, name: 'Nova', mes: 'Another.' }], type: 'continue' }).extensions, []);
     assert.deepEqual(feedback({ type: 'impersonate' }).extensions, []);
+});
+
+test('the account exclusion leaves the settled roll intact and restores its exact directive', () => {
+    const all = records(), saved = structuredClone(all);
+    const baseline = feedback({ all }).extensions;
+    assert.equal(baseline.length, 1);
+    assert.deepEqual(feedback({ all, excluded: ['dice'] }).extensions, []);
+    assert.deepEqual(all, saved);
+    assert.deepEqual(feedback({ all }).extensions, baseline);
 });

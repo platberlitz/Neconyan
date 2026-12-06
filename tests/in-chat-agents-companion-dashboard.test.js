@@ -110,6 +110,8 @@ describe('companion dashboard', () => {
             getAgents: jest.fn(() => agents),
             isAgentEnabledForCurrentScope: jest.fn(agent => Boolean(agent?.enabled)),
             isCompanionAgent: jest.fn(agent => agent?.execution === 'companion' || agent?.category === 'companion'),
+            isCompanionPromptExcluded: jest.fn(() => false),
+            setCompanionPromptExcluded: jest.fn(),
             isToolAgent: jest.fn(agent => agent?.category === 'tool'),
         }));
 
@@ -150,6 +152,7 @@ describe('companion dashboard', () => {
 
         // The real i18n.js needs more of power-user.js than this suite provides. This one records each key and returns the English text.
         await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+            getCurrentLocale: () => 'en',
             translate: text => text,
             t: (strings, ...values) => {
                 translatedKeys.push(strings.reduce((key, part, index) => key + part + (index < values.length ? `\${${index}}` : ''), ''));
@@ -512,7 +515,7 @@ describe('companion dashboard', () => {
         expect(companionRow(html, 'b')).toContain('Last run failed, older note kept: Companion returned no output.');
         expect(companionRow(html, 'c')).not.toContain('Last run failed');
         expect(companionRow(html, 'a')).toContain('data-quick-keep');
-        expect(companionRow(html, 'a')).toContain('Keep in chat');
+        expect(companionRow(html, 'a')).toContain('Keep this companion out of the chat prompt');
         expect(companionRow(html, 'a')).toContain('data-quick-depth');
         expect(companionRow(html, 'a')).toContain('Connections');
     });

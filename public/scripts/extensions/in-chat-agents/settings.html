@@ -163,10 +163,10 @@
                     <button type="button" id="ica--bulkDisable" class="menu_button menu_button_icon"><i class="fa-solid fa-toggle-off" aria-hidden="true"></i><span>Disable</span></button>
                     <button type="button" id="ica--bulkSettings" class="menu_button menu_button_icon"><i class="fa-solid fa-sliders" aria-hidden="true"></i><span>Quick settings</span></button>
                     <button type="button" id="ica--bulkConnect" class="menu_button menu_button_icon" title="Select at least two companions to batch them or share notes"><i class="fa-solid fa-link" aria-hidden="true"></i><span>Batch &amp; connect</span></button>
-                    <span class="ica--bulk-history" role="group" aria-label="Keep in chat for selected companions">
-                        <button type="button" id="ica--bulkHistory" class="menu_button menu_button_icon"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i><span>Keep in chat</span></button>
-                        <label class="ica--companion-quick-depth" title="How many recent notes stay in chat. Leave blank to keep all of them."><span id="ica--bulkHistoryDepthLabel" data-i18n="scoped.ica.kept_notes_label">Notes</span><input type="number" id="ica--bulkHistoryDepth" class="text_pole" min="1" step="1" inputmode="numeric" placeholder="All" aria-label="Notes to keep in chat (blank keeps all)"></label>
-                        <button type="button" id="ica--bulkHistoryOff" class="menu_button">Stop keeping</button>
+                    <span class="ica--bulk-history" role="group" aria-label="Note history for selected companions">
+                        <button type="button" id="ica--bulkHistory" class="menu_button menu_button_icon" title="Include note history for selected companions"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i><span>Include note history</span></button>
+                        <label class="ica--companion-quick-depth" title="Choose all completed notes or set how many recent notes to include."><span>History count</span><input type="number" id="ica--bulkHistoryDepth" class="text_pole" min="1" step="1" inputmode="numeric" placeholder="All"></label>
+                        <button type="button" id="ica--bulkHistoryOff" class="menu_button" title="Stop including note history for selected companions">Stop including note history</button>
                     </span>
                     <details>
                         <summary class="menu_button">More changes</summary>
@@ -180,7 +180,7 @@
                         </div>
                     </details>
                 </div>
-                <small class="ica--bulk-help">Batching and Keep in chat apply to companions. Enable, Disable and Quick settings apply to every selected agent.</small>
+                <small class="ica--bulk-help">Batching and note history apply to companions. Enable, Disable and Quick settings apply to every selected agent.</small>
             </div>
             <div id="ica--agentList" class="ica--agentList">
                 <div class="ica--empty-state ica--agent-list-loading" role="status">

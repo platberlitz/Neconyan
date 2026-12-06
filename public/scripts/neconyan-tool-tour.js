@@ -980,7 +980,7 @@ const TOOL_PAGES = Object.freeze({
                 id: 'editor-companion', dialog: 'editor', tab: '#ica--editor-tab-basics',
                 targets: ['#ica--editor-execution', '#ica--editor-panel-basics'],
                 title: 'Companions in depth',
-                body: 'Set **Where results go** to **Companion note** and the **Companion notes** tab appears. It is split into **How it runs**, **What it reads** and **Notes it remembers**, so you can choose when it runs, where its notes show, what it reads and how many notes stay in chat history.\n**Connections to other companions** lets companions share one request, send each other notes or run after each other.',
+                body: 'Set **Where results go** to **Companion note** and the **Companion notes** tab appears. Choose when it runs and where its notes show under **How it runs**. Set the companion’s own context under **What it reads**, and choose which notes go into the main prompt under **What the chat model sees**.\n**Connections to other companions** lets companions share one request, send each other notes or run after each other.',
                 hint: 'Companions take notes. The reply stays yours.',
             },
             {

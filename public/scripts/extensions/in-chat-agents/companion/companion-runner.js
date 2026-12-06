@@ -58,6 +58,7 @@ import {
     CHATROOM_CUSTOM_STYLE_VALUE,
     CHATROOM_STYLE_VALUES,
     CHATROOM_TEMPLATE_ID,
+    COMPANION_PROMPT_KEY_PREFIX,
     COMPANION_RESULTS_EXTRA_KEY,
     DIRECTORS_COMMENTARY_TEMPLATE_ID,
     EMPTY_OUTPUT_SENTINEL_LINE_PATTERN,
@@ -68,6 +69,7 @@ import {
     PLOT_COMPASS_OPENING_NOTES_KEY,
     classifyCompanionFailureMessage,
     getCompanionReferenceIds,
+    getExcludedCompanionPromptIds,
     getPlotCompassPrompt,
     getPlotCompassOpeningNote,
     holdsReadableCompanionResults,
@@ -102,7 +104,6 @@ export { COMPANION_RESULTS_EXTRA_KEY };
 export const COMPANION_RESULTS_UPDATED_EVENT = 'in_chat_agent_companion_results_updated';
 
 export const MAX_COMPANION_RESULT_CHARS = 64 * 1024;
-const COMPANION_PROMPT_KEY_PREFIX = 'inchat_agent_companion_';
 const BATCH_MARKER_RE = /<<<(?:COMPANION|companion):([^\r\n<>]+)>>>([\s\S]*?)<<<(?:END|end):\1>>>/g;
 const CHATROOM_CUSTOM_STYLES_MAX_CHARS = 6000;
 const CHATROOM_CUSTOM_STYLE_NAME_MAX_CHARS = 80;
@@ -1282,8 +1283,8 @@ const COMPANION_TRACKER_BARE_TAG_PATTERN = /^[ \t>*_]*\[\/?([A-Z][A-Z0-9_]+)(?::
 // Any line that opens or closes a bracket tag terminates the block before it.
 const COMPANION_TRACKER_BOUNDARY_LINE_PATTERN = /^[ \t]*\[\/?[A-Z][A-Z0-9_]*(?::[^|\]\n]+)?[|\]]/;
 const COMPANION_TRACKER_ECHO_GUARD_KEY = 'inchat_agent_companion_tracker_echo_guard';
-let activeFeedbackTrackerShapes = new Map();
-let activeFeedbackTrackerLineKeys = new Set();
+let outputCleanupFeedbackTags = new Set();
+let outputCleanupFeedbackLineKeys = new Set();
 const COMPANION_OUTPUT_LINE_KEY_SCAN_DEPTH = 12;
 let standaloneTrackerGuardInjected = false;
 
@@ -1348,7 +1349,7 @@ function getActiveInlineTrackerTags(activeAgents = []) {
     return tags;
 }
 
-function collectRetainedTrackerLineKeys({ excludeMessage = null, inlineLineKeys = new Set() } = {}) {
+function collectRetainedTrackerLineKeys({ excludeMessage = null, inlineLineKeys = new Set(), excludedPromptIds } = {}) {
     const keys = new Set();
 
     for (const message of chat) {
@@ -1356,7 +1357,7 @@ function collectRetainedTrackerLineKeys({ excludeMessage = null, inlineLineKeys 
             continue;
         }
         for (const [agentId, result] of Object.entries(getCompanionResults(message))) {
-            if (result?.status !== 'done' || result.includeInChatHistory !== true) continue;
+            if (excludedPromptIds?.has(agentId) || result?.status !== 'done' || result.includeInChatHistory !== true) continue;
 
             const agent = getAgentById(agentId);
             if (!agent) continue;
@@ -1393,13 +1394,13 @@ function collectRecentCompanionOutputLineKeys(activeAgents = []) {
 function getAuxiliaryTrackerLineKeys(activeAgents = []) {
     const inlineLineKeys = getActiveInlineTrackerLineKeys(activeAgents);
     return getActiveCompanionTrackerLineKeys(activeAgents, [
-        ...activeFeedbackTrackerLineKeys,
+        ...outputCleanupFeedbackLineKeys,
         ...collectRetainedTrackerLineKeys({ inlineLineKeys }),
         ...collectRecentCompanionOutputLineKeys(activeAgents),
     ]);
 }
 
-function collectRetainedTrackerTagShapes({ excludeMessage = null } = {}) {
+function collectRetainedTrackerTagShapes({ excludeMessage = null, excludedPromptIds } = {}) {
     const shapes = new Map();
 
     for (const message of chat) {
@@ -1407,7 +1408,7 @@ function collectRetainedTrackerTagShapes({ excludeMessage = null } = {}) {
             continue;
         }
         for (const [agentId, result] of Object.entries(getCompanionResults(message))) {
-            if (result?.status !== 'done' || result.includeInChatHistory !== true) continue;
+            if (excludedPromptIds?.has(agentId) || result?.status !== 'done' || result.includeInChatHistory !== true) continue;
 
             const trackerShape = getOwnedCompanionTrackerShape(getAgentById(agentId), result.content);
             if (trackerShape && (!shapes.has(trackerShape.tag) || trackerShape.shape === 'piped')) {
@@ -1420,7 +1421,7 @@ function collectRetainedTrackerTagShapes({ excludeMessage = null } = {}) {
 }
 
 function getAuxiliaryTrackerTags() {
-    const tags = new Set(activeFeedbackTrackerShapes.keys());
+    const tags = new Set(outputCleanupFeedbackTags);
 
     for (const tag of collectRetainedTrackerTagShapes().keys()) {
         tags.add(tag);
@@ -2767,21 +2768,24 @@ export async function runCompanionStage({ messageIndex, message, generationType 
     return agents.map(agent => getCompanionResults(message)[agent.id]);
 }
 
-export function injectCompanionFeedbackPrompts(activeAgents = [], { excludeMessage = null, generationType = 'normal' } = {}) {
+export function injectCompanionFeedbackPrompts(activeAgents = [], {
+    excludeMessage = null, generationType = 'normal', excludedPromptIds = getExcludedCompanionPromptIds(extension_settings),
+} = {}) {
     activeAgents = activeAgents.filter(isAgentRuntimeAllowed);
     const excludedIndex = excludeMessage ? chat.indexOf(excludeMessage) : -1;
     const beforeMessageIndex = excludedIndex >= 0 ? excludedIndex : chat.length;
     const inlineTrackerTags = getActiveInlineTrackerTags(activeAgents);
     const feedbackTrackerShapes = new Map();
     const feedbackPrompts = [];
-    activeFeedbackTrackerShapes = feedbackTrackerShapes;
     const inlineLineKeys = getActiveInlineTrackerLineKeys(activeAgents);
     const feedbackLineKeys = new Set();
-    activeFeedbackTrackerLineKeys = feedbackLineKeys;
+    outputCleanupFeedbackTags = new Set();
+    outputCleanupFeedbackLineKeys = new Set();
 
     // Dice Roller writes one short settled-result note for the newest user roll.
     // It has no saved note and no model call, so it never enters feedbackPrompts.
     for (const agent of activeAgents.filter(isDiceRollerAgent)) {
+        if (excludedPromptIds.has(agent.id)) continue;
         const key = COMPANION_PROMPT_KEY_PREFIX + agent.id;
         if (isAgentHidden(agent.id)) {
             setExtensionPrompt(key, '');
@@ -2823,11 +2827,14 @@ export function injectCompanionFeedbackPrompts(activeAgents = [], { excludeMessa
             excludeChatHistory: true,
         }) : [];
 
+        const excluded = excludedPromptIds.has(agent.id);
         const parts = notes.map(result => {
+            // The stored formats still belong to output cleanup. Excluded text must not run prompt macros.
+            if (excluded) return result.content;
             const current = plotCompass && result.messageIndex === latest?.messageIndex;
             return getResolvedCompanionResultContent(result, result.messageIndex, { plotCompass, instruction: current, historical: plotCompass && !current });
         });
-        if (latest && !notes.some(result => result.messageIndex === latest.messageIndex)) {
+        if (!excluded && latest && !notes.some(result => result.messageIndex === latest.messageIndex)) {
             const directive = getPlotCompassChoiceDirective(latest);
             if (directive) parts.push(normalizeText(resolveCompanionContentMacros(directive, chat[latest.messageIndex])));
         }
@@ -2837,24 +2844,29 @@ export function injectCompanionFeedbackPrompts(activeAgents = [], { excludeMessa
         }
 
         const trackerShape = getOwnedCompanionTrackerShape(agent, body);
-        const trackerTags = trackerShape && !inlineTrackerTags.has(trackerShape.tag) ? [trackerShape.tag] : [];
-        if (trackerTags.length > 0) {
+        const ownsTag = trackerShape && !inlineTrackerTags.has(trackerShape.tag);
+        const lineKeys = getVisibleCompanionTrackerLineKeys(agent, body, inlineLineKeys);
+        // Output cleaning still recognises these formats if the model repeats them from older prose.
+        if (ownsTag) outputCleanupFeedbackTags.add(trackerShape.tag);
+        lineKeys.forEach(key => outputCleanupFeedbackLineKeys.add(key));
+        if (excluded) continue;
+
+        if (ownsTag) {
             feedbackTrackerShapes.set(trackerShape.tag, trackerShape.shape);
         }
-        const lineKeys = getVisibleCompanionTrackerLineKeys(agent, body, inlineLineKeys);
         lineKeys.forEach(key => feedbackLineKeys.add(key));
-        feedbackPrompts.push({ agent, body, guarded: trackerTags.length > 0 || lineKeys.size > 0 });
+        feedbackPrompts.push({ agent, body, guarded: ownsTag || lineKeys.size > 0 });
     }
 
     // Retained-history companions inject their blocks as prior assistant turns, which is stronger
     // mimicry pressure than a feedback block, so they need the guard even with feedback disabled.
     const guardShapes = new Map(feedbackTrackerShapes);
-    for (const [tag, shape] of collectRetainedTrackerTagShapes({ excludeMessage })) {
+    for (const [tag, shape] of collectRetainedTrackerTagShapes({ excludeMessage, excludedPromptIds })) {
         if (!inlineTrackerTags.has(tag) && !guardShapes.has(tag)) {
             guardShapes.set(tag, shape);
         }
     }
-    const guardLineKeys = new Set([...feedbackLineKeys, ...collectRetainedTrackerLineKeys({ excludeMessage, inlineLineKeys })]);
+    const guardLineKeys = new Set([...feedbackLineKeys, ...collectRetainedTrackerLineKeys({ excludeMessage, inlineLineKeys, excludedPromptIds })]);
 
     let trackerGuardInjected = false;
     for (const { agent, body, guarded } of feedbackPrompts) {

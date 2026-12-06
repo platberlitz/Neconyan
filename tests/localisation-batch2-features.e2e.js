@@ -3,19 +3,24 @@ import { expect } from '@playwright/test';
 import { addAgentFromLibrary, searchAgentList, showAllAgents } from './in-chat-agents-e2e-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 
+const historyCount = root => root.getByRole('spinbutton', { name: 'Geçmiş sayısı', exact: true });
+
+async function addFixtureTranslations(context, locale, translations) {
+    if (!Object.keys(translations).length) return;
+    await context.route(new RegExp('/locales/neconyan/' + locale + '\\.json(?:\\?|$)'), async route => {
+        const response = await route.fetch();
+        const shipped = await response.json();
+        for (const key of Object.keys(translations)) {
+            if (Object.hasOwn(shipped, key)) throw new Error('Locale fixture cannot replace a shipped key: ' + key);
+        }
+        await route.fulfill({ response, json: { ...shipped, ...translations } });
+    });
+}
+
 async function openApp(app, locale, { translations = {}, phone = false, seedConversation = true, prepare = async () => {} } = {}) {
     const account = await app.account({ phone, seedConversation, contextOptions: { locale } });
     await account.context.addInitScript(language => localStorage.setItem('language', language), locale);
-    if (Object.keys(translations).length) {
-        await account.context.route(new RegExp('/locales/neconyan/' + locale + '\\.json(?:\\?|$)'), async route => {
-            const response = await route.fetch();
-            const shipped = await response.json();
-            for (const key of Object.keys(translations)) {
-                if (Object.hasOwn(shipped, key)) throw new Error('Locale fixture cannot replace a shipped key: ' + key);
-            }
-            await route.fulfill({ response, json: { ...shipped, ...translations } });
-        });
-    }
+    await addFixtureTranslations(account.context, locale, translations);
     await prepare(account.context);
     const page = await account.open({ workspace: false });
     await expect(page.locator('html')).toHaveAttribute('lang', locale);
@@ -68,7 +73,7 @@ for (const device of ['desktop', 'phone']) {
                 await searchAgentList(page, original.name, { agentId: original.id });
                 const card = page.locator('.ica--agent-card[data-agent-id="' + original.id + '"]');
                 await expect(page.locator('.ica--agent-tab-heading')).toHaveText('Türler');
-                await expect(card.locator('label').filter({ has: page.locator('[data-quick-depth]') }).locator('span:has(+ [data-quick-depth])')).toHaveText('Notlar');
+                await expect(historyCount(card)).toBeVisible();
                 await page.evaluate(async () => {
                     const dashboard = await import('/scripts/extensions/in-chat-agents/companion/companion-dashboard.js');
                     void dashboard.openCompanionDashboard();
@@ -162,8 +167,6 @@ async function openReturningCompanionAccount(app, { roleplay = true } = {}) {
     return { page, bundle, proofreader, catalogues, panelNames, readAgent };
 }
 
-const noteLabel = root => root.locator('.ica--companion-quick-depth > span:has(+ input[data-quick-depth])');
-
 test('pre-Wave-2 Companion panel resolves names on direct opening and keeps links searchable after saving', async ({ app }) => {
     const { page, bundle, proofreader, catalogues, panelNames, readAgent } = await openReturningCompanionAccount(app);
     await page.evaluate(async () => {
@@ -187,8 +190,13 @@ test('pre-Wave-2 Companion panel resolves names on direct opening and keeps link
     await search.fill('');
 
     const host = section('notes-host');
-    const count = host.locator('[data-quick-depth]');
-    await expect(noteLabel(host)).toHaveText('Notlar');
+    const disclosure = host.locator('details[data-quick-prompt-settings]');
+    const summary = disclosure.locator(':scope > summary');
+    const count = historyCount(disclosure);
+    await expect(summary).toHaveText('Sohbet modelinin gördükleri');
+    await expect(disclosure).toHaveJSProperty('open', false);
+    await summary.click();
+    await expect(count).toBeVisible();
     await count.fill('5');
     await count.press('Tab');
     await expect.poll(async () => (await readAgent('notes-host')).companion.chatHistoryDepth).toBe(5);
@@ -229,29 +237,27 @@ test('pre-Wave-2 Companion cards, bulk actions and dashboard retain the named no
     expect((await readAgent('unmarked')).companionStarterName).not.toBe(true);
     await searchAgentList(page, 'History fixture', { agentId: 'notes-host' });
     const card = page.locator('.ica--agent-card[data-agent-id="notes-host"]');
-    await expect(noteLabel(card)).toHaveText('Notlar');
-    await expect(card.locator('[data-quick-depth]')).toHaveValue('2');
-    await card.locator('[data-quick-depth]').fill('5');
-    await card.locator('[data-quick-depth]').press('Tab');
+    await expect(historyCount(card)).toHaveValue('2');
+    await historyCount(card).fill('5');
+    await historyCount(card).press('Tab');
     await expect.poll(async () => (await readAgent('notes-host')).companion.chatHistoryDepth).toBe(5);
     await card.locator('.ica--card-toggle').click();
-    await expect(card.locator('.ica--companion-quick-paused-summary')).toContainText('Sohbette tutulan notlar: 5');
+    await expect(card.locator('.ica--companion-quick-paused-summary')).toContainText('Prompt\'taki not geçmişi: Son 5');
     await card.locator('.ica--card-toggle').click();
-    await card.locator('[data-quick-depth]').fill('');
-    await card.locator('[data-quick-depth]').press('Tab');
+    await historyCount(card).fill('');
+    await historyCount(card).press('Tab');
     await expect.poll(async () => (await readAgent('notes-host')).companion.includeAllChatHistory).toBe(true);
     await card.locator('.ica--card-toggle').click();
-    await expect(card.locator('.ica--companion-quick-paused-summary')).toContainText('Sohbette tut: Tümü');
+    await expect(card.locator('.ica--companion-quick-paused-summary')).toContainText('Prompt\'taki not geçmişi: Tümü');
     await card.locator('.ica--card-toggle').click();
     await page.locator('#ica--selectMode').click();
     await card.locator('.ica--card-select').check();
-    await expect(page.locator('.ica--bulk-history label > span:has(+ #ica--bulkHistoryDepth)')).toHaveText('Notlar');
+    await expect(historyCount(page.locator('.ica--bulk-history'))).toBeVisible();
     await page.locator('#ica--bulkCancel').click();
     await page.locator('#ica--moreTools > summary').click();
     await page.locator('#ica--companionsDashboard').click();
     const dashboard = page.locator('dialog[open] .ica--cdash-row[data-agent-id="notes-host"]');
-    await expect(noteLabel(dashboard)).toHaveText('Notlar');
-    await expect(dashboard.locator('[data-quick-depth]')).toHaveValue('');
+    await expect(historyCount(dashboard)).toHaveValue('');
 });
 
 test('pre-Wave-2 Companion activity opens from the wand before the bundled name catalogue arrives', async ({ app }) => {

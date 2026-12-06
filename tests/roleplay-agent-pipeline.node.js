@@ -32,7 +32,7 @@ const controls = { prompts: [{ identifier: 'main', role: 'system', system_prompt
     { identifier: 'chatHistory', marker: true, system_prompt: true }], prompt_order: [{ character_id: 100001,
     order: [{ identifier: 'main', enabled: true }, { identifier: 'worldInfoBefore', enabled: true }, { identifier: 'chatHistory', enabled: true }] }] };
 
-function prepared(t, agents, { effect = 'append', range = { start: 1, count: 1 }, review = false, translation = false, configure = () => {}, globalSettings = {}, imagePolicy = false, previewParent = null, type = 'roleplay.reply', lore = true } = {}) {
+function prepared(t, agents, { effect = 'append', range = { start: 1, count: 1 }, review = false, translation = false, configure = () => {}, globalSettings = {}, imagePolicy = false, previewParent = null, type = 'roleplay.reply', lore = true, excludedPromptIds } = {}) {
     const f = fixture(t);
     const directories = f.scope.directories;
     f.records[1].extra = {};
@@ -50,7 +50,8 @@ function prepared(t, agents, { effect = 'append', range = { start: 1, count: 1 }
     const settings = { world_info_settings: { world_info: { globalSelect: lore ? ['Town'] : [] }, world_info_budget: 200 },
         oai_settings: { chat_completion_source: 'custom', custom_url: 'http://127.0.0.1:18000/v1' },
         extension_settings: { connectionManager: { profiles: [{ id: 'main', api: 'custom', model: 'fixture', 'api-url': 'http://127.0.0.1:18000/v1' }] },
-            inChatAgents: { globalSettings: { enabled: true, appendAgentsExecutionMode: 'parallel', postMainInterceptShowMessageFirst: review, ...globalSettings } },
+            inChatAgents: { globalSettings: { enabled: true, appendAgentsExecutionMode: 'parallel', postMainInterceptShowMessageFirst: review, ...globalSettings },
+                ...(excludedPromptIds ? { excludedCompanionPromptIds: excludedPromptIds } : {}) },
             ...(translation ? { translate: { provider: 'libre', auto_mode: 'responses', target_language: 'fr', internal_language: 'en' } } : {}) } };
     fs.writeFileSync(path.join(directories.root, 'settings.json'), JSON.stringify(settings));
     if (translation) {
@@ -1275,6 +1276,48 @@ test('a source edit between the saved Agent input and dispatch refuses without a
     assert.equal(providerCalls, 0, 'the changed source is refused before the provider request');
     assert.ok(readArtifact(f.directories, f.jobId, 'agent-model:post:edit:input'), 'the input was saved before its one remaining gate');
     assert.equal(readArtifact(f.directories, f.jobId, 'agent-model:post:edit:provider'), undefined);
+});
+
+test('continuation keeps the target out and respects captured companion exclusion with Agents off', async t => {
+    const retained = content => ({ status: 'done', content, includeInChatHistory: true });
+    const configure = records => {
+        records.splice(1, 0, { name: 'Nova', is_user: false, mes: 'Earlier reply', extra: {
+            inChatAgentCompanionResults: { removed: retained('OLDER_KEPT_NOTE'), another: retained('OTHER_KEPT_NOTE') },
+        } });
+        // The continuation locator is at index 1, so leave the target as the last row of that range.
+        records.splice(2, 1);
+        records[2].swipe_info[0].extra.inChatAgentCompanionResults = { removed: retained('TARGET_NOTE') };
+    };
+    let baseline;
+    for (const excludedPromptIds of [undefined, ['removed'], undefined]) {
+        const f = prepared(t, [], { effect: 'continue', globalSettings: { enabled: false }, excludedPromptIds, configure });
+        await f.run({ generate: paid('main', ({ messages }) => {
+            const text = JSON.stringify(messages);
+            assert.match(text, /OTHER_KEPT_NOTE/);
+            assert.doesNotMatch(text, /TARGET_NOTE/);
+            if (excludedPromptIds) assert.doesNotMatch(text, /OLDER_KEPT_NOTE/);
+            else if (baseline) assert.deepEqual(messages, baseline);
+            else { assert.match(text, /OLDER_KEPT_NOTE/); baseline = messages; }
+            return ' continued';
+        }), generateAgent: () => assert.fail('Agents were globally off') });
+        assert.equal(f.saved().at(-1).swipe_info[0].extra.inChatAgentCompanionResults.removed.content, 'TARGET_NOTE');
+    }
+});
+
+test('changing companion exclusion after preparation refuses the pending first provider dispatch', async t => {
+    const f = prepared(t, [{ id: 'side', category: 'companion', execution: 'companion', prompt: 'Observe.', companion: { trigger: 'manual' } }]);
+    let providerCalls = 0;
+    await assert.rejects(f.run({ generate: async options => {
+        assert.ok(readArtifact(f.directories, f.jobId, 'roleplay-agents-pre'));
+        const filename = path.join(f.directories.root, 'settings.json');
+        const settings = JSON.parse(fs.readFileSync(filename, 'utf8'));
+        settings.extension_settings.inChatAgents.excludedCompanionPromptIds = ['side'];
+        fs.writeFileSync(filename, JSON.stringify(settings));
+        await options.beforeDispatch();
+        providerCalls++;
+        return { text: 'Must not dispatch' };
+    } }), { code: 'ROLEPLAY_SOURCE_CHANGED' });
+    assert.equal(providerCalls, 0);
 });
 
 test('an approved review publishes pending Companions before post-reply work on the resumed result', { timeout: 20000 }, async t => {

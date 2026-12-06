@@ -156,13 +156,15 @@ export function prepareRoleplayAgentContributions(context, { base, snapshot, rec
     const active = agents.filter(agent => activeIds.includes(agent.id));
     const environment = createMacroEnvironment(macros, {}, { readOnly: true });
     const historyAgents = readRoleplayHistoryAgents(base, snapshot);
-    const history = { scripts: captureAgentHistoryScripts(records, historyAgents), policies: captureCompanionHistoryPolicies(policyRecords) };
+    const excludedIds = snapshot.agents.excludedCompanionPromptIds;
+    const history = { scripts: captureAgentHistoryScripts(records, historyAgents), policies: captureCompanionHistoryPolicies(policyRecords),
+        ...(excludedIds?.length ? { excludedCompanionPromptIds: excludedIds } : {}) };
     const extensions = active.filter(agent => inline(agent) && ['pre', 'both'].includes(agent.phase)
         && agent.preProcess.mode !== 'intercept' && agent.prompt.trim()).map(agent => ({
         key: `inchat_agent_${agent.id}`, name: agent.name, content: evaluate(aliases(environment, agent, '', generationType, snapshot.speakerNames?.character || '', agentContextMacros(snapshot, null, { agents, records })), agent.prompt, snapshot),
         position: agent.injection.position, depth: agent.injection.depth, role: ['system', 'user', 'assistant'][agent.injection.role], scan: agent.injection.scan,
     }));
-    const feedback = prepareCompanionFeedback(active, historyAgents, records, snapshot, environment, history.policies, generationType);
+    const feedback = prepareCompanionFeedback(active, historyAgents, records, snapshot, environment, history.policies, generationType, new Set(excludedIds));
     extensions.push(...feedback.extensions);
     return savePhase(context, snapshot.account, 'roleplay-agents-pre', { identity, intentHash: roleplayHash(context.job.intent),
         policyHash: roleplayHash(snapshot.agents), generationType, activeIds, extensions, history, trackerTags: feedback.trackerTags, trackerLineKeys: feedback.trackerLineKeys, macroState: environment.captureState() });

@@ -9,6 +9,41 @@ const extract = (text, name) => text.match(new RegExp(`^(?:export )?(?:async )?f
 const companion = (id, config = {}) => ({ id, execution: 'companion', companion: { batch: false, batchAgentIds: [], sendContextToCompanions: false, contextRecipientAgentIds: [], dependencies: ['unchanged'], ...config } });
 
 describe('agent shortcuts', () => {
+    test('editor preference-only saves leave the Agent intact and mixed saves retry just the preference', async () => {
+        const initial = companion('saved-agent', { includeInChatHistory: false });
+        const runtime = vm.createContext({
+            savedDraft: JSON.stringify(initial), savedExclusion: false, savedAgentEdits: false,
+            savedAgentIsCurrent: () => true, accountIsCurrent: () => true, editorClosed: false, template: {},
+            isCompanionAgent: () => true, lockBundledAgentCustomization: jest.fn(), saveAgent: jest.fn(async () => {}),
+            captureAgentSaveGuard: () => () => true, syncCompanionChatHistoryConfig: jest.fn(async () => 0),
+            refreshSavedAgents: jest.fn(async () => {}), refreshRegexSnapshotsForAgent: jest.fn(), renderAgentList: jest.fn(),
+            refreshCompanionPanel: jest.fn(), refreshCompanionCards: jest.fn(), updateCompanionButtonVisibility: jest.fn(), notifyTaroGuide: jest.fn(),
+            setCompanionPromptExcluded: jest.fn(async () => true),
+        });
+        const handler = index.match(/^ {4}async function saveEditorChanges\([\s\S]*?^ {4}}/m)[0];
+        vm.runInContext(handler, runtime);
+
+        await runtime.saveEditorChanges(initial, JSON.stringify(initial), false);
+        expect(runtime.setCompanionPromptExcluded).not.toHaveBeenCalled();
+        await runtime.saveEditorChanges(initial, JSON.stringify(initial), true);
+        expect(runtime.setCompanionPromptExcluded).toHaveBeenCalledWith('saved-agent', true, expect.any(Object));
+        expect(runtime.saveAgent).not.toHaveBeenCalled();
+        expect(runtime.lockBundledAgentCustomization).not.toHaveBeenCalled();
+        expect(runtime.syncCompanionChatHistoryConfig).not.toHaveBeenCalled();
+
+        const edit = companion('saved-agent', { includeInChatHistory: true });
+        runtime.setCompanionPromptExcluded.mockRejectedValueOnce(new Error('Please retry'));
+        await expect(runtime.saveEditorChanges(edit, JSON.stringify(edit), false)).rejects.toThrow('Please retry');
+        expect(runtime.saveAgent).toHaveBeenCalledTimes(1);
+        expect(runtime.syncCompanionChatHistoryConfig).toHaveBeenCalledWith(edit);
+        expect(runtime.savedAgentEdits).toBe(true);
+        expect(runtime.savedExclusion).toBe(true);
+        await runtime.saveEditorChanges(edit, JSON.stringify(edit), false);
+        expect(runtime.savedExclusion).toBe(false);
+        expect(runtime.saveAgent).toHaveBeenCalledTimes(1);
+        expect(runtime.syncCompanionChatHistoryConfig).toHaveBeenCalledTimes(1);
+    });
+
     test('batch and sharing changes connect only selected companions, preserve outside links and remove template aliases', () => {
         const runtime = vm.createContext({
             isCompanionAgent: agent => agent.execution === 'companion',

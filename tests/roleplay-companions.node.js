@@ -32,7 +32,7 @@ const controls = { prompts: [{ identifier: 'main', role: 'system', system_prompt
 prompt_order: [{ character_id: 100001, order: [{ identifier: 'main', enabled: true }, { identifier: 'worldInfoBefore', enabled: true }, { identifier: 'chatHistory', enabled: true }] }] };
 const companion = (id, options = {}) => ({ id, name: id.toUpperCase(), enabled: true, category: 'companion', execution: 'companion',
     phase: 'pre', prompt: `TASK_${id.toUpperCase()}`, companion: { includeWorldInfo: false, ...options } });
-function prepared(t, agents, { global = {}, profiles = [], effect = 'append', changeRecords, extraCard = false, imagePolicy = false, previewParent = null, note = null, userAvatar = undefined } = {}) {
+function prepared(t, agents, { global = {}, profiles = [], effect = 'append', changeRecords, extraCard = false, imagePolicy = false, previewParent = null, note = null, userAvatar = undefined, excludedPromptIds } = {}) {
     const f = fixture(t), directories = f.scope.directories;
     directories.worlds = path.join(directories.root, 'worlds');
     directories.inChatAgents = path.join(directories.root, 'InChatAgents');
@@ -49,7 +49,8 @@ function prepared(t, agents, { global = {}, profiles = [], effect = 'append', ch
         oai_settings: { chat_completion_source: 'custom', custom_url: 'http://127.0.0.1:18000/v1' },
         extension_settings: { note: { default: 'Saved author note', ...(note ?? {}) }, connectionManager: { profiles: [{ id: 'main', name: 'Saved Main',
             api: 'custom', model: 'fixture', 'api-url': 'http://127.0.0.1:18000/v1' }, ...profiles] },
-        inChatAgents: { globalSettings: { enabled: true, connectionProfile: 'main', postMainInterceptShowMessageFirst: false, ...global } } } };
+        inChatAgents: { globalSettings: { enabled: true, connectionProfile: 'main', postMainInterceptShowMessageFirst: false, ...global },
+            ...(excludedPromptIds ? { excludedCompanionPromptIds: excludedPromptIds } : {}) } } };
     fs.writeFileSync(path.join(directories.root, 'settings.json'), JSON.stringify(settings));
     for (const agent of agents) fs.writeFileSync(path.join(directories.inChatAgents, `${agent.id}.json`), JSON.stringify(agent));
     const account = { accountId: f.scope.accountId, dataEpoch: f.scope.dataEpoch };
@@ -631,6 +632,82 @@ test('auxiliary tracker feedback is bounded to its owner and cannot erase a main
     assert.match(f.rows().at(-1).mes, /Story stays/);
     assert.doesNotMatch(f.rows().at(-1).mes, /\[SIDE|place: garden/);
     assert.equal(f.rows()[0].chat_metadata.agent_clock, '[CLOCK]ten[/CLOCK]');
+});
+
+test('native requests hide an excluded tracker, old disabled and deleted notes, Plot Compass and Dice', async t => {
+    const tracker = { ...companion('tracker', { includeHistory: true, historyDepth: 3, feedback: { enabled: true, depth: 3 } }),
+        category: 'tracker', injection: { position: 1, depth: 1, role: 0, scan: true },
+        prompt: 'Return [PRIVATE|Value] with a field line and [/PRIVATE].' };
+    const disabled = { ...companion('disabled'), enabled: false };
+    const keeper = companion('keeper', { trigger: 'manual', includeInChatHistory: false, feedback: { enabled: true, depth: 2 } });
+    const plot = { ...companion('plot', { trigger: 'manual' }), sourceTemplateId: 'tpl-plot-compass-companion' };
+    const dice = { ...companion('dice', { trigger: 'manual' }), sourceTemplateId: 'tpl-dice-roller-companion' };
+    const roll = '🎲 Pick the lock - rolled 18 vs 12 (1d20: 18) - SUCCESS';
+    const pick = { number: 1, text: 'The storm traps everyone inside.' };
+    const opening = { status: 'done', plotCompassChoice: pick,
+        content: '**Possible developments:**\n1. The storm traps everyone inside.\n2. The host confesses.\n**Next move:** 1. The storm traps everyone inside.' };
+    const note = (content, options = {}) => ({ status: 'done', content, includeInChatHistory: false, ...options });
+    const changeRecords = records => {
+        records[0].chat_metadata.inChatAgentPlotCompassOpeningNotes = { plot: opening };
+        const hidden = records[2];
+        hidden.is_system = true;
+        hidden.mes = 'HIDDEN_STORY';
+        hidden.swipes = ['OTHER_SWIPE', 'HIDDEN_STORY'];
+        hidden.swipe_id = 1;
+        const hiddenNote = content => note(content, { includeInChatHistory: true, keepInChatHistoryWhenHostHidden: true, chatHistoryPlacement: 'block',
+            chatHistoryInjection: { position: 1, depth: 0, role: 0, scan: true } });
+        hidden.swipe_info = [
+            { extra: { inChatAgentCompanionResults: { deleted: hiddenNote('INACTIVE_SWIPE_NOTE') } } },
+            { extra: { inChatAgentCompanionResults: { deleted: hiddenNote('DELETED_SELECTED_NOTE evening-bell') } } },
+        ];
+        records.push({ name: 'Nova', is_user: false, mes: 'Earlier reply.', extra: { inChatAgentCompanionResults: {
+            tracker: note('[PRIVATE|Stored]\n[/PRIVATE]\nprivate-line|stored\nshared|tracker stored'),
+            disabled: note('DISABLED_RETAINED', { includeInChatHistory: true, chatHistoryPlacement: 'source' }),
+            keeper: note('KEEPER_HISTORY', { includeInChatHistory: true, chatHistoryPlacement: 'latest' }),
+        } } }, { name: 'Ari', is_user: true, mes: roll, extra: {} },
+        { name: 'Nova', is_user: false, mes: 'Recent reply.', extra: { inChatAgentCompanionResults: {
+            keeper: note('shared|KEEPER_RECENT\nshared|another keeper line'),
+        } } }, { name: 'Ari', is_user: true, mes: roll, extra: {} });
+    };
+    let baseline;
+    for (const excludedPromptIds of [undefined, ['tracker', 'disabled', 'deleted', 'plot', 'dice'], undefined]) {
+        const f = prepared(t, [tracker, disabled, keeper, plot, dice], { excludedPromptIds, changeRecords });
+        const previousRows = f.rows().slice(1);
+        assert.deepEqual(f.worldInfo.agents.excludedCompanionPromptIds, excludedPromptIds);
+        let messages, trackerCalls = 0;
+        await f.run({ generate: paid('main', options => {
+            messages = options.messages;
+            return { text: '[PRIVATE|echo]\n[/PRIVATE]\nprivate-line|echo\nStory stays.' };
+        }), generateAgent: paid('tracker', ({ messages: ownMessages }) => {
+            ++trackerCalls;
+            assert.match(JSON.stringify(ownMessages), /private-line\|stored/, 'the tracker still reads its own earlier notes');
+            return { text: '[PRIVATE|new]\n[/PRIVATE]' };
+        }) });
+        assert.equal(trackerCalls, 1);
+        assert.equal(f.rows().at(-1).mes, 'Story stays.');
+        assert.equal(f.rows().at(-1).extra.inChatAgentCompanionResults.tracker.content, '[PRIVATE|new]\n[/PRIVATE]');
+        assert.deepEqual(f.rows().slice(1, -1), previousRows);
+        assert.deepEqual(f.rows()[0].chat_metadata.inChatAgentPlotCompassOpeningNotes.plot.plotCompassChoice, pick);
+        const phase = readArtifact(f.directories, f.jobId, 'roleplay-agents-pre');
+        const text = JSON.stringify(messages);
+        assert.match(text, /KEEPER_RECENT/);
+        assert.equal((text.match(/KEEPER_HISTORY/g) ?? []).length, 1);
+        assert.match(text, /shared\|\.\.\./);
+        assert.doesNotMatch(text, /INACTIVE_SWIPE_NOTE|HIDDEN_STORY/);
+        const privateContributions = /\[PRIVATE\||private-line|DISABLED_RETAINED|DELETED_SELECTED_NOTE|THE_COMPANION_BELL_LORE|chosen direction|Dice result/;
+        if (excludedPromptIds) {
+            assert.doesNotMatch(text, privateContributions);
+            assert.ok(phase.trackerTags.includes('PRIVATE'));
+            assert.ok(phase.trackerLineKeys.includes('private-line'));
+        } else if (baseline) {
+            assert.deepEqual({ messages, extensions: phase.extensions }, baseline);
+        } else {
+            for (const marker of ['[PRIVATE|Stored]', 'private-line|...', 'DISABLED_RETAINED', 'DELETED_SELECTED_NOTE', 'THE_COMPANION_BELL_LORE', 'chosen direction', 'Dice result']) {
+                assert.ok(text.includes(marker), marker);
+            }
+            baseline = { messages, extensions: phase.extensions };
+        }
+    }
 });
 
 test('hidden automatic companions do not run and a memory shard records its exact source coverage', async t => {

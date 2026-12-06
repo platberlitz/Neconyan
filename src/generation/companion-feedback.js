@@ -29,22 +29,30 @@ function collectRecentCompanionOutputLineKeys(active, messages) {
 }
 
 /** Saved feedback and retained notes have separate ownership and must never be injected twice. */
-export function prepareCompanionFeedback(active, historyAgents, records, snapshot, environment, policies, generationType) {
+export function prepareCompanionFeedback(active, historyAgents, records, snapshot, environment, policies, generationType, excludedPromptIds = new Set(snapshot.agents.excludedCompanionPromptIds)) {
     const hidden = new Set(snapshot.agents.hiddenIds ?? []);
     const messages = records.slice(1).filter(message => !(generationType === 'continue' && message === records.at(-1)));
     const owners = new Map([...historyAgents, ...active].map(agent => [agent.id, agent]));
     const inlineTags = getActiveInlineTrackerTags(active), shapes = new Map(), feedback = [];
     const inlineLineKeys = getActiveInlineTrackerLineKeys(active), lineKeys = new Set();
-    const rememberShape = (agent, body) => {
+    const cleanupTags = new Set(), cleanupLineKeys = new Set();
+    const rememberShape = (agent, body, excluded) => {
         const shape = agent && getOwnedCompanionTrackerShape(agent, body);
-        if (shape && !inlineTags.has(shape.tag)) shapes.set(shape.tag, shape.shape);
+        const ownsTag = shape && !inlineTags.has(shape.tag);
+        if (ownsTag) {
+            cleanupTags.add(shape.tag);
+            if (!excluded) shapes.set(shape.tag, shape.shape);
+        }
         const visible = agent ? getVisibleCompanionTrackerLineKeys(agent, body, inlineLineKeys) : new Set();
-        for (const key of visible) lineKeys.add(key);
-        return (shape && !inlineTags.has(shape.tag)) || visible.size > 0;
+        for (const key of visible) {
+            cleanupLineKeys.add(key);
+            if (!excluded) lineKeys.add(key);
+        }
+        return ownsTag || visible.size > 0;
     };
     const diceExtensions = [];
     for (const agent of active.filter(isDiceRollerAgent)) {
-        if (hidden.has(agent.id)) continue;
+        if (hidden.has(agent.id) || excludedPromptIds.has(agent.id)) continue;
         const roll = findDiceRollsForGeneration(records.slice(1), generationType);
         if (!roll.rolls.length) continue;
         const prompt = String(environment.evaluate(normalizeCompanionMacroSyntax(agent.prompt), {
@@ -81,22 +89,32 @@ export function prepareCompanionFeedback(active, historyAgents, records, snapsho
         if (enabled && opening && selected.length < agent.companion.feedback.depth && !isEmptyOutputSentinel(opening.content)) {
             selected.unshift({ host: null, result: opening });
         }
+        const excluded = excludedPromptIds.has(agent.id);
         const parts = selected.map(({ host, result }) => {
+            if (excluded) return result.content;
             const current = plotCompass && host === latest?.host && result === latest?.result;
             const content = plotCompass ? getPlotCompassContentWithChoice(result, { instruction: current, historical: !current }) : result.content;
             return resolveSavedCompanionText(content, host ?? { is_system: true }, snapshot, environment);
         });
-        if (latest && !selected.some(({ host, result }) => host === latest.host && result === latest.result)) {
+        if (!excluded && latest && !selected.some(({ host, result }) => host === latest.host && result === latest.result)) {
             const directive = getPlotCompassChoiceDirective(latest.result);
             if (directive) parts.push(resolveSavedCompanionText(directive, latest.host ?? { is_system: true }, snapshot, environment));
         }
         const body = parts.filter(Boolean).join('\n\n');
-        if (body) feedback.push({ agent, body, guarded: rememberShape(agent, body) });
+        if (body) {
+            const ownsFormat = rememberShape(agent, body, excluded);
+            if (!excluded) feedback.push({ agent, body, guarded: ownsFormat });
+        }
     }
+    // Retention is selected independently for each ID. Keep the existing selection for output
+    // cleanup and only resolve text and collect model-facing formats from included owners.
     const retained = selectCompanionChatHistory(messages, { policies });
     for (const [host, ids] of retained) {
         const results = getActiveCompanionResults(host);
-        for (const id of ids) rememberShape(owners.get(id), resolveSavedCompanionText(results[id].content, host, snapshot, environment));
+        for (const id of ids) {
+            const excluded = excludedPromptIds.has(id), content = results[id].content;
+            rememberShape(owners.get(id), excluded ? content : resolveSavedCompanionText(content, host, snapshot, environment), excluded);
+        }
     }
     const guarded = shapes.size > 0 || lineKeys.size > 0;
     let guardIncluded = false;
@@ -107,6 +125,6 @@ export function prepareCompanionFeedback(active, historyAgents, records, snapsho
             position: agent.injection.position, depth: agent.injection.depth, role: ['system', 'user', 'assistant'][agent.injection.role], scan: agent.injection.scan };
     })];
     if (guarded && !guardIncluded) extensions.push({ key: 'inchat_agent_companion_tracker_echo_guard', content: buildTrackerEchoGuard(shapes, lineKeys), position: 1, depth: 0, role: 'system', scan: false });
-    const trackerLineKeys = getActiveCompanionTrackerLineKeys(active, [...lineKeys, ...collectRecentCompanionOutputLineKeys(active, messages)]);
-    return { extensions, trackerTags: [...shapes.keys()], trackerLineKeys: [...trackerLineKeys] };
+    const trackerLineKeys = getActiveCompanionTrackerLineKeys(active, [...cleanupLineKeys, ...collectRecentCompanionOutputLineKeys(active, messages)]);
+    return { extensions, trackerTags: [...cleanupTags], trackerLineKeys: [...trackerLineKeys] };
 }

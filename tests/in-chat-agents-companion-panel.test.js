@@ -77,6 +77,7 @@ describe('companion tracker panel', () => {
 
         // The real i18n.js needs more of power-user.js than this suite provides. This one records each key and returns the English text.
         await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+            getCurrentLocale: () => 'en',
             translate,
             t: (strings, ...values) => {
                 translatedKeys.push(strings.reduce((key, part, index) => key + part + (index < values.length ? `\${${index}}` : ''), ''));
@@ -131,6 +132,8 @@ describe('companion tracker panel', () => {
             isAgentEnabledForCurrentScope: jest.fn(agent => Boolean(agent?.enabled)),
             isAgentHidden: jest.fn(agentId => hiddenAgentIds.has(String(agentId ?? '').trim())),
             isCompanionAgent: jest.fn(agent => agent?.execution === 'companion' || agent?.category === 'companion'),
+            isCompanionPromptExcluded: jest.fn(() => false),
+            setCompanionPromptExcluded: jest.fn(),
             reorderAgentsIntoOrderSlots: jest.fn(async () => false),
             saveAgent: jest.fn(async (id, { update }) => {
                 const agent = agents.find(agent => agent.id === id);
@@ -544,6 +547,24 @@ describe('companion tracker panel', () => {
         const orphan = states.find(state => state.latest?.result?.content === 'orphan state');
         expect(orphan).toBeDefined();
         expect(orphan.agent).toBeNull();
+    });
+
+    test('renders a closed prompt disclosure for companions with and without a stored note', async () => {
+        agents = [{ id: 'prompt-settings-companion', name: 'Prompt Settings Companion', execution: 'companion', enabled: true }];
+        const panel = await importPanel();
+        const disclosure = /<details[^>]+data-quick-prompt-settings>\s*<summary[^>]+>What the chat model sees<\/summary>/;
+        const empty = panel.buildPanelHtml();
+        expect(empty).toContain('No state yet');
+        expect(empty).toMatch(disclosure);
+
+        const message = { is_user: false, is_system: false, mes: 'reply' };
+        chat.push(message);
+        companionResultsByMessage.set(message, {
+            'prompt-settings-companion': { status: 'done', content: 'saved companion note', agentName: 'Prompt Settings Companion' },
+        });
+        const withNote = panel.buildPanelHtml();
+        expect(withNote).toContain('<formatted>saved companion note');
+        expect(withNote).toMatch(disclosure);
     });
 
     test('shows Message Inbox while suppressing empty no-message results', async () => {

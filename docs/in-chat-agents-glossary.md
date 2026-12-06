@@ -67,14 +67,16 @@ Companion cards also show these controls right on the card, and each change save
 
 | Control | What it does |
 | --- | --- |
-| **Keep in chat history** | Sends this companion's saved notes with later replies. |
-| **notes** box | How many of its most recent notes to keep. Leave it blank to keep all of them. Typing a number also switches **Keep in chat history** on. |
-| **at depth** box | Depth Insertion: how many messages up from the newest reply the kept-notes block sits. Setting a depth switches the kept notes to **One labelled block** and switches **Keep in chat history** on. Leave it blank to use the agent's Position and Depth fields under What it changes. |
+| **Keep this companion out of the chat prompt** | Pauses this companion's contributions to the main chat prompt. It can still run, remember its notes and show them where you chose. |
+| **Include note history in the prompt** | Sends this companion's saved history with later replies. For a tracker the switch reads **Include tracker history in the prompt**. |
+| **History count** | Shows **All** or **Latest N**. Leave the box blank for all completed notes. Typing a number also turns on history inclusion. |
+| **Block depth** | Counts messages back from the newest reply. Setting a depth chooses **One labelled block** and turns on history inclusion. Leave it blank to use the agent's Position and Depth fields under **What it changes**. |
+| **Include current notes in the prompt** | Sends the latest completed notes in a separate block. Set **Recent notes to include** from 1 to 10. |
 | **Connections** | Opens tick boxes for the other companions: **Runs after** (reads their latest notes first and runs again when they change), **Sends notes to** (they get this companion's latest note as extra context) and **Shares one request with** (runs with them in one request when their connections and models match). The line beside it sums up the current links. **More connection options** opens the full list with search. |
 
 ### Changing Several Agents
 
-Press **Select**, tick the agents you want, or use **Select filtered**. The bar then offers **Quick settings**, **Batch & connect**, **Keep in history** with a **notes** box (blank keeps all notes) and **Stop keeping**. **More changes** adds **Enable**, **Disable**, **On Companions** (lets the selected after-reply agents also work on companion notes), **System role**, **User role**, **To companion**, **Edit other properties** and **Delete**. **Edit other properties** only changes the fields you move off 'Don't change'.
+Press **Select**, tick the agents you want, or use **Select filtered**. The bar then offers **Quick settings**, **Batch & connect**, **Include note history** with a **History count** box (blank includes all completed notes) and **Stop including note history**. **More changes** adds **Enable**, **Disable**, **On Companions** (lets the selected after-reply agents also work on companion notes), **System role**, **User role**, **To companion**, **Edit other properties** and **Delete**. **Edit other properties** only changes the fields you move off 'Don't change'.
 
 ## Connections & Defaults
 
@@ -214,22 +216,20 @@ Tick **Include character card**, **Include persona**, **Include World Info**, **
 
 **Read its previous notes**: sends this companion's earlier notes back to it, so a tracker can update its last state instead of starting over. Empty or failed notes are skipped.
 
-### Notes It Remembers
+### What the Chat Model Sees
 
-**Keep in chat history**: sends saved notes to the main model with later replies. Read its previous notes is for the companion's own memory; this one is for the main model's. Also on the companion card, in the Select bar and in the Companion panel.
+**Keep this companion out of the chat prompt** pauses both history and current notes for this companion. It also pauses Plot Compass directions and Dice Roller results from that companion. The controls show your saved choices while paused. Switch it off to use those choices again. The preference covers old notes for the same Agent ID and travels with full account settings. Copies get their own Agent IDs and start with this switch off.
 
-**Notes to keep when not keeping all**: how many recent notes stay in history. **Keep all saved notes** keeps every one, which adds up fast in long chats.
+**Include note history in the prompt** sends completed notes to the main model with later replies. For a tracker it reads **Include tracker history in the prompt**. **History count** shows **All** or **Latest N**. **Include all completed notes** can add up fast in long chats. The Select bar's **Include note history** and **Stop including note history** set history for the selected companions.
 
-**Where kept notes go**: **Newest reply** attaches the kept notes to the latest reply, **Each note's own reply** leaves each note with the reply it came from, and **One labelled block** gathers them under `[<Name> - kept notes]`, placed with this agent's Position, Depth, Sent as and World Info fields under What it changes, or at its own depth with **Insert the block at depth**. Also in **Quick settings**.
+**Where kept notes go** offers **Newest reply**, **Each note's own reply** and **One labelled block**. A labelled block gathers notes under `[<Name> - kept notes]` using this agent's Position, Depth, Sent as and World Info fields under **What it changes**. **Block depth** overrides its position by counting messages back from the newest reply. On a card, setting a depth also chooses **One labelled block** and turns on history inclusion.
 
-**Insert the block at depth** (Depth Insertion): gives the labelled block its own depth instead of borrowing the agent's, counted as messages up from the newest reply. It only applies to **One labelled block**; setting a depth also switches the kept notes to a block and switches **Keep in chat history** on. Leave it blank to use the agent's Position and Depth fields under What it changes. Also in **Quick settings** and, as the **at depth** box, on the companion card and in the Companion panel.
+**Keep notes when the reply is hidden** keeps a note in prompt history after you hide the message it belongs to.
 
-**Keep notes when the reply is hidden**: keeps a note even after you hide the message it's attached to.
-
-**Feed recent notes into future generations**: slips recent notes into the main request using this agent's Position, Depth and Sent as from What it changes. **Recent notes to feed back** sets how many, 1 to 10.
+**Include current notes in the prompt** adds a separate block using this agent's Position, Depth and Sent as from **What it changes**. **Recent notes to include** sets how many, from 1 to 10, with a default of 1. Converting a tracker to a companion turns on current notes.
 
 > [!NOTE]
-> Feedback and Chat History are two routes for the same notes. Feedback puts them at a set position; Chat History carries them with the messages. A note already in Chat History isn't fed back again.
+> History and current notes can each contribute independently. When both switches are on, a note selected by both is sent once. **Keep this companion out of the chat prompt** pauses both.
 
 ### More Companion Options
 
@@ -298,7 +298,7 @@ You can drag the floating button to any edge. **Hide the floating button** hides
 | **Open full editor** (gear) | Opens its full editor. |
 | **Scroll to source message** | Jumps to the message the note belongs to. |
 
-Under each companion's note sit the same **Keep in chat history**, **notes**, **at depth** and **Connections** controls as on its card in the Agents list.
+Under each companion's note, open **What the chat model sees** to see its prompt settings. This section starts collapsed in the Companion panel. **Connections** opens separately. A companion kept out of the chat prompt can still display its notes here.
 
 Each companion also shows its message number, estimated **Input** and **Output** tokens and **Previous states** (every earlier note it wrote in this chat, 20 at a time: **Show older notes** loads the next 20). **Absorbed** means its message is hidden but the note still counts.
 
@@ -318,13 +318,13 @@ Some notes contain clickable choices. Clicking one puts its text in your message
 
 ### Notes Under Replies
 
-Companions set to **Show note card** put their note under the reply. Each card has **Regenerate companion note**, **Edit companion note**, **Copy companion note** and **Delete companion note**, plus **Send companion note to lorebook** for Lorebook Scout.
+Choose **Under replies** in **Show notes** to put the companion's note under the reply. Each card has **Regenerate companion note**, **Edit companion note**, **Copy companion note** and **Delete companion note**, plus **Send companion note to lorebook** for Lorebook Scout.
 
 ## Companion Activity
 
-Open it with **More tools → Companion activity**. It lists every companion with its settings as pills, lets you switch each one on or off, and offers **Keep in history**, **Run**, **Edit** and **To prompt or reply** per row. Prompt or reply agents that could become companions sit in their own section with **To companion**.
+Open it with **More tools → Companion activity**. Each row shows the companion's settings, a switch to turn it on or off, the **What the chat model sees** controls, and **Run**, **Window**, **Edit** and **To prompt or reply**. Prompt or reply agents that could become companions sit in their own section with **To companion**.
 
-The toolbar has **Run all**, **Run automatic**, **Run failed again**, **Clean up notes**, **Open Companion panel**, **Create companion** and **Draft with AI**. **Select** lets you batch or keep several companions at once, and **Reorder** changes their order. **Latest results** shows the 20 newest notes; click one to jump to its message.
+The toolbar has **Run all**, **Run automatic**, **Run failed again**, **Clean up notes**, **Open Companion panel**, **Create companion** and **Draft with AI**. Use **Select** to batch companions or change their history together with **Include note history** and **Stop including note history**. **Reorder** changes their order. **Latest results** shows the 20 newest notes. Click one to jump to its message.
 
 **Clean up notes** removes **Old notes** (keeps each companion's newest) or **Every note** from the companions you pick.
 

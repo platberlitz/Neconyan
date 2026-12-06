@@ -208,10 +208,10 @@ describe('in-chat agents generation UI wiring', () => {
         expect(editorTemplateSource).toContain('ica--editor-companion-contextRecipientAgentIds');
         expect(editorTemplateSource).toContain('ica--editor-companion-waitForDependencies');
         expect(editorTemplateSource).toContain('Wait for linked companions');
-        expect(editorTemplateSource).toContain('<span>Keep in chat</span>');
-        expect(editorTemplateSource).toContain('Notes to keep');
-        expect(editorTemplateSource).toContain('Keeps this agent\'s most recent notes in the AI\'s context. Only notes that finished generating are counted.');
-        expect(editorTemplateSource).toContain('<span>Keep all saved notes</span>');
+        expect(editorTemplateSource).toContain('Include note history in the prompt');
+        expect(editorTemplateSource).toContain('History count');
+        expect(editorTemplateSource).toContain('Choose all completed notes or set how many recent notes to include.');
+        expect(editorTemplateSource).toContain('<span>Include all completed notes</span>');
         expect(editorTemplateSource).toContain('<span>Keep notes when the reply is hidden</span>');
         // The depth input disables itself when "keep all" is on, so no prose warning is needed.
         expect(editorTemplateSource).not.toContain('Cannot be turned on with');
@@ -239,15 +239,16 @@ describe('in-chat agents generation UI wiring', () => {
 
         expect(indexSource).toContain('editorEl.find(\'#ica--editor-companion-includeInChatHistory\').prop(\'checked\', companion.includeInChatHistory);');
         expect(readSource).toContain('includeInChatHistory: root.find(\'#ica--editor-companion-includeInChatHistory\').prop(\'checked\')');
-        expect(readSource).toContain('chatHistoryDepth: Number(root.find(\'#ica--editor-companion-chatHistoryDepth\').val())');
+        expect(readSource).toContain('chatHistoryDepth: Number(historyCount.read())');
         expect(readSource).toContain('includeAllChatHistory: root.find(\'#ica--editor-companion-includeAllChatHistory\').prop(\'checked\')');
         expect(readSource).toContain('keepInChatHistoryWhenHostHidden: root.find(\'#ica--editor-companion-keepInChatHistoryWhenHostHidden\').prop(\'checked\')');
         expect(writeSource).toContain('editorEl.find(\'#ica--editor-companion-includeInChatHistory\').prop(\'checked\', nextCompanion.includeInChatHistory);');
-        expect(writeSource).toContain('editorEl.find(\'#ica--editor-companion-chatHistoryDepth\').val(nextCompanion.chatHistoryDepth);');
-        expect(writeSource).toContain('editorEl.find(\'#ica--editor-companion-includeAllChatHistory\').prop(\'checked\', nextCompanion.includeAllChatHistory);');
+        expect(writeSource).toContain('historyCount.write(nextCompanion.chatHistoryDepth);');
+        expect(indexSource).toContain('const allHistoryInput = editorEl.find(\'#ica--editor-companion-includeAllChatHistory\').prop(\'checked\', companion.includeAllChatHistory);');
+        expect(writeSource).toContain('allHistoryInput.prop(\'checked\', nextCompanion.includeAllChatHistory);');
         expect(writeSource).toContain('editorEl.find(\'#ica--editor-companion-keepInChatHistoryWhenHostHidden\').prop(\'checked\', nextCompanion.keepInChatHistoryWhenHostHidden);');
-        expect(indexSource).toContain('prop(\'disabled\', editorEl.find(\'#ica--editor-companion-includeAllChatHistory\').prop(\'checked\'))');
-        expect(indexSource).toContain('syncCompanionChatHistoryConfig(agent) > 0');
+        expect(indexSource).toContain('historyDepthInput.prop(\'disabled\', excluded || allHistoryInput.prop(\'checked\'));');
+        expect(getFunctionSource('saveEditorChanges')).toContain('syncCompanionChatHistoryConfig(draft) > 0');
         expect(coreScriptSource).toContain('const companionRewriteTarget = companionHistoryTarget');
         expect(coreScriptSource).toContain('const companionFeedbackTarget = companionHistoryTarget');
         expect(coreScriptSource).toContain('companionHistoryTarget: companionFeedbackTarget');
@@ -262,7 +263,7 @@ describe('in-chat agents generation UI wiring', () => {
         expect(coreScriptSource).toContain('visibleCompanionPolicyMessages = filterGroupPromptMessages(companionPolicyMessages)');
         expect(coreScriptSource).toContain('policyMessages: visibleCompanionPolicyMessages');
         expect(coreScriptSource.match(/companionHistoryTarget: companionRewriteTarget/g)).toHaveLength(2);
-        expect(coreScriptSource).toContain('hasCompanionChatHistoryForHiddenHost(x)');
+        expect(coreScriptSource).toContain('hasCompanionChatHistoryForHiddenHost(x, excludedCompanionPromptIds)');
         expect(coreScriptSource).toContain('consolidateCompanionChatHistory(companionCandidateMessages, companionChatHistory');
         expect(coreScriptSource).toContain('chatItem === consolidatedCompanionHistoryHost');
         expect(coreScriptSource).toContain('original: sourceMessage.is_system ? \'\' : sourceMessage.mes');
@@ -474,7 +475,7 @@ describe('in-chat agents generation UI wiring', () => {
         expect(bulkBar).toContain('id="ica--bulkEnable"');
         expect(bulkBar).toContain('id="ica--bulkDisable"');
         expect(bulkBar).toContain('id="ica--bulkHistory"');
-        expect(bulkBar).toContain('<span>Keep in chat</span>');
+        expect(bulkBar).toContain('<span>Include note history</span>');
 
         const enableStart = indexSource.indexOf('$(\'#ica--bulkEnable\').on(\'click\'');
         const enableEnd = indexSource.indexOf('$(\'#ica--bulkEnableOnCompanions\').on(\'click\'', enableStart);
