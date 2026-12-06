@@ -386,6 +386,7 @@ import { initMewmory, prepareMewmoryGeneration, validateMewmoryGeneration, updat
 import { cleanMewmoryCountView, finaliseMewmoryContext } from './scripts/mewmory/prompt-proof.js';
 import { ensureMewmoryMessageIds } from './scripts/mewmory/message-identity.js';
 import { buildAssistantKnowledge, getAssistantKnowledgeBudget, isNeconyanAssistant } from './scripts/neconyan-assistant-knowledge.js';
+import { resetMessageMenuViewport, revealMessageMenu } from './scripts/neconyan-message-menu-viewport.js';
 import { clearItemizedPrompts, deleteItemizedPromptForMessage, deleteItemizedPrompts, findItemizedPromptSet, restoreItemizedPrompts, initItemizedPrompts, itemizedParams, itemizedPrompts, loadItemizedPrompts, promptItemize, replaceItemizedPromptText, saveItemizedPrompts, swapItemizedPrompts } from './scripts/itemized-prompts.js';
 import { getSystemMessageByType, initSystemMessages, SAFETY_CHAT, sendSystemMessage, system_message_types, system_messages } from './scripts/system-messages.js';
 import { event_types, eventSource } from './scripts/events.js';
@@ -16699,7 +16700,8 @@ function closeExpandedMessageActionMenus() {
     $('.extraMesButtons.visible')
         .hide()
         .removeClass('visible')
-        .attr('aria-hidden', 'true');
+        .attr('aria-hidden', 'true')
+        .each((_, menu) => resetMessageMenuViewport(menu));
 
     $('.extraMesButtonsHint:hidden')
         .show()
@@ -23095,22 +23097,47 @@ jQuery(async function () {
         const $buttons = $hint.siblings('.extraMesButtons');
         prepareNeconyanMessageActions($hint.closest('.mes'));
         const expanded = !$buttons.hasClass('visible');
+        if (expanded) {
+            // Neconyan: the menu grows in flow under the message. That growth is the reader's own request,
+            // not new content landing at the bottom, so neither the chat load lock nor the resize observer
+            // may pin the chat to the bottom and push the menu's top edge under the top bar.
+            clearChatLoadBottomLock();
+            markReaderPreservingResizeBlock(getMessageBlockElement($hint.closest('.mes')[0]));
+        }
+
         $hint.attr('aria-expanded', String(expanded));
         $buttons.toggleClass('visible', expanded).attr('aria-hidden', String(!expanded))
             .css({ display: expanded ? 'flex' : 'none', opacity: 1 });
+
+        const menu = $buttons[0];
+        if (!(menu instanceof HTMLElement) || !menu.isConnected) {
+            return;
+        }
+
+        if (!expanded) {
+            resetMessageMenuViewport(menu);
+            return;
+        }
+
+        const reveal = () => revealMessageMenu(menu, document.getElementById('chat'), { onScroll: noteProgrammaticChatScroll });
+        reveal();
+        // iOS drops scrollTop writes made during a touch fling; repeat the reveal once the chat is still.
+        if (isChatTouchScrollInMotion()) {
+            runWhenChatScrollSettles(reveal, { isMoving: isChatTouchScrollInMotion });
+        }
     });
 
     $(document).on('click', function (event) {
         if (power_user.expand_message_actions || $(event.target).closest('.extraMesButtons, .extraMesButtonsHint').length) return;
         const $buttons = $('.extraMesButtons.visible');
-        $buttons.hide().removeClass('visible').attr('aria-hidden', 'true');
+        $buttons.hide().removeClass('visible').attr('aria-hidden', 'true').each((_, menu) => resetMessageMenuViewport(menu));
         $buttons.siblings('.extraMesButtonsHint').attr('aria-expanded', 'false');
     });
 
     $(document).on('keydown', '.extraMesButtons, .extraMesButtonsHint', function (event) {
         if (event.key !== 'Escape' || power_user.expand_message_actions) return;
         const $message = $(this).closest('.mes');
-        $message.find('.extraMesButtons').hide().removeClass('visible').attr('aria-hidden', 'true');
+        $message.find('.extraMesButtons').hide().removeClass('visible').attr('aria-hidden', 'true').each((_, menu) => resetMessageMenuViewport(menu));
         $message.find('.extraMesButtonsHint').attr('aria-expanded', 'false').trigger('focus');
         event.preventDefault();
         event.stopPropagation();
