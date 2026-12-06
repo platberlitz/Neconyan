@@ -21,6 +21,7 @@
 - In the **Companion** panel, expand **What the chat model sees** to choose whether to share tracker or note history, current notes or both. **Keep this companion out of the chat prompt** pauses sharing across your chats without stopping the companion or changing those choices.
 - On phones, the **Scratchpad** chat no longer jumps down while you read when the **History** link appears after saving an earlier avatar; it now shares a row with **Change** instead of adding a new one under the token count.
 - A quick second tap on the swipe arrows at the bottom of a chat is no longer ignored after switching **Response controls** or after the controls under the last reply move; the chat now stays at the bottom instead of stopping just above it.
+- **Quick Image Gen** now works with CivitAI straight after setup, with no separate server plugin to install; finished CivitAI images download instead of failing with a '502 UnexpectedRedirect' error, and **NanoGPT** images load from their new storage address instead of being refused as untrusted.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -45,6 +46,7 @@
 - PR #1133 (2026-12-06) `fix(scroll): keep finished roleplay replies in place under a still finger`
 - PR #1134 (2026-12-06) `fix(scratchpad): stop History pushing the phone chat down`
 - PR #1136 (2026-12-06) `fix(swipe): keep the chat at the bottom when response controls move`
+- PR #1137 (2026-12-06) `fix(quick-image-gen): bundle relay, handle redirects and trust R2 hosts`
 
 ## v1.6.2
 
