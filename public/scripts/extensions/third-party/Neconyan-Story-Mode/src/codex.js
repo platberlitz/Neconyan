@@ -1230,8 +1230,9 @@ export function mount(options = null) {
 export function onChatChanged() {
     // Story tools such as the passage bar also change the chat; the card stays while its name is still on the page.
     if (!cardAnchor?.isConnected) hideCard();
+    // A passage the host redrew (an edit closed, a swipe) lost its marks while the names stayed the same.
+    renderEntityMarks();
     if (highlightOn()) scheduleDataRefresh();
-    else renderEntityMarks();
 }
 
 export function unmount() {

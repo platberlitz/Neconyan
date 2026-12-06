@@ -251,6 +251,12 @@ describe('Story Studio Codex wiring', () => {
         expect(index).toContain('wiring.installStudioWiring({ getWorkshop })');
     });
 
+    it('marks a redrawn passage again without waiting for the next data refresh', () => {
+        const body = codex.slice(codex.indexOf('export function onChatChanged()'));
+        const handler = body.slice(0, body.indexOf('\n}\n'));
+        expect(handler).toContain('renderEntityMarks();\n    if (highlightOn()) scheduleDataRefresh();');
+    });
+
     it('writes lorebooks through the revision-guarded host save', () => {
         expect(codex).toContain('saveWorldInfo(book, data, true)');
         expect(codex).toContain('WORLDINFO_FORCE_ACTIVATE');
