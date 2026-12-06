@@ -278,11 +278,16 @@ test('parseCreatorLoreLookup handles prose prefills with stray braces, tight fen
     for (const reply of [
         `Sure! Let's pick {some note} and here is the JSON: ${payload}`,
         `Note: { draft\n${payload}`,
+        `Note: {\n${payload}`,
         `Note: [draft\n${payload}`,
         `Note: "draft\n${payload}`,
         `Here is my pick:\n\`\`\`json${payload}\`\`\``,
         `Sure! Let's pick {some note}:\n\`\`\`json\n${payload}\n\`\`\``,
         `<think>Check {draft} and {"entries":[]}</think>\n${payload}`,
+        `${payload} prose {`,
+        `${payload} prose [`,
+        `\`\`\`json\n${payload}\n\`\`\`\nnote {`,
+        `\`\`\`json\n${payload}\n\`\`\`\nnote [`,
     ]) {
         const parsed = parseCreatorLoreLookup(reply, lorebooks);
         assert.deepEqual(parsed.picks, expected, reply);
@@ -302,13 +307,19 @@ test('parseCreatorLoreLookup handles prose prefills with stray braces, tight fen
         assert.equal(parsed.unreadable, false, prefillText);
     }
 
-    for (const truncated of [
+    for (const broken of [
         '{"entries":[{"book":"Big book","uid":"big book#3"}',
         'Sure! Here is the JSON:\n{"entries":[{"book":"Big book","uid":"big book#3"}',
         '```json\n{"entries":[{"book":"Big book","uid":"big book#3"}\n```',
         'Note: { draft\n{"entries":[{"book":"Big book","uid":"big book#3"}',
+        '{"name":"A","nested":{"x":1}',
+        '{"meta": {"a": 1}, "broken": [1, 2,]}',
+        '{"meta": {"a": 1}, "name": "Alice" "age": 30}',
+        `{"broken": x, "later": ${payload}}`,
+        `[x, ${payload}]`,
+        '['.repeat(10000),
     ]) {
-        const parsed = parseCreatorLoreLookup(truncated, lorebooks);
-        assert.deepEqual(parsed, { picks: [], more: false, unreadable: true }, truncated);
+        const parsed = parseCreatorLoreLookup(broken, lorebooks);
+        assert.deepEqual(parsed, { picks: [], more: false, unreadable: true }, broken);
     }
 });

@@ -30,19 +30,25 @@ export function creatorFenceBody(text) {
 }
 
 const REASONING_TAGS = ['think', 'thinking', 'thought', 'reasoning'];
+const MAX_JSON_DEPTH = 1024;
 
 function stripLeadingReasoning(text) {
-    let current = text;
-    while (true) {
-        const trimmed = current.trimStart();
-        const lower = trimmed.slice(0, 11).toLowerCase();
-        const tag = REASONING_TAGS.find(name => lower.startsWith(`<${name}>`));
-        if (!tag) return current;
+    let pos = 0;
+    let lower = null;
+    while (pos < text.length) {
+        let start = pos;
+        while (start < text.length && (text[start] === ' ' || text[start] === '\n' || text[start] === '\r' || text[start] === '\t' || /\s/.test(text[start]))) start++;
+        if (start >= text.length || text[start] !== '<') break;
+        const head = text.slice(start, start + 11).toLowerCase();
+        const tag = REASONING_TAGS.find(name => head.startsWith(`<${name}>`));
+        if (!tag) break;
+        if (lower === null) lower = text.toLowerCase();
         const closeTag = `</${tag}>`;
-        const close = trimmed.toLowerCase().indexOf(closeTag, tag.length + 2);
+        const close = lower.indexOf(closeTag, start + tag.length + 2);
         if (close < 0) return '';
-        current = trimmed.slice(close + closeTag.length);
+        pos = close + closeTag.length;
     }
+    return pos === 0 ? text : text.slice(pos);
 }
 
 function skipJsonSpace(text, pos) {
@@ -127,15 +133,17 @@ function scanJsonLiteral(text, pos) {
 
 /**
  * Walks one JSON object or array from `start` in linear time. Distinguishes syntax errors inside
- * stray prose openers (`{ draft`, `{\n{`) from genuine EOF truncation (`{"a":{"b":1}`), so prose
- * braces never block a later complete value while cut-off outer containers still fail as incomplete.
+ * stray prose openers (`{ draft`, `{\n{`) from malformed outer JSON (`{"broken": x, "b": {"c": 1}}`)
+ * and genuine EOF truncation (`{"a":{"b":1}`), so prose braces never block a later complete value
+ * while broken or cut-off outer containers still fail as incomplete.
  * @param {string} text
  * @param {number} start
- * @returns {{ status: 'complete', end: number } | { status: 'truncated' } | { status: 'invalid', errorAt: number }}
+ * @returns {{ status: 'complete', end: number } | { status: 'truncated' } | { status: 'depth' } | { status: 'invalid', errorAt: number, committed: boolean }}
  */
 function scanJsonValue(text, start) {
     const stack = [{ type: text[start], state: 'first' }];
     let pos = start + 1;
+    let committed = false;
     while (stack.length > 0) {
         pos = skipJsonSpace(text, pos);
         if (pos >= text.length) return { status: 'truncated' };
@@ -145,60 +153,66 @@ function scanJsonValue(text, start) {
             if (frame.state === 'first' && ch === '}') {
                 stack.pop();
                 if (stack.length === 0) return { status: 'complete', end: pos };
+                committed = true;
                 pos++;
                 continue;
             }
-            if (ch !== '"') return { status: 'invalid', errorAt: pos };
+            if (ch !== '"') return { status: 'invalid', errorAt: pos, committed };
             const str = scanJsonString(text, pos);
-            if (str.status !== 'ok') return str;
+            if (str.status !== 'ok') return str.status === 'invalid' ? { ...str, committed } : str;
             frame.state = 'colon';
             pos = str.next;
             continue;
         }
         if (frame.state === 'colon') {
-            if (ch !== ':') return { status: 'invalid', errorAt: pos };
+            if (ch !== ':') return { status: 'invalid', errorAt: pos, committed };
             frame.state = 'value';
+            committed = true;
             pos++;
             continue;
         }
         if (frame.state === 'comma') {
             if (ch === ',') {
                 frame.state = frame.type === '{' ? 'key' : 'value';
+                committed = true;
                 pos++;
                 continue;
             }
             if ((frame.type === '{' && ch === '}') || (frame.type === '[' && ch === ']')) {
                 stack.pop();
                 if (stack.length === 0) return { status: 'complete', end: pos };
+                committed = true;
                 pos++;
                 continue;
             }
-            return { status: 'invalid', errorAt: pos };
+            return { status: 'invalid', errorAt: pos, committed };
         }
         if (frame.type === '[' && frame.state === 'first' && ch === ']') {
             stack.pop();
             if (stack.length === 0) return { status: 'complete', end: pos };
+            committed = true;
             pos++;
             continue;
         }
         frame.state = 'comma';
         if (ch === '{' || ch === '[') {
+            if (stack.length >= MAX_JSON_DEPTH) return { status: 'depth' };
             stack.push({ type: ch, state: 'first' });
             pos++;
         } else if (ch === '"') {
             const str = scanJsonString(text, pos);
-            if (str.status !== 'ok') return str;
+            if (str.status !== 'ok') return str.status === 'invalid' ? { ...str, committed } : str;
             pos = str.next;
         } else if (ch === '-' || (ch >= '0' && ch <= '9')) {
             const num = scanJsonNumber(text, pos);
-            if (num.status !== 'ok') return num;
+            if (num.status !== 'ok') return num.status === 'invalid' ? { ...num, committed } : num;
             pos = num.next;
         } else if (ch === 't' || ch === 'f' || ch === 'n') {
             const lit = scanJsonLiteral(text, pos);
-            if (lit.status !== 'ok') return lit;
+            if (lit.status !== 'ok') return lit.status === 'invalid' ? { ...lit, committed } : lit;
             pos = lit.next;
         } else {
-            return { status: 'invalid', errorAt: pos };
+            return { status: 'invalid', errorAt: pos, committed };
         }
     }
     return { status: 'truncated' };
@@ -207,30 +221,46 @@ function scanJsonValue(text, start) {
 function parseExtractedJson(text) {
     const candidates = [];
     let pos = 0;
-    let truncated = false;
+    let nextBrace = text.indexOf('{');
+    let nextBracket = text.indexOf('[');
+    let sawDepthError = false;
+    let sawInvalidOpener = false;
     while (pos < text.length) {
-        const brace = text.indexOf('{', pos);
-        const bracket = text.indexOf('[', pos);
-        const start = brace < 0 ? bracket : bracket < 0 ? brace : Math.min(brace, bracket);
+        if (nextBrace >= 0 && nextBrace < pos) nextBrace = text.indexOf('{', pos);
+        if (nextBracket >= 0 && nextBracket < pos) nextBracket = text.indexOf('[', pos);
+        const start = nextBrace < 0 ? nextBracket : nextBracket < 0 ? nextBrace : Math.min(nextBrace, nextBracket);
         if (start < 0) break;
         const scan = scanJsonValue(text, start);
         if (scan.status === 'complete') {
-            candidates.push(text.slice(start, scan.end + 1));
-            truncated = false;
+            const after = skipJsonSpace(text, scan.end + 1);
+            const nextCh = text[after];
+            if (nextCh !== '}' && nextCh !== ']' && !(sawInvalidOpener && nextCh === ',')) {
+                candidates.push(text.slice(start, scan.end + 1));
+            }
             pos = scan.end + 1;
         } else if (scan.status === 'truncated') {
-            truncated = true;
+            break;
+        } else if (scan.status === 'depth') {
+            sawDepthError = true;
             break;
         } else {
+            if (scan.committed) break;
+            sawInvalidOpener = true;
             pos = Math.max(start + 1, scan.errorAt);
         }
     }
-    if (!truncated) {
+    if (!sawDepthError) {
         for (let i = candidates.length - 1; i >= 0; i--) {
             try { return JSON.parse(candidates[i]); } catch { /* try an earlier value */ }
         }
     }
-    return JSON.parse(text);
+    if (sawDepthError) throw new SyntaxError('JSON nesting depth limit exceeded');
+    try {
+        return JSON.parse(text);
+    } catch (error) {
+        if (error instanceof SyntaxError) throw error;
+        throw new SyntaxError(error?.message || 'Invalid JSON');
+    }
 }
 
 /**
