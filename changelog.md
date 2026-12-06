@@ -30,6 +30,7 @@
 - PR #1121 (2026-12-05) `fix(scratchpad): make button pairs match in size`
 - PR #1123 (2026-12-05) `fix(scratchpad): keep quick prompts clear of the rail arrows`
 - PR #1124 (2026-12-05) `fix(i18n): translate the new Settings tabs and sections in 17 locales`
+- PR #1125 (2026-12-06) `test(e2e): fix nightly Settings sweep and rail order failures`
 
 ## v1.6.2
 
