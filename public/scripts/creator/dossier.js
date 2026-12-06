@@ -1,7 +1,7 @@
 import { creatorAssistantLorebooks, creatorLorebookNote, creatorProposal, PROPOSAL_FIELDS, creatorTextValue, validCreatorProposalValue } from './model.js';
 import { creatorGuidance } from './guidance.js';
 import { creatorTargetsSignature, creatorFormatFields, creatorTargetValue } from './formats.js';
-import { stripCreatorCodeFence } from './code-fence.js';
+import { parseCreatorJson } from './code-fence.js';
 
 export const DOSSIER_FIELDS = Object.freeze(['name', 'description', 'personality', 'scenario', 'first_mes', 'mes_example']);
 
@@ -26,9 +26,8 @@ ${creatorGuidance(draft)}` },
 }
 
 export function dossierProposal(draft, output, requested = DOSSIER_FIELDS) {
-    const text = stripCreatorCodeFence(output);
     let result;
-    try { result = JSON.parse(text); } catch { throw new Error('The model did not return complete card fields. Your dossier is unchanged; try converting again.'); }
+    try { result = parseCreatorJson(output); } catch { throw new Error('The model did not return complete card fields. Your dossier is unchanged; try converting again.'); }
     if (!result?.fields || typeof result.fields !== 'object' || Array.isArray(result.fields)) throw new Error('The model returned no card fields to review.');
     const entries = Object.entries(result.fields);
     if (!entries.length || entries.some(([field, value]) => !requested.includes(field) || !PROPOSAL_FIELDS.includes(field) || draft.locks.includes(field) || !validCreatorProposalValue(field, value))) throw new Error('The model returned an unrequested, locked or invalid field. Nothing was applied.');

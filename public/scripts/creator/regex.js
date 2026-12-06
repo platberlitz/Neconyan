@@ -2,7 +2,7 @@ import { sanitizeMessageHtml } from '../../script.js';
 import { element, button, textField } from './fields.js';
 import { creatorGuidance } from './guidance.js';
 import { requestCreatorReply } from './assistant.js';
-import { stripCreatorCodeFence } from './code-fence.js';
+import { parseCreatorJson } from './code-fence.js';
 
 export function previewCreatorRegex(pattern, replacement, sample) {
     if ([pattern, replacement, sample].some(value => typeof value !== 'string' || value.length > 100000)) throw new Error('Keep each preview field within 100,000 characters.');
@@ -36,7 +36,7 @@ export function renderPrettyHtml(workspace, main) {
                 { role: 'system', content: `Design one character-scoped regex display. Return only JSON {"name":"...","pattern":"/.../g","replacement":"HTML with $1 captures","sample":"example raw output","instructions":"exact output format to add to the character prompt"}. Keep the format and regex consistent. Use inline HTML/CSS, no scripts, frames, event handlers or external assets. Use var(--neco-*) theme colours with readable fallbacks, flexible widths, wrapping text and phone-safe layouts. Preserve captured text as text; avoid broad catch-all matching. Use plain class names in HTML, custom-prefixed names in any CSS selectors because chat sanitisation prefixes classes. Avoid macro evaluation in the pattern or replacement. ${creatorGuidance(source)}` },
                 { role: 'user', content: instruction },
             ], { signal: controller.signal, isCurrent });
-            const kit = JSON.parse(stripCreatorCodeFence(output));
+            const kit = parseCreatorJson(output);
             if (['name', 'pattern', 'replacement', 'sample', 'instructions'].some(key => typeof kit[key] !== 'string' || kit[key].length > 100000)) throw new Error('The model returned an incomplete display. Nothing was applied.');
             if (!isCurrent()) throw new Error('The display changed while Catelier was designing it. Your edits are kept and nothing was applied.');
             workspace.edit(next => { next.displayKit = kit; }, true);

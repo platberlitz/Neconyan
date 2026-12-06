@@ -147,7 +147,7 @@ async function sendCreatorReply(workspace, draft, messages, { signal, isCurrent,
             const onChunk = streaming ? chunk => {
                 workspace.session.assertOwner();
                 if (signal.aborted || !current()) throw new Error('Request cancelled. Nothing was applied.');
-                updateCreatorLiveReply(workspace, { text: joinCreatorPrefill(chunk.text, prefill.reply), reasoning: chunk.state?.reasoning || '', status: 'Receiving reply…' });
+                updateCreatorLiveReply(workspace, { text: joinCreatorPrefill(chunk.text, prefill), reasoning: chunk.state?.reasoning || '', status: 'Receiving reply…' });
             } : undefined;
             let result;
             if (!profile) result = await generateRawData({ prompt, prefill: prefill.text, responseLength: maxTokens, signal, cacheScope: 'auxiliary', literalPrompt: true, onChunk });
@@ -166,7 +166,7 @@ async function sendCreatorReply(workspace, draft, messages, { signal, isCurrent,
             if (isGenerationLengthFinish(result)) throw new Error('The model ran out of output space. Request a smaller change; nothing was applied.');
             const continuation = extractProfileResponseText(result, { preserveWhitespace: true });
             if (!continuation.trim()) throw new Error('The model returned no text. Check the connection and try again.');
-            const text = joinCreatorPrefill(continuation, prefill.reply);
+            const text = joinCreatorPrefill(continuation, prefill);
             assertCreatorReplyNotRefused(text, messages);
             if (streaming) updateCreatorLiveReply(workspace, { text });
             return text;

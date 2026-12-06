@@ -3,7 +3,7 @@ import { formatLocaleSlots } from '../localization-format.js';
 import { actionFeedback, element, button, textField } from './fields.js';
 import { requestCreatorReply } from './assistant.js';
 import { buildCreatorFieldRequest, acceptCreatorField, creatorFieldValue } from './field-generation.js';
-import { stripCreatorCodeFence } from './code-fence.js';
+import { parseCreatorJson } from './code-fence.js';
 
 export function attachCreatorGenerator(workspace, node, target) {
     let controller;
@@ -21,7 +21,7 @@ export function attachCreatorGenerator(workspace, node, target) {
             say('Generating a suggestion…');
             const output = await requestCreatorReply(workspace, source, messages, { signal: controller.signal, recovery: { kind: 'field', target }, referenceBooks, focus,
                 web: { text: `Research real-world background for the ${target} field of this character.` } });
-            const parsed = JSON.parse(stripCreatorCodeFence(output));
+            const parsed = parseCreatorJson(output);
             // Validate against the current draft before showing, and again when accepted.
             acceptCreatorField(workspace.session.draft, source, target, parsed.value);
             if (!node.isConnected) { workspace.status('The field page changed. Generate again on that page.'); return; }

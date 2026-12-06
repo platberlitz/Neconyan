@@ -1,1 +1,1 @@
-**Catelier** proposals work again when the model repeats your **Prefill** with different spacing or wraps its reply in a code fence, instead of reporting the reply as unfinished.
+**Catelier** proposals work with any **Prefill**: one that starts the reply with a line of prose, a reasoning block or part of the JSON, or one the model repeats with different spacing or wraps in a code fence, no longer leaves the reply reported as unfinished.

@@ -16,7 +16,7 @@ import { RULES as CHESS } from '../public/scripts/neconyan-conversation/games/ru
 import { RULES as PICROSS } from '../public/scripts/neconyan-conversation/games/rules/picross.js';
 import { RULES as MINESWEEPER } from '../public/scripts/neconyan-conversation/games/rules/minesweeper.js';
 import { extractHeuristicPurrksFromCard, normalizeChatPurrksState, ownPurrkStateValue } from '../public/scripts/purrks/model.js';
-import { hasCreatorLoreBrackets, stripCreatorCodeFence } from '../public/scripts/creator/code-fence.js';
+import { hasCreatorLoreBrackets, parseCreatorJson, stripCreatorCodeFence } from '../public/scripts/creator/code-fence.js';
 import { assertCreatorReplyNotRefused } from '../public/scripts/creator/refusal.js';
 import { isAcceptableCreatorMediaValue, isSafeCreatorImageDataUrl } from '../public/scripts/creator/media-url.js';
 import { createCreatorDraft, validateCreatorDraft } from '../public/scripts/creator/model.js';
@@ -161,6 +161,11 @@ describe('ReDoS: Purrks and Catelier', () => {
         expect(stripCreatorCodeFence('  ```JSON {"a":1} ```  ')).toBe('{"a":1}');
         expect(stripCreatorCodeFence('```\nplain\n```')).toBe('plain');
         expect(stripCreatorCodeFence('not fenced')).toBe('not fenced');
+        expect(parseCreatorJson('Sure! Here is the JSON:\n```json{"a":[1,2]}```')).toEqual({ a: [1, 2] });
+        expect(parseCreatorJson('Use {{char}} as written.\n{"a":1}')).toEqual({ a: 1 });
+        expect(() => parseCreatorJson('{"a":1')).toThrow(SyntaxError);
+        expect(() => parseCreatorJson('{"a":{"b":1}')).toThrow(SyntaxError);
+        expect(() => parseCreatorJson('A plain reply.')).toThrow(SyntaxError);
         expectFast('fence', () => stripCreatorCodeFence(`\`\`\`json${SPACES}x${SPACES}`));
         expectFast('fence-closed', () => stripCreatorCodeFence(`\`\`\`json${SPACES}x${SPACES}\`\`\``));
         expectFast('refusal', () => {
@@ -176,10 +181,12 @@ describe('ReDoS: Purrks and Catelier', () => {
     });
 
     test('Catelier sources no longer carry the backtracking fence regex', () => {
+        // The refusal guard keeps the whole reply as text when it is not JSON.
         for (const file of ['refusal', 'lore-proposals', 'dossier', 'conversion', 'regex', 'field-generator', 'questions', 'server-generation', 'portrait-prompt']) {
+            const helper = file === 'refusal' ? 'stripCreatorCodeFence' : 'parseCreatorJson';
             const text = source(`creator/${file}.js`);
             expect({ file, overlapping: text.includes('\\s*([\\s\\S]*?)\\s*') }).toEqual({ file, overlapping: false });
-            expect({ file, helper: text.includes('stripCreatorCodeFence') }).toEqual({ file, helper: true });
+            expect({ file, helper: text.includes(helper) }).toEqual({ file, helper: true });
         }
     });
 });

@@ -5,7 +5,7 @@ import { creatorTargetsSignature } from './formats.js';
 import { acceptCreatorField } from './field-generation.js';
 import { editCreatorDraft } from './model.js';
 import { parseCreatorLoreProposal, acceptCreatorLoreProposal } from './lore-proposals.js';
-import { stripCreatorCodeFence } from './code-fence.js';
+import { parseCreatorJson } from './code-fence.js';
 import { mergeCreatorServerProposal } from './server-merge.js';
 import { anyAbortSignal } from './abort-signals.js';
 import { renderCreatorWebSources } from './web-search.js';
@@ -16,7 +16,7 @@ export function recoverCreatorServerReply(draft, result) {
     const { source, recovery, text } = result;
     if (draft.id !== source?.id) throw new Error('Open the original draft before recovering this reply.');
     if (recovery.kind === 'field') {
-        const parsed = JSON.parse(stripCreatorCodeFence(text));
+        const parsed = parseCreatorJson(text);
         return acceptCreatorField(draft, source, recovery.target, parsed.value);
     }
     return editCreatorDraft(draft, next => {
