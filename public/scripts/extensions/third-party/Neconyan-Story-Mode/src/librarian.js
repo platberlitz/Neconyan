@@ -482,10 +482,11 @@ export async function saveStudioState(patch, { fetchImpl = globalThis.fetch, hea
 /** Writes the badge counts to `chat_metadata.story_mode.counts`. True when they changed. */
 export function syncCountsToMetadata(metadata, counts) {
     if (!metadata || typeof metadata !== 'object') return false;
-    const story = metadata.story_mode && typeof metadata.story_mode === 'object' ? metadata.story_mode : (metadata.story_mode = {});
     const next = { openContradictions: Math.trunc(counts?.openContradictions) || 0, pendingSuggestions: Math.trunc(counts?.pendingSuggestions) || 0 };
-    const previous = story.counts ?? {};
+    // Missing counts read as none, so opening a chat the Librarian never checked writes nothing.
+    const previous = metadata.story_mode?.counts ?? { openContradictions: 0, pendingSuggestions: 0 };
     if (previous.openContradictions === next.openContradictions && previous.pendingSuggestions === next.pendingSuggestions) return false;
+    const story = metadata.story_mode && typeof metadata.story_mode === 'object' ? metadata.story_mode : (metadata.story_mode = {});
     story.counts = next;
     return true;
 }
