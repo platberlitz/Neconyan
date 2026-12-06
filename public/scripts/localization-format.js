@@ -396,6 +396,14 @@ const interfaceCounts = {
         many: translate => translate('approximately ${0} tokens', 'scoped.count.tokens_approx_many'),
         other: translate => translate('approximately ${0} tokens', 'scoped.count.tokens_approx_other'),
     },
+    ica_latest_notes: {
+        zero: translate => translate('Latest ${0}', 'scoped.count.ica_latest_notes_zero'),
+        one: translate => translate('Latest ${0}', 'scoped.count.ica_latest_notes_one'),
+        two: translate => translate('Latest ${0}', 'scoped.count.ica_latest_notes_two'),
+        few: translate => translate('Latest ${0}', 'scoped.count.ica_latest_notes_few'),
+        many: translate => translate('Latest ${0}', 'scoped.count.ica_latest_notes_many'),
+        other: translate => translate('Latest ${0}', 'scoped.count.ica_latest_notes_other'),
+    },
 };
 
 // These Turkish count frames predate scoped keys. Each supplied noun or adjective

@@ -2,10 +2,15 @@ import { describe, test, expect, jest, beforeAll } from '@jest/globals';
 
 let agents = [];
 const excluded = new Set();
+let currentLocale = 'en';
+let translations = {};
 let quick;
 
 beforeAll(async () => {
-    await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ translate: text => text }));
+    await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+        getCurrentLocale: () => currentLocale,
+        translate: (text, key = null) => translations[key || text] ?? text,
+    }));
     await jest.unstable_mockModule('../public/scripts/utils.js', () => ({
         escapeHtml: value => String(value ?? '')
             .replace(/&/g, '&amp;')
@@ -286,5 +291,35 @@ describe('companion quick controls', () => {
 
         quick.setCompanionLinksOpen('card', 'a', false);
         expect(quick.getActiveCompanionLinkField('card', 'a')).toBe('dependencies');
+    });
+
+    test('describePausedCompanionSummary pluralises note history counts per active locale', () => {
+        const one = companion('a', 'Alpha', { includeInChatHistory: true, includeAllChatHistory: false, chatHistoryDepth: 1 });
+        const five = companion('a', 'Alpha', { includeInChatHistory: true, includeAllChatHistory: false, chatHistoryDepth: 5 });
+        try {
+            expect(quick.describePausedCompanionSummary(one, [])).toBe('Note history in the prompt: Latest 1');
+            expect(quick.describePausedCompanionSummary(five, [])).toBe('Note history in the prompt: Latest 5');
+
+            currentLocale = 'fr-fr';
+            translations = {
+                'Note history in the prompt: ${0}': 'Historique des notes dans le prompt : ${0}',
+                'scoped.count.ica_latest_notes_one': 'La dernière (${0})',
+                'scoped.count.ica_latest_notes_other': 'Les ${0} dernières',
+            };
+            expect(quick.describePausedCompanionSummary(one, [])).toBe('Historique des notes dans le prompt : La dernière (1)');
+            expect(quick.describePausedCompanionSummary(five, [])).toBe('Historique des notes dans le prompt : Les 5 dernières');
+
+            currentLocale = 'de-de';
+            translations = {
+                'Note history in the prompt: ${0}': 'Notizverlauf im Prompt: ${0}',
+                'scoped.count.ica_latest_notes_one': 'Die neueste Notiz (${0})',
+                'scoped.count.ica_latest_notes_other': 'Die neuesten ${0} Notizen',
+            };
+            expect(quick.describePausedCompanionSummary(one, [])).toBe('Notizverlauf im Prompt: Die neueste Notiz (1)');
+            expect(quick.describePausedCompanionSummary(five, [])).toBe('Notizverlauf im Prompt: Die neuesten 5 Notizen');
+        } finally {
+            currentLocale = 'en';
+            translations = {};
+        }
     });
 });

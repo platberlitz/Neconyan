@@ -3,13 +3,7 @@ import { expect } from '@playwright/test';
 import { addAgentFromLibrary, searchAgentList, showAllAgents } from './in-chat-agents-e2e-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 
-const companionPromptTranslations = {
-    'What the chat model sees': 'Sohbet modelinin gördükleri',
-    'History count': 'Geçmiş sayısı',
-    'Note history in the prompt: ${0}': 'Sohbet istemindeki not geçmişi: ${0}',
-    'Latest ${0}': 'Son ${0}',
-};
-const historyCount = root => root.getByRole('spinbutton', { name: companionPromptTranslations['History count'], exact: true });
+const historyCount = root => root.getByRole('spinbutton', { name: 'Geçmiş sayısı', exact: true });
 
 async function addFixtureTranslations(context, locale, translations) {
     if (!Object.keys(translations).length) return;
@@ -67,7 +61,7 @@ async function openMewmory(page) {
 for (const device of ['desktop', 'phone']) {
     test.describe(`on ${device}`, () => {
         test('M114: Turkish Agents and Dice Roller keep reviewed captions', async ({ app }) => {
-            const page = await openApp(app, 'tr-tr', { phone: device === 'phone', translations: companionPromptTranslations });
+            const page = await openApp(app, 'tr-tr', { phone: device === 'phone' });
             await openAgents(page);
             const id = await addAgentFromLibrary(page, 'tpl-dice-roller-companion', 'Dice Roller');
             const original = await page.evaluate(async id => {
@@ -128,7 +122,6 @@ async function pushRecall(page, retrieval) {
 async function openReturningCompanionAccount(app, { roleplay = true } = {}) {
     const account = await app.account({ contextOptions: { locale: 'tr-tr' } });
     await account.context.addInitScript(() => localStorage.setItem('language', 'tr-tr'));
-    await addFixtureTranslations(account.context, 'tr-tr', companionPromptTranslations);
     const page = await account.open({ workspace: false });
     await expect(page.locator('#ica--tracker-panel')).toBeAttached();
     await expect.poll(() => page.evaluate(async () => {
@@ -200,7 +193,7 @@ test('pre-Wave-2 Companion panel resolves names on direct opening and keeps link
     const disclosure = host.locator('details[data-quick-prompt-settings]');
     const summary = disclosure.locator(':scope > summary');
     const count = historyCount(disclosure);
-    await expect(summary).toHaveText(companionPromptTranslations['What the chat model sees']);
+    await expect(summary).toHaveText('Sohbet modelinin gördükleri');
     await expect(disclosure).toHaveJSProperty('open', false);
     await summary.click();
     await expect(count).toBeVisible();
@@ -249,13 +242,13 @@ test('pre-Wave-2 Companion cards, bulk actions and dashboard retain the named no
     await historyCount(card).press('Tab');
     await expect.poll(async () => (await readAgent('notes-host')).companion.chatHistoryDepth).toBe(5);
     await card.locator('.ica--card-toggle').click();
-    await expect(card.locator('.ica--companion-quick-paused-summary')).toContainText('Sohbet istemindeki not geçmişi: Son 5');
+    await expect(card.locator('.ica--companion-quick-paused-summary')).toContainText('Prompt\'taki not geçmişi: Son 5');
     await card.locator('.ica--card-toggle').click();
     await historyCount(card).fill('');
     await historyCount(card).press('Tab');
     await expect.poll(async () => (await readAgent('notes-host')).companion.includeAllChatHistory).toBe(true);
     await card.locator('.ica--card-toggle').click();
-    await expect(card.locator('.ica--companion-quick-paused-summary')).toContainText('Sohbet istemindeki not geçmişi: Tümü');
+    await expect(card.locator('.ica--companion-quick-paused-summary')).toContainText('Prompt\'taki not geçmişi: Tümü');
     await card.locator('.ica--card-toggle').click();
     await page.locator('#ica--selectMode').click();
     await card.locator('.ica--card-select').check();

@@ -1,5 +1,11 @@
 {
   "keys": [
+    "scoped.count.ica_latest_notes_few",
+    "scoped.count.ica_latest_notes_many",
+    "scoped.count.ica_latest_notes_one",
+    "scoped.count.ica_latest_notes_other",
+    "scoped.count.ica_latest_notes_two",
+    "scoped.count.ica_latest_notes_zero",
     "scoped.ica.kept_notes_label",
     "scoped.ica.kept_notes_count",
     "scoped.ica.panel_enable_agent",

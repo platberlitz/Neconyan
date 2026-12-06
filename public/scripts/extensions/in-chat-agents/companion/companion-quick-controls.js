@@ -1,5 +1,5 @@
-import { translate } from '../../../i18n.js';
-import { formatLocaleSlots } from '../../../localization-format.js';
+import { getCurrentLocale, translate } from '../../../i18n.js';
+import { formatInterfaceCount, formatLocaleSlots } from '../../../localization-format.js';
 import { escapeHtml } from '../../../utils.js';
 import { getAgents, getCompanionConfig, isCompanionAgent, isCompanionPromptExcluded, setCompanionPromptExcluded } from '../agent-store.js';
 import { getCompanionReferenceIds, isDiceRollerAgent } from './companion-shared.js';
@@ -9,7 +9,7 @@ export function getCompanionHistoryPromptLabel(category) {
 }
 
 function describeCompanionHistoryCount(all, count) {
-    return all ? translate('All') : formatLocaleSlots(translate('Latest ${0}'), count);
+    return all ? translate('All') : formatInterfaceCount('ica_latest_notes', count, { translate, getCurrentLocale });
 }
 
 /** Keep the bounded draft while an empty count field displays the All placeholder. */
