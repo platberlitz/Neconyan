@@ -15,6 +15,7 @@
 - In all 17 languages, the new **Settings** tabs now appear translated, including **Layout**, **Privacy & alerts** and **Account & data**, their section headings such as **Chat style**, **Memory saving** and **Reply streaming**, the pop-up position choices and the **Settings →** directions that point you to an option.
 - **Scratchpad** quick prompts now fade out before they reach a rail arrow on desktop and phone, so a prompt no longer shows partly hidden behind the arrow.
 - **Catelier** proposals work with any **Prefill**: one that starts the reply with a line of prose, a reasoning block or part of the JSON, or one the model repeats with different spacing or wraps in a code fence, no longer leaves the reply reported as unfinished.
+- On phones, **Catelier** no longer jumps the page down when **Cancel active request** appears or disappears while a reply is being written; the button now sits on its own row under **Review & save** and **Server requests**, and the section you are reading stays where you left it.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -33,6 +34,7 @@
 - PR #1124 (2026-12-05) `fix(i18n): translate the new Settings tabs and sections in 17 locales`
 - PR #1125 (2026-12-06) `test(e2e): fix nightly Settings sweep and rail order failures`
 - PR #1128 (2026-12-06) `fix(catelier): keep prefills from breaking proposal JSON`
+- PR #1131 (2026-12-06) `fix(catelier): stop the phone header pushing the reader down`
 
 ## v1.6.2
 
