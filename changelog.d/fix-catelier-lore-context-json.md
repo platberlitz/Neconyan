@@ -1,0 +1,1 @@
+**Catelier** lorebook lookups now work with any **Prefill** or surrounding prose too, including replies that carry a stray brace, a reasoning block or a tight code fence before the JSON, so matching entries are still pulled instead of being skipped as unreadable.

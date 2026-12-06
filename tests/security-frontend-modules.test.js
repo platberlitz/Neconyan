@@ -182,7 +182,7 @@ describe('ReDoS: Purrks and Catelier', () => {
 
     test('Catelier sources no longer carry the backtracking fence regex', () => {
         // The refusal guard keeps the whole reply as text when it is not JSON.
-        for (const file of ['refusal', 'lore-proposals', 'dossier', 'conversion', 'regex', 'field-generator', 'questions', 'server-generation', 'portrait-prompt']) {
+        for (const file of ['refusal', 'lore-proposals', 'lore-context', 'dossier', 'conversion', 'regex', 'field-generator', 'questions', 'server-generation', 'portrait-prompt']) {
             const helper = file === 'refusal' ? 'stripCreatorCodeFence' : 'parseCreatorJson';
             const text = source(`creator/${file}.js`);
             expect({ file, overlapping: text.includes('\\s*([\\s\\S]*?)\\s*') }).toEqual({ file, overlapping: false });

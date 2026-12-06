@@ -137,6 +137,54 @@ test('Catelier still reports truncated replies as incomplete and plain refusals 
     assert.doesNotThrow(() => assertCreatorReplyNotRefused(join('{"fields":{' + body, 'Sure! Here is the JSON:'), messages));
 });
 
+test('parseCreatorJson tolerates stray prose openers and reasoning while rejecting truncated JSON', () => {
+    for (const valid of [
+        'Sure! Let\'s pick {some note} and here is the JSON: {"entries": [1]}',
+        'Note: { draft\n{"entries": [1]}',
+        'Note: {\n{"entries": [1]}',
+        'Note: [draft\n{"entries": [1]}',
+        'Note: "draft\n{"entries": [1]}',
+        '<think>Consider {draft} and {"entries": []}</think>\n{"entries": [1]}',
+        '{"entries": [1]} prose {',
+        '{"entries": [1]} prose [',
+        '```json\n{"entries": [1]}\n```\nnote {',
+        '```json\n{"entries": [1]}\n```\nnote [',
+    ]) {
+        assert.deepEqual(parseCreatorJson(valid), { entries: [1] }, valid);
+    }
+
+    const many = Array.from({ length: 20 }, (_, index) => ({ index }));
+    assert.deepEqual(parseCreatorJson(`Sure!\n${JSON.stringify(many)}`), many);
+
+    for (const broken of [
+        'Note: }\n{"a":{"b":1}',
+        'Note: { draft\n{"a":{"b":1}',
+        '{"name":"A","nested":{"x":1}',
+        'Here is the proposal:\n```json\n{"fields":{"description":"cut off"}\n```',
+        '<think>{"entries": [1]}',
+        '{"meta": {"a": 1}, "broken": [1, 2,]}',
+        '{"meta": {"a": 1}, "name": "Alice" "age": 30}',
+        '{"broken": x, "later": {"b": 2}}',
+        '{"a": {"b": [1, 2,]}, "c": {"d": 3}}',
+        '[x, {"b": 2}]',
+        '{"entries": [1]}}',
+    ]) {
+        assert.throws(() => parseCreatorJson(broken), SyntaxError, broken);
+    }
+
+    // Pathological inputs stay linear-time and never throw RangeError.
+    const startedAt = performance.now();
+    for (const pathological of [
+        '['.repeat(10000),
+        '{"a":'.repeat(5000) + ' x',
+        '{'.repeat(200000),
+    ]) {
+        assert.throws(() => parseCreatorJson(pathological), err => err instanceof SyntaxError);
+    }
+    assert.deepEqual(parseCreatorJson('<think></think>'.repeat(5000) + '{"entries": [1]}'), { entries: [1] });
+    assert.equal(performance.now() - startedAt < 2000, true, 'pathological inputs complete in linear time');
+});
+
 test('Auxiliary streams report cumulative text and preserve length stops', async () => {
     const updates = [];
     const result = await collectGenerationStream(async function* () {
