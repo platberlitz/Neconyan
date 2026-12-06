@@ -341,6 +341,7 @@ export const refreshedKnowledgeCases = [
     ['How do I accept a rewrite from the Rewrite preview?', 'story.selection', 'Accept replaces only the selected words'],
     ['Can I set a Story Mode connection for Selection Tools only?', 'story.routing', 'Selection Tools (rewrites of a selected passage)'],
     ['What does Highlight names do in the Story Studio Codex?', 'story.codex', 'matching what the World Info scan sees'],
+    ['Can Search the Codex find the Author\'s Note in the Story Studio?', 'story.codex', 'Search the Codex also finds the Author\'s Note'],
     ['How do I ask the Writers\' Room about my story?', 'story.workshop', 'all three answer in turn'],
     ['How do I apply a Workshop suggestion with Preview & Apply?', 'story.workshop', 'Revision preview of suggested edits'],
     ['Where did the Story Studio Memory tab go?', 'story.codex', 'The old Memory tab is now Inspector → Librarian → Memory'],
