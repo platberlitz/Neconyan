@@ -60,7 +60,7 @@ test('The built-in relay answers its health check and rejects output addresses o
     }
     // A trailing dot on the host still names the provider's domain and is allowed there only.
     assert.equal(requireTrustedOutputUrl('civitai', 'https://image.civitai.com./a.jpg').hostname, 'image.civitai.com.');
-    for (const provider of ['civitai', 'replicate']) {
+    for (const provider of ['civitai', 'replicate', 'nanogpt']) {
         for (const suffix of PROVIDER_OUTPUT_HOST_SUFFIXES[provider]) {
             assert.equal(requireTrustedOutputUrl(provider, `https://sub.${suffix}/a.jpg`).hostname, `sub.${suffix}`);
         }
@@ -68,7 +68,10 @@ test('The built-in relay answers its health check and rejects output addresses o
     assert.throws(() => requireTrustedOutputUrl('civitai', 'https://localhost/a.jpg'), /Untrusted civitai output URL/);
     assert.throws(() => requireTrustedOutputUrl('replicate', 'https://image.civitai.com/a.jpg'), /Untrusted replicate output URL/);
     assert.throws(() => requireTrustedOutputUrl('civitai', 'https://replicate.delivery/a.jpg'), /Untrusted civitai output URL/);
-    assert.throws(() => requireTrustedOutputUrl('nanogpt', 'https://example.r2.cloudflarestorage.com/a.jpg'), /Unsupported provider/);
+    assert.throws(() => requireTrustedOutputUrl('civitai', 'https://example.r2.cloudflarestorage.com/a.jpg'), /Untrusted civitai output URL/);
+    assert.throws(() => requireTrustedOutputUrl('nanogpt', 'https://image.civitai.com/a.jpg'), /Untrusted nanogpt output URL/);
+    assert.throws(() => requireTrustedOutputUrl('openai', 'https://example.com/a.jpg'), /Unsupported provider/);
+    assert.throws(() => requireTrustedOutputUrl('unknown', 'https://example.com/a.jpg'), /Unsupported provider/);
     assert.equal(calls.length, 0);
 });
 
@@ -77,6 +80,7 @@ test('The default router is mounted ready to use', () => {
     assert.ok(quickImageGenRelayRouter.stack.some(layer => layer.route?.path === '/healthz'));
     assert.ok(quickImageGenRelayRouter.stack.some(layer => layer.route?.path === '/civitai'));
     assert.ok(quickImageGenRelayRouter.stack.some(layer => layer.route?.path === '/replicate'));
+    assert.ok(quickImageGenRelayRouter.stack.some(layer => layer.route?.path === '/nanogpt'));
 });
 
 test('CivitAI workflow calls go to the fixed API origin with the Bearer key and return the upstream status', async t => {
@@ -287,6 +291,108 @@ test('Replicate calls use the Bearer scheme and only its own output domains', as
     assert.equal(unknown.status, 400);
     const unknownProvider = await post('/openai', { action: 'createWorkflow', apiKey: 'k' });
     assert.equal(unknownProvider.status, 404);
+    const unknownRoute = await post('/unknown', { action: 'getOutput', url: 'https://example.com/a.jpg' });
+    assert.equal(unknownRoute.status, 404);
+});
+
+test('NanoGPT output relay preserves signed R2 query params, never sends Authorization, and validates actions, hosts, redirects and MIME types', async t => {
+    const signedR2Url = 'https://a1b2c3d4e5f6.r2.cloudflarestorage.com/nanogpt/images/out-1.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=key%2F20261206%2Fauto%2Fs3%2Faws4_request&X-Amz-Signature=sig987';
+    const nanogptUrl = 'https://nano-gpt.com/files/out-1.jpg?token=abc';
+    const redirectR2Url = 'https://bucket.r2.cloudflarestorage.com/final.jpg?X-Amz-Signature=hop1';
+
+    // Signed R2 URL succeeds without apiKey, preserves query parameters, and sends zero Authorization header even if apiKey is supplied.
+    {
+        const { post, calls } = await serve(t, () => image(PNG, 200, { 'Content-Type': 'image/jpeg' }));
+        const noKey = await post('/nanogpt', { action: 'getOutput', url: signedR2Url });
+        assert.equal(noKey.status, 200);
+        assert.equal(noKey.headers.get('content-type'), 'image/jpeg');
+        assert.equal(noKey.headers.get('cache-control'), 'no-store');
+        assert.deepEqual(Buffer.from(await noKey.arrayBuffer()), PNG);
+
+        const withSuppliedKey = await post('/nanogpt', {
+            action: 'getOutput',
+            apiKey: 'secret-nanogpt-key',
+            sendOutputAuthorization: true,
+            url: nanogptUrl,
+        });
+        assert.equal(withSuppliedKey.status, 200);
+
+        const withOutputUrlField = await post('/nanogpt', {
+            action: 'getOutput',
+            outputUrl: signedR2Url,
+        });
+        assert.equal(withOutputUrlField.status, 200);
+
+        assert.deepEqual(calls.map(call => [call.url, call.authorization, call.init.redirect]), [
+            [signedR2Url, '', 'manual'],
+            [nanogptUrl, '', 'manual'],
+            [signedR2Url, '', 'manual'],
+        ]);
+    }
+
+    // Trusted redirect hops stay within NanoGPT output domains and never receive Authorization.
+    {
+        const { post, calls } = await serve(t, (call) => {
+            if (call.url === nanogptUrl) return redirect(redirectR2Url, 302);
+            if (call.url === redirectR2Url) return image(PNG, 200, { 'Content-Type': 'image/png' });
+            throw new Error(`unexpected ${call.url}`);
+        });
+        const response = await post('/nanogpt', { action: 'getOutput', apiKey: 'secret', url: nanogptUrl });
+        assert.equal(response.status, 200);
+        assert.equal(response.headers.get('content-type'), 'image/png');
+        assert.deepEqual(calls.map(call => [call.url, call.authorization]), [
+            [nanogptUrl, ''],
+            [redirectR2Url, ''],
+        ]);
+    }
+
+    // Untrusted redirect targets are rejected before being contacted.
+    for (const badRedirect of [
+        'https://evil.example/steal.jpg',
+        'https://r2.cloudflarestorage.com.evil.example/steal.jpg',
+        'http://bucket.r2.cloudflarestorage.com/steal.jpg',
+        'https://127.0.0.1/steal.jpg',
+        'https://image.civitai.com/steal.jpg',
+    ]) {
+        const { post, calls } = await serve(t, () => redirect(badRedirect, 302));
+        const response = await post('/nanogpt', { action: 'getOutput', url: signedR2Url });
+        assert.equal(response.status, 502, badRedirect);
+        assert.match((await response.json()).error, /untrusted host/i);
+        assert.deepEqual(calls.map(call => call.url), [signedR2Url]);
+    }
+
+    // Untrusted hosts and non-getOutput actions are rejected before contacting any upstream host.
+    {
+        const { post, calls } = await serve(t, () => { throw new Error('upstream must not be contacted'); });
+        for (const badUrl of [
+            'https://evil.example/x.jpg',
+            'https://r2.cloudflarestorage.com.evil.example/x.jpg',
+            'http://a1b2c3.r2.cloudflarestorage.com/x.jpg',
+            'https://user:pass@a1b2c3.r2.cloudflarestorage.com/x.jpg',
+            'https://127.0.0.1/x.jpg',
+            'https://image.civitai.com/x.jpg',
+        ]) {
+            const response = await post('/nanogpt', { action: 'getOutput', url: badUrl });
+            assert.equal(response.status, 400, badUrl);
+        }
+        for (const badAction of ['createWorkflow', 'createImage', 'getPrediction', 'proxy']) {
+            const response = await post('/nanogpt', { action: badAction, url: signedR2Url });
+            assert.equal(response.status, 400, badAction);
+            assert.match((await response.json()).error, /Unsupported NanoGPT action/);
+        }
+        assert.equal(calls.length, 0);
+    }
+
+    // SVG and non-image responses are rejected with 502.
+    {
+        const { post } = await serve(t, () => new Response('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', {
+            status: 200,
+            headers: { 'Content-Type': 'image/svg+xml' },
+        }));
+        const response = await post('/nanogpt', { action: 'getOutput', url: signedR2Url });
+        assert.equal(response.status, 502);
+        assert.match((await response.json()).error, /did not return an image/i);
+    }
 });
 
 test('Relay request bodies are bounded JSON objects', async t => {

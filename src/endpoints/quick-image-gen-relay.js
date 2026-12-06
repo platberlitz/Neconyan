@@ -1,8 +1,8 @@
-// Quick Image Gen relay: same-origin routes that carry CivitAI and Replicate
-// requests for the browser when the CORS proxy cannot forward their
-// Authorization header. Only fixed provider API origins and provider output
-// hosts are ever contacted from here, and a provider API key travels only to
-// its own API origin.
+// Quick Image Gen relay: same-origin routes that carry CivitAI, Replicate,
+// and NanoGPT output requests for the browser when direct CORS or proxy
+// forwarding is unavailable. Only fixed provider API origins and provider
+// output hosts are ever contacted from here, and a provider API key travels
+// only to its own API origin (never for NanoGPT).
 import express from 'express';
 import { PROVIDER_OUTPUT_HOST_SUFFIXES } from '../../public/scripts/extensions/quick-image-gen/lib/hosted-provider.js';
 import { MAX_IMAGE_BYTES, readResponseArrayBuffer, readResponseText } from '../../public/scripts/extensions/quick-image-gen/lib/security.js';
@@ -27,7 +27,7 @@ const API_ORIGINS = Object.freeze({
     replicate: 'https://api.replicate.com',
 });
 
-const PROVIDER_LABELS = Object.freeze({ civitai: 'CivitAI', replicate: 'Replicate' });
+const PROVIDER_LABELS = Object.freeze({ civitai: 'CivitAI', replicate: 'Replicate', nanogpt: 'NanoGPT' });
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const ALLOWED_IMAGE_MIME_TYPES = new Set([
     'image/png',
@@ -77,7 +77,7 @@ function isJsonMediaType(value) {
  * @returns {URL} Parsed output URL
  */
 export function requireTrustedOutputUrl(provider, value) {
-    const suffixes = Object.hasOwn(API_ORIGINS, provider) ? PROVIDER_OUTPUT_HOST_SUFFIXES[provider] : null;
+    const suffixes = Object.hasOwn(PROVIDER_LABELS, provider) ? PROVIDER_OUTPUT_HOST_SUFFIXES[provider] : null;
     if (!Array.isArray(suffixes) || suffixes.length === 0) throw httpError(400, `Unsupported provider: ${provider}`);
     const raw = requireBoundedString(value, 'url', MAX_OUTPUT_URL_BYTES);
     let parsed;
@@ -273,11 +273,12 @@ export function createQuickImageGenRelayRouter({ fetchImpl, apiOrigins = API_ORI
      */
     async function fetchOutput({ signal }, url, provider, authorization) {
         const label = PROVIDER_LABELS[provider];
+        const apiOrigin = Object.hasOwn(apiOrigins, provider) ? apiOrigins[provider] : null;
         let current = url;
-        let leftApiOrigin = current.origin !== apiOrigins[provider];
+        let leftApiOrigin = !apiOrigin || current.origin !== apiOrigin;
         for (let hop = 0; ; hop++) {
             // The key goes only to the provider's own API origin, and never after leaving it.
-            const sendAuthorization = authorization && !leftApiOrigin && current.origin === apiOrigins[provider];
+            const sendAuthorization = Boolean(apiOrigin && authorization && !leftApiOrigin && current.origin === apiOrigin);
             const response = await upstreamFetch(current.href, {
                 headers: {
                     'Accept': 'image/*,application/octet-stream',
@@ -298,7 +299,7 @@ export function createQuickImageGenRelayRouter({ fetchImpl, apiOrigins = API_ORI
             } catch {
                 throw httpError(502, `${label} output redirected to an untrusted host`);
             }
-            if (destination.origin !== apiOrigins[provider]) leftApiOrigin = true;
+            if (!apiOrigin || destination.origin !== apiOrigin) leftApiOrigin = true;
             current = destination;
         }
     }
@@ -377,6 +378,16 @@ export function createQuickImageGenRelayRouter({ fetchImpl, apiOrigins = API_ORI
         throw httpError(400, `Unsupported Replicate action: ${action}`);
     }
 
+    async function handleNanogpt(req, res) {
+        const action = requireBoundedString(req.body.action, 'action', MAX_ACTION_BYTES);
+        if (action !== 'getOutput') {
+            throw httpError(400, `Unsupported NanoGPT action: ${action}`);
+        }
+        const rawUrl = req.body.url !== undefined ? req.body.url : req.body.outputUrl;
+        const url = requireTrustedOutputUrl('nanogpt', rawUrl);
+        return relayImage(req, res, 'nanogpt', url, null);
+    }
+
     const route = (handler) => (req, res) => handler(req, res).catch((error) => {
         sendJson(res, error.status || 500, { error: error.message || 'Quick Image Gen relay request failed' });
     });
@@ -401,6 +412,7 @@ export function createQuickImageGenRelayRouter({ fetchImpl, apiOrigins = API_ORI
     const guards = [limitConcurrency, express.json({ limit: MAX_RELAY_REQUEST_BYTES, inflate: false, type: (req) => isJsonMediaType(req.get('content-type')) }), requireJson];
     router.post('/civitai', ...guards, route(handleCivitai));
     router.post('/replicate', ...guards, route(handleReplicate));
+    router.post('/nanogpt', ...guards, route(handleNanogpt));
     router.use(parserErrors);
     return router;
 }
