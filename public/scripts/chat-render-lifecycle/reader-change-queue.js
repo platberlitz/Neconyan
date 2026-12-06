@@ -74,10 +74,15 @@ export function createChatReaderChangeQueue({
      * Moves the chat by a height change above the reader: at once, or once a
      * touch scroll stops, since iOS drops scroll writes during a drag.
      * @param {number} delta
+     * @param {object} [options]
+     * @param {boolean} [options.immediate] Apply now: no drag or momentum is moving the chat, and the
+     * delta was measured from the reader's place as it is, so held corrections are already in it.
      */
-    function shift(delta) {
-        if (!Number.isFinite(delta) || Math.abs(delta) < 0.01) return;
-        if (!isTouchScrollInMotion()) {
+    function shift(delta, { immediate = false } = {}) {
+        if (!Number.isFinite(delta)) return;
+        if (immediate) pendingShift = 0;
+        if (Math.abs(delta) < 0.01) return;
+        if (immediate || !isTouchScrollInMotion()) {
             const element = getScrollElement();
             if (element) applyScrollDelta(element, delta);
             return;

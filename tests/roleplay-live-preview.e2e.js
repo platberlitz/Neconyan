@@ -367,7 +367,7 @@ for (const phone of [true, false]) {
         await expect(page.locator('#neconyan-roleplay-preview')).toHaveCount(0);
     });
 
-    test(`aggressive unloading keeps the finished reply at the reading position on ${viewport}`, async ({ app }) => {
+    for (const finger of ['held', 'lifted']) test(`aggressive unloading keeps the finished reply at the reading position with the finger ${finger} on ${viewport}`, async ({ app }) => {
         const page = await openPreview(app, phone);
         await page.evaluate(() => {
             const settings = window.SillyTavern.getContext().powerUserSettings;
@@ -387,12 +387,13 @@ for (const phone of [true, false]) {
             const response = await route.fetch();
             await route.fulfill({ response, json: saved });
         });
-        const before = await page.evaluate(async () => {
+        const before = await page.evaluate(async finger => {
             const chat = document.querySelector('#chat');
             const preview = document.querySelector('#neconyan-roleplay-preview .mes_text');
             chat.dispatchEvent(new Event('touchstart', { bubbles: true }));
             chat.dispatchEvent(new Event('wheel', { bubbles: true }));
             chat.scrollTop += preview.getBoundingClientRect().top - chat.getBoundingClientRect().top - 20;
+            if (finger === 'lifted') chat.dispatchEvent(new Event('touchend', { bubbles: true }));
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
             const { finishedReplyReadingAnchor } = await import('/scripts/neconyan-conversation/roleplay-workflows.js');
             const { keepChatReadingPositionOnNextLoad, refreshCurrentChatFromSaved } = await import('/script.js');
@@ -400,11 +401,13 @@ for (const phone of [true, false]) {
             const distanceFromBottom = chat.scrollHeight - chat.clientHeight - chat.scrollTop;
             window.stopLivePreview.freeze();
             keepChatReadingPositionOnNextLoad(anchor);
+            const startedAt = performance.now();
             await refreshCurrentChatFromSaved();
+            const handoverMs = performance.now() - startedAt;
             window.stopLivePreview();
-            return { offsetTop: anchor.offsetTop, distanceFromBottom };
-        });
-        await page.screenshot({ path: `../screenshots/completed-reply-${viewport}-${process.env.NECONYAN_SCREENSHOT_PHASE || 'after'}.png`, scale: 'css' });
+            return { offsetTop: anchor.offsetTop, distanceFromBottom, handoverMs };
+        }, finger);
+        await page.screenshot({ path: `../screenshots/completed-reply-${finger}-${viewport}-${process.env.NECONYAN_SCREENSHOT_PHASE || 'after'}.png`, scale: 'css' });
         expect(before.distanceFromBottom).toBeGreaterThan(500);
         await expect(page.locator('#chat .mes[mesid="30"]')).toContainText(reply);
         await expect(page.locator('#chat .mes[mesid]')).toHaveCount(5);
@@ -414,7 +417,10 @@ for (const phone of [true, false]) {
             return { offsetTop: element.getBoundingClientRect().top - chat.getBoundingClientRect().top,
                 display: getComputedStyle(element).display, height: element.getBoundingClientRect().height };
         });
+        test.info().annotations.push({ type: 'handover', description: `${Math.round(before.handoverMs)} ms, moved ${Math.round(after.offsetTop - before.offsetTop)} px` });
         expect(Math.abs(after.offsetTop - before.offsetTop)).toBeLessThan(3);
+        // A finger resting on the chat is not a scroll in motion, so the saved reply replaces the preview without waiting it out.
+        expect(before.handoverMs).toBeLessThan(3000);
         expect(after.display).not.toBe('none');
         expect(after.height).toBeGreaterThan(500);
     });

@@ -902,12 +902,16 @@ function noteProgrammaticChatScroll(now = Date.now(), durationMs = 80) {
     programmaticChatScrollUntil = Math.max(programmaticChatScrollUntil, now + durationMs);
 }
 
-// A finger on the chat, a touch/wheel input that just ended, or momentum still running counts as moving.
-export function isChatScrollInMotion(now = Date.now()) {
-    if (chatScrollTouchActive) return true;
+// A touch/wheel input that just ended, or a drag or momentum still scrolling the chat. A finger resting still does not count.
+function isChatScrollMoving(now = Date.now()) {
     if (now - lastChatScrollInputAt < CHAT_SCROLL_SETTLE_QUIET_MS) return true;
     return now - lastChatScrollInputAt < CHAT_SCROLL_SETTLE_INPUT_WINDOW_MS
         && now - lastChatScrollEventAt < CHAT_SCROLL_SETTLE_QUIET_MS;
+}
+
+// A finger on the chat, a touch/wheel input that just ended, or momentum still running counts as moving.
+export function isChatScrollInMotion(now = Date.now()) {
+    return chatScrollTouchActive || isChatScrollMoving(now);
 }
 
 // True once the reader has scrolled away from the newest message and is still away from it.
@@ -921,13 +925,16 @@ export function isChatScrollLockedAboveBottom() {
  * momentum scroll, so the anchor restore would be lost and the chat would jump.
  * Runs at once when the chat is still; gives up waiting after a few seconds.
  * @param {() => void} callback Change to apply.
+ * @param {object} [options]
+ * @param {(now: number) => boolean} [options.isMoving] What counts as the chat still moving.
+ * @param {number} [options.deadline] Time to stop waiting, shared by several waits for one change.
  */
-export function runWhenChatScrollSettles(callback) {
+export function runWhenChatScrollSettles(callback, { isMoving = isChatScrollInMotion, deadline } = {}) {
     if (typeof callback !== 'function') return;
-    const startedAt = Date.now();
+    const giveUpAt = deadline ?? Date.now() + CHAT_SCROLL_SETTLE_MAX_WAIT_MS;
     const attempt = () => {
         const now = Date.now();
-        if (isChatScrollInMotion(now) && now - startedAt < CHAT_SCROLL_SETTLE_MAX_WAIT_MS) {
+        if (isMoving(now) && now < giveUpAt) {
             setTimeout(attempt, CHAT_SCROLL_SETTLE_QUIET_MS);
             return;
         }
@@ -968,9 +975,10 @@ function runWhenChatTouchScrollStops(callback) {
  * correction at once; iOS drops scrollTop writes during a drag or momentum, so
  * touch scrolls collect the change and apply it once the scroll stops.
  * @param {number} shift Pixels the content moved down (negative: up).
+ * @param {{ immediate?: boolean }} [options] immediate: apply now, as no drag or momentum is moving the chat.
  */
-function shiftChatForChangeAboveReader(shift) {
-    chatReaderChangeQueue.shift(shift);
+function shiftChatForChangeAboveReader(shift, options) {
+    chatReaderChangeQueue.shift(shift, options);
 }
 
 const chatReaderChangeQueue = createChatReaderChangeQueue({
@@ -3143,11 +3151,13 @@ function captureVisibleChatMessageAnchor() {
 
 // Measured straight after the change, so the shift is the change alone; a touch
 // scroll in progress takes it once it stops rather than losing it.
-function restoreVisibleChatMessageAnchor(anchor) {
+// options.immediate applies it now, for a redraw that already happened under a
+// finger resting still: waiting for it to lift would leave other words there.
+function restoreVisibleChatMessageAnchor(anchor, options) {
     const scrollElement = chatElement[0];
     const shift = measureVisibleMessageAnchorShift(scrollElement, anchor);
     if (shift === null) return false;
-    shiftChatForChangeAboveReader(shift);
+    shiftChatForChangeAboveReader(shift, options);
     syncChatBlockHeightsAboveViewport();
     return true;
 }
@@ -3221,7 +3231,7 @@ function holdChatReloadReadingAnchor(anchor, isCurrent) {
     // A newer hold owns the viewport from here on; an older release must not
     // remove the newer listeners or stop its frames.
     stopChatReloadReadingAnchorHold();
-    if (!restoreVisibleChatMessageAnchor(anchor)) return false;
+    if (!restoreVisibleChatMessageAnchor(anchor, { immediate: !isChatScrollMoving() })) return false;
     clearChatLoadBottomLock();
     mobileChatBottomPinUntil = 0;
     // Companion cards and media settle after the rebuild; hold the place until the reader moves or sends.
@@ -5706,11 +5716,14 @@ const SAME_CHAT_REFRESH = Object.freeze({ sameChat: true });
 
 async function adoptSavedChatTail(signal) {
     // A finger still dragging or flinging the chat drops scroll corrections on
-    // iPhones. Swap the rows once it stops moving (bounded by runWhenChatScrollSettles).
+    // iPhones. Swap the rows once it stops moving; a finger resting still is no
+    // reason to wait. Both waits below share one deadline, so the reply is held
+    // back by one bounded wait at most.
     const initialScrollVersion = chatScrollVersion;
     const initialScrollTop = chatElement[0]?.scrollTop;
-    if (isChatScrollInMotion() || isChatTouchScrollInMotion()) {
-        await new Promise(resolve => runWhenChatScrollSettles(resolve));
+    const settleOptions = { isMoving: isChatScrollMoving, deadline: Date.now() + CHAT_SCROLL_SETTLE_MAX_WAIT_MS };
+    if (isChatScrollMoving()) {
+        await new Promise(resolve => runWhenChatScrollSettles(resolve, settleOptions));
         signal?.throwIfAborted();
     }
     const characterId = this_chid;
@@ -5739,10 +5752,10 @@ async function adoptSavedChatTail(signal) {
     await loadItemizedPrompts(chatId);
     signal?.throwIfAborted();
     if (!isCurrent()) return true;
-    // Wait again if the reader started scrolling or touching the chat while the
-    // saved messages were fetched, so replacing rows does not jump mid-scroll.
-    if (isChatScrollInMotion() || isChatTouchScrollInMotion()) {
-        await new Promise(resolve => runWhenChatScrollSettles(resolve));
+    // Wait again if the reader started scrolling the chat while the saved
+    // messages were fetched, so replacing rows does not jump mid-scroll.
+    if (isChatScrollMoving()) {
+        await new Promise(resolve => runWhenChatScrollSettles(resolve, settleOptions));
         signal?.throwIfAborted();
         if (!isCurrent() || generation !== chatGeneration) return true;
     }
@@ -5860,7 +5873,7 @@ async function adoptSavedChatTail(signal) {
             });
         }
         // Put the same words back in the task that swapped the rows.
-        if (remeasured) restoreVisibleChatMessageAnchor(readingAnchor);
+        if (remeasured) restoreVisibleChatMessageAnchor(readingAnchor, { immediate: !isChatScrollMoving() });
         if (savedRow) syncRoleplayReplacementReserve(savedRow);
         remeasured = false;
     };
@@ -5882,7 +5895,7 @@ async function adoptSavedChatTail(signal) {
     syncRenderedChatLastMessageClass();
     syncChatHistoryWindowControls();
     refreshSwipeButtons();
-    if (!readerMoved && !isChatScrollInMotion() && !(readingAnchor && holdChatReloadReadingAnchor(readingAnchor, isCurrent)) && wasNearBottom) {
+    if (!readerMoved && !isChatScrollMoving() && !(readingAnchor && holdChatReloadReadingAnchor(readingAnchor, isCurrent)) && wasNearBottom) {
         scrollLoadedChatToBottomThroughLifecycle(isCurrent);
     }
 

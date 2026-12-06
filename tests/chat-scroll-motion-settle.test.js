@@ -14,7 +14,7 @@ function extractSlice(startMarker, endMarker) {
     return scriptSource.slice(start, end);
 }
 
-function createScrollMotionHarness() {
+function createScrollMotionHarness({ timersAdvanceClock = false } = {}) {
     let now = 10_000;
     const motionSlice = extractSlice(
         'const CHAT_SCROLL_SETTLE_QUIET_MS = 180;',
@@ -54,7 +54,11 @@ function createScrollMotionHarness() {
 
     const sandbox = {
         Date: { now: () => now },
-        setTimeout: (fn) => { fn(); return 0; },
+        setTimeout: (fn, ms = 0) => {
+            if (timersAdvanceClock) now += ms;
+            fn();
+            return 0;
+        },
         window: windowStub,
         document: documentStub,
         chatScrollVersion: 0,
@@ -68,12 +72,13 @@ function createScrollMotionHarness() {
         listenersSlice,
         hideAndClearSlice,
         scrollHandlerSlice,
-        'globalThis.__api = { isChatScrollInMotion, isChatTouchScrollInMotion, noteProgrammaticChatScroll, markChatScrollInput, chatScrollHandler };',
+        'globalThis.__api = { isChatScrollInMotion, isChatTouchScrollInMotion, isChatScrollMoving, runWhenChatScrollSettles, noteProgrammaticChatScroll, markChatScrollInput, chatScrollHandler };',
     ].join('\n'), sandbox);
 
     return {
         api: sandbox.__api,
         advance(ms) { now += ms; },
+        now: () => now,
         emitWindow(type, event = {}) {
             for (const fn of windowListeners.get(type) || []) fn(event);
         },
@@ -196,6 +201,44 @@ describe('chat scroll motion tracking and deferred chrome release', () => {
         h.advance(200);
         expect(h.api.isChatScrollInMotion()).toBe(false);
         expect(h.api.isChatTouchScrollInMotion()).toBe(false);
+    });
+
+    test('a finger resting still on the chat counts as touching but not as moving it', () => {
+        const h = createScrollMotionHarness({ timersAdvanceClock: true });
+
+        h.api.markChatScrollInput({ type: 'touchstart', touches: [{}] });
+        expect(h.api.isChatScrollMoving()).toBe(true);
+        h.advance(200);
+        expect(h.api.isChatScrollInMotion()).toBe(true);
+        expect(h.api.isChatTouchScrollInMotion()).toBe(true);
+        expect(h.api.isChatScrollMoving()).toBe(false);
+
+        // Dragging with the finger down moves the chat until the scroll events stop.
+        h.api.markChatScrollInput({ type: 'touchmove', touches: [{}] });
+        h.api.chatScrollHandler();
+        expect(h.api.isChatScrollMoving()).toBe(true);
+        h.advance(200);
+        expect(h.api.isChatScrollMoving()).toBe(false);
+
+        // The resting finger alone settles at once for a caller that only waits for movement.
+        const settled = jest.fn();
+        h.api.runWhenChatScrollSettles(settled, { isMoving: h.api.isChatScrollMoving });
+        expect(settled).toHaveBeenCalledTimes(1);
+    });
+
+    test('settle waits that share a deadline stop together, so a second wait adds no time', () => {
+        const h = createScrollMotionHarness({ timersAdvanceClock: true });
+        const startedAt = h.now();
+        const options = { isMoving: () => true, deadline: startedAt + 1000 };
+        const settledAt = [];
+
+        h.api.runWhenChatScrollSettles(() => settledAt.push(h.now()), options);
+        h.api.runWhenChatScrollSettles(() => settledAt.push(h.now()), options);
+
+        expect(settledAt).toHaveLength(2);
+        expect(settledAt[0] - startedAt).toBeGreaterThanOrEqual(1000);
+        expect(settledAt[0] - startedAt).toBeLessThan(1000 + 180);
+        expect(settledAt[1]).toBe(settledAt[0]);
     });
 
     test('activateSendButtons clears body.dataset.generating immediately while holding last-row chrome via data-gen-hold during scroll', () => {
