@@ -137,6 +137,31 @@ test('Catelier still reports truncated replies as incomplete and plain refusals 
     assert.doesNotThrow(() => assertCreatorReplyNotRefused(join('{"fields":{' + body, 'Sure! Here is the JSON:'), messages));
 });
 
+test('parseCreatorJson tolerates stray prose openers and reasoning while rejecting truncated JSON', () => {
+    for (const valid of [
+        'Sure! Let\'s pick {some note} and here is the JSON: {"entries": [1]}',
+        'Note: { draft\n{"entries": [1]}',
+        'Note: {\n{"entries": [1]}',
+        'Note: [draft\n{"entries": [1]}',
+        'Note: "draft\n{"entries": [1]}',
+        '<think>Consider {draft} and {"entries": []}</think>\n{"entries": [1]}',
+    ]) {
+        assert.deepEqual(parseCreatorJson(valid), { entries: [1] }, valid);
+    }
+
+    const many = Array.from({ length: 20 }, (_, index) => ({ index }));
+    assert.deepEqual(parseCreatorJson(`Sure!\n${JSON.stringify(many)}`), many);
+
+    for (const broken of [
+        'Note: }\n{"a":{"b":1}',
+        'Note: { draft\n{"a":{"b":1}',
+        'Here is the proposal:\n```json\n{"fields":{"description":"cut off"}\n```',
+        '<think>{"entries": [1]}',
+    ]) {
+        assert.throws(() => parseCreatorJson(broken), SyntaxError, broken);
+    }
+});
+
 test('Auxiliary streams report cumulative text and preserve length stops', async () => {
     const updates = [];
     const result = await collectGenerationStream(async function* () {

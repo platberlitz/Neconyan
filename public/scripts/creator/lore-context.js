@@ -1,4 +1,4 @@
-import { stripCreatorCodeFence } from './code-fence.js';
+import { parseCreatorJson } from './code-fence.js';
 
 /*
  * Bounded on-demand lorebook lookup, shared by browser replies and server jobs.
@@ -121,18 +121,10 @@ export function creatorLoreLookupMessages({ focus = '', lorebooks, pulled = [] }
 }
 
 function parseJson(text) {
-    const source = stripCreatorCodeFence(text);
     try {
-        return JSON.parse(source);
+        return parseCreatorJson(text);
     } catch {
-        const first = source.indexOf('{');
-        const last = source.lastIndexOf('}');
-        if (first < 0 || last <= first) return null;
-        try {
-            return JSON.parse(source.slice(first, last + 1));
-        } catch {
-            return null;
-        }
+        return null;
     }
 }
 

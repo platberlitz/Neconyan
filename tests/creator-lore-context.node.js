@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createCreatorDraft, creatorAssistantContext, creatorAssistantLorebooks, creatorLorebookNote, editCreatorDraft, setCreatorField } from '../public/scripts/creator/model.js';
+import { creatorPrefill, joinCreatorPrefill } from '../public/scripts/creator/prefill.js';
 import {
     CREATOR_LORE_LOOKUP_CHARS, CREATOR_LORE_LOOKUP_ENTRIES, CREATOR_LORE_LOOKUP_ROUNDS,
     applyCreatorLorePull, applyCreatorPlanLore, applyCreatorPlanWeb, creatorIndexedUids, creatorLoreLookupMessages,
@@ -267,4 +268,47 @@ test('Within the budget the lorebooks travel whole, with no lookup step', () => 
     assert.equal(proposal.plan.lore.lookup, 'none');
     assert.deepEqual(proposal.plan.lorebooks, undefined);
     assert.equal(proposal.plan.source.lorebooks[0].entries.length, 1);
+});
+
+test('parseCreatorLoreLookup handles prose prefills with stray braces, tight fences and reasoning while rejecting truncated JSON', () => {
+    const lorebooks = creatorAssistantLorebooks(draftWith(), { budget: 2000, referenceBooks: [bigBook()] });
+    const expected = [{ book: 'Big book', uid: 'big book#3' }];
+    const payload = JSON.stringify({ entries: expected, more: false });
+
+    for (const reply of [
+        `Sure! Let's pick {some note} and here is the JSON: ${payload}`,
+        `Note: { draft\n${payload}`,
+        `Note: [draft\n${payload}`,
+        `Note: "draft\n${payload}`,
+        `Here is my pick:\n\`\`\`json${payload}\`\`\``,
+        `Sure! Let's pick {some note}:\n\`\`\`json\n${payload}\n\`\`\``,
+        `<think>Check {draft} and {"entries":[]}</think>\n${payload}`,
+    ]) {
+        const parsed = parseCreatorLoreLookup(reply, lorebooks);
+        assert.deepEqual(parsed.picks, expected, reply);
+        assert.equal(parsed.unreadable, false, reply);
+    }
+
+    // Joined through creatorPrefill + joinCreatorPrefill like assistant.js and src/creator/generation.js.
+    for (const [prefillText, reply] of [
+        ['Sure! Note {draft}\n{', '"entries":[{"book":"Big book","uid":"big book#3"}],"more":false}'],
+        ['Sure! Note {draft}\n', `Sure! Note {draft}\n\`\`\`json\n${payload}\n\`\`\``],
+        ['<think>Check {draft}.</think>\n{', '"entries":[{"book":"Big book","uid":"big book#3"}],"more":false}'],
+    ]) {
+        const prefill = creatorPrefill({ prefill: prefillText }, 'other');
+        const joined = joinCreatorPrefill(reply, prefill);
+        const parsed = parseCreatorLoreLookup(joined, lorebooks);
+        assert.deepEqual(parsed.picks, expected, prefillText);
+        assert.equal(parsed.unreadable, false, prefillText);
+    }
+
+    for (const truncated of [
+        '{"entries":[{"book":"Big book","uid":"big book#3"}',
+        'Sure! Here is the JSON:\n{"entries":[{"book":"Big book","uid":"big book#3"}',
+        '```json\n{"entries":[{"book":"Big book","uid":"big book#3"}\n```',
+        'Note: { draft\n{"entries":[{"book":"Big book","uid":"big book#3"}',
+    ]) {
+        const parsed = parseCreatorLoreLookup(truncated, lorebooks);
+        assert.deepEqual(parsed, { picks: [], more: false, unreadable: true }, truncated);
+    }
 });
