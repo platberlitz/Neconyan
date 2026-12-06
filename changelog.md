@@ -25,6 +25,7 @@
 - In **Conversation**, the **Send** button now stays greyed out while a message is still being sent or retried after a dropped connection, instead of looking ready while a tap would be ignored.
 - Fixed **Quick Image Gen** browser downloads when **NanoGPT** returns signed Cloudflare R2 image URLs without CORS headers or with query signatures.
 - Fixed **Back to note** in Scratchpad: when you open it from a note, its close button now says it returns to the note instead of to the chat, on phones and in a narrow panel where only the icon shows.
+- **Find it in** links in Miso's **Help me choose** guide and settings search results now scroll all the way to the setting once its section has opened, instead of stopping short above it, and the **Chat style** link now lands on the style gallery.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -54,6 +55,7 @@
 - PR #1138 (2026-12-06) `test(scratchpad): match the phone header and accessibility checks to the app`
 - PR #1139 (2026-12-06) `fix(quick-image-gen): relay NanoGPT R2 downloads and encode proxy URLs`
 - PR #1140 (2026-12-06) `fix(scratchpad): name the close button after where it returns`
+- PR #1141 (2026-12-06) `fix(settings): wait for drawers to open before scrolling to a setting`
 
 ## v1.6.2
 
