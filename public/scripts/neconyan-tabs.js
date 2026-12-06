@@ -19515,6 +19515,66 @@ function expandHiddenAccordions(target) {
     }
 }
 
+const NN_REVEAL_SETTLE_MAX_MS = 1200;
+
+function isRevealAncestorAnimating(target) {
+    const jQuery = window.jQuery;
+    if (typeof jQuery !== 'function') {
+        return false;
+    }
+
+    for (let current = target.parentElement; current; current = current.parentElement) {
+        if (current.classList.contains('inline-drawer-content') && jQuery(current).is(':animated')) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+function getRevealLayoutSignature(target) {
+    const scroller = getManagedScrollContainer(target);
+    const targetRect = target.getBoundingClientRect();
+    if (!scroller) {
+        return `${Math.round(targetRect.top)}:${Math.round(targetRect.height)}`;
+    }
+
+    const offset = targetRect.top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+    return `${scroller.scrollHeight}:${Math.round(offset)}:${Math.round(targetRect.height)}`;
+}
+
+// Opening a drawer slides it open over a few frames, and a scroll measured before it finishes stops short of the target.
+function scrollRevealedElementWhenSettled(target, options) {
+    const startedAt = performance.now();
+    let previousSignature = null;
+
+    const step = () => {
+        if (!target.isConnected) {
+            return;
+        }
+
+        const signature = getRevealLayoutSignature(target);
+        const settled = signature === previousSignature && !isRevealAncestorAnimating(target);
+        previousSignature = signature;
+
+        if (settled || performance.now() - startedAt >= NN_REVEAL_SETTLE_MAX_MS) {
+            scrollElementIntoManagedView(target, options);
+            return;
+        }
+
+        window.requestAnimationFrame(step);
+    };
+
+    window.requestAnimationFrame(step);
+}
+
+function getRevealScrollOptions() {
+    return {
+        block: 'center',
+        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    };
+}
+
 const NN_SEARCH_HIGHLIGHT_CLASS = 'highlighted-drawer';
 const NN_SEARCH_HIGHLIGHT_DURATION_MS = 1800;
 
@@ -19602,10 +19662,7 @@ function revealSearchMatch(shellKey, match) {
         if (match.element instanceof HTMLElement) {
             window.setTimeout(() => {
                 expandHiddenAccordions(match.element);
-                scrollElementIntoManagedView(match.element, {
-                    block: 'center',
-                    behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-                });
+                scrollRevealedElementWhenSettled(match.element, getRevealScrollOptions());
                 pulseSearchTarget(match.element);
             }, 40);
         }
@@ -19623,10 +19680,7 @@ function revealSearchMatch(shellKey, match) {
     window.setTimeout(() => {
         revealSettingsCategoryFor(match.element);
         expandHiddenAccordions(match.element);
-        scrollElementIntoManagedView(match.element, {
-            block: 'center',
-            behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-        });
+        scrollRevealedElementWhenSettled(match.element, getRevealScrollOptions());
         pulseSearchTarget(match.element);
     }, 40);
 }

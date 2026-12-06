@@ -1154,6 +1154,11 @@ import { isAndroidStreamingPlatform } from './mobile-streaming.js';
             const mode = globalThis.NeconyanShell?.isMobileViewport?.() ? 'mobile' : 'desktop';
             return document.querySelector(`[data-sb-compact-mode-input="${mode}"]`);
         }
+        if (settingId === 'chatDisplay') {
+            // The chat style select stays hidden behind the style gallery, so point at the gallery people actually use.
+            const gallery = document.getElementById('nn-chat-style-gallery');
+            if (gallery instanceof HTMLElement && !gallery.hidden) return gallery;
+        }
         return misoControl(settingId);
     }
 
