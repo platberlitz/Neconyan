@@ -384,8 +384,10 @@ async function submitAcceptedSend({ avatar, branchId, groupId, personaId, text, 
     const draftSignature = JSON.stringify([account, 'send', avatar, groupId, personaId, branchId, branchCreatedAt, text, fileSignature, replyTargetAnchor?.messageId || '', replyTargetAnchor?.revision || '']);
 
     // Guard before the async upload so a second tap cannot submit the same draft
-    // twice while the first upload is still in flight.
+    // twice while the first upload is still in flight. Repaint at once so Send
+    // shows as busy: otherwise it looks ready while the tap would be ignored.
     conversationState.conversationUploadActive = true;
+    scheduleInterfaceRefresh({ syncControls: false });
     try {
         let payload;
         if (pendingSubmission && pendingSubmission.draftSignature === draftSignature) {
@@ -491,6 +493,7 @@ export async function submitAcceptedReply({ avatar, branchId, groupId, personaId
     };
     const draftSignature = JSON.stringify([account, payload]);
     conversationState.conversationUploadActive = true;
+    scheduleInterfaceRefresh({ syncControls: false });
     try {
         if (pendingSubmission?.account === account && pendingSubmission.draftSignature === draftSignature) {
             payload = pendingSubmission.payload;

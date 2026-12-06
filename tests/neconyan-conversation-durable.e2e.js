@@ -1119,12 +1119,23 @@ test('draft survives a lost accepted response and retries the identical submissi
     const account = await app.account();
     const page = await account.open();
     app.provider.mode.hold = MODEL;
+    const input = page.locator('#sb_conversation_input');
+    const send = page.locator('#sb_conversation_send');
+    // The first request and the app's own three resends all lose their answer,
+    // so only the taps below can reach the server again.
+    const lostAttempts = 1 + 3;
     const submissions = [];
     let first;
     await page.route('**/reply/submit', async route => {
         submissions.push(route.request().postDataJSON());
-        await expect(page.locator('#sb_conversation_input')).toHaveValue('Keep this draft.');
-        if (submissions.length === 2) {
+        await expect(input).toHaveValue('Keep this draft.');
+        // While a submission is in flight a tap would be ignored, so Send must say so.
+        await expect(send).toBeDisabled();
+        if (submissions.length > 1 && submissions.length <= lostAttempts) {
+            await route.abort('failed');
+            return;
+        }
+        if (submissions.length === lostAttempts + 1) {
             await route.fulfill({ status: 429, json: { error: 'rate_limited' } });
             return;
         }
@@ -1136,14 +1147,15 @@ test('draft survives a lost accepted response and retries the identical submissi
         if (!first) { first = accepted; await route.abort('failed'); }
         else { expect(accepted.job.id).toBe(first.job.id); await route.fulfill({ response }); }
     });
-    await page.locator('#sb_conversation_input').fill('Keep this draft.');
-    const lost = page.waitForEvent('requestfailed', request => request.url().endsWith('/reply/submit'));
-    await page.locator('#sb_conversation_send').click();
-    await lost;
-    await expect(page.locator('#sb_conversation_input')).toHaveValue('Keep this draft.');
-    await expect(page.locator('#sb_conversation_send')).toBeEnabled();
+    await input.fill('Keep this draft.');
+    await send.click();
+    // The resends wait 0, 1 and 2 seconds before giving up on confirmation.
+    await expect(page.locator('#toast-container .toast-error', { hasText: 'Reply not confirmed' })).toBeVisible({ timeout: 15000 });
+    expect(submissions).toHaveLength(lostAttempts);
+    await expect(input).toHaveValue('Keep this draft.');
+    await expect(send).toBeEnabled();
     const limited = page.waitForResponse(response => response.url().endsWith('/reply/submit') && response.status() === 429);
-    await page.locator('#sb_conversation_send').click();
+    await send.click();
     await limited;
     await expect.poll(() => app.provider.calls.length, { timeout: 30000 }).toBe(1);
     await page.evaluate(async () => {
@@ -1151,17 +1163,48 @@ test('draft survives a lost accepted response and retries the identical submissi
         extension_settings.connectionManager.profiles[0].model = 'changed-after-acceptance';
         if (!await (await import('/script.js')).saveSettings(0, { returnResult: true })) throw new Error('Settings were not saved');
     });
-    await expect(page.locator('#sb_conversation_input')).toHaveValue('Keep this draft.');
-    await expect(page.locator('#sb_conversation_send')).toBeEnabled();
-    await page.locator('#sb_conversation_send').click();
-    await expect(page.locator('#sb_conversation_input')).toHaveValue('');
-    expect(submissions).toHaveLength(3);
-    expect(submissions[1]).toEqual(submissions[0]);
-    expect(submissions[2]).toEqual(submissions[0]);
+    await expect(input).toHaveValue('Keep this draft.');
+    await expect(send).toBeEnabled();
+    await send.click();
+    await expect(input).toHaveValue('');
+    expect(submissions).toHaveLength(lostAttempts + 2);
+    for (const submission of submissions) expect(submission).toEqual(submissions[0]);
     await app.release();
     await account.settled(first.job.id);
     expect(app.provider.calls).toHaveLength(1);
     expect((await account.branch()).messages.filter(message => message.mes === 'Keep this draft.')).toHaveLength(1);
+});
+
+test('an automatic resend recovers a lost accepted submission without another tap', async ({ app }) => {
+    const account = await app.account();
+    const page = await account.open();
+    app.provider.mode.hold = MODEL;
+    const input = page.locator('#sb_conversation_input');
+    const send = page.locator('#sb_conversation_send');
+    const submissions = [];
+    let first;
+    await page.route('**/reply/submit', async route => {
+        submissions.push(route.request().postDataJSON());
+        await expect(input).toHaveValue('Recover this draft.');
+        await expect(send).toBeDisabled();
+        const response = await route.fetch();
+        expect(response.ok(), await response.text()).toBe(true);
+        const accepted = await response.json();
+        expect(accepted.inputDurable).toBe(true);
+        if (!first) { first = accepted; await route.abort('failed'); }
+        else { expect(accepted.job.id).toBe(first.job.id); await route.fulfill({ response }); }
+    });
+    await input.fill('Recover this draft.');
+    await send.click();
+    await expect(input).toHaveValue('');
+    await expect(send).toBeEnabled();
+    expect(submissions).toHaveLength(2);
+    expect(submissions[1]).toEqual(submissions[0]);
+    await expect(page.locator('#toast-container .toast-error')).toHaveCount(0);
+    await app.release();
+    await account.settled(first.job.id);
+    expect(app.provider.calls).toHaveLength(1);
+    expect((await account.branch()).messages.filter(message => message.mes === 'Recover this draft.')).toHaveLength(1);
 });
 
 for (const boundary of ['solo chat', 'group chat', 'group metadata']) {
