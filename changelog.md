@@ -23,6 +23,7 @@
 - A quick second tap on the swipe arrows at the bottom of a chat is no longer ignored after switching **Response controls** or after the controls under the last reply move; the chat now stays at the bottom instead of stopping just above it.
 - **Quick Image Gen** now works with CivitAI straight after setup, with no separate server plugin to install; finished CivitAI images download instead of failing with a '502 UnexpectedRedirect' error, and **NanoGPT** images load from their new storage address instead of being refused as untrusted.
 - In **Conversation**, the **Send** button now stays greyed out while a message is still being sent or retried after a dropped connection, instead of looking ready while a tap would be ignored.
+- Fixed **Quick Image Gen** browser downloads when **NanoGPT** returns signed Cloudflare R2 image URLs without CORS headers or with query signatures.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -50,6 +51,7 @@
 - PR #1136 (2026-12-06) `fix(swipe): keep the chat at the bottom when response controls move`
 - PR #1137 (2026-12-06) `fix(quick-image-gen): bundle relay, handle redirects and trust R2 hosts`
 - PR #1138 (2026-12-06) `test(scratchpad): match the phone header and accessibility checks to the app`
+- PR #1139 (2026-12-06) `fix(quick-image-gen): relay NanoGPT R2 downloads and encode proxy URLs`
 
 ## v1.6.2
 
