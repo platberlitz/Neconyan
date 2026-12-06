@@ -21,6 +21,28 @@ test('Catelier joins continuations and handles echoed prefixes without duplicati
     assert.equal(joinCreatorPrefill('', '{'), '');
 });
 
+test('Catelier keeps an echoed prefill once out of replies that change its spacing or lead with a code fence', () => {
+    const body = '"description":"A patient shipwright."},"questions":[],"coverage":[]}';
+    const expected = { fields: { description: 'A patient shipwright.' }, questions: [], coverage: [] };
+    // The echo differs from the prefill in whitespace.
+    for (const reply of ['{"fields":{' + body, '{ "fields":\n\t{' + body, '\n\n{"fields":{' + body]) {
+        const joined = joinCreatorPrefill(reply, '{"fields": {');
+        assert.deepEqual(JSON.parse(joined), expected);
+        assert.equal(joined.startsWith('{"fields": {'), false, 'the prefill is not glued in front of the echo');
+    }
+    // A code fence before the echo goes with its closing fence.
+    assert.equal(joinCreatorPrefill('```json\n{"fields":{' + body, '{'), '{"fields":{' + body);
+    assert.equal(joinCreatorPrefill('\n```JSON {"fields":{' + body + '\n```\n', '{'), '{"fields":{' + body);
+    // Continuations still get the prefill in front, with their spacing kept.
+    assert.equal(joinCreatorPrefill(body, '{"fields": {'), '{"fields": {' + body);
+    assert.equal(joinCreatorPrefill('\n\n' + body, '{"fields": {'), '{"fields": {\n\n' + body);
+    // A stream that has only reached part of the prefill shows that part alone.
+    assert.equal(joinCreatorPrefill('{"fields"', '{"fields": {'), '{"fields"');
+    assert.equal(joinCreatorPrefill('{"fields"  ', '{"fields": {').trimEnd(), '{"fields"');
+    assert.equal(joinCreatorPrefill('{"fields":', '{"fields": {'), '{"fields":');
+    assert.equal(joinCreatorPrefill('```\n', '{'), '');
+});
+
 test('Auxiliary streams report cumulative text and preserve length stops', async () => {
     const updates = [];
     const result = await collectGenerationStream(async function* () {
