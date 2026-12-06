@@ -1948,7 +1948,10 @@ function renderHeader() {
     app.el.portrait.src = assistantPortrait(assistant);
     app.el.sourceLabel.textContent = app.source ? app.source.label : t`No chat open`;
     app.el.newSession.disabled = !app.source;
-    app.el.close.querySelector('span').textContent = app.source?.kind === 'notebook' ? t`Back to note` : app.source?.kind === 'general' ? t`Close` : t`Back to chat`;
+    const closeLabel = app.source?.kind === 'notebook' ? t`Back to note` : app.source?.kind === 'general' ? t`Close` : t`Back to chat`;
+    app.el.close.querySelector('span').textContent = closeLabel;
+    // A narrow panel hides the label, so the tooltip is the only name a screen reader hears. It must say where the button returns.
+    app.el.close.title = closeLabel;
     const participants = sessionAssistants(session);
     const roundTable = session?.settings.roundTable === true;
     app.el.roundTable.setAttribute('aria-pressed', String(roundTable));
