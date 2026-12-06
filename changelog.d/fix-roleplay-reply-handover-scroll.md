@@ -1,1 +1,0 @@
-A finished **Roleplay** reply no longer takes about 13 seconds to appear while your finger rests on the chat, and it now stays at the words you were reading instead of jumping several hundred pixels away.

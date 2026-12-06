@@ -17,6 +17,7 @@
 - **Catelier** proposals work with any **Prefill**: one that starts the reply with a line of prose, a reasoning block or part of the JSON, or one the model repeats with different spacing or wraps in a code fence, no longer leaves the reply reported as unfinished.
 - On phones, **Catelier** no longer jumps the page down when **Cancel active request** appears or disappears while a reply is being written; the button now sits on its own row under **Review & save** and **Server requests**, and the section you are reading stays where you left it.
 - **Catelier** lorebook lookups now work with any **Prefill** or surrounding prose too, including replies that carry a stray brace, a reasoning block or a tight code fence before the JSON, so matching entries are still pulled instead of being skipped as unreadable.
+- A finished **Roleplay** reply no longer takes about 13 seconds to appear while your finger rests on the chat, and it now stays at the words you were reading instead of jumping several hundred pixels away.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -37,6 +38,7 @@
 - PR #1128 (2026-12-06) `fix(catelier): keep prefills from breaking proposal JSON`
 - PR #1131 (2026-12-06) `fix(catelier): stop the phone header pushing the reader down`
 - PR #1132 (2026-12-06) `fix(catelier): use parseCreatorJson for lorebook lookups`
+- PR #1133 (2026-12-06) `fix(scroll): keep finished roleplay replies in place under a still finger`
 
 ## v1.6.2
 
