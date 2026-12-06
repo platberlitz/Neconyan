@@ -100,7 +100,7 @@ export function refreshDesktopResponseControls({ preserveReader = false } = {}) 
     if (preserveReader && chat) {
         const affectedRows = [...new Set([...managed.keys(), ...messages])].filter(row => row?.isConnected);
         if (affectedRows.length) {
-            changeRowsForReader(chat, affectedRows, apply);
+            changeRowsForReader(chat, affectedRows, apply, { keepBottom: true });
             return;
         }
     }

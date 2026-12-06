@@ -123,6 +123,14 @@ class FakeScroller extends FakeNode {
         }
     }
 
+    get scrollHeight() {
+        return this.height;
+    }
+
+    get clientHeight() {
+        return this.viewportHeight;
+    }
+
     getBoundingClientRect() {
         return { top: 0, bottom: this.viewportHeight, height: this.viewportHeight, left: 0, right: 100, width: 100 };
     }
@@ -314,5 +322,51 @@ describe('content-aware message anchors', () => {
         } finally {
             setReaderChangeRunner(null);
         }
+    });
+
+    test('row chrome tells the runner to keep a reader resting at the bottom there', () => {
+        const { scroller, reply } = buildLongReply();
+        const calls = [];
+        setReaderChangeRunner((element, rows, mutate, options) => {
+            calls.push(options);
+            return { result: mutate() };
+        });
+        try {
+            changeRowsForReader(scroller, [reply], () => {}, { keepBottom: true });
+            changeRowsForReader(scroller, [reply], () => {});
+            expect(calls).toEqual([{ keepBottom: true }, { keepBottom: false }]);
+        } finally {
+            setReaderChangeRunner(null);
+        }
+    });
+
+    test('response controls added under the last reply keep a reader resting at the bottom there', () => {
+        const { scroller, reply, ledger } = buildLongReply();
+        const seen = [];
+        setAnchorCorrectionListener(element => seen.push(element));
+        try {
+            // 300 + 720 + 40 + 180 = 1240 tall in a 400 viewport.
+            scroller.scrollTop = 840;
+            changeRowsForReader(scroller, [reply], () => { ledger.append(new FakeNode('div', { height: 32, text: 'Response controls' })); }, { keepBottom: true });
+            expect(scroller.scrollTop).toBe(872);
+            expect(scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop).toBe(0);
+            expect(seen).toEqual([scroller]);
+        } finally {
+            setAnchorCorrectionListener(null);
+        }
+    });
+
+    test('a plain row change at the bottom still keeps the line being read', () => {
+        const { scroller, reply, ledger } = buildLongReply();
+        scroller.scrollTop = 840;
+        changeRowsForReader(scroller, [reply], () => { ledger.append(new FakeNode('div', { height: 32, text: 'Late note' })); });
+        expect(scroller.scrollTop).toBe(840);
+    });
+
+    test('row chrome keeps the line being read for a reader scrolled up', () => {
+        const { scroller, reply, text } = buildLongReply();
+        scroller.scrollTop = 500;
+        changeRowsForReader(scroller, [reply], () => { text.prepend(new FakeNode('details', { height: 250, text: 'Thinking' })); }, { keepBottom: true });
+        expect(scroller.scrollTop).toBe(750);
     });
 });

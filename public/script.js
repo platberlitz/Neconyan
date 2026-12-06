@@ -3569,9 +3569,12 @@ setAnchorCorrectionListener(scrollElement => {
 
 // Modules that cannot import this file (chats.js, Companion dice chips) change
 // chat rows through the same reader-preserving path as the core.
-setReaderChangeRunner((scrollElement, rows, mutate) => (
-    scrollElement === chatElement[0] ? { result: changeMessagesBelowReader(rows, mutate) } : undefined
-));
+// Row chrome (keepBottom) keeps a reader resting at the bottom there, so a reply
+// swiped next is still at the bottom and does not wait for an anchor to settle.
+setReaderChangeRunner((scrollElement, rows, mutate, { keepBottom = false } = {}) => {
+    if (scrollElement !== chatElement[0]) return undefined;
+    return { result: keepBottom ? changeChatChromeForReader(mutate) : changeMessagesBelowReader(rows, mutate) };
+});
 setScrollSettleRunner(runWhenChatScrollSettles);
 
 function refreshChatMessageResizeState(element, metadata, entry = null) {

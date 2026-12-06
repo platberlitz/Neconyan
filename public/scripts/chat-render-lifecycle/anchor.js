@@ -334,7 +334,7 @@ let scrollSettleRunner = null;
 /**
  * Register the chat core's reader-preserving change runner, so modules that
  * cannot import the core still route their row changes through it.
- * @param {((scrollElement: Element, rows: Element[], mutate: () => any) => ({ result: any }|undefined))|null} runner
+ * @param {((scrollElement: Element, rows: Element[], mutate: () => any, options: { keepBottom: boolean }) => ({ result: any }|undefined))|null} runner
  * Returns `{ result }` when it handled the change, or undefined to fall back.
  */
 export function setReaderChangeRunner(runner) {
@@ -368,12 +368,25 @@ export function runWhenScrollSettles(callback) {
  * @param {Element|null} scrollElement Scroll container that owns the rows.
  * @param {Element[]} rows Message rows the change touches.
  * @param {() => any} mutate The change.
+ * @param {object} [options] Options.
+ * @param {boolean} [options.keepBottom] A reader resting at the bottom stays at the bottom,
+ * as for row chrome such as response controls, instead of keeping the line above.
  * @returns {any} Whatever `mutate` returns.
  */
-export function changeRowsForReader(scrollElement, rows, mutate) {
+export function changeRowsForReader(scrollElement, rows, mutate, { keepBottom = false } = {}) {
     if (!scrollElement) return mutate();
-    const handled = readerChangeRunner?.(scrollElement, rows, mutate);
+    const handled = readerChangeRunner?.(scrollElement, rows, mutate, { keepBottom });
     if (handled) return handled.result;
+    const distanceFromBottom = () => scrollElement.scrollHeight - scrollElement.clientHeight - scrollElement.scrollTop;
+    if (keepBottom && Math.abs(distanceFromBottom()) <= 1) {
+        try {
+            return mutate();
+        } finally {
+            const shift = distanceFromBottom();
+            if (Math.abs(shift) >= 0.5) scrollElement.scrollTop += shift;
+            noteAnchorCorrection(scrollElement);
+        }
+    }
     const anchor = captureVisibleMessageAnchor(scrollElement, { inner: true });
     try {
         return mutate();
