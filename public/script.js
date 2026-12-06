@@ -23,6 +23,7 @@ import {
 
 import { favsToHotswap, getMessageTimeStamp, dragElement, isMobile, initRossMods } from './scripts/RossAscends-mods.js';
 import { isChatNavigationBlocked, setChatNavigationBlocked } from './scripts/chat-navigation-flight.js';
+import { hasReaderInputSince, stampChatOpenFocus } from './scripts/chat-open-focus-guard.js';
 import { readMessageExpression, writeMessageExpression, renderMessageExpression, showLoadedMessageExpressions } from './scripts/expression-history.js';
 import './scripts/neconyan-message-sleepers.js';
 import './scripts/chat-offscreen-motion.js';
@@ -15433,8 +15434,12 @@ export async function getChat({ allowMissingPersisted = false, switchMenu = true
         eventSource.emit(event_types.CHAT_LOADED, { detail: { id: this_chid, character: characters[this_chid] } });
 
         // Focus on the textarea if not already focused on a visible text input
+        // A reader who already gave input since the load finished keeps their place: the click below
+        // closes any menu or popover they just opened.
+        const focusStamp = stampChatOpenFocus();
         if (!exactChat && power_user.auto_focus_chat_input !== false) delay(debounce_timeout.short).then(() => {
             if (power_user.auto_focus_chat_input === false
+                || hasReaderInputSince(focusStamp)
                 || $(document.activeElement).is('input:visible, textarea:visible')
                 || document.getElementById('sb-bottom-chat-picker')
                 || document.getElementById('sb-persona-picker')
