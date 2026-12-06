@@ -404,6 +404,16 @@ const showAllAgentsInSweep = async page => {
     await expect(page.locator('#ica--agentTabs .ica--agent-tab[data-tab="all"]')).toHaveAttribute('aria-selected', 'true');
 };
 
+/** Shows one Settings tab. Only the chosen tab's sections are displayed. */
+const showSettingsTab = async (page, tab) => {
+    await page.evaluate(id => {
+        const button = [...document.querySelectorAll(`.sb-settings-tab-btn[data-tab="${id}"]`)].find(element => element.getClientRects().length);
+        if (!button) throw new Error('missing settings tab ' + id);
+        button.click();
+    }, tab);
+    await expect(page.locator('#user-settings-block-content')).toHaveAttribute('data-active-tab', tab);
+};
+
 /** Opens every closed drawer and details around an element, so it is displayed. */
 const reveal = async (page, selector) => {
     await page.evaluate(query => {
@@ -544,11 +554,21 @@ const SCREENS = [
         async run({ page }) { await shell(page, 'left', 'sampling'); },
     },
     {
-        id: 'user-settings', mode: 'classic', required: true, must: ['theme', 'movingUI'],
+        id: 'user-settings', mode: 'classic', required: true, must: ['theme'],
         async run({ page }) {
             await shell(page, 'right', 'settings');
-            await reveal(page, '#MovingUI-presets-block');
+            await showSettingsTab(page, 'appearance');
             await reveal(page, '#themes');
+        },
+    },
+    {
+        // MovingUI lives on the Layout tab. Phones hide its drawer (sb-desktop-setting),
+        // because MovingUI only runs above 768px (power-user.js).
+        id: 'user-settings-layout', mode: 'classic', required: true, desktopOnly: true, must: ['movingUI'],
+        async run({ page }) {
+            await shell(page, 'right', 'settings');
+            await showSettingsTab(page, 'layout');
+            await reveal(page, '#MovingUI-presets-block');
         },
     },
     {

@@ -1,6 +1,6 @@
 /* global document, window, getComputedStyle */
 import { expect, test } from '@playwright/test';
-import { openQuietChatForSmoke } from './chat-scroll-regression-helpers.js';
+import { isolateSettingsSaves, openQuietChatForSmoke } from './chat-scroll-regression-helpers.js';
 import { createMockRoleplayStore } from './roleplay-browser-fixture.js';
 import { IPHONE_SAFARI_CONTEXT, installIPhoneSafari, applyIOSOnlyCss } from './ios-safari-emulation.js';
 
@@ -79,6 +79,9 @@ for (const phone of [false, true]) {
         test.use(phone ? IPHONE_SAFARI_CONTEXT : { viewport: { width: 1280, height: 900 } });
         test.beforeEach(async ({ context, page }, testInfo) => {
             if (phone) await installIPhoneSafari(context, { standalone: true });
+            // These tests switch themes and Shell Style. Keep those saves off the
+            // preview account that other release tests share.
+            await isolateSettingsSaves(page);
             await openAgentChat(page, testInfo.title.includes('long agent changes'));
             if (phone) await applyIOSOnlyCss(page);
         });
