@@ -3365,6 +3365,10 @@ async function qigRelayAvailable(signal) {
     }
 }
 
+function isQigRelayMissingResponse(response) {
+    return [404, 405, 501].includes(response?.status) && response?.headers?.get?.("X-QIG-Relay") !== "1";
+}
+
 async function qigRelayFetch(provider, payload, signal) {
     try {
         const response = await fetch(`${QIG_RELAY_BASE}/${provider}`, {
@@ -3374,7 +3378,7 @@ async function qigRelayFetch(provider, payload, signal) {
             credentials: "same-origin",
             signal,
         });
-        if ([404, 405, 501].includes(response.status)) {
+        if (isQigRelayMissingResponse(response)) {
             _qigRelayState = 0;
             _qigRelayCheckedAt = 0;
         }
@@ -3565,8 +3569,8 @@ async function corsFetch(url, opts = {}) {
         setProxyState(-1);
         throw new TypeError(getCorsFailureMessage(url));
     }
-    if (res.status !== 403 && res.status !== 404) setProxyState(2);
-    if (res.ok || (fetchOptions.method === "HEAD" && res.status !== 403 && res.status !== 404)) _corsProxyOrigins.add(targetOrigin);
+    if (res.status !== 403) setProxyState(2);
+    if (res.ok || (fetchOptions.method === "HEAD" && res.status !== 403)) _corsProxyOrigins.add(targetOrigin);
     return res;
 }
 
@@ -13980,7 +13984,7 @@ async function materializeHostedProviderOutput(source, provider, settings, signa
                 action: "getOutput",
                 url: source,
             }, signal);
-            if (![404, 405, 501].includes(response.status)) {
+            if (!isQigRelayMissingResponse(response)) {
                 if (!response.ok) {
                     const { message } = await readProviderErrorResponse(response);
                     throw new Error(`NanoGPT output error ${response.status}: ${message || response.statusText}`);

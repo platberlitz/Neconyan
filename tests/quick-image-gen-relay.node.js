@@ -40,6 +40,7 @@ test('The built-in relay answers its health check and rejects output addresses o
     const health = await fetch(`${base}/healthz`);
     assert.equal(health.status, 204);
     assert.equal(health.headers.get('cache-control'), 'no-store');
+    assert.equal(health.headers.get('x-qig-relay'), '1');
     assert.equal(calls.length, 0);
 
     const untrusted = [
@@ -305,6 +306,7 @@ test('NanoGPT output relay preserves signed R2 query params, never sends Authori
         const { post, calls } = await serve(t, () => image(PNG, 200, { 'Content-Type': 'image/jpeg' }));
         const noKey = await post('/nanogpt', { action: 'getOutput', url: signedR2Url });
         assert.equal(noKey.status, 200);
+        assert.equal(noKey.headers.get('x-qig-relay'), '1');
         assert.equal(noKey.headers.get('content-type'), 'image/jpeg');
         assert.equal(noKey.headers.get('cache-control'), 'no-store');
         assert.deepEqual(Buffer.from(await noKey.arrayBuffer()), PNG);
@@ -346,7 +348,20 @@ test('NanoGPT output relay preserves signed R2 query params, never sends Authori
         ]);
     }
 
-    // Untrusted redirect targets are rejected before being contacted.
+    // Untrusted redirect targets and excessive redirect hops (>3) are rejected.
+    {
+        let hopCount = 0;
+        const { post, calls } = await serve(t, () => {
+            hopCount += 1;
+            return redirect(`https://a1b2c3d4e5f6.r2.cloudflarestorage.com/hop-${hopCount}.jpg`, 302);
+        });
+        const response = await post('/nanogpt', { action: 'getOutput', url: signedR2Url });
+        assert.equal(response.status, 502);
+        assert.equal(response.headers.get('x-qig-relay'), '1');
+        assert.match((await response.json()).error, /too many times/i);
+        assert.equal(calls.length, 4);
+    }
+
     for (const badRedirect of [
         'https://evil.example/steal.jpg',
         'https://r2.cloudflarestorage.com.evil.example/steal.jpg',
@@ -378,9 +393,18 @@ test('NanoGPT output relay preserves signed R2 query params, never sends Authori
         for (const badAction of ['createWorkflow', 'createImage', 'getPrediction', 'proxy']) {
             const response = await post('/nanogpt', { action: badAction, url: signedR2Url });
             assert.equal(response.status, 400, badAction);
+            assert.equal(response.headers.get('x-qig-relay'), '1');
             assert.match((await response.json()).error, /Unsupported NanoGPT action/);
         }
         assert.equal(calls.length, 0);
+    }
+
+    // Upstream 404 on /nanogpt keeps X-QIG-Relay: 1 so the browser does not confuse it with an undeployed relay.
+    {
+        const { post } = await serve(t, () => new Response('Not Found', { status: 404 }));
+        const response = await post('/nanogpt', { action: 'getOutput', url: signedR2Url });
+        assert.equal(response.status, 404);
+        assert.equal(response.headers.get('x-qig-relay'), '1');
     }
 
     // SVG and non-image responses are rejected with 502.

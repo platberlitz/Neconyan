@@ -406,10 +406,15 @@ export function createQuickImageGenRelayRouter({ fetchImpl, apiOrigins = API_ORI
         return next(error);
     }
 
+    function markRelayResponse(_req, res, next) {
+        res.setHeader('X-QIG-Relay', '1');
+        next();
+    }
+
     const router = express.Router();
-    router.get('/healthz', (_req, res) => res.status(204).set('Cache-Control', 'no-store').end());
+    router.get('/healthz', markRelayResponse, (_req, res) => res.status(204).set('Cache-Control', 'no-store').end());
     // Concurrency limits run before buffering the request body; only bounded JSON passes.
-    const guards = [limitConcurrency, express.json({ limit: MAX_RELAY_REQUEST_BYTES, inflate: false, type: (req) => isJsonMediaType(req.get('content-type')) }), requireJson];
+    const guards = [markRelayResponse, limitConcurrency, express.json({ limit: MAX_RELAY_REQUEST_BYTES, inflate: false, type: (req) => isJsonMediaType(req.get('content-type')) }), requireJson];
     router.post('/civitai', ...guards, route(handleCivitai));
     router.post('/replicate', ...guards, route(handleReplicate));
     router.post('/nanogpt', ...guards, route(handleNanogpt));

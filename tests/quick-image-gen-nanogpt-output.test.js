@@ -165,9 +165,91 @@ describe('NanoGPT output hosts in Quick Image Gen', () => {
         expect(calls[0].url).toBe('/api/plugins/quick-image-gen-relay/healthz');
         expect(calls[1].url).toBe('/api/plugins/quick-image-gen-relay/nanogpt');
         expect(calls[1].method).toBe('POST');
+        expect(calls[1].headers['X-CSRF-Token']).toBe('csrf-test');
+        expect(calls[1].headers['Content-Type']).toBe('application/json');
         expect(calls[1].headers.Authorization).toBeUndefined();
         expect(JSON.parse(calls[1].body)).toEqual({ action: 'getOutput', url: SIGNED_R2_URL });
         expect(JSON.parse(calls[1].body)).not.toHaveProperty('apiKey');
+    });
+
+    test('propagates relay 400/429/502 and upstream 404 (X-QIG-Relay: 1) errors without falling back to corsFetch', async () => {
+        for (const status of [400, 404, 429, 502]) {
+            const calls = [];
+            const runtime = createQigBrowserRuntime(async (url) => {
+                calls.push(url);
+                if (url === '/api/plugins/quick-image-gen-relay/healthz') {
+                    return new Response(null, { status: 204, headers: { 'X-QIG-Relay': '1' } });
+                }
+                if (url === '/api/plugins/quick-image-gen-relay/nanogpt') {
+                    return new Response(JSON.stringify({ error: `relay status ${status}` }), {
+                        status,
+                        headers: { 'Content-Type': 'application/json', 'X-QIG-Relay': '1' },
+                    });
+                }
+                throw new Error(`Unexpected fallback fetch to ${url}`);
+            });
+
+            await expect(runtime.materializeHostedProviderOutput(
+                SIGNED_R2_URL,
+                'nanogpt',
+                { nanogptKey: 'secret-nanogpt-key' },
+                new AbortController().signal,
+                reserveGenerationOutput({ bytes: 0, count: 0, error: null }),
+            )).rejects.toThrow(`NanoGPT output error ${status}: relay status ${status}`);
+
+            // Repeat once to confirm X-QIG-Relay: 1 preserved the positive relay cache without re-probing /healthz.
+            await expect(runtime.materializeHostedProviderOutput(
+                SIGNED_R2_URL,
+                'nanogpt',
+                { nanogptKey: 'secret-nanogpt-key' },
+                new AbortController().signal,
+                reserveGenerationOutput({ bytes: 0, count: 0, error: null }),
+            )).rejects.toThrow(`NanoGPT output error ${status}: relay status ${status}`);
+
+            expect(calls).toEqual([
+                '/api/plugins/quick-image-gen-relay/healthz',
+                '/api/plugins/quick-image-gen-relay/nanogpt',
+                '/api/plugins/quick-image-gen-relay/nanogpt',
+            ]);
+        }
+    });
+
+    test('falls back to corsFetch when /nanogpt returns 404 without X-QIG-Relay header', async () => {
+        const calls = [];
+        const runtime = createQigBrowserRuntime(async (url) => {
+            calls.push(url);
+            if (url === '/api/plugins/quick-image-gen-relay/healthz') {
+                return new Response(null, { status: 204 });
+            }
+            if (url === '/api/plugins/quick-image-gen-relay/nanogpt') {
+                return new Response('Not Found', { status: 404 });
+            }
+            if (url === SIGNED_R2_URL) {
+                throw runtime.makeTypeError('CORS blocked');
+            }
+            if (url === `/proxy/${encodeURIComponent(SIGNED_R2_URL)}`) {
+                return new Response(PNG, { status: 200, headers: { 'content-type': 'image/png' } });
+            }
+            throw new Error(`Unexpected fetch to ${url}`);
+        });
+
+        const result = await runtime.materializeHostedProviderOutput(
+            SIGNED_R2_URL,
+            'nanogpt',
+            { nanogptKey: 'secret-nanogpt-key' },
+            new AbortController().signal,
+            reserveGenerationOutput({ bytes: 0, count: 0, error: null }),
+        );
+        expect(result).toBe('blob:http://127.0.0.1:8000/1');
+        expect(calls).toEqual([
+            '/api/plugins/quick-image-gen-relay/healthz',
+            '/api/plugins/quick-image-gen-relay/nanogpt',
+            SIGNED_R2_URL,
+            `/proxy/${encodeURIComponent(SIGNED_R2_URL)}`,
+        ]);
+        // Missing X-QIG-Relay resets relay availability so the next call re-checks /healthz.
+        expect(await runtime.qigRelayAvailable()).toBe(true);
+        expect(calls.filter(url => url === '/api/plugins/quick-image-gen-relay/healthz')).toHaveLength(2);
     });
 
     test('skips the relay for inline NanoGPT data URLs and rejects untrusted NanoGPT hosts early', async () => {
@@ -235,16 +317,43 @@ describe('NanoGPT output hosts in Quick Image Gen', () => {
         expect(calls[2].url).not.toContain('?X-Amz-');
     });
 
-    test('corsFetch URL-encodes /proxy/ targets and does not mark 404 disabled-proxy responses as working', async () => {
-        const requestedUrls = [];
-        const runtime = createQigBrowserRuntime(async (url, init = {}) => {
-            requestedUrls.push({ url, method: init.method || 'GET' });
-            if (url.startsWith('https://cdn.example/')) {
-                throw runtime.makeTypeError('CORS blocked');
+    test('corsFetch URL-encodes /proxy/ targets, allows HEAD 404 probes on a working proxy, and fails cleanly when proxy is disabled', async () => {
+        const workingCalls = [];
+        const workingRuntime = createQigBrowserRuntime(async (url, init = {}) => {
+            const method = init.method || 'GET';
+            workingCalls.push({ url, method });
+            if (url.startsWith('https://api.example/')) {
+                throw workingRuntime.makeTypeError('CORS blocked');
             }
-            if (init.method === 'HEAD' && url.startsWith('/proxy/')) {
-                // HEAD responses carry no body, so the disabled-proxy text check cannot read a body.
+            if (method === 'HEAD' && url.startsWith('/proxy/')) {
                 return new Response(null, { status: 404 });
+            }
+            if (method === 'POST' && url.startsWith('/proxy/')) {
+                return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } });
+            }
+            throw new Error(`Unexpected ${method} ${url}`);
+        });
+
+        const postTarget = 'https://api.example/v1/generate?X-Amz-Signature=abc123&foo=bar';
+        const postRes = await workingRuntime.corsFetch(postTarget, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ prompt: 'cat' }),
+        });
+        expect(postRes.status).toBe(200);
+        expect(workingRuntime._corsProxyOrigins.has('https://api.example')).toBe(true);
+        expect([...workingRuntime._corsProxyStates.values()]).toContain(2);
+        expect(workingCalls).toEqual([
+            { url: 'https://api.example/v1/generate', method: 'HEAD' },
+            { url: `/proxy/${encodeURIComponent('https://api.example/v1/generate')}`, method: 'HEAD' },
+            { url: `/proxy/${encodeURIComponent(postTarget)}`, method: 'POST' },
+        ]);
+
+        const disabledCalls = [];
+        const disabledRuntime = createQigBrowserRuntime(async (url, init = {}) => {
+            disabledCalls.push({ url, method: init.method || 'GET' });
+            if (url.startsWith('https://cdn.example/')) {
+                throw disabledRuntime.makeTypeError('CORS blocked');
             }
             if (url.startsWith('/proxy/')) {
                 return new Response('CORS proxy is disabled. Enable it in config.yaml or use the --corsProxy flag.', { status: 404 });
@@ -252,21 +361,16 @@ describe('NanoGPT output hosts in Quick Image Gen', () => {
             throw new Error(`Unexpected ${url}`);
         });
 
-        const probeTarget = 'https://cdn.example/asset.png?X-Amz-Signature=abc123&foo=bar';
-        const headRes = await runtime.corsFetch(probeTarget, { method: 'HEAD', credentials: 'omit' });
-        expect(headRes.status).toBe(404);
-        expect(runtime._corsProxyOrigins.has('https://cdn.example')).toBe(false);
-        expect([...runtime._corsProxyStates.values()]).not.toContain(2);
-
-        await expect(runtime.corsFetch(probeTarget, { method: 'GET' })).rejects.toThrow(/enableCorsProxy/i);
-        expect(requestedUrls[1].url).toBe(`/proxy/${encodeURIComponent(probeTarget)}`);
-        expect(requestedUrls[3].url).toBe(`/proxy/${encodeURIComponent(probeTarget)}`);
-        expect([...runtime._corsProxyStates.values()]).toContain(-1);
-        expect([...runtime._corsProxyStates.values()]).not.toContain(2);
+        const getTarget = 'https://cdn.example/asset.png?X-Amz-Signature=abc123&foo=bar';
+        await expect(disabledRuntime.corsFetch(getTarget, { method: 'GET' })).rejects.toThrow(/enableCorsProxy/i);
+        expect(disabledCalls[1].url).toBe(`/proxy/${encodeURIComponent(getTarget)}`);
+        expect(disabledRuntime._corsProxyOrigins.has('https://cdn.example')).toBe(false);
+        expect([...disabledRuntime._corsProxyStates.values()]).toContain(-1);
+        expect([...disabledRuntime._corsProxyStates.values()]).not.toContain(2);
 
         // Once marked disabled (-1), a subsequent GET fails immediately without calling /proxy/ again.
-        const countBefore = requestedUrls.length;
-        await expect(runtime.corsFetch(probeTarget, { method: 'GET' })).rejects.toThrow(/enableCorsProxy/i);
-        expect(requestedUrls.slice(countBefore).some(call => call.url.startsWith('/proxy/'))).toBe(false);
+        const countBefore = disabledCalls.length;
+        await expect(disabledRuntime.corsFetch(getTarget, { method: 'GET' })).rejects.toThrow(/enableCorsProxy/i);
+        expect(disabledCalls.slice(countBefore).some(call => call.url.startsWith('/proxy/'))).toBe(false);
     });
 });
