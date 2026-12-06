@@ -116,6 +116,31 @@ test('server cancellation during a later field retains the earlier proposal', as
     assert.deepEqual(f.status().result.proposal.changes.map(change => change.field), ['name']);
 });
 
+test('server writing sends the prefill and keeps prose and seeded reasoning out of the proposal', async t => {
+    const step = field => JSON.stringify({ fields: { [field]: field === 'name' ? 'Mira' : 'A shipwright.' } });
+    for (const [prefill, replies] of [
+        ['Sure! Here is the JSON:', ['{"fields":{"name":"Mira"}}', '\n```json\n' + step('description') + '\n```']],
+        ['Sure!\n{', ['"fields":{"name":"Mira"}}', step('description').slice('{'.length)]],
+        ['<think>Check the {fake} brace.</think>\n{"fields":', ['{"name":"Mira"}}', '{"description":"A shipwright."}}']],
+        ['<think>Planning for {user}', ['</think>\n' + step('name'), ' and {more} braces.\n</think>\n' + step('description')]],
+    ]) {
+        const f = setup(t, draft => { draft.writing = { connection: { prefill } }; });
+        let calls = 0;
+        await runCreatorGeneration(f.context, { generate: async options => {
+            assert.deepEqual(options.messages.at(-1), { role: 'assistant', content: prefill }, `prompt for ${JSON.stringify(prefill)}`);
+            return { text: replies[calls++] };
+        } });
+        assert.equal(calls, 2, prefill);
+        assert.deepEqual(f.status().result.proposal.changes.map(change => change.after), ['Mira', 'A shipwright.'], prefill);
+        assert.equal(f.status().result.complete, true);
+    }
+    for (const [reply, error] of [['{"fields":{"name":"cut off', /incomplete text/], ['I cannot help with this request.', /refused/]]) {
+        const f = setup(t, draft => { draft.writing = { connection: { prefill: 'Sure! Here is the JSON:' } }; });
+        await assert.rejects(runCreatorGeneration(f.context, { generate: async () => ({ text: reply }) }), error);
+        assert.equal(f.status().result, null);
+    }
+});
+
 test('server length-limited replies never become proposals', async t => {
     const f = setup(t);
     await assert.rejects(runCreatorGeneration(f.context, { generate: async () => ({

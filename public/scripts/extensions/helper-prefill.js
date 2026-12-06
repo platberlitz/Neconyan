@@ -130,6 +130,25 @@ export function stripPrefilledReasoning(text, messages) {
     return text.slice(close.index + close[0].length).replace(/^\s+/, '');
 }
 
+/**
+ * Removes the reasoning an assistant prefill seeded from the start of its reply. The prefill either
+ * closes a reasoning block, which some models repeat, or leaves one open, which the reply then ends
+ * with a lone closing tag. A reply that carries neither is returned as it is, and one that is still
+ * inside a repeated block comes back empty.
+ * @param {string} text Model reply, or the prefill itself to find its visible part.
+ * @param {string} prefill Assistant prefill that opens with a reasoning tag.
+ * @returns {string}
+ */
+export function stripSeededReasoning(text, prefill) {
+    const tag = /^\s*<(think|thinking|thought|reasoning)>/i.exec(typeof prefill === 'string' ? prefill : '');
+    if (!tag || typeof text !== 'string' || !text) return text;
+    const close = new RegExp(`</${tag[1]}>`, 'i').exec(text);
+    const opens = new RegExp(`^\\s*<${tag[1]}>`, 'i').test(text);
+    const orphaned = new RegExp(`^\\s*</${tag[1]}>`, 'i').test(text);
+    if (close && (opens || orphaned || getOpenReasoningTag(prefill))) return text.slice(close.index + close[0].length).replace(/^\s+/, '');
+    return opens ? '' : text;
+}
+
 /** Restore only visible continuation text, never the seeded reasoning. */
 export function joinHelperPartialPrefill(text, prefix = '') {
     if (!text?.trim() || !prefix || text.startsWith(prefix) || text.trimStart().startsWith(prefix.trimStart())) return text;

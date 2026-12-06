@@ -132,7 +132,7 @@ export async function runCreatorGeneration(context, { generate = runChatProfile,
                 let previewAt = 0;
                 let previewText = '';
                 const preview = value => {
-                    writeArtifact(directories, job.id, 'creator-preview', { text: joinCreatorPrefill(value.text || '', prefill.reply), reasoning: value.reasoning || '' }, { durable: false });
+                    writeArtifact(directories, job.id, 'creator-preview', { text: joinCreatorPrefill(value.text || '', prefill), reasoning: value.reasoning || '' }, { durable: false });
                     previewAt = Date.now();
                     previewText = value.text || '';
                 };
@@ -149,7 +149,7 @@ export async function runCreatorGeneration(context, { generate = runChatProfile,
                 check();
                 if (result.outcome || isGenerationLengthFinish(result.response)) throw fail('The model did not return a complete reply. Try a smaller request.');
                 if (!result.text?.trim()) throw fail('The model returned no text.');
-                const text = joinCreatorPrefill(result.text, prefill.reply);
+                const text = joinCreatorPrefill(result.text, prefill);
                 assertCreatorReplyNotRefused(text, messages);
                 return text;
             } catch (error) {

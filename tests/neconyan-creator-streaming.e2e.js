@@ -116,6 +116,87 @@ for (const phone of [false, true]) {
     });
 }
 
+async function openWritingPartner(account, prefill) {
+    const page = await account.open({ workspace: false });
+    await page.getByRole('button', { name: 'Choose a character', exact: true }).click();
+    await page.locator('#sb_character_tab_creator').click();
+    const creator = page.locator('#sb_character_creator_panel');
+    await creator.getByRole('button', { name: 'Create a character', exact: true }).click();
+    await creator.getByRole('button', { name: 'Writing instructions', exact: true }).click();
+    await creator.getByLabel('Prefill', { exact: true }).fill(prefill);
+    return { page, creator };
+}
+
+test('Catelier accepts an echoed prefill that comes back with different spacing', async ({ app }) => {
+    test.setTimeout(180000);
+    const account = await app.account();
+    const { creator } = await openWritingPartner(account, '{\n  "fields": {');
+    await creator.getByRole('button', { name: 'Writing partner', exact: true }).click();
+    await creator.getByLabel('What would you like to work on?', { exact: true }).fill('Describe a patient shipwright.');
+    app.provider.mode.reply = { choices: [{ message: { role: 'assistant', content: '\n\n{"fields":{"description":"A patient shipwright."},"questions":[],"coverage":["Added description"]}' }, finish_reason: 'stop' }] };
+    await creator.getByRole('button', { name: 'Ask for a proposal', exact: true }).click();
+    await expect(creator.getByLabel('Proposed text', { exact: true })).toHaveValue('A patient shipwright.', { timeout: 30000 });
+    expect(app.provider.calls.at(-1).messages.at(-1)).toEqual({ role: 'assistant', content: '{\n  "fields": {' });
+    await expect(creator.getByText(/returned incomplete text/)).toHaveCount(0);
+});
+
+test('Catelier streams an echoed prefill that follows a code fence', async ({ app }) => {
+    test.setTimeout(180000);
+    const account = await app.account();
+    const { creator } = await openWritingPartner(account, '{');
+    await creator.getByLabel('Connection profile', { exact: true }).selectOption('durable');
+    await creator.getByLabel('Stream live output', { exact: true }).check();
+    await creator.getByRole('button', { name: 'Writing partner', exact: true }).click();
+    await creator.getByLabel('What would you like to work on?', { exact: true }).fill('Describe a patient shipwright.');
+    app.provider.mode.streamReply = { first: '\n```json\n{"fields":{"description":"A patient shipwright', rest: '."},"questions":[],"coverage":["Added description"]}\n```' };
+    await creator.getByRole('button', { name: 'Ask for a proposal', exact: true }).click();
+    const live = creator.getByLabel('Model reply', { exact: true });
+    await expect(live).toHaveValue('{"fields":{"description":"A patient shipwright', { timeout: 30000 });
+    app.provider.mode.finishStream();
+    await expect(creator.getByLabel('Proposed text', { exact: true })).toHaveValue('A patient shipwright.', { timeout: 30000 });
+});
+
+const descriptionReply = fields => JSON.stringify({ fields: { description: 'A patient shipwright.' }, questions: [], coverage: ['Added description'] }).slice(fields.length);
+
+test('Catelier keeps a prose prefill out of the proposal JSON', async ({ app }) => {
+    test.setTimeout(180000);
+    const account = await app.account();
+    const { creator } = await openWritingPartner(account, 'Sure! Here is the JSON:');
+    await creator.getByLabel('Connection profile', { exact: true }).selectOption('durable');
+    await creator.getByLabel('Stream live output', { exact: true }).check();
+    await creator.getByRole('button', { name: 'Writing partner', exact: true }).click();
+    await creator.getByLabel('What would you like to work on?', { exact: true }).fill('Describe a patient shipwright.');
+    // The model ignores the prose and writes a whole proposal, first as a stream and then in full.
+    app.provider.mode.streamReply = { first: '{"fields":{"description":"A patient', rest: descriptionReply('{"fields":{"description":"A patient') };
+    await creator.getByRole('button', { name: 'Ask for a proposal', exact: true }).click();
+    // The live reply shows what the model was asked to write; only the JSON reaches the proposal.
+    await expect(creator.getByLabel('Model reply', { exact: true })).toHaveValue(/^Sure! Here is the JSON:\{"fields":\{"description":"A patient/, { timeout: 30000 });
+    app.provider.mode.finishStream();
+    await expect(creator.getByLabel('Proposed text', { exact: true })).toHaveValue('A patient shipwright.', { timeout: 30000 });
+    expect(app.provider.calls.at(-1).messages.at(-1)).toEqual({ role: 'assistant', content: 'Sure! Here is the JSON:' });
+    await expect(creator.getByText(/returned incomplete text/)).toHaveCount(0);
+});
+
+test('Catelier keeps a seeded reasoning prefill out of the proposal JSON on other models', async ({ app }) => {
+    test.setTimeout(180000);
+    const account = await app.account();
+    for (const [prefill, reply] of [
+        // A closed reasoning block: the model continues the visible part.
+        ['<think>Check the {fake} brace.</think>\n{"fields":', '{"description":"A patient shipwright."},"questions":[],"coverage":["Added description"]}'],
+        // An open one: the model finishes its reasoning and closes it with a lone tag.
+        ['<think>Planning for {user}', '\nand the {braces} in it.\n</think>\n' + '{"fields":' + descriptionReply('{"fields":')],
+    ]) {
+        const { creator } = await openWritingPartner(account, prefill);
+        await creator.getByRole('button', { name: 'Writing partner', exact: true }).click();
+        await creator.getByLabel('What would you like to work on?', { exact: true }).fill('Describe a patient shipwright.');
+        app.provider.mode.reply = { choices: [{ message: { role: 'assistant', content: reply }, finish_reason: 'stop' }] };
+        await creator.getByRole('button', { name: 'Ask for a proposal', exact: true }).click();
+        await expect(creator.getByLabel('Proposed text', { exact: true })).toHaveValue('A patient shipwright.', { timeout: 30000 });
+        expect(app.provider.calls.at(-1).messages.at(-1)).toEqual({ role: 'assistant', content: prefill });
+        await expect(creator.getByText(/returned incomplete text/)).toHaveCount(0);
+    }
+});
+
 test('Catelier keeps cancelled, length-limited and disconnected streams out of the card', async ({ app }) => {
     test.setTimeout(180000);
     const account = await app.account();
