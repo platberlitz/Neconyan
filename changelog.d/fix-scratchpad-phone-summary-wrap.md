@@ -1,1 +1,0 @@
-On phones, the **Scratchpad** chat no longer jumps down while you read when the **History** link appears after saving an earlier avatar; it now shares a row with **Change** instead of adding a new one under the token count.

@@ -19,6 +19,7 @@
 - **Catelier** lorebook lookups now work with any **Prefill** or surrounding prose too, including replies that carry a stray brace, a reasoning block or a tight code fence before the JSON, so matching entries are still pulled instead of being skipped as unreadable.
 - A finished **Roleplay** reply no longer takes about 13 seconds to appear while your finger rests on the chat, and it now stays at the words you were reading instead of jumping several hundred pixels away.
 - In the **Companion** panel, expand **What the chat model sees** to choose whether to share tracker or note history, current notes or both. **Keep this companion out of the chat prompt** pauses sharing across your chats without stopping the companion or changing those choices.
+- On phones, the **Scratchpad** chat no longer jumps down while you read when the **History** link appears after saving an earlier avatar; it now shares a row with **Change** instead of adding a new one under the token count.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -41,6 +42,7 @@
 - PR #1131 (2026-12-06) `fix(catelier): stop the phone header pushing the reader down`
 - PR #1132 (2026-12-06) `fix(catelier): use parseCreatorJson for lorebook lookups`
 - PR #1133 (2026-12-06) `fix(scroll): keep finished roleplay replies in place under a still finger`
+- PR #1134 (2026-12-06) `fix(scratchpad): stop History pushing the phone chat down`
 
 ## v1.6.2
 
