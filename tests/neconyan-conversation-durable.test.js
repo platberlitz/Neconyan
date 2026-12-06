@@ -202,6 +202,23 @@ describe('durable Conversation composer', () => {
         expect(refreshConversationStore).toHaveBeenCalled();
     });
 
+    test('Send is repainted as busy before the upload starts, since a tap while it is in flight is ignored', async () => {
+        const { submitConversationInput } = await loadAttachments();
+        const { conversationState } = await import('../public/scripts/neconyan-conversation/state.js');
+        let refreshesBeforeUpload;
+        flushConversationStore.mockImplementationOnce(async () => {
+            expect(conversationState.conversationUploadActive).toBe(true);
+            refreshesBeforeUpload = [...scheduleInterfaceRefresh.mock.calls];
+            return true;
+        });
+        input.value = 'Busy now';
+        await submitConversationInput();
+
+        expect(refreshesBeforeUpload).toEqual([[{ syncControls: false }]]);
+        expect(conversationState.conversationUploadActive).toBe(false);
+        expect(scheduleInterfaceRefresh).toHaveBeenLastCalledWith({ syncControls: true });
+    });
+
     test('a rejected flush keeps the draft and sends nothing', async () => {
         flushResult = false;
         const { submitConversationInput } = await loadAttachments();
