@@ -654,6 +654,7 @@ body.neconyan #right-nav-panel.openDrawer[data-menu-type="creator"] #sb_characte
     }
 
     #right-nav-panel #sb_character_creator_panel .creator-header-actions > .menu_button:nth-child(5) {
+        grid-row: 3;
         grid-column: 1 / -1;
     }
 }

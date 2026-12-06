@@ -89,7 +89,7 @@ import {
 
 const { t, translate } = i18n;
 
-const STYLESHEET = 'css/neconyan-scratchpad.css?v=20261206-scratchpad-rail';
+const STYLESHEET = 'css/neconyan-scratchpad.css?v=20261206-catelier-header-jump';
 const PHONE_QUERY = '(max-width: 768px)';
 const PREFS_KEY = 'neconyanScratchpad';
 const DEFAULT_WIDTH = 420;

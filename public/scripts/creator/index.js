@@ -13,7 +13,7 @@ import { compareCreatorChanges } from './conflicts.js';
 import { restoreCreatorBackup } from './backup.js';
 import { downloadCreatorFile, creatorRecoveryFileName, creatorDamagedRecoveryNotice, creatorDamagedRecoveryDownloadLabel } from './export.js';
 import { creatorPublicationCard, adoptCreatorComparedCard } from './embedded-book.js';
-import { rememberCreatorFocus, rememberCreatorViewport } from './viewport.js';
+import { keepCreatorPlace, rememberCreatorFocus, rememberCreatorViewport } from './viewport.js';
 import { CreatorPendingWrites, creatorAutosaveDelay } from './autosave.js';
 import { attachCreatorGenerator } from './field-generator.js';
 import { renderCreatorFormat } from './format-picker.js';
@@ -124,7 +124,11 @@ class CreatorWorkspace {
     }
 
     syncRequestControls() {
-        for (const control of this.host.querySelectorAll('[data-creator-cancel-request]')) control.hidden = !this.requestController;
+        const hidden = !this.requestController;
+        const controls = [...this.host.querySelectorAll('[data-creator-cancel-request]')].filter(control => control.hidden !== hidden);
+        if (!controls.length) return;
+        // On a phone Cancel active request adds a header row, so the section below stays where the reader left it.
+        keepCreatorPlace(this.host, ':not(.creator-layout)', () => { for (const control of controls) control.hidden = hidden; });
     }
 
     shell() {
