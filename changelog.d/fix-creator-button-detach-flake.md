@@ -1,0 +1,1 @@
+Opening a Catelier draft from outside its page, such as a Scratchpad link, while Catelier is still saving or loading the **Drafts** page now waits for that to finish and then opens the draft, instead of leaving the **Drafts** page on screen.

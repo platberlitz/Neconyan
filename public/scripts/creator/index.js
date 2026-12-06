@@ -52,14 +52,21 @@ export async function mountCreator(host, { avatar = null, draftId = null } = {})
             try { await app.home(); } catch (error) { app = null; throw error; }
         } else app.shell();
     }
-    if (avatar || draftId) await app.run(async () => {
-        if (app.session.pending || app.session.publishing) throw new Error('Finish the previous save before opening another character.');
-        app.writes.cancelSave();
-        if (app.session.draft) await app.session.save();
-        if (draftId) await app.session.open(draftId);
-        else await app.session.create(avatar);
-        app.render();
-    });
+    if (avatar || draftId) {
+        // Opening a draft from outside this page (a Scratchpad link) asks to go there; it is not a click to refuse. A save or the
+        // landing page finishing is short, so wait for it: refused, the landing page would replace the draft a moment later.
+        // A model request lasts as long as the reader lets it, so that one is still refused and explained.
+        if (app.busy && app.requestController) return app.busyNotice();
+        await app.activeAction;
+        await app.run(async () => {
+            if (app.session.pending || app.session.publishing) throw new Error('Finish the previous save before opening another character.');
+            app.writes.cancelSave();
+            if (app.session.draft) await app.session.save();
+            if (draftId) await app.session.open(draftId);
+            else await app.session.create(avatar);
+            app.render();
+        });
+    }
 }
 
 class CreatorWorkspace {
