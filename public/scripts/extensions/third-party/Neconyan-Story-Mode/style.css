@@ -1181,10 +1181,14 @@ html body.sbstory.sbstory-studio.sbstory-shade #chat .mes .mes_text .sbstory-mod
     opacity: 0.6;
 }
 
+/* Centred between the swipe arrows, which sit absolutely in the last message's bottom corners. */
 .sbstory-beat-add {
-    display: inline-flex;
+    display: flex;
     align-items: center;
+    justify-content: center;
     gap: 6px;
+    width: max-content;
+    max-width: calc(100% - 160px);
     min-height: 36px;
     margin: 1.2em auto 0;
     padding: 4px 14px;
