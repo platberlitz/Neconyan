@@ -61,7 +61,10 @@ export function getSettings() {
     return { ...normalizeSettings(raw), ...studioSettings(raw) };
 }
 
-/** Bounded Studio keys kept beside the core settings: Workshop assistant connections and the global prompt blocks. */
+/** The Librarian's opt-in switches; both stay off unless the writer turns them on. */
+const LIBRARIAN_SETTING_KEYS = Object.freeze(['librarianAutoRun', 'librarianAutoApplyLore']);
+
+/** Bounded Studio keys kept beside the core settings: Workshop assistant connections, the global prompt blocks and the Librarian switches. */
 function studioSettings(raw) {
     const out = {};
     const assistants = normalizeWorkshopAssistantProfiles(raw?.workshopAssistantProfiles);
@@ -69,6 +72,9 @@ function studioSettings(raw) {
     // prompt-blocks.js normalises and caps this (16 KiB) on every read and write.
     const config = raw?.promptConfig;
     if (config && typeof config === 'object' && !Array.isArray(config)) out.promptConfig = config;
+    for (const key of LIBRARIAN_SETTING_KEYS) {
+        if (raw?.[key] === true) out[key] = true;
+    }
     return out;
 }
 
@@ -1581,7 +1587,7 @@ export async function runRoleRequest(role, { systemPrompt = '', prompt = '', res
             text = replyText(routed);
         } else {
             const context = ctx();
-            text = replyText(await context.generateRaw({ systemPrompt, prompt, responseLength, signal, preserveReasoningBudget: true }));
+            text = replyText(await context.generateRaw({ systemPrompt, prompt, responseLength, signal, preserveReasoningBudget: true, temperature: requestTemperature ?? null }));
         }
         signal?.throwIfAborted();
         return text;

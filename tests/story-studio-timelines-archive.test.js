@@ -222,8 +222,8 @@ describe('Story Studio archive model', () => {
     });
 
     it('names the sidecar by chat and character or group', () => {
-        expect(sidecarIdentity(context)).toEqual({ chatId: 'Mara - 2026-12-06', avatar: 'mara.png', groupId: null });
-        expect(sidecarIdentity({ ...context, groupId: 7 }, 'g-chat')).toEqual({ chatId: 'g-chat', avatar: null, groupId: '7' });
+        expect(sidecarIdentity(context)).toEqual({ scope: 'character', chatId: 'Mara - 2026-12-06', characterAvatar: 'mara.png', groupId: null });
+        expect(sidecarIdentity({ ...context, groupId: 7 }, 'g-chat')).toEqual({ scope: 'group', chatId: 'g-chat', characterAvatar: null, groupId: '7' });
     });
 });
 
@@ -234,7 +234,7 @@ describe('Story Studio archive persistence', () => {
         expect(entry.text).toBe('The lamp caught at last.');
         expect(entry.chapterTitle).toBe('Night');
         expect(fetchCalls.map(call => call.url)).toEqual(['/api/story-studio/state/get', '/api/story-studio/state/save']);
-        expect(fetchCalls[1].body).toMatchObject({ chatId: 'Mara - 2026-12-06', avatar: 'mara.png', patch: { archive: [expect.objectContaining({ id: entry.id })] } });
+        expect(fetchCalls[1].body).toMatchObject({ scope: 'character', chatId: 'Mara - 2026-12-06', characterAvatar: 'mara.png', patch: { archive: [expect.objectContaining({ id: entry.id })] } });
         expect(context.deleteMessage).toHaveBeenCalledWith(3);
         expect(context.chat.map(message => message.mes)).not.toContain('The lamp caught at last.');
         expect(context.saveChat).toHaveBeenCalled();
@@ -360,7 +360,7 @@ describe('Story Studio timelines on host branches', () => {
         expect(context.saveMetadata).toHaveBeenCalled();
         expect(fetchCalls[0]).toEqual({
             url: '/api/story-studio/state/clone',
-            body: { from: { chatId: 'Mara - 2026-12-06', avatar: 'mara.png', groupId: null }, to: { chatId: branchName, avatar: 'mara.png', groupId: null }, forkMesId: 3 },
+            body: { scope: 'character', characterAvatar: 'mara.png', groupId: null, fromChatId: 'Mara - 2026-12-06', toChatId: branchName, maxMesId: 3 },
         });
     });
 

@@ -8,9 +8,9 @@
 import * as api from './api.js';
 import { CHAT_KEY, countWords, isManuscriptBlock, textRevision } from './core.js';
 import { h } from './dom.js';
+import { STATE_ROOT, locatorIsComplete, saveBody, stateLocator } from './state-contract.js';
 
 export const ARCHIVE_RESTORE_MODES = Object.freeze(['original', 'end']);
-const STATE_ROOT = '/api/story-studio/state';
 const PREVIEW_CHARS = 160;
 
 function node(tag, className, text = '', attrs = {}, children = []) {
@@ -118,15 +118,9 @@ export function archivePreview(entry) {
 
 // ---------------------------------------------------------------- sidecar
 
-/** Which chat the sidecar state belongs to. */
+/** Which chat the sidecar state belongs to, in the server's locator shape. */
 export function sidecarIdentity(context = api.ctx(), chatId = undefined) {
-    const groupId = context?.groupId ?? null;
-    const character = groupId == null ? context?.characters?.[context?.characterId] : null;
-    return {
-        chatId: String(chatId ?? context?.getCurrentChatId?.() ?? context?.chatId ?? ''),
-        avatar: character?.avatar ?? null,
-        groupId: groupId == null ? null : String(groupId),
-    };
+    return stateLocator(context, chatId);
 }
 
 /**
@@ -163,7 +157,7 @@ function readArchiveList(data) {
 /** Archived passages for the open chat. Cached per chat; `force` refetches. */
 export async function loadArchive({ force = false } = {}) {
     const identity = sidecarIdentity();
-    if (!identity.chatId) return [];
+    if (!locatorIsComplete(identity)) return [];
     if (!force && cache.chatId === identity.chatId) return cache.list;
     const result = await storyStateRequest('get', identity);
     if (sidecarIdentity().chatId !== identity.chatId) return [];
@@ -180,7 +174,8 @@ export function archiveAvailable() {
 }
 
 async function saveArchive(identity, list) {
-    const result = await storyStateRequest('save', { ...identity, patch: { archive: list } });
+    if (!locatorIsComplete(identity)) return false;
+    const result = await storyStateRequest('save', saveBody(identity, { archive: list }));
     if (result.ok && sidecarIdentity().chatId === identity.chatId) {
         cache = { chatId: identity.chatId, list, available: true };
     }

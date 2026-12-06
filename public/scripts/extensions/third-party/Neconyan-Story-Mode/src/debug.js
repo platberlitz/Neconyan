@@ -54,6 +54,7 @@ export class RingBuffer {
 
 const traces = new Map();
 const lastLore = new Map();
+const lastLoreAt = new Map();
 const changeListeners = new Set();
 
 function bounded(value, max) {
@@ -190,6 +191,15 @@ export function getLastActivatedLore(chatKey = currentChatKey()) {
     return [...(lastLore.get(chatKey) ?? [])];
 }
 
+/**
+ * The last activation for the Codex trace: `{ entries, at }` once a send in this chat has been
+ * scanned, or null before that, so the Codex keeps showing its estimate until a real send.
+ */
+export function lastActivation(chatKey = currentChatKey()) {
+    if (!lastLore.has(chatKey)) return null;
+    return { entries: getLastActivatedLore(chatKey), at: lastLoreAt.get(chatKey) ?? null };
+}
+
 /** A dry run of World Info, when the host offers one. Resolves to null otherwise. */
 export async function simulateLore() {
     const simulate = api.ctx?.()?.simulateWorldInfo;
@@ -212,6 +222,7 @@ let hostLore = [];
 export function onWorldInfoActivated(entries) {
     const list = loreList(entries);
     lastLore.set(currentChatKey(), list);
+    lastLoreAt.set(currentChatKey(), Date.now());
     hostLore = list;
 }
 
@@ -398,11 +409,12 @@ export function renderPromptsDebugTab(container, hooks = {}) {
     let current = PROMPTS_DEBUG_TABS.some((tab) => tab.id === hooks.tab) ? hooks.tab : 'prompts';
     let cleanup = () => {};
     const root = h('div', 'sbstory-prompts-debug');
-    const tabs = h('div', 'sbstory-prompts-debug-tabs', '', { role: 'tablist', 'aria-label': 'Prompts and debug' });
-    const panel = h('div', 'sbstory-prompts-debug-panel', '', { role: 'tabpanel' });
+    // menu_button buttons lose any role we set (a11y.js rewrites it), so this is a pressed-button group.
+    const tabs = h('div', 'sbstory-prompts-debug-tabs', '', { role: 'group', 'aria-label': 'Prompts and debug' });
+    const panel = h('div', 'sbstory-prompts-debug-panel', '', { role: 'region', 'aria-label': 'Prompts and debug' });
     const buttons = PROMPTS_DEBUG_TABS.map((tab) => button(tab.label, {
         className: 'sbstory-prompts-debug-tab',
-        attrs: { role: 'tab', 'data-sbstory-subtab': tab.id },
+        attrs: { 'data-sbstory-subtab': tab.id },
         onClick: () => show(tab.id),
     }));
     tabs.append(...buttons);
@@ -414,7 +426,6 @@ export function renderPromptsDebugTab(container, hooks = {}) {
         cleanup();
         buttons.forEach((node, index) => {
             const selected = PROMPTS_DEBUG_TABS[index].id === id;
-            node.setAttribute('aria-selected', String(selected));
             node.setAttribute('aria-pressed', String(selected));
         });
         const tab = PROMPTS_DEBUG_TABS.find((item) => item.id === id);

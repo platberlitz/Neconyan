@@ -31,6 +31,7 @@ import {
     clearTrace,
     getLastActivatedLore,
     getTrace,
+    lastActivation,
     install as installDebug,
     loreEntry,
     normalizeEntry,
@@ -325,6 +326,10 @@ describe('Story Studio debug trace', () => {
         onWorldInfoActivated([{ uid: 4, world: 'Coast', comment: 'Lighthouse', key: ['lamp', 'tower'], constant: false }]);
         expect(getLastActivatedLore(key)).toEqual([{ uid: 4, world: 'Coast', comment: 'Lighthouse', keys: ['lamp', 'tower'], constant: false }]);
         expect(getLastActivatedLore('character:7:chat-b')).toEqual([]);
+        // The Codex keeps its estimate until a send in that chat has really been scanned.
+        expect(lastActivation('character:7:chat-b')).toBeNull();
+        expect(lastActivation(key)).toMatchObject({ entries: [{ uid: 4, world: 'Coast' }] });
+        expect(lastActivation(key).at).toBeGreaterThan(0);
         expect(loreEntry(null)).toBeNull();
     });
 

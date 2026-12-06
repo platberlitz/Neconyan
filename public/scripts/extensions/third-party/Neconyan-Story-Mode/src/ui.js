@@ -8,7 +8,7 @@ import { getCurrentLocale, t, translate } from '../../../../i18n.js';
 import { formatLocalizedCount } from '../../../../localization-format.js';
 import { BODY_CLASS, DEFAULT_RULES, classifyBlock, computeJoins, formatDuration, isCompactedProse } from './core.js';
 import { PAPERS } from './papers.js';
-import { applyStudio, typographyChanged, unmountStudio } from './studio.js';
+import { applyStudio, runAction, typographyChanged, unmountStudio } from './studio.js';
 import { cleanupManuscript, renderAll as renderManuscript } from './manuscript.js';
 import { attachPassageEditor, detachPassageEditor } from './passage-editor.js';
 import { mountVariations, recordManualEditSnapshot, unmountVariations } from './variations.js';
@@ -136,7 +136,7 @@ export function mountBar() {
         iconButton({ id: 'sbstory-redo', icon: 'fa-rotate-right', label: 'Redo', title: 'Put the last removed continuation back (Alt+Y)', onClick: () => runHistoryAction('redo', 'Redo') }),
         directionToggle,
         wordCount,
-        iconButton({ id: 'sbstory-export', icon: 'fa-file-arrow-down', label: 'Export', title: 'Download the manuscript as plain text: no speaker names, hidden blocks left out.', onClick: exportManuscript }),
+        iconButton({ id: 'sbstory-export', icon: 'fa-file-arrow-down', label: 'Export', title: 'Export the story as Markdown, HTML, plain text or a Story Bundle', onClick: () => runAction('onExport') || exportManuscript() }),
         directionWrap,
         barStatus,
     );
@@ -257,6 +257,19 @@ function refreshDirectionToggle() {
     toggle.title = armed
         ? `Next Continue is steered: "${directionInput.value.trim()}"`
         : 'Tell the model where the next passage should go. Used once.';
+}
+
+/** Puts a chosen direction (a Suggestion Card or a Brief) into the bar, ready for the next Continue. */
+export function setDirectionText(text) {
+    if (!directionWrap || !directionInput) {
+        return false;
+    }
+    directionInput.value = String(text ?? '').trim();
+    directionWrap.hidden = false;
+    document.getElementById('sbstory-direction-toggle')?.setAttribute('aria-expanded', 'true');
+    refreshDirectionToggle();
+    directionInput.focus();
+    return true;
 }
 
 export function clearDirectionInput(submitted) {

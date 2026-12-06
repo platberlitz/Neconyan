@@ -606,7 +606,10 @@ export function renderContextBudgetFooter(container, hooks = {}) {
                 else selected.delete(summary.id);
                 merge.disabled = busy || selected.size < 2;
             });
-            head.append(pick, h('span', 'sbstory-budget-summary-title', `${summary.kind === 'era' ? 'Era: ' : ''}${summary.title || 'Untitled'}`));
+            const pickTarget = h('label', 'sbstory-budget-summary-pick-target');
+            pickTarget.addEventListener('click', (event) => event.stopPropagation());
+            pickTarget.append(pick);
+            head.append(pickTarget, h('span', 'sbstory-budget-summary-title', `${summary.kind === 'era' ? 'Era: ' : ''}${summary.title || 'Untitled'}`));
             const actions = h('div', 'sbstory-budget-summary-actions');
             actions.append(
                 button(summary.pinned ? 'Unpin' : 'Pin', {

@@ -8,6 +8,7 @@ import vm from 'node:vm';
 import {
     createForegroundRefreshCoalescer,
     MOBILE_SHELL_VIEWPORT_SYNC_STEP,
+    MOBILE_SWIPE_RAIL_SELECTOR,
     shouldBlockMobileDocumentPan,
 } from '../public/scripts/mobile-shell-lifecycle/index.js';
 
@@ -402,6 +403,10 @@ describe('mobile shell lifecycle wiring', () => {
         expect(shouldBlockMobileDocumentPan(shellNavHorizontalAtStartEdgeMove.event, { touchStart: shellNavHorizontalAtStartEdgeMove.touchStart })).toBe(true);
         expect(shouldBlockMobileDocumentPan(multiTouchMove.event, { touchStart: multiTouchMove.touchStart })).toBe(false);
         expect(shouldBlockMobileDocumentPan(nonCancelableMove.event, { touchStart: nonCancelableMove.touchStart })).toBe(false);
+    });
+
+    test('gives the Story Studio Inspector tabs the swipe rail cues', () => {
+        expect(MOBILE_SWIPE_RAIL_SELECTOR.split(', ')).toContain('.sbstory-inspector-tabs');
     });
 
     test('allows horizontal scrolling within designated mobile rails', () => {

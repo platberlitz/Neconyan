@@ -189,11 +189,11 @@ for (const width of [393, 1280]) {
                 .toBe('The lamp was still turning when the boat came in.');
 
             // The connection switch binds one role in the extension settings and releases it again.
-            await page.locator('.sbstory-route-trigger').click();
+            await page.locator('.sbstory-route-trigger:visible').click();
             const routes = page.locator('.sbstory-route');
             await expect(routes).toBeVisible();
             const selectionRole = routes.locator('.sbstory-route-role[data-sbstory-role="selection"]');
-            await expect(routes.locator('.sbstory-route-role')).toHaveCount(4);
+            await expect(routes.locator('.sbstory-route-role')).toHaveCount(6);
             await selectionRole.selectOption('studio-test-profile');
             await expect.poll(() => page.evaluate(() => window.SillyTavern.getContext().extensionSettings['Neconyan-Story-Mode'].roleBindings.selection?.connectionProfileId))
                 .toBe('studio-test-profile');
@@ -213,10 +213,11 @@ for (const width of [393, 1280]) {
             await expect.poll(() => bookSaves.at(-1)?.entries?.[0]?.constant).toBe(true);
             await expect(page.locator('#sbstory-inspector-codex .sbstory-codex-row .sbstory-codex-constant')).toHaveAttribute('aria-pressed', 'true');
 
-            // Memory shows the Author's Note and stays calm with Mewmory off.
-            await page.locator('#sbstory-tab-memory').click();
-            await expect(page.locator('#sbstory-inspector-memory .sbstory-note-text')).toBeVisible();
-            await expect(page.locator('#sbstory-inspector-memory')).toContainText(/Mewmory is off|Memory is off|Open a chat/);
+            // The Librarian's Memory view shows the Author's Note and stays calm with Mewmory off.
+            await page.locator('#sbstory-tab-librarian').click();
+            await page.locator('#sbstory-inspector-librarian .sbstory-librarian-tab[data-tab="memory"]').click();
+            await expect(page.locator('#sbstory-inspector-librarian .sbstory-note-text')).toBeVisible();
+            await expect(page.locator('#sbstory-inspector-librarian')).toContainText(/Mewmory is off|Memory is off|Open a chat/);
 
             // A marked name opens its quick card, which Escape closes.
             await page.locator('.sbstory-pane-close[data-sbstory-close="inspector"]').click();

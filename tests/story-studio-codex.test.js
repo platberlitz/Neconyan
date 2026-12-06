@@ -241,10 +241,14 @@ describe('Story Studio Codex wiring', () => {
     const index = source('index.js');
     const css = source('style.css');
 
-    it('registers the Codex and Memory inspector panels', () => {
+    it('registers the Codex panel and draws Memory inside the Librarian', () => {
         expect(codex).toContain('registerInspectorPanel(\'codex\'');
-        expect(codex).toContain('registerInspectorPanel(\'memory\'');
+        expect(codex).not.toContain('registerInspectorPanel(\'memory\'');
+        expect(codex).toContain('export function renderMemoryPanel(container)');
+        const wiring = source('src/studio-wiring.js');
+        expect(wiring).toContain('renderMemory: container => codex.renderMemoryPanel(container)');
         expect(index).toContain('codex.mount()');
+        expect(index).toContain('wiring.installStudioWiring({ getWorkshop })');
     });
 
     it('writes lorebooks through the revision-guarded host save', () => {

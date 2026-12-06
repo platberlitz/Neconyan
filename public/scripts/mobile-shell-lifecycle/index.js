@@ -1012,6 +1012,7 @@ export const MOBILE_SWIPE_RAIL_SELECTOR = [
     '#right-nav-panel .rm_tag_controls',
     '#right-nav-panel .neconyan-character-library-footer',
     '#right-nav-panel .neconyan-folder-tabs-rail',
+    '.sbstory-inspector-tabs',
 ].join(', ');
 
 const MOBILE_DOCUMENT_PAN_HORIZONTAL_SCROLL_SELECTOR = [
@@ -1026,7 +1027,6 @@ const MOBILE_DOCUMENT_PAN_HORIZONTAL_SCROLL_SELECTOR = [
     '.notes-property-table-scroll',
     '.sbpl-tabs',
     '.sbwil-tabs',
-    '.sbstory-inspector-tabs',
 ].join(', ');
 
 const MOBILE_DOCUMENT_PAN_EDITABLE_SELECTOR = [

@@ -167,13 +167,14 @@ export function buildCharacterChatMessages({ thread, passages = [], summaries = 
     const earlier = sliceSummariesAtCutoff(summaries, thread.cutoffMesId).map(item => [item.title, item.text].filter(Boolean).join(': ')).join('\n');
     const lastId = known.length ? intOrNull(known[known.length - 1].mesId) : null;
     const point = thread.cutoffMesId === null ? 'the latest passage' : `Passage #${thread.cutoffMesId}`;
+    const livePoint = [point, lastId !== null && thread.cutoffMesId === null ? `(Passage #${lastId})` : ''].filter(Boolean).join(' ');
     const system = [
         `You are ${character.name}, a character in a story. Speak as ${character.name} in first person, in their own voice, and stay in character for the whole conversation.`,
         character.traits ? `[Who you are]\n${character.traits}` : '',
         `[Who you are talking to]\n${personaLine(thread.persona)}`,
         earlier ? `[What happened in earlier chapters]\n${tail(earlier, CHARACTER_CHAT_LIMITS.summaryChars)}` : '',
         story ? `[The story so far, up to ${point}]\n${story}` : '',
-        `You live at ${point}${lastId !== null && thread.cutoffMesId === null ? ` (Passage #${lastId})` : ''}. Everything you know ends there. Events after this point have not happened yet, so when asked about the future, answer with your hopes, fears and guesses as ${character.name}.`,
+        `You live at ${livePoint}. Everything you know ends there. Events after this point have not happened yet, so when asked about the future, answer with your hopes, fears and guesses as ${character.name}.`,
         'Reply with what you say and do, in plain prose, a few short paragraphs at most.',
     ].filter(Boolean).join('\n\n');
     const history = [];
