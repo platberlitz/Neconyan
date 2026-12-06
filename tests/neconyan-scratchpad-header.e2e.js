@@ -60,12 +60,15 @@ function expectPhoneTargets(geometry, label) {
 
 async function expectLongHeadingWraps(page, label) {
     const heading = page.locator('.scratchpad-heading');
-    await heading.evaluate(element => { element.textContent = 'ScratchpadScratchpad'; });
+    // Two copies fit on one line in the 393 phone title since #1121 made the header buttons icon-only,
+    // so five copies (two full lines and one more) are needed to exercise the wrap.
+    const longHeading = 'ScratchpadScratchpadScratchpadScratchpadScratchpad';
+    await heading.evaluate((element, text) => { element.textContent = text; }, longHeading);
     const geometry = await headerGeometry(page);
     expect(geometry.header.height, label + ': the long heading wraps inside its title').toBeGreaterThan(80);
     expect(geometry.headingText.height, label + ': the long heading occupies more than one line').toBeGreaterThan(24);
     expectHeadingClear(geometry, label + ' long heading');
-    await expect(heading).toHaveText('ScratchpadScratchpad');
+    await expect(heading).toHaveText(longHeading);
     await heading.evaluate(element => { element.textContent = 'Scratchpad'; });
 }
 
@@ -91,8 +94,10 @@ test('phone Scratchpad header keeps the heading clear at 393 and the supported 3
     const narrow = await headerGeometry(page);
     expect(narrow.root.width).toBe(320);
     expect(narrow.root.left).toBe(0);
-    expect(narrow.header.height, 'phone 320 header wraps the actions below the title').toBeGreaterThan(100);
-    expect(narrow.actions.top, 'phone 320 actions sit below the title').toBeGreaterThanOrEqual(narrow.title.bottom);
+    // Since #1121 the phone header buttons are 44px squares, so even at 320 they fit beside the title on one row.
+    expect(narrow.header.height, 'phone 320 header stays on one row').toBeLessThan(80);
+    expect(narrow.actions.left, 'phone 320 actions sit beside the title').toBeGreaterThanOrEqual(narrow.title.right);
+    expect(narrow.title.width, 'phone 320 title keeps its width before the actions').toBeGreaterThan(120);
     expectHeadingClear(narrow, 'phone 320');
     expectPhoneTargets(narrow, 'phone 320');
     await expect(page.locator('.scratchpad-header').getByRole('button', { name: 'Back to chat', exact: true })).toBeVisible();
