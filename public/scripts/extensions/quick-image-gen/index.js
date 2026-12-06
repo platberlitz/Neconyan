@@ -3365,6 +3365,10 @@ async function qigRelayAvailable(signal) {
     }
 }
 
+function isQigRelayMissingResponse(response) {
+    return [404, 405, 501].includes(response?.status) && response?.headers?.get?.("X-QIG-Relay") !== "1";
+}
+
 async function qigRelayFetch(provider, payload, signal) {
     try {
         const response = await fetch(`${QIG_RELAY_BASE}/${provider}`, {
@@ -3374,7 +3378,7 @@ async function qigRelayFetch(provider, payload, signal) {
             credentials: "same-origin",
             signal,
         });
-        if ([404, 405, 501].includes(response.status)) {
+        if (isQigRelayMissingResponse(response)) {
             _qigRelayState = 0;
             _qigRelayCheckedAt = 0;
         }
@@ -3548,7 +3552,7 @@ async function corsFetch(url, opts = {}) {
     if (proxyState === -1) {
         throw new TypeError(getCorsFailureMessage(url));
     }
-    const proxyUrl = `/proxy/${new URL(url, currentUrl).href}`;
+    const proxyUrl = `/proxy/${encodeURIComponent(new URL(url, currentUrl).href)}`;
     // Merge ST request headers (CSRF token) into proxy requests
     const mergedHeaders = new Headers(getSameOriginHeaders());
     mergedHeaders.delete("Authorization");
@@ -13969,6 +13973,25 @@ async function materializeHostedProviderOutput(source, provider, settings, signa
             throw new Error(`CivitAI output error ${response.status}: ${message || response.statusText}`);
         }
         return createTransientImageObjectUrl(await readResponseArrayBuffer(limitGenerationOutputResponse(response, output), MAX_IMAGE_BYTES));
+    }
+    if (provider === "nanogpt" && /^https?:/i.test(String(source || ""))) {
+        if (output?.budget?.error) throw output.budget.error;
+        if (!isTrustedProviderOutputUrl("nanogpt", source, "https://nano-gpt.com/api/v1/images")) {
+            throw new Error("NanoGPT returned an image URL from an untrusted host");
+        }
+        if (await qigRelayAvailable(signal)) {
+            const response = await qigRelayFetch("nanogpt", {
+                action: "getOutput",
+                url: source,
+            }, signal);
+            if (!isQigRelayMissingResponse(response)) {
+                if (!response.ok) {
+                    const { message } = await readProviderErrorResponse(response);
+                    throw new Error(`NanoGPT output error ${response.status}: ${message || response.statusText}`);
+                }
+                return createTransientImageObjectUrl(await readResponseArrayBuffer(limitGenerationOutputResponse(response, output), MAX_IMAGE_BYTES));
+            }
+        }
     }
     const request = getHostedProviderOutputRequest(provider, settings);
     if (!request) throw new Error(`No trusted output policy is configured for ${provider}`);
