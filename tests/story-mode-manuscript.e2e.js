@@ -58,7 +58,11 @@ for (const width of [393, 1280]) {
             if (width === 393) {
                 const actions = rows.first().locator('.mes_buttons');
                 await expect(actions).toHaveCSS('clip-path', 'inset(50%)');
+                // A keyboard user tabbing onto the pencil reveals the row.
                 await rows.first().locator('.mes_edit').focus();
+                await page.keyboard.press('Shift+Tab');
+                await page.keyboard.press('Tab');
+                await expect(rows.first().locator('.mes_edit')).toBeFocused();
                 await expect(actions).toHaveCSS('clip-path', 'none');
                 await page.locator('#send_textarea').focus();
                 await rows.first().locator('.mes_text').tap();
@@ -75,6 +79,11 @@ for (const width of [393, 1280]) {
             await expect(rows.first().locator('.mes_edit_cancel')).toBeVisible();
             await rows.first().locator('.mes_edit_cancel').click();
             await expect(rows.first().locator('.edit_textarea')).toHaveCount(0);
+            if (width === 393) {
+                // Focus goes back to the pencil, but a tapped Cancel keeps the action row hidden so the prose stays put.
+                await expect(rows.first().locator('.mes_edit')).toBeFocused();
+                await expect(rows.first().locator('.mes_buttons')).toHaveCSS('clip-path', 'inset(50%)');
+            }
             await page.evaluate(() => window.NeconyanShell.activateMode('roleplay'));
             await expect(rows.nth(2).locator(':scope > .neconyan-message-sleeper')).toHaveCSS('display', 'block');
             await expect(rows.nth(2)).toHaveCSS('margin-top', '44px');
@@ -141,6 +150,12 @@ for (const width of [393, 1280]) {
             const mark = page.locator('#chat .mes[mesid="1"] .sbstory-entity-mark');
             await expect(mark).toHaveText('Mara', { timeout: 20000 });
             expect(await page.evaluate(() => window.SillyTavern.getContext().chat[1].mes)).toBe('Mara climbed the steps. The door was bolted from the inside.');
+            // Cancelling an edit redraws the passage; its names are marked again straight away.
+            await page.evaluate(() => document.querySelector('#chat .mes[mesid="1"] .mes_edit').click());
+            await expect(page.locator('#chat .mes[mesid="1"] .edit_textarea')).toBeVisible();
+            await page.evaluate(() => document.querySelector('#chat .mes[mesid="1"] .mes_edit_cancel').click());
+            await expect(page.locator('#chat .mes[mesid="1"] .edit_textarea')).toHaveCount(0);
+            await expect(mark).toHaveText('Mara', { timeout: 2000 });
 
             // A selection in a passage opens the toolbar outside the chat tree.
             await page.evaluate(() => {

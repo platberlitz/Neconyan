@@ -257,8 +257,9 @@
     }
 
     /* Story paragraphs open their editor on tap. Keep the idle action row out of the
-       prose on touch screens, while revealing it when a keyboard user focuses it. */
-    body.neconyan.sbstory #chat .mes:not(.smallSysMes) .ch_name:not(:focus-within) .mes_buttons {
+       prose on touch screens, while revealing it when a keyboard user focuses it. Focus handed
+       back to the pencil after a tapped Cancel stays hidden, so the next tap meets no shifted text. */
+    body.neconyan.sbstory #chat .mes:not(.smallSysMes) .ch_name:not(:has(:focus-visible)) .mes_buttons {
         position: absolute;
         inline-size: 1px;
         block-size: 1px;
@@ -267,7 +268,7 @@
         clip-path: inset(50%);
     }
 
-    body.neconyan.sbstory #chat .mes:not(.smallSysMes) .ch_name:focus-within {
+    body.neconyan.sbstory #chat .mes:not(.smallSysMes) .ch_name:has(:focus-visible) {
         float: none;
         min-width: 100%;
     }
