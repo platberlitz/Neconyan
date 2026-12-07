@@ -456,6 +456,7 @@ describe('Renaming a character', () => {
             delay: async () => {},
             getCharacterNickname,
             renameGroupMember: async (oldAvatar, newAvatar, newName, options) => calls.push(['group', newName, options]),
+            relinkCastMembers: async (oldAvatar, newAvatar) => calls.push(['cast', oldAvatar, newAvatar]),
             reloadCurrentChat: async () => {},
             getPastCharacterChats: async () => {
                 calls.push(['past chats']);
@@ -492,6 +493,7 @@ describe('Renaming a character', () => {
         await expect(ctx.renameCharacter('Kris | The One Who Purrs')).resolves.toBe(true);
         expect(calls).toEqual([
             ['group', 'Kris | The One Who Purrs', { preserveMessageName: true }],
+            ['cast', 'old.png', 'new.png'],
             ['success', 'Character renamed!'],
         ]);
         expect(savedChats).toEqual([]);
@@ -503,6 +505,7 @@ describe('Renaming a character', () => {
         await expect(ctx.renameCharacter('New Name')).resolves.toBe(true);
         expect(calls).toEqual([
             ['group', 'New Name', { preserveMessageName: false }],
+            ['cast', 'old.png', 'new.png'],
             ['confirm'],
             ['past chats'],
             ['success', 'Character renamed and past chats updated!'],

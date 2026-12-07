@@ -1,5 +1,6 @@
 import { classifyGenerationOutcome, isBlockedGeneration, applyGenerationOutcome, suppressAutomaticGeneration, GENERATION_CONNECTION_LOST, truncatedGenerationOutcome } from './scripts/generation-outcome.js';
 import { getCharacterChatName, getCharacterNickname } from './scripts/character-names.js';
+import { CHARACTER_CAST_EXTENSION_KEY, relinkCastAvatar } from './scripts/character-cast.js';
 import { generationBlockedNotice, renderGenerationOutcome } from './scripts/generation-outcome-ui.js';
 import { initPromptMediaControls, projectBrowserPromptMedia, validatePromptImageCopies, reportBrowserImageRefusal, isReportedImageRefusal } from './scripts/prompt-media-client.js';
 import { promptMediaText, promptImageCopyDescriptor } from './scripts/prompt-media-policy.js';
@@ -276,7 +277,7 @@ import {
 } from './scripts/tooling-ui-hydration/index.js';
 import { debounce_timeout, GENERATION_TYPE_TRIGGERS, IGNORE_SYMBOL, inject_ids, MEDIA_DISPLAY, MEDIA_SOURCE, MEDIA_TYPE, OVERSWIPE_BEHAVIOR, SCROLL_BEHAVIOR, SWIPE_DIRECTION, SWIPE_SOURCE, SWIPE_STATE } from './scripts/constants.js';
 
-import { areExtensionIdsEqual, cancelDebouncedMetadataSave, doDailyExtensionUpdatesCheck, extension_settings, extensionNames, initExtensions, loadExtensionSettings, runGenerationInterceptors } from './scripts/extensions.js';
+import { areExtensionIdsEqual, cancelDebouncedMetadataSave, doDailyExtensionUpdatesCheck, extension_settings, extensionNames, initExtensions, loadExtensionSettings, runGenerationInterceptors, writeExtensionField } from './scripts/extensions.js';
 import { initialiseCrashActivity } from './scripts/crash-diagnostics-context.js';
 import { CONVERSATION_STORE_KEY } from './scripts/neconyan-conversation/constants.js';
 import { releaseRoleplayReplacementReserve, syncRoleplayReplacementReserve, transferRoleplayReplacementReserve } from './scripts/neconyan-conversation/roleplay-replacement.js';
@@ -14474,6 +14475,25 @@ export function setSendButtonState(value) {
 }
 
 /**
+ * Keeps cast links pointing at a renamed solo card. Only the link changes: the written
+ * member names and aliases stay as the card's author wrote them. Never throws.
+ * @param {string} oldAvatar Solo card's previous file name
+ * @param {string} newAvatar Solo card's new file name
+ */
+async function relinkCastMembers(oldAvatar, newAvatar) {
+    for (let chid = 0; chid < characters.length; chid++) {
+        try {
+            const cast = relinkCastAvatar(characters[chid]?.data?.extensions?.[CHARACTER_CAST_EXTENSION_KEY], oldAvatar, newAvatar);
+            if (cast) {
+                await writeExtensionField(chid, CHARACTER_CAST_EXTENSION_KEY, cast);
+            }
+        } catch (error) {
+            console.warn('Failed to update a cast link after a rename', error);
+        }
+    }
+}
+
+/**
  * Renames the currently selected character, updating relevant references and optionally renaming past chats.
  *
  * If no name is provided, a popup prompts for a new name. If the new name matches the current name,
@@ -14596,6 +14616,7 @@ export async function renameCharacter(name = null, { silent = false, renameChats
                 // Also rename as a group member
                 const hasCharacterNickname = Boolean(getCharacterNickname(characters[newChId]));
                 await renameGroupMember(oldAvatar, newAvatar, newValue.toString(), { preserveMessageName: hasCharacterNickname });
+                await relinkCastMembers(oldAvatar, newAvatar);
                 // Past messages speak under the Character name, which a Display name rename leaves as it is
                 const renamePastChatsConfirm = hasCharacterNickname
                     ? false
