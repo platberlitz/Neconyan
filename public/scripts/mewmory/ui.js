@@ -3115,7 +3115,7 @@ function loadMewmoryStyles() {
     if (!style) {
         style = document.createElement('link');
         style.id = 'mewmory-css';
-        style.href = 'css/mewmory.css?v=20261207-quote-contrast';
+        style.href = 'css/mewmory.css?v=20261208-agents-library-bg';
         document.head.append(style);
     }
     if (style.rel !== 'stylesheet') {

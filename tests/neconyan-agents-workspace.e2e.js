@@ -835,6 +835,49 @@ for (const width of WIDTHS) {
     });
 }
 
+for (const width of [1280, 393]) {
+    test.describe(`Library filter bar at ${width}px`, () => {
+        test.use({ viewport: { width, height: width === 393 ? 852 : 900 }, isMobile: width === 393, hasTouch: width === 393 });
+
+        test('the search and category bar leaves the panel colour showing instead of painting the page canvas', async ({ page }, info) => {
+            const { name, ...theme } = JSON.parse(readFileSync(new URL('../default/content/themes/Neconyan Calico Dark.json', import.meta.url), 'utf8'));
+            await isolateSettingsSaves(page, settings => {
+                openOnManage(settings);
+                Object.assign(settings.power_user, theme, { theme: name });
+            });
+            await openAgents(page);
+            await page.locator('#ica--workspaceNav .ica--workspace-tab[data-workspace-view="library"]').click();
+            await expect(page.locator('.ica--template-card').first()).toBeVisible();
+            const paints = await page.evaluate(() => {
+                const barStyle = window.getComputedStyle(document.querySelector('.ica--template-filter-bar'));
+                const panelStyle = window.getComputedStyle(document.querySelector('.ica--template-filter-bar').closest('.ica--workspace-main'));
+                return { bar: barStyle.backgroundColor, barImage: barStyle.backgroundImage, panel: panelStyle.backgroundColor };
+            });
+            await capture(page, info, 'library-filter-bar-dark');
+            // The panel behind the bar paints the theme fill, so the bar itself must stay see-through.
+            expect(paints.panel).not.toBe('rgba(0, 0, 0, 0)');
+            expect(paints.bar).toBe('rgba(0, 0, 0, 0)');
+            expect(paints.barImage).toBe('none');
+            // A see-through bar is only safe while no card scrolls underneath it.
+            const cardsUnderBar = await page.evaluate(async () => {
+                const browser = document.querySelector('.ica--template-browser');
+                let count = 0;
+                for (const top of [0, 300, Number.MAX_SAFE_INTEGER]) {
+                    browser.scrollTop = top;
+                    await new Promise(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)));
+                    const bar = document.querySelector('.ica--template-filter-bar').getBoundingClientRect();
+                    for (const card of document.querySelectorAll('.ica--template-card')) {
+                        const rect = card.getBoundingClientRect();
+                        if (rect.left < bar.right && rect.right > bar.left && rect.top < bar.bottom && rect.bottom > bar.top) count += 1;
+                    }
+                }
+                return count;
+            });
+            expect(cardsUnderBar).toBe(0);
+        });
+    });
+}
+
 test('empty workspace and failed library load can be recovered without losing the page', async ({ page }) => {
     let mode = 'fail';
     let release;
