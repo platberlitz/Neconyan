@@ -1,0 +1,1 @@
+Quoted lines inside a light-coloured HTML card or note in a chat message now stay dark and readable in **Roleplay** and **Conversation**, including when **Dialogue Colors** recolours the speaker, while quotes on dark cards and in plain prose keep their colours.
