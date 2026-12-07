@@ -457,15 +457,16 @@ function normalisePortraitName(value) {
 
 /**
  * Finds the character avatar that best matches a name written in a message.
- * Order: the current character when the written name is part of its name,
- * an exact file name, a loose name match, then a unique whole-word match.
+ * Order: the open or bound character when the written name is part of its Display name
+ * or its {{char}} name, an exact file name, a loose name match, then a unique whole-word match.
  * @param {string[]} files Avatar file names in the characters folder
  * @param {string} name Name written in the message
- * @param {string} [currentChar] Name of the character in the open chat
- * @param {string} [currentAvatar] Avatar file of the character in the open chat
+ * @param {string} [currentChar] Display name of the character the portrait is bound to
+ * @param {string} [currentAvatar] Avatar file of that character
+ * @param {string} [currentNickname] Optional {{char}} name of that character
  * @returns {string|null}
  */
-export function findPortraitFile(files, name, currentChar = '', currentAvatar = '') {
+export function findPortraitFile(files, name, currentChar = '', currentAvatar = '', currentNickname = '') {
     const images = files.filter(file => ALLOWED_IMAGE_EXTENSIONS.has(path.extname(file).toLowerCase()));
     const stem = file => file.slice(0, -path.extname(file).length);
     const rawName = String(name || '').trim().toLowerCase();
@@ -473,12 +474,17 @@ export function findPortraitFile(files, name, currentChar = '', currentAvatar = 
     if (!rawName || !looseName) return null;
 
     const hasWords = (haystack, needle) => ` ${haystack} `.includes(` ${needle} `);
-    const rawChar = String(currentChar || '').trim().toLowerCase();
-    const looseChar = normalisePortraitName(currentChar);
-    if (rawChar && looseChar && hasWords(looseChar, looseName)) {
+    // The Display name comes first so an existing match is never decided by the {{char}} name.
+    const boundNames = [currentChar, currentNickname]
+        .filter((value, index, all) => all.indexOf(value) === index)
+        .map(value => ({ raw: String(value || '').trim().toLowerCase(), loose: normalisePortraitName(value) }))
+        .filter(candidate => candidate.raw && candidate.loose && hasWords(candidate.loose, looseName));
+    if (boundNames.length) {
         if (images.includes(currentAvatar)) return currentAvatar;
-        const charFile = images.find(file => stem(file).toLowerCase() === rawChar);
-        if (charFile) return charFile;
+        for (const candidate of boundNames) {
+            const charFile = images.find(file => stem(file).toLowerCase() === candidate.raw);
+            if (charFile) return charFile;
+        }
     }
 
     const exact = images.find(file => stem(file).toLowerCase() === rawName);
@@ -499,10 +505,11 @@ export function findPortraitFile(files, name, currentChar = '', currentAvatar = 
  */
 publicRouter.get('/portrait', async function (request, response) {
     try {
-        const { name, char, avatar, preset } = request.query;
+        const { name, char, nickname, avatar, preset } = request.query;
         if (typeof name !== 'string' || !name.trim() || name.length > 200) return response.sendStatus(400);
         const files = await fs.promises.readdir(request.user.directories.characters);
-        const file = findPortraitFile(files, name, typeof char === 'string' ? char : '', typeof avatar === 'string' ? avatar : '');
+        const hint = value => typeof value === 'string' ? value : '';
+        const file = findPortraitFile(files, name, hint(char), hint(avatar), hint(nickname));
         if (!file) return response.sendStatus(404);
         const query = new URLSearchParams({ type: 'avatar', file });
         if (preset === 'mobile') query.set('preset', 'mobile');

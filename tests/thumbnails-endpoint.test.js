@@ -457,11 +457,41 @@ describe('portrait lookup by written name', () => {
         expect(findPortraitFile(['Sam Lee.png', 'Sam Park.png'], 'Sam')).toBeNull();
     });
 
+    test('binds the optional {{char}} name to the same card', () => {
+        const cardFiles = ['The Songbird.png', 'Mira.png'];
+        // The open file wins over a file named after the written name, as it does for Display names.
+        expect(findPortraitFile(cardFiles, 'Mira', 'The Songbird', 'The Songbird.png', 'Mira')).toBe('The Songbird.png');
+        // Without a usable avatar the portrait resolves by the written name alone, as an unbound one does.
+        for (const avatar of ['missing.png', '../The Songbird.png', 'notes.txt']) {
+            expect(findPortraitFile(cardFiles, 'Mira', 'The Songbird', avatar, 'Mira')).toBe('Mira.png');
+            expect(findPortraitFile(['The Songbird.png'], 'Mira', 'The Songbird', avatar, 'Mira')).toBeNull();
+        }
+        // Partial and cased matches follow the Display name rules.
+        expect(findPortraitFile(cardFiles, 'mira', 'The Songbird', 'The Songbird.png', ' Mira ')).toBe('The Songbird.png');
+        expect(findPortraitFile(['Kris | The One Who Purrs.png'], 'Kris', 'Kris', 'Kris.png', 'Kris')).toBe('Kris | The One Who Purrs.png');
+    });
+
+    test('keeps the Display name ahead of the {{char}} name for duplicate cards', () => {
+        const files3 = ['Mira.png', 'Mira2.png', 'The Songbird.png'];
+        // The open card Mira (Mira2.png) and a card whose {{char}} is Mira: the open Display name wins.
+        expect(findPortraitFile(files3, 'Mira', 'Mira', 'Mira2.png', 'Mira')).toBe('Mira2.png');
+        // Without a usable avatar, the Display name candidate is tried before the {{char}} name.
+        expect(findPortraitFile(['Mira (Open).png', 'Mira.png'], 'Mira', 'Mira (Open)', 'missing.png', 'Mira')).toBe('Mira (Open).png');
+        expect(findPortraitFile(['Mira (Open).png', 'Mira.png'], 'Mira', 'Mira (Open)', 'missing.png', 'Songbird')).toBe('Mira (Open).png');
+        expect(findPortraitFile(['Mira (Open).png', 'Mira.png'], 'Mira', 'The Songbird', 'missing.png', 'Mira')).toBe('Mira.png');
+    });
+
+    test('does not let the {{char}} name capture an unrelated portrait', () => {
+        expect(findPortraitFile(files, 'Alex', 'Alhaitham', 'Alhaitham1.png', 'Akane CEO')).toBe('Alex.png');
+        expect(findPortraitFile(files, 'Miso', 'Miso', 'Miso (Female)', ['Mira'])).toBe('Miso (Female).png');
+    });
+
     test('redirects the endpoint to the avatar thumbnail', async () => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), 'portrait-'));
         fs.writeFileSync(path.join(root, 'Miso (Female).png'), PNG_FIXTURE);
         fs.writeFileSync(path.join(root, 'Miso.png'), PNG_FIXTURE);
         fs.writeFileSync(path.join(root, 'Miso1.png'), PNG_FIXTURE);
+        fs.writeFileSync(path.join(root, 'The Songbird.png'), PNG_FIXTURE);
         const app = express();
         app.use((request, _response, next) => {
             request.user = { profile: { handle: 'portrait-test' }, directories: { characters: root } };
@@ -479,6 +509,13 @@ describe('portrait lookup by written name', () => {
             const duplicate = await nativeFetch(`${base}?name=Miso&char=Miso&avatar=Miso1.png&preset=mobile`, { redirect: 'manual' });
             expect(duplicate.status).toBe(302);
             expect(duplicate.headers.get('location')).toBe('/thumbnail?type=avatar&file=Miso1.png&preset=mobile');
+            // The optional {{char}} name binds a card whose Display name differs from the written name.
+            const nicknamed = await nativeFetch(`${base}?name=Mira&char=${encodeURIComponent('The Songbird')}&nickname=Mira&avatar=${encodeURIComponent('The Songbird.png')}`, { redirect: 'manual' });
+            expect(nicknamed.status).toBe(302);
+            expect(nicknamed.headers.get('location')).toBe('/thumbnail?type=avatar&file=The+Songbird.png');
+            // A {{char}} name that does not contain the written name never captures the portrait.
+            const unrelated = await nativeFetch(`${base}?name=Miso&char=${encodeURIComponent('The Songbird')}&nickname=Mira&avatar=${encodeURIComponent('The Songbird.png')}`, { redirect: 'manual' });
+            expect(unrelated.headers.get('location')).toBe('/thumbnail?type=avatar&file=Miso.png');
             expect((await nativeFetch(`${base}?name=Nobody`, { redirect: 'manual' })).status).toBe(404);
             expect((await nativeFetch(base, { redirect: 'manual' })).status).toBe(400);
         } finally {

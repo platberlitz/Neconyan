@@ -54,4 +54,77 @@ for (const phone of [false, true]) {
             expect(dimensions.height).toBeGreaterThan(0);
         }
     });
+
+    async function createCard(account, data) {
+        const response = await account.context.request.post('/api/characters/create', { headers: account.headers, data });
+        expect(response.ok(), await response.text()).toBe(true);
+        return response.text();
+    }
+
+    async function selectCard(page, avatar) {
+        await page.evaluate(async avatar => {
+            const core = await import('/script.js');
+            await core.getCharacters();
+            const id = core.characters.findIndex(character => character.avatar === avatar);
+            if (!await core.selectCharacterById(id, { switchMenu: false })) throw new Error('Could not select card ' + avatar);
+        }, avatar);
+    }
+
+    // Reads the first tracker portrait and follows it the way the browser does.
+    async function portraitOf(page, account, baseUrl, scope) {
+        const portrait = page.locator(`${scope} [style*="/thumbnail/portrait?"]`).first();
+        await expect(portrait).toBeVisible();
+        const background = await portrait.evaluate(element => getComputedStyle(element).backgroundImage);
+        const portraitUrl = background.match(/url\("?([^")]+)"?\)/)[1];
+        const params = Object.fromEntries(new URL(portraitUrl).searchParams);
+        const resolved = await account.context.request.get(portraitUrl, { maxRedirects: 0 });
+        expect(resolved.status()).toBe(302);
+        const file = new URL(resolved.headers().location, baseUrl).searchParams.get('file');
+        const dimensions = await page.evaluate(url => new Promise((resolve, reject) => {
+            const image = new Image();
+            image.onload = () => resolve({ width: image.naturalWidth, height: image.naturalHeight });
+            image.onerror = () => reject(new Error('Portrait failed to load'));
+            image.src = url;
+        }), portraitUrl);
+        expect(dimensions.width).toBeGreaterThan(0);
+        expect(dimensions.height).toBeGreaterThan(0);
+        return { params, file };
+    }
+
+    async function trackerAccount(app, phone, cards) {
+        const account = await app.account({ phone, configureSettings(saved) {
+            saved.extension_settings.regex = bundles['tpl-relationship-tracker'];
+        } });
+        const avatars = {};
+        for (const [key, data] of Object.entries(cards)) avatars[key] = await createCard(account, data);
+        const page = await account.open({ workspace: false });
+        return { account, page, avatars };
+    }
+
+    test(`relationship portraits follow the {{char}} name of the open card on ${phone ? 'phone' : 'desktop'}`, async ({ app }) => {
+        test.setTimeout(120000);
+        // The tracker names the character by its {{char}} name, and another card is called exactly that,
+        // so a lookup by the written name alone would show the wrong portrait.
+        const { account, page, avatars } = await trackerAccount(app, phone, {
+            songbird: { ch_name: 'The Songbird', ch_nickname: 'Mira', description: 'A card with a {{char}} name.', first_mes: SAMPLES['relationship-bond'].full },
+            namesake: { ch_name: 'Mira', description: 'A different card named after the written name.', first_mes: 'Hello.' },
+        });
+        await selectCard(page, avatars.songbird);
+        const open = await portraitOf(page, account, app.url, '#chat .mes_text');
+        expect(open.params).toMatchObject({ name: 'Mira', char: 'The Songbird', nickname: 'Mira', avatar: avatars.songbird });
+        expect(open.file).toBe(avatars.songbird);
+    });
+
+    test(`relationship portraits bind an entry about another card on ${phone ? 'phone' : 'desktop'}`, async ({ app }) => {
+        test.setTimeout(120000);
+        // A friend's tracker names her although the chat is open on him.
+        const { account, page, avatars } = await trackerAccount(app, phone, {
+            songbird: { ch_name: 'The Songbird', ch_nickname: 'Mira', description: 'A card with a {{char}} name.', first_mes: 'Hello.' },
+            kris: { ch_name: 'Kris', description: 'A friend who keeps a tracker on her.', first_mes: SAMPLES['relationship-bond'].full },
+        });
+        await selectCard(page, avatars.kris);
+        const library = await portraitOf(page, account, app.url, '#chat .mes_text');
+        expect(library.params).toMatchObject({ name: 'Mira', char: 'The Songbird', nickname: 'Mira', avatar: avatars.songbird });
+        expect(library.file).toBe(avatars.songbird);
+    });
 }

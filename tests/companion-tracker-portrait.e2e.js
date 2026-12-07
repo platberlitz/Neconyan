@@ -72,4 +72,63 @@ for (const phone of [false, true]) {
         expect(dimensions.height).toBeGreaterThan(0);
         await info.attach('companion-tracker-portrait', { body: JSON.stringify({ avatar, portraitUrl }), contentType: 'application/json' });
     });
+
+    test(`companion tracker portraits follow the speaking card's {{char}} name on ${phone ? 'phone' : 'desktop'}`, async ({ app }) => {
+        test.setTimeout(120000);
+        const account = await app.account({ phone });
+        const create = async data => {
+            const response = await account.context.request.post('/api/characters/create', { headers: account.headers, data });
+            expect(response.ok(), await response.text()).toBe(true);
+            return response.text();
+        };
+        const songbirdAvatar = `Creator-${randomUUID()}.png`;
+        const tracker = SAMPLES['relationship-bond'].full;
+        const regexScripts = bundles['tpl-relationship-tracker'];
+        const page = await account.open({ workspace: false });
+
+        // Shows a tracker card on an assistant message spoken by the given card, then reads its portrait.
+        async function portraitSpokenBy(speakerAvatar) {
+            await page.evaluate(async ({ avatar, tracker }) => {
+                const core = await import('/script.js');
+                await core.getCharacters();
+                if (!await core.selectCharacterById(core.characters.findIndex(character => character.avatar === avatar), { switchMenu: false })) throw new Error('Could not select ' + avatar);
+                core.chat.splice(0, core.chat.length, {
+                    name: 'Mira', is_user: false, is_system: false, mes: 'The scene continues.', original_avatar: avatar,
+                    send_date: new Date().toISOString(),
+                    extra: { inChatAgentCompanionResults: { 'companion-portrait': {
+                        status: 'done', content: tracker, agentName: 'Relationship Tracker', format: 'markdown', displayMode: 'card',
+                    } } },
+                });
+                await core.printMessages();
+                await window.SillyTavern.getContext().eventSource.emit('in_chat_agent_companion_results_updated', { messageIndex: 0 });
+            }, { avatar: speakerAvatar, tracker });
+            const card = page.locator('#chat .ica--companion-card[data-agent-id="companion-portrait"]');
+            const portrait = card.locator('.ica--companion-body [style*="/thumbnail/portrait?"]').first();
+            await expect(portrait).toBeVisible();
+            const background = await portrait.evaluate(element => getComputedStyle(element).backgroundImage);
+            const portraitUrl = background.match(/url\("?([^")]+)"?\)/)[1];
+            const resolved = await account.context.request.get(portraitUrl, { maxRedirects: 0 });
+            expect(resolved.status()).toBe(302);
+            return { params: Object.fromEntries(new URL(portraitUrl).searchParams), file: new URL(resolved.headers().location, app.url).searchParams.get('file') };
+        }
+
+        // The speaker's file is named unlike her, so the portrait can only come from the card itself.
+        const renamed = await create({ ch_name: 'The Songbird', ch_nickname: 'Mira', description: 'A card with a {{char}} name.', first_mes: 'Hello.' });
+        await fs.rename(path.join(app.dataRoot, 'default-user', 'characters', renamed), path.join(app.dataRoot, 'default-user', 'characters', songbirdAvatar));
+        await page.evaluate(async regexScripts => {
+            const store = await import('/scripts/extensions/in-chat-agents/agent-store.js');
+            const template = await (await fetch('/scripts/extensions/in-chat-agents/templates/relationship-tracker.json')).json();
+            await store.saveAgent({ ...template, id: 'companion-portrait', name: 'Relationship Tracker', enabled: true,
+                execution: 'companion', companion: { displayMode: 'card', format: 'markdown' }, regexScripts });
+        }, regexScripts);
+        const own = await portraitSpokenBy(songbirdAvatar);
+        expect(own.params).toMatchObject({ name: 'Mira', char: 'The Songbird', nickname: 'Mira', avatar: songbirdAvatar });
+        expect(own.file).toBe(songbirdAvatar);
+
+        // A friend's message carries a tracker naming her: the entry binds to her single card in the library.
+        const kris = await create({ ch_name: 'Kris', description: 'A friend who keeps a tracker on her.', first_mes: 'Hello.' });
+        const friends = await portraitSpokenBy(kris);
+        expect(friends.params).toMatchObject({ name: 'Mira', char: 'The Songbird', nickname: 'Mira', avatar: songbirdAvatar });
+        expect(friends.file).toBe(songbirdAvatar);
+    });
 }

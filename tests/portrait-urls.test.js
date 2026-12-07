@@ -34,3 +34,55 @@ describe('tracker portrait character identity', () => {
         expect(bindPortraitUrls('url(\'/thumbnail/portrait?name=Miso\')', character)).toContain('avatar=Miso1.png');
     });
 });
+
+describe('tracker portraits and the optional {{char}} name', () => {
+    const songbird = { name: 'The Songbird', avatar: 'The Songbird.png', data: { nickname: 'Mira' } };
+    const portrait = (name, extra = '') => `<span style="background:url(&quot;/thumbnail/portrait?name=${name}&amp;char={{char}}${extra}&quot;)"></span>`;
+    const params = html => Object.fromEntries(new URL(html.match(/\/thumbnail\/portrait\?.+?(?=&quot;)/)[0].replaceAll('&amp;', '&'), 'http://localhost').searchParams);
+
+    test('adds the {{char}} name beside the Display name of the open card', () => {
+        const first = bindPortraitUrls(portrait('Mira'), songbird);
+        expect(first).toContain('?name=Mira&amp;char=The+Songbird&amp;avatar=The+Songbird.png&amp;nickname=Mira');
+        expect(bindPortraitUrls(first, songbird)).toBe(first);
+        // The entry may be written with the Display name as well as the {{char}} name.
+        expect(bindPortraitUrls(portrait('The Songbird'), songbird)).toContain('nickname=Mira');
+        expect(bindPortraitUrls(portrait('mira'), songbird)).toContain('char=The+Songbird');
+    });
+
+    test('omits the nickname when the card has none or it repeats the Display name', () => {
+        expect(bindPortraitUrls(portrait('Miso'), { name: 'Miso', avatar: 'Miso1.png', data: { nickname: 'miso' } })).not.toContain('nickname');
+        expect(bindPortraitUrls(portrait('Miso'), { name: 'Miso', avatar: 'Miso1.png', data: { nickname: '  ' } })).not.toContain('nickname');
+        expect(bindPortraitUrls(portrait('Miso'), { name: 'Miso', avatar: 'Miso1.png' })).not.toContain('nickname');
+    });
+
+    test('binds an entry naming another single card to that card', () => {
+        const library = [{ name: 'Miso', avatar: 'Miso1.png' }, songbird, { name: 'Alex', avatar: 'none' }, { name: 'Unbound' }];
+        const result = bindPortraitUrls(portrait('Mira'), library[0], library);
+        expect(params(result)).toEqual({ name: 'Mira', char: 'The Songbird', avatar: 'The Songbird.png', nickname: 'Mira' });
+        expect(bindPortraitUrls(portrait('The Songbird'), library[0], library)).toContain('avatar=The+Songbird.png');
+        // Without a library the open card still answers, as before.
+        expect(bindPortraitUrls(portrait('Mira'), library[0])).toContain('char=Miso&amp;avatar=Miso1.png');
+    });
+
+    test('keeps the open card for entries it answers to, even when another card shares the name', () => {
+        const library = [{ name: 'Mira', avatar: 'Mira.png' }, songbird];
+        expect(params(bindPortraitUrls(portrait('Mira'), songbird, library))).toEqual({ name: 'Mira', char: 'The Songbird', avatar: 'The Songbird.png', nickname: 'Mira' });
+        expect(params(bindPortraitUrls(portrait('Mira', '&amp;preset=mobile'), library[0], library))).toEqual({ name: 'Mira', preset: 'mobile', char: 'Mira', avatar: 'Mira.png' });
+    });
+
+    test('ranks a Display name match above a {{char}} name match', () => {
+        const library = [songbird, { name: 'Mira', avatar: 'Mira.png' }];
+        expect(params(bindPortraitUrls(portrait('Mira'), undefined, library))).toEqual({ name: 'Mira', char: 'Mira', avatar: 'Mira.png' });
+    });
+
+    test('leaves duplicates unresolved instead of picking one of them', () => {
+        const twins = [{ name: 'Mira', avatar: 'Mira.png' }, { name: 'Mira', avatar: 'Mira2.png' }, songbird];
+        const miras = [{ name: 'Kris', avatar: 'Kris.png', data: { nickname: 'Mira' } }, songbird];
+        const open = { name: 'Miso', avatar: 'Miso1.png' };
+        // Two Display names, two {{char}} names, and a {{char}} name shared by a Display name of two other cards.
+        for (const library of [twins, miras, [...twins, songbird]]) {
+            expect(params(bindPortraitUrls(portrait('Mira'), open, library))).toEqual({ name: 'Mira', char: 'Miso', avatar: 'Miso1.png' });
+            expect(bindPortraitUrls(portrait('Mira'), undefined, library)).toBe(portrait('Mira'));
+        }
+    });
+});
