@@ -645,3 +645,86 @@ test('a saved chat refresh keeps the existing reading anchor if re-capturing the
 
     expect(held).toEqual([existingAnchor]);
 });
+
+test.each([
+    { label: 'a named reading anchor', nearBottom: false, anchor: { messageId: '1', offsetTop: 140 }, inMotion: false, expectedKeepView: true },
+    { label: 'an active touch scroll near the bottom', nearBottom: true, anchor: null, inMotion: true, expectedKeepView: true },
+    { label: 'a still reader pinned to the bottom without an anchor', nearBottom: true, anchor: null, inMotion: false, expectedKeepView: false },
+])('window pruning after tail adoption sets keepView=$expectedKeepView for $label', async ({ nearBottom, anchor, inMotion, expectedKeepView }) => {
+    const { runtime } = fixture();
+    const pruneCalls = [];
+    runtime.isChatScrolledNearBottom = () => nearBottom;
+    runtime.takeChatReloadReadingAnchor = () => anchor;
+    runtime.isChatScrollInMotion = () => inMotion;
+    runtime.pruneRenderedChatMessagesToWindow = options => pruneCalls.push(options);
+
+    await runtime.refreshCurrentChatFromSaved();
+
+    expect(pruneCalls).toHaveLength(1);
+    expect(pruneCalls[0]).toEqual(expect.objectContaining({ pruneFrom: 'start', keepView: expectedKeepView }));
+});
+
+test('measureHandover switches between body-text and row-top anchors when the reader scrolls past the preview top', async () => {
+    const { runtime, redraw } = fixture();
+    let previewRowTop = 260;
+    let previewTextTop = 380;
+    const previewRow = { isConnected: true, getBoundingClientRect: () => ({ top: previewRowTop }) };
+    const previewText = { isConnected: true, getBoundingClientRect: () => ({ top: previewTextTop }) };
+    const fallbackRow = { isConnected: true, getBoundingClientRect: () => ({ top: 120 }) };
+    runtime.chatElement[0].getBoundingClientRect = () => ({ top: 100 });
+    runtime.chatElement[0].querySelector = selector => selector === '.mes[mesid="0"]' ? fallbackRow : selector.startsWith('.mes') ? {} : null;
+    runtime.chatElement.find = selector => {
+        if (selector === '#neconyan-roleplay-preview') return Object.assign([previewRow], { remove: () => {} });
+        if (selector === '#neconyan-roleplay-preview .mes_text') return Object.assign([previewText], { remove: () => {} });
+        return Object.assign([], { remove: () => {} });
+    };
+    runtime.takeChatReloadReadingAnchor = () => ({
+        messageId: '1',
+        offsetTop: -40,
+        part: '.mes_text',
+        content: { kind: 'text', candidates: [{ text: 'old', offsetTop: 10 }] },
+        fallback: { messageId: '0', offsetTop: -180 },
+    });
+    runtime.captureContentAnchor = jest.fn(() => ({ kind: 'text', candidates: [{ text: 'new', offsetTop: 20 }] }));
+    const restored = [];
+    runtime.restoreVisibleChatMessageAnchor = anchor => {
+        restored.push(anchor);
+        return true;
+    };
+    runtime.holdChatReloadReadingAnchor = () => true;
+    redraw.mockImplementation(async ({ onBeforeCommit, onCommit }) => {
+        onBeforeCommit();
+        onCommit();
+    });
+
+    // Reader scrolled up so the preview top is visible (260 - 100 = 160 >= -1): drops .mes_text anchor for row top.
+    await runtime.refreshCurrentChatFromSaved();
+    expect(runtime.captureContentAnchor).not.toHaveBeenCalled();
+    expect(restored).toEqual([{
+        messageId: '1',
+        offsetTop: 160,
+        fallback: { messageId: '0', offsetTop: 20 },
+    }]);
+
+    // Reader scrolled down inside the preview (50 - 100 = -50 < -1): upgrades row-top anchor to .mes_text.
+    restored.length = 0;
+    runtime.chat.splice(1);
+    previewRowTop = 50;
+    previewTextTop = 170;
+    runtime.takeChatReloadReadingAnchor = () => ({
+        messageId: '1',
+        offsetTop: 160,
+        fallback: { messageId: '0', offsetTop: 20 },
+    });
+    await runtime.refreshCurrentChatFromSaved();
+    expect(runtime.captureContentAnchor).toHaveBeenCalledWith(runtime.chatElement[0], previewText);
+    expect(restored).toEqual([{
+        messageId: '1',
+        offsetTop: 70,
+        part: '.mes_text',
+        content: { kind: 'text', candidates: [{ text: 'new', offsetTop: 20 }] },
+        fallback: { messageId: '0', offsetTop: 20 },
+    }]);
+});
+
+

@@ -203,6 +203,34 @@ describe('chat scroll motion tracking and deferred chrome release', () => {
         expect(h.api.isChatTouchScrollInMotion()).toBe(false);
     });
 
+    test('touchend on a detached touched node still clears chatScrollTouchActive', () => {
+        const h = createScrollMotionHarness();
+        const targetListeners = new Map();
+        const detachedPreview = {
+            addEventListener(type, fn) {
+                if (!targetListeners.has(type)) targetListeners.set(type, new Set());
+                targetListeners.get(type).add(fn);
+            },
+            removeEventListener(type, fn) {
+                targetListeners.get(type)?.delete(fn);
+            },
+            dispatch(type, event = {}) {
+                for (const fn of [...(targetListeners.get(type) || [])]) fn(event);
+            },
+        };
+
+        h.api.markChatScrollInput({ type: 'touchstart', touches: [{}], target: detachedPreview });
+        expect(h.api.isChatScrollInMotion()).toBe(true);
+        expect(h.api.isChatTouchScrollInMotion()).toBe(true);
+
+        // Preview removed from DOM before lift: touchend fires only on the detached node, not on #chat or window.
+        detachedPreview.dispatch('touchend', { type: 'touchend', touches: [] });
+        h.advance(200);
+        expect(h.api.isChatScrollInMotion()).toBe(false);
+        expect(h.api.isChatTouchScrollInMotion()).toBe(false);
+        expect(targetListeners.get('touchend')?.size ?? 0).toBe(0);
+    });
+
     test('a finger resting still on the chat counts as touching but not as moving it', () => {
         const h = createScrollMotionHarness({ timersAdvanceClock: true });
 

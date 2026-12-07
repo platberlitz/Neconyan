@@ -16,16 +16,27 @@ export const CONVERSATION_TIMELINE_SCROLL_SETTLE_MAX_WAIT_MS = 6000;
 export function createConversationTimelineScrollMotion() {
     let touchActive = false;
     let lastInputAt = 0;
+    let lastInputWasTouch = false;
     let lastScrollAt = 0;
     let lastScrollTop = null;
     let programmaticScrollTop = null;
     let detached = false;
 
     return {
-        noteInput(type, { touches = 0, now = Date.now() } = {}) {
+        noteInput(type, { touches = 0, now = Date.now(), pointerType = '' } = {}) {
             lastInputAt = now;
+            // On touchscreens, touchstart is immediately followed by a touch pointerdown;
+            // keep lastInputWasTouch set so touch momentum is still recognised after touchend.
+            lastInputWasTouch = typeof type === 'string' && type.startsWith('touch')
+                || type === 'pointerdown' && pointerType === 'touch';
             if (type === 'touchstart') touchActive = true;
             if (type === 'touchend' || type === 'touchcancel') touchActive = touches > 0;
+        },
+        isTouchActive() {
+            return touchActive;
+        },
+        clearTouch() {
+            touchActive = false;
         },
         /** The app's own scrollTop write; its scroll event is not the reader's. */
         noteProgrammaticScroll(scrollTop) {
@@ -56,6 +67,14 @@ export function createConversationTimelineScrollMotion() {
         },
         isInMotion(now = Date.now()) {
             if (touchActive || now - lastInputAt < CONVERSATION_TIMELINE_SCROLL_QUIET_MS) return true;
+            return now - lastInputAt < CONVERSATION_TIMELINE_SCROLL_INPUT_WINDOW_MS
+                && now - lastScrollAt < CONVERSATION_TIMELINE_SCROLL_QUIET_MS;
+        },
+        /** True only while a touch drag or its momentum moves the timeline: iOS drops scrollTop writes then. */
+        isTouchScrollInMotion(now = Date.now()) {
+            if (touchActive) return true;
+            if (!lastInputWasTouch) return false;
+            if (now - lastInputAt < CONVERSATION_TIMELINE_SCROLL_QUIET_MS) return true;
             return now - lastInputAt < CONVERSATION_TIMELINE_SCROLL_INPUT_WINDOW_MS
                 && now - lastScrollAt < CONVERSATION_TIMELINE_SCROLL_QUIET_MS;
         },

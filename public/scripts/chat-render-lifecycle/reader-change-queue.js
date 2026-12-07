@@ -43,6 +43,7 @@ export function createChatReaderChangeQueue({
     let fractionalRemainder = 0;
     let lastScrollTop = null;
     let lastGeneration = null;
+    let shiftRetries = 0;
 
     const isCurrent = ticket => ticket.generation === getGeneration();
 
@@ -57,7 +58,7 @@ export function createChatReaderChangeQueue({
             fractionalRemainder = total;
             lastScrollTop = before;
             lastGeneration = generation;
-            return;
+            return true;
         }
         const target = before + total;
         onProgrammaticScroll();
@@ -68,6 +69,39 @@ export function createChatReaderChangeQueue({
         fractionalRemainder = Math.abs(remainder) <= 1 ? remainder : 0;
         lastScrollTop = actual;
         lastGeneration = generation;
+        const clampedAtTop = target <= 0 && actual <= 0.5;
+        const maxScroll = element.scrollHeight - element.clientHeight;
+        const clampedAtBottom = Number.isFinite(maxScroll) && target >= maxScroll && actual >= maxScroll - 0.5;
+        // iOS ignores scroll writes during a touch drag or its momentum. A write
+        // that moved nothing (and was not already clamped at an edge) was dropped,
+        // so keep the delta for another try instead of losing the reader's place.
+        return clampedAtTop || clampedAtBottom || Math.abs(actual - before) >= 0.5 || Math.abs(remainder) <= 1;
+    }
+
+    /** Waits for the touch scroll to stop, then applies whatever was held. */
+    function queuePendingShift() {
+        if (shiftTicket) return;
+        const ticket = { generation: getGeneration() };
+        shiftTicket = ticket;
+        runWhenTouchScrollStops(() => {
+            if (shiftTicket !== ticket) return;
+            shiftTicket = null;
+            if (!isCurrent(ticket)) {
+                pendingShift = 0;
+                return;
+            }
+            const pending = pendingShift;
+            const element = getScrollElement();
+            const applied = !element || Math.abs(pending) < 0.01 ? true : applyScrollDelta(element, pending);
+            if (!applied && shiftRetries < 2) {
+                shiftRetries += 1;
+                queuePendingShift();
+                return;
+            }
+            pendingShift = 0;
+            shiftRetries = 0;
+            onShiftApplied();
+        });
     }
 
     /**
@@ -84,23 +118,21 @@ export function createChatReaderChangeQueue({
         if (Math.abs(delta) < 0.01) return;
         if (immediate || !isTouchScrollInMotion()) {
             const element = getScrollElement();
-            if (element) applyScrollDelta(element, delta);
+            if (element) {
+                const applied = applyScrollDelta(element, delta);
+                // A resting finger can still make iOS ignore the write; hold the
+                // correction for the end of the gesture rather than losing it.
+                if (!applied && isTouchScrollInMotion()) {
+                    pendingShift += delta;
+                    shiftRetries = 0;
+                    queuePendingShift();
+                }
+            }
             return;
         }
         pendingShift += delta;
-        if (shiftTicket) return;
-        const ticket = { generation: getGeneration() };
-        shiftTicket = ticket;
-        runWhenTouchScrollStops(() => {
-            if (shiftTicket !== ticket) return;
-            const pending = pendingShift;
-            pendingShift = 0;
-            shiftTicket = null;
-            if (!isCurrent(ticket)) return;
-            const element = getScrollElement();
-            if (element && Math.abs(pending) >= 0.01) applyScrollDelta(element, pending);
-            onShiftApplied();
-        });
+        shiftRetries = 0;
+        queuePendingShift();
     }
 
     /**
@@ -123,6 +155,7 @@ export function createChatReaderChangeQueue({
         pendingShift = 0;
         shiftTicket = null;
         pruneTicket = null;
+        shiftRetries = 0;
         fractionalRemainder = 0;
         lastScrollTop = null;
         lastGeneration = null;

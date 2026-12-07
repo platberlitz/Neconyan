@@ -933,3 +933,55 @@ describe('chat render lifecycle script wiring', () => {
         expect(controlsSource).toContain('changeRowsForReader(chat, affectedRows, apply, { keepBottom: true });');
     });
 });
+
+describe('swipe chrome restore waits for a touch scroll', () => {
+    test('restoring swipe room under a finger is deferred to the end of the gesture', () => {
+        const source = getSource(findExportedFunction('refreshSwipeButtons'));
+        expect(source).toContain('if (swipeChromeRestoreChangesRowHeights() && isChatScrollInMotion())');
+        expect(source).toContain('scheduleSwipeChromeRestore(updateCounters);');
+        expect(source.indexOf('if (swipeChromeRestoreChangesRowHeights()'))
+            .toBeLessThan(source.indexOf('return changeChatChromeForReader'));
+
+        const helper = getSource(findFunctionDeclaration('swipeChromeRestoreChangesRowHeights'));
+        expect(helper).toContain('!swipesHidden');
+        expect(helper).toContain('hideAllSwipeButtons');
+        expect(helper).toContain('isSwipingAllowed()');
+
+        expect(scriptSource).toContain('const SWIPE_CHROME_RESTORE_MAX_WAIT_MS = 30000;');
+        const scheduler = getSource(findFunctionDeclaration('scheduleSwipeChromeRestore'));
+        expect(scheduler).toContain('if (swipeChromeRestoreScheduled) return;');
+        expect(scheduler).toContain('const generation = getChatGeneration();');
+        expect(scheduler).toContain('runWhenChatScrollSettles(');
+        expect(scheduler).toContain('deadline: Date.now() + SWIPE_CHROME_RESTORE_MAX_WAIT_MS');
+        expect(scheduler).toContain('getChatGeneration() !== generation');
+    });
+
+    test('atomic redisplay restores history window controls before onCommit measures the saved row', () => {
+        const redisplaySource = getSource(findExportedFunction('redisplayChat'));
+        const atomicStart = redisplaySource.indexOf('if (atomic) {');
+        const atomicBlock = redisplaySource.slice(atomicStart, redisplaySource.indexOf('} else {', atomicStart));
+        expect(atomicBlock).toContain('syncChatHistoryWindowControls();');
+        expect(atomicBlock.indexOf('syncChatHistoryWindowControls();'))
+            .toBeLessThan(atomicBlock.indexOf('onCommit?.();'));
+    });
+
+    test('chat touch tracking cleans up even if the touched element is removed mid-gesture', () => {
+        const trackTarget = findNode(scriptAst, node => node.type === 'FunctionDeclaration' && node.id?.name === 'trackChatTouchTarget');
+        const markInput = findNode(scriptAst, node => node.type === 'VariableDeclarator' && node.id?.name === 'markChatScrollInput');
+        expect(trackTarget).toBeTruthy();
+        expect(markInput).toBeTruthy();
+        const trackSource = getSource(trackTarget);
+        expect(trackSource).toContain('touchend');
+        expect(trackSource).toContain('touchcancel');
+        expect(trackSource).toContain('trackedChatTouchTargets');
+
+        expect(getSource(markInput)).toContain('trackChatTouchTarget(event.target)');
+    });
+
+    test('hiding generation swipe controls is not mistaken for a restore', () => {
+        // hideSwipeButtons clears swiping first, so its refresh runs at once.
+        const hideSource = getSource(findExportedFunction('hideSwipeButtons'));
+        expect(hideSource).toContain('swipesHidden = true;');
+        expect(hideSource.indexOf('swipesHidden = true;')).toBeLessThan(hideSource.indexOf('refreshSwipeButtons'));
+    });
+});

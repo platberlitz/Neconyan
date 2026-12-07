@@ -896,6 +896,9 @@ function isRecentChatTap() {
 const CHAT_SCROLL_SETTLE_QUIET_MS = 180;
 const CHAT_SCROLL_SETTLE_INPUT_WINDOW_MS = 3000;
 const CHAT_SCROLL_SETTLE_MAX_WAIT_MS = 6000;
+// Room for swipe controls comes back once a gesture is over; a very long hold
+// still restores it so a missed touch end cannot hide the controls forever.
+const SWIPE_CHROME_RESTORE_MAX_WAIT_MS = 30000;
 let chatScrollTouchActive = false;
 let lastChatScrollInputAt = 0;
 let lastChatScrollEventAt = 0;
@@ -1402,6 +1405,8 @@ export let max_context = 2048;
 let swipes = true;
 /** Forcefully hide swipes. */
 export let swipesHidden = false;
+let swipeChromeRestoreScheduled = false;
+let swipeChromeRestoreUpdateCounters = false;
 /** @type {{ now: number, direction: string }} */
 export let lastSwipeInfo = { now: performance.now(), direction: SWIPE_DIRECTION.RIGHT };
 export let recentSwipes = 0;
@@ -4715,6 +4720,9 @@ export async function redisplayChat({ targetChat = chat, startIndex = 0, fade = 
             removePreviousMessages();
             removeChatHistoryWindowControls();
             chatElement[0].appendChild(pending);
+            // Restore the top "Show more messages" bar before onCommit measures the
+            // saved reply, so handover sees the same height above it as onBeforeCommit did.
+            syncChatHistoryWindowControls();
             document.dispatchEvent(new CustomEvent('neconyan:chat-rows-committed'));
             refreshDesktopResponseControls();
             onCommit?.();
@@ -5809,7 +5817,6 @@ async function adoptSavedChatTail(signal) {
     }
     // A reader higher up keeps the words they were reading even when the caller
     // named no place (a group's next speaker, a stopped reply being kept).
-    const namedReadingAnchor = Boolean(readingAnchor);
     if (!readingAnchor && !wasNearBottom) readingAnchor = normalizeChatReloadReadingAnchor(captureVisibleChatMessageAnchor());
     const scrollVersion = chatScrollVersion;
     const { renderedMessageCount, firstMessageId, lastMessageId } = getRenderedChatMessageWindow();
@@ -5852,20 +5859,50 @@ async function adoptSavedChatTail(signal) {
         const anchorMessageId = Number(readingAnchor.messageId);
         const targetsReply = anchorMessageId === saved.length - 1
             || (hasReplacement && anchorMessageId === replacementIndex);
-        const measured = readingAnchor.part === '.mes_text'
-            ? chatElement.find('#neconyan-roleplay-preview .mes_text')[0]
-            : !readingAnchor.part && targetsReply ? handoverPreview : null;
+        const previewText = chatElement.find('#neconyan-roleplay-preview .mes_text')[0] ?? null;
+        let chatTop = null;
+        const getChatTop = () => {
+            if (chatTop === null) chatTop = chatElement[0].getBoundingClientRect().top;
+            return chatTop;
+        };
+        const previewTop = handoverPreview?.isConnected
+            ? handoverPreview.getBoundingClientRect().top - getChatTop()
+            : null;
+        // Re-check whether the reply's top or its body text should hold position:
+        // the reader may have scrolled up to the reply's top (or down into its text)
+        // while the saved chat was being fetched.
+        const useTextAnchor = targetsReply && previewTop !== null
+            ? previewTop < -1 && Boolean(previewText?.isConnected)
+            : readingAnchor.part === '.mes_text';
+        const measured = useTextAnchor
+            ? previewText
+            : targetsReply ? handoverPreview : null;
         if (!measured?.isConnected) return;
-        const offsetTop = measured.getBoundingClientRect().top - chatElement[0].getBoundingClientRect().top;
+        const offsetTop = measured.getBoundingClientRect().top - getChatTop();
         const moved = offsetTop - readingAnchor.offsetTop;
-        const content = readingAnchor.part === '.mes_text' ? captureContentAnchor(chatElement[0], measured) : null;
+        const content = useTextAnchor ? captureContentAnchor(chatElement[0], measured) : null;
         const anchor = { ...readingAnchor };
         delete anchor.content;
+        if (useTextAnchor) anchor.part = '.mes_text';
+        else delete anchor.part;
+        const fallbackNode = anchor.fallback
+            ? chatElement[0]?.querySelector?.(`.mes[mesid="${anchor.fallback.messageId}"]`) ?? null
+            : null;
+        const fallback = anchor.fallback
+            ? {
+                ...anchor.fallback,
+                offsetTop: fallbackNode?.isConnected
+                    ? fallbackNode.getBoundingClientRect().top - getChatTop()
+                    : Boolean(readingAnchor.part === '.mes_text') === useTextAnchor
+                        ? anchor.fallback.offsetTop + moved
+                        : anchor.fallback.offsetTop,
+            }
+            : null;
         readingAnchor = {
             ...anchor,
             offsetTop,
             ...(content ? { content } : {}),
-            fallback: anchor.fallback ? { ...anchor.fallback, offsetTop: anchor.fallback.offsetTop + moved } : null,
+            fallback,
         };
         remeasured = true;
     };
@@ -5902,8 +5939,9 @@ async function adoptSavedChatTail(signal) {
 
     const readerMoved = chatScrollVersion !== scrollVersion;
     if (redraw) {
-        // The scroll is placed below anyway when holding the reader's place or following the bottom.
-        const keepView = readerMoved || !namedReadingAnchor && !wasNearBottom;
+        // Keep the reader's place (and defer top pruning while touch-scrolling) whenever
+        // they are not genuinely pinned at the bottom without an anchor or active motion.
+        const keepView = readerMoved || !wasNearBottom || Boolean(readingAnchor) || isChatScrollInMotion();
         pruneRenderedChatMessagesToWindow({ windowSize: getChatRenderWindowSize(), pruneFrom: 'start', keepView });
     }
     syncRenderedChatLastMessageClass();
@@ -19692,8 +19730,43 @@ export function refreshSwipeButtons(updateCounters = false, fade = true) {
     //Never show swipe buttons on an empty chat.
     if (chat?.length === 0) return false;
     // Chat styles that leave room for swipe chevrons change row heights when
-    // generation hides them.
+    // generation hides them. Under a finger that room cannot come back yet: the
+    // height change would move the words being read, and its scroll correction
+    // cannot land until the gesture ends.
+    if (swipeChromeRestoreChangesRowHeights() && isChatScrollInMotion()) {
+        scheduleSwipeChromeRestore(updateCounters);
+        return false;
+    }
     return changeChatChromeForReader(() => refreshSwipeButtonsInPlace(updateCounters, fade));
+}
+
+/**
+ * Whether returning swipe chrome now would add height to rows that are already
+ * drawn, because the chat style keeps room for chevrons while they are hidden.
+ * @returns {boolean}
+ */
+function swipeChromeRestoreChangesRowHeights() {
+    return !swipesHidden && document.body.classList.contains('hideAllSwipeButtons') && isSwipingAllowed();
+}
+
+/**
+ * Restores swipe chrome as soon as the chat stops moving, so the room for the
+ * chevrons and the scroll correction that keeps the reader's place land in one
+ * task, instead of the words sliding down for the rest of a gesture.
+ * @param {boolean} [updateCounters=false]
+ */
+function scheduleSwipeChromeRestore(updateCounters = false) {
+    swipeChromeRestoreUpdateCounters = swipeChromeRestoreUpdateCounters || Boolean(updateCounters);
+    if (swipeChromeRestoreScheduled) return;
+    swipeChromeRestoreScheduled = true;
+    const generation = getChatGeneration();
+    runWhenChatScrollSettles(() => {
+        const shouldUpdateCounters = swipeChromeRestoreUpdateCounters;
+        swipeChromeRestoreScheduled = false;
+        swipeChromeRestoreUpdateCounters = false;
+        if (getChatGeneration() !== generation || !swipeChromeRestoreChangesRowHeights()) return;
+        refreshSwipeButtons(shouldUpdateCounters);
+    }, { deadline: Date.now() + SWIPE_CHROME_RESTORE_MAX_WAIT_MS });
 }
 
 /**
@@ -22382,21 +22455,49 @@ jQuery(async function () {
         programmaticChatScrollUntil = 0;
         lastChatScrollInputAt = Date.now();
         lastChatScrollInputWasTouch = event.type.startsWith('touch');
-        if (event.type === 'touchstart') chatScrollTouchActive = true;
-        if (event.type === 'touchend' || event.type === 'touchcancel') chatScrollTouchActive = event.touches?.length > 0;
+        if (event.type === 'touchstart') {
+            chatScrollTouchActive = true;
+            trackChatTouchTarget(event.target);
+        }
+        if (event.type === 'touchend' || event.type === 'touchcancel') {
+            chatScrollTouchActive = event.touches?.length > 0;
+            if (!chatScrollTouchActive) clearTrackedChatTouchTargets();
+        }
     };
     ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'wheel'].forEach(type => {
         chatElementScroll.addEventListener(type, markChatScrollInput, { passive: true, capture: true });
     });
     const clearChatScrollTouch = (event) => {
-        if (!chatScrollTouchActive || event.touches?.length > 0) return;
+        if (event.touches?.length > 0) return;
+        clearTrackedChatTouchTargets();
+        if (!chatScrollTouchActive) return;
         lastChatScrollInputAt = Date.now();
         lastChatScrollInputWasTouch = true;
         chatScrollTouchActive = false;
     };
+    const trackedChatTouchTargets = new Map();
+    function clearTrackedChatTouchTargets() {
+        for (const [target, onEnd] of trackedChatTouchTargets) {
+            target.removeEventListener('touchend', onEnd);
+            target.removeEventListener('touchcancel', onEnd);
+        }
+        trackedChatTouchTargets.clear();
+    }
+    function trackChatTouchTarget(target) {
+        if (typeof target?.addEventListener !== 'function' || target === window) return;
+        if (typeof chatElementScroll !== 'undefined' && target === chatElementScroll) return;
+        if (trackedChatTouchTargets.has(target)) return;
+        const onEnd = (event) => clearChatScrollTouch(event);
+        trackedChatTouchTargets.set(target, onEnd);
+        // If a touched node (such as #neconyan-roleplay-preview) is removed before
+        // touchend, the browser dispatches touchend only to that detached target.
+        target.addEventListener('touchend', onEnd, { passive: true });
+        target.addEventListener('touchcancel', onEnd, { passive: true });
+    }
     window.addEventListener('touchend', clearChatScrollTouch, { passive: true, capture: true });
     window.addEventListener('touchcancel', clearChatScrollTouch, { passive: true, capture: true });
     const resetChatScrollTouchOnHide = () => {
+        clearTrackedChatTouchTargets();
         if (!chatScrollTouchActive) return;
         chatScrollTouchActive = false;
     };
