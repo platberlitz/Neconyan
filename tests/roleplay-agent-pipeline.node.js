@@ -352,7 +352,7 @@ test('an Agent that fails once after Dialogue Colors recoloured the chat is retr
 });
 
 test('a delivery resumed after a restart keeps the Agent rewrite when Dialogue Colors recoloured the chat meanwhile', async t => {
-    const f = prepared(t, [REWRITE_AGENT]);
+    const f = prepared(t, [REWRITE_AGENT], { configure: withGreeting });
     const crash = new AbortController();
     const stopped = { ...roleplayNativeHost, prepare() {
         crash.abort(new Error('process stopped'));
@@ -360,19 +360,19 @@ test('a delivery resumed after a restart keeps the Agent rewrite when Dialogue C
     } };
     await assert.rejects(f.run({ signal: crash.signal, host: stopped, generate: paid('main', () => 'Main output'),
         generateAgent: paid('rewrite', () => {
-            recolourReply(f);
+            recolourReply(f, 3);
             return 'Rewritten output';
         }) }), /process stopped/);
     assert.equal(readArtifact(f.directories, f.jobId, 'roleplay-output').message.mes, 'Rewritten output');
-    assert.equal(f.saved().length, 3, 'nothing was delivered before the restart');
+    assert.equal(f.saved().length, 4, 'nothing was delivered before the restart');
     recolourReply(f, 1);
     await f.run({ generate: () => assert.fail('main repeated'), generateAgent: () => assert.fail('Agent repeated') });
     const saved = f.saved();
-    assert.equal(saved.length, 4);
+    assert.equal(saved.length, 5);
     assert.equal(saved.at(-1).mes, 'Rewritten output');
     assert.equal(saved.at(-1).extra.roleplay_kept_reply, undefined);
     assert.match(saved[1].mes, /^<font color="#528bda">/);
-    assert.match(saved[2].mes, /^<font color="#528bda">/);
+    assert.match(saved[3].mes, /^<font color="#528bda">/);
 });
 
 for (const when of ['main', 'companion']) test(`a Companion with World Info keeps its note when Dialogue Colors recolours during the ${when === 'main' ? 'main reply' : 'Companion'}`, async t => {

@@ -6,14 +6,16 @@ import { fixture, png } from './roleplay-transactions-fixture.js';
 
 const { write: writeCard } = await import('../src/character-card-parser.js');
 const { captureChatProfile } = await import('../src/generation/profiles.js');
-const { captureRoleplaySource } = await import('../src/generation/roleplay-source.js');
+const { captureRoleplaySource, captureRoleplayStorageSourceLocked } = await import('../src/generation/roleplay-source.js');
+const { commitSingleChatWriteLocked } = await import('../src/roleplay-lifecycle.js');
+const { roleplayNativeHost } = await import('../src/endpoints/chats.js');
 const { runRoleplayReplyJob } = await import('../src/generation/roleplay-execution.js');
 const { runPathfinderToolJob } = await import('../src/generation/pathfinder-tool-jobs.js');
 const { captureRoleplayWorkflowRequest, admitRoleplayWorkflowJob, runRoleplayWorkflowJob,
     recoverWaitingRoleplayWorkflow } = await import('../src/generation/roleplay-workflow.js');
 const { getJob, recoverJobs, releaseJob, requestCancellation, setJobState, updateJob } = await import('../src/jobs/store.js');
 const { readArtifact, providerStep, writeArtifact } = await import('../src/jobs/artifacts.js');
-const { roleplayHash } = await import('../src/roleplay-store.js');
+const { roleplayHash, withRoleplayAccount } = await import('../src/roleplay-store.js');
 const { markRoleplayAgentsFailed, markRoleplayAgentsRefused, requestRoleplayAgentStop } = await import('../src/generation/roleplay-agent-stop.js');
 const { enableMewmoryHiding, rememberSavedChat } = await import('./mewmory-hiding-fixture.js');
 const { putRecord, validateRecord } = await import('../src/mewmory/core.js');
@@ -601,6 +603,48 @@ test('an interrupted group delivery reuses its protected first speaker write aft
     const done = await runRoleplayWorkflowJob(f.context());
     assert.equal(done.result.status, 'completed');
     assert.deepEqual(f.records().slice(4).map(record => record.mes), ['Saved first speaker.', 'Saved second speaker.']);
+    assert.equal(count.value, 2);
+});
+
+/** Dialogue Colors fixing the colour of Nova's earlier reply and saving the chat through the browser save path. */
+function recolourEarlierReply(f) {
+    withRoleplayAccount(f.f.scope, f.account, lease => {
+        const captured = captureRoleplayStorageSourceLocked(lease, f.f.locator);
+        const records = structuredClone(captured.saved.records);
+        records[2].mes = `<font color="#528bda">${records[2].mes}</font>\n[COLORS:Nova=#528bda]`;
+        records[2].swipes[records[2].swipe_id ?? 0] = records[2].mes;
+        records[0].chat_metadata = { ...records[0].chat_metadata, dialogue_colors_overrides: { 2: '#528bda' } };
+        commitSingleChatWriteLocked(lease, { operationKey: 'group-recolour-' + roleplayHash(captured.source.rawHash), mode: 'update',
+            sourceKind: 'storage', source: captured.source, records, backup: { deferBackup: true } }, roleplayNativeHost);
+    });
+}
+
+for (const when of ['between its saved plan and its write', 'after a restart that saved only the plan']) test(`a first group speaker publishes over a Dialogue Colors save ${when}`, async t => {
+    const f = prepared(t);
+    updateJob(f.dirs, f.jobId, { state: 'running' });
+    assert.equal((await runRoleplayWorkflowJob(f.context())).waiting, true);
+    const count = { value: 0 };
+    await f.completeCandidate(0, { avatar: 'Nova.png', name: 'Nova', modelOverride: '', reply: 'Nova replies.' }, count);
+    const between = when === 'between its saved plan and its write';
+    const beforeCommit = index => {
+        if (index === 0 && between) recolourEarlierReply(f);
+    };
+    if (!between) {
+        await assert.rejects(runRoleplayWorkflowJob(f.context(), { beforeCommit: () => { throw Object.assign(
+            new Error('Lost between the plan and its write.'), { code: 'ROLEPLAY_WORKFLOW_RECOVERY' }); } }), /Lost between the plan/);
+        assert.notEqual(readArtifact(f.dirs, f.jobId, 'roleplay-workflow-final:0'), undefined, 'the plan is saved without its write');
+        recolourEarlierReply(f);
+    }
+    const waiting = await runRoleplayWorkflowJob(f.context(), { beforeCommit });
+    assert.equal(waiting.waiting, true);
+    assert.equal(f.records().at(-1).mes, 'Nova replies.');
+    assert.equal(f.records()[2].mes, '<font color="#528bda">Answer</font>\n[COLORS:Nova=#528bda]', 'the recolour is kept');
+    assert.deepEqual(f.records()[0].chat_metadata.dialogue_colors_overrides, { 2: '#528bda' });
+    await f.completeCandidate(1, { avatar: 'Other.png', name: 'Other', modelOverride: 'fixture-override', reply: 'Other replies.' }, count);
+    const completed = await runRoleplayWorkflowJob(f.context());
+    assert.equal(completed.result.status, 'completed');
+    assert.deepEqual(f.records().slice(4).map(record => record.mes), ['Nova replies.', 'Other replies.']);
+    assert.equal(f.records()[2].mes, '<font color="#528bda">Answer</font>\n[COLORS:Nova=#528bda]');
     assert.equal(count.value, 2);
 });
 

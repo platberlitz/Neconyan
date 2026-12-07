@@ -200,6 +200,80 @@ for (const when of ['main', 'agent', 'parent']) {
     });
 }
 
+/** What the finished chat must hold once a recoloured workflow reply is published. */
+function assertRecolouredReply(f, text) {
+    const saved = f.records();
+    assert.equal(saved.length, 4);
+    assert.match(saved.at(-1).mes, text);
+    assert.equal(saved.at(-1).extra.generation_outcome, undefined, 'the reply is not a kept failure');
+    assert.equal(saved.at(-1).extra.roleplay_kept_reply, undefined, 'the reply is published, not rescued');
+    assert.equal(saved[0].chat_metadata.agent_scene, '[SCENE]Courtyard[/SCENE]');
+    assert.equal(saved[0].chat_metadata.variables.agent_scene, '[SCENE]Courtyard[/SCENE]');
+    assert.equal(saved[2].mes, '<font color="#528bda">Answer</font>\n[COLORS:Nova=#528bda]', 'the recolour is kept');
+    assert.deepEqual(saved[0].chat_metadata.dialogue_colors_overrides, { 2: '#528bda' });
+}
+
+/** A publish that stopped after its plan was saved and before its write, as a restart leaves it. */
+const LOST_AFTER_PLAN = () => { throw Object.assign(new Error('Lost between the plan and its write.'),
+    { code: 'ROLEPLAY_WORKFLOW_RECOVERY' }); };
+
+test('a Dialogue Colors save between the saved plan and its write publishes the recolour and the reply together', async t => {
+    const f = prepared(t, 'append', { agents: true, tracker: true });
+    updateJob(f.dirs, f.jobId, { state: 'running' });
+    await runRoleplayWorkflowJob(f.context());
+    await f.candidate('Raw reply.', { count: 0 }, { generateAgent: async ({ messages }) =>
+        ({ text: messages[0].content.includes('TRACKER') ? '[SCENE]Courtyard[/SCENE]' : 'Rewritten reply.' }) });
+    const output = await runRoleplayWorkflowJob(f.context(), { beforeCommit: () => recolourEarlierReply(f) });
+    assert.equal(output.result.status, 'completed');
+    assert.equal(output.result.agentsFailed, undefined);
+    assertRecolouredReply(f, /Rewritten reply\./);
+    // The closed job replays its recorded result and changes nothing.
+    assert.deepEqual(await runRoleplayWorkflowJob(f.context()), output);
+    assertRecolouredReply(f, /Rewritten reply\./);
+});
+
+test('a retried publish rebuilds its saved plan over a recolour that landed after a restart', async t => {
+    const f = prepared(t, 'append', { agents: true, tracker: true });
+    updateJob(f.dirs, f.jobId, { state: 'running' });
+    await runRoleplayWorkflowJob(f.context());
+    await f.candidate('Raw reply.', { count: 0 }, { generateAgent: async ({ messages }) =>
+        ({ text: messages[0].content.includes('TRACKER') ? '[SCENE]Courtyard[/SCENE]' : 'Rewritten reply.' }) });
+    await assert.rejects(runRoleplayWorkflowJob(f.context(), { beforeCommit: LOST_AFTER_PLAN }), /Lost between the plan/);
+    const plan = readArtifact(f.dirs, f.jobId, 'roleplay-workflow-final');
+    assert.notEqual(plan, undefined, 'the plan is saved without its write');
+    // An earlier server marked the write as started and then stopped on the recoloured chat.
+    withNativeMediaReceipt(f.context(), ({ value, save }) => {
+        value.effects.final = { state: 'writing', candidateHash: plan.candidateHash, recordsHash: plan.recordsHash, writeKey: plan.writeKey };
+        save();
+    });
+    recolourEarlierReply(f);
+    const output = await runRoleplayWorkflowJob(f.context());
+    assert.equal(output.result.status, 'completed');
+    assert.equal(output.result.agentsFailed, undefined);
+    assertRecolouredReply(f, /Rewritten reply\./);
+    withNativeMediaReceipt(f.context(), ({ value }) => assert.equal(value.effects.final.state, 'done'));
+});
+
+test('a blocked reply with text publishes over a recolour that lands during the reply', async t => {
+    const f = prepared(t, 'append', { agents: true });
+    updateJob(f.dirs, f.jobId, { state: 'running' });
+    await runRoleplayWorkflowJob(f.context());
+    const calls = { count: 0, check: () => recolourEarlierReply(f) };
+    const text = 'A partial sentence with';
+    await f.candidate(text, calls, { generateAgent: async () => { throw new Error('Blocked Agent must not run'); },
+        response: { choices: [{ finish_reason: 'content_filter', message: { content: text,
+            tool_calls: [{ id: 'blocked-tool', type: 'function', function: { name: 'Neconyan_Assistant_ReadLorebookEntry', arguments: '{}' } }] } }] } });
+    const output = await runRoleplayWorkflowJob(f.context());
+    assert.equal(output.result.status, 'completed');
+    assert.equal(output.result.generationOutcome.status, 'blocked');
+    const saved = f.records();
+    assert.equal(saved.length, 4);
+    assert.equal(saved.at(-1).mes, text);
+    assert.equal(saved.at(-1).extra.generation_outcome.status, 'blocked');
+    assert.equal(saved[2].mes, '<font color="#528bda">Answer</font>\n[COLORS:Nova=#528bda]', 'the recolour is kept');
+    assert.deepEqual(saved[0].chat_metadata.dialogue_colors_overrides, { 2: '#528bda' });
+});
+
 test('a workflow reply still refuses to publish over an edited user prompt', async t => {
     const f = prepared(t, 'append', { agents: true });
     updateJob(f.dirs, f.jobId, { state: 'running' });

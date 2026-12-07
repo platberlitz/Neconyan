@@ -31,6 +31,9 @@ function followHeader(header) {
 
 function followMessage(message) {
     if (!message || typeof message !== 'object') return message;
+    // Dialogue Colors never writes a user message's text (tracked personas are painted in the page only), so a prompt
+    // is compared exactly: an edit that only adds its markup is still an edit.
+    if (message.is_user === true) return message;
     const copy = { ...message, mes: followText(message.mes) };
     if (Array.isArray(message.swipes)) copy.swipes = message.swipes.map(followText);
     const results = message.extra?.inChatAgentCompanionResults;
@@ -48,7 +51,7 @@ function followMessage(message) {
 }
 
 /**
- * Saved chat records (header first) as a reply depends on them. Dialogue Colors recolouring a message,
+ * Saved chat records (header first) as a reply depends on them. Dialogue Colors recolouring a character message,
  * its chat metadata and other display-only saves leave this unchanged; edited words, a switched swipe,
  * or a replaced, added or removed message change it.
  */

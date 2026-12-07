@@ -55,6 +55,20 @@ test('an append reply follows a Dialogue Colors recolour of an earlier message',
     assert.throws(() => follow(f, again.source, { effect: 'append', followHash }), { code: 'ROLEPLAY_SOURCE_CHANGED', reason: 'chat-saved' });
 });
 
+test('a user prompt is compared exactly, because Dialogue Colors never writes one', t => {
+    const f = fixture(t);
+    const { source, followHash } = accepted(f);
+    const markup = ['<font color="#528bda">Original</font>', 'Original\n[COLORS:User=#528bda]', '  Original  ', 'Or&amp;iginal'];
+    for (const [index, mes] of markup.entries()) {
+        save(f, records => { records[1].mes = mes; });
+        assert.throws(() => follow(f, source, { effect: 'append', followHash }), { code: 'ROLEPLAY_SOURCE_CHANGED', reason: 'chat-saved' },
+            mes);
+        save(f, records => { records[1].mes = 'Original'; });
+        assert.notEqual(follow(f, source, { effect: 'append', followHash }), undefined);
+        void index;
+    }
+});
+
 const GENUINE = {
     'an edited user prompt': records => { records[1].mes = 'Edited prompt'; },
     'a switched swipe': records => { records[2].swipe_id = 1; records[2].mes = 'Other'; },
@@ -76,25 +90,29 @@ for (const [label, change] of Object.entries(GENUINE)) {
 }
 
 test('a replacement follows a recolour before its range but not of the messages it replaces', t => {
+    // An earlier Nova greeting, so the recolour before the range lands on a character message.
     const f = fixture(t);
-    const { source, followHash } = accepted(f, { range: { start: 1, count: 1 } });
-    save(f, records => recolour(records, 1));
+    save(f, records => records.splice(2, 0, { name: 'Nova', is_user: false, mes: '"Welcome in."', extra: {} }));
+    const { source, followHash } = accepted(f, { range: { start: 2, count: 1 } });
+    save(f, records => recolour(records, 2));
     assert.throws(() => follow(f, source, { effect: 'replace' }), { code: 'ROLEPLAY_SOURCE_CHANGED', reason: 'range' });
     const followed = follow(f, source, { effect: 'replace', followHash });
     assert.equal(followed.source.range.recordsHash, source.range.recordsHash);
     assert.notEqual(followed.source.range.prefixHash, source.range.prefixHash);
 
     const g = fixture(t);
-    const inside = accepted(g, { range: { start: 1, count: 1 } });
-    save(g, records => recolour(records, 2));
+    save(g, records => records.splice(2, 0, { name: 'Nova', is_user: false, mes: '"Welcome in."', extra: {} }));
+    const inside = accepted(g, { range: { start: 2, count: 1 } });
+    save(g, records => recolour(records, 3));
     assert.throws(() => follow(g, inside.source, { effect: 'replace', followHash: inside.followHash }), { code: 'ROLEPLAY_SOURCE_CHANGED' });
 });
 
 test('a continued or swiped message follows a recolour of an earlier message, not of itself', t => {
     const f = fixture(t);
-    const { source, followHash } = accepted(f, { message: 1 });
-    save(f, records => recolour(records, 1));
-    assert.equal(follow(f, source, { effect: 'continue', followHash }).saved.records[1].mes.startsWith('<font'), true);
+    save(f, records => records.splice(2, 0, { name: 'Nova', is_user: false, mes: '"Welcome in."', extra: {} }));
+    const { source, followHash } = accepted(f, { message: 2 });
     save(f, records => recolour(records, 2));
+    assert.equal(follow(f, source, { effect: 'continue', followHash }).saved.records[2].mes.startsWith('<font'), true);
+    save(f, records => recolour(records, 3));
     assert.throws(() => follow(f, source, { effect: 'continue', followHash }), { code: 'ROLEPLAY_SOURCE_CHANGED', reason: 'message' });
 });

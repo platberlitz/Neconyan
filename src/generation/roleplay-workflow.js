@@ -2,6 +2,7 @@ import { saveBlockedContinuationProof } from './blocked-output-proof.js';
 import { messageAutomaticGenerationSuppressed } from '../../public/scripts/generation-outcome.js';
 import { roleplayError, roleplayHash } from '../roleplay-store.js';
 import { captureRoleplayStorageSourceLocked, followRoleplaySourceLocked } from './roleplay-source.js';
+import { roleplayChatFollowHash } from './roleplay-chat-follow.js';
 import { captureRoleplayWorldInfo } from './world-info.js';
 import { getChatProfileContextLimit, resolveGenerationProfile } from './profiles.js';
 import { admittedRoleplayChatLocator, admitRoleplayJob, previewRoleplayWorkflowEffect, readRoleplayJobResult, roleplayHidingModels } from '../roleplay-jobs.js';
@@ -465,6 +466,32 @@ function savedToolHistory(context, job, chosen, turn, priorHistory) {
     return { history, lineage };
 }
 
+/**
+ * The finished workflow chat, built from the chat as it is saved in this lock. Dialogue Colors may have recoloured a
+ * message since the reply was accepted, so the chat is followed rather than asserted.
+ */
+function workflowRecordsLocked(context, job, chosen, lease, { source, priorSpeaker = null, alternatives = [], hiding = null, hearing = null }) {
+    const effect = job.intent.request.effect;
+    // A joined chunk is verified against the child's own Agent output. A blocked-continuation proof lives on
+    // the combined output, so that output stays the verified value.
+    const proofOutput = !chosen.output?.blockedContinuationProof ? chosen.candidate.output : chosen.output;
+    const selected = previewRoleplayWorkflowEffect(lease, { source, effect, output: withContinuationMetadata(chosen), proofOutput,
+        request: chosen.child.intent.request, job: chosen.child });
+    const { saved: currentSource } = followRoleplaySourceLocked(lease, source,
+        { effect, followHash: chosen.child.intent.request.worldInfo?.chatFollowHash });
+    const original = currentSource.records;
+    const withAlternatives = addWorkflowAlternatives(selected, source, effect, chosen.output, original, alternatives);
+    // A speaker who answered a line they missed has heard it now, as in the page.
+    const heard = hearing && effect === 'append' ? recordGroupReplyHearing(withAlternatives, hearing.avatar, hearing.hears) : withAlternatives;
+    const records = applyOverflowHiding(heard, hiding, currentSource.locator).records;
+    const { source: storage } = captureRoleplayStorageSourceLocked(lease, currentSource.locator);
+    if (priorSpeaker && (storage.rawHash !== priorSpeaker.result.rawHash
+        || storage.instanceId !== priorSpeaker.result.instanceId || storage.revision !== priorSpeaker.result.revision)) {
+        throw error('The previous group speaker is not the saved completed chat.');
+    }
+    return { records, storage, original };
+}
+
 function finalPlan(context, job, chosen, { key = FINAL, speakerIndex = null, priorSpeaker = null, alternatives = [], hiding = null, hearing = null } = {}) {
     const saved = readArtifact(context.directories, job.id, key);
     if (saved !== undefined) {
@@ -480,27 +507,8 @@ function finalPlan(context, job, chosen, { key = FINAL, speakerIndex = null, pri
         return record;
     }
     const source = chosen.child.intent.source;
-    const before = withNativeMediaReceipt(context, ({ lease }) => {
-        const effect = job.intent.request.effect;
-        // A joined chunk is verified against the child's own Agent output. A blocked-continuation proof lives on
-        // the combined output, so that output stays the verified value.
-        const proofOutput = !chosen.output?.blockedContinuationProof ? chosen.candidate.output : chosen.output;
-        const selected = previewRoleplayWorkflowEffect(lease, { source, effect, output: withContinuationMetadata(chosen), proofOutput,
-            request: chosen.child.intent.request, job: chosen.child });
-        const { saved: currentSource } = followRoleplaySourceLocked(lease, source,
-            { effect, followHash: chosen.child.intent.request.worldInfo?.chatFollowHash });
-        const original = currentSource.records;
-        const withAlternatives = addWorkflowAlternatives(selected, source, effect, chosen.output, original, alternatives);
-        // A speaker who answered a line they missed has heard it now, as in the page.
-        const heard = hearing && effect === 'append' ? recordGroupReplyHearing(withAlternatives, hearing.avatar, hearing.hears) : withAlternatives;
-        const records = applyOverflowHiding(heard, hiding, currentSource.locator).records;
-        const { source: storage } = captureRoleplayStorageSourceLocked(lease, currentSource.locator);
-        if (priorSpeaker && (storage.rawHash !== priorSpeaker.result.rawHash
-            || storage.instanceId !== priorSpeaker.result.instanceId || storage.revision !== priorSpeaker.result.revision)) {
-            throw error('The previous group speaker is not the saved completed chat.');
-        }
-        return { records, storage, original };
-    }, { checkSource: false });
+    const before = withNativeMediaReceipt(context, ({ lease }) =>
+        workflowRecordsLocked(context, job, chosen, lease, { source, priorSpeaker, alternatives, hiding, hearing }), { checkSource: false });
     const named = job.intent.request.named ? roleplayWorkflowResultFacts(job.intent.request.named,
         { before: before.original, after: before.records, messageIndex: source.message?.index ?? source.range?.start ?? null }) : null;
     if (job.intent.request.named && !named) throw error('The saved named workflow result changed.', 'ROLEPLAY_WORKFLOW_INVALID');
@@ -524,7 +532,7 @@ function finalPlan(context, job, chosen, { key = FINAL, speakerIndex = null, pri
     return record;
 }
 
-function publishPlan(context, job, chosen, plan, { effectId = 'final', proof = null } = {}) {
+function publishPlan(context, job, chosen, plan, { effectId = 'final', proof = null, priorSpeaker = null, alternatives = [], hiding = null, hearing = null } = {}) {
     const saved = readRoleplayWorkflowRecords(context, job.intent.media, proof);
     if (saved.proof.recordsHash !== plan.recordsHash || saved.proof.digest !== plan.recordsDigest) throw error('The saved workflow chat changed.');
     return withNativeMediaReceipt(context, ({ lease, value, save }) => {
@@ -535,16 +543,39 @@ function publishPlan(context, job, chosen, plan, { effectId = 'final', proof = n
         const prior = value.effects[effectId];
         if (prior && (prior.candidateHash !== plan.candidateHash || prior.recordsHash !== plan.recordsHash
             || prior.writeKey !== plan.writeKey || !['writing', 'done'].includes(prior.state))) throw error('The saved workflow write differs.');
-        if (!prior) {
-            followRoleplaySourceLocked(lease, chosen.child.intent.source, { effect: job.intent.request.effect,
-                followHash: chosen.child.intent.request.worldInfo?.chatFollowHash });
+        const effect = job.intent.request.effect;
+        const source = chosen.child.intent.source;
+        let commit = { storage: plan.storage, records: saved.records };
+        // A finished write replays with the input it was made with. One not made yet was planned in an earlier lock, and
+        // a Dialogue Colors save may have recoloured the chat since (a retried or restarted publish), so its write
+        // follows the chat as it is saved now and is built again from it. The rebuilt chat must be the planned chat
+        // apart from that recolour.
+        if (prior?.state !== 'done') {
+            const followed = followRoleplaySourceLocked(lease, source,
+                { effect, followHash: chosen.child.intent.request.worldInfo?.chatFollowHash }).saved;
+            const { source: storage } = captureRoleplayStorageSourceLocked(lease, followed.locator);
+            const same = other => ['instanceId', 'revision', 'rawHash'].every(key => storage[key] === other?.[key]);
+            if (!same(plan.storage)) {
+                commit = workflowRecordsLocked(context, job, chosen, lease, { source, priorSpeaker, alternatives, hiding, hearing });
+                if (roleplayChatFollowHash({ records: commit.records }) !== roleplayChatFollowHash({ records: saved.records })) {
+                    throw error('The saved workflow chat changed.');
+                }
+            }
             value.effects[effectId] = { state: 'writing', candidateHash: plan.candidateHash,
                 recordsHash: plan.recordsHash, writeKey: plan.writeKey };
             save();
         }
-        const result = commitSingleChatWriteLocked(lease, { operationKey: plan.writeKey, mode: 'update',
-            sourceKind: 'storage', source: plan.storage, records: saved.records,
-            allowShrink: job.intent.request.effect === 'replace', backup: { deferBackup: true } }, roleplayNativeHost);
+        let result;
+        try {
+            result = commitSingleChatWriteLocked(lease, { operationKey: plan.writeKey, mode: 'update',
+                sourceKind: 'storage', source: commit.storage, records: commit.records,
+                allowShrink: effect === 'replace', backup: { deferBackup: true } }, roleplayNativeHost);
+        } catch (failure) {
+            // A write that staged nothing has not touched the chat: release its mark, so a reply that never commits
+            // can still be kept. A write waiting to finish keeps the mark and replays with this same input.
+            if (!failure?.roleplayWritePending) { delete value.effects[effectId]; save(); }
+            throw failure;
+        }
         if (prior?.state === 'done' && roleplayHash(prior.result) !== roleplayHash(result)) throw error('The saved workflow write changed.');
         value.effects[effectId] = { state: 'done', candidateHash: plan.candidateHash,
             recordsHash: plan.recordsHash, writeKey: plan.writeKey, result };
@@ -615,7 +646,7 @@ function markWorkflowReply(output, job, childJobId) {
     return output;
 }
 
-function advanceSpeaker(context, job, chosen, index, turnEnd, previous = null, alternatives = [], hiding = null) {
+async function advanceSpeaker(context, job, chosen, index, turnEnd, previous = null, alternatives = [], hiding = null, beforeCommit = null) {
     const prior = completedSpeaker(context, job, index, previous);
     if (prior) return prior;
     const accepted = job.intent.request.group.speakers[index];
@@ -638,7 +669,10 @@ function advanceSpeaker(context, job, chosen, index, turnEnd, previous = null, a
     const plan = finalPlan(context, job, chosen, { key: `${FINAL}:${index}`, speakerIndex: index,
         priorSpeaker: previous, alternatives, hiding,
         ...(Number.isSafeInteger(accepted.hears) ? { hearing: { avatar: accepted.avatar, hears: accepted.hears } } : {}) });
-    const result = publishPlan(context, job, chosen, plan, { effectId: `speaker:${index}`, proof: index });
+    if (beforeCommit) await beforeCommit(index);
+    const result = publishPlan(context, job, chosen, plan, { effectId: `speaker:${index}`, proof: index, priorSpeaker: previous,
+        alternatives, hiding,
+        ...(Number.isSafeInteger(accepted.hears) ? { hearing: { avatar: accepted.avatar, hears: accepted.hears } } : {}) });
     const record = { parentIntentHash: roleplayHash(job.intent), previousHash: previous?.hash ?? null,
         index, turnEnd, avatar: accepted.avatar, childJobId: chosen.child.id, candidateHash: plan.candidateHash,
         planHash: roleplayHash(plan), result };
@@ -649,7 +683,7 @@ function advanceSpeaker(context, job, chosen, index, turnEnd, previous = null, a
     return value;
 }
 
-async function runGroupWorkflow(context, job, beforePublication, decideCandidate) {
+async function runGroupWorkflow(context, job, beforePublication, decideCandidate, beforeCommit) {
     const speakers = job.intent.request.group.speakers;
     let previous = null;
     const completed = [];
@@ -682,7 +716,7 @@ async function runGroupWorkflow(context, job, beforePublication, decideCandidate
             if (blockedCandidate(chosen)) {
                 chosen.output = combinedCandidateOutput(progressiveOutput, chosen.candidate.output, job.intent.request.effect);
                 if (progressiveOutput) saveBlockedContinuationProof(context.directories, chosen.child, chosen.output, progressiveOutput);
-                done = advanceSpeaker(context, job, chosen, index, turn + 1, previous, [], null);
+                done = await advanceSpeaker(context, job, chosen, index, turn + 1, previous, [], null, beforeCommit);
                 turn++;
                 break;
             }
@@ -714,7 +748,7 @@ async function runGroupWorkflow(context, job, beforePublication, decideCandidate
                     effect: job.intent.request.effect, speakerIndex: index, combine: combinedCandidateOutput,
                     candidateAt: previousTurn => selectedCandidate(context, job, savedChild(context, job, previousTurn).child) });
                 const hiding = await prepareWorkflowHiding(context, job, chosen);
-                done = advanceSpeaker(context, job, chosen, index, turn + 1, previous, alternatives, hiding);
+                done = await advanceSpeaker(context, job, chosen, index, turn + 1, previous, alternatives, hiding, beforeCommit);
                 turn++;
                 break;
             }
@@ -849,7 +883,7 @@ async function executeRoleplayWorkflowJob(context, { beforePublication, beforeCo
     const closed = withNativeMediaReceipt(context, ({ value }) => value.state === 'closed' ? value.result : null,
         { checkSource: false });
     if (closed) return { result: closed };
-    if (job.intent.request.group) return runGroupWorkflow(context, job, beforePublication, decideCandidate);
+    if (job.intent.request.group) return runGroupWorkflow(context, job, beforePublication, decideCandidate, beforeCommit);
     let chosen;
     let history = [];
     let lineage = null;
@@ -925,7 +959,7 @@ async function executeRoleplayWorkflowJob(context, { beforePublication, beforeCo
     if (!blocked) chosen.output = markWorkflowReply(chosen.output, job, chosen.child.id);
     const plan = finalPlan(context, job, chosen, { alternatives, hiding });
     await beforeCommit?.();
-    const outcome = publishPlan(context, job, chosen, plan);
+    const outcome = publishPlan(context, job, chosen, plan, { alternatives, hiding });
     await beforePublication?.();
     const result = { ...(blockedCandidate(chosen) ? { generationOutcome: (chosen.candidate.output.message ?? chosen.candidate.output.messages?.[0] ?? chosen.candidate.output).extra.generation_outcome } : {}), status: 'completed', childJobId: chosen.child.id, candidateHash: chosen.candidate.hash,
         ...(roleplayAgentsFailed({ ...context, job: chosen.child }) ? { agentsFailed: true } : {}),
