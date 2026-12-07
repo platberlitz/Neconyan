@@ -3115,7 +3115,7 @@ function loadMewmoryStyles() {
     if (!style) {
         style = document.createElement('link');
         style.id = 'mewmory-css';
-        style.href = 'css/mewmory.css?v=20261207-story-mode-exit';
+        style.href = 'css/mewmory.css?v=20261207-quote-contrast';
         document.head.append(style);
     }
     if (style.rel !== 'stylesheet') {

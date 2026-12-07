@@ -75,6 +75,22 @@
     paint-order: normal;
 }
 
+/* A quote on a light, message-authored HTML background is painted in a dark ink. The ink goes
+   through the text fill, so `color` keeps holding what the theme, the card or Dialogue Colors
+   set and nothing that reads it is misled. An element inside the quote that kept a readable
+   colour of its own is painted in that colour, and a Dialogue Colors gradient is left out. */
+[data-nn-quote-ink] {
+    -webkit-text-fill-color: var(--nn-quote-ink, #181410) !important;
+}
+
+[data-nn-quote-ink] :not([data-nn-quote-ink]) {
+    -webkit-text-fill-color: currentColor !important;
+}
+
+[data-nn-quote-ink].dc-gradient-text {
+    background-image: none !important;
+}
+
 /* Panels blur: applyPanelLook() lists in data-sb-panel-blur the surfaces whose resolved blur is above 0 and
    whose opacity is below 1 (empty while No Blur Effect is on), so nothing is blurred behind a solid panel.
    Only the one layer that carries a surface's fill is blurred. */

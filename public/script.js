@@ -26,6 +26,7 @@ import { isChatNavigationBlocked, setChatNavigationBlocked } from './scripts/cha
 import { hasReaderInputSince, stampChatOpenFocus } from './scripts/chat-open-focus-guard.js';
 import { readMessageExpression, writeMessageExpression, renderMessageExpression, showLoadedMessageExpressions } from './scripts/expression-history.js';
 import './scripts/neconyan-message-sleepers.js';
+import './scripts/neconyan-quote-contrast.js';
 import './scripts/chat-offscreen-motion.js';
 import { dressSleeper } from './scripts/neconyan-sleeper-coats.js';
 import { adoptLoadedImages, collectLoadedImages, setImageSource } from './scripts/loaded-images.js';
