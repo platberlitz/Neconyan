@@ -945,6 +945,38 @@ export function roleplayChatWriteIdentity(lease, input) {
     return writeIntent(roleplayLease(lease).state, input);
 }
 
+/**
+ * Where the chat write keyed by `operationKey` stands, for a caller that has to know before it reads the chat: the
+ * chat already holds a finished write, and until a write waiting to finish is settled it refuses every chat read.
+ * `null` when neither exists for that key.
+ */
+export function roleplayChatWriteProgressLocked(lease, operationKey) {
+    confirmRoleplayAccount(lease);
+    const { state } = roleplayLease(lease);
+    const operationKeyHash = key(state, operationKey);
+    const receipt = state.submissions[operationKeyHash];
+    if (receipt) return receipt.state === 'closed'
+        ? { state: 'closed', intentHash: receipt.intentHash, result: structuredClone(receipt.outcome) } : { state: receipt.state };
+    const pending = state.pending;
+    return pending?.kind === 'chat-write' && pending.operationKeyHash === operationKeyHash
+        ? { state: 'pending', intentHash: pending.intentHash } : null;
+}
+
+/** Finish the chat write waiting under `operationKey`; its key names the one write it can be. */
+export function settleRoleplayChatWriteLocked(lease, operationKey, host) {
+    confirmRoleplayAccount(lease);
+    const { state } = roleplayLease(lease);
+    const pending = state.pending;
+    if (!pending || pending.kind !== 'chat-write' || pending.operationKeyHash !== key(state, operationKey)) {
+        throw roleplayError('ROLEPLAY_RECOVERY_REQUIRED', 'There is no matching chat save to finish.');
+    }
+    try {
+        return applyPending(lease, host);
+    } catch (failure) {
+        throw Object.assign(failure, { roleplayWritePending: true });
+    }
+}
+
 // Everything up to the staged transaction lives in its own frame, so the prepared chat's text and the parsed
 // source can be collected before the staged payload is read back and published.
 // `beforeBytes` are always the exact bytes whose hash is `before.rawHash`; `beforeFile` is the protected read they came from, if any.

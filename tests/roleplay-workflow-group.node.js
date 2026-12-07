@@ -6,7 +6,7 @@ import { fixture, png } from './roleplay-transactions-fixture.js';
 
 const { write: writeCard } = await import('../src/character-card-parser.js');
 const { captureChatProfile } = await import('../src/generation/profiles.js');
-const { captureRoleplaySource, captureRoleplayStorageSourceLocked } = await import('../src/generation/roleplay-source.js');
+const { captureRoleplaySource, captureRoleplayStorageSource, captureRoleplayStorageSourceLocked } = await import('../src/generation/roleplay-source.js');
 const { commitSingleChatWriteLocked } = await import('../src/roleplay-lifecycle.js');
 const { roleplayNativeHost } = await import('../src/endpoints/chats.js');
 const { runRoleplayReplyJob } = await import('../src/generation/roleplay-execution.js');
@@ -646,6 +646,75 @@ for (const when of ['between its saved plan and its write', 'after a restart tha
     assert.deepEqual(f.records().slice(4).map(record => record.mes), ['Nova replies.', 'Other replies.']);
     assert.equal(f.records()[2].mes, '<font color="#528bda">Answer</font>\n[COLORS:Nova=#528bda]');
     assert.equal(count.value, 2);
+});
+
+/** A browser save that rewrites one saved message: a recolour, or an edit of its words. */
+function rewriteMessage(f, index, wrap) {
+    withRoleplayAccount(f.f.scope, f.account, lease => {
+        const captured = captureRoleplayStorageSourceLocked(lease, f.f.locator);
+        const records = structuredClone(captured.saved.records);
+        records[index].mes = wrap(records[index].mes);
+        if (Array.isArray(records[index].swipes)) records[index].swipes[records[index].swipe_id ?? 0] = records[index].mes;
+        records[0].chat_metadata = { ...records[0].chat_metadata, dialogue_colors_overrides: { [index]: '#528bda' } };
+        commitSingleChatWriteLocked(lease, { operationKey: 'group-rewrite-' + roleplayHash([index, captured.source.rawHash]), mode: 'update',
+            sourceKind: 'storage', source: captured.source, records, backup: { deferBackup: true } }, roleplayNativeHost);
+    });
+}
+
+/** Dialogue Colors recolouring the reply at `index` and saving the chat through the browser save path. */
+const recolourReply = (f, index) => rewriteMessage(f, index, text => `<font color="#528bda">${text}</font>\n[COLORS:Nova=#528bda]`);
+const editReply = (f, index) => rewriteMessage(f, index, () => 'Externally edited words.');
+
+const rewriter = { id: 'rewrite', phase: 'post', prompt: 'REWRITE', postProcess: { enabled: true, promptTransformEnabled: true, promptTransformMaxTokens: 64 } };
+
+for (const when of ['between the speakers', 'after the last speaker']) test(`a group turn keeps a Dialogue Colors recolour of a speaker's new reply saved ${when}`, async t => {
+    const f = prepared(t, { agents: [rewriter] });
+    updateJob(f.dirs, f.jobId, { state: 'running' });
+    assert.equal((await runRoleplayWorkflowJob(f.context())).waiting, true);
+    const count = { value: 0 };
+    const options = { beforePublication: index => {
+        if (index !== (when === 'between the speakers' ? 0 : 1)) return;
+        recolourReply(f, 4);
+        throw new Error('Lost parent acknowledgement');
+    } };
+    await f.completeCandidate(0, { avatar: 'Nova.png', name: 'Nova', modelOverride: '', reply: 'Nova replies.',
+        generateAgent: () => 'Nova rewrites.' }, count);
+    if (when === 'between the speakers') await assert.rejects(runRoleplayWorkflowJob(f.context(), options), /Lost parent acknowledgement/);
+    assert.equal((await runRoleplayWorkflowJob(f.context(), when === 'after the last speaker' ? options : undefined)).waiting, true,
+        'the next speaker follows the recoloured chat');
+    await f.completeCandidate(1, { avatar: 'Other.png', name: 'Other', modelOverride: 'fixture-override', reply: 'Other replies.',
+        generateAgent: () => 'Other rewrites.' }, count);
+    if (when === 'after the last speaker') {
+        await assert.rejects(runRoleplayWorkflowJob(f.context(), options), /Lost parent acknowledgement/);
+    }
+    const completed = await runRoleplayWorkflowJob(f.context());
+    assert.equal(completed.result.status, 'completed');
+    assert.equal(completed.result.agentsFailed, undefined);
+    assert.equal(f.records()[4].mes, '<font color="#528bda">Nova rewrites.</font>\n[COLORS:Nova=#528bda]');
+    assert.deepEqual(f.records().slice(4).map(record => record.mes),
+        ['<font color="#528bda">Nova rewrites.</font>\n[COLORS:Nova=#528bda]', 'Other rewrites.']);
+    assert.deepEqual(f.records()[0].chat_metadata.dialogue_colors_overrides, { 4: '#528bda' });
+    assert.equal(completed.result.revision, captureRoleplayStorageSource(f.f.scope, f.f.locator).revision, 'the result reports the chat as saved now');
+    assert.deepEqual(await runRoleplayWorkflowJob(f.context()), completed);
+    assert.equal(count.value, 2);
+});
+
+for (const when of ['between the speakers', 'after the last speaker']) test(`an edited reply saved ${when} is still refused`, async t => {
+    const f = prepared(t);
+    updateJob(f.dirs, f.jobId, { state: 'running' });
+    assert.equal((await runRoleplayWorkflowJob(f.context())).waiting, true);
+    const count = { value: 0 };
+    await f.completeCandidate(0, { avatar: 'Nova.png', name: 'Nova', modelOverride: '', reply: 'Nova replies.' }, count);
+    if (when === 'after the last speaker') {
+        assert.equal((await runRoleplayWorkflowJob(f.context())).waiting, true);
+        await f.completeCandidate(1, { avatar: 'Other.png', name: 'Other', modelOverride: 'fixture-override', reply: 'Other replies.' }, count);
+    }
+    await assert.rejects(runRoleplayWorkflowJob(f.context(), { beforePublication: index => {
+        if (index === (when === 'between the speakers' ? 0 : 1)) editReply(f, 4);
+    } }), when === 'between the speakers' ? /does not match its owned previous speaker/ : /no longer matches its last owned speaker write/);
+    assert.equal(getJob(f.dirs, f.jobId).children.length, when === 'between the speakers' ? 1 : 2);
+    assert.equal(f.records()[4].mes, 'Externally edited words.');
+    assert.equal(count.value, when === 'between the speakers' ? 1 : 2);
 });
 
 test('an unrelated edit after the last group speaker cannot close the parent as a successful turn', async t => {
