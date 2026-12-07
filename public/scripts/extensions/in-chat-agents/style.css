@@ -7910,13 +7910,29 @@ body #toast-container > .ica--progress-toast[data-phase='stopped'] {
     color: var(--neco-muted);
 }
 
+/* Running stays open (dashed accent edge, no fill, a pulsing dot) and finished is closed
+   (solid green edge and a green tint), so a pale green accent such as Mint Glass never
+   reads as Done. */
 .ica--progress-toast .ica--progress-chip[data-status='running'] {
-    --ica-chip-tone: var(--neco-ginger);
+    --ica-chip-tone: color-mix(in oklab, var(--neco-ginger) 60%, var(--neco-ink));
+    border-style: dashed;
+    border-color: var(--ica-chip-tone);
+    background: transparent;
+}
+
+.ica--progress-toast .ica--progress-chip[data-status='running'] .ica--progress-glyph {
+    animation: ica--progress-chip-pulse 1.1s ease-in-out infinite alternate;
+}
+
+@keyframes ica--progress-chip-pulse {
+    from { opacity: 1; }
+    to { opacity: 0.25; }
 }
 
 .ica--progress-toast .ica--progress-chip:is([data-status='changed'], [data-status='done']) {
     --ica-chip-tone: var(--ica-progress-done);
     border-color: var(--ica-chip-tone);
+    background: color-mix(in oklch, var(--ica-chip-tone) 14%, transparent);
 }
 
 .ica--progress-toast .ica--progress-chip:is([data-status='unchanged'], [data-status='skipped']) {
@@ -7986,7 +8002,8 @@ body.reduced-motion .ica--progress-toast .ica--progress-chip {
     transition: none;
 }
 
-body.reduced-motion .ica--progress-toast[data-phase='combining'] .ica--progress-fill::after {
+body.reduced-motion .ica--progress-toast[data-phase='combining'] .ica--progress-fill::after,
+body.reduced-motion .ica--progress-toast .ica--progress-chip[data-status='running'] .ica--progress-glyph {
     animation: none;
 }
 
@@ -7997,7 +8014,8 @@ body.reduced-motion .ica--progress-toast[data-phase='combining'] .ica--progress-
         transition: none;
     }
 
-    .ica--progress-toast[data-phase='combining'] .ica--progress-fill::after {
+    .ica--progress-toast[data-phase='combining'] .ica--progress-fill::after,
+    .ica--progress-toast .ica--progress-chip[data-status='running'] .ica--progress-glyph {
         animation: none;
     }
 }
