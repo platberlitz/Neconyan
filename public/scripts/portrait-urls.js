@@ -10,6 +10,39 @@ function sameName(a, b) {
 }
 
 /**
+ * Mirror of the server's loose portrait name: drops bracketed notes, separators and
+ * trailing copy numbers, so "Mira" is whole words within "Mira Lee (Singer)".
+ * @param {string} value
+ * @returns {string}
+ */
+function loosePortraitName(value) {
+    return String(value || '')
+        .normalize('NFKC')
+        .toLowerCase()
+        .replace(/\([^)]*\)|\[[^\]]*\]|\{[^}]*\}/g, ' ')
+        .replace(/[^\p{L}\p{N}]+/gu, ' ')
+        .replace(/\s\d+$|(?<=\p{L})\d+$/u, '')
+        .trim()
+        .replace(/\s+/g, ' ');
+}
+
+/** Whether `written` appears in `name` as one or more whole words. */
+function nameHasWords(name, written) {
+    const needle = loosePortraitName(written);
+    return !!needle && ` ${loosePortraitName(name)} `.includes(` ${needle} `);
+}
+
+/**
+ * Whether the open card answers to a written name: exactly, or as whole words within its
+ * Display name or its {{char}} name. The server applies the same test before it serves
+ * the card's avatar, so the card bound here is the one the server accepts.
+ */
+function openCardAnswersTo(card, writtenName) {
+    if (characterMatchesName(card, writtenName, { caseInsensitive: true })) return true;
+    return nameHasWords(getCharacterDisplayName(card), writtenName) || nameHasWords(getCharacterNickname(card), writtenName);
+}
+
+/**
  * Indexes the character library by every name a card answers to, so a tracker entry that
  * names another card (a group member, a library card) can find it without a scan per portrait.
  * A Display name match outranks a {{char}} match. Two cards matching at the same rank stay
@@ -46,7 +79,7 @@ function createLibraryLookup(characters) {
 
 /**
  * Points every tracker portrait URL at the card whose portrait it should show.
- * The card the chat is open on answers for its Display name and its {{char}} name; when
+ * The card the chat is open on answers first, for its Display name and its {{char}} name; when
  * `characters` is given, an entry naming another single card is bound to that card instead.
  * The server still checks the written name against the bound card before trusting the avatar.
  * @param {string} html Message HTML
@@ -61,7 +94,8 @@ export function bindPortraitUrls(html, character, characters = undefined) {
     return html.replace(/(["']|&quot;|&#39;)(\/thumbnail\/portrait\?)(.*?)\1/g, (match, quote, endpoint, query) => {
         const params = new URLSearchParams(query.replaceAll('&amp;', '&'));
         const writtenName = params.get('name');
-        let card = current && characterMatchesName(character, writtenName, { caseInsensitive: true }) ? current : null;
+        // The open card answers first, as it did before other cards could be looked up.
+        let card = current && openCardAnswersTo(character, writtenName) ? current : null;
         if (!card && Array.isArray(characters)) {
             findLibraryCard ??= createLibraryLookup(characters);
             card = findLibraryCard(writtenName);

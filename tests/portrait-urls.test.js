@@ -70,6 +70,20 @@ describe('tracker portraits and the optional {{char}} name', () => {
         expect(params(bindPortraitUrls(portrait('Mira', '&amp;preset=mobile'), library[0], library))).toEqual({ name: 'Mira', preset: 'mobile', char: 'Mira', avatar: 'Mira.png' });
     });
 
+    test('lets the open card answer a word-match before another card with that exact name', () => {
+        const mira = { name: 'Mira', avatar: 'Mira.png' };
+        const open = { name: 'Mira Lee (Singer)', avatar: 'Mira Lee.png' };
+        // The entry "Mira" is whole words within the open Display name, so the open card keeps its portrait.
+        expect(params(bindPortraitUrls(portrait('Mira'), open, [mira, songbird]))).toEqual({ name: 'Mira', char: 'Mira Lee (Singer)', avatar: 'Mira Lee.png' });
+        // The same for a word-match on the open card's {{char}} name.
+        const singer = { name: 'Divine Primadonna', avatar: 'Primadonna.png', data: { nickname: 'Mira Lee' } };
+        expect(params(bindPortraitUrls(portrait('Mira'), singer, [mira, songbird]))).toEqual({ name: 'Mira', char: 'Divine Primadonna', avatar: 'Primadonna.png', nickname: 'Mira Lee' });
+        // A part-word is not a match, so the card actually called Mira takes the entry over open "Mirabel".
+        expect(params(bindPortraitUrls(portrait('Mira'), { name: 'Mirabel', avatar: 'Mirabel.png' }, [mira]))).toEqual({ name: 'Mira', char: 'Mira', avatar: 'Mira.png' });
+        // The other way round, the longer written name does not belong to the open card.
+        expect(params(bindPortraitUrls(portrait('Mira Lee'), mira, [{ name: 'Mira Lee', avatar: 'Mira Lee.png' }]))).toEqual({ name: 'Mira Lee', char: 'Mira Lee', avatar: 'Mira Lee.png' });
+    });
+
     test('ranks a Display name match above a {{char}} name match', () => {
         const library = [songbird, { name: 'Mira', avatar: 'Mira.png' }];
         expect(params(bindPortraitUrls(portrait('Mira'), undefined, library))).toEqual({ name: 'Mira', char: 'Mira', avatar: 'Mira.png' });

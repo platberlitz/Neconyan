@@ -516,6 +516,9 @@ describe('portrait lookup by written name', () => {
             // A {{char}} name that does not contain the written name never captures the portrait.
             const unrelated = await nativeFetch(`${base}?name=Miso&char=${encodeURIComponent('The Songbird')}&nickname=Mira&avatar=${encodeURIComponent('The Songbird.png')}`, { redirect: 'manual' });
             expect(unrelated.headers.get('location')).toBe('/thumbnail?type=avatar&file=Miso.png');
+            // A repeated nickname arrives as an array and is ignored rather than read as one name.
+            const repeated = await nativeFetch(`${base}?name=Mira&char=${encodeURIComponent('The Songbird')}&nickname=Mira&nickname=Lee&avatar=${encodeURIComponent('The Songbird.png')}`, { redirect: 'manual' });
+            expect(repeated.status).toBe(404);
             expect((await nativeFetch(`${base}?name=Nobody`, { redirect: 'manual' })).status).toBe(404);
             expect((await nativeFetch(base, { redirect: 'manual' })).status).toBe(400);
         } finally {
