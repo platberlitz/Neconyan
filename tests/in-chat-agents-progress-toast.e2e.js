@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { expect } from '@playwright/test';
 import { test, MODEL } from './neconyan-conversation-durable-fixture.js';
+import { startNativeReply } from './native-roleplay-helpers.js';
 
 test.setTimeout(180000);
 
@@ -16,6 +17,7 @@ const REPLIES = {
     'mood-model': 'Mood note: calm and cosy.',
 };
 const MERGED_REPLY = 'The kettle clicks off, and warm, soft steam fills the little kitchen.';
+const modelReply = body => ({ choices: [{ message: { role: 'assistant', content: REPLIES[body.model] ?? MAIN_REPLY }, finish_reason: 'stop' }] });
 
 function profile(app, id, model) {
     return { id, name: `${id} fixture`, api: 'custom', mode: 'cc', model, 'api-url': app.provider.url };
@@ -156,3 +158,59 @@ for (const phone of [false, true]) {
         await expect(page.locator('#toast-container > .ica--progress-toast')).toHaveCount(0);
     });
 }
+
+test('desktop Companion agents progress toast follows a server Roleplay reply', async ({ app }) => {
+    // eslint-disable-next-line playwright/no-skipped-test -- Uses an owned server and a deterministic model provider.
+    test.skip(process.env.NECONYAN_CONVERSATION_TEST_DISPOSABLE !== '1', 'Requires an owned disposable server.');
+    app.provider.mode.hold = ['scout-model', 'mood-model'];
+    app.provider.mode.reply = modelReply;
+    const account = await app.account({ activeConnection: true, configureSettings(saved) {
+        saved.extension_settings.connectionManager.profiles.push(profile(app, 'scout', 'scout-model'), profile(app, 'mood', 'mood-model'));
+        saved.extension_settings.inChatAgents = { globalSettings: { enabled: true, separateRecentChats: false,
+            trackerCompanionAutoLoopVersion: 4, connectionProfile: 'durable', companionExecutionMode: 'parallel',
+            companionConcurrentWithPostGen: true, promptTransformShowNotifications: true } };
+    } });
+    const directory = path.join(app.dataRoot, 'default-user', 'InChatAgents');
+    await fs.mkdir(directory, { recursive: true });
+    for (const [id, name] of [['scout', 'Scene Scout'], ['mood', 'Mood Notes']]) {
+        await fs.writeFile(path.join(directory, `${id}.json`), JSON.stringify({ id, name, enabled: true, category: 'companion',
+            execution: 'companion', prompt: `${name}: write a short note.`, connectionProfile: id,
+            companion: { trigger: 'auto', displayMode: 'card', includeWorldInfo: false } }));
+    }
+    const page = await account.open({ workspace: false });
+    await page.evaluate(async avatar => {
+        const core = await import('/script.js');
+        await core.getCharacters();
+        await core.selectCharacterById(core.characters.findIndex(character => character.avatar === avatar), { switchMenu: false });
+    }, account.avatar);
+
+    const submitted = page.waitForResponse(response => response.url().endsWith('/api/roleplay/workflow/submit') && response.status() !== 409);
+    await page.locator('#send_textarea').fill('Put the kettle on, please.');
+    await startNativeReply(page);
+    const { jobId } = await (await submitted).json();
+    const toasts = page.locator('#toast-container > .ica--progress-toast');
+    const companions = toasts.and(page.locator(`[data-agent-progress-key="companion:job:${jobId}"]`));
+    try {
+        await expect(page.locator('#neconyan-roleplay-preview .ica--companion-pending')).toHaveCount(2);
+        await expect(companions).toBeVisible();
+        await expect(toasts).toHaveCount(1);
+        await expect(companions.locator('.ica--progress-title')).toHaveText('Companion agents');
+        await expect.poll(() => chipStatuses(companions)).toEqual({ 'Scene Scout': 'running', 'Mood Notes': 'running' });
+        await expect(companions.locator('.ica--progress-count')).toHaveText('0/2');
+        expect(await companions.locator('.ica--progress-chip[data-status="running"]').first().evaluate(chip => getComputedStyle(chip).borderTopStyle)).toBe('dashed');
+        expect(app.provider.calls.filter(call => ['scout-model', 'mood-model'].includes(call.model) && call.completedAt === null)).toHaveLength(2);
+
+        await app.release();
+        await expect(companions).toHaveAttribute('data-phase', 'done');
+        await expect.poll(() => chipStatuses(companions)).toEqual({ 'Scene Scout': 'done', 'Mood Notes': 'done' });
+        await expect(companions.locator('.ica--progress-count')).toHaveText('2/2');
+        await expect(companions).toHaveCount(0, { timeout: 5000 });
+    } finally {
+        await app.release();
+    }
+    await account.settled(jobId);
+    await expect(page.locator('#neconyan-roleplay-preview')).toHaveCount(0);
+    await expect(page.locator('#chat .mes[mesid]').last()).toContainText(MAIN_REPLY);
+    await expect(page.locator('#chat .mes[mesid]').last().locator('.ica--companion-ledger')).toContainText('Mood note: calm and cosy.');
+    await expect(toasts).toHaveCount(0);
+});
