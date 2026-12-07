@@ -214,7 +214,7 @@
 }
 
 /* Sea-glass panes: Home cards let the submerged reef and swimming creatures drift behind them. */
-:root[data-sb-theme='sunken-reef'] body.neconyan:not(.sbterm) :is(.neconyan-home-intro, .neconyan-assistant-picker) {
+:root[data-sb-theme='sunken-reef'] body.neconyan:not(.sbterm) :is(.neconyan-home-intro, .neconyan-assistant-picker, .neconyan-home-characters) {
     /* Two stops around the Home cards' Panels opacity (0.8 by default): a little above it at the top, a little
        below at the bottom, meeting it at fully clear and fully solid. */
     background:
@@ -226,7 +226,7 @@
         0 22px 52px color-mix(in srgb, var(--reef-lagoon) 12%, rgb(2 8 18 / 0.52));
 }
 
-:root[data-sb-theme='sunken-reef'] body.neconyan:not(.sbterm) :is(.neconyan-home-intro, .neconyan-assistant-picker) :is(h1, h2) {
+:root[data-sb-theme='sunken-reef'] body.neconyan:not(.sbterm) :is(.neconyan-home-intro, .neconyan-assistant-picker, .neconyan-home-characters) :is(h1, h2) {
     text-shadow: 0 1px 0 rgb(2 8 18 / 0.35), 0 0 14px color-mix(in srgb, var(--reef-lagoon) 22%, transparent);
 }
 
@@ -252,7 +252,7 @@
 }
 
 /* The glass blurs only while the Home cards are see-through (Panels blur gate, data-sb-panel-blur). */
-:root[data-sb-theme='sunken-reef'][data-sb-panel-blur~='home'] body.neconyan:not(.sbterm) :is(.neconyan-home-intro, .neconyan-assistant-picker) {
+:root[data-sb-theme='sunken-reef'][data-sb-panel-blur~='home'] body.neconyan:not(.sbterm) :is(.neconyan-home-intro, .neconyan-assistant-picker, .neconyan-home-characters) {
     backdrop-filter: blur(var(--sb-home-blur)) saturate(98%);
     -webkit-backdrop-filter: blur(var(--sb-home-blur)) saturate(98%);
 }

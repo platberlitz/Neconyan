@@ -418,6 +418,7 @@ describe('Neconyan Home', () => {
             const extension_settings = {};
             const context = vm.createContext({
                 assistantSeedKey: 'NeconyanAssistantSeed.v1', assistantSeedPromise: null, assistantCatalogPromise: 'stale',
+                homeCharacterOpenPromise: null,
                 accountStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) },
                 getCurrentUserHandle: () => 'default-user', getRequestHeaders: () => ({}),
                 document: { body: { classList: { contains: name => name === 'neconyan-home-visible' && homeVisible } } },
@@ -795,7 +796,7 @@ describe('Home template parsing and the moving cat', () => {
                 expect(path).toMatch(/^\/scripts\/templates\/welcomePanelOnboarding\.html\?v=/);
                 return Handlebars.compile(read('scripts/templates/welcomePanelOnboarding.html'))(data);
             },
-            getWelcomeHost: () => host, initializeAssistantPicker() {}, getWelcomePanelMode: () => 'full',
+            getWelcomeHost: () => host, initializeAssistantPicker() {}, initializeHomeCharacterPicker() {}, getWelcomePanelMode: () => 'full',
             setWelcomePanelMode: (root, mode) => calls.push(['mode', panels.findIndex(item => item.panel === root), mode]),
             setRecentChatFilter: (root, filter) => calls.push(['filter', filter]),
             handleWelcomeAction: async button => calls.push(['action', button.dataset.action, button.dataset.sbUniversalSearchTrigger]),

@@ -52,6 +52,36 @@
         <p class="neconyan-assistant-picker-status" data-assistant-picker-status role="status" aria-live="polite"></p>
     </section>
     {{/if}}
+    {{#if homeCharacters}}
+    <section class="neconyan-home-characters neconyan-cat-panel{{#if homeCharactersCollapsed}} is-collapsed{{/if}}" data-home-character-picker aria-labelledby="neconyan-home-characters-title">
+        <div class="neconyan-home-characters-heading">
+            <div><h2 id="neconyan-home-characters-title">Featured roleplay character</h2><p>Jump into a roleplay story right away! Opening a character adds their card and lorebook to your library; deleting them later keeps them deleted.</p></div>
+            <button type="button" class="menu_button welcomeActionButton neconyan-home-characters-collapse" data-action="collapse-home-characters" aria-expanded="{{#if homeCharactersCollapsed}}false{{else}}true{{/if}}" aria-controls="neconyan-home-character-choices"><i class="fa-solid {{#if homeCharactersCollapsed}}fa-chevron-down{{else}}fa-chevron-up{{/if}}" aria-hidden="true"></i><span>{{#if homeCharactersCollapsed}}Expand{{else}}Collapse{{/if}}</span></button>
+        </div>
+        <div id="neconyan-home-character-choices" class="neconyan-home-character-choices">
+            <div class="neconyan-home-character-list">
+                {{#each homeCharacters}}
+                <article class="neconyan-home-character-card" data-home-character-id="{{id}}" data-home-character-name="{{name}}" data-home-character-avatar="{{installedAvatar}}">
+                    <div class="neconyan-home-character-portrait-wrap"><img class="neconyan-home-character-portrait" src="{{portrait}}" alt="{{portraitAlt}}" width="112" height="152" loading="lazy" decoding="async"></div>
+                    <div class="neconyan-home-character-copy">
+                        <div class="neconyan-home-character-title-row"><h3>{{name}}</h3><span class="neconyan-home-character-badge">Roleplay character</span></div>
+                        {{#if tagline}}<p class="neconyan-home-character-tagline">{{tagline}}</p>{{/if}}
+                        {{#if summary}}<p class="neconyan-home-character-summary">{{summary}}</p>{{/if}}
+                        <ul class="neconyan-home-character-meta">
+                            {{#if lorebookSummary}}<li><i class="fa-solid fa-book-open" aria-hidden="true"></i><span>{{lorebookSummary}}</span></li>{{/if}}
+                            {{#if purrksSummary}}<li><i class="fa-solid fa-paw" aria-hidden="true"></i><span>{{purrksSummary}}</span></li>{{/if}}
+                            {{#if greetingsSummary}}<li><i class="fa-solid fa-comments" aria-hidden="true"></i><span>{{greetingsSummary}}</span></li>{{/if}}
+                        </ul>
+                        {{#if displayTags}}<ul class="neconyan-home-character-tags" aria-label="{{tagsAriaLabel}}">{{#each displayTags}}<li>{{this}}</li>{{/each}}</ul>{{/if}}
+                    </div>
+                    <button type="button" class="menu_button neconyan-home-character-open" data-home-character-open data-home-character-id="{{id}}" aria-label="{{openAriaLabel}}"><span data-home-character-action-label>{{openLabel}}</span><i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
+                </article>
+                {{/each}}
+            </div>
+            <p class="neconyan-home-characters-status" data-home-character-status role="status" aria-live="polite"></p>
+        </div>
+    </section>
+    {{/if}}
     <section class="welcomeRecentShell neconyan-cat-panel" aria-labelledby="welcome-recent-title">
         <div class="neconyan-recent-heading">
             <h2 id="welcome-recent-title">Recent chats</h2>
