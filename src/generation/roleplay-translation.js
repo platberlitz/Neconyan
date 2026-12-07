@@ -240,7 +240,7 @@ function translatedTarget(output, effect, savedSource, source) {
 
 /** Translate a saved model reply progressively, retaining its original text and presentation identity. */
 export async function translateIncomingRoleplayOutput(context, { base, snapshot, effect, output, assertSource,
-    fetchImpl = fetch } = {}) {
+    assertCurrent, fetchImpl = fetch } = {}) {
     const policy = snapshot?.translation;
     if (!policy) return output;
     const savedSource = assertSource();
@@ -249,15 +249,19 @@ export async function translateIncomingRoleplayOutput(context, { base, snapshot,
     if (policy.translateReasoning && typeof extra.reasoning === 'string' && extra.reasoning) {
         fields.push({ key: 'reasoning_display_text', text: extra.reasoning });
     }
-    await translateSavedFields(context, { base, snapshot, policy, fields, extra, assertSource, fetchImpl });
+    await translateSavedFields(context, { base, snapshot, policy, fields, extra, assertSource, assertCurrent, fetchImpl });
     return output;
 }
 
-async function translateSavedFields(context, { base, snapshot, policy, fields, extra, assertSource, fetchImpl }) {
+async function translateSavedFields(context, { base, snapshot, policy, fields, extra, assertSource, assertCurrent, fetchImpl }) {
     return translateCapturedFields(context, { base, account: snapshot.account, policy, fields, extra, fetchImpl,
         verify: () => {
-            assertSource();
-            assertRoleplayWorldInfoCurrent(base, snapshot);
+            if (assertCurrent) {
+                assertCurrent();
+            } else {
+                assertSource();
+                assertRoleplayWorldInfoCurrent(base, snapshot);
+            }
             return currentCredentials(base, snapshot, policy);
         } });
 }

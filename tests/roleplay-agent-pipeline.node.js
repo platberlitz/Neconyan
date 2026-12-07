@@ -232,10 +232,10 @@ test('an interruption after the missing reply is written keeps that prose and it
     assert.equal(kept.extra.generation_outcome, undefined, 'a recovered reply is not marked as a thinking-only failure');
 });
 
-test('a routine chat save while a thinking-only reply is generated still writes the recovered reply automatically', async t => {
+test('a routine chat save while a thinking-only reply is generated still writes the recovered reply and runs the other Agents', async t => {
     const f = prepared(t, [RECOVERY_AGENT, REWRITE_AGENT]);
     const calls = [];
-    await assert.rejects(f.run({
+    await f.run({
         generate: paid('main', async () => {
             // The client autosaves the chat while the provider is still thinking.
             saveChat(f);
@@ -245,16 +245,92 @@ test('a routine chat save while a thinking-only reply is generated still writes 
             const body = JSON.stringify(messages);
             calls.push(body.includes('RECOVER') ? 'recovery' : 'rewrite');
             if (body.includes('RECOVER')) return { text: 'Recovered reply.' };
-            assert.fail('the rewrite must not run after the source changed');
+            assert.match(body, /Recovered reply\./, 'the rewrite must read the recovered prose');
+            return { text: 'Rewritten reply.' };
         }),
-    }), { code: 'ROLEPLAY_SOURCE_CHANGED' });
-    assert.deepEqual(calls, ['recovery']);
+    });
+    assert.deepEqual(calls, ['recovery', 'rewrite']);
     const kept = f.saved().at(-1);
-    assert.equal(kept.mes, 'Recovered reply.');
+    assert.equal(kept.mes, 'Rewritten reply.');
     assert.equal(kept.extra.reasoning, 'Plan the reply');
     assert.equal(kept.extra.inChatAgentThinkingRecovery.status, 'done');
     assert.equal(kept.extra.generation_outcome, undefined, 'the kept reply carries the recovered prose, not the empty thinking-only notice');
     assert.equal(readArtifact(f.directories, f.jobId, 'roleplay-thinking-recovery').text, 'Recovered reply.');
+});
+
+/** Dialogue Colors fixing the colours of an earlier reply and saving the chat through the protected writer. */
+function recolourEarlierReply(f) {
+    return withRoleplayAccount(f.scope, f.account, lease => {
+        const captured = captureRoleplayStorageSourceLocked(lease, f.locator);
+        const records = structuredClone(captured.saved.records);
+        records[1].mes = `<font color="#528bda">${records[1].mes}</font>\n[COLORS:Nova=#528bda]`;
+        return commitSingleChatWriteLocked(lease, { operationKey: `test-recolour-${++saveSequence}`,
+            mode: 'update', sourceKind: 'storage', source: captured.source, records,
+            backup: { deferBackup: true } }, roleplayNativeHost).writeId;
+    });
+}
+
+/** A second device adding a message while the reply is generated. */
+function appendMessage(f) {
+    return withRoleplayAccount(f.scope, f.account, lease => {
+        const captured = captureRoleplayStorageSourceLocked(lease, f.locator);
+        const records = [...structuredClone(captured.saved.records), { name: 'User', is_user: true, mes: 'Another message', send_date: 'later', extra: {} }];
+        return commitSingleChatWriteLocked(lease, { operationKey: `test-append-${++saveSequence}`,
+            mode: 'update', sourceKind: 'storage', source: captured.source, records,
+            backup: { deferBackup: true } }, roleplayNativeHost).writeId;
+    });
+}
+
+test('Dialogue Colors recolouring an earlier reply while the main reply is generated still runs post-reply Agents', async t => {
+    const f = prepared(t, [REWRITE_AGENT]);
+    const before = f.saved()[1].mes;
+    let agentCalls = 0;
+    await f.run({
+        generate: paid('main', async () => {
+            recolourEarlierReply(f);
+            return 'Main output';
+        }),
+        generateAgent: paid('rewrite', ({ messages }) => {
+            agentCalls++;
+            assert.match(JSON.stringify(messages), /Main output/);
+            return 'Rewritten output';
+        }),
+    });
+    assert.equal(agentCalls, 1);
+    const saved = f.saved();
+    assert.equal(saved.length, 4);
+    assert.equal(saved.at(-1).mes, 'Rewritten output');
+    assert.equal(saved[1].mes, `<font color="#528bda">${before}</font>\n[COLORS:Nova=#528bda]`, 'the recoloured reply is kept');
+});
+
+test('Dialogue Colors recolouring an earlier reply while an Agent runs keeps that Agent result', async t => {
+    const f = prepared(t, [REWRITE_AGENT]);
+    await f.run({
+        generate: paid('main', () => 'Main output'),
+        generateAgent: paid('rewrite', () => {
+            recolourEarlierReply(f);
+            return 'Rewritten output';
+        }),
+    });
+    const saved = f.saved();
+    assert.equal(saved.at(-1).mes, 'Rewritten output');
+    assert.match(saved[1].mes, /^<font color="#528bda">/);
+});
+
+test('a new message saved while the reply is generated still stops post-reply Agents', async t => {
+    const f = prepared(t, [REWRITE_AGENT]);
+    const lengthBefore = f.saved().length;
+    await assert.rejects(f.run({
+        generate: paid('main', async () => {
+            appendMessage(f);
+            return 'Main output';
+        }),
+        generateAgent: () => assert.fail('Agents must not run against a chat that gained a message'),
+    }), { code: 'ROLEPLAY_SOURCE_CHANGED' });
+    const saved = f.saved();
+    assert.equal(saved.length, lengthBefore + 2);
+    assert.equal(saved.at(-2).mes, 'Another message');
+    assert.equal(saved.at(-1).mes, 'Main output', 'the paid reply is kept without Agent changes');
 });
 
 test('a recorded recovery failure is replayed without a second model request', async t => {

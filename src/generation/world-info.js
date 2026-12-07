@@ -649,8 +649,10 @@ export function captureRoleplayWorldInfoForAgentScan(base, snapshot) {
     return captured;
 }
 
+const ROLEPLAY_ACCOUNT_INPUT_KEYS = Object.freeze(['names', 'settings', 'bookHashes', 'bookEvidence', 'agents', 'settingsHash', 'character']);
+
 /** Verify named books, scan them with local token counts, and return an immutable result for a job artifact. */
-export function assertRoleplayWorldInfoCurrent(base, snapshot) {
+export function assertRoleplayWorldInfoCurrent(base, snapshot, { chatSaved = false } = {}) {
     if (!snapshot?.account || !snapshot.source || !snapshot.character || !snapshot.names || !snapshot.bookHashes) {
         throw roleplayError('ROLEPLAY_INVALID', 'A bound World Info selection is required.', 400);
     }
@@ -680,7 +682,12 @@ export function assertRoleplayWorldInfoCurrent(base, snapshot) {
         delete captured.browserMacros;
         delete captured.browserMacroSyntax;
     }
-    if (roleplayHash(captured) !== roleplayHash(snapshot)) {
+    // After a routine chat save the chat-derived parts of the snapshot differ by design; later steps read
+    // the saved chat again, so only the account inputs the reply was accepted with still bind it.
+    const bound = value => chatSaved
+        ? Object.fromEntries(ROLEPLAY_ACCOUNT_INPUT_KEYS.map(key => [key, value[key] ?? null]))
+        : value;
+    if (roleplayHash(bound(captured)) !== roleplayHash(bound(snapshot))) {
         // This snapshot binds the whole reply, including settings and Agents,
         // even when no lorebooks are selected. Name the input that changed.
         const changed = key => roleplayHash(captured[key] ?? null) !== roleplayHash(snapshot[key] ?? null);

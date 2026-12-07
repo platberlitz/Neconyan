@@ -626,6 +626,24 @@ export function assertRoleplaySourceLocked(lease, source, { effect, keepFile = f
     return captured.saved;
 }
 
+/**
+ * An append reply lands after the last saved message, so a routine save that keeps the chat the same length
+ * (an extension recolouring an earlier message, a chat metadata write) does not move it. Follow such a save
+ * and keep checking against the new copy; any other change, or a new message, still throws.
+ */
+export function followRoleplayAppendSourceLocked(lease, source, { savedChatLength } = {}) {
+    try {
+        return { saved: assertRoleplaySourceLocked(lease, source, { effect: 'append' }), source };
+    } catch (error) {
+        if (error?.code !== 'ROLEPLAY_SOURCE_CHANGED' || error.reason !== 'chat-saved' || !Number.isSafeInteger(savedChatLength)) throw error;
+        const { state } = roleplayLease(lease);
+        const saved = readRoleplayChatLocked(lease, state.resources[source.instanceId].locator, { enrolMissing: false });
+        if (saved.records.length - 1 !== savedChatLength) throw error;
+        const followed = { ...source, revision: saved.revision, rawHash: saved.rawHash };
+        return { saved: assertRoleplaySourceLocked(lease, followed, { effect: 'append' }), source: followed };
+    }
+}
+
 export function assertRoleplaySource(scope, source) {
     return withRoleplayAccountLock(scope, lease => assertRoleplaySourceLocked(lease, source));
 }
