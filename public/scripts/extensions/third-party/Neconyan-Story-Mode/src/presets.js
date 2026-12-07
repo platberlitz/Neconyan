@@ -575,7 +575,10 @@ export function mount({ onEditPromptBlocks } = {}) {
     globalThis.visualViewport?.addEventListener('resize', reposition, { signal });
     globalThis.visualViewport?.addEventListener('scroll', reposition, { signal });
     globalThis.addEventListener?.('resize', reposition, { signal });
-    window.addEventListener('neconyan:story-state-changed', refreshRoleAvailability, { signal });
+    window.addEventListener('neconyan:story-state-changed', (event) => {
+        if (event.detail?.enabled === false) close();
+        else refreshRoleAvailability();
+    }, { signal });
     window.addEventListener('sbstory:role-routing-changed', refreshRoleAvailability, { signal });
     const context = api.ctx();
     for (const name of ['GENERATION_ENDED', 'GENERATION_STOPPED', 'MESSAGE_EDITED', 'MESSAGE_SWIPED']) {

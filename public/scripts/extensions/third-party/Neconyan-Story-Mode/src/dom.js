@@ -12,6 +12,10 @@ export const TEXT_NODE = 3;
 
 const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'TEXTAREA', 'INPUT', 'SELECT', 'BUTTON']);
 
+export function isHomeVisible() {
+    return document.body.classList.contains('neconyan-home-visible');
+}
+
 // ---------------------------------------------------------------- element building
 
 /** Builds one element. `attrs` takes attributes plus `dataset`, `style` and `on*` listeners. */
@@ -165,7 +169,7 @@ export function onDismiss(node, dismiss, { anchors = [], escape = true } = {}) {
     }, options);
     if (escape) {
         document.addEventListener('keydown', (event) => {
-            if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
+            if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented || isHomeVisible()) return;
             event.preventDefault();
             event.stopImmediatePropagation();
             dismiss('escape');

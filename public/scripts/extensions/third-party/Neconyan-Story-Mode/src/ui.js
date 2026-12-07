@@ -4,6 +4,7 @@
  * the settings drawer. The manuscript look itself is style.css under body.sbstory.
  */
 import * as api from './api.js';
+import { isHomeVisible } from './dom.js';
 import { openRoleRouting } from './presets.js';
 import { getCurrentLocale, t, translate } from '../../../../i18n.js';
 import { formatLocalizedCount } from '../../../../localization-format.js';
@@ -877,7 +878,7 @@ export function bindEscapeSave() {
         if (hint) hint.textContent = rewriteContextHint();
     }, { signal: listenerController.signal });
     document.addEventListener('keydown', (event) => {
-        if (event.isComposing || !document.body.classList.contains(BODY_CLASS)) {
+        if (event.isComposing || !document.body.classList.contains(BODY_CLASS) || isHomeVisible()) {
             return;
         }
         const popupOpen = Boolean(document.querySelector('dialog[open]'));

@@ -100,6 +100,10 @@ for (const width of [393, 1280]) {
             let bookData = { entries: { 0: { uid: 0, key: ['Mara'], keysecondary: [], content: 'Mara keeps the lamp on the harbour wall.',
                 comment: 'Mara', disable: false, constant: false, order: 100, position: 0, depth: 4, probability: 100, group: '' } } };
             const bookSaves = [];
+            // The in-memory chat has no server-side Mewmory archive. A refresh sees an empty one.
+            await page.route('**/api/mewmory/inspect', route => route.fulfill({ json: {
+                locator: route.request().postDataJSON().locator, enabled: false, entities: [], records: [], operations: [],
+            } }));
             await page.route('**/api/worldinfo/get', async (route) => {
                 if (route.request().postDataJSON()?.name !== book) return route.continue();
                 await route.fulfill({ json: bookData, headers: { 'X-World-Info-Revision': `r${bookSaves.length}` } });
@@ -245,6 +249,26 @@ for (const width of [393, 1280]) {
             expect(cardBox.x + cardBox.width).toBeLessThanOrEqual(width + 1);
             await page.keyboard.press('Escape');
             await expect(card).toBeHidden();
+
+            const passage = page.locator('#chat .mes[mesid="1"] .mes_text');
+            const original = await passage.textContent();
+            const stored = () => page.evaluate(() => window.SillyTavern.getContext().chat[1].mes);
+            const originalStored = await stored();
+            if (width === 393) await mark.tap(); else await mark.click();
+            await expect(card).toBeVisible();
+            // Switching without an outside press exercises the mode's own dismissal.
+            expect(await page.evaluate(() => window.NeconyanShell.activateMode('roleplay'))).toBe(true);
+            await expect(page.locator('body')).toHaveAttribute('data-neconyan-chat-mode', 'roleplay');
+            await expect(card).toBeHidden();
+            await expect(page.locator('#chat .sbstory-entity-mark')).toHaveCount(0);
+            await expect.poll(() => passage.textContent()).toBe(original);
+            expect(await stored()).toBe(originalStored);
+
+            expect(await page.evaluate(() => window.NeconyanShell.activateMode('story'))).toBe(true);
+            await expect(mark).toHaveText('Mara', { timeout: 20000 });
+            if (width === 393) await mark.tap(); else await mark.click();
+            await expect(card).toBeVisible();
+            await expect(card).toContainText('Mara keeps the lamp');
             expect(problems).toEqual([]);
         });
     });
