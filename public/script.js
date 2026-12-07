@@ -6165,7 +6165,7 @@ export function sanitizeMessageHtml(mes, sanitizerOverrides = {}, character = ch
         FORBID_TAGS: [...new Set(['style', ...forbidTags])],
         FORBID_ATTR: [...new Set(['data-i18n', ...forbidAttr])],
     };
-    mes = bindPortraitUrls(mes, character);
+    mes = bindPortraitUrls(mes, character, characters);
     mes = encodeStyleTags(mes);
     mes = DOMPurify.sanitize(mes, config);
     return decodeStyleTags(mes, sanitizeNamedProps ? { prefix: '.mes_text ', idPrefix: 'user-content-' } : { prefix: '.mes_text ' });

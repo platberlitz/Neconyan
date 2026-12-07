@@ -1,4 +1,5 @@
 /* global window, localStorage */
+import { randomUUID } from 'node:crypto';
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { applyIOSOnlyCss, installIPhoneSafari, IPHONE_SAFARI_CONTEXT } from './ios-safari-emulation.js';
@@ -165,6 +166,89 @@ for (const phone of [true, false]) {
             await press(page.locator('#dc-excluded-current-card'));
             await expect(exclusions.locator('.dc-excluded-remove')).toHaveCount(2);
         });
+    });
+}
+
+// Each tracked name with its Keep state, for example 'Mira:kept'.
+const keptNames = page => page.evaluate(async extension => {
+    const { characterColors } = await import(`${extension}/state.js`);
+    return Object.values(characterColors).map(entry => `${entry.name}:${entry.keep === true ? 'kept' : 'unkept'}`).sort();
+}, extension);
+
+for (const phone of [true, false]) {
+    const viewport = phone ? 'phone' : 'desktop';
+    const press = locator => phone ? locator.tap() : locator.click();
+    test(`dialogue colours keeps the card's {{char}} name on ${viewport}`, async ({ app }) => {
+        test.setTimeout(180000);
+        const account = await app.account({ phone, contextOptions: phone ? IPHONE_SAFARI_CONTEXT : {} });
+        if (phone) await installIPhoneSafari(account.context, { standalone: true });
+        const create = async data => {
+            const response = await account.context.request.post('/api/characters/create', { headers: account.headers, data });
+            expect(response.ok(), await response.text()).toBe(true);
+            return await response.text();
+        };
+        // She is written as Mira in dialogue although her card is called The Songbird.
+        const songbird = await create({ ch_name: 'The Songbird', ch_nickname: 'Mira', first_mes: '"Welcome," Mira said.\n[COLORS:Mira=#22aa66]' });
+        const kris = await create({ ch_name: 'Kris', first_mes: '"Hi," Kris said.\n[COLORS:Kris=#ddaa00]' });
+        const page = await account.open({ workspace: false });
+        await page.evaluate(async extension => {
+            const core = await import('/script.js');
+            const { settings } = await import(`${extension}/state.js`);
+            Object.assign(settings, {
+                coloringEngine: 'llm', keepCardCharacter: true, autoPersonaCharacter: false,
+                llmAttributionCheck: false, disableToasts: true, autoScanNewMessages: false,
+            });
+            await core.getCharacters();
+        }, extension);
+        const openChat = avatar => page.evaluate(async avatar => {
+            const core = await import('/script.js');
+            const index = core.characters.findIndex(character => character.avatar === avatar);
+            if (!await core.selectCharacterById(index, { switchMenu: false })) throw new Error('Could not open the chat on ' + avatar);
+            await core.reloadCurrentChat();
+            await (await import('/scripts/extensions/third-party/sillytavern-character-colors/src/color-blocks.js')).scanAllMessages();
+        }, avatar);
+
+        // A 1-on-1 chat: her {{char}} name is Kept, as her Display name would be.
+        await openChat(songbird);
+        await expect.poll(() => keptNames(page)).toEqual(['Mira:kept']);
+        await page.evaluate(() => window.NeconyanExtensions.focusUnit('Dialogue Colors'));
+        const keepButton = page.locator('#dc-char-list .dc-keep[aria-pressed="true"]');
+        await expect(keepButton).toHaveCount(1);
+        await page.locator('#dc-char-list').scrollIntoViewIfNeeded();
+        await page.screenshot({ path: `../screenshots/dialogue-colors-char-name-${viewport}-after.png` });
+
+        // Un-Keeping her by hand stays that way when the chat is opened and scanned again.
+        await press(keepButton);
+        await expect(page.locator('#dc-char-list .dc-keep[aria-pressed="true"]')).toHaveCount(0);
+        await openChat(songbird);
+        await expect.poll(() => keptNames(page)).toEqual(['Mira:unkept']);
+
+        // A group chat: every member is Kept under either of its names, and a passing NPC is not.
+        const probe = await account.context.request.post('/api/chats/get', { headers: account.headers,
+            data: { avatar_url: account.avatar, file_name: 'Group probe', allow_create: true } });
+        expect(probe.ok(), await probe.text()).toBe(true);
+        const stamp = JSON.parse(probe.headers()['x-neconyan-roleplay']).account;
+        const group = await account.post('/api/groups/create', { name: 'Duet', members: [songbird, kris],
+            activation_strategy: 1, roleplay: { account: stamp, operationKey: randomUUID() } });
+        // The browser loaded its group list at startup, before this group existed.
+        await page.evaluate(async id => {
+            const groupChats = await import('/scripts/group-chats.js');
+            await groupChats.getGroups();
+            if (!await groupChats.openGroupById(id, { switchMenu: false })) throw new Error('Could not open the group chat');
+        }, group.id);
+        await page.evaluate(async extension => {
+            const core = await import('/script.js');
+            const message = (name, mes) => ({ name, mes, is_user: false, is_system: false, send_date: new Date().toISOString(), extra: {} });
+            core.chat.splice(0, core.chat.length,
+                message('Mira', '"Hello," Mira said.\n[COLORS:Mira=#22aa66]'),
+                message('The Songbird', '"Well met," the Songbird said.\n[COLORS:The Songbird=#2266aa]'),
+                message('Kris', '"Hi," Kris said. "And me," Nova added.\n[COLORS:Kris=#ddaa00,Nova=#88bbff]'),
+            );
+            await core.saveChatConditional();
+            await core.reloadCurrentChat();
+            await (await import(`${extension}/color-blocks.js`)).scanAllMessages();
+        }, extension);
+        await expect.poll(() => keptNames(page)).toEqual(['Kris:kept', 'Mira:kept', 'Nova:unkept', 'The Songbird:kept']);
     });
 }
 

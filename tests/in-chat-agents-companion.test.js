@@ -482,6 +482,31 @@ describe('companion card ui', () => {
         }
     });
 
+    test('keeps the speaking card\'s Display name and {{char}} name in companion portraits', async () => {
+        const songbird = { name: 'The Songbird', avatar: 'The Songbird.png', data: { nickname: 'Mira' } };
+        characters = [{ name: 'Kris', avatar: 'Kris.png', data: { nickname: 'Kris' } }, songbird];
+        this_chid = '0';
+        const { formatCompanionContent } = await importCompanionUi();
+        const portrait = name => `<span class="portrait" style="background:url(&quot;/thumbnail/portrait?name=${name}&amp;char={{char}}&quot;)">M</span>`;
+
+        // The message carries the speaker's avatar, so the full card is found although another member is selected.
+        const speaker = { name: songbird.name, is_user: false, original_avatar: songbird.avatar };
+        for (const format of ['markdown', 'html']) {
+            expect(formatCompanionContent('companion-tracker', { content: portrait('Mira'), format }, speaker))
+                .toContain('?name=Mira&amp;char=The+Songbird&amp;avatar=The+Songbird.png&amp;nickname=Mira');
+        }
+
+        // An entry naming another single card in the library is bound to that card.
+        const member = { name: 'Kris', is_user: false, original_avatar: 'Kris.png' };
+        expect(formatCompanionContent('companion-tracker', { content: portrait('Mira'), format: 'markdown' }, member))
+            .toContain('char=The+Songbird&amp;avatar=The+Songbird.png&amp;nickname=Mira');
+
+        // A card that has since left the library still answers to the name saved on the message.
+        const gone = formatCompanionContent('companion-tracker', { content: portrait('Old Name'), format: 'markdown' }, { name: 'Old Name', is_user: false, original_avatar: 'deleted.png' });
+        expect(gone).toContain('char=Old+Name&amp;avatar=deleted.png');
+        expect(gone).not.toContain('nickname=');
+    });
+
     test('resolves companion output macros with the source message context', async () => {
         const { formatCompanionContent } = await importCompanionUi();
 
