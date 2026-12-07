@@ -161,7 +161,7 @@ class FakeDomNode extends EventTarget {
         });
     }
 
-    get scrollHeight() { return Math.max(this.clientHeight, this.children.length * ROW_HEIGHT); }
+    get scrollHeight() { return Math.max(this.clientHeight, this.children.reduce((sum, child) => sum + (child._height ?? ROW_HEIGHT), 0)); }
     get scrollTop() { return this._scrollTop; }
     set scrollTop(value) { this._scrollTop = Math.max(0, Math.min(Number(value) || 0, this.scrollHeight - this.clientHeight)); }
     get textContent() { return this._textContent; }
@@ -181,9 +181,10 @@ class FakeDomNode extends EventTarget {
     get offsetTop() {
         if (!this.parentNode) return 0;
         const index = this.parentNode.children.indexOf(this);
-        return index >= 0 ? index * ROW_HEIGHT : 0;
+        if (index < 0) return 0;
+        return this.parentNode.children.slice(0, index).reduce((sum, child) => sum + (child._height ?? ROW_HEIGHT), 0);
     }
-    get offsetHeight() { return ROW_HEIGHT; }
+    get offsetHeight() { return this._height ?? ROW_HEIGHT; }
     getAttribute(name) { return this.attributes.get(name) ?? null; }
     setAttribute(name, value) { this.attributes.set(name, String(value)); }
     appendChild(child) {
@@ -287,6 +288,23 @@ describe('Conversation timeline scroll motion tracking', () => {
         motion.samplePosition({ ...position, scrollTop: 2900, now: 1700 });
         expect(motion.isDetached()).toBe(true);
     });
+
+    test('touch drag and its momentum count as touch motion; wheel and pointer input do not', () => {
+        const motion = createConversationTimelineScrollMotion();
+        const position = { scrollHeight: 5000, clientHeight: 500 };
+        expect(motion.isTouchScrollInMotion(10_000)).toBe(false);
+        motion.noteInput('wheel', { now: 10_000 });
+        motion.noteScroll({ ...position, scrollTop: 4400, now: 10_050 });
+        expect(motion.isTouchScrollInMotion(10_100)).toBe(false);
+        motion.noteInput('pointerdown', { now: 10_200 });
+        expect(motion.isTouchScrollInMotion(10_250)).toBe(false);
+        motion.noteInput('touchstart', { now: 11_000 });
+        expect(motion.isTouchScrollInMotion(20_000)).toBe(true);
+        motion.noteInput('touchend', { touches: 0, now: 11_500 });
+        motion.noteScroll({ ...position, scrollTop: 4300, now: 11_600 });
+        expect(motion.isTouchScrollInMotion(11_700)).toBe(true);
+        expect(motion.isTouchScrollInMotion(11_600 + CONVERSATION_TIMELINE_SCROLL_QUIET_MS + 1)).toBe(false);
+    });
 });
 
 describe('Conversation timeline window keeps rows above a reader', () => {
@@ -372,6 +390,23 @@ describe('Conversation timeline redraws keep the reader in place', () => {
         renderConversationTimeline();
         flush();
         expect(rowById(timeline, 'm-60')).toBeUndefined();
+        expect(offsetOf(timeline, 'm-150')).toBe(120);
+    });
+
+    test('a correction owed while a finger is down waits for the gesture to end, then lands', () => {
+        // A reply above the reader settles shorter (its streamed preview gave way to the saved
+        // text). The reader's row moves up; the scroll position owes a matching correction.
+        rowById(timeline, 'm-60')._height = ROW_HEIGHT * 3;
+        timeline.scrollTop = rowById(timeline, 'm-150').offsetTop - 120;
+        timeline.dispatchEvent(new Event('touchstart'));
+        const settled = threadMessages.find(message => message.id === 'm-60');
+        settled.mes = 'The saved reply, shorter than the preview that stood in for it.';
+        renderConversationTimeline();
+        flush();
+        // iOS drops a scrollTop write made mid-gesture, so hold the correction instead of losing it.
+        expect(offsetOf(timeline, 'm-150')).toBe(120 - ROW_HEIGHT * 2);
+        timeline.dispatchEvent(new Event('touchend'));
+        flush(600);
         expect(offsetOf(timeline, 'm-150')).toBe(120);
     });
 

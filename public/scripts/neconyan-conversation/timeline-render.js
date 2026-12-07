@@ -46,6 +46,7 @@ import { createConversationSubmissionKey } from './message-identity-utils.js';
 import { getCharacterForAvatar, getConversationParticipants, getEffectiveConversationStatus } from './media.js';
 import { dressSleeper } from '../neconyan-sleeper-coats.js';
 import { keepLoadedImages } from '../loaded-images.js';
+import { createChatReaderChangeQueue } from '../chat-render-lifecycle/reader-change-queue.js';
 import { getConversationMessageAvatar, getConversationMessageReceipt } from './pals-rail.js';
 import { escapeRegExp, getCharacterMentionHandles, parseAvatarList } from './partners.js';
 import { getConnectionProfiles } from './personas.js';
@@ -681,6 +682,50 @@ function setTimelineScrollTop(timeline, scrollTop) {
 
 const timelineScrollMotion = createConversationTimelineScrollMotion();
 
+// iOS drops scrollTop writes made while a finger is dragging or momentum is still
+// running, so a reader-anchor correction written mid-gesture silently fails and the
+// words the reader is on stay shifted. Hold those corrections until the touch scroll
+// stops, then write them (retrying a dropped write), the same way the Roleplay chat
+// reader-change-queue does. Bottom-follow and paging keep their own deliberate writes.
+let timelineReaderScrollElement = null;
+
+function runWhenTimelineTouchScrollStops(callback) {
+    const startedAt = Date.now();
+    const attempt = () => {
+        if (!timelineScrollMotion.isTouchScrollInMotion() || Date.now() - startedAt >= CONVERSATION_TIMELINE_SCROLL_SETTLE_MAX_WAIT_MS) {
+            callback();
+            return;
+        }
+        setTimeout(attempt, CONVERSATION_TIMELINE_SCROLL_QUIET_MS);
+    };
+    setTimeout(attempt, CONVERSATION_TIMELINE_SCROLL_QUIET_MS);
+}
+
+function noteTimelineReaderShiftApplied() {
+    if (timelineReaderScrollElement) {
+        timelineScrollMotion.noteProgrammaticScroll(timelineReaderScrollElement.scrollTop);
+    }
+}
+
+const timelineReaderChangeQueue = createChatReaderChangeQueue({
+    isTouchScrollInMotion: () => timelineScrollMotion.isTouchScrollInMotion(),
+    runWhenTouchScrollStops: runWhenTimelineTouchScrollStops,
+    getScrollElement: () => timelineReaderScrollElement,
+    getGeneration: () => conversationState.lastRenderedThreadKey || '',
+    onShiftApplied: noteTimelineReaderShiftApplied,
+});
+
+function shiftTimelineReaderPlace(delta) {
+    if (!Number.isFinite(delta) || Math.abs(delta) < 0.5) {
+        return;
+    }
+    const applyNow = !timelineScrollMotion.isTouchScrollInMotion();
+    timelineReaderChangeQueue.shift(delta);
+    if (applyNow) {
+        noteTimelineReaderShiftApplied();
+    }
+}
+
 function bindConversationTimelineScrollTracking(timeline) {
     if (!timeline?.dataset || timeline.dataset.sbConversationScrollBound) {
         return;
@@ -817,6 +862,7 @@ function restoreTimelineReaderAnchor(timeline, anchor) {
     if (!anchor?.candidates?.length || !(timeline instanceof HTMLElement)) {
         return false;
     }
+    timelineReaderScrollElement = timeline;
     const nodesById = new Map(getPersistedConversationMessageNodes(timeline).map(node => [String(node.dataset.messageId || ''), node]));
     for (const candidate of anchor.candidates) {
         const node = nodesById.get(candidate.messageId);
@@ -824,7 +870,8 @@ function restoreTimelineReaderAnchor(timeline, anchor) {
         if (!Number.isFinite(offset)) {
             continue;
         }
-        setTimelineScrollTop(timeline, Math.max(0, (Number(timeline.scrollTop) || 0) + offset - candidate.viewportOffset));
+        const current = Number(timeline.scrollTop) || 0;
+        shiftTimelineReaderPlace(Math.max(0, current + offset - candidate.viewportOffset) - current);
         return true;
     }
     return false;
@@ -1185,6 +1232,7 @@ export function renderConversationTimeline() {
     }
 
     bindConversationTimelineScrollTracking(timeline);
+    timelineReaderScrollElement = timeline;
     timelineScrollMotion.samplePosition(readTimelineScrollPosition(timeline));
     const pagingAnchor = pendingTimelinePagingAnchor;
     pendingTimelinePagingAnchor = null;
@@ -1243,6 +1291,9 @@ export function renderConversationTimeline() {
     });
     const contextChanged = previousThreadKey !== renderThreadKey;
     const needsBottomScroll = Boolean(conversationState.timelineBottomScrollPending);
+    if (contextChanged) {
+        timelineReaderChangeQueue.cancel();
+    }
     if (contextChanged || needsBottomScroll) {
         timelineScrollMotion.reattach();
     }
@@ -1385,7 +1436,7 @@ export function renderConversationTimeline() {
     } else if (followBottom) {
         anchorConversationTimelineToBottom(timeline, renderThreadKey, { force: contextChanged || needsBottomScroll });
     } else if (!restoreTimelineReaderAnchor(timeline, readerAnchor)) {
-        timeline.scrollTop = previousScrollTop;
+        shiftTimelineReaderPlace(previousScrollTop - (Number(timeline.scrollTop) || 0));
     }
 }
 
