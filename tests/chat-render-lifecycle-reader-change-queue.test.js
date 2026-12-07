@@ -144,4 +144,88 @@ describe('held chat reader changes', () => {
         expect(chat.scrollTop).toBe(1064);
         expect(programmatic).toHaveLength(6);
     });
+
+    test('a write the platform drops under a finger is held and lands when the gesture ends', () => {
+        const state = { moving: true, dropped: true, waiting: [], applied: 0 };
+        let rawScrollTop = 1000;
+        const chat = {
+            get scrollTop() {
+                return rawScrollTop;
+            },
+            set scrollTop(value) {
+                // iOS can ignore scrollTop while a touch gesture owns the scroller.
+                if (!state.dropped) rawScrollTop = value;
+            },
+        };
+        const queue = createChatReaderChangeQueue({
+            isTouchScrollInMotion: () => state.moving,
+            runWhenTouchScrollStops: callback => state.waiting.push(callback),
+            getScrollElement: () => chat,
+            getGeneration: () => 1,
+            onShiftApplied: () => state.applied++,
+        });
+
+        queue.shift(576, { immediate: true });
+        expect(chat.scrollTop).toBe(1000);
+        expect(queue.pendingShift).toBe(576);
+        expect(state.waiting).toHaveLength(1);
+
+        state.moving = false;
+        state.dropped = false;
+        state.waiting.splice(0).forEach(callback => callback());
+        expect(chat.scrollTop).toBe(1576);
+        expect(queue.pendingShift).toBe(0);
+        expect(state.applied).toBe(1);
+    });
+
+    test('a dropped write is retried a couple of times, then released', () => {
+        const state = { moving: true, waiting: [], applied: 0 };
+        let rawScrollTop = 1000;
+        const chat = {
+            get scrollTop() { return rawScrollTop; },
+            set scrollTop(_value) {
+                // Never accepts a write, like a gesture that owns the scroller to the end.
+            },
+        };
+        const queue = createChatReaderChangeQueue({
+            isTouchScrollInMotion: () => state.moving,
+            runWhenTouchScrollStops: callback => state.waiting.push(callback),
+            getScrollElement: () => chat,
+            getGeneration: () => 1,
+            onShiftApplied: () => state.applied++,
+        });
+
+        queue.shift(120, { immediate: true });
+        state.moving = false;
+        for (let drain = 0; drain < 5 && state.waiting.length; drain++) {
+            state.waiting.splice(0).forEach(callback => callback());
+        }
+        expect(state.applied).toBe(1);
+        expect(queue.pendingShift).toBe(0);
+    });
+
+    test('a write clamped at the chat top counts as applied and is not retried', () => {
+        const state = { moving: true, waiting: [], applied: 0 };
+        let rawScrollTop = 100;
+        const chat = {
+            get scrollTop() {
+                return rawScrollTop;
+            },
+            set scrollTop(value) {
+                rawScrollTop = Math.max(0, value);
+            },
+        };
+        const queue = createChatReaderChangeQueue({
+            isTouchScrollInMotion: () => state.moving,
+            runWhenTouchScrollStops: callback => state.waiting.push(callback),
+            getScrollElement: () => chat,
+            getGeneration: () => 1,
+            onShiftApplied: () => state.applied++,
+        });
+
+        queue.shift(-5000, { immediate: true });
+        expect(chat.scrollTop).toBe(0);
+        expect(queue.pendingShift).toBe(0);
+        expect(state.waiting).toHaveLength(0);
+    });
 });

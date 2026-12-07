@@ -895,6 +895,9 @@ function isRecentChatTap() {
 const CHAT_SCROLL_SETTLE_QUIET_MS = 180;
 const CHAT_SCROLL_SETTLE_INPUT_WINDOW_MS = 3000;
 const CHAT_SCROLL_SETTLE_MAX_WAIT_MS = 6000;
+// Room for swipe controls comes back once a gesture is over; a very long hold
+// still restores it so a missed touch end cannot hide the controls forever.
+const SWIPE_CHROME_RESTORE_MAX_WAIT_MS = 30000;
 let chatScrollTouchActive = false;
 let lastChatScrollInputAt = 0;
 let lastChatScrollEventAt = 0;
@@ -1401,6 +1404,7 @@ export let max_context = 2048;
 let swipes = true;
 /** Forcefully hide swipes. */
 export let swipesHidden = false;
+let swipeChromeRestoreScheduled = false;
 /** @type {{ now: number, direction: string }} */
 export let lastSwipeInfo = { now: performance.now(), direction: SWIPE_DIRECTION.RIGHT };
 export let recentSwipes = 0;
@@ -19691,8 +19695,39 @@ export function refreshSwipeButtons(updateCounters = false, fade = true) {
     //Never show swipe buttons on an empty chat.
     if (chat?.length === 0) return false;
     // Chat styles that leave room for swipe chevrons change row heights when
-    // generation hides them.
+    // generation hides them. Under a finger that room cannot come back yet: the
+    // height change would move the words being read, and its scroll correction
+    // cannot land until the gesture ends.
+    if (swipeChromeRestoreChangesRowHeights() && isChatScrollInMotion()) {
+        scheduleSwipeChromeRestore();
+        return false;
+    }
     return changeChatChromeForReader(() => refreshSwipeButtonsInPlace(updateCounters, fade));
+}
+
+/**
+ * Whether returning swipe chrome now would add height to rows that are already
+ * drawn, because the chat style keeps room for chevrons while they are hidden.
+ * @returns {boolean}
+ */
+function swipeChromeRestoreChangesRowHeights() {
+    return !swipesHidden && document.body.classList.contains('hideAllSwipeButtons') && isSwipingAllowed();
+}
+
+/**
+ * Restores swipe chrome as soon as the chat stops moving, so the room for the
+ * chevrons and the scroll correction that keeps the reader's place land in one
+ * task, instead of the words sliding down for the rest of a gesture.
+ */
+function scheduleSwipeChromeRestore() {
+    if (swipeChromeRestoreScheduled) return;
+    swipeChromeRestoreScheduled = true;
+    const generation = getChatGeneration();
+    runWhenChatScrollSettles(() => {
+        swipeChromeRestoreScheduled = false;
+        if (getChatGeneration() !== generation || !swipeChromeRestoreChangesRowHeights()) return;
+        refreshSwipeButtons();
+    }, { deadline: Date.now() + SWIPE_CHROME_RESTORE_MAX_WAIT_MS });
 }
 
 /**
