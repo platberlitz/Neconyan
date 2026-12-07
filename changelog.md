@@ -31,6 +31,7 @@
 - The **More** menu under a chat message now stays inside the chat area when it opens: its first item no longer hides under the top bar, and on a phone a menu taller than the chat scrolls inside itself instead of running under the composer.
 - Added a collapsible **Featured roleplay character** card for Mecha-Kris on **Home** that installs his card, 49-entry **Mecha-Kris’ World** lorebook and 28 expression sprites only when you choose to open him; deleting him later keeps him deleted.
 - **Post-Gen Agents** and **Companion Agents** now show one small **Agent changes** or **Companion agents** card with a progress bar and a chip per Agent, ticking each one off as it finishes, marking **No changes** apart from real failures and showing a distinct **Combining** step while parallel rewrites are merged, instead of a pop-up for every Agent.
+- **Story Mode** now opens in a full-window **Story Studio** with an **Outline & Binder** that switches between **Outline**, **Timelines** and **Archive**, a **Context Budget** footer that can compact old chapters into summaries, **Scene Beats** you can plan and write in place, ten light and dark papers plus a **Font Size** slider under **Paper & Type**, panes you can resize and that stay how you left them on each device, a selection toolbar with a **Rewrite preview** and **Send to Workshop**, **Clarify & Brief** and **Directions** cards above the composer, **Role routing** so continuations, rewrites, beats, the **Workshop** and the **Librarian** can each use their own saved connection and temperature, an **Inspector** with **Codex**, **Workshop**, **Librarian** (continuity checks, memory and a story timeline) and **Prompts & Debug** tabs, **Character Chat** that only knows the story up to a passage you pick, **Read Aloud** and **Illustrate passage** on every passage, a **Story Wizard** that sets up a new story by asking you questions, and **Export** to Markdown, HTML, plain text or a **Story Bundle**; server-side writing that asks to keep a model's reasoning budget now keeps it as well. Switching, branching or renaming a chat keeps archived passages and **Character Chat** conversations with their story. The **Outline** redraws faster in long manuscripts. **Workshop** uses the selected connection, and **Role routing** shows missing connections and presets so you can replace or clear them.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -45,6 +46,7 @@
 - PR #1119 (2026-12-05) `feat(scratchpad): show token counts and share every lorebook entry`
 - PR #1120 (2026-12-05) `feat(settings): sort settings into six plain-English tabs`
 - PR #1121 (2026-12-05) `fix(scratchpad): make button pairs match in size`
+- PR #1122 (2026-12-07) `feat(story-mode): turn Story Mode into a full-window Story Studio`
 - PR #1123 (2026-12-05) `fix(scratchpad): keep quick prompts clear of the rail arrows`
 - PR #1124 (2026-12-05) `fix(i18n): translate the new Settings tabs and sections in 17 locales`
 - PR #1125 (2026-12-06) `test(e2e): fix nightly Settings sweep and rail order failures`
