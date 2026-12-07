@@ -2527,7 +2527,10 @@ body .ica--cwin .ica--cwin-action.ica--cwin-action--primary:focus-visible:not(:d
     align-items: center;
     gap: 10px;
     padding: 8px 4px 10px;
-    background: var(--SmartThemeBlurTintColor, #222);
+    /* The workspace panel behind the bar already paints the theme fill, and no
+       card ever scrolls under the bar, so a second fill would only stack the
+       panel's translucency or restart a gradient across the bar. */
+    background: transparent;
 }
 
 .ica--template-search {
@@ -3124,7 +3127,6 @@ body .ica--cwin .ica--cwin-action.ica--cwin-action--primary:focus-visible:not(:d
     gap: 8px;
     padding: 9px 4px 11px;
     border-bottom: 1px solid var(--ica-border, color-mix(in srgb, var(--SmartThemeBorderColor, #555b66) 62%, transparent));
-    background: var(--SmartThemeBlurTintColor, #20242c);
 }
 
 .ica--template-pill {

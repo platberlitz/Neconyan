@@ -495,6 +495,26 @@ test('Pawthfinder opens its own panel, folds secondary settings, and uses stable
     expect(styleSource).toContain('#ica--settings .ica--settings-group > * { flex: 0 0 auto; }');
 });
 
+test('the template library filter bar never paints a background over the panel fill', () => {
+    // The bar sits inside the workspace panel, which already paints the theme fill. A page-canvas
+    // fill shows as a dark rectangle in tinted themes, and a second panel fill stacks translucency.
+    const source = styleSource.replace(/\/\*[\s\S]*?\*\//g, '');
+    const paints = [];
+    for (const match of source.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        const selector = match[1].trim();
+        if (!selector.split(',').some(part => part.trim().endsWith('.ica--template-filter-bar'))) continue;
+        for (const declaration of match[2].split(';')) {
+            const [property, value] = declaration.split(':').map(part => part.trim());
+            if (property !== 'background' && property !== 'background-color' && property !== 'background-image') continue;
+            paints.push({ selector, value });
+        }
+    }
+    expect(paints.length).toBeGreaterThanOrEqual(1);
+    for (const { selector, value } of paints) {
+        expect({ selector, value }).toEqual({ selector, value: 'transparent' });
+    }
+});
+
 test('composer post passes preserve provider failure metadata without changing draft text', async () => {
     const runner = readRepoFile('public/scripts/extensions/in-chat-agents/agent-runner.js');
     const source = runner.match(/^export async function runSingleAgentPostPassesOnText\([\s\S]*?^}/m)[0].replace('export ', '');
