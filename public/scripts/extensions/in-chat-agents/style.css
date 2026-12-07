@@ -7739,10 +7739,44 @@ body #toast-container > .ica--progress-toast[data-phase='stopped'] {
     --ica-progress-tone: var(--neco-muted);
 }
 
+/* One grid for both layouts. Expanded: the heading row, then the full-width bar, then the
+   chips. Folded: the bar moves up into the free space of the heading row and the chips
+   roll away, so even a 16-Agent run takes a single line. */
 .ica--progress-toast .ica--progress {
     display: grid;
-    gap: 8px;
+    grid-template-columns: minmax(0, auto) auto minmax(0, 1fr) auto auto;
+    align-items: center;
     min-width: 0;
+}
+
+/* Only a folded card keeps a floor for the bar column; open, that column is empty and the
+   title gets the room. */
+.ica--progress-toast .ica--progress[data-collapsed='true'] {
+    grid-template-columns: minmax(0, auto) auto minmax(56px, 1fr) auto auto;
+}
+
+.ica--progress-toast .ica--progress-title {
+    grid-area: 1 / 1;
+}
+
+.ica--progress-toast .ica--progress-phase {
+    grid-area: 1 / 2;
+}
+
+.ica--progress-toast .ica--progress-row {
+    grid-area: 2 / 1 / 3 / -1;
+}
+
+.ica--progress-toast .ica--progress-toggle {
+    grid-area: 1 / 4;
+}
+
+.ica--progress-toast .ica--progress-close {
+    grid-area: 1 / 5;
+}
+
+.ica--progress-toast .ica--progress-drawer {
+    grid-area: 3 / 1 / 4 / -1;
 }
 
 .ica--progress-toast .ica--progress-stripe {
@@ -7753,15 +7787,7 @@ body #toast-container > .ica--progress-toast[data-phase='stopped'] {
     transition: background-color 0.24s ease-out;
 }
 
-.ica--progress-toast .ica--progress-head {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-}
-
 .ica--progress-toast .ica--progress-title {
-    flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
     color: var(--neco-ink);
@@ -7771,10 +7797,11 @@ body #toast-container > .ica--progress-toast[data-phase='stopped'] {
     text-overflow: ellipsis;
     text-transform: uppercase;
     white-space: nowrap;
+    cursor: pointer;
 }
 
 .ica--progress-toast .ica--progress-phase {
-    flex: 0 0 auto;
+    margin-left: 8px;
     padding: 1px 7px;
     border: 1px solid var(--ica-progress-tone);
     border-radius: 6px;
@@ -7785,19 +7812,20 @@ body #toast-container > .ica--progress-toast[data-phase='stopped'] {
     letter-spacing: 0.06em;
     line-height: 1.5;
     text-transform: uppercase;
+    white-space: nowrap;
+    cursor: pointer;
 }
 
 .ica--progress-toast .ica--progress-phase[hidden] {
     display: none;
 }
 
-.ica--progress-toast .ica--progress-close {
+.ica--progress-toast :is(.ica--progress-toggle, .ica--progress-close) {
     display: inline-grid;
     place-items: center;
-    flex: 0 0 auto;
     width: 28px;
     height: 28px;
-    margin: -4px 0 -4px auto;
+    margin: -4px 0;
     padding: 0;
     border: 1px solid var(--neco-border);
     border-radius: 6px;
@@ -7809,20 +7837,92 @@ body #toast-container > .ica--progress-toast[data-phase='stopped'] {
     cursor: pointer;
 }
 
-.ica--progress-toast .ica--progress-close:hover {
+.ica--progress-toast .ica--progress-toggle {
+    margin-left: 8px;
+}
+
+.ica--progress-toast .ica--progress-close {
+    margin-left: 6px;
+}
+
+.ica--progress-toast :is(.ica--progress-toggle, .ica--progress-close):hover {
     color: var(--neco-ink);
     border-color: var(--neco-ginger);
 }
 
-.ica--progress-toast .ica--progress-close:focus-visible {
+.ica--progress-toast :is(.ica--progress-toggle, .ica--progress-close):focus-visible {
     outline: 2px solid var(--neco-ginger);
     outline-offset: 2px;
+}
+
+/* A drawn chevron: up while the list is open, down once it is folded away. */
+.ica--progress-toast .ica--progress-chevron {
+    width: 7px;
+    height: 7px;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    translate: 0 2px;
+    rotate: -135deg;
+    transition: rotate 0.22s ease-out, translate 0.22s ease-out;
+}
+
+.ica--progress-toast .ica--progress[data-collapsed='true'] .ica--progress-chevron {
+    translate: 0 -2px;
+    rotate: 45deg;
 }
 
 .ica--progress-toast .ica--progress-row {
     display: flex;
     align-items: center;
     gap: 10px;
+    min-width: 0;
+    margin-top: 8px;
+    container: ica-progress-row / inline-size;
+}
+
+.ica--progress-toast .ica--progress[data-collapsed='true'] .ica--progress-row {
+    grid-area: 1 / 3;
+    gap: 8px;
+    margin: 0 0 0 10px;
+    cursor: pointer;
+}
+
+/* Folded with a phase badge (Combining, Done) the badge gets a little tighter so the bar
+   keeps its room beside a long title on a phone. */
+.ica--progress-toast .ica--progress[data-collapsed='true'] .ica--progress-phase {
+    margin-left: 6px;
+    padding: 1px 5px;
+    letter-spacing: 0.03em;
+}
+
+.ica--progress-toast .ica--progress[data-motion='ready'][data-collapsed='true'] .ica--progress-row {
+    animation: ica--progress-row-dock 0.22s ease-out;
+}
+
+.ica--progress-toast .ica--progress[data-motion='ready'][data-collapsed='false'] .ica--progress-row {
+    animation: ica--progress-row-undock 0.22s ease-out;
+}
+
+@keyframes ica--progress-row-dock {
+    from { opacity: 0; translate: 0 6px; }
+}
+
+@keyframes ica--progress-row-undock {
+    from { opacity: 0; translate: 0 -6px; }
+}
+
+.ica--progress-toast .ica--progress-drawer {
+    display: grid;
+    grid-template-rows: 1fr;
+    margin-top: 8px;
+    transition: grid-template-rows 0.22s ease-out, margin-top 0.22s ease-out, visibility 0s linear 0s;
+}
+
+.ica--progress-toast .ica--progress[data-collapsed='true'] .ica--progress-drawer {
+    grid-template-rows: 0fr;
+    margin-top: 0;
+    visibility: hidden;
+    transition: grid-template-rows 0.22s ease-out, margin-top 0.22s ease-out, visibility 0s linear 0.22s;
 }
 
 .ica--progress-toast .ica--progress-track {
@@ -7866,12 +7966,23 @@ body #toast-container > .ica--progress-toast[data-phase='stopped'] {
     text-align: end;
 }
 
+/* When a folded row is too narrow for both, the bar wins: by then a phase badge is showing
+   and every Agent has finished, so the count only repeats the full bar. */
+@container ica-progress-row (max-width: 86px) {
+    .ica--progress-toast .ica--progress-count {
+        display: none;
+    }
+}
+
 .ica--progress-toast .ica--progress-chips {
     display: flex;
     flex-wrap: wrap;
+    align-content: flex-start;
     gap: 6px;
+    min-height: 0;
     margin: 0;
     padding: 0;
+    overflow: hidden;
     list-style: none;
 }
 
@@ -7970,13 +8081,24 @@ body #toast-container > .ica--progress-toast[data-phase='stopped'] {
     white-space: nowrap;
 }
 
+/* Phones: full 44px targets that bleed into the toast padding, so the heading row (and the
+   folded toast) stays as short as the desktop one. The chevron's target also reaches 8px
+   back over the folded bar, which opens the list too, so a long title keeps its room. */
 @media (pointer: coarse), (max-width: 768px) {
-    .ica--progress-toast .ica--progress-head .ica--progress-close {
+    .ica--progress-toast .ica--progress :is(.ica--progress-toggle, .ica--progress-close) {
         width: 44px;
         height: 44px;
-        margin: -10px -6px -10px auto;
+        margin: -10px 0;
         border-color: transparent;
         font-size: 18px;
+    }
+
+    .ica--progress-toast .ica--progress .ica--progress-toggle {
+        margin-left: -8px;
+    }
+
+    .ica--progress-toast .ica--progress .ica--progress-close {
+        margin-right: -10px;
     }
 }
 
@@ -7992,30 +8114,40 @@ body.sbterm .ica--progress-toast :is(.ica--progress-title, .ica--progress-phase,
     text-transform: uppercase;
 }
 
-body.sbterm .ica--progress-toast :is(.ica--progress-track, .ica--progress-chip, .ica--progress-phase, .ica--progress-close) {
+body.sbterm .ica--progress-toast :is(.ica--progress-track, .ica--progress-chip, .ica--progress-phase, .ica--progress-toggle, .ica--progress-close) {
     border-radius: 0;
 }
 
 body.reduced-motion .ica--progress-toast .ica--progress-stripe,
 body.reduced-motion .ica--progress-toast .ica--progress-fill,
-body.reduced-motion .ica--progress-toast .ica--progress-chip {
+body.reduced-motion .ica--progress-toast .ica--progress-chip,
+body.reduced-motion .ica--progress-toast .ica--progress-chevron,
+body.reduced-motion .ica--progress-toast .ica--progress-drawer,
+body.reduced-motion .ica--progress-toast .ica--progress[data-collapsed='true'] .ica--progress-drawer {
     transition: none;
 }
 
 body.reduced-motion .ica--progress-toast[data-phase='combining'] .ica--progress-fill::after,
-body.reduced-motion .ica--progress-toast .ica--progress-chip[data-status='running'] .ica--progress-glyph {
+body.reduced-motion .ica--progress-toast .ica--progress-chip[data-status='running'] .ica--progress-glyph,
+body.reduced-motion .ica--progress-toast .ica--progress[data-motion='ready'][data-collapsed='true'] .ica--progress-row,
+body.reduced-motion .ica--progress-toast .ica--progress[data-motion='ready'][data-collapsed='false'] .ica--progress-row {
     animation: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
     .ica--progress-toast .ica--progress-stripe,
     .ica--progress-toast .ica--progress-fill,
-    .ica--progress-toast .ica--progress-chip {
+    .ica--progress-toast .ica--progress-chip,
+    .ica--progress-toast .ica--progress-chevron,
+    .ica--progress-toast .ica--progress-drawer,
+    .ica--progress-toast .ica--progress[data-collapsed='true'] .ica--progress-drawer {
         transition: none;
     }
 
     .ica--progress-toast[data-phase='combining'] .ica--progress-fill::after,
-    .ica--progress-toast .ica--progress-chip[data-status='running'] .ica--progress-glyph {
+    .ica--progress-toast .ica--progress-chip[data-status='running'] .ica--progress-glyph,
+    .ica--progress-toast .ica--progress[data-motion='ready'][data-collapsed='true'] .ica--progress-row,
+    .ica--progress-toast .ica--progress[data-motion='ready'][data-collapsed='false'] .ica--progress-row {
         animation: none;
     }
 }
