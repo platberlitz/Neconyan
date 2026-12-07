@@ -173,6 +173,15 @@ let templateBrowserSearchValue = '';
 let templateBrowserSelectedCategory = '';
 let templateBrowserOpening = false;
 let templateLibraryRefresh = null;
+let libraryFilterBarInsetFrame = 0;
+let libraryFilterBarObserver = null;
+const LIBRARY_FILTER_BAR_INSET_PROPERTY = '--ica--library-filter-inset';
+/**
+ * Visible gap between the workspace tab row and the filter bar while the list scrolls under it.
+ * The tab row's box ends 6px above the sticky nav's outer edge (5px padding plus its border),
+ * so 8px here reads as the 14px gap the layout uses between the tabs and the panel.
+ */
+const LIBRARY_FILTER_BAR_GAP = 8;
 const AGENT_WORKSPACE_VIEWS = ['manage', 'library', 'connections'];
 const AGENT_WORKSPACE_VIEW_STORAGE_KEY = 'ica--workspace-view';
 const TARO_GUIDE_STORAGE_KEY = 'ica--taro-guide';
@@ -455,6 +464,7 @@ function setAgentWorkspaceView(view = 'manage', { focus = false } = {}) {
     settingsRoot.querySelectorAll('[data-ica-view]').forEach(panel => {
         panel.hidden = panel.dataset.icaView !== nextView;
     });
+    scheduleLibraryFilterBarInset();
     const overviewBar = settingsRoot.querySelector('.ica--overview');
     if (overviewBar instanceof HTMLElement) {
         overviewBar.hidden = nextView !== 'manage';
@@ -5859,6 +5869,49 @@ async function renderTemplateLibraryPanel({ force = false } = {}) {
         }
     };
     renderTemplateResults();
+    scheduleLibraryFilterBarInset();
+}
+
+/**
+ * Keeps the Library filter bar below the sticky workspace tabs on desktop.
+ *
+ * The filter bar is sticky inside the template list, which is its own scroll box. The list
+ * itself scrolls up under the sticky workspace tab row, so a plain sticky offset cannot
+ * place the bar below those tabs. This measures the overlap and offsets the bar only while
+ * the list top edge sits above the tab row, so the un-scrolled layout stays untouched.
+ */
+function syncLibraryFilterBarInset() {
+    libraryFilterBarInsetFrame = 0;
+    const settingsRoot = document.getElementById('ica--settings');
+    const nav = settingsRoot?.querySelector('.ica--workspace-nav');
+    const browser = settingsRoot?.querySelector('.ica--template-browser');
+    const filterBar = browser?.querySelector('.ica--template-filter-bar');
+    if (!(nav instanceof HTMLElement) || !(browser instanceof HTMLElement) || !(filterBar instanceof HTMLElement)) {
+        return;
+    }
+    // Narrow layouts scroll the bar with the list, and a hidden panel has no geometry to measure.
+    let inset = '';
+    if (getComputedStyle(filterBar).position === 'sticky' && browser.getBoundingClientRect().height !== 0) {
+        // A sticky child is offset from the list's content box, below its padding.
+        const browserTop = browser.getBoundingClientRect().top + browser.clientTop + (parseFloat(getComputedStyle(browser).paddingTop) || 0);
+        const overlap = nav.getBoundingClientRect().bottom + LIBRARY_FILTER_BAR_GAP - browserTop;
+        inset = `${Math.max(0, overlap).toFixed(1)}px`;
+        if (inset === '0.0px') inset = '';
+    }
+    const current = filterBar.style.getPropertyValue(LIBRARY_FILTER_BAR_INSET_PROPERTY);
+    if (inset === '0.0px') inset = '';
+    if (inset === current) return;
+    if (inset) {
+        filterBar.style.setProperty(LIBRARY_FILTER_BAR_INSET_PROPERTY, inset);
+    } else {
+        filterBar.style.removeProperty(LIBRARY_FILTER_BAR_INSET_PROPERTY);
+    }
+}
+
+function scheduleLibraryFilterBarInset() {
+    if (!libraryFilterBarInsetFrame) {
+        libraryFilterBarInsetFrame = requestAnimationFrame(syncLibraryFilterBarInset);
+    }
 }
 
 /**
@@ -7412,6 +7465,23 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
             // Use the management view when account storage is unavailable.
         }
 
+        const libraryScroller = settingsRoot.closest('.sb-shell-panel-scroller');
+        if (libraryScroller) {
+            libraryScroller.addEventListener('scroll', scheduleLibraryFilterBarInset, { passive: true });
+        }
+        window.addEventListener('resize', scheduleLibraryFilterBarInset, { passive: true });
+        // The panel can open onto an already scrolled workspace, which fires no scroll event, and a
+        // banner or layout change above the Library can move the list without one either. The settings
+        // markup can be rebuilt, so an earlier observer is replaced rather than left watching old nodes.
+        libraryFilterBarObserver?.disconnect();
+        libraryFilterBarObserver = null;
+        if (typeof ResizeObserver !== 'undefined') {
+            libraryFilterBarObserver = new ResizeObserver(scheduleLibraryFilterBarInset);
+            for (const selector of ['#ica--libraryMount', '.ica--workspace-nav', '.ica--workspace-main']) {
+                const observed = settingsRoot.querySelector(selector);
+                if (observed) libraryFilterBarObserver.observe(observed);
+            }
+        }
         settingsRoot.querySelector('#ica--workspaceSelect')?.addEventListener('change', event => setAgentWorkspaceView(event.target.value));
         settingsRoot.querySelectorAll('[data-workspace-view]').forEach(tab => {
             tab.addEventListener('click', () => setAgentWorkspaceView(tab.dataset.workspaceView));

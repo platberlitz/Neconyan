@@ -515,6 +515,27 @@ test('the template library filter bar never paints a background over the panel f
     }
 });
 
+test('the Library filter bar is offset below the sticky workspace tabs only while the list scrolls under them', () => {
+    expect(styleSource).toContain('.ica--template-browser .ica--template-filter-bar {\n    top: var(--ica--library-filter-inset, 0px);\n}');
+    const sync = indexSource.match(/^function syncLibraryFilterBarInset\(\) \{[\s\S]*?^\}/m)?.[0];
+    expect(sync).toBeTruthy();
+    // Narrow layouts and hidden panels keep their own layout.
+    expect(sync).toContain('getComputedStyle(filterBar).position === \'sticky\' && browser.getBoundingClientRect().height !== 0');
+    expect(sync).toContain('filterBar.style.removeProperty(LIBRARY_FILTER_BAR_INSET_PROPERTY)');
+    expect(sync).toContain('Math.max(0, overlap)');
+    // The offset is only written when it changes, so scrolling at rest does not restyle the bar.
+    expect(sync).toContain('if (inset === current) return;');
+    // Switching workspace tabs and layout changes above the list also refresh it.
+    expect(indexSource).toContain('scheduleLibraryFilterBarInset();\n    const overviewBar');
+    expect(indexSource).toContain('libraryFilterBarObserver?.disconnect();');
+    expect(indexSource).toContain('\'.ica--workspace-main\'');
+    const schedule = indexSource.match(/^function scheduleLibraryFilterBarInset\(\) \{[\s\S]*?^\}/m)?.[0];
+    expect(schedule).toContain('requestAnimationFrame(syncLibraryFilterBarInset)');
+    expect(indexSource).toContain('    renderTemplateResults();\n    scheduleLibraryFilterBarInset();\n}');
+    expect(indexSource).toContain('new ResizeObserver(scheduleLibraryFilterBarInset)');
+    expect(indexSource).toContain('libraryScroller.addEventListener(\'scroll\', scheduleLibraryFilterBarInset, { passive: true })');
+});
+
 test('composer post passes preserve provider failure metadata without changing draft text', async () => {
     const runner = readRepoFile('public/scripts/extensions/in-chat-agents/agent-runner.js');
     const source = runner.match(/^export async function runSingleAgentPostPassesOnText\([\s\S]*?^}/m)[0].replace('export ', '');

@@ -5249,6 +5249,10 @@ body.reduced-motion .ica--card-toggle::after {
     border: 0;
     min-width: 0;
 }
+/* Set by script while the list scrolls under the sticky workspace tabs; see syncLibraryFilterBarInset. */
+.ica--template-browser .ica--template-filter-bar {
+    top: var(--ica--library-filter-inset, 0px);
+}
 #ica--settings .ica--agent-tabs,
 .ica--template-browser .ica--template-pill-row {
     display: flex;
