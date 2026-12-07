@@ -77,7 +77,7 @@ const hooks = registerHooks({
 });
 
 const { buildColorRenderingLookup, buildNameColorLookup, processColorPairs, resolveCharacterKeyByNameOrAlias } = await import(`${EXTENSION}/color-blocks.js`);
-const { buildCharacterEntry, getPerceptualConflictReport } = await import(`${EXTENSION}/palettes.js`);
+const { buildCharacterEntry, getCardCharacterNames, getPerceptualConflictReport, shouldAutoKeepCardCharacter } = await import(`${EXTENSION}/palettes.js`);
 const { buildExcludedSpeakerPromptRule, buildMinimalPromptInstruction, filterPromptCharacterEntries } = await import(`${EXTENSION}/prompts.js`);
 const { attributeDialogueSegments } = await import(`${EXTENSION}/attribution.js`);
 const {
@@ -260,4 +260,59 @@ test('a listed card name is never coloured, detected or sent to the model as a c
         assert.match(rule, new RegExp(SCENARIO));
         assert.ok(rule.includes(JSON.stringify(TITLED)));
     });
+});
+
+const SONGBIRD = { name: 'The Songbird', avatar: 'The Songbird.png', data: { nickname: 'Mira' } };
+
+function cardContext(character, extra = {}) {
+    globalThis.__dcExclusionsContext = { chat: [], chatMetadata: {}, name1: 'You', name2: character.data?.nickname ?? character.name, characterId: 0, characters: [character], ...extra };
+}
+
+test('a solo card answers to its Display name and its {{char}} name for auto-keep', () => {
+    cardContext(SONGBIRD);
+    assert.deepEqual(getCardCharacterNames(), ['The Songbird', 'Mira']);
+    assert.equal(shouldAutoKeepCardCharacter('Mira'), true);
+    assert.equal(shouldAutoKeepCardCharacter('The Songbird'), true);
+    assert.equal(shouldAutoKeepCardCharacter('Songbird'), false, 'a partial name is not the card');
+    assert.equal(shouldAutoKeepCardCharacter('Kris'), false);
+
+    const detected = buildCharacterEntry('Mira', { color: MIRA_GREEN, origin: 'detected' });
+    assert.equal(detected.entry.name, 'Mira');
+    assert.equal(detected.entry.keep, true);
+    assert.equal(buildCharacterEntry('The Songbird', { color: MIRA_GREEN, origin: 'detected' }).entry.keep, true);
+    assert.equal(buildCharacterEntry('Kris', { color: MIRA_GREEN, origin: 'detected' }).entry.keep, false);
+    assert.equal(buildCharacterEntry('Mira', { color: MIRA_GREEN, origin: 'import' }).entry.keep, false, 'imports are never auto-kept');
+    withSettings({ keepCardCharacter: false }, () => {
+        assert.equal(shouldAutoKeepCardCharacter('Mira'), false);
+        assert.equal(buildCharacterEntry('Mira', { color: MIRA_GREEN, origin: 'detected' }).entry.keep, false);
+    });
+});
+
+test('a card without a {{char}} name keeps only its Display name', () => {
+    cardContext({ name: 'Kris', avatar: 'Kris.png', data: { nickname: '  ' } });
+    assert.deepEqual(getCardCharacterNames(), ['Kris']);
+    cardContext({ name: 'Kris', avatar: 'Kris.png', data: { nickname: 'Kris' } });
+    assert.deepEqual(getCardCharacterNames(), ['Kris'], 'a {{char}} name equal to the Display name is listed once');
+    cardContext({ name: 'Kris', avatar: 'Kris.png' });
+    assert.deepEqual(getCardCharacterNames(), ['Kris']);
+    globalThis.__dcExclusionsContext = { chat: [], chatMetadata: {} };
+    assert.deepEqual(getCardCharacterNames(), []);
+});
+
+test('every group member answers to its Display name and its {{char}} name', () => {
+    const kris = { name: 'Kris', avatar: 'Kris.png', data: { nickname: 'Kris' } };
+    const group = { id: 'g1', members: [kris.avatar, SONGBIRD.avatar] };
+    // A group at rest has no selected card; during a reply the member being generated is selected.
+    for (const [characterId, expected] of [[undefined, ['Kris', 'The Songbird', 'Mira']], [1, ['The Songbird', 'Mira', 'Kris']]]) {
+        cardContext(SONGBIRD, { characterId, characters: [kris, SONGBIRD], name2: 'Kris', groups: [group], groupId: 'g1', groupMembers: [kris.avatar, SONGBIRD.avatar] });
+        assert.deepEqual(getCardCharacterNames(), expected);
+        assert.equal(shouldAutoKeepCardCharacter('Mira'), true);
+        assert.equal(buildCharacterEntry('Mira', { color: MIRA_GREEN, origin: 'detected' }).entry.keep, true);
+    }
+    // Member objects resolve through the card list when the group lists them by name only.
+    cardContext(SONGBIRD, { characterId: undefined, characters: [kris, SONGBIRD], group: { members: [{ name: 'Kris', avatar: kris.avatar }, { avatar: SONGBIRD.avatar }] } });
+    assert.deepEqual(getCardCharacterNames(), ['Kris', 'The Songbird', 'Mira']);
+    // A member missing from the library still answers to the name the group saved.
+    cardContext(SONGBIRD, { characterId: undefined, characters: [kris, SONGBIRD], group: { members: ['left.png'] }, groupMembers: [{ name: 'Old Name' }] });
+    assert.deepEqual(getCardCharacterNames(), ['Old Name']);
 });

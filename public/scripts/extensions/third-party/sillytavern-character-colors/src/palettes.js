@@ -15,6 +15,7 @@ import { escapeHtml, generateQuietPrompt, getContext, power_user } from './st-ap
 import { characterColors, expandedCharacterRows, groupProfiles, setCharacterColors, setExpandedCharacterRows, setGroupProfiles, setSwapMode, settings, swapMode } from './state.js';
 import { getAutoSyncRecord, isPlainObject, persistLocalModuleChange, saveData, saveGlobalSettingsSnapshot } from './storage.js';
 import { ASSIGNED_COLOR_MIN_DELTA_E, VALID_STYLES, colorDistance, formatConflictRepairToast, hexToHsl, hslToHex, normalizeAliases, normalizeCharacterEntry, normalizeEntryGradientGenerator, normalizeGoogleFontName, normalizeHexColor, toast } from './utils.js';
+import { getCharacterNames } from '../../../../character-names.js';
 
 export const COLOR_THEMES = {
     pastel: [[340, 70, 75], [200, 70, 75], [120, 50, 70], [45, 80, 70], [280, 60, 75], [170, 60, 70], [20, 80, 75], [240, 60, 75]],
@@ -1725,6 +1726,9 @@ export function createRandomGradient(entry, options = {}) {
     return resolveReadableGradient(generated.gradient, getEntryEffectiveColor(entry));
 }
 
+// Every card in the open group chat, in member order, with every name each card answers to:
+// its Display name and, when the card sets one, its {{char}} name (detected dialogue is
+// written under whichever of the two the model used).
 function getCurrentGroupCharacterNames(context) {
     const characters = Array.isArray(context?.characters)
         ? context.characters
@@ -1744,8 +1748,10 @@ function getCurrentGroupCharacterNames(context) {
             : member;
         const character = characters.find(candidate => [candidate?.avatar, candidate?.id, candidate?.characterId, candidate?.name]
             .some(value => value !== undefined && String(value) === String(memberRef)));
-        const name = memberName || character?.name;
-        if (name) names.push(name);
+        const cardNames = getCharacterNames(character);
+        for (const name of cardNames.length ? cardNames : [memberName || character?.name]) {
+            if (name) names.push(name);
+        }
     }
     return names;
 }
@@ -1782,11 +1788,12 @@ function isPrimaryConversationIdentity(name) {
 }
 
 // The character the card is for: the solo card's own name, or every member of a group.
-// Persona and the conversation names are deliberately not in here.
+// Each card answers to both its Display name and its {{char}} name, so dialogue written
+// under either is recognised. Persona and the conversation names are deliberately not in here.
 export function getCardCharacterNames(context = getContext()) {
     try {
         const currentCharacter = context?.characters?.[context?.characterId];
-        return [currentCharacter?.name, ...getCurrentGroupCharacterNames(context)]
+        return [...new Set([...getCharacterNames(currentCharacter), ...getCurrentGroupCharacterNames(context)])]
             .map(value => String(value ?? '').trim())
             .filter(Boolean);
     } catch {

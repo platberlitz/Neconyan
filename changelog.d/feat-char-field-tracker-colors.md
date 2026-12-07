@@ -1,0 +1,1 @@
+**Relationship Tracker** and companion portraits now show the right picture for a character whose **{{char}}** name differs from their Display name, including a tracker entry about another card, and **Dialogue Colors** keeps that character marked **Keep** when **Keep the card's character** is on, in 1-on-1 and group chats.
