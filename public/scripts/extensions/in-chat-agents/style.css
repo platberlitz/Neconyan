@@ -7695,3 +7695,309 @@ body.reduced-motion .ica--tpanel-agent-toggle {
         transition: none;
     }
 }
+
+/* Agent progress toast: one card per Post-Gen or Companion run. The stripe is its own
+   element so shell styles that repaint toast borders still show the run state. */
+body #toast-container > .toast.ica--progress-toast {
+    --ica-progress-tone: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    --ica-progress-done: var(--toast-success-accent, oklch(68% 0.16 150));
+    --ica-progress-error: var(--toast-error-accent, oklch(64% 0.2 25));
+    --ica-progress-warning: var(--toast-warning-accent, oklch(80% 0.15 85));
+    /* Combining is a fixed sky blue: clear of every accent family Neconyan ships
+       (ginger, mint, plum) and of the green that means Done. */
+    --ica-progress-combining: oklch(66% 0.14 235);
+    position: relative;
+    width: min(400px, calc(100vw - 24px));
+    max-width: calc(100vw - 24px);
+    padding: 10px 10px 10px 16px;
+    overflow: hidden;
+    color: var(--neco-ink);
+    background-color: var(--neco-surface);
+    background-image: none;
+    border: 1px solid var(--neco-border);
+    border-left-width: 1px;
+    cursor: default;
+}
+
+body #toast-container > .toast.ica--progress-toast::before {
+    display: none;
+}
+
+body #toast-container > .ica--progress-toast[data-phase='combining'] {
+    --ica-progress-tone: var(--ica-progress-combining);
+}
+
+body #toast-container > .ica--progress-toast[data-phase='done'] {
+    --ica-progress-tone: var(--ica-progress-done);
+}
+
+body #toast-container > .ica--progress-toast[data-phase='failed'] {
+    --ica-progress-tone: var(--ica-progress-error);
+}
+
+body #toast-container > .ica--progress-toast[data-phase='stopped'] {
+    --ica-progress-tone: var(--neco-muted);
+}
+
+.ica--progress-toast .ica--progress {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+}
+
+.ica--progress-toast .ica--progress-stripe {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 4px;
+    background: var(--ica-progress-tone);
+    transition: background-color 0.24s ease-out;
+}
+
+.ica--progress-toast .ica--progress-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.ica--progress-toast .ica--progress-title {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--neco-ink);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-overflow: ellipsis;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.ica--progress-toast .ica--progress-phase {
+    flex: 0 0 auto;
+    padding: 1px 7px;
+    border: 1px solid var(--ica-progress-tone);
+    border-radius: 6px;
+    color: color-mix(in oklch, var(--ica-progress-tone) 62%, var(--neco-ink));
+    background: color-mix(in oklch, var(--ica-progress-tone) 14%, transparent);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    line-height: 1.5;
+    text-transform: uppercase;
+}
+
+.ica--progress-toast .ica--progress-phase[hidden] {
+    display: none;
+}
+
+.ica--progress-toast .ica--progress-close {
+    display: inline-grid;
+    place-items: center;
+    flex: 0 0 auto;
+    width: 28px;
+    height: 28px;
+    margin: -4px 0 -4px auto;
+    padding: 0;
+    border: 1px solid var(--neco-border);
+    border-radius: 6px;
+    color: var(--neco-muted);
+    background: transparent;
+    font: inherit;
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.ica--progress-toast .ica--progress-close:hover {
+    color: var(--neco-ink);
+    border-color: var(--neco-ginger);
+}
+
+.ica--progress-toast .ica--progress-close:focus-visible {
+    outline: 2px solid var(--neco-ginger);
+    outline-offset: 2px;
+}
+
+.ica--progress-toast .ica--progress-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.ica--progress-toast .ica--progress-track {
+    position: relative;
+    flex: 1 1 auto;
+    height: 8px;
+    overflow: hidden;
+    border: 1px solid var(--neco-border);
+    border-radius: 6px;
+    background: color-mix(in oklch, var(--neco-ink) 7%, var(--neco-surface));
+}
+
+.ica--progress-toast .ica--progress-fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: calc(var(--ica-progress, 0) * 100%);
+    background: var(--ica-progress-tone);
+    transition: width 0.32s ease-out, background-color 0.24s ease-out;
+}
+
+.ica--progress-toast[data-phase='combining'] .ica--progress-fill::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent 0%, color-mix(in oklch, var(--neco-surface) 55%, transparent) 50%, transparent 100%) no-repeat;
+    background-size: 40% 100%;
+    animation: ica--progress-sheen 1.6s ease-out infinite;
+}
+
+@keyframes ica--progress-sheen {
+    from { background-position: -60% 0; }
+    to { background-position: 160% 0; }
+}
+
+.ica--progress-toast .ica--progress-count {
+    flex: 0 0 auto;
+    min-width: 3ch;
+    color: var(--neco-muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+}
+
+.ica--progress-toast .ica--progress-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.ica--progress-toast .ica--progress-chip {
+    --ica-chip-tone: var(--neco-border);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+    min-width: 0;
+    padding: 2px 8px;
+    border: 1px solid color-mix(in oklch, var(--ica-chip-tone) 70%, transparent);
+    border-radius: 6px;
+    color: var(--neco-ink);
+    font-size: 12px;
+    line-height: 1.5;
+    transition: border-color 0.24s ease-out, color 0.24s ease-out, background-color 0.24s ease-out;
+}
+
+.ica--progress-toast .ica--progress-glyph {
+    flex: 0 0 auto;
+    min-width: 1ch;
+    color: color-mix(in oklch, var(--ica-chip-tone) 70%, var(--neco-ink));
+    font-weight: 700;
+    text-align: center;
+}
+
+.ica--progress-toast .ica--progress-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ica--progress-toast .ica--progress-chip[data-status='pending'] {
+    color: var(--neco-muted);
+}
+
+.ica--progress-toast .ica--progress-chip[data-status='running'] {
+    --ica-chip-tone: var(--neco-ginger);
+}
+
+.ica--progress-toast .ica--progress-chip:is([data-status='changed'], [data-status='done']) {
+    --ica-chip-tone: var(--ica-progress-done);
+    border-color: var(--ica-chip-tone);
+}
+
+.ica--progress-toast .ica--progress-chip:is([data-status='unchanged'], [data-status='skipped']) {
+    color: var(--neco-muted);
+    border-color: color-mix(in oklch, var(--neco-border) 55%, transparent);
+}
+
+.ica--progress-toast .ica--progress-chip:is([data-status='unchanged'], [data-status='skipped']) .ica--progress-glyph {
+    color: var(--neco-muted);
+}
+
+.ica--progress-toast .ica--progress-chip[data-status='warning'] {
+    --ica-chip-tone: var(--ica-progress-warning);
+    border-color: var(--ica-chip-tone);
+    background: color-mix(in oklch, var(--ica-chip-tone) 10%, transparent);
+}
+
+.ica--progress-toast .ica--progress-chip[data-status='error'] {
+    --ica-chip-tone: var(--ica-progress-error);
+    border-color: var(--ica-chip-tone);
+    background: color-mix(in oklch, var(--ica-chip-tone) 10%, transparent);
+}
+
+.ica--progress-toast .ica--progress-chip[data-status='cancelled'] {
+    color: var(--neco-muted);
+    border-style: dashed;
+}
+
+.ica--progress-toast .ica--progress-live {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+@media (pointer: coarse), (max-width: 768px) {
+    .ica--progress-toast .ica--progress-head .ica--progress-close {
+        width: 44px;
+        height: 44px;
+        margin: -10px -6px -10px auto;
+        border-color: transparent;
+        font-size: 18px;
+    }
+}
+
+body.sbterm #toast-container > .toast.ica--progress-toast {
+    --ica-progress-done: var(--sbterm-ok);
+    --ica-progress-error: var(--sbterm-err);
+    --ica-progress-warning: var(--sbterm-warn);
+    font-family: var(--monoFontFamily, monospace);
+}
+
+body.sbterm .ica--progress-toast :is(.ica--progress-title, .ica--progress-phase, .ica--progress-chip) {
+    font-family: inherit;
+    text-transform: uppercase;
+}
+
+body.sbterm .ica--progress-toast :is(.ica--progress-track, .ica--progress-chip, .ica--progress-phase, .ica--progress-close) {
+    border-radius: 0;
+}
+
+body.reduced-motion .ica--progress-toast .ica--progress-stripe,
+body.reduced-motion .ica--progress-toast .ica--progress-fill,
+body.reduced-motion .ica--progress-toast .ica--progress-chip {
+    transition: none;
+}
+
+body.reduced-motion .ica--progress-toast[data-phase='combining'] .ica--progress-fill::after {
+    animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ica--progress-toast .ica--progress-stripe,
+    .ica--progress-toast .ica--progress-fill,
+    .ica--progress-toast .ica--progress-chip {
+        transition: none;
+    }
+
+    .ica--progress-toast[data-phase='combining'] .ica--progress-fill::after {
+        animation: none;
+    }
+}

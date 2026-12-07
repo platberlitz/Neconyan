@@ -443,6 +443,8 @@ export const refreshedKnowledgeCases = [
     ['Can Scratchpad search the web with Tavily or Exa before answering?', 'scratchpad.web-search', 'Exa (Manage Exa key), Tavily (Manage Tavily key)'],
     ['Does Scratchpad web search send my chat to the search service?', 'scratchpad.web-search', 'the search service receives only those queries, never your chat'],
     ['How do I use my own search API address with {query} in Scratchpad?', 'scratchpad.web-search', 'any JSON search API with {query} and optionally {count}'],
+    ['What does the Agent changes card with chips mean after a reply?', 'agents.progress-toast', 'a dash marks No changes or Skipped'],
+    ['Why does the agent progress bar say Combining in blue?', 'agents.progress-toast', 'blue Combining step while the extra combining request merges them'],
     ['How do I rerun after-reply agents on a reply that already finished?', 'agents.rerun', 'Rerun agents is the circular-arrow message button'],
     ['Why is the Rerun agents button missing from my messages?', 'agents.rerun', 'only appears while Agents is On'],
     ['Why did my old tab reload by itself after the server updated?', 'navigation.update-ready-reload', 'it saves your settings and reloads straight away'],

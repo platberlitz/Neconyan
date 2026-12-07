@@ -1,0 +1,1 @@
+**Post-Gen Agents** and **Companion Agents** now show one small **Agent changes** or **Companion agents** card with a progress bar and a chip per Agent, ticking each one off as it finishes, marking **No changes** apart from real failures and showing a distinct **Combining** step while parallel rewrites are merged, instead of a pop-up for every Agent.
