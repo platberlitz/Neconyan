@@ -30,6 +30,22 @@ async function warmSharedBrowserThumbnails(account) {
     }
 }
 
+async function holdFirstRequest(page, url, { pass = () => false, hold }) {
+    // The page can repeat a read on its own: Dialogue Colors rereads its saved settings after a save.
+    // Only the first request is held; the others go straight to the server, so no handler is still
+    // polling account or job state when the test closes the page and the fixture disposes the context.
+    let release;
+    const finished = new Promise(resolve => { release = resolve; });
+    let holding = false;
+    await page.route(url, async route => {
+        if (holding || pass(route)) return route.continue();
+        holding = true;
+        try { await hold(route); } finally { release(); }
+    });
+    // A promise returned from an async function is awaited by the caller, which would wait for the hold itself.
+    return { finished };
+}
+
 for (const phone of [false, true]) {
     test(`${phone ? 'phone' : 'desktop'} ownership memory refresh updates its open panel and cannot undo a later clear`, async ({ app }) => {
         const account = await app.account({ phone });
@@ -887,12 +903,15 @@ test('startup migration survives a native reply completed after the downloaded b
         localStorage.setItem('sb_conv_thread_migrated.png', JSON.stringify([{ id: 'migrated-user', role: 'user', mes: 'Unsaved local migration.', timestamp: 1700000000000 }]));
         window.addEventListener('neconyan:ready', () => { window.migrationStartupReady = true; }, { once: true });
     });
-    await page.route('**/api/settings/get', async route => {
-        if (route.request().postDataJSON()?.sections) return route.continue();
-        const response = await route.fetch();
-        await app.release();
-        await account.settled(accepted.job.id);
-        await route.fulfill({ response });
+    const startupRead = await holdFirstRequest(page, '**/api/settings/get', {
+        // Section reads do not gate startup.
+        pass: route => Boolean(route.request().postDataJSON()?.sections),
+        async hold(route) {
+            const response = await route.fetch();
+            await app.release();
+            await account.settled(accepted.job.id);
+            await route.fulfill({ response });
+        },
     });
     await page.goto('/');
     await page.waitForFunction(() => window.migrationStartupReady);
@@ -901,6 +920,7 @@ test('startup migration survives a native reply completed after the downloaded b
     expect(saved.characters[account.threadKey].branches.main.messages.filter(message => message.role === 'character')).toHaveLength(2);
     const allMessages = Object.values(saved.characters).flatMap(thread => Object.values(thread.branches || {}).flatMap(branch => branch.messages || []));
     expect(allMessages.filter(message => message.mes === 'Unsaved local migration.')).toHaveLength(1);
+    await startupRead.finished;
     await page.close();
     expect(app.provider.calls).toHaveLength(1);
 });
@@ -1647,11 +1667,13 @@ test('startup retains the settings owner when the shared browser changes account
     const beforeB = await second.post('/api/neconyan-conversation/store/get');
     expect(beforeA.version).toBe(beforeB.version);
     const page = await first.context.newPage();
-    await page.route('**/api/settings/get', async route => {
-        const response = await route.fetch();
-        expect((await response.json()).inChatAgentAccount).toBe('default-user');
-        await first.post('/api/users/login', { handle: 'second-user', password: '' });
-        await route.fulfill({ response });
+    const startupRead = await holdFirstRequest(page, '**/api/settings/get', {
+        async hold(route) {
+            const response = await route.fetch();
+            expect((await response.json()).inChatAgentAccount).toBe('default-user');
+            await first.post('/api/users/login', { handle: 'second-user', password: '' });
+            await route.fulfill({ response });
+        },
     });
     await page.goto('/');
     await expect.poll(() => page.evaluate(async () => (await import('/scripts/user.js')).getCurrentUserHandle())).toBe('second-user');
@@ -1663,6 +1685,7 @@ test('startup retains the settings owner when the shared browser changes account
     });
     expect(outcomes).toEqual(['account_changed', 'account_changed']);
     expect(await second.post('/api/neconyan-conversation/store/get')).toEqual(beforeB);
+    await startupRead.finished;
     await page.close();
     await first.post('/api/users/login', { handle: 'default-user', password: '' });
     expect(await first.post('/api/neconyan-conversation/store/get')).toEqual(beforeA);
