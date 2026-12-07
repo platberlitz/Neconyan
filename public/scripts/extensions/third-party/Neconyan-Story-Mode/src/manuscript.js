@@ -10,7 +10,7 @@
  * (`outline` and `beats`); no prose is ever copied there.
  */
 import * as api from './api.js';
-import { isHomeVisible } from './dom.js';
+import { storyOwnsKey } from './dom.js';
 import { BODY_CLASS, countWords } from './core.js';
 import { getCurrentLocale, translate } from '../../../../i18n.js';
 import { formatLocalizedCount } from '../../../../localization-format.js';
@@ -819,22 +819,13 @@ function bindManuscript() {
         }
     }, { signal });
     document.addEventListener('keydown', (event) => {
-        if (isHomeVisible()) return;
+        if (event.key !== 'Escape' && event.key !== 'Enter') return;
         const input = event.target instanceof Element ? event.target.closest('[data-sbstory-rename]') : null;
-        if (!input) {
-            if (event.key === 'Escape' && draft) {
-                event.preventDefault();
-                closeDraft();
-            }
-            return;
-        }
-        if (event.key === 'Enter') {
-            event.preventDefault();
-            commitRename(input, false);
-        } else if (event.key === 'Escape') {
-            event.preventDefault();
-            commitRename(input, true);
-        }
+        const dismissDraft = !input && draft && event.key === 'Escape';
+        if ((!input && !dismissDraft) || !storyOwnsKey(event)) return;
+        event.preventDefault();
+        if (dismissDraft) closeDraft();
+        else commitRename(input, event.key === 'Escape');
     }, { signal });
     document.addEventListener('focusout', (event) => {
         const input = event.target instanceof Element ? event.target.closest('[data-sbstory-rename]') : null;

@@ -14,7 +14,7 @@
 import * as api from './api.js';
 import { BODY_CLASS, FONT_SIZE_BOUNDS } from './core.js';
 import { WIDTH_BOUNDS, clampWidth, readLayout, writeLayout } from './layout-store.js';
-import { button as menuButton, floatRoot, hideFloat, isFloatOpen, isHomeVisible, onDismiss, placeFixed, showFloat } from './dom.js';
+import { button as menuButton, floatRoot, hideFloat, isFloatOpen, isHomeVisible, onDismiss, placeFixed, showFloat, storyOwnsKey } from './dom.js';
 import {
     FONT_STACKS, LINE_HEIGHTS, PAGE_WIDTHS, PAPERS, PARAGRAPH_STYLES, PAPER_TONES,
     paperCss, pickPaper, resolvePaper,
@@ -213,7 +213,10 @@ function buildHeader() {
     const zenToggle = button('sbstory-zen-toggle', 'fa-moon', 'Zen', { 'aria-pressed': 'false', title: 'Zen Focus Mode: hide both side panes' });
     zenToggle.addEventListener('click', () => setZen(!isZen()));
     const paperToggle = button('sbstory-paper-toggle', 'fa-font', 'Paper & Type', { 'aria-controls': STUDIO_MOUNTS.popover, 'aria-expanded': 'false' });
-    paperToggle.addEventListener('click', () => setPopover(!view.popover));
+    paperToggle.addEventListener('click', () => {
+        if (!view.popover && !storyOwnsKey()) paperToggle.focus({ preventScroll: true });
+        setPopover(!view.popover);
+    });
     const promptsButton = button('sbstory-prompts-button', 'fa-layer-group', 'Prompt Blocks', { title: 'Prompt Blocks: the notes added to every story request' });
     promptsButton.addEventListener('click', () => runAction('onPromptBlocks'));
     const wizardButton = button('sbstory-wizard-button', 'fa-wand-magic-sparkles', 'Story Wizard', { title: 'Story Wizard: set up a story by answering a few questions' });
@@ -385,7 +388,7 @@ export function mountStudio() {
     sheld.insertBefore(binderHandle, chat ?? null);
     sheld.append(inspectorHandle, inspector, scrim);
     document.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape' && view.popover && !isHomeVisible()) {
+        if (event.key === 'Escape' && view.popover && storyOwnsKey(event)) {
             event.preventDefault();
             setPopover(false);
             document.getElementById('sbstory-paper-toggle')?.focus();

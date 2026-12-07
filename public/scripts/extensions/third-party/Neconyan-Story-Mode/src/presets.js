@@ -6,7 +6,7 @@
  * Role routing is stored in Story Mode's own extension settings and read by api.getRoleBinding().
  */
 import * as api from './api.js';
-import { button, floatRoot, hideFloat, isFloatOpen, onDismiss, placeFixed, showFloat } from './dom.js';
+import { button, floatRoot, hideFloat, isFloatOpen, onDismiss, placeFixed, showFloat, storyOwnsKey } from './dom.js';
 import {
     FOLLOW_ACTIVE_LABEL,
     MAX_TEMPERATURE,
@@ -527,6 +527,7 @@ function toggle(from) {
         close();
         if (same) return;
     }
+    if (!storyOwnsKey()) from.focus({ preventScroll: true });
     open(from);
 }
 

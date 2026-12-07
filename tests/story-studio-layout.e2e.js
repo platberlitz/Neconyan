@@ -47,13 +47,18 @@ async function settleNavigation(page) {
     await waitForAnimationFrames(page);
 }
 
-async function navigateRail(page, destination) {
+async function workspaceRail(page) {
     const rail = page.locator('#neconyan-workspace-rail');
     if (page.viewportSize().width < 769 && await rail.getAttribute('aria-hidden') !== 'false') {
         await page.locator('#sb-hamburger').tap();
         await expect(rail).toHaveAttribute('aria-hidden', 'false');
         await expect(rail).toHaveJSProperty('inert', false);
     }
+    return rail;
+}
+
+async function navigateRail(page, destination) {
+    const rail = await workspaceRail(page);
     if (destination === 'home') {
         await rail.locator('[data-neconyan-route="home"]').click();
         await expect(page.locator(home)).toBeVisible();
@@ -63,6 +68,13 @@ async function navigateRail(page, destination) {
         await expect(page.locator(home)).toBeHidden();
     }
     await settleNavigation(page);
+}
+
+async function expectHiddenStudio(page) {
+    const roots = page.locator(studioRoots);
+    await expect(roots).toHaveCount(6);
+    expect(await roots.evaluateAll(nodes => nodes.filter(node => !node.hidden || node.getClientRects().length)
+        .map(node => node.id || node.dataset.sbstoryResize))).toEqual([]);
 }
 
 async function boxes(page, selectors) {
@@ -115,6 +127,40 @@ async function sendFocusedKey(control, options) {
     }, options);
 }
 
+async function interceptRetry(page) {
+    const retry = page.locator('#sbstory-retry');
+    await retry.evaluate(button => {
+        button.dataset.testClicks = '0';
+        button.addEventListener('click', event => {
+            event.stopImmediatePropagation();
+            button.dataset.testClicks = String(Number(button.dataset.testClicks) + 1);
+        }, { capture: true });
+    });
+    return retry;
+}
+
+// Listen at the actual target. An opening workspace may leave focus on the body.
+async function pressAtFocus(page, key, code, control) {
+    if (control) {
+        await control.focus();
+        await expect(control).toBeFocused();
+    }
+    const probe = await page.evaluateHandle(code => {
+        const target = document.activeElement;
+        let received;
+        const record = event => { if (event.code === code && event.target === target) received = event; };
+        target.addEventListener('keydown', record, true);
+        return () => {
+            target.removeEventListener('keydown', record, true);
+            return { focus: target.id || target.tagName, delivered: Boolean(received), prevented: received?.defaultPrevented };
+        };
+    }, code);
+    await page.keyboard.press(key);
+    const result = await probe.evaluate(read => read());
+    await probe.dispose();
+    return result;
+}
+
 for (const width of [393, 1280]) {
     const phone = width === 393;
     test.describe(`Story Studio layout at ${width}px`, () => {
@@ -144,10 +190,7 @@ for (const width of [393, 1280]) {
             await navigateRail(page, 'roleplay');
 
             const checkInactive = async () => {
-                const roots = page.locator(studioRoots);
-                await expect(roots).toHaveCount(6);
-                expect(await roots.evaluateAll(nodes => nodes.filter(node => !node.hidden || node.getClientRects().length)
-                    .map(node => node.id || node.dataset.sbstoryResize))).toEqual([]);
+                await expectHiddenStudio(page);
                 await expect(page.locator('#sbstory-bar')).toBeHidden();
                 await expect(page.locator('#sbstory-prewrite-tray')).toBeHidden();
                 expect(await page.locator('body').evaluate(body => [
@@ -205,6 +248,172 @@ for (const width of [393, 1280]) {
             await expect(picker).toBeVisible();
         });
 
+        test('yields Story keys to foreground panels', async ({ page }) => {
+            await openNavigationChat(page);
+            await navigateRail(page, 'story');
+            const composer = page.locator('#send_textarea');
+            const body = page.locator('body');
+            const retry = await interceptRetry(page);
+            const submissions = [];
+            page.on('request', request => {
+                const path = new URL(request.url()).pathname;
+                if (request.method() === 'POST' && /\/(?:generate|jobs\/submit|scratchpad\/send)$/.test(path)) submissions.push(path);
+            });
+            const checkRetry = async (label, expectedIncrement, control) => {
+                const before = Number(await retry.getAttribute('data-test-clicks'));
+                const key = await pressAtFocus(page, 'Alt+r', 'KeyR', control);
+                const after = Number(await retry.getAttribute('data-test-clicks'));
+                const detail = label + ' focused ' + key.focus + ', Retry count ' + before + ' → ' + after;
+                test.info().annotations.push({ type: 'Keyboard focus', description: detail });
+                expect(after - before, detail).toBe(expectedIncrement);
+                if (!expectedIncrement) expect(key.delivered, detail).toBe(true);
+                await expect(body).toHaveClass(/\bsbstory\b/);
+            };
+            const chooseRoute = async name => (await workspaceRail(page)).locator('[data-neconyan-route="' + name + '"]').click();
+            const blurToBody = async control => {
+                await control.blur();
+                await expect(body).toBeFocused();
+            };
+
+            await expect(page.locator('.sbstory-float:not([hidden])')).toHaveCount(0);
+            await checkRetry('Story composer', 1, composer);
+            await blurToBody(composer);
+            await checkRetry('Story body', 1);
+
+            const settings = page.locator('#user-settings-block');
+            const settingsTab = settings.locator('.sb-settings-tab-btn:visible').first();
+            await chooseRoute('settings');
+            await expect(settings).toHaveClass(/openDrawer/);
+            await expect(settingsTab).toBeVisible();
+            await checkRetry('Opening Settings', 0);
+            await checkRetry('Settings tab', 0, settingsTab);
+            await page.keyboard.press('Escape');
+            await expect(settings).toBeHidden();
+
+            const notes = page.locator('#neconyan-notes');
+            const notesClose = notes.locator('.notes-close');
+            const gate = Promise.withResolvers();
+            const started = Promise.withResolvers();
+            await page.route('**/api/notebooks/list', async route => {
+                started.resolve();
+                await gate.promise;
+                await route.continue();
+            }, { times: 1 });
+            try {
+                await chooseRoute('notes');
+                await expect(notes).toBeVisible();
+                await started.promise;
+                expect(await notes.getAttribute('data-layout') || '').toBe('');
+                await checkRetry('Opening Notebooks with list pending', 0);
+            } finally {
+                gate.resolve();
+            }
+            await expect(notes).toHaveAttribute('data-layout', phone ? 'phone' : 'full');
+            await checkRetry('Notebooks control', 0, notesClose);
+            await blurToBody(notesClose);
+            await checkRetry('Full-width Notebooks with body focus', 0);
+            await notesClose.click();
+            await expect(notes).toBeHidden();
+
+            const scratchpad = page.locator('#neconyan-scratchpad');
+            const back = scratchpad.getByRole('button', { name: 'Back to chat', exact: true });
+            await chooseRoute('scratchpad');
+            await expect(back).toBeVisible();
+            if (!phone && await scratchpad.getAttribute('data-layout') !== 'beside') {
+                await scratchpad.locator('.scratchpad-layout-toggle').click();
+            }
+            await expect(scratchpad).toHaveAttribute('data-layout', phone ? 'phone' : 'beside');
+            await checkRetry('Scratchpad control', 0, back);
+            if (!phone) {
+                await checkRetry('Story beside Scratchpad', 1, composer);
+                await checkRetry('Back in Scratchpad', 0, back);
+            }
+            await back.click();
+            await expect(scratchpad).toBeHidden();
+            await checkRetry('Story after Back to chat', 1, composer);
+
+            if (!phone) {
+                const passage = page.locator('#chat > .mes').nth(1);
+                await passage.hover();
+                await passage.locator('.extraMesButtonsHint').click();
+                const menu = passage.locator('.extraMesButtons');
+                await expect(menu).toBeVisible();
+                await checkRetry('Host message actions', 0, menu.locator('.mes_save_note'));
+                await page.keyboard.press('Escape');
+                await expect(menu).toBeHidden();
+            }
+
+            // Keep the drawer opener identical for the ordinary Escape and the one over Connection.
+            const openSettings = async () => {
+                await composer.focus();
+                await page.evaluate(() => window.NeconyanShell.openTab('right', 'settings'));
+                await expect(settingsTab).toBeVisible();
+            };
+            const closeSettings = async () => {
+                const key = await pressAtFocus(page, 'Escape', 'Escape', settingsTab);
+                expect(key.delivered, 'Escape reached the Settings control').toBe(true);
+                await expect(settings).toBeHidden();
+                await waitForAnimationFrames(page);
+                const restored = await page.evaluate(() => document.activeElement.id || document.activeElement.tagName);
+                return { key, restored };
+            };
+            await openSettings();
+            const ordinaryEscape = await closeSettings();
+            const connection = page.locator('.sbstory-route');
+            await page.locator('.sbstory-route-trigger:visible').first().click();
+            await expect(connection).toBeVisible();
+            await openSettings();
+            await expect(connection).toHaveJSProperty('hidden', false);
+            expect(await closeSettings()).toEqual(ordinaryEscape);
+            await expect(connection).toBeVisible();
+            const connectionControl = connection.locator('button:visible:enabled, select:visible:enabled').first();
+            await connectionControl.focus();
+            await expect(connectionControl).toBeFocused();
+            await page.keyboard.press('Escape');
+            await expect(connection).toBeHidden();
+
+            if (!phone) {
+                await expect(settings).toBeHidden();
+                const railSettings = (await workspaceRail(page)).locator('[data-neconyan-route="settings"]');
+                for (const [trigger, tool] of [
+                    ['.sbstory-route-trigger:visible', '.sbstory-route'],
+                    ['#sbstory-paper-toggle', '#sbstory-paper-popover'],
+                ]) {
+                    await railSettings.focus();
+                    await expect(railSettings).toBeFocused();
+                    await page.locator(trigger).first().click();
+                    const surface = page.locator(tool);
+                    await expect(surface).toBeVisible();
+                    const focus = await page.evaluate(() => {
+                        const node = document.activeElement;
+                        return node.id || node.dataset.neconyanRoute || node.getAttribute('aria-label') || node.className || node.tagName;
+                    });
+                    const detail = trigger + ' opened with focus on ' + focus;
+                    test.info().annotations.push({ type: 'Keyboard focus', description: detail });
+                    await page.keyboard.press('Escape');
+                    await expect(surface, detail).toBeHidden();
+                }
+            }
+
+            await expect(composer).toHaveValue(draft);
+            expect(await chatContents(page)).toEqual(passages);
+            expect(submissions).toEqual([]);
+        });
+
+        test('hides Studio panes on direct exits to Conversation and Meower', async ({ page }) => {
+            await openNavigationChat(page);
+            for (const [mode, surface] of [['conversation', '#sb_conversation_stage'], ['meower', '.sbtw-shell']]) {
+                await navigateRail(page, 'story');
+                const binder = page.locator('#sbstory-binder');
+                if (phone && !await binder.isVisible()) await page.locator('#sbstory-binder-toggle').tap();
+                await expect(binder).toBeVisible();
+                await navigateRail(page, mode);
+                await expect(page.locator(surface)).toBeVisible();
+                await expect(page.locator('body')).not.toHaveClass(/\bsbstory\b/);
+                await expectHiddenStudio(page);
+            }
+        });
+
         test('keeps Home full width over Story Mode', async ({ page }) => {
             await page.route('**/api/settings/get', async route => {
                 const response = await route.fetch();
@@ -243,14 +452,7 @@ for (const width of [393, 1280]) {
             await expect(binder).toBeVisible();
             const savedLayout = await layout(page);
             const composer = page.locator('#send_textarea');
-            const retry = page.locator('#sbstory-retry');
-            await retry.evaluate(button => {
-                button.dataset.testClicks = '0';
-                button.addEventListener('click', event => {
-                    event.stopImmediatePropagation();
-                    button.dataset.testClicks = String(Number(button.dataset.testClicks) + 1);
-                }, { capture: true });
-            });
+            const retry = await interceptRetry(page);
             await expect(page.locator('.sbstory-float:not([hidden])')).toHaveCount(0);
             await sendFocusedKey(page.locator('#sbstory-binder-toggle'), retryKey);
             await expect(retry).toHaveAttribute('data-test-clicks', '1');

@@ -3,6 +3,7 @@
 // top and left inside the visual viewport, so a phone keyboard or Safari's toolbar never clips it.
 
 import { setUiVisibility } from '../../../../ui-motion.js';
+import { BODY_CLASS } from './core.js';
 
 /** Every floating surface carries this class. The host lists it among its exempt press targets. */
 export const FLOAT_CLASS = 'sbstory-float';
@@ -14,6 +15,36 @@ const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'TEXTAREA', 'INPUT', '
 
 export function isHomeVisible() {
     return document.body.classList.contains('neconyan-home-visible');
+}
+
+const STORY_KEY_TARGETS = [
+    '#sheld > :is(#sbstory-studio-header, #sbstory-binder, #sbstory-inspector, [data-sbstory-resize], #sbstory-scrim)',
+    '#sheld :is(#sbstory-bar, #sbstory-prewrite-tray, #sbstory-beat-draft, #send_form)',
+    'body > .sbstory-float',
+    '#chat .mes :is(.mes_text, .mes_edit, #curEditTextarea, .mes_edit_buttons, [class^="sbstory-"], [class*=" sbstory-"])',
+].join(', ');
+
+const INACTIVE_SURFACE = '[hidden], [inert], [aria-hidden="true"], [data-ui-closing="true"], dialog:not([open])';
+
+/** Checks the event target, or current focus when opening a tool. A split workspace needs an explicit target. */
+export function storyOwnsKey(event) {
+    const body = document.body;
+    if (!body.classList.contains(BODY_CLASS) || isHomeVisible() || document.querySelector('#sheld[inert], dialog[open]')) return false;
+    if (body.classList.contains('neconyan-rail-drawer-open') && !document.querySelector('#neconyan-workspace-rail[data-ui-closing="true"]')) return false;
+
+    let splitWorkspace = false;
+    for (const panel of document.querySelectorAll('body > section[data-layout], .drawer-content.openDrawer, [aria-modal="true"]')) {
+        if (panel.closest(INACTIVE_SURFACE)) continue;
+        const visible = panel.checkVisibility?.({ visibilityProperty: true }) ?? (panel.getClientRects().length > 0);
+        if (!visible) continue;
+        const beside = panel.dataset.layout === 'beside' && panel.dataset.writingFullscreen !== 'true';
+        const pinned = panel.classList.contains('pinnedOpen') && !panel.classList.contains('sb-character-editor-fullscreen');
+        if (!beside && !pinned) return false;
+        splitWorkspace = true;
+    }
+    const target = event?.target instanceof Element ? event.target : document.activeElement;
+    if (!target || target === body || target === document.documentElement) return !splitWorkspace;
+    return !target.closest(INACTIVE_SURFACE) && (target.matches('#chat, #chat > .mes') || Boolean(target.closest(STORY_KEY_TARGETS)));
 }
 
 // ---------------------------------------------------------------- element building
@@ -169,7 +200,7 @@ export function onDismiss(node, dismiss, { anchors = [], escape = true } = {}) {
     }, options);
     if (escape) {
         document.addEventListener('keydown', (event) => {
-            if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented || isHomeVisible()) return;
+            if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented || !storyOwnsKey(event)) return;
             event.preventDefault();
             event.stopImmediatePropagation();
             dismiss('escape');

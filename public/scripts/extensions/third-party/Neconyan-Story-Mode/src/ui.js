@@ -4,7 +4,7 @@
  * the settings drawer. The manuscript look itself is style.css under body.sbstory.
  */
 import * as api from './api.js';
-import { isHomeVisible } from './dom.js';
+import { storyOwnsKey } from './dom.js';
 import { openRoleRouting } from './presets.js';
 import { getCurrentLocale, t, translate } from '../../../../i18n.js';
 import { formatLocalizedCount } from '../../../../localization-format.js';
@@ -878,11 +878,12 @@ export function bindEscapeSave() {
         if (hint) hint.textContent = rewriteContextHint();
     }, { signal: listenerController.signal });
     document.addEventListener('keydown', (event) => {
-        if (event.isComposing || !document.body.classList.contains(BODY_CLASS) || isHomeVisible()) {
-            return;
-        }
-        const popupOpen = Boolean(document.querySelector('dialog[open]'));
-        if (popupOpen) {
+        if (event.isComposing) return;
+        const editButton = event.key === ' ' && event.target instanceof Element ? event.target.closest('.mes_edit') : null;
+        // Windows reports AltGr as Ctrl+Alt when typing international characters.
+        const altCommand = event.altKey && !event.metaKey && (event.key === 'Enter' || (!event.ctrlKey && HOTKEY_BUTTONS[event.code]));
+        const swipeKey = (event.key === 'ArrowLeft' || event.key === 'ArrowRight') && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+        if ((!editButton && !altCommand && !swipeKey && event.key !== 'Escape') || !storyOwnsKey(event)) {
             return;
         }
         // A Studio surface is open over the page (the selection tools, a preview card, the connection popover).
@@ -892,14 +893,13 @@ export function bindEscapeSave() {
         if (document.querySelector('.sbstory-float:not([hidden]):not([data-ui-closing="true"])')) {
             return;
         }
-        const editButton = event.target instanceof Element ? event.target.closest('.mes_edit') : null;
-        if (event.key === ' ' && editButton && !editButton.classList.contains('disabled') && !event.altKey && !event.ctrlKey && !event.metaKey) {
+        if (editButton && !editButton.classList.contains('disabled') && !event.altKey && !event.ctrlKey && !event.metaKey) {
             event.preventDefault();
             event.stopImmediatePropagation();
             editButton.click();
             return;
         }
-        if (event.altKey && !event.metaKey) {
+        if (altCommand) {
             if (event.key === 'Enter') {
                 event.preventDefault();
                 event.stopImmediatePropagation();
@@ -908,19 +908,15 @@ export function bindEscapeSave() {
                 }
                 return;
             }
-            // Ctrl+Alt is how Windows reports AltGr, which international layouts use to type ordinary characters.
-            const buttonId = event.ctrlKey ? null : HOTKEY_BUTTONS[event.code];
-            if (buttonId) {
-                event.preventDefault();
-                event.stopImmediatePropagation();
-                document.getElementById(buttonId)?.click();
-                return;
-            }
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            document.getElementById(HOTKEY_BUTTONS[event.code])?.click();
+            return;
         }
         // The host swipes the whole last block on a bare ArrowLeft/ArrowRight; in a manuscript that is a stray keypress away from losing a passage.
         // The studio's tab list moves between tabs with the same keys and keeps them from the host itself.
         const onStudioTab = event.target instanceof Element && Boolean(event.target.closest('.sbstory-tab[role="tab"]'));
-        if (!onStudioTab && (event.key === 'ArrowLeft' || event.key === 'ArrowRight') && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && composerIdle()) {
+        if (swipeKey && !onStudioTab && composerIdle()) {
             event.stopImmediatePropagation();
             return;
         }

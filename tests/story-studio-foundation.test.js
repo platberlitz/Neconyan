@@ -324,8 +324,12 @@ describe('Story Studio shell contract', () => {
         expect(studio).toContain('\'aria-selected\': tab.id === view.tab ? \'true\' : \'false\'');
         expect(studio).toContain('event.preventDefault();\n    event.stopPropagation();\n    const tab = INSPECTOR_TABS[next];');
         const ui = source('src/ui.js');
-        const guard = ui.indexOf('if (!onStudioTab && (event.key === \'ArrowLeft\' || event.key === \'ArrowRight\')');
-        expect(guard).toBeGreaterThan(ui.indexOf('closest(\'.sbstory-tab[role="tab"]\')'));
+        const swipeKey = ui.indexOf('const swipeKey = (event.key === \'ArrowLeft\' || event.key === \'ArrowRight\') && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey;');
+        const tab = ui.indexOf('const onStudioTab = event.target instanceof Element && Boolean(event.target.closest(\'.sbstory-tab[role="tab"]\'))');
+        const guard = ui.indexOf('if (swipeKey && !onStudioTab && composerIdle()) {\n            event.stopImmediatePropagation();');
+        expect(swipeKey).toBeGreaterThan(-1);
+        expect(tab).toBeGreaterThan(swipeKey);
+        expect(guard).toBeGreaterThan(tab);
         // The close chip of each pane closes it.
         expect(studio).toContain('export function closePane(side)');
         expect(studio).toContain('node.addEventListener(\'click\', () => closePane(side))');
