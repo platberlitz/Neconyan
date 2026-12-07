@@ -8,7 +8,8 @@ import { getChatImageTokenCost } from '../../public/scripts/chat-prompt-tokens.j
 import { readArtifact, writeArtifact } from '../jobs/artifacts.js';
 import { registerHandler } from '../jobs/runner.js';
 import { explicitRetryRecovery, getJob, setJobResume, updateJob } from '../jobs/store.js';
-import { assertRoleplaySourceLocked, followRoleplayAppendSourceLocked, readRoleplayEntityLocked } from './roleplay-source.js';
+import { followRoleplaySourceLocked, readRoleplayChatLocked, readRoleplayEntityLocked } from './roleplay-source.js';
+import { roleplayFollowRecordsHash } from './roleplay-chat-follow.js';
 import { runChatProfile } from './service.js';
 import { createMacroEnvironment } from '../macros/index.js';
 import { admittedRoleplayChatLocator, applyRoleplayJobEffect, assertRoleplayCandidateOwner, completeRoleplayCandidateJob, readRoleplayJobResult, roleplayHidingModels } from '../roleplay-jobs.js';
@@ -160,31 +161,18 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
     if (job.type === 'roleplay.candidate') {
         assertRoleplayCandidateOwner(base, account, { operationKey: roleplay.operationKey, jobId: job.id });
     }
+    // Every check follows a save that leaves the accepted chat's reply input unchanged, such as Dialogue Colors
+    // recolouring an earlier message or writing its chat metadata while this reply is written.
+    const assertSourceLocked = lease => followRoleplaySourceLocked(lease, source,
+        { effect, followHash: request.worldInfo?.chatFollowHash }).saved;
     const assertSource = () => {
         signal.throwIfAborted();
-        return withRoleplayAccount(base, account, lease => assertRoleplaySourceLocked(lease, source, { effect }));
-    };
-    // Thinking recovery, Agents, translation and speech run after the main reply while the browser can still
-    // save the chat, for example when Dialogue Colors recolours an earlier message. An append reply follows such
-    // a save when it adds no message; replySnapshot carries the followed source to every later check.
-    const replySnapshot = request.worldInfo ? { ...request.worldInfo } : request.worldInfo;
-    const followsChatSaves = effect === 'append' && Number.isSafeInteger(request.worldInfo?.savedChatLength);
-    const assertReplySourceLocked = lease => {
-        if (!followsChatSaves) return assertRoleplaySourceLocked(lease, source, { effect });
-        const followed = followRoleplayAppendSourceLocked(lease, replySnapshot.source, { savedChatLength: replySnapshot.savedChatLength });
-        replySnapshot.source = followed.source;
-        return followed.saved;
-    };
-    const assertReplySource = () => {
-        signal.throwIfAborted();
-        return withRoleplayAccount(base, account, assertReplySourceLocked);
+        return withRoleplayAccount(base, account, assertSourceLocked);
     };
     const assertReplyInputs = () => {
-        assertReplySource();
-        assertRoleplayWorldInfoCurrent(base, replySnapshot, { chatSaved: replySnapshot.source !== request.worldInfo.source });
+        assertSource();
+        assertRoleplayWorldInfoCurrent(base, request.worldInfo);
     };
-    // The saved records the post-reply Agents read; the delivery checks their proofs against these.
-    let agentRecords = null;
     const readProviderResult = step => {
         const saved = step && readArtifact(directories, job.id, step);
         // Horde saves the task id before polling and stores its answer separately.
@@ -245,7 +233,22 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
             // A routine chat save during an append reply must not skip recovery: the completed thinking is the
             // only copy of the reply, and the kept-reply writer places it at the end of the saved chat. Any other
             // source change, or a new message, still uses the old conflict path.
-            const current = assertReplySource();
+            let current;
+            let sourceChanged = null;
+            try {
+                current = assertSource();
+            } catch (error) {
+                if (effect !== 'append' || error?.code !== 'ROLEPLAY_SOURCE_CHANGED' || error?.reason !== 'chat-saved') throw error;
+                try {
+                    current = withRoleplayAccount(base, account, lease =>
+                        readRoleplayChatLocked(lease, source.locator, { enrolMissing: false }));
+                } catch {
+                    throw error;
+                }
+                const savedLength = request.worldInfo.savedChatLength;
+                if (Number.isSafeInteger(savedLength) && current.records.length - 1 !== savedLength) throw error;
+                sourceChanged = error;
+            }
             // An explicit Continue, or an automatic continuation of an earlier turn, writes only the missing suffix.
             const workflowPrefix = request.workflowCandidate ? readWorkflowContinuationPrefix({ directories, job }) : null;
             const continuation = effect === 'continue' || workflowPrefix !== null;
@@ -253,13 +256,15 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
             const continuationPrefix = workflowPrefix ?? (effect === 'continue' ? String(current.records[source.message.index + 1].mes ?? '') : '');
             publishRoleplayPreview(context, { stage: 'agents', text: '', reasoning: thinkingOnly.reasoning, reasoning_finished: true,
                 generation: result.generation });
-            const recovery = await runRoleplayThinkingRecovery(context, { base, snapshot: replySnapshot,
+            const recovery = await runRoleplayThinkingRecovery(context, { base, snapshot: request.worldInfo,
                 records: selectRoleplayPromptRecords(current.records, source, effect, roleplayGroupViewer(request.worldInfo)), metadataRecords: current.records,
                 reasoning: thinkingOnly.reasoning, generationType: request.worldInfo.global.trigger, binding: request.binding,
                 continuation, continuationPrefix, toolResults: formatToolResults(readRoleplayPromptContributions({ directories, job }).history),
                 macros: savedRoleplayMacroSnapshot(request.worldInfo, selectRoleplayPromptRecords(current.records, source, effect, roleplayGroupViewer(request.worldInfo))),
                 activeLore: roleplayAgentLoreText(selection), mewmory: readAgentMewmory(), assistantName: request.characterName,
-                assertCurrent: assertReplyInputs,
+                assertCurrent: sourceChanged ? () => {
+                    signal.throwIfAborted();
+                } : assertReplyInputs,
                 generate: generateAgent, resolvePresetProfile: promptBackend, agentCache,
                 presetPrompts: readArtifact(directories, job.id, 'roleplay-prompt')?.presetPrompts });
             if (recovery?.text) {
@@ -407,8 +412,7 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
                 for (const [key, value] of agentCache) acceptedAgents.set(key, value);
             };
             const runAgents = async (republish = false, announce = true, cache = agentCache) => {
-                const current = assertReplySource();
-                agentRecords = current.records;
+                const current = assertSource();
                 let records = selectRoleplayPromptRecords(current.records, source, effect, roleplayGroupViewer(request.worldInfo));
                 if (output.captions) records = applyCaptionRecords(records, request.worldInfo.captions.items, output.captions);
                 if (output.inputTranslation) {
@@ -421,14 +425,24 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
                 // Continue rewrites the whole message, including every earlier automatic chunk and Agent rewrite.
                 const continued = effect === 'continue' && request.workflowCandidate ? readWorkflowContinuedText({ directories, job }) : null;
                 const value = effect === 'continue' ? (continued ?? String(current.records[source.message.index + 1].mes ?? '')) + output.text : message.mes ?? output.text;
-                const baseData = { intentHash: roleplayHash(job.intent), recordsHash: roleplayHash(records), value };
-                const baseProof = { ...baseData, hash: roleplayHash(baseData) };
-                withRoleplayAccount(base, account, () => {
+                // The proof leaves out Dialogue Colors markup, so a retry after a recolour matches it. A job saved
+                // before that may hold the exact records hash.
+                const baseProofFor = recordsHash => {
+                    const baseData = { intentHash: roleplayHash(job.intent), recordsHash, value };
+                    return { ...baseData, hash: roleplayHash(baseData) };
+                };
+                const baseProof = withRoleplayAccount(base, account, () => {
+                    const fresh = baseProofFor(roleplayFollowRecordsHash(records));
                     const previous = readArtifact(directories, job.id, 'roleplay-agent-output-base');
-                    if (previous !== undefined && roleplayHash(previous) !== roleplayHash(baseProof)) throw roleplayError('ROLEPLAY_AGENT_RECOVERY', 'The saved Agent response source changed.', 409);
-                    if (previous === undefined) writeArtifact(directories, job.id, 'roleplay-agent-output-base', baseProof);
+                    if (previous === undefined) {
+                        writeArtifact(directories, job.id, 'roleplay-agent-output-base', fresh);
+                        return fresh;
+                    }
+                    const accepted = [fresh, baseProofFor(roleplayHash(records))].find(proof => roleplayHash(previous) === roleplayHash(proof));
+                    if (!accepted) throw roleplayError('ROLEPLAY_AGENT_RECOVERY', 'The saved Agent response source changed.', 409);
+                    return accepted;
                 });
-                const options = { base, snapshot: replySnapshot, records, metadataRecords: current.records, binding: request.binding, mewmory: readAgentMewmory(), continuationChunk: workflowChunk && effect !== 'continue',
+                const options = { base, snapshot: request.worldInfo, records, metadataRecords: current.records, binding: request.binding, mewmory: readAgentMewmory(), continuationChunk: workflowChunk && effect !== 'continue',
                     activeLore: roleplayAgentLoreText(selection), agentCache: cache,
                     macros: savedRoleplayMacroSnapshot(request.worldInfo, records), generationType: request.worldInfo.global.trigger,
                     assistantName: request.characterName, assertCurrent: () => freshness(), generate: generateAgent,
@@ -546,8 +560,8 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
         if (!blocked && request.worldInfo?.translation && !roleplayAgentsStoppedByOwner(context)) {
             publishRoleplayPreview(context, { stage: 'translating' });
             try {
-                await withRoleplayAgentStop(context, scoped => translateIncomingRoleplayOutput(scoped, { base, snapshot: replySnapshot,
-                    effect: { type: effect }, output, assertSource: assertReplySource, assertCurrent: assertReplyInputs,
+                await withRoleplayAgentStop(context, scoped => translateIncomingRoleplayOutput(scoped, { base, snapshot: request.worldInfo,
+                    effect: { type: effect }, output, assertSource: assertSource, assertCurrent: assertReplyInputs,
                     fetchImpl: translationFetch ?? fetch }), { ownerOnly: true });
             } catch (error) {
                 // The main reply is already paid for. Translation is an optional
@@ -564,13 +578,13 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
         if (!blocked && request.worldInfo?.speech && !roleplayAgentsStoppedByOwner(context)) {
             publishRoleplayPreview(context, { stage: 'speech' });
             try {
-                const speechRecords = assertReplySource().records;
+                const speechRecords = assertSource().records;
                 const message = output.message ?? output.messages?.[0] ?? output;
                 const text = effect === 'continue' ? output.continuedText ?? String(speechRecords[source.message.index + 1].mes ?? '') + output.text : message.mes ?? output.text;
                 const narration = await withRoleplayAgentStop(context, scoped => generateSavedSpeech(scoped, { effectId: 'roleplay', policy: request.worldInfo.speech, account,
                     text, displayText: message.extra?.display_text || '', speaker: { name: request.characterName, avatar: request.worldInfo.avatar },
                     snapshot: { macros: savedRoleplayMacroSnapshot(request.worldInfo, selectRoleplayPromptRecords(speechRecords, source, effect, roleplayGroupViewer(request.worldInfo))) },
-                    assertSourceLocked: assertReplySourceLocked,
+                    assertSourceLocked,
                 }, speechDependencies), { ownerOnly: true });
                 if (narration) message.extra = { ...message.extra, server_narration: narration };
             } catch (error) {
@@ -602,7 +616,7 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
         signal.throwIfAborted();
         const hiding = blocked ? null : await prepareReplyHiding(directories, base, account, source, request, job.id);
         return { result: applyRoleplayJobEffect(base, account, { operationKey: roleplay.operationKey, jobId: job.id, output }, host,
-            { hiding, followChatSaves: followsChatSaves, agentRecords }) };
+            { hiding, followChatSaves: true }) };
     };
     const saved = readArtifact(directories, job.id, 'roleplay-output');
     if (saved !== undefined) {
@@ -611,7 +625,7 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
         }
         const result = applyRoleplayJobEffect(base, account, { operationKey: roleplay.operationKey, jobId: job.id, output: saved },
             host, { hiding: saved.blockedProof ? null : await prepareReplyHiding(directories, base, account, source, request, job.id),
-                followChatSaves: followsChatSaves });
+                followChatSaves: true });
         return { result };
     }
     const providerReference = readArtifact(directories, job.id, 'roleplay-main-provider');
@@ -729,7 +743,7 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
             assertRoleplayWorldInfoCurrent(base, request.worldInfo);
         }
         if (request.serverPrompt) characterScope = withRoleplayAccount(base, account, lease => {
-            assertRoleplaySourceLocked(lease, source, { effect });
+            assertSourceLocked(lease);
             const character = readRoleplayEntityLocked(lease, 'character', request.worldInfo.avatar);
             if (roleplayHash({ instanceId: character.instanceId, revision: character.revision, rawHash: character.rawHash })
                 !== roleplayHash(request.worldInfo.character)) {
@@ -910,6 +924,7 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
     }
     const promptSource = request.serverPrompt ? assertSource() : null;
     const promptHash = promptSource && roleplayHash(promptSource.records);
+    const promptFollowHash = promptSource && roleplayFollowRecordsHash(promptSource.records);
     if (promptSource && (request.worldInfo.speakerNames.character !== request.characterName
         || (request.userName && request.worldInfo.speakerNames.user !== request.userName))) {
         throw roleplayError('ROLEPLAY_SOURCE_CHANGED', 'The saved Roleplay speaker names differ from the accepted prompt.', 409);
@@ -973,7 +988,7 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
         { tokenizer: request.worldInfo.tokenizer, signal, modelOverride: request.modelOverride }) : null;
     const memoryAccess = operation => withRoleplayAccount(base, account, lease => {
         signal.throwIfAborted();
-        assertRoleplaySourceLocked(lease, source, { effect });
+        assertSourceLocked(lease);
         return operation();
     });
     let memory;
@@ -1317,7 +1332,8 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
     }
     const beforeDispatch = () => {
         const current = assertSource();
-        if (promptHash && roleplayHash(current.records) !== promptHash) {
+        // A Dialogue Colors recolour leaves the prompt's words as they were, so it may land before dispatch.
+        if (promptFollowHash && roleplayFollowRecordsHash(current.records) !== promptFollowHash) {
             throw roleplayError('ROLEPLAY_SOURCE_CHANGED', 'The saved Roleplay prompt history changed before dispatch.', 409);
         }
         if (worldInfo) assertRoleplayWorldInfoCurrent(base, request.worldInfo);

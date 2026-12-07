@@ -26,6 +26,7 @@ import { activeRoleplayAuthorNote } from './roleplay-prompt.js';
 import { agentMessageExtra, agentTransformHistory, reconcileAgentTrackerMetadata } from './agent-message-state.js';
 import { beginDiagnosticAgent, endDiagnosticAgent } from '../diagnostic-activity.js';
 import { isRoleplayAgentStop, roleplayAgentsStopped } from './roleplay-agent-stop.js';
+import { roleplayFollowRecords } from './roleplay-chat-follow.js';
 
 const fail = message => roleplayError('ROLEPLAY_AGENT_RECOVERY', message, 409);
 const join = (left, right) => !left ? right : !right ? left : left + (/\n\n$/.test(left) ? '' : /\n$/.test(left) ? '\n' : '\n\n') + right;
@@ -39,6 +40,12 @@ function readPhase(context, account, name, identity) {
     const { hash, ...data } = saved || {};
     if (hash !== roleplayHash(data) || data.identity !== identity) throw fail('The saved Agent phase changed.');
     return saved;
+}
+
+function savedPhaseIdentity(context, account, names, identities) {
+    const saved = withRoleplayAccount({ owner: context.owner, directories: context.directories }, account,
+        () => names.map(name => readArtifact(context.directories, context.job.id, name)?.identity));
+    return identities.find(identity => saved.includes(identity)) ?? identities[0];
 }
 
 function savePhase(context, account, name, data) {
@@ -521,8 +528,14 @@ export async function runRoleplayAgentPostprocessing(context, options) {
     const { base, snapshot, records, value, generationType, macros } = options;
     const originalMetadataRecords = options.metadataRecords ?? records;
     if (!snapshot.agents) return { text: value, extra: {}, metadata: {}, runs: [] };
-    const identity = roleplayHash({ intent: context.job.intent, records, value, generationType });
     const phaseName = options.namespace ? `roleplay-agent-post:${options.namespace}` : 'roleplay-agent-post';
+    // The identity ignores Dialogue Colors markup, so a recolour while the Agents run resumes the same phase.
+    // A job saved before that change resumes with the identity it saved.
+    const identity = savedPhaseIdentity(context, snapshot.account, [phaseName, `${phaseName}:plan`,
+        options.namespace ? `roleplay-agent-lore:${options.namespace}` : 'roleplay-agent-lore'], [
+        roleplayHash({ intent: context.job.intent, records: roleplayFollowRecords(records), value, generationType }),
+        roleplayHash({ intent: context.job.intent, records, value, generationType }),
+    ]);
     const completed = readPhase(context, snapshot.account, phaseName, identity);
     if (completed) return completed;
     const active = activeAgents(context, base, snapshot, options.agentCache);

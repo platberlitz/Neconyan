@@ -9,7 +9,9 @@ import { fixture, png } from './roleplay-transactions-fixture.js';
 
 const { write: writeCard } = await import('../src/character-card-parser.js');
 const { captureChatProfile } = await import('../src/generation/profiles.js');
-const { captureRoleplaySource, readRoleplayChat } = await import('../src/generation/roleplay-source.js');
+const { captureRoleplaySource, captureRoleplayStorageSourceLocked, readRoleplayChat } = await import('../src/generation/roleplay-source.js');
+const { commitSingleChatWriteLocked } = await import('../src/roleplay-lifecycle.js');
+const { roleplayNativeHost } = await import('../src/endpoints/chats.js');
 const { runRoleplayReplyJob } = await import('../src/generation/roleplay-execution.js');
 const { runAssistantToolJob } = await import('../src/generation/assistant-tool-jobs.js');
 const { runPathfinderNotebookJob } = await import('../src/generation/pathfinder-notebook-jobs.js');
@@ -20,10 +22,10 @@ const { getJob, releaseJob, setJobState, updateJob, requestCancellation } = awai
 const { providerStep, readArtifact, writeArtifact } = await import('../src/jobs/artifacts.js');
 const { readNativeMediaJobResult, readNativeMediaJobResultForOwner, withNativeMediaReceipt } = await import('../src/generation/media-jobs.js');
 const { releaseStoppedRoleplayWorkflow } = await import('../src/generation/roleplay-workflow-cancellation.js');
-const { requestRoleplayAgentStop } = await import('../src/generation/roleplay-agent-stop.js');
+const { requestRoleplayAgentStop, roleplayAgentsFailed } = await import('../src/generation/roleplay-agent-stop.js');
 const { publishRoleplayPreview } = await import('../src/generation/roleplay-preview.js');
 const { KEPT_REPLY_ARTIFACT, keepRoleplayReply, preserveInterruptedRoleplayReply, preserveRoleplayWorkflowReply, readWorkflowReplyText, recordWorkflowReplyText } = await import('../src/generation/roleplay-kept-reply.js');
-const { roleplayHash } = await import('../src/roleplay-store.js');
+const { roleplayHash, withRoleplayAccount } = await import('../src/roleplay-store.js');
 const { saveBlockedContinuationProof, verifyBlockedOutputProof } = await import('../src/generation/blocked-output-proof.js');
 const { enableMewmoryHiding } = await import('./mewmory-hiding-fixture.js');
 const { statePath } = await import('../src/mewmory/store.js');
@@ -34,7 +36,7 @@ const controls = { prompts: [{ identifier: 'main', role: 'system', content: '', 
 prompt_order: [{ character_id: 100001, order: [{ identifier: 'main', enabled: true }, { identifier: 'chatHistory', enabled: true }] }],
 function_calling: true };
 
-function prepared(t, effect = 'append', { assistant = false, pathfinder = false, pathfinderSettings = {}, agents = false, recovery = false, rewrite = true, autoSwipe = false, autoContinue = false, continueTarget = 30, bundledMacros = null, history = 0 } = {}) {
+function prepared(t, effect = 'append', { assistant = false, pathfinder = false, pathfinderSettings = {}, agents = false, recovery = false, rewrite = true, tracker = false, autoSwipe = false, autoContinue = false, continueTarget = 30, bundledMacros = null, history = 0 } = {}) {
     const f = fixture(t);
     const dirs = f.scope.directories;
     // Keep small history budgets elsewhere; assistant lifecycle checks include every tool schema.
@@ -64,6 +66,10 @@ function prepared(t, effect = 'append', { assistant = false, pathfinder = false,
             settings: { sidecarEnabled: true, pipelineEnabled: false, enabledLorebooks: ['Manual'], includeContextualLorebooks: false, ...pathfinderSettings } }));
         if (agents && rewrite) fs.writeFileSync(path.join(dirs.inChatAgents, 'rewrite.json'), JSON.stringify({ id: 'rewrite', name: 'Rewrite',
             enabled: true, phase: 'post', prompt: 'REWRITE', postProcess: { enabled: true, promptTransformEnabled: true, promptTransformMaxTokens: 64 } }));
+        if (agents && tracker) fs.writeFileSync(path.join(dirs.inChatAgents, 'tracker.json'), JSON.stringify({ id: 'tracker', name: 'Scene Tracker',
+            enabled: true, phase: 'post', prompt: 'TRACKER', sourceTemplateId: 'tpl-scene-tracker', injection: { order: 4 },
+            postProcess: { enabled: true, type: 'extract', extractVariable: 'scene', extractPattern: '\\[SCENE\\][\\s\\S]*?\\[/SCENE\\]',
+                promptTransformEnabled: true, promptTransformMode: 'append', promptTransformMaxTokens: 64 } }));
         if (recovery) fs.writeFileSync(path.join(dirs.inChatAgents, 'tpl-thinking-reply-recovery.json'), JSON.stringify({ id: 'tpl-thinking-reply-recovery',
             sourceTemplateId: 'tpl-thinking-reply-recovery', name: 'Thinking Reply Recovery', enabled: true, category: 'content', phase: 'post', prompt: 'RECOVER',
             execution: 'inline', settings: {}, injection: { position: 1, depth: 1, role: 0, order: 30, scan: false },
@@ -148,6 +154,66 @@ test('a thinking-only workflow candidate is recovered, rewritten once and commit
     assert.equal(f.records().at(-1).mes, 'Rewritten reply.');
     assert.equal(f.records().at(-1).extra.reasoning, 'Plan the reply');
     assert.equal(f.records().at(-1).extra.inChatAgentThinkingRecovery.status, 'done');
+});
+
+/** Dialogue Colors fixing the colours of the earlier Nova reply and saving the chat through the browser save path. */
+function recolourEarlierReply(f) {
+    withRoleplayAccount(f.f.scope, f.account, lease => {
+        const captured = captureRoleplayStorageSourceLocked(lease, f.f.locator);
+        const records = structuredClone(captured.saved.records);
+        records[2].mes = `<font color="#528bda">${records[2].mes}</font>\n[COLORS:Nova=#528bda]`;
+        records[2].swipes[records[2].swipe_id ?? 0] = records[2].mes;
+        records[0].chat_metadata = { ...records[0].chat_metadata, dialogue_colors_overrides: { 2: '#528bda' } };
+        commitSingleChatWriteLocked(lease, { operationKey: `workflow-recolour-${records[2].mes.length}-${Date.now()}`,
+            mode: 'update', sourceKind: 'storage', source: captured.source, records, backup: { deferBackup: true } }, roleplayNativeHost);
+    });
+}
+
+for (const when of ['main', 'agent', 'parent']) {
+    test(`a workflow reply completes with its Agent changes when Dialogue Colors recolours an earlier reply ${{ main: 'during the reply', agent: 'during an Agent', parent: 'before the workflow saves it' }[when]}`, async t => {
+        const f = prepared(t, 'append', { agents: true, tracker: true });
+        updateJob(f.dirs, f.jobId, { state: 'running' });
+        await runRoleplayWorkflowJob(f.context());
+        const calls = { count: 0, check: () => { if (when === 'main') recolourEarlierReply(f); } };
+        const agentCalls = [];
+        await f.candidate('Raw reply.', calls, { generateAgent: async ({ messages }) => {
+            const instruction = messages[0].content;
+            agentCalls.push(instruction.includes('TRACKER') ? 'tracker' : 'rewrite');
+            if (when === 'agent' && agentCalls.length === 1) recolourEarlierReply(f);
+            return { text: instruction.includes('TRACKER') ? '[SCENE]Courtyard[/SCENE]' : 'Rewritten reply.' };
+        } });
+        if (when === 'parent') recolourEarlierReply(f);
+        assert.equal(roleplayAgentsFailed({ ...f.context(), job: f.childJob() }), false, 'the Agents finished');
+        const output = await runRoleplayWorkflowJob(f.context());
+        assert.equal(output.result.status, 'completed');
+        assert.equal(output.result.agentsFailed, undefined);
+        assert.deepEqual(agentCalls.toSorted(), ['rewrite', 'tracker']);
+        const saved = f.records();
+        assert.equal(saved.length, 4);
+        assert.match(saved.at(-1).mes, /Rewritten reply\./);
+        assert.equal(saved.at(-1).extra.generation_outcome, undefined, 'the reply is not a kept failure');
+        assert.equal(saved.at(-1).extra.roleplay_kept_reply, undefined, 'the reply is published, not rescued');
+        assert.equal(saved[0].chat_metadata.agent_scene, '[SCENE]Courtyard[/SCENE]');
+        assert.equal(saved[0].chat_metadata.variables.agent_scene, '[SCENE]Courtyard[/SCENE]');
+        assert.equal(saved[2].mes, '<font color="#528bda">Answer</font>\n[COLORS:Nova=#528bda]', 'the recolour is kept');
+        assert.deepEqual(saved[0].chat_metadata.dialogue_colors_overrides, { 2: '#528bda' });
+    });
+}
+
+test('a workflow reply still refuses to publish over an edited user prompt', async t => {
+    const f = prepared(t, 'append', { agents: true });
+    updateJob(f.dirs, f.jobId, { state: 'running' });
+    await runRoleplayWorkflowJob(f.context());
+    await f.candidate('Raw reply.', { count: 0 }, { generateAgent: async () => ({ text: 'Rewritten reply.' }) });
+    withRoleplayAccount(f.f.scope, f.account, lease => {
+        const captured = captureRoleplayStorageSourceLocked(lease, f.f.locator);
+        const records = structuredClone(captured.saved.records);
+        records[1].mes = 'A different question';
+        commitSingleChatWriteLocked(lease, { operationKey: 'workflow-user-edit', mode: 'update', sourceKind: 'storage',
+            source: captured.source, records, backup: { deferBackup: true } }, roleplayNativeHost);
+    });
+    await assert.rejects(runRoleplayWorkflowJob(f.context()), { code: 'ROLEPLAY_SOURCE_CHANGED' });
+    assert.equal(f.records()[1].mes, 'A different question');
 });
 
 for (const policy of ['autoSwipe', 'autoContinue']) {

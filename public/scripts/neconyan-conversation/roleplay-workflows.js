@@ -635,6 +635,7 @@ function showRerunAgentsToast(show, target) {
 
     const { message, messageIndex, account, locator } = target;
     const revision = getRoleplaySourceMessageRevision(message);
+    const text = message.mes || '';
     const swipeId = message.swipe_id ?? 0;
     const isCurrent = () => account === getCurrentUserHandle() && matchesCurrentWorkflowLocator(locator)
         && chat[messageIndex] === message && (message.swipe_id ?? 0) === swipeId;
@@ -648,9 +649,13 @@ function showRerunAgentsToast(show, target) {
         if (dismissed || button.disabled) return;
         button.disabled = true;
         try {
-            const { rerunSavedReplyAgentsOnMessage } = await import('../extensions/in-chat-agents/agent-runner.js');
+            const { isDialogueColourOnlyChange, rerunSavedReplyAgentsOnMessage } = await import('../extensions/in-chat-agents/agent-runner.js');
             if (dismissed) return;
-            if (!isCurrent() || getRoleplaySourceMessageRevision(message) !== revision) {
+            // Dialogue Colors may recolour the saved reply after it lands; that is not a change to its words.
+            const unchanged = getRoleplaySourceMessageRevision(message) === revision
+                || (getRoleplaySourceMessageRevision({ ...message, mes: text }) === revision
+                    && isDialogueColourOnlyChange(text, message.mes));
+            if (!isCurrent() || !unchanged) {
                 globalThis.toastr?.clear?.(toast, { force: true });
                 globalThis.toastr?.info?.(t`That saved reply is no longer selected or has changed. Use its message menu to rerun Agents.`);
                 return;

@@ -4,6 +4,7 @@ import { roleplayError, roleplayHash } from '../roleplay-store.js';
 import { selectRoleplayPromptRecords } from './roleplay-prompt.js';
 import { roleplayGroupViewer } from './roleplay-group-scene.js';
 import { applyAutomaticCompanionNoteCleanup } from './companion-note-cleanup.js';
+import { roleplayFollowRecords } from './roleplay-chat-follow.js';
 
 const failure = () => roleplayError('ROLEPLAY_AGENT_RECOVERY', 'The saved Agent completion does not match this reply.', 409);
 
@@ -41,12 +42,16 @@ export function applyAgentCompletionRecords(directories, job, records, output, b
     const companions = proof(directories, job, 'roleplay-companions', admitted.companions);
     const selected = selectRoleplayPromptRecords(baselineRecords, source, effect, roleplayGroupViewer(request.worldInfo));
     const generationType = request.worldInfo.global.trigger;
+    // Agent proofs bind the chat without Dialogue Colors markup, so a recolour saved while they ran still matches.
+    // Proofs saved before that bind the exact records.
+    const followed = roleplayFollowRecords(selected);
+    const bound = (expected, build) => [followed, selected].some(records => expected === roleplayHash(build(records)));
     if (pre.intentHash !== roleplayHash(job.intent) || pre.policyHash !== roleplayHash(request.worldInfo.agents)
-        || base.intentHash !== pre.intentHash || base.recordsHash !== roleplayHash(selected) || typeof base.value !== 'string'
+        || base.intentHash !== pre.intentHash || !bound(base.recordsHash, records => records) || typeof base.value !== 'string'
         || intercepted.identity !== roleplayHash({ intent: job.intent, timing: 'post-main-generation', format: 'text', value: base.value })
-        || post.identity !== roleplayHash({ intent: job.intent, records: selected, value: intercepted.value, generationType })) throw failure();
-    if (companions.identity !== roleplayHash({ intent: job.intent, records: selected,
-        value: request.worldInfo.agents.concurrentCompanions ? post.baseline : post.text, generationType, effect })
+        || !bound(post.identity, records => ({ intent: job.intent, records, value: intercepted.value, generationType }))) throw failure();
+    if (!bound(companions.identity, records => ({ intent: job.intent, records,
+        value: request.worldInfo.agents.concurrentCompanions ? post.baseline : post.text, generationType, effect }))
         || !companions.results || typeof companions.results !== 'object' || Array.isArray(companions.results)
         || !Array.isArray(companions.completed) || !companions.resultHashes) throw failure();
     for (const id of companions.completed) {

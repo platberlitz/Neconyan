@@ -1,7 +1,7 @@
 import { saveBlockedContinuationProof } from './blocked-output-proof.js';
 import { messageAutomaticGenerationSuppressed } from '../../public/scripts/generation-outcome.js';
 import { roleplayError, roleplayHash } from '../roleplay-store.js';
-import { assertRoleplaySourceLocked, captureRoleplayStorageSourceLocked } from './roleplay-source.js';
+import { captureRoleplayStorageSourceLocked, followRoleplaySourceLocked } from './roleplay-source.js';
 import { captureRoleplayWorldInfo } from './world-info.js';
 import { getChatProfileContextLimit, resolveGenerationProfile } from './profiles.js';
 import { admittedRoleplayChatLocator, admitRoleplayJob, previewRoleplayWorkflowEffect, readRoleplayJobResult, roleplayHidingModels } from '../roleplay-jobs.js';
@@ -487,7 +487,8 @@ function finalPlan(context, job, chosen, { key = FINAL, speakerIndex = null, pri
         const proofOutput = !chosen.output?.blockedContinuationProof ? chosen.candidate.output : chosen.output;
         const selected = previewRoleplayWorkflowEffect(lease, { source, effect, output: withContinuationMetadata(chosen), proofOutput,
             request: chosen.child.intent.request, job: chosen.child });
-        const currentSource = assertRoleplaySourceLocked(lease, source, { effect });
+        const { saved: currentSource } = followRoleplaySourceLocked(lease, source,
+            { effect, followHash: chosen.child.intent.request.worldInfo?.chatFollowHash });
         const original = currentSource.records;
         const withAlternatives = addWorkflowAlternatives(selected, source, effect, chosen.output, original, alternatives);
         // A speaker who answered a line they missed has heard it now, as in the page.
@@ -535,7 +536,8 @@ function publishPlan(context, job, chosen, plan, { effectId = 'final', proof = n
         if (prior && (prior.candidateHash !== plan.candidateHash || prior.recordsHash !== plan.recordsHash
             || prior.writeKey !== plan.writeKey || !['writing', 'done'].includes(prior.state))) throw error('The saved workflow write differs.');
         if (!prior) {
-            assertRoleplaySourceLocked(lease, chosen.child.intent.source, { effect: job.intent.request.effect });
+            followRoleplaySourceLocked(lease, chosen.child.intent.source, { effect: job.intent.request.effect,
+                followHash: chosen.child.intent.request.worldInfo?.chatFollowHash });
             value.effects[effectId] = { state: 'writing', candidateHash: plan.candidateHash,
                 recordsHash: plan.recordsHash, writeKey: plan.writeKey };
             save();

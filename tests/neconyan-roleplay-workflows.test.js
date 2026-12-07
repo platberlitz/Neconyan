@@ -57,7 +57,9 @@ const beginRoleplayReplacement = jest.fn(() => restoreDisplay);
 jest.unstable_mockModule('../public/scripts/neconyan-conversation/roleplay-replacement.js', () => ({ beginRoleplayReplacement }));
 const rerunSavedReplyAgentsOnMessage = jest.fn(async () => {});
 const hasSavedReplyAgentWork = jest.fn(async () => false);
-jest.unstable_mockModule('../public/scripts/extensions/in-chat-agents/agent-runner.js', () => ({ rerunSavedReplyAgentsOnMessage, hasSavedReplyAgentWork }));
+const withoutColours = text => text.replace(/<\/?font\b[^>]*>/gi, '').replace(/\s*\[COLORS?:[^\]\n]*\]/gi, '').trim();
+const isDialogueColourOnlyChange = (before, after) => before !== after && withoutColours(before) === withoutColours(after);
+jest.unstable_mockModule('../public/scripts/extensions/in-chat-agents/agent-runner.js', () => ({ rerunSavedReplyAgentsOnMessage, hasSavedReplyAgentWork, isDialogueColourOnlyChange }));
 const toastAppend = jest.fn();
 const warningToast = { find: jest.fn(() => ({ append: toastAppend })) };
 
@@ -1410,12 +1412,22 @@ test.each([false, true])('closing the saved-reply warning declines the rerun (st
     expect(rerunSavedReplyAgentsOnMessage).not.toHaveBeenCalled();
 });
 
-test.each(['chat', 'account', 'swipe', 'edit', 'replacement'])('an old saved-reply action cannot rerun after a %s change', async change => {
+test('the saved-reply action still reruns after Dialogue Colors recolours that reply', async () => {
+    const button = await savedReplyWarning('recolour');
+    chat[1].mes = `<font color="#528bda">${chat[1].mes}</font>\n[COLORS:Nova=#528bda]`;
+    button.dispatchEvent(new Event('click'));
+    await waitFor(() => rerunSavedReplyAgentsOnMessage.mock.calls.length === 1);
+    expect(rerunSavedReplyAgentsOnMessage).toHaveBeenCalledWith(1, { isCurrent: expect.any(Function) });
+    expect(globalThis.toastr.info).not.toHaveBeenCalled();
+});
+
+test.each(['chat', 'account', 'swipe', 'edit', 'recoloured edit', 'replacement'])('an old saved-reply action cannot rerun after a %s change', async change => {
     const button = await savedReplyWarning(change);
     if (change === 'chat') currentChatId = 'another';
     if (change === 'account') account = 'bob';
     if (change === 'swipe') chat[1].swipe_id = 1;
     if (change === 'edit') chat[1].mes = 'An edited reply';
+    if (change === 'recoloured edit') chat[1].mes = '<font color="#528bda">An edited reply</font>';
     if (change === 'replacement') chat[1] = { ...chat[1] };
     button.dispatchEvent(new Event('click'));
     await waitFor(() => globalThis.toastr.info.mock.calls.length > 0);

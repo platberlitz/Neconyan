@@ -19,6 +19,7 @@ import { getCompanionTrackerAutoRepairPayload, inspectCompanionTrackerOutput, no
 import { captureCompanionCapacity, MAX_COMPANION_RESULT_BYTES } from './companion-capacity.js';
 import { isRoleplayAgentStop, roleplayAgentsStopped } from './roleplay-agent-stop.js';
 import { isRoleplayCompanionStop, openRoleplayCompanionStops } from './roleplay-companion-stop.js';
+import { roleplayFollowRecords, roleplayFollowValue } from './roleplay-chat-follow.js';
 
 const clean = value => String(value ?? '').replace(/\r\n?/g, '\n').trim();
 const content = value => clean(value).replace(/^```[^\n]*\n([\s\S]*?)\n?```$/, '$1').trim().slice(0, 65536);
@@ -200,9 +201,16 @@ export async function runRoleplayCompanions(context, options) {
     const notifyProgress = results => {
         try { options.onProgress?.(structuredClone(results)); } catch { /* An observer does not own the job. */ }
     };
-    const identity = roleplayHash({ intent: context.job.intent, records, value, generationType, effect,
-        ...(options.selectedAgentIds ? { selectedAgentIds: options.selectedAgentIds, repair: Boolean(options.repair) } : {}) });
     const key = 'roleplay-companions';
+    // Dialogue Colors markup is left out, so a recolour while companions run resumes the same stage. A job saved
+    // before that keeps the identity it was saved with.
+    const selection = options.selectedAgentIds ? { selectedAgentIds: options.selectedAgentIds, repair: Boolean(options.repair) } : {};
+    const legacyIdentity = roleplayHash({ intent: context.job.intent, records, value, generationType, effect, ...selection });
+    const savedIdentities = withRoleplayAccount({ owner: context.owner, directories: context.directories }, snapshot.account,
+        () => [key, 'roleplay-companion-world-info'].map(name => readArtifact(context.directories, context.job.id, name)?.identity));
+    const identity = savedIdentities.includes(legacyIdentity) ? legacyIdentity
+        : roleplayHash({ intent: context.job.intent, records: roleplayFollowRecords(records), value, generationType, effect, ...selection });
+    const follow = identity === legacyIdentity ? input => input : roleplayFollowValue;
     const previous = saved(context, snapshot.account, key, identity);
     if (previous) { notifyProgress(previous.results); return previous; }
     const all = readRoleplayAgents(base, snapshot, options.agentCache);
@@ -411,11 +419,11 @@ export async function runRoleplayCompanions(context, options) {
     };
     const runModel = (agent, name, prompt, maxTokens, diagnosticAgents = [agent], acceptOutput, ctx = shared) => runAgentModelStep(ctx, { base, account: snapshot.account, name,
         diagnostic: diagnosticAgents.map(item => ({ id: item.id, sourceTemplateId: item.sourceTemplateId, phase: 'companions' })),
-        identity: roleplayHash({ identity, agents: name, messages: prompt.messages }), binding: agent.binding ?? binding,
+        identity: roleplayHash({ identity, agents: name, messages: follow(prompt.messages) }), binding: agent.binding ?? binding,
         modelOverride: agent.binding ? agent.modelOverride : '', fallbacks: agent.fallbacks, maxTokens, macros: options.macros, tokenizer: snapshot.tokenizer,
         fallbackContext: snapshot.maxContext, assertCurrent, generate, acceptOutput, isEmptyOutput: text => !content(text), buildMessages: () => prompt.messages });
     const runSingle = async (agent, sections, suffix = '') => {
-        const runIdentity = roleplayHash({ identity, agent: agent.id, sections, suffix });
+        const runIdentity = roleplayHash({ identity, agent: agent.id, sections: follow(sections), suffix });
         const cached = saved(context, snapshot.account, `roleplay-companion:${agent.id}`, runIdentity);
         if (cached) return remember(cached);
         if (stops.isStopped(agent.id)) return cancelledResult(agent, runIdentity);
@@ -454,7 +462,7 @@ export async function runRoleplayCompanions(context, options) {
         if (group[0].companion.includeWorldInfo) input.worldInfo = await worldInfoText();
         const linked = sections.get(group[0].id), prompt = batchCompanionPrompt(input, group, linked);
         const name = `companion-batch:${roleplayHash(group.map(agent => agent.id))}`;
-        const batchIdentity = agent => roleplayHash({ identity, agent: agent.id, batch: name, sections: sections.get(agent.id) });
+        const batchIdentity = agent => roleplayHash({ identity, agent: agent.id, batch: name, sections: follow(sections.get(agent.id)) });
         const stoppedMember = agent => {
             const cached = saved(context, snapshot.account, `roleplay-companion:${agent.id}`, batchIdentity(agent));
             return cached ? remember(cached) : stops.isStopped(agent.id) ? cancelledResult(agent, batchIdentity(agent)) : null;
