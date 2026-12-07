@@ -24,6 +24,7 @@ import { analyzeColorImport, analyzeSettingsImport, analyzeStylePackImport, appl
 import { buildStylePackEnvelope } from './style-pack-adapter.js';
 import { escapeAttr, formatCleanedMessagesToast, formatDeletedCharactersToast, formatRandomizedColorsToast, formatRestoredTablesToast, formatSetGroupToast, getGoogleFontFamily, htmlToNode, normalizeCharacterEntry, normalizeEntryGradientGenerator, normalizeGoogleFontName, normalizeHexColor, normalizeManualColorInput, toast } from './utils.js';
 import { AUTO_HIGH_ATTRIBUTION_CONFIDENCE, cancelStreamingAttributionVerification, clearAutoAttributionVerificationQueue, getAttributionVerifyPasses, queueAutoAttributionVerificationForRenderedMessages, runAttributionVerification, verifyLatestAttributionsWithLLM, verifyVisibleAttributionsWithLLM } from './verify.js';
+import { getCharacterChatName } from '../../../../character-names.js';
 
 export const DYNAMIC_CONTROL_HELP_TEXT = Object.freeze({
     '.dc-char-select': 'Select this character for bulk actions.',
@@ -3736,11 +3737,15 @@ export function updateEngineVisibility() {
     updateSystemPromptDisplay();
 }
 
+// The card's character goes in under the name the chat labels it with: the {{char}} name
+// when the card sets one, otherwise the Display name. A row under the other name would
+// match none of its messages. Keep follows 'Keep the card's character' as for any new row,
+// and a row that already exists is left as the user set it.
 export function autoAssignFromCard() {
     try {
         const ctx = getContext();
         const char = ctx?.characters?.[ctx?.characterId];
-        const name = char?.name?.trim();
+        const name = getCharacterChatName(char).trim();
         if (!name || isExcludedSpeakerName(name)) return;
         const key = resolveCharacterKeyByNameOrAlias(name);
         if (!key) {
