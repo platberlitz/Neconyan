@@ -8,6 +8,7 @@
 export const AGENT_PROGRESS_TOAST_CLASS = 'ica--progress-toast';
 export const AGENT_PROGRESS_DONE_HOLD_MS = 1200;
 export const AGENT_PROGRESS_FAILED_HOLD_MS = 4000;
+export const AGENT_PROGRESS_COLLAPSED_STORAGE_KEY = 'neconyan-agent-progress-collapsed';
 
 const STATUS_META = Object.freeze({
     pending: { glyph: '·', label: 'Waiting', settled: false },
@@ -31,6 +32,40 @@ const PHASE_LABELS = Object.freeze({
 
 const toasts = new Map();
 let translateText = text => text;
+let chipListCount = 0;
+
+function defaultStorage() {
+    try {
+        return globalThis.localStorage ?? null;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Whether the person last folded the Agent list away. Starts expanded.
+ * @param {Storage|null} [storage]
+ * @returns {boolean}
+ */
+export function readAgentProgressCollapsed(storage = defaultStorage()) {
+    try {
+        return storage?.getItem?.(AGENT_PROGRESS_COLLAPSED_STORAGE_KEY) === '1';
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * @param {Storage|null} storage
+ * @param {boolean} collapsed
+ */
+export function writeAgentProgressCollapsed(storage, collapsed) {
+    try {
+        storage?.setItem?.(AGENT_PROGRESS_COLLAPSED_STORAGE_KEY, collapsed ? '1' : '0');
+    } catch {
+        // Private browsing or a full quota: the choice still holds for this toast.
+    }
+}
 
 /**
  * Lets the extension pass its translator in without this module importing i18n.
@@ -51,6 +86,20 @@ function say(text) {
 
 function normaliseStatus(status) {
     return Object.hasOwn(STATUS_META, status) ? status : 'pending';
+}
+
+/**
+ * True when focus came from the keyboard rather than a click or tap. Browsers without
+ * :focus-visible count every focus.
+ * @param {any} element
+ * @returns {boolean}
+ */
+function keyboardFocus(element) {
+    try {
+        return typeof element?.matches === 'function' ? element.matches(':focus-visible') : true;
+    } catch {
+        return true;
+    }
 }
 
 function prefersReducedMotion(documentRef) {
@@ -106,6 +155,8 @@ export function clearAllAgentProgressToasts({ kind } = {}) {
  * @param {Array<{id: string, name: string, status?: string, detail?: string}>} options.agents
  * @param {number} [options.doneHoldMs]
  * @param {number} [options.failedHoldMs]
+ * @param {boolean} [options.collapsed] Starts folded; defaults to the saved choice.
+ * @param {Storage|null} [options.storage]
  * @param {object} [options.toastrApi]
  * @param {Document} [options.documentRef]
  */
@@ -116,6 +167,8 @@ export function showAgentProgressToast({
     agents = [],
     doneHoldMs = AGENT_PROGRESS_DONE_HOLD_MS,
     failedHoldMs = AGENT_PROGRESS_FAILED_HOLD_MS,
+    collapsed,
+    storage = defaultStorage(),
     toastrApi = globalThis.toastr,
     documentRef = globalThis.document,
 } = {}) {
@@ -142,6 +195,7 @@ export function showAgentProgressToast({
         hovered: false,
         focused: false,
         closeTimer: null,
+        collapsed: typeof collapsed === 'boolean' ? collapsed : readAgentProgressCollapsed(storage),
     };
     const view = {};
     let toast = null;
@@ -156,8 +210,11 @@ export function showAgentProgressToast({
         finish,
         dismiss,
         getState,
+        setCollapsed,
+        toggleCollapsed: () => setCollapsed(!state.collapsed),
         get element() { return view.root ?? null; },
         get dismissed() { return state.dismissed; },
+        get collapsed() { return state.collapsed; },
     };
 
     function counts() {
@@ -175,6 +232,7 @@ export function showAgentProgressToast({
             phase: state.phase,
             dismissed: state.dismissed,
             finished: state.finished,
+            collapsed: state.collapsed,
             total,
             settled,
             agents: [...entries.values()].map(entry => ({ ...entry })),
@@ -253,6 +311,37 @@ export function showAgentProgressToast({
         return controller;
     }
 
+    function renderCollapsed() {
+        if (!view.root) return;
+        const folded = state.collapsed;
+        view.root.dataset.collapsed = String(folded);
+        if (view.toastElement) view.toastElement.dataset.collapsed = String(folded);
+        view.toggle.setAttribute('aria-expanded', String(!folded));
+        view.toggle.setAttribute('title', say(folded ? 'Show Agent list' : 'Hide Agent list'));
+        view.drawer.setAttribute('aria-hidden', String(folded));
+    }
+
+    /**
+     * Folds the Agent list away or opens it. The choice is remembered for later runs and
+     * applied to any other progress toast on screen, so both stay the same size.
+     * @param {boolean} next
+     * @param {{remember?: boolean}} [options]
+     */
+    function setCollapsed(next, { remember = true } = {}) {
+        const folded = Boolean(next);
+        if (remember) {
+            writeAgentProgressCollapsed(storage, folded);
+            for (const other of toasts.values()) {
+                if (other !== controller) other.setCollapsed(folded, { remember: false });
+            }
+        }
+        if (state.collapsed === folded) return controller;
+        state.collapsed = folded;
+        if (view.root) view.root.dataset.motion = 'ready';
+        renderCollapsed();
+        return controller;
+    }
+
     /**
      * @param {{failed?: boolean, cancelled?: boolean}} [outcome]
      */
@@ -303,7 +392,6 @@ export function showAgentProgressToast({
         const stripe = make(documentRef, 'span', 'ica--progress-stripe');
         stripe.setAttribute('aria-hidden', 'true');
 
-        const head = make(documentRef, 'div', 'ica--progress-head');
         const heading = make(documentRef, 'strong', 'ica--progress-title', say(title));
         const phase = make(documentRef, 'span', 'ica--progress-phase');
         phase.hidden = true;
@@ -316,9 +404,29 @@ export function showAgentProgressToast({
             event.stopPropagation?.();
             dismiss();
         });
-        head.append(heading, phase, close);
+
+        const chipsId = `ica-progress-chips-${++chipListCount}`;
+        const toggle = make(documentRef, 'button', 'ica--progress-toggle');
+        toggle.type = 'button';
+        toggle.setAttribute('aria-label', say('Agent list'));
+        toggle.setAttribute('aria-controls', chipsId);
+        const chevron = make(documentRef, 'span', 'ica--progress-chevron');
+        chevron.setAttribute('aria-hidden', 'true');
+        toggle.append(chevron);
+        const flip = event => {
+            event.preventDefault?.();
+            event.stopPropagation?.();
+            setCollapsed(!state.collapsed);
+        };
+        toggle.addEventListener('click', flip);
+        // The title row is a large, easy tap target; only the button is in the tab order.
+        heading.addEventListener('click', flip);
+        phase.addEventListener('click', flip);
 
         const row = make(documentRef, 'div', 'ica--progress-row');
+        row.addEventListener('click', event => {
+            if (state.collapsed) flip(event);
+        });
         const track = make(documentRef, 'div', 'ica--progress-track');
         track.setAttribute('role', 'progressbar');
         track.setAttribute('aria-label', say('Agents finished'));
@@ -330,7 +438,11 @@ export function showAgentProgressToast({
         count.setAttribute('aria-hidden', 'true');
         row.append(track, count);
 
+        const drawer = make(documentRef, 'div', 'ica--progress-drawer');
         const chips = make(documentRef, 'ul', 'ica--progress-chips');
+        chips.id = chipsId;
+        chips.setAttribute('aria-label', say('Agent list'));
+        drawer.append(chips);
         for (const entry of entries.values()) {
             const chip = make(documentRef, 'li', 'ica--progress-chip');
             const glyph = make(documentRef, 'span', 'ica--progress-glyph');
@@ -345,18 +457,32 @@ export function showAgentProgressToast({
         const live = make(documentRef, 'span', 'ica--progress-live');
         live.setAttribute('aria-live', 'polite');
 
-        root.append(stripe, head, row, chips, live);
-        Object.assign(view, { root, toastElement, phase, track, fill, count, live, close });
+        root.append(stripe, heading, phase, row, toggle, close, drawer, live);
+        Object.assign(view, { root, toastElement, phase, track, fill, count, live, close, toggle, drawer, chips });
 
         toastElement.classList.add(AGENT_PROGRESS_TOAST_CLASS);
         toastElement.dataset.agentProgressKey = toastKey;
         toastElement.setAttribute('aria-live', 'off');
+        // A mouse resting on the card or keyboard focus inside it holds a finished card open.
+        // A tap on a phone does neither: it would never 'leave', so a folded card would stay
+        // stuck on screen after its run.
         const pause = () => scheduleClose();
-        toastElement.addEventListener('mouseenter', () => { state.hovered = true; pause(); });
-        toastElement.addEventListener('mouseleave', () => { state.hovered = false; pause(); });
-        toastElement.addEventListener('focusin', () => { state.focused = true; pause(); });
+        const mouse = event => !event?.pointerType || event.pointerType === 'mouse';
+        toastElement.addEventListener('pointerenter', event => {
+            if (!mouse(event)) return;
+            state.hovered = true;
+            pause();
+        });
+        toastElement.addEventListener('pointerleave', () => { state.hovered = false; pause(); });
+        toastElement.addEventListener('focusin', event => {
+            state.focused = keyboardFocus(event?.target);
+            pause();
+        });
         toastElement.addEventListener('focusout', event => {
-            state.focused = Boolean(event?.relatedTarget && toastElement.contains?.(event.relatedTarget));
+            const next = event?.relatedTarget;
+            // Focus moving within the card: the focusin that follows decides.
+            if (next && toastElement.contains?.(next)) return;
+            state.focused = false;
             pause();
         });
 
@@ -390,6 +516,7 @@ export function showAgentProgressToast({
             build(toastElement);
             for (const entry of entries.values()) renderChip(entry);
             renderProgress();
+            renderCollapsed();
         }
     }
 

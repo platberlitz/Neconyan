@@ -69,6 +69,11 @@ const REQUEST_OVERRIDES = new Set(['temperature', 'top_p', 'top_k', 'min_p', 'se
     'presence_penalty', 'repetition_penalty', 'stop', 'stopping_strings']);
 const clearedAgentHistoryPreview = Object.freeze({ inChatAgentTransformHistory: undefined, inChatAgentPreGenerationInterceptHistory: undefined });
 
+/** Post-Gen progress after the pass failed twice: unfinished Agents read as stopped. */
+function failedPostProgress(state) {
+    return { phase: 'failed', agents: state.agents.map(agent => ['pending', 'running'].includes(agent.status) ? { ...agent, status: 'cancelled' } : { ...agent }) };
+}
+
 /** Server Agents write for the speaker, so memories recalled for one speaker's view reach them only for that speaker, as in the page. */
 function agentMewmory(memory, speaker) {
     return memory && (!memory.viewers || sameGroupViewers(memory.viewers, [speaker])) ? memory : null;
@@ -395,6 +400,8 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
             // the retry must block another paid request, not lose the finished
             // reply when there is nothing left to dispatch.
             const acceptedAgents = new Map();
+            // The newest Post-Gen Agent progress sent to the preview, so a pass that fails twice can mark it failed.
+            let lastPostProgress = null;
             const rememberAcceptedAgents = () => {
                 for (const [key, value] of agentCache) acceptedAgents.set(key, value);
             };
@@ -447,7 +454,17 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
                 // speech and the save. Frames from a pass still running clear any
                 // history an earlier failed pass published.
                 const onPostProgress = post => publishTextPreview(post.text, { ...post.extra, ...clearedAgentHistoryPreview, stage: 'agents' });
+                let postProgressSent = false;
+                const onAgentProgress = announce ? state => {
+                    postProgressSent = true;
+                    lastPostProgress = state;
+                    publishRoleplayPreview(context, { inChatAgentPostProgress: state });
+                } : undefined;
+                // A pass that reports nothing (saved before a restart, or no shown Agents)
+                // clears progress an earlier pass left behind, so no toast stays open.
+                const postProgressFinished = () => announce && !postProgressSent ? { inChatAgentPostProgress: undefined } : {};
                 const publishPostFinished = post => publishTextPreview(post.text, {
+                    ...postProgressFinished(),
                     inChatAgents: post.extra.inChatAgents,
                     inChatAgentTransformHistory: post.extra.inChatAgentTransformHistory,
                     inChatAgentPreGenerationInterceptHistory: interceptHistory.length ? interceptHistory : undefined,
@@ -457,7 +474,7 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
                 if (request.worldInfo.agents.concurrentCompanions) {
                     const shared = { ...context, providerScope: createProviderScope(context) };
                     const settled = await Promise.allSettled([
-                        runRoleplayAgentPostprocessing(shared, { ...options, value: intercepted.value, onTextProgress: onPostProgress }).then(post => {
+                        runRoleplayAgentPostprocessing(shared, { ...options, value: intercepted.value, onTextProgress: onPostProgress, onAgentProgress }).then(post => {
                             publishPostFinished(post);
                             return post;
                         }),
@@ -467,7 +484,7 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
                     if (failure) throw failure.reason;
                     [post, companions] = settled.map(item => item.value);
                 } else {
-                    post = await runRoleplayAgentPostprocessing(context, { ...options, value: intercepted.value, onTextProgress: onPostProgress });
+                    post = await runRoleplayAgentPostprocessing(context, { ...options, value: intercepted.value, onTextProgress: onPostProgress, onAgentProgress });
                     publishPostFinished(post);
                     companions = await runRoleplayCompanions(context, { ...options, effect, value: post.text, continuityRuns: post.runs, onProgress });
                 }
@@ -502,7 +519,8 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
                     // already paid for. Clear the unfinished cards without
                     // announcing them again; the final Companion notification
                     // restores any completed notes.
-                    publishRoleplayPreview(context, { inChatAgentCompanionResults: {} });
+                    publishRoleplayPreview(context, { inChatAgentCompanionResults: {},
+                        ...(lastPostProgress ? { inChatAgentPostProgress: failedPostProgress(lastPostProgress) } : {}) });
                     rememberAcceptedAgents();
                     agentCache.clear();
                     try {

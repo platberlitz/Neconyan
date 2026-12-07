@@ -112,6 +112,7 @@ import { runAgentActionOnServer } from './server-agent-actions.js';
 import { setAgentWorkProbe } from './agent-work-state.js';
 import { mapWithConcurrency, PARALLEL_AGENT_REQUEST_LIMIT } from './request-concurrency.js';
 import { clearAllAgentProgressToasts, setAgentProgressToastTranslator, showAgentProgressToast } from './agent-progress-toast.js';
+import { describePromptTransformProgress, installRoleplayPreviewPostGenProgress, POST_GEN_PROGRESS_TITLE } from './post-gen-progress.js';
 
 setAgentProgressToastTranslator(text => translate(text));
 
@@ -4329,24 +4330,6 @@ async function runThinkingRecoveryAgent(agent, message, generationType, reasonin
     }
 }
 
-/**
- * Reads a Post-Gen Agent result as a chip on the progress toast.
- * @param {object} result
- * @returns {{status: string, label?: string, detail?: string}}
- */
-function describePromptTransformProgress(result) {
-    switch (result?.status) {
-        case 'changed': return { status: 'changed' };
-        case 'unchanged': return { status: 'unchanged' };
-        case 'refused': return { status: 'warning', label: 'Refused' };
-        case 'truncated': return { status: 'warning', label: 'Ran out of room' };
-        case 'empty-response': return { status: 'warning', label: 'Empty reply' };
-        case 'error': return { status: 'error', detail: String(result.error ?? '') };
-        case 'cancelled': return { status: 'cancelled' };
-        default: return { status: 'skipped' };
-    }
-}
-
 function startPostGenProgressToast(agents, messageIndex) {
     if (!getGlobalSettings()?.promptTransformShowNotifications) return null;
     const shown = agents.filter(agent => isAgentRuntimeAllowed(agent)
@@ -4356,7 +4339,7 @@ function startPostGenProgressToast(agents, messageIndex) {
     const progress = showAgentProgressToast({
         key: `post-gen:${Number.isInteger(messageIndex) ? messageIndex : 'text'}`,
         kind: 'post-gen',
-        title: 'Agent changes',
+        title: POST_GEN_PROGRESS_TITLE,
         agents: shown.map(agent => ({ id: agent.id, name: agent.name || 'In-Chat Agent' })),
     });
     return progress.dismissed ? null : progress;
@@ -6828,6 +6811,9 @@ export function initAgentRunner() {
     setAgentWorkProbe(isAgentWorkPending);
     initPostGenerationRecoveryHooks();
     setPromptStorePersistHook(() => { void persistPathfinderRuntimeSettingsToAgent(); });
+    installRoleplayPreviewPostGenProgress({
+        isEnabled: () => Boolean(getGlobalSettings()?.promptTransformShowNotifications),
+    });
 
     eventSource.on(event_types.GENERATION_STARTED, onGenerationStarted);
     if (event_types.GROUP_WRAPPER_STARTED) {

@@ -1348,6 +1348,7 @@ test('an approved review publishes pending Companions before post-reply work on 
     let editEntered;
     const editStarted = new Promise(resolve => { editEntered = resolve; });
     let sideCalls = 0;
+    const resumedFrom = events.length;
     const running = f.run({ generate: () => assert.fail('the saved main result was repeated'), generateAgent: paid('agent', async options => {
         const text = JSON.stringify(options.messages);
         if (text.includes('REVIEW_EDIT')) { events.push({ kind: 'call', agent: 'review' }); return { text: 'Reviewed answer' }; }
@@ -1358,9 +1359,12 @@ test('an approved review publishes pending Companions before post-reply work on 
     }) });
     await editStarted;
     const reviewCall = events.findLastIndex(event => event.kind === 'call' && event.agent === 'review');
-    const announced = events.findLastIndex(event => event.kind === 'preview' && event.stage === 'agents' && event.side === 'pending');
+    // Live Post-Gen progress repeats the merged preview while the edit runs, so take the resumed run's first announcement.
+    const announced = events.findIndex((event, index) => index >= resumedFrom
+        && event.kind === 'preview' && event.stage === 'agents' && event.side === 'pending');
     const editCall = events.findIndex(event => event.kind === 'call' && event.agent === 'edit');
     assert.ok(reviewCall >= 0, 'the approved interceptor ran on the resumed result');
+    assert.ok(announced >= 0, 'pending cards are announced on the resumed run');
     assert.ok(announced < reviewCall, 'pending cards are published before the reviewed interceptor call');
     assert.ok(announced < editCall, 'pending cards are visible before post-reply work starts');
     assert.equal(sideCalls, 0, 'the one-at-a-time Companion waits for post-reply work');
@@ -1395,4 +1399,67 @@ test('stopping a sequential second Agent keeps the first Agent transform history
     assert.equal(reply.extra.inChatAgentTransformHistory[0].beforeText, 'Original reply');
     assert.equal(reply.extra.inChatAgentTransformHistory[0].afterText, 'First Agent polished reply');
     assert.ok(reply.extra.inChatAgents);
+});
+
+function postProgressFrames(t, f, parent) {
+    const frames = [];
+    const unsubscribe = subscribeRoleplayPreview(f.scope.owner, parent, preview => {
+        frames.latest = preview;
+        const progress = preview.inChatAgentPostProgress;
+        if (!progress || frames.at(-1)?.raw === progress) return;
+        frames.push({ raw: progress, phase: progress.phase, agents: Object.fromEntries(progress.agents.map(agent => [agent.id, agent.status])) });
+    });
+    t.after(unsubscribe);
+    return frames;
+}
+
+test('server Post-Gen Agents publish live progress through Combining to Done for the preview toast', { timeout: 10000 }, async t => {
+    const parent = 'post-progress-parent';
+    const f = prepared(t, [
+        ...['one', 'two', 'same'].map((id, order) => ({ id, name: id.toUpperCase(), phase: 'post', prompt: id.toUpperCase(), injection: { order },
+            postProcess: { enabled: true, promptTransformEnabled: true, promptTransformMaxTokens: 128 } })),
+        { id: 'quiet', name: 'Quiet', phase: 'post', prompt: 'QUIET', injection: { order: 3 },
+            postProcess: { enabled: true, promptTransformEnabled: true, promptTransformShowNotifications: false, promptTransformMaxTokens: 128 } },
+    ], { previewParent: parent, globalSettings: { appendAgentsExecutionMode: 'parallel' } });
+    const frames = postProgressFrames(t, f, parent);
+    await f.run({ generate: paid('main', () => 'Original reply'), generateAgent: paid('agents', ({ stepNamespace }) => {
+        if (stepNamespace === 'agent-model:post-synthesis') return 'Both improvements';
+        if (stepNamespace.endsWith(':same')) return 'Original reply';
+        if (stepNamespace.endsWith(':quiet')) return 'Original reply';
+        return stepNamespace.endsWith(':one') ? 'First improvement' : 'Second improvement';
+    }) });
+    assert.equal(f.saved().at(-1).mes, 'Both improvements');
+    assert.deepEqual(frames[0], { raw: frames[0].raw, phase: 'running', agents: { one: 'pending', two: 'pending', same: 'pending' } });
+    assert.deepEqual(frames[0].raw.agents.map(agent => agent.name), ['ONE', 'TWO', 'SAME'], 'Agents with notifications off stay off the toast');
+    assert.ok(frames.some(frame => Object.values(frame.agents).includes('running')), 'each Agent is shown running');
+    const combining = frames.findIndex(frame => frame.phase === 'combining');
+    assert.ok(combining > 0, 'the synthesis shows as Combining');
+    assert.deepEqual(frames[combining].agents, { one: 'changed', two: 'changed', same: 'unchanged' });
+    assert.deepEqual(frames.at(-1).agents, { one: 'changed', two: 'changed', same: 'unchanged' });
+    assert.equal(frames.at(-1).phase, 'done');
+    assert.equal(f.saved().at(-1).extra.inChatAgentPostProgress, undefined, 'progress lives only in the preview');
+    assert.equal(frames.latest.inChatAgentPostProgress?.phase, 'done',
+        'the last preview frame a reconnecting browser reads holds the finished state');
+
+    const resumed = postProgressFrames(t, f, parent);
+    await f.run({ generate: () => assert.fail('main repeated'), generateAgent: () => assert.fail('Agent repeated') });
+    assert.deepEqual(resumed, [], 'a replayed reply never starts a new toast');
+});
+
+test('server Post-Gen progress ends as Failed when the Agents fail twice, with the reply still saved', async t => {
+    const parent = 'post-progress-failed';
+    const f = prepared(t, [{ id: 'rewrite', name: 'Rewrite', phase: 'post', prompt: 'REWRITE', postProcess: {
+        enabled: true, promptTransformEnabled: true, promptTransformMaxTokens: 64,
+    } }], { previewParent: parent });
+    const frames = postProgressFrames(t, f, parent);
+    await f.run({ generate: paid('main', () => 'Raw answer'), generateAgent: paid('rewrite', () => {
+        throw new Error('Agent provider is down');
+    }) });
+    assert.equal(f.saved().at(-1).mes, 'Raw answer');
+    assert.deepEqual(frames.map(frame => [frame.phase, frame.agents.rewrite]), [
+        ['running', 'pending'], ['running', 'running'], ['running', 'error'],
+        ['running', 'pending'], ['running', 'running'], ['running', 'error'],
+        ['failed', 'error'],
+    ]);
+    assert.match(frames.at(-1).raw.agents[0].error, /Agent provider is down/);
 });

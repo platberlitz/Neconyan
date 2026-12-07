@@ -397,6 +397,8 @@ test('native Agent defaults retain explicit regex identities and unbounded saved
     assert.equal(first.postProcess.promptTransformSkipUserMessages, false);
     assert.equal(nativeAgentDefinition({ ...raw, companion: { skipUserMessages: true } }).companion.skipUserMessages, true);
     assert.equal(nativeAgentDefinition({ id: 'rewrite', postProcess: { promptTransformSkipUserMessages: true } }).postProcess.promptTransformSkipUserMessages, true);
+    assert.equal(first.postProcess.promptTransformShowNotifications, true);
+    assert.equal(nativeAgentDefinition({ id: 'quiet', postProcess: { promptTransformShowNotifications: false } }).postProcess.promptTransformShowNotifications, false);
     assert.equal(nativeAgentDefinition({ ...raw, companion: { chatHistoryInsertDepth: '7' } }).companion.chatHistoryInsertDepth, 7);
     assert.equal(nativeAgentDefinition({ ...raw, companion: { chatHistoryInsertDepth: 200 } }).companion.chatHistoryInsertDepth, 99);
     assert.equal(nativeAgentDefinition({ ...raw, companion: { chatHistoryInsertDepth: -1 } }).companion.chatHistoryInsertDepth, 0);

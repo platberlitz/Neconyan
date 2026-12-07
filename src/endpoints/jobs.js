@@ -157,7 +157,8 @@ router.get('/:id/preview', (request, response) => {
             return !baseline
                 || baseline.stage !== preview.stage
                 || baseline.childId !== preview.childId
-                || baseline.inChatAgentCompanionResults !== preview.inChatAgentCompanionResults;
+                || baseline.inChatAgentCompanionResults !== preview.inChatAgentCompanionResults
+                || baseline.inChatAgentPostProgress !== preview.inChatAgentPostProgress;
         }
         function onDrain() {
             draining = false;

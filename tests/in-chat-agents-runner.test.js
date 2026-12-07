@@ -1029,7 +1029,10 @@ describe('in-chat agent post-processing runner', () => {
         expect(listenerCount(eventTypes.WORLDINFO_UPDATED)).toBe(1);
         expect(setAgentGenerationContextProvider).toHaveBeenCalledTimes(1);
         expect(setAgentGenerationContextProvider).toHaveBeenCalledWith(getAgentGenerationContext);
-        expect(document.addEventListener).toHaveBeenCalledTimes(2);
+        const documentListenerCount = (eventName) => document.addEventListener.mock.calls.filter(([event]) => event === eventName).length;
+        expect(documentListenerCount('neconyan:roleplay-preview-rendered')).toBe(1);
+        expect(documentListenerCount('neconyan:roleplay-preview-removed')).toBe(1);
+        expect(document.addEventListener).toHaveBeenCalledTimes(4);
         expect(globalThis.addEventListener).toHaveBeenCalledTimes(2);
     });
 
