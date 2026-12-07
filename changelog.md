@@ -30,6 +30,7 @@
 - A **More** menu you tap on a message just after a chat loads no longer closes again by itself; the automatic keyboard focus that follows a chat load now steps back once you have already tapped, typed or scrolled.
 - The **More** menu under a chat message now stays inside the chat area when it opens: its first item no longer hides under the top bar, and on a phone a menu taller than the chat scrolls inside itself instead of running under the composer.
 - Added a collapsible **Featured roleplay character** card for Mecha-Kris on **Home** that installs his card, 49-entry **Mecha-Kris’ World** lorebook and 28 expression sprites only when you choose to open him; deleting him later keeps him deleted.
+- **Post-Gen Agents** and **Companion Agents** now show one small **Agent changes** or **Companion agents** card with a progress bar and a chip per Agent, ticking each one off as it finishes, marking **No changes** apart from real failures and showing a distinct **Combining** step while parallel rewrites are merged, instead of a pop-up for every Agent.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -63,6 +64,7 @@
 - PR #1142 (2026-12-06) `fix(creator): wait for a running save before opening a draft`
 - PR #1143 (2026-12-06) `fix(chat): do not close menus with the chat-open composer focus`
 - PR #1144 (2026-12-06) `fix(chat): keep the More menu inside the chat area`
+- PR #1145 (2026-12-07) `feat(agents): show one progress toast for Post-Gen and Companion runs`
 - PR #1146 (2026-12-07) `test(conversation): make settings-get route holds one-shot`
 - PR #1147 (2026-12-07) `feat(home): add Mecha-Kris as a featured roleplay character`
 
