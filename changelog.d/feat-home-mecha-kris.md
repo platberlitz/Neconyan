@@ -1,0 +1,1 @@
+Added a collapsible **Featured roleplay character** card for Mecha-Kris on **Home** that installs his card, 49-entry **Mecha-Kris’ World** lorebook and 28 expression sprites only when you choose to open him; deleting him later keeps him deleted.

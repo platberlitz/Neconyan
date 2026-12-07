@@ -210,7 +210,7 @@
 
 /* Conservatory glass: the Home cards turn into real panes, so the night sky drifting behind
    them, constellations included, stays visible as soft bokeh behind the words. */
-:root[data-sb-theme='starlight-conservatory'] body.neconyan:not(.sbterm) :is(.neconyan-home-intro, .neconyan-assistant-picker) {
+:root[data-sb-theme='starlight-conservatory'] body.neconyan:not(.sbterm) :is(.neconyan-home-intro, .neconyan-assistant-picker, .neconyan-home-characters) {
     /* Two stops around the Home cards' Panels opacity (0.8 by default): a little above it at the top, a little
        below at the bottom, meeting it at fully clear and fully solid. */
     background:
@@ -222,7 +222,7 @@
         0 22px 52px color-mix(in srgb, var(--starlight-brass) 10%, rgb(2 6 16 / 0.5));
 }
 
-:root[data-sb-theme='starlight-conservatory'] body.neconyan:not(.sbterm) :is(.neconyan-home-intro, .neconyan-assistant-picker) :is(h1, h2) {
+:root[data-sb-theme='starlight-conservatory'] body.neconyan:not(.sbterm) :is(.neconyan-home-intro, .neconyan-assistant-picker, .neconyan-home-characters) :is(h1, h2) {
     text-shadow: 0 1px 0 rgb(2 6 16 / 0.35), 0 0 14px color-mix(in srgb, var(--starlight-celeste) 18%, transparent);
 }
 
@@ -249,7 +249,7 @@
 }
 
 /* The glass blurs only while the Home cards are see-through (Panels blur gate, data-sb-panel-blur). */
-:root[data-sb-theme='starlight-conservatory'][data-sb-panel-blur~='home'] body.neconyan:not(.sbterm) :is(.neconyan-home-intro, .neconyan-assistant-picker) {
+:root[data-sb-theme='starlight-conservatory'][data-sb-panel-blur~='home'] body.neconyan:not(.sbterm) :is(.neconyan-home-intro, .neconyan-assistant-picker, .neconyan-home-characters) {
     backdrop-filter: blur(var(--sb-home-blur)) saturate(94%);
     -webkit-backdrop-filter: blur(var(--sb-home-blur)) saturate(94%);
 }

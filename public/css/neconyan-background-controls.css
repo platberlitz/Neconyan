@@ -50,7 +50,7 @@
 /* Letter outline (Settings > Appearance > Panels), off unless the person turns it on for a style.
    Keep the picture sharp and put contrast at the letters: text sitting directly on messages, Conversation
    bubbles and Home cards takes a stroke in the panel colour (Auto), white (Light) or black (Dark). */
-:root[data-sb-text-outline] body.neconyan:not(.sbterm) :is(#chat .mes :is(.mes_text, .name_text, .timestamp, .neconyan-message-action), .sb-conversation-message-text, #neconyan-home-host :is(.neconyan-home-intro, .neconyan-assistant-picker, .welcomeRecentShell, .neconyan-home-layout-bar)) {
+:root[data-sb-text-outline] body.neconyan:not(.sbterm) :is(#chat .mes :is(.mes_text, .name_text, .timestamp, .neconyan-message-action), .sb-conversation-message-text, #neconyan-home-host :is(.neconyan-home-intro, .neconyan-assistant-picker, .neconyan-home-characters, .welcomeRecentShell, .neconyan-home-layout-bar)) {
     -webkit-text-stroke: var(--sb-user-text-outline-width, 2px) var(--sb-text-outline-colour, var(--neco-surface));
     paint-order: stroke fill;
 }
@@ -112,7 +112,7 @@
     backdrop-filter: blur(var(--sb-message-blur));
 }
 
-:root[data-sb-panel-blur~='home'] body.neconyan:not(.sbterm) #neconyan-home-host :is(.neconyan-home-intro, .neconyan-assistant-picker, .welcomeRecentShell, .neconyan-home-layout-bar) {
+:root[data-sb-panel-blur~='home'] body.neconyan:not(.sbterm) #neconyan-home-host :is(.neconyan-home-intro, .neconyan-assistant-picker, .neconyan-home-characters, .welcomeRecentShell, .neconyan-home-layout-bar) {
     -webkit-backdrop-filter: blur(var(--sb-home-blur));
     backdrop-filter: blur(var(--sb-home-blur));
 }

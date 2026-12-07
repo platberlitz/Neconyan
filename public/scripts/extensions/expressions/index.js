@@ -577,11 +577,14 @@ async function restoreExpressionHistory({ keepShown = false } = {}) {
     const saved = getSavedMessageExpression(message);
     if (keepShown && !saved) return;
     const generation = getChatGeneration();
-    await setImage($('#expression-image'), saved?.src ?? null, {
+    const src = await setImage($('#expression-image'), saved?.src ?? null, {
         force: true,
         isCurrent: () => getChatGeneration() === generation && getLastCharacterMessage() === message
             && getSavedMessageExpression(message)?.src === saved?.src,
     });
+    // A chat whose every reply already has a saved expression never reaches setExpression, which otherwise
+    // is the only place the sprite holder is shown after a page load.
+    if (src) document.getElementById('expression-holder').style.display = '';
 }
 
 const expressionWorker = new ModuleWorkerWrapper(moduleWorker);

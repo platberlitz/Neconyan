@@ -267,6 +267,12 @@ if (fs.existsSync(serverRoot)) visitServer(serverRoot);
 // Bundled assistant roles and summaries are shown on Home as plain text.
 const assistants = JSON.parse(fs.readFileSync(path.resolve('default/content/assistants/manifest.json'), 'utf8'));
 for (const personality of assistants.personalities || []) [personality.role, personality.summary].forEach(addCaption);
+// Bundled Home roleplay character taglines and summaries are shown on Home as plain text.
+const homeCharactersManifestPath = path.resolve('default/content/home-characters/manifest.json');
+if (fs.existsSync(homeCharactersManifestPath)) {
+    const homeCharacters = JSON.parse(fs.readFileSync(homeCharactersManifestPath, 'utf8'));
+    for (const character of homeCharacters.characters || []) [character.tagline, character.summary].forEach(addCaption);
+}
 // The shipped 404 page sits under default/content/errors/ rather than public/, so collect it explicitly.
 const notFoundErrorPage = path.resolve('default/content/errors/url-not-found.html');
 if (fs.existsSync(notFoundErrorPage)) collectHtml(load(fs.readFileSync(notFoundErrorPage, 'utf8')));

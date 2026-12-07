@@ -75,7 +75,7 @@
 
 :root[data-sb-theme='kittyless'] body.neconyan:not(.sbterm) .neconyan-home { gap: 22px; }
 
-:root[data-sb-theme='kittyless'] body.neconyan:not(.sbterm) :is(.neconyan-home-intro, .neconyan-assistant-picker, .welcomeRecentShell) {
+:root[data-sb-theme='kittyless'] body.neconyan:not(.sbterm) :is(.neconyan-home-intro, .neconyan-assistant-picker, .neconyan-home-characters, .welcomeRecentShell) {
     padding: 26px;
     border: 1px solid var(--kittyless-line);
     border-radius: 24px;
@@ -170,7 +170,7 @@
 
 @media (max-width: 768px) {
     :root[data-sb-theme='kittyless'] body.neconyan:not(.sbterm) .neconyan-home { padding: 16px 12px 28px; gap: 16px; }
-    :root[data-sb-theme='kittyless'] body.neconyan:not(.sbterm) :is(.neconyan-home-intro, .neconyan-assistant-picker, .welcomeRecentShell) { padding: 20px 16px; border-radius: 20px; }
+    :root[data-sb-theme='kittyless'] body.neconyan:not(.sbterm) :is(.neconyan-home-intro, .neconyan-assistant-picker, .neconyan-home-characters, .welcomeRecentShell) { padding: 20px 16px; border-radius: 20px; }
     :root[data-sb-theme='kittyless'] body.neconyan:not(.sbterm) #form_sheld.neconyan-cat-panel { border-top-color: var(--kittyless-line); }
     :root[data-sb-theme='kittyless'] body.neconyan:not(.sbterm) #form_sheld.neconyan-cat-panel #sb-bottom-chat-bar { background-image: none; border: 0; box-shadow: none; }
 }
