@@ -63,6 +63,7 @@
 - PR #1142 (2026-12-06) `fix(creator): wait for a running save before opening a draft`
 - PR #1143 (2026-12-06) `fix(chat): do not close menus with the chat-open composer focus`
 - PR #1144 (2026-12-06) `fix(chat): keep the More menu inside the chat area`
+- PR #1146 (2026-12-07) `test(conversation): make settings-get route holds one-shot`
 - PR #1147 (2026-12-07) `feat(home): add Mecha-Kris as a featured roleplay character`
 
 ## v1.6.2
