@@ -3115,7 +3115,7 @@ function loadMewmoryStyles() {
     if (!style) {
         style = document.createElement('link');
         style.id = 'mewmory-css';
-        style.href = 'css/mewmory.css?v=20261207-home-mecha-kris';
+        style.href = 'css/mewmory.css?v=20261207-agent-progress-toast';
         document.head.append(style);
     }
     if (style.rel !== 'stylesheet') {

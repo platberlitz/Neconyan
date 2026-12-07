@@ -99,6 +99,7 @@ import { isLikelyCompanionNoteRefusal } from '../prompt-transform-refusal.js';
 import { mapWithConcurrency, PARALLEL_AGENT_REQUEST_LIMIT } from '../request-concurrency.js';
 import { findTrackerBlocks, getCompanionTrackerAutoRepairPayload, inspectCompanionTrackerOutput, inspectTrackerState, normalizeCompanionTrackerRepairPayload, TRACKER_REPAIR_INSTRUCTION } from '../tracker-state.js';
 import { buildTrackerEchoGuard, getActiveCompanionTrackerLineKeys, getActiveInlineTrackerLineKeys, getOwnedCompanionTrackerLineKeys, getVisibleCompanionTrackerLineKeys, stripTrackerLineEchoes } from './companion-tracker-context.js';
+import { installRoleplayPreviewCompanionProgress, trackCompanionRunProgress } from './companion-progress.js';
 
 export { COMPANION_RESULTS_EXTRA_KEY };
 export const COMPANION_RESULTS_UPDATED_EVENT = 'in_chat_agent_companion_results_updated';
@@ -2761,11 +2762,44 @@ export async function runCompanionStage({ messageIndex, message, generationType 
 
     const cancelRevision = getAgentGenerationCancelRevision();
     const contextSourceAgents = getRunnableCompanionAgents(getEnabledAgents(), { manual: true, messageIndex, includeHidden: false });
-    await runCompanionAgentsWithDependencyDelay(agents, messageIndex, generationType, cancelRevision, { contextSourceAgents });
+    await withCompanionRunProgress(agents, messageIndex, isTargetCurrent, () => (
+        runCompanionAgentsWithDependencyDelay(agents, messageIndex, generationType, cancelRevision, { contextSourceAgents })
+    ));
 
     if (!isTargetCurrent()) return [];
     saveChatDebounced({ deferBackup: false });
     return agents.map(agent => getCompanionResults(message)[agent.id]);
+}
+
+/**
+ * Shows a 'Companion agents' progress toast while a group of Companions runs on one reply.
+ * Single-Companion runs and tracker repairs keep their own card status instead.
+ */
+async function withCompanionRunProgress(agents, messageIndex, isTargetCurrent, run) {
+    const shown = getGlobalSettings()?.promptTransformShowNotifications
+        ? agents.filter(agent => !isLocalCompanionAgent(agent))
+        : [];
+    const cancelRevision = getAgentGenerationCancelRevision();
+    const progress = shown.length ? trackCompanionRunProgress({
+        key: `companion:${messageIndex}`,
+        agents: shown,
+        readResults: () => getDisplayedCompanionResults(chat[messageIndex]),
+        subscribe: sync => {
+            const listener = payload => {
+                if (payload?.messageIndex === undefined || Number(payload.messageIndex) === messageIndex) sync();
+            };
+            eventSource.on(COMPANION_RESULTS_UPDATED_EVENT, listener);
+            return () => eventSource.removeListener?.(COMPANION_RESULTS_UPDATED_EVENT, listener);
+        },
+    }) : null;
+    try {
+        return await run();
+    } finally {
+        progress?.finish({
+            current: isTargetCurrent(),
+            cancelled: getAgentGenerationCancelRevision() !== cancelRevision,
+        });
+    }
 }
 
 export function injectCompanionFeedbackPrompts(activeAgents = [], {
@@ -3225,10 +3259,14 @@ export async function runCompanionsOnMessage(messageIndex, { allowUserMessage = 
         return [];
     }
 
-    const remote = await runCompanionsOnServer(agents, messageIndex);
+    const remote = await withCompanionRunProgress(agents, messageIndex, isTargetCurrent, async () => {
+        const serverResults = await runCompanionsOnServer(agents, messageIndex);
+        if (serverResults) return serverResults;
+        const cancelRevision = getAgentGenerationCancelRevision();
+        await runCompanionAgentsWithDependencyDelay(agents, messageIndex, 'normal', cancelRevision, { allowUserMessage, contextSourceAgents: agents });
+        return null;
+    });
     if (remote) return remote;
-    const cancelRevision = getAgentGenerationCancelRevision();
-    await runCompanionAgentsWithDependencyDelay(agents, messageIndex, 'normal', cancelRevision, { allowUserMessage, contextSourceAgents: agents });
 
     if (!isTargetCurrent()) return [];
     saveChatDebounced({ deferBackup: false });
@@ -3268,9 +3306,13 @@ export async function runConnectedCompanionsOnMessage(messageIndex, { cancelRevi
         return [];
     }
 
-    const remote = await runCompanionsOnServer(agents, messageIndex);
+    const remote = await withCompanionRunProgress(agents, messageIndex, isTargetCurrent, async () => {
+        const serverResults = await runCompanionsOnServer(agents, messageIndex);
+        if (serverResults) return serverResults;
+        await runCompanionAgentsWithDependencyDelay(agents, messageIndex, 'normal', cancelRevision, { allowUserMessage: true, contextSourceAgents: runnable });
+        return null;
+    });
     if (remote) return remote;
-    await runCompanionAgentsWithDependencyDelay(agents, messageIndex, 'normal', cancelRevision, { allowUserMessage: true, contextSourceAgents: runnable });
 
     if (!isTargetCurrent()) return [];
     saveChatDebounced({ deferBackup: false });
@@ -3345,11 +3387,15 @@ export async function runAutomaticCompanionsOnMessage(messageIndex) {
         return [];
     }
 
-    const remote = await runCompanionsOnServer(agents, messageIndex);
+    const remote = await withCompanionRunProgress(agents, messageIndex, isTargetCurrent, async () => {
+        const serverResults = await runCompanionsOnServer(agents, messageIndex);
+        if (serverResults) return serverResults;
+        const cancelRevision = getAgentGenerationCancelRevision();
+        const contextSourceAgents = getRunnableCompanionAgents(getEnabledAgents(), { manual: true, messageIndex, includeHidden: false });
+        await runCompanionAgentsWithDependencyDelay(agents, messageIndex, 'normal', cancelRevision, { contextSourceAgents });
+        return null;
+    });
     if (remote) return remote;
-    const cancelRevision = getAgentGenerationCancelRevision();
-    const contextSourceAgents = getRunnableCompanionAgents(getEnabledAgents(), { manual: true, messageIndex, includeHidden: false });
-    await runCompanionAgentsWithDependencyDelay(agents, messageIndex, 'normal', cancelRevision, { contextSourceAgents });
 
     if (!isTargetCurrent()) return [];
     saveChatDebounced({ deferBackup: false });
@@ -3387,11 +3433,15 @@ export async function retryFailedCompanionsOnMessage(messageIndex) {
         return [];
     }
 
-    const remote = await runCompanionsOnServer(agents, messageIndex);
+    const remote = await withCompanionRunProgress(agents, messageIndex, isTargetCurrent, async () => {
+        const serverResults = await runCompanionsOnServer(agents, messageIndex);
+        if (serverResults) return serverResults;
+        const cancelRevision = getAgentGenerationCancelRevision();
+        const contextSourceAgents = getRunnableCompanionAgents(getEnabledAgents(), { manual: true, messageIndex });
+        await runCompanionAgentsWithDependencyDelay(agents, messageIndex, 'normal', cancelRevision, { allowUserMessage: true, contextSourceAgents });
+        return null;
+    });
     if (remote) return remote;
-    const cancelRevision = getAgentGenerationCancelRevision();
-    const contextSourceAgents = getRunnableCompanionAgents(getEnabledAgents(), { manual: true, messageIndex });
-    await runCompanionAgentsWithDependencyDelay(agents, messageIndex, 'normal', cancelRevision, { allowUserMessage: true, contextSourceAgents });
 
     if (!isTargetCurrent()) return [];
     saveChatDebounced({ deferBackup: false });
@@ -3577,4 +3627,7 @@ export function initCompanionRunner() {
         if (change?.sameChat !== true) recoverInterruptedCompanionRuns();
     });
     recoverInterruptedCompanionRuns();
+    installRoleplayPreviewCompanionProgress({
+        isEnabled: () => Boolean(getGlobalSettings()?.promptTransformShowNotifications),
+    });
 }
