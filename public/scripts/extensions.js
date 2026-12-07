@@ -173,6 +173,7 @@ export const isOfficialExtension = (url) => {
 let requiresReload = false;
 let stateChanged = false;
 let saveMetadataTimeout = null;
+let pendingMetadataSave = null;
 
 function getExtensionAssetVersion() {
     return encodeURIComponent(CLIENT_VERSION || 'dev');
@@ -187,7 +188,16 @@ export function cancelDebouncedMetadataSave() {
         console.debug('Debounced metadata save cancelled');
         clearTimeout(saveMetadataTimeout);
         saveMetadataTimeout = null;
+        pendingMetadataSave = null;
     }
+}
+
+/** Run only the metadata write already scheduled for its original chat and generation. */
+export function flushDebouncedMetadataSave() {
+    const save = pendingMetadataSave;
+    if (!save) return;
+    cancelDebouncedMetadataSave();
+    return save();
 }
 
 export function saveMetadataDebounced() {
@@ -199,7 +209,7 @@ export function saveMetadataDebounced() {
 
     cancelDebouncedMetadataSave();
 
-    saveMetadataTimeout = setTimeout(async () => {
+    pendingMetadataSave = async () => {
         const newContext = getContext();
 
         if (groupId !== newContext.groupId) {
@@ -226,8 +236,12 @@ export function saveMetadataDebounced() {
         }
 
         console.debug('Saving metadata...');
-        await newContext.saveMetadata();
+        const saved = await newContext.saveMetadata();
         console.debug('Saved metadata...');
+        return saved;
+    };
+    saveMetadataTimeout = setTimeout(() => {
+        return flushDebouncedMetadataSave();
     }, debounce_timeout.relaxed);
 }
 

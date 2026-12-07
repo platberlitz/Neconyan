@@ -3,9 +3,38 @@
    and the bundled mobile paper theme (≤768px) forces bubbles on `.mes` with !important,
    so the reskin mirrors that specificity and relies on loading later. */
 
-body.sbstory {
-    /* ResizeObserver reserves the actual rewrite-row height, including wrapped controls and status. */
-    --sbstory-row-slot: 0px;
+/* Bundled serif (Liberation Serif, SIL OFL 1.1, assets/fonts/OFL.txt). It sits late in the
+   serif stacks, so a browser downloads it only when the device has none of the earlier faces. */
+@font-face {
+    font-family: 'Liberation Serif';
+    src: local('Liberation Serif'), url('assets/fonts/LiberationSerif-Regular.woff2') format('woff2');
+    font-weight: 400;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'Liberation Serif';
+    src: local('Liberation Serif Italic'), url('assets/fonts/LiberationSerif-Italic.woff2') format('woff2');
+    font-weight: 400;
+    font-style: italic;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'Liberation Serif';
+    src: local('Liberation Serif Bold'), url('assets/fonts/LiberationSerif-Bold.woff2') format('woff2');
+    font-weight: 700;
+    font-style: normal;
+    font-display: swap;
+}
+
+@font-face {
+    font-family: 'Liberation Serif';
+    src: local('Liberation Serif Bold Italic'), url('assets/fonts/LiberationSerif-BoldItalic.woff2') format('woff2');
+    font-weight: 700;
+    font-style: italic;
+    font-display: swap;
 }
 
 /* ---------------------------------------------------------------- story bar (above the composer) */
@@ -67,7 +96,7 @@ body.sbstory {
 }
 
 #sbstory-bar .sbstory-btn:focus-visible {
-    outline: 2px solid var(--SmartThemeQuoteColor);
+    outline: 2px solid var(--sbst-focus-ring);
     outline-offset: 1px;
 }
 
@@ -200,6 +229,9 @@ body.sbstory {
         }
         #sbstory-bar .sbstory-words-unit {
             position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
             clip-path: inset(50%);
         }
     }
@@ -210,7 +242,6 @@ body.sbstory {
         }
     }
 
-    .sbstory-transforms .sbstory-tbtn,
     .sbstory-dialog .sbstory-dialog-btn,
     .sbstory-dialog .sbstory-thought-copy {
         min-width: 44px;
@@ -220,10 +251,18 @@ body.sbstory {
 
 /* ---------------------------------------------------------------- the manuscript */
 
-/* Above the mobile shell, the page is the manuscript: use the screen. The chat-width setting only ever widens it further. */
+/* Above the mobile shell the studio is the whole window beside the workspace rail; the page width
+   setting shapes the manuscript column inside it. Visual Novel mode's short bottom strip does not apply. */
 @media (min-width: 769px) {
-    body.sbstory:not(.movingUI) #sheld {
-        width: max(var(--sheldWidth, 50vw), min(100vw - 48px, 58em));
+    html body.sbstory:not(.movingUI) #sheld,
+    html body.sbstory.waifuMode:not(.movingUI) #sheld {
+        position: fixed;
+        inset: var(--sb-topbar-layout-offset, 0px) 0 0 var(--neco-sidebar-offset, 0px);
+        width: auto;
+        max-width: none;
+        height: auto;
+        max-height: none;
+        margin: 0;
     }
 }
 
@@ -439,58 +478,11 @@ body.sbstory #chat .mes .edit_textarea {
     line-height: 1.6 !important;
     color: inherit !important;
     caret-color: var(--color-primary, var(--sb-accent, currentColor));
-    /* revealEditor() scrolls the box to the chat's bottom edge; keep the rewrite row's slot clear
-       under it, or the row sticks up over a short box the moment text is selected. */
-    scroll-margin-bottom: var(--sbstory-row-slot);
-}
-
-/* The slot only exists if there is something to scroll into: while the last block is being edited
-   nothing follows it, so the block itself carries the room. The host's textarea id lifts this above
-   the manuscript padding rule (both !important). */
-body.sbstory #chat .mes.last_mes:has(#curEditTextarea) {
-    padding-bottom: calc(var(--sbstory-row-slot) + 0.85em) !important;
 }
 
 body.sbstory #chat .mes .edit_textarea:focus-visible {
     outline: none;
     box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--sb-focus-ring, var(--SmartThemeQuoteColor)) 70%, transparent) !important;
-}
-
-/* ---------------------------------------------------------------- rewrite row (under the edit box while text is selected) */
-
-.sbstory-transforms {
-    position: -webkit-sticky;
-    position: sticky;
-    bottom: 4px;
-    z-index: 2;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px;
-    margin: 8px 0 0;
-    padding: 4px;
-    border-radius: var(--sb-radius-sm, 10px);
-    /* The theme tint is ~90% opaque; drop its alpha so the text underneath does not ghost through. */
-    background: var(--SmartThemeBlurTintColor);
-    background: rgb(from var(--SmartThemeBlurTintColor) r g b);
-    box-shadow: 0 4px 8px color-mix(in srgb, var(--SmartThemeShadowColor, #000) 16%, transparent);
-}
-
-.sbstory-transforms[hidden] {
-    display: none;
-}
-
-.sbstory-transforms .sbstory-stop[hidden] {
-    display: none;
-}
-
-/* The status is a <small>, so the host's hint styling applies. */
-.sbstory-transforms .sbstory-tstatus {
-    flex-basis: 100%;
-}
-
-.sbstory-transforms .sbstory-tstatus:empty {
-    display: none;
 }
 
 /* ---------------------------------------------------------------- settings drawer */
@@ -739,4 +731,5296 @@ dialog.sbstory-dialog[open]::backdrop {
     word-break: break-word;
     border-top: 1px solid color-mix(in srgb, var(--SmartThemeBodyColor, #fff) 8%, transparent);
     font-family: inherit;
+}
+
+/* ================================================================ Story Studio
+   The studio is #sheld itself: this module only adds children to it (the studio
+   header, the Outline & Binder pane, the Studio Inspector and a scrim) and sets
+   data attributes on body. #chat and the composer keep their host siblings, so
+   the desktop layout is a grid over #sheld; below 1100px the panes become
+   slide-overs, and on phones bottom sheets.
+   Colours come from the paper stock: studio.js sets body[data-sbstory-paper],
+   and papers.js writes the --sbst-* variables for each stock. */
+
+/* Typography defaults sit at a lower weight than the paper sheet's
+   body.sbstory[data-sbstory-*] rules, which load first and must win. */
+body.sbstory {
+    --sbst-font: 'Inter', 'Segoe UI', 'Noto Sans', Arial, sans-serif;
+    --sbst-heading-font: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', 'Noto Serif', Georgia, serif;
+    --sbst-measure: 70ch;
+    --sbst-leading: 1.75;
+    --sbst-grain: none;
+}
+
+html body.sbstory.sbstory-studio {
+    /* At 1280 with the sidebar open: binder ~192, manuscript >= 580, inspector ~262. */
+    --sbst-binder-width: clamp(180px, 15vw, 280px);
+    --sbst-inspector-width: clamp(232px, 20.5vw, 320px);
+    --sbst-pane-top: var(--sb-shell-measured-top-offset, var(--sb-topbar-layout-offset, 0px));
+    /* Height of the studio header, kept current by studio.js; slide-overs start below it. */
+    --sbst-header-height: 44px;
+    --sbst-z-pane: calc(var(--sb-z-popout, 4000) - 10);
+    --sbst-z-scrim: calc(var(--sb-z-popout, 4000) - 11);
+}
+
+/* From 1280 up the panes grow just enough for their tabs to sit on one line:
+   Outline | Timelines | Archive (N) in the Binder, and all four Inspector sections at
+   the Binder's label size. The manuscript keeps about 500px with the sidebar open. */
+@media (min-width: 1280px) {
+    html body.sbstory.sbstory-studio {
+        --sbst-binder-width: clamp(224px, 17.5vw, 300px);
+        --sbst-inspector-width: clamp(312px, 24.375vw, 400px);
+    }
+
+    html body.sbstory .sbstory-inspector-tabs {
+        gap: 2px;
+        padding: 0 6px 8px 8px;
+    }
+
+    html body.sbstory .sbstory-inspector-tabs .sbstory-chip {
+        padding-left: 5px;
+        padding-right: 5px;
+        font-size: 0.8em;
+    }
+}
+
+/* Just above 1280 the header chips take a little less room, so a full character name stays whole. */
+@media (min-width: 1280px) and (max-width: 1439px) {
+    .sbstory-header .sbstory-chip {
+        padding-left: 9px;
+        padding-right: 9px;
+    }
+}
+
+/* ---------------------------------------------------------------- paper and typography */
+
+/* Focus rings lean the accent most of the way towards the page ink, so a pale or a
+   dark accent still draws a 3:1 ring on light and dark stocks and their tinted fields. */
+body.sbstory {
+    --sbst-focus-ring: color-mix(in srgb, var(--neco-ginger) 40%, var(--sbst-ink, var(--neco-ink)));
+    --sb-focus-ring: var(--sbst-focus-ring);
+}
+
+/* The core draws every keyboard ring from the raw accent at (0,3,1); the studio
+   swaps in its own ring colour and leaves where rings are drawn to the core. */
+html body.sbstory.sbstory-studio :is(button, a, input, textarea, select, summary, [tabindex]):focus-visible {
+    outline-color: var(--sbst-focus-ring);
+}
+
+/* Field hints take the stock's muted ink, which keeps 4.5:1 on its tinted fields.
+   The core sheet pins hint colour to --SmartThemeEmColor with !important, so the
+   fields carry the token rather than fight it. */
+html body.sbstory.sbstory-studio :is(#sbstory-binder, #sbstory-inspector, #sbstory-paper-popover, #sbstory-prewrite-tray, .sbstory-wizard, #sbstory-export-dialog) :is(input, textarea) {
+    --SmartThemeEmColor: var(--sbst-muted);
+}
+
+html body.sbstory.sbstory-studio :is(#sbstory-binder, #sbstory-inspector, #sbstory-paper-popover, #sbstory-prewrite-tray, .sbstory-wizard, #sbstory-export-dialog) :is(input, textarea)::placeholder {
+    color: var(--sbst-muted);
+    opacity: 1;
+}
+
+/* Calico paints #sheld, #chat and #form_sheld transparent with !important; the
+   studio paints its own desk and sheet one step above that rule. */
+html body.sbstory.sbstory-studio #sheld {
+    background-color: var(--sbst-desk) !important;
+    background-image: var(--sbst-grain);
+    background-size: 256px 256px;
+    background-blend-mode: soft-light;
+}
+
+html body.sbstory.sbstory-studio #chat {
+    background-color: var(--sbst-sheet) !important;
+    background-image: var(--sbst-grain);
+    background-size: 256px 256px;
+    background-blend-mode: soft-light;
+}
+
+/* The writing dock takes the paper's chrome: the shell's composer, chat bar
+   and Calico panels read these tokens, so they follow light and dark stocks. */
+html body.sbstory.sbstory-studio #form_sheld {
+    --neco-surface: var(--sbst-chrome);
+    --neco-raised: var(--sbst-raised);
+    --neco-ink: var(--sbst-ink);
+    --neco-muted: var(--sbst-muted);
+    --neco-border: var(--sbst-border);
+    --neco-panel-gradient: var(--sbst-chrome);
+    --SmartThemeBodyColor: var(--sbst-ink);
+    --SmartThemeEmColor: var(--sbst-muted);
+    --SmartThemeBorderColor: var(--sbst-border);
+    --SmartThemeBlurTintColor: var(--sbst-chrome);
+    --SmartThemeChatTintColor: var(--sbst-sheet);
+    --sb-shell-border: var(--sbst-border);
+    --sb-shell-surface: var(--sbst-chrome);
+    --sb-composer-surface-bg: var(--sbst-chrome);
+    --sb-composer-surface-base: var(--sbst-chrome);
+    --sb-chatbar-surface-bg: var(--sbst-chrome);
+    --sb-chat-surface-bg: var(--sbst-sheet);
+    --sb-surface-elevated: var(--sbst-raised);
+    --color-surface-strong: var(--sbst-raised);
+    --sb-button-bg: var(--sbst-raised);
+    --sb-button-hover: var(--sbst-tint);
+    background-color: var(--sbst-chrome) !important;
+    color: var(--sbst-ink);
+}
+
+/* In the centre column the chat bar is narrower than the shell expects: it
+   wraps the chat management buttons onto a second line instead of scrolling
+   them out of view and squeezing the chat picker and search. */
+html body.sbstory.sbstory-studio #form_sheld #sb-bottom-chat-bar {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    overflow-x: visible;
+}
+
+html body.sbstory.sbstory-studio #form_sheld #sb-bottom-chat-bar #sb-bottom-chat-picker-button {
+    flex: 0 1 180px;
+}
+
+html body.sbstory.sbstory-studio #form_sheld #sb-bottom-chat-bar .sb-bottom-chat-search-field {
+    flex: 1 1 140px;
+}
+
+html body.sbstory.sbstory-studio #form_sheld #sb-bottom-chat-bar .sb-bottom-chat-nav-actions {
+    padding-inline-end: 0;
+    border-inline-end: 0;
+}
+
+/* Faded or ginger labels drop below AA on light paper; use the paper's muted ink. */
+html body.sbstory.sbstory-studio #form_sheld #sbstory-bar .sbstory-words {
+    opacity: 1;
+    color: var(--sbst-muted);
+}
+
+html body.sbstory.sbstory-studio #form_sheld #send_form.no-connection #neconyan_connect_button {
+    color: var(--sbst-ink);
+}
+
+/* Calico's cat ears and sleeping cats sit on the dock and between passages;
+   on the manuscript they cover Continue, the word count and prose. */
+html body.sbstory.sbstory-studio :is(#form_sheld, #send_form).neconyan-cat-panel::before,
+html body.sbstory.sbstory-studio :is(#form_sheld, #send_form).neconyan-cat-panel::after,
+html body.sbstory.sbstory-studio #chat .mes > .neconyan-message-sleeper {
+    display: none !important;
+}
+
+html body.sbstory.sbstory-studio #chat .mes.mes.mes[mesid] {
+    margin-top: 0 !important;
+}
+
+html body.sbstory.sbstory-studio #chat {
+    padding-top: 28px !important;
+    scroll-padding-top: 28px;
+}
+
+html body.sbstory.sbstory-studio #chat .mes:not(.smallSysMes):not(.displayNone):not([hidden]) {
+    max-width: min(var(--sbst-measure), 100%);
+    color: var(--sbst-ink);
+}
+
+html body.sbstory.sbstory-studio #chat .mes:not(.smallSysMes) .mes_text {
+    color: var(--sbst-ink);
+    line-height: var(--sbst-leading) !important;
+}
+
+html body.sbstory.sbstory-studio #chat .mes:not(.smallSysMes) .mes_text p {
+    line-height: var(--sbst-leading) !important;
+}
+
+/* Paper & Type font reaches every prose node, so chat styles that set a font
+   on paragraphs or inline runs cannot pull the manuscript back to their own. */
+html body.sbstory.sbstory-studio[data-sbstory-font] #chat .mes .mes_text,
+html body.sbstory.sbstory-studio[data-sbstory-font] #chat .mes .mes_text :is(p, li, blockquote, q, em, i, strong, b, span, font, h1, h2, h3, h4, h5, h6),
+html body.sbstory.sbstory-studio[data-sbstory-font] #chat .mes .edit_textarea {
+    font-family: var(--sbst-font) !important;
+}
+
+/* Font Size from Paper & Type, in px. Without it the manuscript follows the app's message text size. */
+html body.sbstory[data-sbstory-font-size="custom"] #chat .mes:not(.smallSysMes) .mes_text,
+html body.sbstory[data-sbstory-font-size="custom"] #chat .mes:not(.smallSysMes) .mes_text :is(p, li, blockquote),
+html body.sbstory[data-sbstory-font-size="custom"] #chat .mes:not(.smallSysMes) .edit_textarea {
+    font-size: var(--sbst-font-size, var(--mainFontSize)) !important;
+}
+
+/* Message controls step out of the prose: with a mouse they wait on a small paper panel in
+   the strip kept clear under the passage, opposite the passage bar, until the passage is
+   hovered or focused. More opens its list downwards over the next passages. */
+html body.sbstory.sbstory-studio #chat .mes:not(.smallSysMes) .mes_buttons {
+    --SmartThemeBodyColor: var(--sbst-ink);
+    color: var(--sbst-muted);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    html body.sbstory.sbstory-studio #chat .mes:not(.smallSysMes) {
+        position: relative;
+    }
+
+    html body.sbstory.sbstory-studio:not(.expandMessageActions) #chat .mes:not(.smallSysMes):not(.is_editing) .ch_name {
+        position: absolute;
+        inset-block-end: 8px;
+        inset-inline: 12px;
+        float: none;
+        z-index: 2;
+        pointer-events: none;
+    }
+
+    /* Static, so the More list below measures against the passage's width, not the panel's. */
+    html body.sbstory.sbstory-studio:not(.expandMessageActions) #chat .mes:not(.smallSysMes):not(.is_editing) .mes_buttons {
+        position: static;
+        align-self: flex-start;
+        width: auto;
+        padding: 2px 4px;
+        border: 1px solid var(--sbst-border);
+        border-radius: var(--sb-radius-button, 10px);
+        background: var(--sbst-raised);
+        box-shadow: 0 4px 14px color-mix(in srgb, var(--sbst-ink) 14%, transparent);
+        opacity: 0;
+        pointer-events: none;
+    }
+
+    html body.sbstory.sbstory-studio:not(.expandMessageActions) #chat .mes:not(.smallSysMes):not(.is_editing) .extraMesButtons {
+        position: absolute;
+        inset-block-start: calc(100% + 4px);
+        inset-inline: 0;
+        width: auto;
+        background: var(--sbst-raised);
+    }
+
+    html body.sbstory.sbstory-studio:not(.expandMessageActions) #chat .mes:not(.smallSysMes):has(.extraMesButtons.visible) {
+        z-index: 5;
+    }
+
+    html body.sbstory.sbstory-studio:not(.expandMessageActions) #chat .mes:not(.smallSysMes):is(:hover, :focus-within, :has(.extraMesButtons.visible)) .mes_buttons {
+        opacity: 1;
+        pointer-events: auto;
+    }
+
+    /* Refine ends in its own buttons, so the message controls wait until it closes. */
+    html body.sbstory.sbstory-studio:not(.expandMessageActions) #chat .mes:not(.smallSysMes):has(.sbstory-refine) .mes_buttons {
+        display: none;
+    }
+}
+
+/* Book indent: paragraphs open with an indent and no gap; the first after a heading or a speaker stays flush. */
+html body.sbstory.sbstory-studio.sbstory-indent #chat .mes:not(.smallSysMes) .mes_text p {
+    margin: 0 !important;
+    text-indent: 1.6em;
+}
+
+html body.sbstory.sbstory-studio.sbstory-indent #chat .mes:not(.smallSysMes) .mes_text p:first-child,
+html body.sbstory.sbstory-studio.sbstory-indent #chat .mes .sbstory-scene + .mes_block .mes_text p:first-child {
+    text-indent: 0;
+}
+
+/* The AI continuation tint reads from the paper so it stays readable on every stock. */
+html body.sbstory.sbstory-studio.sbstory-shade #chat .mes[data-sbstory-origin="model"]:not(.smallSysMes):not(.displayNone) .mes_text {
+    background: var(--sbst-tint) !important;
+}
+
+html body.sbstory.sbstory-studio.sbstory-shade #chat .mes .mes_text .sbstory-model {
+    background: var(--sbst-highlight);
+}
+
+/* ---------------------------------------------------------------- inline structure */
+
+.sbstory-chapter {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 1.6em 0 1.1em;
+    padding-bottom: 0.6em;
+    border-bottom: 1px solid var(--sbst-border);
+    color: var(--sbst-ink);
+    scroll-margin-top: 16px;
+}
+
+.sbstory-chapter:first-child {
+    margin-top: 0.4em;
+}
+
+.sbstory-heading-kind {
+    font-family: var(--sbst-font);
+    font-size: 0.7em;
+    font-weight: 600;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--sbst-muted);
+}
+
+.sbstory-chapter .sbstory-heading-title {
+    margin: 0;
+    font-family: var(--sbst-heading-font);
+    font-size: 1.75em;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--sbst-ink);
+}
+
+.sbstory-heading-count {
+    font-size: 0.78em;
+    font-variant-numeric: tabular-nums;
+    color: var(--sbst-muted);
+}
+
+.sbstory-scene {
+    display: flex;
+    align-items: center;
+    gap: 0.75em;
+    margin: 1.6em 0 1em;
+    color: var(--sbst-muted);
+    scroll-margin-top: 16px;
+}
+
+.sbstory-scene::before,
+.sbstory-scene::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--sbst-border);
+}
+
+.sbstory-scene .sbstory-heading-title {
+    font-family: var(--sbst-heading-font);
+    font-style: italic;
+    font-size: 1.05em;
+    color: var(--sbst-ink);
+}
+
+/* Scene beats: a pending beat is an open card at the end of the manuscript; once
+   written it folds into a pill that opens on press. */
+
+.sbstory-beat {
+    margin: 1.2em auto 0;
+    max-width: min(var(--sbst-measure), 100%);
+    font-family: var(--sbst-font);
+    font-size: 0.92em;
+    line-height: 1.5;
+    color: var(--sbst-ink);
+}
+
+.sbstory-beat-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5em;
+    padding: 10px 12px;
+    background: var(--sbst-raised);
+    border: 1px solid var(--sbst-border);
+    border-left: 3px solid var(--neco-ginger);
+    border-radius: 10px;
+}
+
+.sbstory-beat-body[hidden] {
+    display: none;
+}
+
+.sbstory-beat-label {
+    flex: none;
+    font-size: 0.78em;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--sbst-muted);
+}
+
+.sbstory-beat-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.sbstory-beat-length {
+    align-self: flex-start;
+    padding: 1px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--sbst-border);
+    color: var(--sbst-muted);
+    font-size: 0.85em;
+    font-variant-numeric: tabular-nums;
+}
+
+.sbstory-beat-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.sbstory-beat-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    min-height: 32px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--sbst-border);
+    background: var(--sbst-raised);
+    color: var(--sbst-muted);
+    font-size: 0.9em;
+    text-align: left;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.sbstory-beat-pill:hover,
+.sbstory-beat-pill[aria-expanded="true"] {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 10%, var(--sbst-raised));
+    color: var(--sbst-ink);
+}
+
+.sbstory-beat-summary {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sbstory-beat-written .sbstory-beat-body,
+.sbstory-beat-archived .sbstory-beat-body {
+    margin-top: 6px;
+}
+
+.sbstory-beat-archived {
+    opacity: 0.6;
+}
+
+/* Centred between the swipe arrows, which sit absolutely in the last message's bottom corners. */
+.sbstory-beat-add {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: max-content;
+    max-width: calc(100% - 160px);
+    min-height: 36px;
+    margin: 1.2em auto 0;
+    padding: 4px 14px;
+    border-radius: 999px;
+    border: 1px dashed var(--sbst-border);
+    background: transparent;
+    color: var(--sbst-muted);
+    font-family: var(--sbst-font);
+    font-size: 0.9em;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.sbstory-beat-add:hover {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 10%, transparent);
+    color: var(--sbst-ink);
+}
+
+/* ---------------------------------------------------------------- studio chrome: shared */
+
+.sbstory-header,
+.sbstory-pane,
+.sbstory-draft,
+.sbstory-popover {
+    font-family: var(--sbst-font);
+    color: var(--sbst-ink);
+    box-sizing: border-box;
+}
+
+.sbstory-header *,
+.sbstory-pane *,
+.sbstory-draft *,
+.sbstory-popover * {
+    box-sizing: border-box;
+}
+
+html body.sbstory.sbstory-studio #sbstory-studio-header {
+    position: relative;
+    z-index: calc(var(--sbst-z-pane) + 4);
+    grid-area: header;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 4px 10px;
+    background: var(--sbst-chrome);
+    border-bottom: 1px solid var(--sbst-border);
+}
+
+.sbstory-header-group {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+}
+
+/* Wider screens show every tool as its own chip; phones fold these into the `...` menu. */
+.sbstory-header-tools {
+    display: contents;
+}
+
+.sbstory-header #sbstory-more-button {
+    display: none;
+}
+
+.sbstory-header-center {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+    min-width: 0;
+}
+
+.sbstory-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--sbst-heading-font);
+    font-size: 1.05em;
+    font-weight: 600;
+}
+
+#sbstory-preset-slot {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    flex: 0 1 auto;
+    max-width: 50%;
+}
+
+#sbstory-preset-slot:empty {
+    display: none;
+}
+
+/* The switch shows the active profile name, which can be long: it gives way to the title. */
+#sbstory-preset-slot .sbstory-route-trigger {
+    min-width: 0;
+    max-width: 100%;
+}
+
+#sbstory-preset-slot .sbstory-route-trigger .sbstory-chip-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sbstory-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 4px 12px;
+    border-radius: var(--sb-radius-button, 10px);
+    border: 1px solid var(--sbst-border);
+    background: var(--sbst-raised);
+    color: var(--sbst-ink);
+    font-family: var(--sbst-font);
+    font-size: 0.9em;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.sbstory-chip:hover {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 12%, var(--sbst-raised));
+}
+
+.sbstory-chip[aria-pressed="true"],
+.sbstory-chip[aria-expanded="true"] {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 22%, var(--sbst-raised));
+    color: var(--sbst-ink);
+}
+
+.sbstory-chip:focus-visible,
+.sbstory-mini:focus-visible,
+.sbstory-beat-pill:focus-visible,
+.sbstory-beat-add:focus-visible,
+.sbstory-beat-row:focus-visible,
+.sbstory-entry-jump:focus-visible,
+.sbstory-scrim:focus-visible {
+    outline: 2px solid var(--sbst-focus-ring);
+    outline-offset: 2px;
+}
+
+/* The header is a tight bar; an inset ring stays whole at its edges. */
+#sbstory-studio-header :is(.menu_button, button, select, a):focus-visible {
+    outline: 2px solid var(--sbst-focus-ring);
+    outline-offset: -2px;
+}
+
+.sbstory-mini {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 34px;
+    padding: 4px 10px;
+    border-radius: var(--sb-radius-button, 10px);
+    border: 1px solid var(--sbst-border);
+    background: transparent;
+    color: var(--sbst-muted);
+    font-size: 0.9em;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.sbstory-mini:hover {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 12%, transparent);
+    color: var(--sbst-ink);
+}
+
+.sbstory-pane {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--sbst-chrome);
+    border: 0 solid var(--sbst-border);
+}
+
+.sbstory-pane[hidden] {
+    display: none;
+}
+
+html body.sbstory.sbstory-studio #sbstory-binder {
+    border-right-width: 1px;
+}
+
+html body.sbstory.sbstory-studio #sbstory-inspector {
+    border-left-width: 1px;
+}
+
+.sbstory-pane-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 44px;
+    padding: 6px 10px 6px 14px;
+    flex: none;
+}
+
+.sbstory-pane-subhead {
+    border-top: 1px solid var(--sbst-border);
+    margin-top: 4px;
+}
+
+.sbstory-pane-title {
+    margin: 0;
+    font-family: var(--sbst-heading-font);
+    font-size: 1em;
+    font-weight: 600;
+    color: var(--sbst-ink);
+}
+
+.sbstory-pane-close {
+    min-width: 36px;
+    justify-content: center;
+    padding: 4px 10px;
+}
+
+.sbstory-pane-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 0 12px 10px 14px;
+    flex: none;
+}
+
+#sbstory-outline,
+#sbstory-beats-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0 8px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.sbstory-empty {
+    margin: 6px;
+    font-size: 0.88em;
+    line-height: 1.5;
+    color: var(--sbst-muted);
+}
+
+.sbstory-entry {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.sbstory-entry-nested {
+    padding-left: 16px;
+}
+
+.sbstory-entry-jump {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+        'kind count'
+        'title title';
+    align-items: baseline;
+    gap: 0 8px;
+    flex: 1;
+    min-width: 0;
+    min-height: 44px;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--sbst-ink);
+    font-family: var(--sbst-font);
+    text-align: left;
+    transition: background-color 0.15s ease;
+}
+
+.sbstory-entry-jump:hover {
+    background: color-mix(in srgb, var(--neco-ginger) 12%, transparent);
+}
+
+.sbstory-entry-kind {
+    grid-area: kind;
+    font-size: 0.7em;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--sbst-muted);
+}
+
+.sbstory-entry-chapter .sbstory-entry-title {
+    font-family: var(--sbst-heading-font);
+    font-weight: 600;
+}
+
+.sbstory-entry-title {
+    grid-area: title;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.sbstory-entry-count {
+    grid-area: count;
+    font-size: 0.78em;
+    font-variant-numeric: tabular-nums;
+    color: var(--sbst-muted);
+    white-space: nowrap;
+}
+
+.sbstory-entry-tools {
+    display: flex;
+    gap: 2px;
+    flex: none;
+}
+
+.sbstory-entry-tools .sbstory-mini {
+    min-height: 36px;
+    padding: 4px 8px;
+}
+
+.sbstory-entry-rename {
+    flex: 1;
+    min-height: 36px;
+    margin: 2px 0;
+}
+
+.sbstory-beat-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--sbst-ink);
+    font-family: var(--sbst-font);
+    font-size: 0.9em;
+    text-align: left;
+    transition: background-color 0.15s ease;
+}
+
+.sbstory-beat-row:hover {
+    background: color-mix(in srgb, var(--neco-ginger) 12%, transparent);
+}
+
+.sbstory-beat-row-pending {
+    color: var(--sbst-muted);
+}
+
+/* Inspector tabs: a horizontal rail that pans sideways on phones and wraps in a narrow pane. */
+.sbstory-inspector-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 0 10px 8px 12px;
+    flex: none;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    touch-action: pan-x;
+    scrollbar-width: none;
+}
+
+.sbstory-inspector-tabs::-webkit-scrollbar {
+    display: none;
+}
+
+.sbstory-inspector-tabs .sbstory-chip {
+    flex: none;
+    padding-left: 9px;
+    padding-right: 9px;
+}
+
+/* Four tabs do not fit a phone row, so they stay on one line and pan as a swipe rail. */
+@media (max-width: 768px) {
+    html body.sbstory .sbstory-inspector-tabs {
+        flex-wrap: nowrap;
+    }
+}
+
+/* Tabs carry the chip look without the host's button class: the host's accessibility
+   pass would otherwise re-label every such button as a plain button. */
+
+.sbstory-tab {
+    cursor: pointer;
+    justify-content: center;
+    font-weight: 500;
+    white-space: nowrap;
+    margin: 4px 0;
+}
+
+.sbstory-tab[aria-selected="true"] {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 22%, var(--sbst-raised));
+}
+
+.sbstory-inspector-panel {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 4px 12px 14px;
+    font-size: 0.92em;
+    line-height: 1.5;
+}
+
+.sbstory-inspector-panel[hidden] {
+    display: none;
+}
+
+.sbstory-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: var(--sbst-z-scrim);
+    border: 0;
+    background: rgb(0 0 0 / 45%);
+    cursor: pointer;
+}
+
+.sbstory-scrim[hidden] {
+    display: none;
+}
+
+/* Zen Focus Mode keeps the manuscript alone; the header stays for the way back. */
+
+/* ---------------------------------------------------------------- typography and paper popover */
+
+.sbstory-popover {
+    position: fixed;
+    z-index: calc(var(--sbst-z-pane) + 5);
+    width: min(420px, calc(100vw - 16px));
+    max-height: calc(var(--sb-shell-viewport-height, 100dvh) - var(--sbst-pane-top) - 16px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 12px;
+    background: var(--sbst-raised);
+    border: 1px solid var(--sbst-border);
+    border-radius: 14px;
+    box-shadow: 0 12px 32px rgb(0 0 0 / 22%);
+}
+
+.sbstory-popover[hidden] {
+    display: none;
+}
+
+.sbstory-popover-head {
+    margin-bottom: 8px;
+}
+
+.sbstory-pop-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 10px;
+}
+
+.sbstory-pop-label {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 0.72em;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--sbst-muted);
+}
+
+.sbstory-stock-group {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    margin-bottom: 8px;
+}
+
+.sbstory-swatch {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 6px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--sbst-border);
+    background: var(--sbst-raised);
+    color: var(--sbst-ink);
+    font-size: 0.86em;
+    text-align: left;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.sbstory-swatch-chip {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    background: var(--sbst-swatch);
+    border: 1px solid rgb(0 0 0 / 18%);
+}
+
+.sbstory-swatch:hover {
+    border-color: var(--neco-ginger);
+}
+
+.sbstory-swatch[aria-pressed="true"] {
+    border-color: var(--neco-ginger);
+    box-shadow: inset 0 0 0 1px var(--neco-ginger);
+}
+
+/* The stock Auto keeps for the other tone: outlined, so the pair reads at a glance. */
+.sbstory-swatch-follows {
+    border-style: dashed;
+}
+
+/* A note left by a stock picked for the other tone; it says where the pick went. */
+.sbstory-pop-notice {
+    margin: 10px 0 0;
+    font-size: 0.86em;
+    line-height: 1.5;
+    color: var(--sbst-muted);
+}
+
+.sbstory-pop-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin: 10px 0;
+}
+
+.sbstory-pop-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.sbstory-pop-field label {
+    font-size: 0.78em;
+    color: var(--sbst-muted);
+}
+
+html body.sbstory.sbstory-studio .sbstory-pop-field select,
+html body.sbstory.sbstory-studio .sbstory-entry-rename,
+html body.sbstory.sbstory-studio .sbstory-draft-text {
+    background: var(--sbst-sheet);
+    color: var(--sbst-ink);
+    border: 1px solid var(--sbst-border);
+    border-radius: var(--neconyan-control-radius, 10px);
+}
+
+/* ---------------------------------------------------------------- beat draft card */
+
+html body.sbstory.sbstory-studio #sbstory-beat-draft {
+    margin: 0 0 8px;
+    padding: 10px 12px;
+    background: var(--sbst-raised);
+    border: 1px solid var(--sbst-border);
+    border-radius: 14px;
+    font-size: 0.92em;
+}
+
+#sbstory-beat-draft[hidden] {
+    display: none;
+}
+
+.sbstory-draft-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+}
+
+.sbstory-draft-text {
+    display: block;
+    width: 100%;
+    min-height: 72px;
+    resize: vertical;
+    font-family: var(--sbst-font);
+    font-size: 1em;
+    line-height: 1.5;
+    padding: 8px 10px;
+}
+
+.sbstory-draft-lengths {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 8px 0;
+}
+
+.sbstory-draft-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.sbstory-draft-actions .menu_button {
+    min-height: 40px;
+}
+
+/* ---------------------------------------------------------------- layout: below the three-pane width (slide-overs) */
+
+html body.sbstory.sbstory-studio #sbstory-binder,
+html body.sbstory.sbstory-studio #sbstory-inspector {
+    position: fixed;
+    /* Below the studio header, which stays on top so its toggles and the pane's own close button both stay reachable. */
+    top: calc(var(--sbst-pane-top) + var(--sbst-header-height, 44px));
+    bottom: 0;
+    width: min(360px, 88vw);
+    z-index: var(--sbst-z-pane);
+    box-shadow: 0 12px 32px rgb(0 0 0 / 28%);
+}
+
+html body.sbstory.sbstory-studio #sbstory-binder {
+    left: var(--neco-sidebar-offset, 0px);
+    border-right-width: 1px;
+}
+
+html body.sbstory.sbstory-studio #sbstory-inspector {
+    right: 0;
+    border-left-width: 1px;
+}
+
+/* ---------------------------------------------------------------- layout: desktop, three panes */
+
+@media (min-width: 1100px) {
+    html body.sbstory.sbstory-studio #sheld {
+        display: grid;
+        grid-template-columns: var(--sbst-binder-width) minmax(0, 1fr) var(--sbst-inspector-width);
+        grid-template-rows: auto auto minmax(0, 1fr) auto;
+        grid-template-areas:
+            'top top top'
+            'header header header'
+            'binder chat inspector'
+            'binder dock inspector';
+        background: var(--sbst-desk);
+        background-image: var(--sbst-grain);
+        background-size: 256px 256px;
+    }
+
+    html body.sbstory.sbstory-studio #sheld > #sheldheader {
+        grid-area: top;
+    }
+
+    html body.sbstory.sbstory-studio #sheld > #sbstory-binder {
+        grid-area: binder;
+        position: static;
+        width: auto;
+        box-shadow: none;
+        border-right-width: 1px;
+    }
+
+    html body.sbstory.sbstory-studio #sheld > #sbstory-inspector {
+        grid-area: inspector;
+        position: static;
+        width: auto;
+        box-shadow: none;
+        border-left-width: 1px;
+    }
+
+    html body.sbstory.sbstory-studio #sheld > #chat {
+        grid-area: chat;
+        min-height: 0;
+        align-self: stretch;
+    }
+
+    html body.sbstory.sbstory-studio #sheld > #form_sheld {
+        grid-area: dock;
+        align-self: end;
+        background: var(--sbst-chrome);
+        border-top: 1px solid var(--sbst-border);
+    }
+
+    html body.sbstory.sbstory-studio #sheld > #sbstory-scrim {
+        display: none;
+    }
+
+    html body.sbstory.sbstory-studio.sbstory-zen #sheld > #sbstory-scrim {
+        display: none;
+    }
+
+    /* Zen Focus Mode hides both panes on every layout; the data attributes close their columns. */
+    html body.sbstory.sbstory-studio.sbstory-zen #sheld > #sbstory-binder,
+    html body.sbstory.sbstory-studio.sbstory-zen #sheld > #sbstory-inspector {
+        display: none;
+    }
+
+    /* A closed pane gives its column back to the manuscript. */
+    html body.sbstory.sbstory-studio[data-sbstory-binder='closed'] #sheld {
+        grid-template-columns: minmax(0, 0px) minmax(0, 1fr) var(--sbst-inspector-width);
+    }
+
+    html body.sbstory.sbstory-studio[data-sbstory-inspector='closed'] #sheld {
+        grid-template-columns: var(--sbst-binder-width) minmax(0, 1fr) minmax(0, 0px);
+    }
+
+    html body.sbstory.sbstory-studio[data-sbstory-binder='closed'][data-sbstory-inspector='closed'] #sheld {
+        grid-template-columns: minmax(0, 0px) minmax(0, 1fr) minmax(0, 0px);
+    }
+
+    /* Each resize handle shares its pane's cell and straddles the pane's inner edge. */
+    html body.sbstory.sbstory-studio #sheld > .sbstory-resize-handle:not([hidden]) {
+        display: block;
+        position: relative;
+        z-index: 2;
+        width: 10px;
+        align-self: stretch;
+        cursor: col-resize;
+        touch-action: none;
+        background: transparent;
+        outline: none;
+    }
+
+    html body.sbstory.sbstory-studio #sheld > .sbstory-resize-binder {
+        grid-area: binder;
+        justify-self: end;
+        margin-right: -5px;
+    }
+
+    html body.sbstory.sbstory-studio #sheld > .sbstory-resize-inspector {
+        grid-area: inspector;
+        justify-self: start;
+        margin-left: -5px;
+    }
+
+    html body.sbstory.sbstory-studio #sheld > .sbstory-resize-handle::after {
+        content: '';
+        position: absolute;
+        inset: 0 4px;
+        border-radius: 2px;
+        background: transparent;
+        transition: background-color 0.15s ease;
+    }
+
+    html body.sbstory.sbstory-studio #sheld > .sbstory-resize-handle:hover::after,
+    html body.sbstory.sbstory-studio #sheld > .sbstory-resize-handle:focus-visible::after,
+    html body.sbstory.sbstory-studio.sbstory-resizing #sheld > .sbstory-resize-handle::after {
+        background: var(--neco-ginger);
+    }
+
+    html body.sbstory.sbstory-studio.sbstory-zen #sheld > .sbstory-resize-handle {
+        display: none;
+    }
+
+    /* While a pane is dragged the text underneath does not get selected. */
+    html body.sbstory.sbstory-studio.sbstory-resizing {
+        cursor: col-resize;
+        user-select: none;
+    }
+}
+
+/* Resize handles exist only beside docked panes. */
+html body.sbstory.sbstory-studio .sbstory-resize-handle {
+    display: none;
+}
+
+/* ---------------------------------------------------------------- header shortcuts and the phone Connection switch */
+
+#sbstory-phone-preset-slot {
+    display: none;
+}
+
+/* The three shortcuts keep their labels on wide screens and become icons where space runs short. */
+@media (max-width: 1100px) {
+    .sbstory-header :is(#sbstory-prompts-button, #sbstory-wizard-button, #sbstory-export-button) .sbstory-chip-label {
+        display: none;
+    }
+}
+
+/* ---------------------------------------------------------------- Typography popover: Font Size */
+
+.sbstory-pop-font-size {
+    grid-column: 1 / -1;
+}
+
+.sbstory-font-size-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.sbstory-font-size-row .sbstory-font-size-step {
+    flex: none;
+    justify-content: center;
+    min-width: 36px;
+    padding: 4px 8px;
+    font-weight: 600;
+}
+
+.sbstory-font-size-slider {
+    flex: 1;
+    min-width: 0;
+    accent-color: var(--neco-ginger);
+}
+
+.sbstory-font-size-value {
+    flex: none;
+    min-width: 5.5em;
+    text-align: end;
+    font-size: 0.82em;
+    font-variant-numeric: tabular-nums;
+    color: var(--sbst-muted);
+}
+
+.sbstory-pop-font-size .sbstory-font-size-reset {
+    align-self: flex-start;
+}
+
+/* ---------------------------------------------------------------- button fills follow the paper stock
+   The host paints every .menu_button with the app theme, so the studio restates its fills with the
+   pane id behind them. The text is dark ink on light stocks, which vanished on the host fill. */
+
+html body.sbstory.sbstory-studio #sheld .menu_button:is(.sbstory-chip, .sbstory-beat-pill, .sbstory-swatch):not(.disabled):not([disabled]) {
+    background: var(--sbst-raised);
+    color: var(--sbst-ink);
+}
+
+html body.sbstory.sbstory-studio #sheld .menu_button:is(.sbstory-mini, .sbstory-beat-add, .sbstory-entry-jump, .sbstory-beat-row):not(.disabled):not([disabled]) {
+    background: transparent;
+    box-shadow: none;
+}
+
+html body.sbstory.sbstory-studio #sheld .menu_button:is(.sbstory-chip, .sbstory-beat-pill, .sbstory-swatch):hover:not(.disabled):not([disabled]) {
+    background: color-mix(in srgb, var(--neco-ginger) 12%, var(--sbst-raised));
+}
+
+html body.sbstory.sbstory-studio #sheld .menu_button:is(.sbstory-mini, .sbstory-beat-add, .sbstory-entry-jump, .sbstory-beat-row):hover:not(.disabled):not([disabled]) {
+    background: color-mix(in srgb, var(--neco-ginger) 12%, transparent);
+    box-shadow: none;
+}
+
+/* Muted ink is too faint on a dark accent's tint, so a hovered pending beat reads in full ink. */
+html body.sbstory.sbstory-studio #sheld .menu_button.sbstory-beat-row-pending:hover:not(.disabled):not([disabled]) {
+    color: var(--sbst-ink);
+}
+
+html body.sbstory.sbstory-studio #sheld .menu_button.sbstory-chip[aria-pressed="true"]:not(.disabled):not([disabled]),
+html body.sbstory.sbstory-studio #sheld .menu_button.sbstory-beat-pill[aria-expanded="true"]:not(.disabled):not([disabled]) {
+    background: color-mix(in srgb, var(--neco-ginger) 22%, var(--sbst-raised));
+    color: var(--sbst-ink);
+}
+
+/* A header toggle whose pane or popover is open stays marked. */
+
+html body.sbstory.sbstory-studio #sheld .menu_button.sbstory-chip[aria-expanded="true"]:not(.disabled):not([disabled]) {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 22%, var(--sbst-raised));
+    color: var(--sbst-ink);
+}
+
+html body.sbstory.sbstory-studio #sheld .menu_button.sbstory-swatch[aria-pressed="true"]:not(.disabled):not([disabled]) {
+    background: var(--sbst-raised);
+}
+
+/* The two writing actions carry the accent fill. They sit after the plain fills
+   above because the Write button also wears the small tool class. */
+
+html body.sbstory.sbstory-studio #sheld .menu_button:is(.sbstory-beat-write, .sbstory-draft-generate):not(.disabled):not([disabled]) {
+    border-color: transparent;
+    background: var(--neco-ginger);
+    color: var(--neco-on-accent);
+}
+
+/* The hover accent follows the secondary colour and can sit far from the main
+   one, so hover keeps the contrast-matched fill and only deepens the edge. */
+html body.sbstory.sbstory-studio #sheld .menu_button:is(.sbstory-beat-write, .sbstory-draft-generate):hover:not(.disabled):not([disabled]) {
+    background: var(--neco-ginger);
+    box-shadow:
+        inset 0 0 0 2px color-mix(in srgb, var(--neco-on-accent) 35%, transparent),
+        inset 0 -2px 0 color-mix(in srgb, var(--neco-on-accent) 18%, transparent);
+}
+
+/* Narrow binders stack the kind, title and word count instead of colliding */
+
+html body.sbstory.sbstory-studio #sbstory-binder {
+    container-type: inline-size;
+}
+
+@container (max-width: 239px) {
+    .sbstory-entry-jump {
+        grid-template-areas:
+            'kind'
+            'title'
+            'count';
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+/* ---------------------------------------------------------------- layout: phone (compact strip and bottom sheets) */
+
+@media (max-width: 768px) {
+    html body.sbstory.sbstory-studio #sbstory-studio-header {
+        position: sticky;
+        top: 0;
+        padding: 2px 6px;
+        gap: 4px;
+    }
+
+    .sbstory-header .sbstory-chip {
+        min-height: 44px;
+        min-width: 44px;
+        justify-content: center;
+        padding: 4px 8px;
+    }
+
+    .sbstory-header .sbstory-chip-label {
+        display: none;
+    }
+
+    .sbstory-header #sbstory-preset-slot .sbstory-route-trigger {
+        min-width: 44px;
+    }
+
+    /* Phones swap the named Connection switch for its icon-only twin beside the pane toggles. */
+    .sbstory-header #sbstory-preset-slot {
+        display: none;
+    }
+
+    .sbstory-header #sbstory-phone-preset-slot {
+        display: flex;
+        align-items: center;
+    }
+
+    .sbstory-header #sbstory-phone-preset-slot:empty {
+        display: none;
+    }
+
+    .sbstory-header #sbstory-phone-preset-slot .sbstory-route-trigger {
+        min-height: 44px;
+        min-width: 44px;
+        justify-content: center;
+    }
+
+    /* Phones fold the tool chips into the `...` menu, so the title keeps its room. */
+    .sbstory-header .sbstory-header-tools {
+        display: none;
+    }
+
+    .sbstory-header #sbstory-more-button {
+        display: inline-flex;
+    }
+
+    .sbstory-header .sbstory-header-group {
+        gap: 2px;
+    }
+
+    .sbstory-font-size-row .sbstory-font-size-step,
+    .sbstory-pop-font-size .sbstory-font-size-reset {
+        min-height: 44px;
+        min-width: 44px;
+    }
+
+    .sbstory-font-size-slider {
+        min-height: 44px;
+    }
+
+    .sbstory-title {
+        font-size: 0.95em;
+    }
+
+    html body.sbstory.sbstory-studio #sbstory-binder,
+    html body.sbstory.sbstory-studio #sbstory-inspector {
+        top: auto;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        width: auto;
+        min-height: min(300px, calc(var(--sb-shell-viewport-height, 100dvh) * 0.42));
+        max-height: calc(var(--sb-shell-viewport-height, 100dvh) - var(--sbst-pane-top) - 56px);
+        border: 0;
+        border-top: 1px solid var(--sbst-border);
+        border-radius: 18px 18px 0 0;
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    .sbstory-pane-head {
+        min-height: 48px;
+    }
+
+    .sbstory-pane-close,
+    .sbstory-pane .sbstory-chip,
+    .sbstory-pane .sbstory-mini {
+        min-height: 44px;
+        min-width: 44px;
+    }
+
+    .sbstory-entry-jump,
+    .sbstory-beat-row {
+        min-height: 44px;
+    }
+
+    .sbstory-entry-tools .sbstory-mini {
+        min-height: 44px;
+    }
+
+    .sbstory-beat-pill,
+    .sbstory-beat-add,
+    .sbstory-mini {
+        min-height: 44px;
+    }
+
+    .sbstory-popover {
+        left: 8px;
+        right: 8px;
+        width: auto;
+    }
+
+    .sbstory-pop-fields {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    html body.sbstory.sbstory-studio #sbstory-beat-draft {
+        font-size: 1em;
+    }
+
+    .sbstory-draft-actions .menu_button,
+    .sbstory-draft-lengths .menu_button,
+    .sbstory-draft .sbstory-mini,
+    .sbstory-entry-tools .sbstory-mini,
+    .sbstory-beat .menu_button,
+    .sbstory-beat .sbstory-mini {
+        min-height: 44px;
+        min-width: 44px;
+    }
+}
+
+/* ---------------------------------------------------------------- floating tools (Phase 3)
+   The selection toolbar, its diff preview, the connection popover and the name card are
+   body-level fixed surfaces, so they escape the panes' clipping and scroll with nothing.
+   Buttons here sit outside #sheld, so they restate the paper fill and the accent themselves. */
+
+.sbstory-float {
+    position: fixed;
+    z-index: var(--sb-z-popout, 4000);
+    box-sizing: border-box;
+    color: var(--sbst-ink, var(--neco-ink));
+    background: var(--sbst-raised, var(--neco-surface));
+    border: 1px solid var(--sbst-border, var(--sb-shell-border, var(--SmartThemeBorderColor)));
+    border-radius: 14px;
+    box-shadow: 0 12px 32px rgb(0 0 0 / 22%);
+    font-family: var(--sbst-font, inherit);
+    font-size: 0.92em;
+    line-height: 1.5;
+}
+
+.sbstory-float[hidden],
+.sbstory-float [hidden],
+.sbstory-float .menu_button.sbstory-chip[hidden] {
+    display: none;
+}
+
+.sbstory-float .menu_button.sbstory-chip {
+    min-height: 34px;
+    padding: 4px 11px;
+    border: 1px solid var(--sbst-border, var(--SmartThemeBorderColor));
+    border-radius: var(--sb-radius-button, 10px);
+    background: var(--sbst-raised, var(--neco-surface));
+    color: var(--sbst-ink, var(--neco-ink));
+    box-shadow: none;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.sbstory-float .menu_button.sbstory-chip:hover:not(:disabled) {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 12%, var(--sbst-raised, var(--neco-surface)));
+}
+
+.sbstory-float .menu_button.sbstory-chip[aria-pressed="true"] {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 22%, var(--sbst-raised, var(--neco-surface)));
+}
+
+/* The one accent fill: accepting a rewrite. */
+.sbstory-float .menu_button.sbstory-chip.sbstory-diff-accept {
+    border-color: var(--neco-ginger);
+    background: var(--neco-ginger);
+    color: var(--neco-on-accent);
+}
+
+.sbstory-float .menu_button.sbstory-chip.sbstory-diff-accept:hover:not(:disabled) {
+    background: var(--neco-ginger);
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--neco-on-accent) 35%, transparent);
+}
+
+.sbstory-float .menu_button.sbstory-chip:focus-visible,
+.sbstory-float input:focus-visible,
+.sbstory-float select:focus-visible {
+    outline: 2px solid var(--sbst-focus-ring);
+    outline-offset: 2px;
+}
+
+.sbstory-toolbar {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-width: calc(100vw - 16px);
+    padding: 6px;
+}
+
+.sbstory-toolbar-row,
+.sbstory-toolbar-extra,
+.sbstory-toolbar-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+}
+
+.sbstory-toolbar-row[hidden],
+.sbstory-toolbar-extra[hidden],
+.sbstory-toolbar-foot[hidden] {
+    display: none;
+}
+
+.sbstory-tstatus {
+    flex: 1 1 100%;
+    min-height: 1.2em;
+    margin: 0 4px;
+    font-size: 0.86em;
+    color: var(--sbst-muted, var(--neco-muted));
+}
+
+.sbstory-tstatus:empty {
+    display: none;
+}
+
+.sbstory-float input.sbstory-instruction,
+.sbstory-float select.sbstory-select {
+    box-sizing: border-box;
+    min-height: 34px;
+    min-width: 0;
+    flex: 1 1 180px;
+    padding: 4px 10px;
+    border: 1px solid var(--sbst-border, var(--SmartThemeBorderColor));
+    border-radius: var(--sb-radius-button, 10px);
+    background: var(--sbst-raised, var(--neco-surface));
+    color: var(--sbst-ink, var(--neco-ink));
+    font: inherit;
+}
+
+.sbstory-custom-instruction {
+    display: flex;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.sbstory-tone-chips {
+    display: flex;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+/* The hidden copy of the editor used to place the toolbar above a phone keyboard. */
+.sbstory-mirror {
+    position: absolute;
+    left: 0;
+    top: 0;
+    visibility: hidden;
+    pointer-events: none;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+}
+
+.sbstory-diff {
+    width: min(560px, calc(100vw - 16px));
+    max-height: min(60vh, 520px);
+    display: flex;
+    flex-direction: column;
+    padding: 10px;
+}
+
+.sbstory-diff-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 10px;
+    margin-bottom: 6px;
+}
+
+.sbstory-diff-title {
+    font-family: var(--sbst-heading-font, inherit);
+    font-size: 1.05em;
+    font-weight: 600;
+}
+
+.sbstory-diff-stats,
+.sbstory-diff-count {
+    font-size: 0.84em;
+    color: var(--sbst-muted, var(--neco-muted));
+}
+
+.sbstory-diff-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    margin-bottom: 6px;
+}
+
+.sbstory-diff-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 8px 10px;
+    border: 1px solid var(--sbst-border, var(--SmartThemeBorderColor));
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--sbst-raised, var(--neco-surface)) 70%, transparent);
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+}
+
+/* Removed words read rose and struck through, added words sage; both keep the
+   paper's ink, so the tint never decides contrast on light or dark stock. */
+.sbstory-diff-body :is(del, ins) {
+    padding: 0 2px;
+    border-radius: 3px;
+    color: inherit;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+}
+
+.sbstory-diff-body del {
+    background: color-mix(in srgb, var(--sb-color-danger, #e11d48) 16%, transparent);
+    text-decoration: line-through;
+    text-decoration-thickness: 1.5px;
+    text-decoration-color: color-mix(in srgb, var(--sb-color-danger, #e11d48) 75%, var(--sbst-ink, currentColor));
+}
+
+.sbstory-diff-body ins {
+    background: color-mix(in srgb, var(--sb-color-success, #4f9a62) 24%, transparent);
+    text-decoration: none;
+    box-shadow: inset 0 -1.5px 0 color-mix(in srgb, var(--sb-color-success, #4f9a62) 70%, transparent);
+}
+
+/* A replacement is a removal and an insertion with no text between them;
+   src/selection.js marks the second one so the pair never fuses into one word. */
+.sbstory-diff-body .sbstory-diff-joined {
+    margin-inline-start: 0.3em;
+}
+
+.sbstory-diff-clean del {
+    display: none;
+}
+
+.sbstory-diff-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.sbstory-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    max-width: calc(100vw - 16px);
+    padding: 8px 10px 8px 14px;
+}
+
+.sbstory-notice-text {
+    flex: 1 1 160px;
+}
+
+/* The connection and routing popover opened from the studio header. */
+
+.sbstory-route {
+    width: min(440px, calc(100vw - 16px));
+    max-height: calc(var(--sb-shell-viewport-height, 100dvh) - 24px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 12px;
+}
+
+.sbstory-route-section + .sbstory-route-section {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--sbst-border, var(--SmartThemeBorderColor));
+}
+
+.sbstory-float.sbstory-route .sbstory-route-section h4.sbstory-route-title {
+    margin: 0 0 4px;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    font-family: var(--sbst-font, inherit);
+    font-size: 0.8em;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--sbst-muted, var(--neco-muted));
+}
+
+.sbstory-route-note {
+    margin: 0 0 8px;
+    font-size: 0.86em;
+    color: var(--sbst-muted, var(--neco-muted));
+}
+
+.sbstory-route-section .sbstory-select {
+    width: 100%;
+    margin-bottom: 6px;
+}
+
+.sbstory-route-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    padding: 6px 0;
+}
+
+.sbstory-route-label {
+    display: flex;
+    flex-direction: column;
+}
+
+.sbstory-route-name {
+    font-weight: 600;
+}
+
+.sbstory-route-hint {
+    font-size: 0.82em;
+    color: var(--sbst-muted, var(--neco-muted));
+}
+
+/* The name card opened from a highlight in the manuscript. */
+
+.sbstory-entity-card {
+    width: min(320px, calc(100vw - 16px));
+    padding: 10px 12px;
+}
+
+.sbstory-entity-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 8px;
+    margin-bottom: 4px;
+}
+
+.sbstory-entity-name {
+    font-family: var(--sbst-heading-font, inherit);
+    font-size: 1.05em;
+}
+
+.sbstory-entity-source {
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--neco-ginger) 18%, transparent);
+    color: var(--sbst-ink, var(--neco-ink));
+    font-size: 0.74em;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.sbstory-entity-summary {
+    max-height: 9em;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    font-size: 0.9em;
+}
+
+.sbstory-entity-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+/* Highlights are spans around text already rendered; the stored message never changes.
+   A lorebook name is underlined solid, a Mewmory name dashed. */
+
+.sbstory-entity-mark {
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--neco-ginger) 10%, transparent);
+    border-bottom: 1.5px solid color-mix(in srgb, var(--neco-ginger) 55%, transparent);
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+}
+
+.sbstory-entity-mark[data-sbstory-entity^="mem:"] {
+    border-bottom-style: dashed;
+}
+
+.sbstory-entity-mark:hover {
+    background: color-mix(in srgb, var(--neco-ginger) 22%, transparent);
+}
+
+/* Codex and Memory panels */
+
+.sbstory-codex-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 8px;
+}
+
+.sbstory-codex-toolbar input[type="search"],
+#sbstory-inspector-codex .sbstory-codex-field input,
+#sbstory-inspector-codex .sbstory-codex-field textarea,
+#sbstory-inspector-librarian .sbstory-note-text {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    padding: 6px 9px;
+    border: 1px solid var(--sbst-border);
+    border-radius: var(--sb-radius-button, 10px);
+    background: var(--sbst-raised);
+    color: var(--sbst-ink);
+    font: inherit;
+    font-size: 0.95em;
+}
+
+.sbstory-codex-toolbar input[type="search"] {
+    flex: 1 1 140px;
+    min-height: 34px;
+}
+
+.sbstory-codex-highlight {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.88em;
+    cursor: pointer;
+}
+
+#sbstory-inspector-codex h4.sbstory-codex-heading,
+#sbstory-inspector-librarian h4.sbstory-codex-heading {
+    margin: 12px 0 4px;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    font-family: var(--sbst-font);
+    font-size: 0.8em;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--sbst-muted);
+}
+
+.sbstory-codex-note {
+    margin: 4px 0 6px;
+    font-size: 0.86em;
+    color: var(--sbst-muted);
+}
+
+.sbstory-codex-status {
+    min-height: 1.2em;
+    margin: 4px 0;
+    font-size: 0.84em;
+    color: var(--sbst-muted);
+}
+
+.sbstory-codex-status:empty {
+    display: none;
+}
+
+.sbstory-codex-trace {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.sbstory-codex-trace-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 8px;
+    padding: 3px 8px;
+    border-left: 3px solid var(--sbst-border);
+    background: color-mix(in srgb, var(--sbst-raised) 70%, transparent);
+    border-radius: 0 8px 8px 0;
+}
+
+.sbstory-codex-trace-always {
+    border-left-color: var(--neco-ginger);
+}
+
+.sbstory-codex-trace-matched {
+    border-left-color: color-mix(in srgb, var(--neco-ginger) 60%, var(--sbst-border));
+}
+
+.sbstory-codex-trace-chance {
+    border-left-style: dashed;
+}
+
+.sbstory-codex-trace-state {
+    font-size: 0.82em;
+    color: var(--sbst-muted);
+}
+
+.sbstory-codex-list-head {
+    display: flex;
+    justify-content: flex-end;
+}
+
+.sbstory-codex-count {
+    font-size: 0.82em;
+    color: var(--sbst-muted);
+}
+
+.sbstory-codex-books {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 4px 0 6px;
+}
+
+.sbstory-codex-books .menu_button {
+    min-height: 30px;
+    padding: 2px 10px;
+    font-size: 0.84em;
+}
+
+.sbstory-codex-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.sbstory-codex-row {
+    padding: 6px 0;
+    border-top: 1px solid var(--sbst-border);
+}
+
+.sbstory-codex-row-disabled .sbstory-codex-row-text {
+    opacity: 0.6;
+}
+
+.sbstory-codex-row-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.sbstory-codex-row-keys {
+    font-size: 0.82em;
+    color: var(--sbst-muted);
+    overflow-wrap: anywhere;
+}
+
+.sbstory-codex-row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 4px;
+}
+
+.sbstory-codex-row-actions .menu_button,
+.sbstory-codex-form-actions .menu_button,
+.sbstory-codex-create-actions .menu_button,
+.sbstory-memory-actions .menu_button {
+    min-height: 30px;
+    padding: 2px 10px;
+    font-size: 0.84em;
+}
+
+.sbstory-codex-form,
+.sbstory-codex-create {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.sbstory-codex-field {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.sbstory-codex-field textarea,
+.sbstory-codex-create textarea {
+    min-height: 72px;
+    resize: vertical;
+}
+
+.sbstory-codex-field-label {
+    font-size: 0.82em;
+    color: var(--sbst-muted);
+}
+
+.sbstory-codex-form-actions,
+.sbstory-codex-create-actions {
+    display: flex;
+    gap: 6px;
+}
+
+#sbstory-inspector-codex .sbstory-codex-card-instruction {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 84px;
+    padding: 6px 9px;
+    border: 1px solid var(--sbst-border);
+    border-radius: var(--sb-radius-button, 10px);
+    background: var(--sbst-raised);
+    color: var(--sbst-ink);
+    font: inherit;
+    font-size: 0.95em;
+    resize: vertical;
+}
+
+.sbstory-note-preview {
+    margin: 6px 0;
+    padding: 8px 10px;
+    border: 1px solid var(--sbst-border);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--neco-ginger) 8%, var(--sbst-raised));
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    font-size: 0.9em;
+}
+
+.sbstory-note-preview-empty {
+    color: var(--sbst-muted);
+}
+
+.sbstory-memory-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.sbstory-memory-row {
+    padding-top: 6px;
+    border-top: 1px solid var(--sbst-border);
+}
+
+.sbstory-memory-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 0.9em;
+    overflow-wrap: anywhere;
+}
+
+.sbstory-memory-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 4px;
+}
+
+.sbstory-memory-lines {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 4px 0 8px;
+    padding-left: 1.1em;
+    font-size: 0.9em;
+    overflow-wrap: anywhere;
+}
+
+.sbstory-memory-conflict {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.sbstory-memory-conflict > span {
+    color: var(--sbst-muted);
+}
+
+#sbstory-inspector-librarian .sbstory-memory-check {
+    align-self: flex-start;
+    margin: 2px 0 6px;
+}
+
+/* Touch screens get full-size targets on every floating and inspector control. */
+@media (pointer: coarse) {
+    .sbstory-float .menu_button.sbstory-chip,
+    .sbstory-float input.sbstory-instruction,
+    .sbstory-float select.sbstory-select,
+    .sbstory-pane .sbstory-codex-books .menu_button,
+    .sbstory-pane .sbstory-memory-actions .menu_button,
+    .sbstory-pane .sbstory-memory-check.menu_button,
+    .sbstory-pane .sbstory-codex-row-actions .menu_button,
+    .sbstory-pane .sbstory-codex-form-actions .menu_button,
+    .sbstory-pane .sbstory-codex-create-actions .menu_button,
+    .sbstory-pane .sbstory-codex-form input,
+    .sbstory-pane .sbstory-codex-create input,
+    .sbstory-pane .sbstory-codex-toolbar input[type="search"],
+    .sbstory-pane .sbstory-codex-highlight {
+        min-height: 44px;
+    }
+
+    .sbstory-float .menu_button.sbstory-chip {
+        min-width: 44px;
+    }
+}
+
+/* ---------------------------------------------------------------- reduced motion
+   Every transition above switches off for people who ask for less motion:
+   the system setting, or the app's own Reduced Motion switch. */
+
+@media (prefers-reduced-motion: reduce) {
+    #sbstory-bar .sbstory-btn {
+        transition: none;
+    }
+
+    body.sbstory #chat .mes .mes_buttons .sbstory-thinking-btn {
+        transition: none;
+    }
+
+    .sbstory-dialog-btn {
+        transition: none;
+    }
+
+    .sbstory-thought-copy {
+        transition: none;
+    }
+
+    .sbstory-beat-pill {
+        transition: none;
+    }
+
+    .sbstory-beat-add {
+        transition: none;
+    }
+
+    .sbstory-chip {
+        transition: none;
+    }
+
+    .sbstory-mini {
+        transition: none;
+    }
+
+    .sbstory-entry-jump {
+        transition: none;
+    }
+
+    .sbstory-beat-row {
+        transition: none;
+    }
+
+    .sbstory-swatch {
+        transition: none;
+    }
+
+    .sbstory-float .menu_button.sbstory-chip {
+        transition: none;
+    }
+
+    .sbstory-entity-mark {
+        transition: none;
+    }
+
+    html body.sbstory.sbstory-studio #sheld > .sbstory-resize-handle::after {
+        transition: none;
+    }
+}
+
+html body.sbstory.sbstory-studio.reduced-motion #sheld > .sbstory-resize-handle::after {
+    transition: none;
+}
+
+body.reduced-motion #sbstory-bar .sbstory-btn,
+body.reduced-motion #chat .mes .mes_buttons .sbstory-thinking-btn,
+body.reduced-motion .sbstory-dialog-btn,
+body.reduced-motion .sbstory-thought-copy,
+body.reduced-motion .sbstory-beat-pill,
+body.reduced-motion .sbstory-beat-add,
+body.reduced-motion .sbstory-chip,
+body.reduced-motion .sbstory-mini,
+body.reduced-motion .sbstory-entry-jump,
+body.reduced-motion .sbstory-beat-row,
+body.reduced-motion .sbstory-swatch,
+body.reduced-motion .sbstory-float .menu_button.sbstory-chip,
+body.reduced-motion .sbstory-entity-mark {
+    transition: none;
+}
+
+/* Story Studio media (src/media.js): Read Aloud marker and bar, passage illustrations,
+   and the Illustrate sheet. Figures live in .mes_block above .mes_text, never inside it. */
+
+/* ---------------------------------------------------------------- Read Aloud */
+
+/* The passage being read: a quiet accent rule down its edge and a faint tint. */
+body.sbstory #chat .mes[data-sbstory-reading="true"] {
+    box-shadow: inset 3px 0 0 var(--neco-ginger);
+    background-color: color-mix(in srgb, var(--neco-ginger) 6%, transparent);
+}
+
+body.sbstory #chat .mes .mes_block > .sbstory-reading-bar {
+    clear: both;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: fit-content;
+    max-width: 100%;
+    margin: 0 0 8px;
+    padding: 4px 4px 4px 12px;
+    border: 1px solid color-mix(in srgb, var(--neco-ginger) 45%, var(--sbst-border, var(--neco-raised)));
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--neco-ginger) 12%, var(--sbst-raised, var(--neco-raised)));
+    color: var(--sbst-ink, var(--neco-ink));
+    font-family: var(--sbst-font, inherit);
+    font-size: 0.85em;
+    line-height: 1.2;
+}
+
+body.sbstory #chat .mes .sbstory-reading-bar .sbstory-reading-icon {
+    color: var(--neco-ginger);
+    animation: sbstory-media-pulse 1.4s ease-in-out infinite;
+}
+
+body.sbstory #chat .mes .sbstory-reading-bar[data-sbstory-state="starting"] .sbstory-reading-label {
+    color: var(--sbst-muted, var(--neco-muted));
+}
+
+/* Stop is the one action on the bar, so it carries the accent fill. Two ids beat the studio's
+   #sheld chip rule and the theme's .menu_button:not(.disabled):not([disabled]) rule. */
+body.sbstory #sheld #chat .mes .menu_button.sbstory-chip:is(.sbstory-reading-stop, .sbstory-illustration-stop):not(.disabled):not([disabled]),
+html body.sbstory.sbstory-studio #sheld #chat .mes .menu_button.sbstory-chip:is(.sbstory-reading-stop, .sbstory-illustration-stop):not(.disabled):not([disabled]) {
+    min-height: 30px;
+    padding: 2px 12px;
+    border: 1px solid var(--neco-ginger);
+    border-radius: 999px;
+    background: var(--neco-ginger);
+    color: var(--neco-on-accent);
+}
+
+body.sbstory #sheld #chat .mes .menu_button.sbstory-chip:is(.sbstory-reading-stop, .sbstory-illustration-stop):hover:not(.disabled):not([disabled]),
+html body.sbstory.sbstory-studio #sheld #chat .mes .menu_button.sbstory-chip:is(.sbstory-reading-stop, .sbstory-illustration-stop):hover:not(.disabled):not([disabled]) {
+    border-color: var(--neco-ginger);
+    background: var(--neco-ginger);
+    color: var(--neco-on-accent);
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--neco-on-accent) 35%, transparent);
+}
+
+body.sbstory #chat .mes .menu_button.sbstory-chip:is(.sbstory-reading-stop, .sbstory-illustration-stop):focus-visible {
+    outline: 2px solid var(--sbst-focus-ring);
+    outline-offset: 2px;
+}
+
+/* ---------------------------------------------------------------- illustrations */
+
+body.sbstory #chat .mes .mes_block > .sbstory-illustration {
+    position: relative;
+    clear: both;
+    width: min(100%, 560px);
+    margin: 0 auto 12px;
+    padding: 0;
+}
+
+body.sbstory #chat .mes .sbstory-illustration .sbstory-illustration-image {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-height: 70vh;
+    object-fit: contain;
+    border: 1px solid var(--sbst-border, var(--neco-raised));
+    border-radius: var(--sb-radius-button, 10px);
+    background: var(--sbst-raised, var(--neco-raised));
+}
+
+/* A deleted or unreachable picture keeps its place without a broken-image icon. */
+body.sbstory #chat .mes .sbstory-illustration.sbstory-illustration-missing .sbstory-illustration-image {
+    min-height: 96px;
+    border-style: dashed;
+    color: transparent;
+}
+
+body.sbstory #chat .mes .sbstory-illustration .sbstory-illustration-actions {
+    position: absolute;
+    inset-block-start: 8px;
+    inset-inline-end: 8px;
+    display: flex;
+    gap: 6px;
+    transition: opacity 0.15s ease;
+}
+
+body.sbstory #sheld #chat .mes .sbstory-illustration .menu_button.sbstory-chip.sbstory-illustration-remove:not(.disabled):not([disabled]),
+html body.sbstory.sbstory-studio #sheld #chat .mes .sbstory-illustration .menu_button.sbstory-chip.sbstory-illustration-remove:not(.disabled):not([disabled]) {
+    min-width: 34px;
+    min-height: 34px;
+    padding: 0;
+    justify-content: center;
+    border: 1px solid var(--sbst-border, var(--neco-raised));
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--neco-surface) 85%, transparent);
+    color: var(--neco-ink);
+}
+
+body.sbstory #sheld #chat .mes .sbstory-illustration .menu_button.sbstory-chip.sbstory-illustration-remove:hover:not(.disabled):not([disabled]),
+html body.sbstory.sbstory-studio #sheld #chat .mes .sbstory-illustration .menu_button.sbstory-chip.sbstory-illustration-remove:hover:not(.disabled):not([disabled]) {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 18%, var(--neco-surface));
+    color: var(--neco-ink);
+}
+
+body.sbstory #chat .mes .sbstory-illustration .sbstory-illustration-remove:focus-visible {
+    outline: 2px solid var(--sbst-focus-ring);
+    outline-offset: 2px;
+}
+
+/* With a mouse the Remove button waits for hover or focus; touch screens always show it. */
+@media (hover: hover) and (pointer: fine) {
+    body.sbstory #chat .mes .sbstory-illustration:not(:hover):not(:focus-within) .sbstory-illustration-actions {
+        opacity: 0;
+    }
+}
+
+/* The illustration being made. */
+body.sbstory #chat .mes .mes_block > .sbstory-illustration.sbstory-illustration-pending {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 96px;
+    border: 1px dashed color-mix(in srgb, var(--neco-ginger) 55%, var(--sbst-border, var(--neco-raised)));
+    border-radius: var(--sb-radius-button, 10px);
+    background: color-mix(in srgb, var(--neco-ginger) 6%, var(--sbst-raised, var(--neco-raised)));
+}
+
+body.sbstory #chat .mes .sbstory-illustration-pending .sbstory-illustration-status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 12px;
+    color: var(--sbst-muted, var(--neco-muted));
+    font-family: var(--sbst-font, inherit);
+    font-size: 0.9em;
+}
+
+body.sbstory #chat .mes .sbstory-illustration-pending .sbstory-illustration-spinner {
+    color: var(--neco-ginger);
+    animation: sbstory-media-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes sbstory-media-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+}
+
+/* ---------------------------------------------------------------- the Illustrate sheet */
+
+/* Under Calico the popup is translucent; the sheet needs a solid body to read the prompt. */
+body.sbstory dialog.popup.sbstory-illustrate-popup .popup-body {
+    background: var(--neco-surface);
+}
+
+body.sbstory dialog.popup.sbstory-illustrate-popup .sbstory-illustrate-title {
+    margin: 0 0 4px;
+    color: var(--neco-ink);
+}
+
+body.sbstory dialog.popup.sbstory-illustrate-popup .sbstory-illustrate-hint {
+    margin: 0 0 8px;
+    color: var(--neco-muted);
+    font-size: 0.9em;
+}
+
+body.sbstory dialog.popup.sbstory-illustrate-popup .popup-input {
+    min-height: 8em;
+    color: var(--neco-ink);
+}
+
+/* ---------------------------------------------------------------- phones */
+
+@media (max-width: 768px) {
+    body.sbstory #sheld #chat .mes .menu_button.sbstory-chip:is(.sbstory-reading-stop, .sbstory-illustration-stop):not(.disabled):not([disabled]),
+    html body.sbstory.sbstory-studio #sheld #chat .mes .menu_button.sbstory-chip:is(.sbstory-reading-stop, .sbstory-illustration-stop):not(.disabled):not([disabled]),
+    body.sbstory #sheld #chat .mes .sbstory-illustration .menu_button.sbstory-chip.sbstory-illustration-remove:not(.disabled):not([disabled]),
+    html body.sbstory.sbstory-studio #sheld #chat .mes .sbstory-illustration .menu_button.sbstory-chip.sbstory-illustration-remove:not(.disabled):not([disabled]) {
+        min-width: 44px;
+        min-height: 44px;
+    }
+
+    body.sbstory #chat .mes .mes_block > .sbstory-illustration {
+        width: 100%;
+    }
+}
+
+/* ---------------------------------------------------------------- reduced motion */
+
+@media (prefers-reduced-motion: reduce) {
+    body.sbstory #chat .mes .sbstory-reading-bar .sbstory-reading-icon,
+    body.sbstory #chat .mes .sbstory-illustration-pending .sbstory-illustration-spinner {
+        animation: none;
+    }
+
+    body.sbstory #chat .mes .sbstory-illustration .sbstory-illustration-actions {
+        transition: none;
+    }
+}
+
+body.sbstory.reduced-motion #chat .mes .sbstory-reading-bar .sbstory-reading-icon,
+body.sbstory.reduced-motion #chat .mes .sbstory-illustration-pending .sbstory-illustration-spinner {
+    animation: none;
+}
+
+body.sbstory.reduced-motion #chat .mes .sbstory-illustration .sbstory-illustration-actions {
+    transition: none;
+}
+
+/* Story Studio Export dialog (src/export.js). Every selector is rooted at
+ * dialog.sbstory-export, the class openExportDialog() adds to the host popup.
+ * Surfaces use the app tokens, not the paper variables, so the dialog reads
+ * the same with Story Mode on or off. */
+
+dialog.popup.sbstory-export {
+    box-sizing: border-box;
+    width: min(680px, 94vw);
+    max-width: min(680px, 94vw);
+    max-height: 88vh;
+    max-height: 88dvh;
+    padding: 0;
+    border: 1px solid color-mix(in srgb, var(--neco-ink) 14%, transparent);
+    background: var(--neco-surface);
+    color: var(--neco-ink);
+}
+
+/* Under Calico dialog.popup is translucent, so the body carries the solid surface. */
+dialog.sbstory-export .popup-body,
+dialog.sbstory-export .popup-content {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background: var(--neco-surface);
+    color: var(--neco-ink);
+}
+
+dialog.sbstory-export .sbstory-export-content {
+    max-height: 88vh;
+    max-height: 88dvh;
+}
+
+dialog.sbstory-export .sbstory-export-header {
+    border-bottom-color: color-mix(in srgb, var(--neco-ink) 12%, transparent);
+    background: color-mix(in srgb, var(--neco-ginger) 8%, var(--neco-surface));
+}
+
+dialog.sbstory-export .sbstory-dialog-title-wrap i {
+    color: var(--neco-ginger);
+}
+
+dialog.sbstory-export .sbstory-export-body {
+    gap: 16px;
+    padding: 16px 18px;
+    overscroll-behavior: contain;
+}
+
+dialog.sbstory-export .sbstory-export-summary {
+    margin: 0;
+    color: var(--neco-muted);
+    font-size: 0.9em;
+}
+
+/* Fields and groups */
+
+dialog.sbstory-export .sbstory-export-group {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+dialog.sbstory-export .sbstory-export-group[hidden] {
+    display: none;
+}
+
+dialog.sbstory-export .sbstory-export-legend,
+dialog.sbstory-export .sbstory-export-field-label {
+    display: block;
+    margin: 0 0 6px;
+    padding: 0;
+    color: var(--neco-ink);
+    font-size: 0.85em;
+    font-weight: 600;
+}
+
+dialog.sbstory-export .sbstory-export-field {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    margin: 0 0 12px;
+}
+
+dialog.sbstory-export .sbstory-export-input,
+dialog.sbstory-export .sbstory-export-select {
+    width: 100%;
+    min-height: 38px;
+    margin: 0;
+    box-sizing: border-box;
+}
+
+dialog.sbstory-export .sbstory-export-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 8px;
+}
+
+dialog.sbstory-export .sbstory-export-options-stack {
+    grid-template-columns: 1fr;
+}
+
+dialog.sbstory-export .sbstory-export-option {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    min-width: 0;
+    min-height: 40px;
+    margin: 0;
+    padding: 10px 12px;
+    box-sizing: border-box;
+    border: 1px solid color-mix(in srgb, var(--neco-ink) 16%, transparent);
+    border-radius: var(--sb-radius-button, 10px);
+    background: var(--neco-raised);
+    color: var(--neco-ink);
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+/* Hover only where a pointer really hovers, so a tap on a phone leaves no stray accent border. */
+@media (hover: hover) {
+    dialog.sbstory-export .sbstory-export-option:hover {
+        border-color: var(--neco-ginger);
+    }
+
+    dialog.sbstory-export .sbstory-export-option:has(input:disabled):hover {
+        border-color: color-mix(in srgb, var(--neco-ink) 16%, transparent);
+    }
+
+    dialog.sbstory-export .menu_button.sbstory-chip:hover:not(.disabled):not([disabled]) {
+        border-color: var(--neco-ginger);
+        background: color-mix(in srgb, var(--neco-ginger) 12%, var(--neco-raised));
+    }
+
+    dialog.sbstory-export .menu_button.sbstory-chip.sbstory-export-primary:hover:not(.disabled):not([disabled]) {
+        border-color: var(--neco-ginger);
+        background: var(--neco-ginger);
+        color: var(--neco-on-accent);
+        box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--neco-on-accent) 35%, transparent);
+    }
+}
+
+dialog.sbstory-export .sbstory-export-option:has(input:checked) {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 12%, var(--neco-raised));
+}
+
+dialog.sbstory-export .sbstory-export-option:has(input:disabled) {
+    cursor: default;
+    opacity: 0.55;
+}
+
+dialog.sbstory-export .sbstory-export-option:focus-within {
+    outline: 2px solid var(--sbst-focus-ring);
+    outline-offset: 2px;
+}
+
+dialog.sbstory-export .sbstory-export-radio,
+dialog.sbstory-export .sbstory-export-check {
+    flex: 0 0 auto;
+    width: 18px;
+    height: 18px;
+    margin: 1px 0 0;
+    accent-color: var(--neco-ginger);
+}
+
+dialog.sbstory-export .sbstory-export-option-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+dialog.sbstory-export .sbstory-export-option-name {
+    font-weight: 600;
+    line-height: 1.25;
+}
+
+dialog.sbstory-export .sbstory-export-option-hint {
+    color: var(--neco-muted);
+    font-size: 0.82em;
+    line-height: 1.3;
+}
+
+dialog.sbstory-export .sbstory-export-filename {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+    margin: 0;
+}
+
+dialog.sbstory-export .sbstory-export-filename .sbstory-export-field-label {
+    margin: 0;
+}
+
+dialog.sbstory-export .sbstory-export-filename-value {
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--neco-ink) 7%, transparent);
+    color: var(--neco-ink);
+    font-family: var(--monoFontFamily, ui-monospace, monospace);
+    font-size: 0.85em;
+    overflow-wrap: anywhere;
+}
+
+dialog.sbstory-export .sbstory-export-status,
+dialog.sbstory-export .sbstory-export-note,
+dialog.sbstory-export .sbstory-export-picked {
+    margin: 0;
+    color: var(--neco-muted);
+    font-size: 0.88em;
+}
+
+dialog.sbstory-export .sbstory-export-status:empty {
+    display: none;
+}
+
+dialog.sbstory-export .sbstory-export-picked {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+}
+
+dialog.sbstory-export .sbstory-export-picked-title {
+    color: var(--neco-ink);
+}
+
+/* Import section: collapsed so exporting stays the first thing in the window */
+
+dialog.sbstory-export .sbstory-export-import {
+    border-top: 1px solid color-mix(in srgb, var(--neco-ink) 12%, transparent);
+    padding-top: 4px;
+}
+
+/* A flex summary loses the browser's disclosure triangle, so it draws its own arrow. */
+dialog.sbstory-export .sbstory-export-import-summary {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 40px;
+    color: var(--neco-ink);
+    font-weight: 600;
+    list-style: none;
+    cursor: pointer;
+}
+
+dialog.sbstory-export .sbstory-export-import-summary::-webkit-details-marker {
+    display: none;
+}
+
+dialog.sbstory-export .sbstory-export-import-summary::before {
+    content: '';
+    flex: 0 0 auto;
+    width: 7px;
+    height: 7px;
+    margin: 0 2px 0 3px;
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    rotate: -45deg;
+}
+
+dialog.sbstory-export .sbstory-export-import[open] > .sbstory-export-import-summary::before {
+    rotate: 45deg;
+}
+
+dialog.sbstory-export .sbstory-export-import-summary:focus-visible {
+    outline: 2px solid var(--sbst-focus-ring);
+    outline-offset: 2px;
+    border-radius: 6px;
+}
+
+dialog.sbstory-export .sbstory-export-import-body {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 4px 0 4px;
+}
+
+dialog.sbstory-export .sbstory-export-import-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+/* Buttons: app tokens on the chips, one accent-filled primary action */
+
+dialog.sbstory-export .menu_button.sbstory-chip:not(.disabled):not([disabled]) {
+    justify-content: center;
+    border: 1px solid color-mix(in srgb, var(--neco-ink) 22%, transparent);
+    background: var(--neco-raised);
+    color: var(--neco-ink);
+    font-family: inherit;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+dialog.sbstory-export .menu_button.sbstory-chip:is(:disabled, [disabled]) {
+    border: 1px solid color-mix(in srgb, var(--neco-ink) 14%, transparent);
+    background: var(--neco-raised);
+    color: var(--neco-muted);
+    font-family: inherit;
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+dialog.sbstory-export .menu_button.sbstory-chip.sbstory-export-primary:not(.disabled):not([disabled]) {
+    border-color: var(--neco-ginger);
+    background: var(--neco-ginger);
+    color: var(--neco-on-accent);
+    font-weight: 600;
+}
+
+dialog.sbstory-export .sbstory-export-footer {
+    display: flex;
+    flex: 0 0 auto;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 12px 18px;
+    border-top: 1px solid color-mix(in srgb, var(--neco-ink) 12%, transparent);
+    background: var(--neco-surface);
+}
+
+dialog.sbstory-export .sbstory-export-footer .sbstory-chip {
+    min-width: 96px;
+}
+
+@media (max-width: 768px) {
+    dialog.popup.sbstory-export {
+        width: 100%;
+        max-width: 100%;
+    }
+
+    dialog.sbstory-export .sbstory-export-body {
+        padding: 14px;
+    }
+
+    dialog.sbstory-export .sbstory-export-option,
+    dialog.sbstory-export .sbstory-export-import-summary,
+    dialog.sbstory-export .sbstory-export-input,
+    dialog.sbstory-export .sbstory-export-select,
+    dialog.sbstory-export .menu_button.sbstory-chip,
+    dialog.sbstory-export .sbstory-dialog-btn {
+        min-height: 44px;
+    }
+
+    dialog.sbstory-export .sbstory-dialog-btn {
+        min-width: 44px;
+    }
+
+    dialog.sbstory-export .sbstory-export-options {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    dialog.sbstory-export .sbstory-export-options-stack {
+        grid-template-columns: 1fr;
+    }
+
+    dialog.sbstory-export .sbstory-export-footer {
+        padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+    }
+
+    dialog.sbstory-export .sbstory-export-footer .sbstory-chip {
+        flex: 1 1 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    dialog.sbstory-export .sbstory-export-option,
+    dialog.sbstory-export .menu_button.sbstory-chip:not(.disabled):not([disabled]) {
+        transition: none;
+    }
+}
+
+body.reduced-motion dialog.sbstory-export .sbstory-export-option,
+body.reduced-motion dialog.sbstory-export .menu_button.sbstory-chip:not(.disabled):not([disabled]) {
+    transition: none;
+}
+
+/* ---------------------------------------------------------------- Story Wizard
+   A host Popup (#sbstory-wizard-dialog, `large`) holding .sbstory-wizard: the conversation on the
+   left, the Story Setup Checklist on the right; stacked on phones. Buttons are the Studio's
+   .menu_button.sbstory-chip; the one primary action per row carries the accent fill. Every rule is
+   keyed on the dialog id so it beats `.menu_button:not(.disabled):not([disabled])` (0,3,0) in
+   neconyan-theme.css and the Calico 15% mix on [aria-pressed='true']. */
+
+#sbstory-wizard-dialog {
+    width: min(1080px, calc(100dvw - 2em));
+    padding: 12px 16px;
+}
+
+/* Under Calico dialog.popup is translucent; the wizard needs a solid page to read on. */
+#sbstory-wizard-dialog .popup-body {
+    background: var(--neco-surface);
+    border-radius: var(--sb-radius-sm, 12px);
+}
+
+#sbstory-wizard-dialog .popup-content {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+}
+
+.sbstory-wizard {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 0;
+    padding: 4px 4px 0;
+    color: var(--neco-ink);
+    text-align: start;
+}
+
+.sbstory-wizard-head {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid color-mix(in srgb, var(--neco-ink) 12%, transparent);
+}
+
+.sbstory-wizard-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+    min-width: 0;
+}
+
+.sbstory-wizard-title > i {
+    color: var(--neco-ginger);
+    font-size: 1.1em;
+}
+
+/* The heading takes focus on open (touch screens) only to anchor the dialog; it is not a control. */
+#sbstory-wizard-dialog #sbstory-wizard-heading:focus {
+    outline: none;
+}
+
+#sbstory-wizard-dialog .sbstory-wizard-title h3 {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    font-size: 1.15em;
+    font-weight: 600;
+}
+
+.sbstory-wizard-progress {
+    color: var(--neco-muted);
+    font-size: 0.9em;
+}
+
+.sbstory-wizard-body {
+    display: grid;
+    flex: 1 1 auto;
+    grid-template-columns: minmax(0, 1.6fr) minmax(260px, 1fr);
+    gap: 16px;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.sbstory-wizard-main {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.sbstory-wizard-ask {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+}
+
+/* ---------------------------------------------------------------- conversation */
+
+.sbstory-wizard-log {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 120px;
+    padding: 4px 2px 8px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.sbstory-wizard-bubble {
+    max-width: 85%;
+    padding: 8px 12px;
+    border-radius: 14px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+.sbstory-wizard-bubble p {
+    margin: 0;
+    white-space: pre-wrap;
+}
+
+.sbstory-wizard-bubble-wizard {
+    align-self: flex-start;
+    border-bottom-left-radius: 4px;
+    background: var(--neco-raised);
+    color: var(--neco-ink);
+}
+
+.sbstory-wizard-bubble-writer {
+    align-self: flex-end;
+    border-bottom-right-radius: 4px;
+    background: color-mix(in srgb, var(--neco-ginger) 16%, var(--neco-raised));
+    color: var(--neco-ink);
+}
+
+.sbstory-wizard-bubble-current {
+    border: 1px solid color-mix(in srgb, var(--neco-ginger) 55%, transparent);
+}
+
+.sbstory-wizard-step {
+    display: block;
+    margin-bottom: 2px;
+    color: var(--neco-muted);
+    font-size: 0.8em;
+    letter-spacing: 0.02em;
+}
+
+#sbstory-wizard-dialog .sbstory-wizard textarea.text_pole,
+#sbstory-wizard-dialog .sbstory-wizard input.text_pole {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    margin: 0;
+    border: 1px solid color-mix(in srgb, var(--neco-ink) 20%, transparent);
+    border-radius: var(--neconyan-control-radius, 10px);
+    background: var(--neco-raised);
+    color: var(--neco-ink);
+    font: inherit;
+    resize: vertical;
+}
+
+#sbstory-wizard-dialog .sbstory-wizard .text_pole:focus-visible {
+    outline: 2px solid var(--sbst-focus-ring);
+    outline-offset: 1px;
+}
+
+.sbstory-wizard-hint,
+.sbstory-wizard-note {
+    margin: 0;
+    color: var(--neco-muted);
+    font-size: 0.88em;
+    line-height: 1.4;
+}
+
+.sbstory-wizard-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.sbstory-wizard-status {
+    flex: 0 0 auto;
+    min-height: 1.4em;
+    margin: 0;
+    padding: 4px 0 8px;
+    color: var(--neco-muted);
+    font-size: 0.9em;
+}
+
+.sbstory-wizard-status.is-error {
+    color: var(--neco-ink);
+    font-weight: 600;
+}
+
+.sbstory-wizard-status.is-error::before {
+    content: '';
+    display: inline-block;
+    width: 0.55em;
+    height: 0.55em;
+    margin-right: 0.45em;
+    border-radius: 50%;
+    background: var(--neco-ginger);
+    vertical-align: 0.1em;
+}
+
+/* ---------------------------------------------------------------- checklist */
+
+.sbstory-wizard-checklist {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+    padding: 12px;
+    border-radius: var(--sb-radius-sm, 12px);
+    background: var(--neco-raised);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+/* A long checklist scrolls; its rows keep their size instead of squeezing the meter to nothing. */
+.sbstory-wizard-checklist > *,
+.sbstory-wizard-preview-panel > *,
+.sbstory-wizard-opening > * {
+    flex-shrink: 0;
+}
+
+#sbstory-wizard-dialog .sbstory-wizard-subhead {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    font-size: 1em;
+    font-weight: 600;
+}
+
+.sbstory-wizard-meter {
+    height: 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--neco-ink) 12%, transparent);
+    overflow: hidden;
+}
+
+.sbstory-wizard-meter-fill {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--neco-ginger);
+    transition: width 0.25s ease;
+}
+
+.sbstory-wizard-items {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.sbstory-wizard-item {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 4px 10px;
+    padding: 10px;
+    border: 1px solid color-mix(in srgb, var(--neco-ink) 12%, transparent);
+    border-radius: 10px;
+    background: var(--neco-surface);
+}
+
+.sbstory-wizard-item[data-state='done'] {
+    border-color: color-mix(in srgb, var(--neco-ginger) 45%, transparent);
+}
+
+.sbstory-wizard-mark {
+    grid-row: span 2;
+    margin-top: 2px;
+    color: color-mix(in srgb, var(--neco-ink) 30%, transparent);
+}
+
+.sbstory-wizard-item[data-state='done'] .sbstory-wizard-mark {
+    color: var(--neco-ginger);
+}
+
+.sbstory-wizard-item-text {
+    min-width: 0;
+}
+
+.sbstory-wizard-item-label {
+    display: block;
+    font-size: 0.95em;
+}
+
+.sbstory-wizard-item-preview,
+.sbstory-wizard-item-empty {
+    margin: 2px 0 0;
+    font-size: 0.88em;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.sbstory-wizard-item-empty {
+    color: var(--neco-muted);
+    font-style: italic;
+}
+
+.sbstory-wizard-item-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.sbstory-wizard-editor {
+    display: flex;
+    grid-column: 1 / -1;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.sbstory-wizard-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.sbstory-wizard-field-label {
+    color: var(--neco-muted);
+    font-size: 0.85em;
+}
+
+.sbstory-wizard-checklist-actions {
+    justify-content: space-between;
+    margin-top: auto;
+}
+
+.sbstory-wizard-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- preview */
+
+.sbstory-wizard-preview-panel,
+.sbstory-wizard-opening {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.sbstory-wizard-plan {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.sbstory-wizard-op {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--neco-raised);
+    line-height: 1.4;
+}
+
+.sbstory-wizard-op-badge {
+    flex: 0 0 auto;
+    min-width: 3.6em;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--neco-ink) 10%, transparent);
+    color: var(--neco-ink);
+    font-size: 0.78em;
+    font-weight: 600;
+    text-align: center;
+}
+
+.sbstory-wizard-op-create .sbstory-wizard-op-badge,
+.sbstory-wizard-op-update .sbstory-wizard-op-badge,
+.sbstory-wizard-op-append .sbstory-wizard-op-badge {
+    background: color-mix(in srgb, var(--neco-ginger) 22%, var(--neco-raised));
+}
+
+.sbstory-wizard-op-keep,
+.sbstory-wizard-op-skip {
+    color: var(--neco-muted);
+}
+
+.sbstory-wizard-op-text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.sbstory-wizard-confirm {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 0.92em;
+    line-height: 1.4;
+    cursor: pointer;
+}
+
+.sbstory-wizard-confirm input {
+    flex: 0 0 auto;
+    margin-top: 0.2em;
+    accent-color: var(--neco-ginger);
+}
+
+.sbstory-wizard-commit-actions {
+    padding-top: 4px;
+}
+
+/* ---------------------------------------------------------------- buttons */
+
+#sbstory-wizard-dialog .sbstory-wizard .menu_button.sbstory-chip {
+    min-height: 36px;
+    margin: 0;
+    padding: 4px 12px;
+    border: 1px solid color-mix(in srgb, var(--neco-ink) 18%, transparent);
+    border-radius: var(--neconyan-control-radius, 10px);
+    background: var(--neco-raised);
+    color: var(--neco-ink);
+    box-shadow: none;
+    transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+#sbstory-wizard-dialog .sbstory-wizard .menu_button.sbstory-chip:not(.disabled):not([disabled]) {
+    background: var(--neco-raised);
+    color: var(--neco-ink);
+}
+
+#sbstory-wizard-dialog .sbstory-wizard .menu_button.sbstory-chip:hover:not(.disabled):not([disabled]) {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 12%, var(--neco-raised));
+}
+
+#sbstory-wizard-dialog .sbstory-wizard .menu_button.sbstory-chip[aria-pressed='true']:not(.disabled):not([disabled]) {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 22%, var(--neco-raised));
+}
+
+/* The one accent fill per row: Send answer, Preview and commit, Commit, Save. */
+#sbstory-wizard-dialog .sbstory-wizard .menu_button.sbstory-chip.sbstory-wizard-primary:not(.disabled):not([disabled]) {
+    border-color: var(--neco-ginger);
+    background: var(--neco-ginger);
+    color: var(--neco-on-accent);
+    font-weight: 600;
+}
+
+#sbstory-wizard-dialog .sbstory-wizard .menu_button.sbstory-chip.sbstory-wizard-primary:hover:not(.disabled):not([disabled]) {
+    border-color: var(--neco-ginger);
+    background: var(--neco-ginger);
+    color: var(--neco-on-accent);
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--neco-on-accent) 35%, transparent);
+}
+
+#sbstory-wizard-dialog .sbstory-wizard .menu_button.sbstory-chip:is(.disabled, [disabled]) {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+#sbstory-wizard-dialog .sbstory-wizard .menu_button.sbstory-chip:focus-visible {
+    outline: 2px solid var(--sbst-focus-ring);
+    outline-offset: 2px;
+}
+
+/* ---------------------------------------------------------------- phones */
+
+@media (max-width: 768px) {
+    #sbstory-wizard-dialog {
+        --sb-popup-fills-screen: 1;
+        --neconyan-control-radius: 12px;
+        width: calc(100dvw - 1em);
+        padding: 8px 10px;
+    }
+
+    .sbstory-wizard-body {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+    }
+
+    /* The conversation comes first; the checklist follows below it, the progress stays in the head. */
+    .sbstory-wizard-main {
+        flex: 0 0 auto;
+        overflow: visible;
+    }
+
+    .sbstory-wizard-log {
+        max-height: 46dvh;
+    }
+
+    .sbstory-wizard-bubble {
+        max-width: 92%;
+    }
+
+    .sbstory-wizard-checklist {
+        flex: 0 0 auto;
+        overflow: visible;
+    }
+
+    .sbstory-wizard-actions {
+        justify-content: flex-start;
+    }
+
+    .sbstory-wizard-actions > .menu_button.sbstory-chip {
+        flex: 1 1 auto;
+        justify-content: center;
+    }
+
+    #sbstory-wizard-dialog .sbstory-wizard .menu_button.sbstory-chip {
+        min-height: 44px;
+        padding: 8px 14px;
+    }
+
+    #sbstory-wizard-dialog .sbstory-wizard textarea.text_pole,
+    #sbstory-wizard-dialog .sbstory-wizard input.text_pole {
+        min-height: 44px;
+        font-size: max(16px, 1em);
+    }
+
+    .sbstory-wizard-confirm {
+        min-height: 44px;
+        align-items: center;
+    }
+
+    .sbstory-wizard-confirm input {
+        width: 22px;
+        height: 22px;
+        margin-top: 0;
+    }
+}
+
+/* ---------------------------------------------------------------- reduced motion */
+
+@media (prefers-reduced-motion: reduce) {
+    #sbstory-wizard-dialog .sbstory-wizard .menu_button.sbstory-chip,
+    .sbstory-wizard-meter-fill {
+        transition: none;
+    }
+}
+
+body.reduced-motion #sbstory-wizard-dialog .sbstory-wizard .menu_button.sbstory-chip,
+body.reduced-motion .sbstory-wizard-meter-fill {
+    transition: none;
+}
+/* ---------------------------------------------------------------- Prompts & Debug, Prewriter and Directions
+   Two roots carry these tools: the pre-write tray above the Story bar (inside #send_form) and
+   the Inspector's Prompts & Debug panel. Both take the paper stock when it is set and fall back
+   to the app's own surface tokens. */
+
+:is(#sbstory-prewrite-tray, #sbstory-inspector-prompts) {
+    --sbtool-ink: var(--sbst-ink, var(--neco-ink));
+    --sbtool-muted: var(--sbst-muted, var(--neco-muted));
+    --sbtool-raised: var(--sbst-raised, var(--neco-raised));
+    --sbtool-surface: var(--sbst-chrome, var(--neco-surface));
+    --sbtool-border: var(--sbst-border, color-mix(in srgb, var(--neco-ink) 18%, transparent));
+    --sbtool-radius: var(--sb-radius-button, 10px);
+    --sbtool-mono: var(--monoFontFamily, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+}
+
+/* ---------------------------------------------------------------- the tray shell */
+
+#sbstory-prewrite-tray {
+    flex: 0 0 auto;
+    grid-column: 1 / -1;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    padding: 4px 6px 0;
+    font-family: var(--sbst-font, inherit);
+    font-size: 0.92em;
+    line-height: 1.45;
+    color: var(--sbtool-ink);
+}
+
+#sbstory-prewrite-tray[hidden] {
+    display: none;
+}
+
+#sbstory-prewrite-tray *,
+#sbstory-inspector-prompts .sbstory-prompts-debug * {
+    box-sizing: border-box;
+}
+
+#sbstory-prewrite-tray .sbstory-prewrite {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+#sbstory-prewrite-tray .sbstory-prewrite-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+#sbstory-prewrite-tray .menu_button.sbstory-prewrite-toggle {
+    flex: 0 0 auto;
+    width: auto;
+    min-height: 30px;
+    padding: 2px 10px;
+    font-size: 0.88em;
+}
+
+/* An open section stays inside the dock: it scrolls on its own instead of pushing the chat away. */
+#sbstory-prewrite-tray .sbstory-prewrite-section {
+    max-height: min(calc(var(--sb-shell-viewport-height, 100dvh) * 0.4), 22rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 10px;
+    border: 1px solid var(--sbtool-border);
+    border-radius: 12px;
+    background: var(--sbtool-raised);
+}
+
+#sbstory-prewrite-tray .sbstory-prewrite-section[hidden] {
+    display: none;
+}
+
+/* ---------------------------------------------------------------- shared fields and chips
+   :where() keeps these at one id, so each field's own class can still set its height. */
+
+:is(#sbstory-prewrite-tray, #sbstory-inspector-prompts) :where(textarea, input[type="text"], input[type="number"], select) {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    min-height: 34px;
+    margin: 0;
+    padding: 6px 9px;
+    border: 1px solid var(--sbtool-border);
+    border-radius: var(--sbtool-radius);
+    background-color: var(--sbtool-surface);
+    color: var(--sbtool-ink);
+    font: inherit;
+    font-size: 0.95em;
+    line-height: 1.45;
+}
+
+:is(#sbstory-prewrite-tray, #sbstory-inspector-prompts) textarea {
+    min-height: 3.4em;
+    resize: vertical;
+}
+
+/* The host draws the select arrow as a background image; keep its room on the right. */
+:is(#sbstory-prewrite-tray, #sbstory-inspector-prompts) select {
+    height: auto;
+    padding-block: 0;
+    padding-inline: 9px var(--sb-select-arrow-space, 28px);
+    cursor: pointer;
+}
+
+:is(#sbstory-prewrite-tray, #sbstory-inspector-prompts) :is(textarea, input, select):disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+:is(#sbstory-prewrite-tray, #sbstory-inspector-prompts) .menu_button.sbstory-chip {
+    margin: 0;
+    justify-content: center;
+    white-space: nowrap;
+}
+
+:is(#sbstory-prewrite-tray, #sbstory-inspector-prompts) :is(h4, h5) {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    font-family: var(--sbst-font, inherit);
+    font-size: 0.78em;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--sbtool-muted);
+}
+
+/* A segmented group of toggles: brief length and the Prompts & Debug sub-tabs. */
+:is(#sbstory-prewrite-tray .sbstory-prewriter-levels, #sbstory-inspector-prompts .sbstory-prompts-debug-tabs) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+    padding: 3px;
+    border: 1px solid var(--sbtool-border);
+    border-radius: 12px;
+    background: var(--sbtool-surface);
+}
+
+:is(#sbstory-prewrite-tray .sbstory-prewriter-levels, #sbstory-inspector-prompts .sbstory-prompts-debug-tabs) .menu_button.sbstory-chip {
+    flex: 1 1 auto;
+    min-height: 30px;
+    padding: 2px 10px;
+}
+
+/* ---------------------------------------------------------------- button fills
+   The studio's #sheld fill rules paint every chip on the paper stock; these restate
+   the strong actions with one more id so the merge order never decides them. */
+
+/* Strong secondary actions: accent edge and tint, ink label. */
+html body.sbstory.sbstory-studio #sheld :is(#sbstory-prewrite-tray, #sbstory-inspector-prompts) .menu_button.sbstory-chip:is(.sbstory-prewriter-draft, .sbstory-directions-suggest, .sbstory-prompts-add):not(.disabled):not([disabled]) {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 14%, var(--sbtool-raised));
+    color: var(--sbtool-ink);
+}
+
+html body.sbstory.sbstory-studio #sheld :is(#sbstory-prewrite-tray, #sbstory-inspector-prompts) .menu_button.sbstory-chip:is(.sbstory-prewriter-draft, .sbstory-directions-suggest, .sbstory-prompts-add):hover:not(.disabled):not([disabled]) {
+    background: color-mix(in srgb, var(--neco-ginger) 24%, var(--sbtool-raised));
+}
+
+/* The writing actions carry the solid accent; hover keeps the fill and deepens the edge. */
+html body.sbstory.sbstory-studio #sheld #sbstory-prewrite-tray .menu_button.sbstory-chip:is(.sbstory-prewriter-write, .sbstory-prewriter-answered):not(.disabled):not([disabled]) {
+    border-color: transparent;
+    background: var(--neco-ginger);
+    color: var(--neco-on-accent);
+    font-weight: 600;
+}
+
+html body.sbstory.sbstory-studio #sheld #sbstory-prewrite-tray .menu_button.sbstory-chip:is(.sbstory-prewriter-write, .sbstory-prewriter-answered):hover:not(.disabled):not([disabled]) {
+    background: var(--neco-ginger);
+    box-shadow:
+        inset 0 0 0 2px color-mix(in srgb, var(--neco-on-accent) 35%, transparent),
+        inset 0 -2px 0 color-mix(in srgb, var(--neco-on-accent) 18%, transparent);
+}
+
+/* Actions that throw work away look like any chip at rest and warn on hover. */
+html body.sbstory.sbstory-studio #sheld :is(#sbstory-prewrite-tray, #sbstory-inspector-prompts) .menu_button.sbstory-chip:is(.sbstory-prewriter-discard, .sbstory-prompt-block-delete, .sbstory-prompts-reset, .sbstory-debug-clear):hover:not(.disabled):not([disabled]) {
+    border-color: color-mix(in srgb, var(--sb-color-danger) 70%, var(--sbtool-ink));
+    background: color-mix(in srgb, var(--sb-color-danger) 14%, var(--sbtool-raised));
+    color: var(--sbtool-ink);
+}
+
+/* ---------------------------------------------------------------- Prewriter: Clarify and Brief */
+
+#sbstory-prewrite-tray .sbstory-prewriter {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+
+#sbstory-prewrite-tray :is(.sbstory-prewriter-options, .sbstory-prewriter-actions, .sbstory-prewriter-brief-actions, .sbstory-prewriter-question-actions) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+#sbstory-prewrite-tray .sbstory-prewriter-direction {
+    min-height: 3.2em;
+}
+
+#sbstory-prewrite-tray .sbstory-prewriter-brief {
+    min-height: 5.5em;
+}
+
+/* The live status stays in the accessibility tree while empty, but takes no room. */
+#sbstory-prewrite-tray :is(.sbstory-prewriter-status, .sbstory-directions-status) {
+    margin: 0;
+    font-size: 0.86em;
+    color: var(--sbtool-muted);
+}
+
+#sbstory-prewrite-tray :is(.sbstory-prewriter-status, .sbstory-directions-status):empty {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+
+#sbstory-prewrite-tray .sbstory-prewriter-questions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+#sbstory-prewrite-tray .sbstory-prewriter-questions:empty {
+    display: none;
+}
+
+#sbstory-prewrite-tray .sbstory-prewriter-question {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px;
+    border: 1px solid var(--sbtool-border);
+    border-left: 3px solid var(--neco-ginger);
+    border-radius: 10px;
+    background: var(--sbtool-surface);
+}
+
+#sbstory-prewrite-tray .sbstory-prewriter-question-text {
+    margin: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+#sbstory-prewrite-tray .sbstory-prewriter-suggestions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+/* Suggested answers are short sentences: they wrap inside the chip rather than overflow. */
+#sbstory-prewrite-tray .menu_button.sbstory-chip.sbstory-prewriter-suggestion {
+    max-width: 100%;
+    min-height: 30px;
+    padding: 3px 10px;
+    font-size: 0.86em;
+    white-space: normal;
+    text-align: start;
+    overflow-wrap: anywhere;
+}
+
+/* ---------------------------------------------------------------- Directions and Guided Mode */
+
+#sbstory-prewrite-tray .sbstory-directions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+
+#sbstory-prewrite-tray .sbstory-directions-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+#sbstory-prewrite-tray .sbstory-directions-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr));
+    gap: 8px;
+}
+
+#sbstory-prewrite-tray .sbstory-directions-list:empty {
+    display: none;
+}
+
+#sbstory-prewrite-tray .sbstory-direction-card {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--sbtool-border);
+    border-radius: 12px;
+    background: var(--sbtool-surface);
+}
+
+#sbstory-prewrite-tray button.sbstory-direction-body {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 3px;
+    width: 100%;
+    min-height: 44px;
+    margin: 0;
+    padding: 9px 11px 6px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--sbtool-ink);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+}
+
+#sbstory-prewrite-tray button.sbstory-direction-body:hover {
+    background: color-mix(in srgb, var(--neco-ginger) 10%, transparent);
+}
+
+#sbstory-prewrite-tray button.sbstory-direction-body:focus-visible {
+    outline: 2px solid var(--sbst-focus-ring);
+    outline-offset: -2px;
+}
+
+#sbstory-prewrite-tray .sbstory-direction-pacing {
+    align-self: flex-start;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--neco-ginger) 16%, transparent);
+    color: var(--sbtool-ink);
+    font-size: 0.7em;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+#sbstory-prewrite-tray .sbstory-direction-card[data-pacing="slow"] .sbstory-direction-pacing {
+    background: color-mix(in srgb, var(--neco-ginger) 8%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--neco-ginger) 35%, transparent);
+}
+
+#sbstory-prewrite-tray .sbstory-direction-card[data-pacing="fast"] .sbstory-direction-pacing {
+    background: color-mix(in srgb, var(--neco-ginger) 30%, transparent);
+}
+
+#sbstory-prewrite-tray .sbstory-direction-title {
+    font-family: var(--sbst-heading-font, inherit);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+#sbstory-prewrite-tray .sbstory-direction-description {
+    font-size: 0.86em;
+    line-height: 1.45;
+    color: var(--sbtool-muted);
+    overflow-wrap: anywhere;
+}
+
+#sbstory-prewrite-tray .menu_button.sbstory-chip.sbstory-direction-write {
+    align-self: flex-end;
+    min-height: 30px;
+    margin: 0 8px 8px;
+    padding: 2px 10px;
+    font-size: 0.86em;
+}
+
+/* ---------------------------------------------------------------- Prompts & Debug: sub-tabs */
+
+#sbstory-inspector-prompts .sbstory-prompts-debug {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+}
+
+/* The sub-tabs stay in reach while a long list scrolls under them. */
+#sbstory-inspector-prompts .sbstory-prompts-debug-tabs {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    box-shadow: 0 0 0 4px var(--sbtool-surface);
+}
+
+#sbstory-inspector-prompts .sbstory-prompts-debug-panel {
+    min-width: 0;
+}
+
+/* ---------------------------------------------------------------- Prompt Block Editor */
+
+#sbstory-inspector-prompts .sbstory-prompts {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    color: var(--sbtool-ink);
+}
+
+#sbstory-inspector-prompts .sbstory-prompts-scope {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+#sbstory-inspector-prompts .sbstory-prompts-section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--sbtool-border);
+}
+
+#sbstory-inspector-prompts .sbstory-prompts-note {
+    flex-basis: 100%;
+    margin: 0;
+    font-size: 0.84em;
+    line-height: 1.45;
+    color: var(--sbtool-muted);
+}
+
+#sbstory-inspector-prompts .sbstory-prompts-actions,
+#sbstory-inspector-prompts .sbstory-prompts-footer {
+    display: flex;
+    flex-flow: row wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+#sbstory-inspector-prompts .sbstory-prompt-field {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    margin: 0;
+}
+
+#sbstory-inspector-prompts .sbstory-prompt-field-label {
+    font-size: 0.82em;
+    font-weight: 600;
+    color: var(--sbtool-muted);
+}
+
+#sbstory-inspector-prompts .sbstory-prompts-template {
+    min-height: 9em;
+}
+
+#sbstory-inspector-prompts .sbstory-prompts-preview-slot:empty {
+    display: none;
+}
+
+#sbstory-inspector-prompts :is(.sbstory-prompt-preview, .sbstory-prompt-readonly, .sbstory-debug-pre) {
+    max-height: 16em;
+    margin: 0;
+    padding: 8px 10px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--sbtool-border);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--neco-ginger) 5%, var(--sbtool-surface));
+    color: var(--sbtool-ink);
+    font-family: var(--sbtool-mono);
+    font-size: 0.8em;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    tab-size: 4;
+}
+
+#sbstory-inspector-prompts :is(.sbstory-prompt-preview, .sbstory-prompt-readonly, .sbstory-debug-pre):focus-visible {
+    outline: 2px solid var(--sbst-focus-ring);
+    outline-offset: -2px;
+}
+
+#sbstory-inspector-prompts .sbstory-prompt-blocks {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+#sbstory-inspector-prompts .sbstory-prompt-blocks-empty {
+    padding: 10px;
+    border: 1px dashed var(--sbtool-border);
+    border-radius: 10px;
+    font-size: 0.86em;
+    color: var(--sbtool-muted);
+}
+
+#sbstory-inspector-prompts .sbstory-prompt-block {
+    min-width: 0;
+    padding: 6px 8px;
+    border: 1px solid var(--sbtool-border);
+    border-radius: 10px;
+    background: var(--sbtool-raised);
+}
+
+#sbstory-inspector-prompts .sbstory-prompt-block[data-readonly="true"] {
+    border-style: dashed;
+    background: transparent;
+}
+
+#sbstory-inspector-prompts .sbstory-prompt-block-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+}
+
+#sbstory-inspector-prompts input.sbstory-prompt-block-toggle {
+    flex: none;
+    margin: 0;
+}
+
+#sbstory-inspector-prompts .sbstory-prompt-block-caption {
+    display: flex;
+    flex: 1 1 8em;
+    flex-direction: column;
+    min-width: 0;
+}
+
+/* A switched-off block reads quieter than the ones that are sent. */
+#sbstory-inspector-prompts .sbstory-prompt-block-toggle:not(:checked) + .sbstory-prompt-block-caption {
+    color: var(--sbtool-muted);
+}
+
+#sbstory-inspector-prompts .sbstory-prompt-block-name-text {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+#sbstory-inspector-prompts .sbstory-prompt-block-meta {
+    font-size: 0.78em;
+    color: var(--sbtool-muted);
+    overflow-wrap: anywhere;
+}
+
+/* Up, Down and Edit hug the right edge, on the name's row or on their own. */
+#sbstory-inspector-prompts .menu_button.sbstory-chip.sbstory-prompt-block-up {
+    margin-inline-start: auto;
+}
+
+#sbstory-inspector-prompts :is(.sbstory-prompt-block-head, .sbstory-prompt-block-roles) .menu_button.sbstory-chip {
+    min-height: 30px;
+    padding: 2px 9px;
+    font-size: 0.84em;
+}
+
+#sbstory-inspector-prompts .sbstory-prompt-block-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 6px;
+    padding-top: 8px;
+    border-top: 1px solid var(--sbtool-border);
+}
+
+#sbstory-inspector-prompts .sbstory-prompt-block-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5em), 1fr));
+    gap: 6px 8px;
+}
+
+#sbstory-inspector-prompts .sbstory-prompt-block-grid > .sbstory-prompt-field:first-child {
+    grid-column: 1 / -1;
+}
+
+#sbstory-inspector-prompts .sbstory-prompt-block-roles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+#sbstory-inspector-prompts .sbstory-prompt-block-content {
+    min-height: 6em;
+}
+
+#sbstory-inspector-prompts .sbstory-prompts-size {
+    margin-top: 2px;
+    font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------- Debug Inspector */
+
+#sbstory-inspector-prompts .sbstory-debug {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+
+#sbstory-inspector-prompts .sbstory-debug-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+#sbstory-inspector-prompts .sbstory-debug-note {
+    flex-basis: 100%;
+    margin: 0;
+    font-size: 0.84em;
+    color: var(--sbtool-muted);
+}
+
+#sbstory-inspector-prompts .sbstory-debug-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+#sbstory-inspector-prompts .sbstory-debug-empty {
+    margin: 0;
+    font-size: 0.86em;
+    line-height: 1.5;
+    color: var(--sbtool-muted);
+}
+
+#sbstory-inspector-prompts .sbstory-debug-entry {
+    min-width: 0;
+    border: 1px solid var(--sbtool-border);
+    border-radius: 10px;
+    background: var(--sbtool-raised);
+}
+
+#sbstory-inspector-prompts .sbstory-debug-entry[data-success="false"] {
+    border-left: 3px solid color-mix(in srgb, var(--sb-color-danger) 75%, var(--sbtool-ink));
+}
+
+#sbstory-inspector-prompts .sbstory-debug-entry-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 6px 10px;
+    border-radius: 9px;
+    font-size: 0.86em;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    list-style: none;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+#sbstory-inspector-prompts .sbstory-debug-entry-head::-webkit-details-marker {
+    display: none;
+}
+
+#sbstory-inspector-prompts .sbstory-debug-entry-head::before {
+    content: '';
+    flex: none;
+    width: 0;
+    height: 0;
+    border-block: 4px solid transparent;
+    border-inline-start: 6px solid currentColor;
+}
+
+#sbstory-inspector-prompts .sbstory-debug-entry[open] > .sbstory-debug-entry-head::before {
+    rotate: 90deg;
+}
+
+#sbstory-inspector-prompts .sbstory-debug-entry-head:hover {
+    background: color-mix(in srgb, var(--neco-ginger) 10%, transparent);
+}
+
+#sbstory-inspector-prompts .sbstory-debug-entry-head:focus-visible {
+    outline: 2px solid var(--sbst-focus-ring);
+    outline-offset: -2px;
+}
+
+#sbstory-inspector-prompts .sbstory-debug-entry[open] > .sbstory-debug-entry-head {
+    border-bottom: 1px solid var(--sbtool-border);
+    border-radius: 9px 9px 0 0;
+}
+
+#sbstory-inspector-prompts .sbstory-debug-entry > :not(summary) {
+    margin-inline: 10px;
+}
+
+#sbstory-inspector-prompts .sbstory-debug-entry > :last-child {
+    margin-bottom: 10px;
+}
+
+#sbstory-inspector-prompts .sbstory-debug-details {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 3px 10px;
+    margin-block: 8px;
+    font-size: 0.86em;
+}
+
+#sbstory-inspector-prompts .sbstory-debug-row {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: baseline;
+}
+
+#sbstory-inspector-prompts .sbstory-debug-label {
+    color: var(--sbtool-muted);
+    font-weight: 600;
+}
+
+#sbstory-inspector-prompts .sbstory-debug-value {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+#sbstory-inspector-prompts .sbstory-debug-entry > h5.sbstory-debug-heading {
+    margin-top: 10px;
+    margin-bottom: 4px;
+}
+
+#sbstory-inspector-prompts .sbstory-debug-lore .sbstory-debug-heading {
+    margin-bottom: 4px;
+}
+
+#sbstory-inspector-prompts .sbstory-debug-lore + .sbstory-debug-lore {
+    margin-top: 8px;
+}
+
+#sbstory-inspector-prompts .sbstory-debug-lore-list {
+    margin: 0;
+    padding-inline-start: 1.1em;
+    font-size: 0.86em;
+    overflow-wrap: anywhere;
+}
+
+#sbstory-inspector-prompts .sbstory-debug-lore-entry + .sbstory-debug-lore-entry {
+    margin-top: 2px;
+}
+
+/* ---------------------------------------------------------------- touch: every control at least 44px */
+
+@media (max-width: 768px), (pointer: coarse) {
+    :is(#sbstory-prewrite-tray, #sbstory-inspector-prompts) .menu_button.sbstory-chip,
+    #sbstory-prewrite-tray .menu_button.sbstory-chip:is(.sbstory-prewrite-toggle, .sbstory-prewriter-suggestion, .sbstory-direction-write),
+    #sbstory-inspector-prompts :is(.sbstory-prompt-block-head, .sbstory-prompt-block-roles) .menu_button.sbstory-chip,
+    :is(#sbstory-prewrite-tray .sbstory-prewriter-levels, #sbstory-inspector-prompts .sbstory-prompts-debug-tabs) .menu_button.sbstory-chip {
+        min-height: 44px;
+        min-width: 44px;
+    }
+
+    :is(#sbstory-prewrite-tray, #sbstory-inspector-prompts) :where(input[type="text"], input[type="number"], select),
+    #sbstory-inspector-prompts .sbstory-debug-entry-head {
+        min-height: 44px;
+    }
+
+    /* The host draws the dot; a transparent border grows the target to 44px around it. */
+    html body.sbstory.sbstory-studio #sbstory-inspector-prompts input.sbstory-prompt-block-toggle {
+        --sb-checkbox-size: 20px;
+        width: 44px;
+        height: 44px;
+        min-width: 44px;
+        min-height: 44px;
+        border: 12px solid transparent;
+        background-clip: padding-box;
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sbtool-ink) 40%, transparent);
+    }
+
+    html body.sbstory.sbstory-studio #sbstory-inspector-prompts input.sbstory-prompt-block-toggle:checked {
+        box-shadow: inset 0 0 0 1px var(--neco-ginger);
+    }
+
+    html body.sbstory.sbstory-studio #sbstory-inspector-prompts input.sbstory-prompt-block-toggle:focus-visible {
+        outline: 2px solid var(--sbst-focus-ring);
+        outline-offset: -10px;
+    }
+}
+
+/* ---------------------------------------------------------------- phones */
+
+@media (max-width: 768px) {
+    /* Closed, the tray takes no room at all: its two sections open from the header's `...` menu. */
+    #sbstory-prewrite-tray:not([data-sbstory-prewrite-open]) {
+        display: none;
+    }
+
+    #sbstory-prewrite-tray {
+        padding-inline: 0;
+    }
+
+    #sbstory-prewrite-tray .sbstory-prewrite-section {
+        max-height: min(calc(var(--sb-shell-viewport-height, 100dvh) * 0.34), 17rem);
+        padding: 8px;
+    }
+
+    /* 16px fields keep iOS from zooming the page on focus. */
+    :is(#sbstory-prewrite-tray, #sbstory-inspector-prompts) :where(textarea, input[type="text"], input[type="number"], select) {
+        font-size: 16px;
+    }
+
+    #sbstory-prewrite-tray .sbstory-prewriter-brief {
+        height: 6.5em;
+    }
+
+    #sbstory-prewrite-tray .sbstory-prewriter-levels {
+        flex: 1 1 100%;
+    }
+
+    #sbstory-prewrite-tray :is(.sbstory-prewriter-question-actions, .sbstory-prewriter-brief-actions) .menu_button.sbstory-chip {
+        flex: 1 1 auto;
+    }
+
+    #sbstory-inspector-prompts .sbstory-prompts-template {
+        min-height: 7em;
+    }
+}
+
+/* ---------------------------------------------------------------- reduced motion */
+
+@media (prefers-reduced-motion: reduce) {
+    #sbstory-prewrite-tray button.sbstory-direction-body {
+        transition: none;
+    }
+}
+
+body.reduced-motion #sbstory-prewrite-tray button.sbstory-direction-body {
+    transition: none;
+}
+/* ---------------------------------------------------------------- binder views: Outline | Timelines | Archive
+   One panel shows at a time (src/binder.js); the others carry [hidden]. */
+
+html body.sbstory.sbstory-studio #sheld #sbstory-binder [hidden] {
+    display: none;
+}
+
+html body.sbstory.sbstory-studio #sbstory-binder .sbstory-binder-views {
+    display: grid;
+    /* Each label keeps its natural width and the spare room is shared evenly, so all three fit
+       the narrow desktop binder; wider binders and the phone sheet get equal segments (below). */
+    grid-template-columns: repeat(3, auto);
+    gap: 2px;
+    flex: none;
+    margin: 0 10px 8px 12px;
+    padding: 3px;
+    border: 1px solid var(--sbst-border);
+    border-radius: calc(var(--sb-radius-button, 10px) + 3px);
+    background: var(--sbst-tint, var(--sbst-raised));
+}
+
+/* Equal segments; a long label (Archive (12) in a 180px binder) ends in an ellipsis and the title gives the rest. */
+html body.sbstory.sbstory-studio #sheld #sbstory-binder .sbstory-binder-views .menu_button.sbstory-binder-view {
+    display: block;
+    width: auto;
+    min-width: 0;
+    max-width: none;
+    min-height: 32px;
+    margin: 0;
+    padding: 6px 4px;
+    border: 1px solid transparent;
+    border-radius: var(--sb-radius-button, 10px);
+    background: transparent;
+    box-shadow: none;
+    color: var(--sbst-ink);
+    font-family: var(--sbst-font);
+    font-size: 0.8em;
+    font-weight: 500;
+    line-height: 1.25;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.sbstory-binder-view,
+.sbstory-timeline-action,
+.sbstory-archive-action,
+.sbstory-passage-menu-item {
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+html body.sbstory.sbstory-studio #sheld #sbstory-binder .sbstory-binder-views .menu_button.sbstory-binder-view:hover:not([aria-pressed="true"]):not(.disabled):not([disabled]) {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 12%, var(--sbst-raised));
+    color: var(--sbst-ink);
+}
+
+html body.sbstory.sbstory-studio #sheld #sbstory-binder .sbstory-binder-views .menu_button.sbstory-binder-view[aria-pressed="true"]:not(.disabled):not([disabled]) {
+    border-color: transparent;
+    background: var(--neco-ginger);
+    color: var(--neco-on-accent);
+    font-weight: 600;
+}
+
+html body.sbstory.sbstory-studio #sheld #sbstory-binder .sbstory-binder-views .menu_button.sbstory-binder-view[aria-pressed="true"]:hover:not(.disabled):not([disabled]) {
+    background: var(--neco-ginger);
+    color: var(--neco-on-accent);
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--neco-on-accent) 35%, transparent);
+}
+
+html body.sbstory.sbstory-studio #sbstory-binder .sbstory-binder-views .sbstory-binder-view:focus-visible,
+body .sbstory-float.sbstory-passage-menu .sbstory-passage-menu-item:focus-visible,
+.sbstory-float.sbstory-studio-menu .sbstory-studio-menu-item:focus-visible {
+    outline: 2px solid var(--sbst-focus-ring);
+    outline-offset: -2px;
+}
+
+@container (min-width: 290px) {
+    html body.sbstory.sbstory-studio #sbstory-binder .sbstory-binder-views {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+/* Below 1280 the default binder is too narrow for three labels in a row: the switcher wraps
+   to two even rows, with Archive (N) across the second, and the budget controls stack. */
+@container (max-width: 219px) {
+    html body.sbstory.sbstory-studio #sbstory-binder .sbstory-binder-views {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        margin: 0 8px 6px;
+    }
+
+    html body.sbstory.sbstory-studio #sbstory-binder .sbstory-binder-views .sbstory-binder-view:last-child {
+        grid-column: 1 / -1;
+    }
+
+    html body.sbstory.sbstory-studio #sheld #sbstory-binder .sbstory-budget-controls {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+/* Each panel fills the pane; in the outline panel the chapter and beat lists scroll on their own. */
+html body.sbstory.sbstory-studio #sbstory-binder .sbstory-binder-panel {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+html body.sbstory.sbstory-studio #sbstory-binder :is(#sbstory-timelines, #sbstory-archive) {
+    gap: 6px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 2px 10px 12px 12px;
+}
+
+/* The budget is the outline panel's footer: it stays at the bottom and scrolls itself when long. */
+html body.sbstory.sbstory-studio #sbstory-binder .sbstory-binder-budget-slot {
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: min(40vh, 320px);
+    max-height: min(40dvh, 320px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-top: 1px solid var(--sbst-border);
+    background: var(--sbst-chrome);
+}
+
+html body.sbstory.sbstory-studio #sbstory-binder .sbstory-binder-budget-slot:empty {
+    display: none;
+}
+
+/* ---------------------------------------------------------------- outline rows: compacted and current */
+
+html body.sbstory.sbstory-studio #sbstory-binder .sbstory-entry-jump .sbstory-entry-badge {
+    grid-column: 1 / -1;
+    justify-self: start;
+    margin-top: 2px;
+    padding: 0 7px;
+    border: 1px dashed var(--sbst-border);
+    border-radius: 999px;
+    color: var(--sbst-muted);
+    font-size: 0.68em;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    line-height: 1.6;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+html body.sbstory.sbstory-studio #sbstory-binder .sbstory-entry-compacted .sbstory-entry-title {
+    color: var(--sbst-muted);
+}
+
+/* The row last jumped to (aria-current from jumpToAnchor) keeps an accent edge. */
+html body.sbstory.sbstory-studio #sheld #sbstory-binder .sbstory-entry[aria-current="true"] .menu_button.sbstory-entry-jump:not(.disabled):not([disabled]) {
+    background: color-mix(in srgb, var(--neco-ginger) 10%, transparent);
+    box-shadow: inset 3px 0 0 var(--neco-ginger);
+}
+
+/* ---------------------------------------------------------------- timelines */
+
+html body.sbstory.sbstory-studio #sheld #sbstory-binder .menu_button.sbstory-timeline-new {
+    flex: none;
+    justify-content: center;
+    width: 100%;
+    max-width: none;
+    margin: 0 0 4px;
+}
+
+#sbstory-timelines .sbstory-timeline-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+#sbstory-timelines .sbstory-timeline,
+#sbstory-archive .sbstory-archive-entry {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--sbst-border);
+    border-radius: 10px;
+    background: var(--sbst-raised);
+}
+
+#sbstory-timelines .sbstory-timeline {
+    margin-inline-start: calc(min(var(--sbstory-timeline-depth, 0), 4) * 12px);
+}
+
+/* A branch carries a thicker leading edge, so the family reads as a tree. */
+#sbstory-timelines .sbstory-timeline:not([data-sbstory-depth="0"]) {
+    border-inline-start-width: 3px;
+    border-inline-start-color: color-mix(in srgb, var(--sbst-muted) 45%, var(--sbst-border));
+}
+
+#sbstory-timelines .sbstory-timeline.sbstory-timeline-current {
+    border-color: var(--neco-ginger);
+    border-inline-start-width: 3px;
+    background: color-mix(in srgb, var(--neco-ginger) 10%, var(--sbst-raised));
+}
+
+#sbstory-timelines .sbstory-timeline-head {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+}
+
+#sbstory-timelines .sbstory-timeline-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--sbst-heading-font);
+    font-weight: 600;
+    color: var(--sbst-ink);
+}
+
+#sbstory-timelines .sbstory-timeline-badge {
+    flex: none;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--neco-ginger) 22%, var(--sbst-raised));
+    color: var(--sbst-ink);
+    font-size: 0.7em;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+#sbstory-timelines .sbstory-timeline-badge-empty {
+    display: none;
+}
+
+#sbstory-timelines .sbstory-timeline-fork,
+#sbstory-timelines .sbstory-timeline-counts {
+    margin: 0;
+    color: var(--sbst-muted);
+    line-height: 1.4;
+}
+
+#sbstory-timelines .sbstory-timeline-fork {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    font-size: 0.8em;
+}
+
+#sbstory-timelines .sbstory-timeline-counts {
+    font-size: 0.76em;
+    font-variant-numeric: tabular-nums;
+}
+
+#sbstory-timelines .sbstory-timeline-actions,
+#sbstory-archive .sbstory-archive-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 4px;
+}
+
+/* ---------------------------------------------------------------- archive */
+
+#sbstory-timelines .sbstory-timeline-fork,
+#sbstory-archive .sbstory-archive-text,
+#sbstory-archive .sbstory-archive-meta {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+#sbstory-archive .sbstory-archive-text {
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+    font-size: 0.86em;
+    line-height: 1.45;
+    color: var(--sbst-ink);
+}
+
+#sbstory-archive .sbstory-archive-meta {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    font-size: 0.76em;
+    line-height: 1.4;
+    color: var(--sbst-muted);
+}
+
+/* ---------------------------------------------------------------- row actions (timelines and archive)
+   Plain .menu_button nodes: size and colour are separate rules so the phone block can raise the size. */
+
+html body.sbstory.sbstory-studio #sheld #sbstory-binder .menu_button:is(.sbstory-timeline-action, .sbstory-archive-action) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: auto;
+    min-width: 0;
+    min-height: 30px;
+    margin: 0;
+    padding: 2px 10px;
+    border: 1px solid var(--sbst-border);
+    border-radius: var(--sb-radius-button, 10px);
+    font-family: var(--sbst-font);
+    font-size: 0.8em;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+
+html body.sbstory.sbstory-studio #sheld #sbstory-binder .menu_button:is(.sbstory-timeline-action, .sbstory-archive-action):not(.disabled):not([disabled]) {
+    background: var(--sbst-raised);
+    box-shadow: none;
+    color: var(--sbst-ink);
+}
+
+/* The main action of each row (Open, Restore) carries the accent edge. */
+html body.sbstory.sbstory-studio #sheld #sbstory-binder .menu_button:is(.sbstory-timeline-open, .sbstory-archive-restore):not(.disabled):not([disabled]) {
+    border-color: color-mix(in srgb, var(--neco-ginger) 65%, var(--sbst-border));
+}
+
+html body.sbstory.sbstory-studio #sheld #sbstory-binder .menu_button:is(.sbstory-timeline-action, .sbstory-archive-action):hover:not(.disabled):not([disabled]) {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 12%, var(--sbst-raised));
+    color: var(--sbst-ink);
+}
+
+/* Destructive actions look like the others at rest and warn on hover. */
+html body.sbstory.sbstory-studio #sheld #sbstory-binder .menu_button:is(.sbstory-timeline-delete, .sbstory-archive-discard, .sbstory-budget-delete):hover:not(.disabled):not([disabled]) {
+    border-color: color-mix(in srgb, var(--sb-color-danger) 70%, var(--sbst-ink));
+    background: color-mix(in srgb, var(--sb-color-danger) 10%, var(--sbst-raised));
+    color: color-mix(in srgb, var(--sb-color-danger) 55%, var(--sbst-ink));
+}
+
+html body.sbstory.sbstory-studio #sheld #sbstory-binder .menu_button:is(.sbstory-timeline-action, .sbstory-archive-action, .sbstory-chip):is(.disabled, [disabled]) {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+html body.sbstory.sbstory-studio #sbstory-binder :is(.sbstory-timeline-action, .sbstory-archive-action, .sbstory-budget select, .sbstory-budget input, .sbstory-budget-summary-head):focus-visible,
+body.sbstory #chat :is(.sbstory-passage-bar .menu_button, .sbstory-refine .menu_button, .sbstory-refine input):focus-visible {
+    outline: 2px solid var(--sbst-focus-ring);
+    outline-offset: 2px;
+}
+
+/* ---------------------------------------------------------------- context budget footer */
+
+html body.sbstory.sbstory-studio #sbstory-binder .sbstory-budget {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px 10px 12px;
+    color: var(--sbst-ink);
+    font-family: var(--sbst-font);
+    font-size: 0.84em;
+    line-height: 1.4;
+}
+
+html body.sbstory.sbstory-studio #sbstory-binder .sbstory-budget-usage {
+    margin: 0;
+    color: var(--sbst-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Over the limit: the line turns a warning red mixed with the ink and goes bold, so colour is not the only cue. */
+html body.sbstory.sbstory-studio #sbstory-binder .sbstory-budget-usage[data-over="true"] {
+    color: color-mix(in srgb, var(--sb-color-danger) 55%, var(--sbst-ink));
+    font-weight: 600;
+}
+
+html body.sbstory.sbstory-studio #sbstory-binder .sbstory-budget-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 6.5em);
+    align-items: center;
+    gap: 6px;
+}
+
+html body.sbstory.sbstory-studio #sbstory-binder .sbstory-budget-controls:has(> .sbstory-budget-limit[hidden]) .sbstory-budget-mode,
+html body.sbstory.sbstory-studio #sbstory-binder .sbstory-budget-auto-label {
+    grid-column: 1 / -1;
+}
+
+html body.sbstory.sbstory-studio #sbstory-binder .sbstory-budget :is(select.sbstory-budget-mode, input.sbstory-budget-limit) {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    min-height: 32px;
+    margin: 0;
+    padding: 4px 8px;
+    border: 1px solid var(--sbst-border);
+    border-radius: var(--neconyan-control-radius, 10px);
+    background: var(--sbst-sheet);
+    color: var(--sbst-ink);
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+}
+
+html body.sbstory.sbstory-studio #sbstory-binder .sbstory-budget-auto-label {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    min-height: 28px;
+    padding: 4px 0;
+    color: var(--sbst-ink);
+    cursor: pointer;
+}
+
+html body.sbstory.sbstory-studio #sbstory-binder .sbstory-budget-auto-label:has(> input:disabled) {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+html body.sbstory.sbstory-studio #sbstory-binder .sbstory-budget input[type="checkbox"] {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin: 2px 0 0;
+    accent-color: var(--neco-ginger);
+}
+
+html body.sbstory.sbstory-studio #sbstory-binder :is(.sbstory-budget-chapters, .sbstory-budget-summaries) {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+html body.sbstory.sbstory-studio #sbstory-binder .sbstory-budget-chapter {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 30px;
+}
+
+html body.sbstory.sbstory-studio #sbstory-binder :is(.sbstory-budget-chapter-title, .sbstory-budget-summary-title) {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Footer buttons stay small in the desktop pane; phones raise them below. */
+html body.sbstory.sbstory-studio #sheld #sbstory-binder .sbstory-budget .menu_button.sbstory-chip {
+    flex: none;
+    width: auto;
+    min-height: 28px;
+    margin: 0;
+    padding: 2px 9px;
+    font-size: 0.92em;
+    white-space: nowrap;
+}
+
+html body.sbstory.sbstory-studio #sheld #sbstory-binder .sbstory-budget .menu_button.sbstory-budget-merge {
+    justify-content: center;
+    width: 100%;
+    max-width: none;
+}
+
+html body.sbstory.sbstory-studio #sbstory-binder .sbstory-budget-summary {
+    border: 1px solid var(--sbst-border);
+    border-radius: 8px;
+    background: var(--sbst-raised);
+}
+
+/* An era (several summaries merged into one) carries the accent edge. */
+html body.sbstory.sbstory-studio #sbstory-binder .sbstory-budget-summary[data-kind="era"] {
+    border-inline-start: 3px solid var(--neco-ginger);
+}
+
+html body.sbstory.sbstory-studio #sbstory-binder .sbstory-budget-summary-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 4px 8px;
+    border-radius: 8px;
+    font-weight: 600;
+    list-style: none;
+    cursor: pointer;
+}
+
+html body.sbstory.sbstory-studio #sbstory-binder .sbstory-budget-summary-pick-target {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+
+html body.sbstory.sbstory-studio #sbstory-binder .sbstory-budget-summary-head::-webkit-details-marker {
+    display: none;
+}
+
+html body.sbstory.sbstory-studio #sbstory-binder .sbstory-budget-summary-head::after {
+    content: '';
+    flex: none;
+    width: 6px;
+    height: 6px;
+    margin-inline: 2px 4px;
+    border-right: 1.5px solid var(--sbst-muted);
+    border-bottom: 1.5px solid var(--sbst-muted);
+    rotate: -45deg;
+}
+
+html body.sbstory.sbstory-studio #sbstory-binder .sbstory-budget-summary[open] > .sbstory-budget-summary-head::after {
+    rotate: 45deg;
+}
+
+html body.sbstory.sbstory-studio #sbstory-binder .sbstory-budget-summary-head:hover {
+    background: color-mix(in srgb, var(--neco-ginger) 10%, transparent);
+}
+
+html body.sbstory.sbstory-studio #sbstory-binder .sbstory-budget-summary-text {
+    max-height: 12em;
+    margin: 0 8px 6px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--sbst-ink);
+    font-size: 0.95em;
+}
+
+html body.sbstory.sbstory-studio #sbstory-binder .sbstory-budget-summary-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 0 8px 8px;
+}
+
+/* ---------------------------------------------------------------- compacted prose in the manuscript
+   Out of the prompt but still in the book: full ink and a quiet leading rule. The
+   manuscript block rule clears box-shadow with !important, so this needs it too. */
+
+html body.sbstory #chat .mes[data-sbstory-compacted="true"]:not(.smallSysMes):not(.displayNone):not([hidden]) {
+    box-shadow: inset 3px 0 0 color-mix(in srgb, var(--sbst-muted, var(--SmartThemeEmColor)) 45%, transparent) !important;
+}
+
+/* ---------------------------------------------------------------- beats: accepted, collapsed, reorder */
+
+/* A written beat not yet accepted keeps a dashed edge; accepting it makes the edge solid. */
+.sbstory-beat-written:not(.sbstory-beat-accepted) .sbstory-beat-body {
+    border-left-style: dashed;
+}
+
+.sbstory-beat-accepted .sbstory-beat-pill {
+    border-color: color-mix(in srgb, var(--neco-ginger) 55%, var(--sbst-border, var(--SmartThemeBorderColor)));
+}
+
+html body.sbstory #sheld #chat .sbstory-beat-actions .menu_button.sbstory-mini[data-sbstory-beat-do="accept"]:not(.disabled):not([disabled]) {
+    border-color: color-mix(in srgb, var(--neco-ginger) 60%, var(--sbst-border, var(--SmartThemeBorderColor)));
+}
+
+html body.sbstory #sheld #chat .sbstory-beat-actions .menu_button.sbstory-mini[data-sbstory-beat-do="dismiss"]:hover:not(.disabled):not([disabled]) {
+    border-color: color-mix(in srgb, var(--sb-color-danger) 70%, var(--sbst-ink, var(--neco-ink)));
+    background: color-mix(in srgb, var(--sb-color-danger) 10%, transparent);
+    color: color-mix(in srgb, var(--sb-color-danger) 55%, var(--sbst-ink, var(--neco-ink)));
+}
+
+/* Move up on the first beat and Move down on the last are disabled, not removed. */
+html body.sbstory #sheld #chat .sbstory-beat-actions .menu_button.sbstory-mini:is(.disabled, [disabled]) {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+/* ---------------------------------------------------------------- passage bar
+   One bar, last in the hovered, focused or tapped passage's .mes_block: a row under
+   the passage on touch, a small paper panel in its lower corner with a mouse. */
+
+body.sbstory #chat .sbstory-passage-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    margin-top: 6px;
+    font-family: var(--sbst-font, inherit);
+    font-size: 0.95em;
+    line-height: 1.2;
+    cursor: auto;
+}
+
+body.sbstory #chat .mes.is_editing .sbstory-passage-bar {
+    display: none;
+}
+
+body.sbstory #sheld #chat .sbstory-passage-bar .menu_button.sbstory-chip,
+body.sbstory #sheld #chat .sbstory-refine .menu_button.sbstory-chip {
+    flex: none;
+    width: auto;
+    min-height: 30px;
+    margin: 0;
+    padding: 2px 10px;
+    white-space: nowrap;
+}
+
+body.sbstory #sheld #chat :is(.sbstory-passage-bar, .sbstory-refine) .menu_button.sbstory-icon-btn {
+    justify-content: center;
+    min-width: 30px;
+    padding: 2px 8px;
+}
+
+body.sbstory #chat .sbstory-variation-switcher {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    margin-inline-end: 2px;
+    padding-inline-end: 4px;
+    border-inline-end: 1px solid var(--sbst-border, var(--SmartThemeBorderColor));
+}
+
+body.sbstory #chat .sbstory-variation-count {
+    min-width: 3.4em;
+    color: var(--sbst-ink, var(--neco-ink));
+    font-size: 0.9em;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+    white-space: nowrap;
+}
+
+@media (hover: hover) {
+    /* With a mouse the bar is a small paper panel in the passage's lower corner. Each passage
+       keeps that strip clear below its text, so the panel never covers the last line. */
+    body.sbstory #chat .mes:not([is_system="true"]) .mes_block {
+        padding: 0 0 var(--sbst-passage-strip, 42px) 0 !important;
+    }
+
+    /* The host makes .mes position: relative and paint-contained, so the panel sits inside its lower corner. */
+    body.sbstory #chat .sbstory-passage-bar {
+        position: absolute;
+        inset-block-end: 8px;
+        inset-inline-end: 12px;
+        z-index: 3;
+        margin: 0;
+        padding: 3px;
+        border: 1px solid var(--sbst-border, var(--SmartThemeBorderColor));
+        border-radius: calc(var(--sb-radius-button, 10px) + 3px);
+        background: var(--sbst-raised, var(--neco-raised));
+        box-shadow: 0 4px 14px color-mix(in srgb, var(--sbst-ink, var(--neco-ink)) 14%, transparent);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.15s ease;
+    }
+
+    body.sbstory #chat .mes:is(:hover, :focus-within) .sbstory-passage-bar,
+    body.sbstory #chat .sbstory-passage-bar:has(.sbstory-passage-more[aria-expanded="true"]) {
+        opacity: 1;
+        pointer-events: auto;
+    }
+
+    /* While Refine is open under the passage, the bar joins the flow so it never covers Accept. */
+    body.sbstory #chat .mes_block:has(> .sbstory-refine) > .sbstory-passage-bar {
+        position: static;
+        width: fit-content;
+        margin: 8px 0 0 auto;
+        opacity: 1;
+        pointer-events: auto;
+    }
+
+    /* ... and the kept strip goes with it: Refine already ends in its own buttons. */
+    body.sbstory #chat .mes_block:has(> .sbstory-refine) {
+        padding-bottom: 8px !important;
+    }
+}
+
+/* Touch targets are 44px tall on coarse pointers, so the kept strip grows to match the bar. */
+@media (hover: hover) and (pointer: coarse) {
+    body.sbstory #chat .mes:not([is_system="true"]) .mes_block {
+        --sbst-passage-strip: 56px;
+    }
+}
+
+/* The passage's ... menu: a body-level float under the bar's More button. */
+.sbstory-float:is(.sbstory-passage-menu, .sbstory-studio-menu, .sbstory-more) {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.sbstory-float:is(.sbstory-passage-menu, .sbstory-studio-menu) {
+    gap: 2px;
+    min-width: 200px;
+    max-width: min(300px, calc(100vw - 16px));
+    padding: 4px;
+}
+
+body .sbstory-float:is(.sbstory-passage-menu, .sbstory-studio-menu) .menu_button:is(.sbstory-passage-menu-item, .sbstory-studio-menu-item) {
+    display: flex;
+    justify-content: flex-start;
+    width: 100%;
+    max-width: none;
+    min-height: 36px;
+    margin: 0;
+    padding: 6px 10px;
+    text-align: left;
+    white-space: normal;
+}
+
+body .sbstory-float:is(.sbstory-passage-menu, .sbstory-studio-menu) .menu_button:is(.sbstory-passage-menu-item, .sbstory-studio-menu-item):not(.disabled):not([disabled]) {
+    border-color: transparent;
+    background: transparent;
+    color: var(--sbst-ink, var(--neco-ink));
+}
+
+body .sbstory-float:is(.sbstory-passage-menu, .sbstory-studio-menu) .menu_button:is(.sbstory-passage-menu-item, .sbstory-studio-menu-item):is(:hover, :focus-visible):not(.disabled):not([disabled]) {
+    border-color: transparent;
+    background: color-mix(in srgb, var(--neco-ginger) 14%, var(--sbst-raised, var(--neco-surface)));
+}
+
+/* Zen is a check box: on is the accent edge and tint the selected tabs use. */
+body .sbstory-float.sbstory-studio-menu .menu_button.sbstory-studio-menu-item[aria-checked="true"]:not(.disabled):not([disabled]) {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 22%, var(--sbst-raised, var(--neco-surface)));
+}
+
+/* ---------------------------------------------------------------- inline Whole-Passage Refine */
+
+body.sbstory #chat .sbstory-refine {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 10px 0 4px;
+    padding: 10px 12px;
+    border: 1px solid var(--sbst-border, var(--SmartThemeBorderColor));
+    border-inline-start: 3px solid var(--neco-ginger);
+    border-radius: 10px;
+    background: var(--sbst-raised, var(--neco-raised));
+    color: var(--sbst-ink, var(--neco-ink));
+    font-family: var(--sbst-font, inherit);
+    font-size: 0.92em;
+    line-height: 1.5;
+    cursor: auto;
+}
+
+body.sbstory #chat .sbstory-refine-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+body.sbstory #chat :is(.sbstory-refine-chips, .sbstory-refine-custom, .sbstory-refine-actions) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+body.sbstory #chat .sbstory-refine-actions {
+    justify-content: flex-end;
+}
+
+body.sbstory #chat .sbstory-refine input.sbstory-refine-instruction {
+    box-sizing: border-box;
+    flex: 1 1 180px;
+    width: auto;
+    min-width: 0;
+    min-height: 32px;
+    margin: 0;
+    padding: 4px 10px;
+    border: 1px solid var(--sbst-border, var(--SmartThemeBorderColor));
+    border-radius: var(--neconyan-control-radius, 10px);
+    background: var(--sbst-sheet, var(--neco-surface));
+    color: var(--sbst-ink, var(--neco-ink));
+    font: inherit;
+}
+
+body.sbstory #chat .sbstory-refine-status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    color: var(--sbst-muted, var(--neco-muted));
+    font-size: 0.88em;
+}
+
+body.sbstory #chat .sbstory-refine-status:empty {
+    display: none;
+}
+
+body.sbstory #chat .sbstory-refine-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+
+body.sbstory #chat .sbstory-refine .sbstory-diff-body.sbstory-refine-diff {
+    max-height: min(45vh, 420px);
+    background: var(--sbst-sheet, var(--neco-surface));
+}
+
+body.sbstory #sheld #chat .sbstory-refine .menu_button.sbstory-chip:is(.disabled, [disabled]) {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+/* Accept as variation is the one accent fill; on hover it keeps the fill and deepens the edge. */
+body.sbstory #sheld #chat .sbstory-refine .menu_button.sbstory-refine-accept:not(.disabled):not([disabled]) {
+    border-color: transparent;
+    background: var(--neco-ginger);
+    color: var(--neco-on-accent);
+    font-weight: 600;
+}
+
+body.sbstory #sheld #chat .sbstory-refine .menu_button.sbstory-refine-accept:hover:not(.disabled):not([disabled]) {
+    background: var(--neco-ginger);
+    color: var(--neco-on-accent);
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--neco-on-accent) 35%, transparent);
+}
+
+/* ---------------------------------------------------------------- focused passage editor
+   Head and foot stick to the scroller's edges in the editing tint, so they stay in sight. */
+
+body.sbstory #chat :is(.sbstory-editor-head, .sbstory-editor-foot) {
+    position: sticky;
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    padding: 6px 2px;
+    background: color-mix(in srgb, var(--neco-ginger) 6%, var(--sbst-sheet, var(--neco-surface)));
+    color: var(--sbst-muted, var(--neco-muted));
+    font-family: var(--sbst-font, inherit);
+    line-height: 1.3;
+}
+
+body.sbstory #chat .sbstory-editor-head {
+    top: 0;
+    margin: 0 0 6px;
+    border-bottom: 1px solid var(--sbst-border, var(--SmartThemeBorderColor));
+    font-size: 0.8em;
+}
+
+body.sbstory #chat .sbstory-editor-foot {
+    bottom: 0;
+    justify-content: space-between;
+    margin: 6px 0 0;
+    border-top: 1px solid var(--sbst-border, var(--SmartThemeBorderColor));
+    font-size: 0.78em;
+    font-variant-numeric: tabular-nums;
+}
+
+body.sbstory #chat :is(.sbstory-refine, .sbstory-editor-head, .sbstory-editor-foot) [hidden] {
+    display: none;
+}
+
+body.sbstory #chat .sbstory-editor-title {
+    color: var(--sbst-ink, var(--neco-ink));
+    font-weight: 600;
+    letter-spacing: 0.04em;
+}
+
+body.sbstory #chat :is(.sbstory-editor-variation, .sbstory-editor-snapshot) {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+}
+
+body.sbstory #chat .sbstory-editor-variation {
+    background: color-mix(in srgb, var(--neco-ginger) 18%, var(--sbst-raised, var(--neco-raised)));
+    color: var(--sbst-ink, var(--neco-ink));
+    font-variant-numeric: tabular-nums;
+}
+
+body.sbstory #chat .sbstory-editor-snapshot {
+    margin-inline-start: auto;
+    border: 1px dashed var(--sbst-border, var(--SmartThemeBorderColor));
+    cursor: help;
+}
+
+/* ---------------------------------------------------------------- selection: More popover and toolbar extras */
+
+.sbstory-float.sbstory-more {
+    gap: 10px;
+    width: min(360px, calc(100vw - 16px));
+    padding: 10px;
+}
+
+.sbstory-float:is(.sbstory-passage-menu, .sbstory-studio-menu, .sbstory-more)[hidden] {
+    display: none;
+}
+
+.sbstory-more .sbstory-more-group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+body.sbstory #chat .sbstory-refine-title,
+.sbstory-more .sbstory-more-heading {
+    padding: 0 2px;
+    font-size: 0.74em;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--sbst-muted, var(--neco-muted));
+}
+
+.sbstory-more .sbstory-more-items {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+/* Point of view opens its choices on a row of their own, hung off the accent. */
+.sbstory-more .sbstory-pov-options {
+    display: flex;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 2px 0 4px;
+    padding: 6px 0 6px 8px;
+    border-inline-start: 2px solid var(--neco-ginger);
+}
+
+.sbstory-more .sbstory-pov-character {
+    display: flex;
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+/* The theme's pressed mix (0,5,0) would otherwise repaint these. */
+body .sbstory-float:is(.sbstory-more, .sbstory-toolbar) .menu_button.sbstory-chip[aria-pressed="true"]:not(.disabled):not([disabled]) {
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 22%, var(--sbst-raised, var(--neco-surface)));
+    color: var(--sbst-ink, var(--neco-ink));
+}
+
+body .sbstory-float .menu_button.sbstory-chip:is(.disabled, [disabled]) {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+body .sbstory-float.sbstory-toolbar .menu_button.sbstory-chip.sbstory-tone-chip {
+    min-height: 30px;
+    padding: 2px 10px;
+    border-radius: 999px;
+    font-size: 0.88em;
+}
+
+.sbstory-toolbar .sbstory-toolbar-foot {
+    justify-content: flex-end;
+}
+
+body .sbstory-float.sbstory-toolbar .menu_button.sbstory-chip.sbstory-send-workshop:not(.disabled):not([disabled]) {
+    border-color: color-mix(in srgb, var(--neco-ginger) 60%, var(--sbst-border, var(--SmartThemeBorderColor)));
+}
+
+/* ---------------------------------------------------------------- phones and touch: 44px targets */
+
+@media (max-width: 768px), (pointer: coarse) {
+    html body.sbstory.sbstory-studio #sheld #sbstory-binder .sbstory-binder-views .menu_button.sbstory-binder-view,
+    html body.sbstory.sbstory-studio #sheld #sbstory-binder .menu_button:is(.sbstory-timeline-action, .sbstory-archive-action),
+    html body.sbstory.sbstory-studio #sheld #sbstory-binder .sbstory-budget .menu_button.sbstory-chip,
+    html body.sbstory.sbstory-studio #sbstory-binder .sbstory-budget :is(select.sbstory-budget-mode, input.sbstory-budget-limit),
+    html body.sbstory.sbstory-studio #sbstory-binder .sbstory-budget-auto-label,
+    html body.sbstory.sbstory-studio #sbstory-binder .sbstory-budget-summary-head,
+    body.sbstory #sheld #chat .sbstory-passage-bar .menu_button.sbstory-chip,
+    body.sbstory #sheld #chat .sbstory-refine .menu_button.sbstory-chip,
+    body.sbstory #chat .sbstory-refine input.sbstory-refine-instruction,
+    body .sbstory-float:is(.sbstory-passage-menu, .sbstory-studio-menu) .menu_button:is(.sbstory-passage-menu-item, .sbstory-studio-menu-item),
+    body .sbstory-float.sbstory-studio-menu .menu_button.sbstory-studio-menu-item,
+    body .sbstory-float.sbstory-toolbar .menu_button.sbstory-chip.sbstory-tone-chip {
+        min-height: 44px;
+    }
+
+    html body.sbstory.sbstory-studio #sbstory-binder .sbstory-budget-summary-pick-target {
+        min-width: 44px;
+        min-height: 44px;
+        margin-block: -6px;
+        margin-inline-start: -8px;
+    }
+
+    html body.sbstory.sbstory-studio #sheld #sbstory-binder .sbstory-binder-views .menu_button.sbstory-binder-view {
+        padding-block: 12px;
+    }
+
+    html body.sbstory.sbstory-studio #sheld #sbstory-binder .menu_button:is(.sbstory-timeline-action, .sbstory-archive-action),
+    html body.sbstory.sbstory-studio #sheld #sbstory-binder .sbstory-budget .menu_button.sbstory-chip,
+    body.sbstory #sheld #chat :is(.sbstory-passage-bar, .sbstory-refine) .menu_button.sbstory-icon-btn {
+        min-width: 44px;
+        padding-inline: 12px;
+    }
+
+    html body.sbstory.sbstory-studio #sbstory-binder .sbstory-budget-auto-label {
+        align-items: center;
+    }
+
+    html body.sbstory.sbstory-studio #sbstory-binder .sbstory-budget input[type="checkbox"] {
+        width: 22px;
+        height: 22px;
+        margin: 0;
+    }
+
+    html body.sbstory.sbstory-studio #sbstory-binder .sbstory-binder-budget-slot {
+        max-height: min(34vh, 280px);
+        max-height: min(34dvh, 280px);
+    }
+
+    /* No Alt key on a phone keyboard: the shortcut hint steps aside. */
+    body.sbstory #chat .sbstory-editor-keys {
+        display: none;
+    }
+}
+
+/* ---------------------------------------------------------------- reduced motion */
+
+@media (prefers-reduced-motion: reduce) {
+    .sbstory-binder-view,
+    .sbstory-timeline-action,
+    .sbstory-archive-action,
+    .sbstory-passage-menu-item,
+    .sbstory-studio-menu-item {
+        transition: none;
+    }
+
+    body.sbstory #chat .sbstory-passage-bar {
+        transition: none;
+    }
+}
+
+body.reduced-motion .sbstory-binder-view,
+body.reduced-motion .sbstory-timeline-action,
+body.reduced-motion .sbstory-archive-action,
+body.reduced-motion .sbstory-passage-menu-item,
+body.reduced-motion .sbstory-studio-menu-item,
+body.reduced-motion #chat .sbstory-passage-bar {
+    transition: none;
 }

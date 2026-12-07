@@ -1,7 +1,7 @@
 {
     "display_name": "Story Mode",
     "author": "platberlitz",
-    "version": "0.2.4",
+    "version": "0.3.0",
     "description": "Optional manuscript co-writing: extend a continuous story with tap-to-edit, retry, undo, selection rewrites, directions, hotkeys, word count, and plain-text export.",
     "requires": [],
     "minimum_client_version": "1.7.0",

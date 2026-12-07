@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { rewriteControlEvidence } from '../public/scripts/story-rewrite-evidence.js';
 import { fixture, png } from './roleplay-transactions-fixture.js';
 
 const { write: writeCard } = await import('../src/character-card-parser.js');
-const { captureChatProfile } = await import('../src/generation/profiles.js');
+const { captureChatProfile, resolveGenerationProfile } = await import('../src/generation/profiles.js');
 const { captureRoleplaySource } = await import('../src/generation/roleplay-source.js');
 const { runRoleplayReplyJob } = await import('../src/generation/roleplay-execution.js');
 const { captureRoleplayWorkflowRequest, admitRoleplayWorkflowJob, runRoleplayWorkflowJob,
@@ -70,7 +71,7 @@ function saved(t, { settingsRevision = 7, powerUser = null, mutate = null, descr
         return { messageIndex: index, chosen: anchor.chosen ?? kind === 'chosen' };
     };
     /** The browser's own message revision, proved again server-side. */
-    const revision = (name, anchor = {}) => getRoleplaySourceMessageRevision(messages()[anchorFor(name, anchor).messageIndex]);
+    const revision = (name, anchor = {}) => getRoleplaySourceMessageRevision(messages()[anchorFor(name, anchor).messageIndex], name);
     const request = () => ({ user: { profile: { handle: f.scope.owner }, directories: dirs } });
     const body = (name, { intent = {}, anchor = anchorFor(name), key = `named-${name}`, messageRevision = revision(name, anchor), ...rest } = {}) =>
         ({ key, name, intent, source: { locator: f.locator }, anchor, messageRevision, account,
@@ -89,6 +90,7 @@ function saved(t, { settingsRevision = 7, powerUser = null, mutate = null, descr
     /** Admit one named workflow and take its single model turn to a durable write. */
     async function run(name, { text = 'A named passage.', maxTokens = 64, beforeTurn = null,
         calls = { count: 0, prompts: [] }, ...submission } = {}) {
+        if (submission.connectionProfileId && !submission.storyControls) submission.storyControls = await studioEvidence(dirs, submission);
         const accepted = await acceptRoleplayNamedWorkflow(request(), body(name, { ...submission, maxTokens }));
         let childId = null;
         if (accepted.created) {
@@ -560,4 +562,169 @@ test('an absent browser-local macro list keeps the captured vocabulary and snaps
     const accepted = await acceptRoleplayNamedWorkflow(f.request(), f.body('roleplay.reply', { key: 'absent-browser-names' }));
     assert.deepEqual(getJob(f.dirs, accepted.jobId).intent.request.worldInfo.browserMacros,
         ['savedmacro', 'me-savedmacro']);
+});
+
+async function studioEvidence(dirs, { connectionProfileId, presetName }) {
+    const settings = JSON.parse(fs.readFileSync(path.join(dirs.root, 'settings.json')));
+    const profile = settings.extension_settings.connectionManager.profiles.find(item => item.id === connectionProfileId);
+    const preset = JSON.parse(fs.readFileSync(path.join(dirs.openAI_Settings, (presetName || profile.preset) + '.json')));
+    return rewriteControlEvidence(profile, preset, null);
+}
+
+/** A second saved Chat Completion connection with its own preset, for a Story Studio role. */
+function studioConnection(f) {
+    const file = path.join(f.dirs.root, 'settings.json');
+    const settings = JSON.parse(fs.readFileSync(file, 'utf8'));
+    settings.extension_settings.connectionManager.profiles.push({ id: 'studio-writer', name: 'Studio Writer', api: 'custom', model: 'fixture',
+        preset: 'Main', 'api-url': 'http://127.0.0.1:18000/v1' });
+    fs.writeFileSync(file, JSON.stringify(settings));
+    fs.writeFileSync(path.join(f.dirs.openAI_Settings, 'Studio.json'), JSON.stringify({ openai_max_context: 4096, openai_max_tokens: 256 }));
+    const snapshots = () => [file, path.join(f.dirs.openAI_Settings, 'Main.json'), path.join(f.dirs.openAI_Settings, 'Studio.json')]
+        .map(name => fs.readFileSync(name, 'utf8'));
+    return { snapshots };
+}
+
+test('a Story passage can read a separate saved connection and preset for a Story Studio role without changing anything saved', async t => {
+    const f = saved(t);
+    const { snapshots } = studioConnection(f);
+    const before = snapshots();
+    const story = { intent: { prompt: { rules: 'Write as a co-author.', rulesDepth: 1, direction: '', directionDepth: 0 } } };
+    const passage = await f.run('story.passage', { ...story, key: 'named-studio', text: 'A studio passage.', maxTokens: null,
+        connectionProfileId: 'studio-writer', presetName: 'Studio', connectionRole: 'writer' });
+    assert.deepEqual(passage.accepted.connection, { kind: 'profile', profileId: 'studio-writer', role: 'writer', presetName: 'Studio' });
+    const request = getJob(f.dirs, passage.accepted.jobId).intent.request;
+    assert.equal(request.binding.kind, 'profile');
+    assert.equal(request.binding.profileId, 'studio-writer');
+    assert.equal(request.binding.presetOverride, 'Studio');
+    assert.equal(request.maxTokens, 256);
+    assert.equal(passage.calls.count, 1);
+    assert.equal(f.records().at(-1).mes, 'AnswerA studio passage.');
+    // The saved profile keeps its own preset, and neither file was rewritten.
+    assert.deepEqual(snapshots(), before);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(f.dirs.root, 'settings.json'), 'utf8'))
+        .extension_settings.connectionManager.profiles.at(-1).preset, 'Main');
+    // The same passage with the profile's own preset, and no role, is a different request.
+    const own = await f.run('story.passage', { ...story, key: 'named-studio-own', text: 'Its own preset.', maxTokens: null,
+        connectionProfileId: 'studio-writer' });
+    assert.deepEqual(own.accepted.connection, { kind: 'profile', profileId: 'studio-writer', role: '' });
+    assert.equal(getJob(f.dirs, own.accepted.jobId).intent.request.binding.presetOverride, undefined);
+    // A preset with no reply length of its own falls back to the account's reply length.
+    assert.equal(getJob(f.dirs, own.accepted.jobId).intent.request.maxTokens, 512);
+});
+
+test('a separate connection is refused for other workflows, with bad names, or when it is missing; it does not need the active acknowledgement', async t => {
+    const f = saved(t);
+    studioConnection(f);
+    const story = { intent: { prompt: { rules: 'Write as a co-author.', rulesDepth: 1, direction: '', directionDepth: 0 } } };
+    const refused = async (name, extra, status, message) => {
+        await assert.rejects(acceptRoleplayNamedWorkflow(f.request(), f.body(name, { key: `refused-${Math.random()}`, ...extra })),
+            error => error.status === status && error.message.includes(message));
+    };
+    await refused('roleplay.continue', { connectionProfileId: 'studio-writer' }, 400, 'Only a Story passage');
+    await refused('story.passage', { ...story, connectionRole: 'writer' }, 400, 'needs a saved connection');
+    await refused('story.passage', { ...story, connectionProfileId: 'studio-writer', connectionRole: 'lead editor!' }, 400, 'connection role');
+    await refused('story.passage', { ...story, connectionProfileId: 'studio-writer', presetName: '../Main' }, 400, 'completion preset');
+    await refused('story.passage', { ...story, connectionProfileId: 'missing-profile' }, 409, 'no longer exists');
+    await refused('story.passage', { ...story, connectionProfileId: 'studio-writer', presetName: 'Missing' }, 409, 'completion preset no longer exists');
+    // The active connection's settings revision does not govern a saved connection.
+    // `f.body` always stamps the current revision, so an outdated one is written over it.
+    const stale = (key, extra = {}) => ({ ...f.body('story.passage', { ...story, key, ...extra }),
+        acknowledgement: { account: f.owner, settingsRevision: 6 } });
+    const accepted = await acceptRoleplayNamedWorkflow(f.request(), stale('named-studio-stale', { connectionProfileId: 'studio-writer', storyControls: await studioEvidence(f.dirs, { connectionProfileId: 'studio-writer' }) }));
+    assert.equal(accepted.connection.kind, 'profile');
+    await assert.rejects(acceptRoleplayNamedWorkflow(f.request(), stale('named-active-stale')),
+        error => error.status === 409 && error.apiError === 'roleplay_settings_ack_required');
+});
+
+test('a Story Studio role can send its own temperature for one passage without changing the saved profile or preset', async t => {
+    const f = saved(t);
+    const { snapshots } = studioConnection(f);
+    const before = snapshots();
+    const story = { intent: { prompt: { rules: 'Write as a co-author.', rulesDepth: 1, direction: '', directionDepth: 0 } } };
+    const passage = await f.run('story.passage', { ...story, key: 'named-studio-warm', text: 'A warm passage.', maxTokens: null,
+        connectionProfileId: 'studio-writer', presetName: 'Studio', connectionRole: 'writer', temperature: 1.35 });
+    assert.deepEqual(passage.accepted.connection,
+        { kind: 'profile', profileId: 'studio-writer', role: 'writer', presetName: 'Studio', temperature: 1.35 });
+    const binding = getJob(f.dirs, passage.accepted.jobId).intent.request.binding;
+    assert.equal(binding.temperature, 1.35);
+    assert.equal(binding.presetOverride, 'Studio');
+    // The child turn reads the temperature from copies of the saved controls.
+    const material = resolveGenerationProfile(f.dirs, binding);
+    assert.equal(material.active.temp_openai, 1.35);
+    assert.equal(material.preset.temp_openai, 1.35);
+    assert.equal(material.temperatureOverride, 1.35);
+    assert.equal(f.records().at(-1).mes, 'AnswerA warm passage.');
+    assert.deepEqual(snapshots(), before);
+    // Without a temperature the same role inherits the saved one, and zero is a real choice.
+    const plain = await f.run('story.passage', { ...story, key: 'named-studio-plain', text: 'Plain.', maxTokens: null,
+        connectionProfileId: 'studio-writer', temperature: null });
+    assert.equal(plain.accepted.connection.temperature, undefined);
+    assert.equal(getJob(f.dirs, plain.accepted.jobId).intent.request.binding.temperature, undefined);
+    assert.equal(resolveGenerationProfile(f.dirs, getJob(f.dirs, plain.accepted.jobId).intent.request.binding).temperatureOverride, undefined);
+    const cold = await f.run('story.passage', { ...story, key: 'named-studio-cold', text: 'Cold.', maxTokens: null,
+        connectionProfileId: 'studio-writer', temperature: 0 });
+    assert.equal(cold.accepted.connection.temperature, 0);
+    assert.equal(getJob(f.dirs, cold.accepted.jobId).intent.request.binding.temperature, 0);
+    assert.deepEqual(snapshots(), before);
+});
+
+test('Story swipes keep the original and select the saved alternative with a request-local temperature', async t => {
+    const f = saved(t);
+    const { snapshots } = studioConnection(f);
+    const before = snapshots();
+    const story = { intent: { prompt: { rules: 'Use the lantern.', rulesDepth: 1, direction: '', directionDepth: 0 } } };
+    const active = await f.run('story.swipe', { ...story, key: 'active-story-swipe', text: 'A new version.', temperature: 0 });
+    assert.equal(active.accepted.connection.kind, 'active');
+    assert.equal(active.calls.count, 1);
+    assert.deepEqual(f.readback('active-story-swipe').result, active.result);
+    assert.deepEqual(f.records().at(-1).swipes, ['Answer', 'Other', 'A new version.']);
+    assert.equal(f.records().at(-1).swipe_id, 2);
+    const binding = getJob(f.dirs, active.accepted.jobId).intent.request.binding;
+    assert.equal(binding.temperature, 0);
+    assert.equal(resolveGenerationProfile(f.dirs, binding).temperatureOverride, 0);
+    assert.deepEqual(snapshots(), before);
+});
+
+test('a Story swipe refuses an equally worded alternative at a different saved index', async t => {
+    const f = saved(t, { mutate: rows => { rows.at(-1).swipes = ['Answer', 'Answer']; } });
+    const target = f.records().at(-1);
+    const body = f.body('story.swipe', { messageRevision: getRoleplaySourceMessageRevision({ ...target, swipe_id: 1 }, 'story.swipe'),
+        intent: { prompt: { rules: 'Keep the tide.', rulesDepth: 1, direction: '', directionDepth: 0 } } });
+    await assert.rejects(acceptRoleplayNamedWorkflow(f.request(), body), error => error.status === 409);
+    assert.deepEqual(f.records().at(-1), target);
+});
+
+for (const [label, mutate] of [
+    ['pristine greeting', rows => rows.splice(1, 1)],
+    ['later user block', rows => rows.push({ name: 'Writer', is_user: true, mes: 'Next.', extra: {} })],
+    ['loop', rows => { (rows.at(-1).extra ??= {}).overswipe_behavior = 'loop'; }],
+    ['none', rows => { (rows.at(-1).extra ??= {}).overswipe_behavior = 'none'; }],
+    ['stale continuation', rows => { (rows.at(-1).extra ??= {}).story_mode = { cuts: [2], revision: 'changed' }; }],
+    ['wrong selected swipe', rows => { rows.at(-1).swipe_id = 10; }],
+]) {
+    test(`saved Story swipe refuses ${label} without starting a job or changing the original`, async t => {
+        const f = saved(t, { mutate });
+        const before = f.records();
+        const body = f.body('story.swipe', { intent: { prompt: { rules: 'Use the tide.', rulesDepth: 1, direction: '', directionDepth: 0 } } });
+        await assert.rejects(acceptRoleplayNamedWorkflow(f.request(), body), error => error.status === 409);
+        assert.deepEqual(f.records(), before);
+        assert.notEqual(f.readback(body.key).accepted, true);
+    });
+}
+
+test('a Story Studio temperature outside 0 to 2 or on an ordinary Roleplay reply is refused before admission', async t => {
+    const f = saved(t);
+    const { snapshots } = studioConnection(f);
+    const before = snapshots();
+    const story = { intent: { prompt: { rules: 'Write as a co-author.', rulesDepth: 1, direction: '', directionDepth: 0 } } };
+    const refused = async (name, extra, status, message) => {
+        await assert.rejects(acceptRoleplayNamedWorkflow(f.request(), f.body(name, { key: `refused-${Math.random()}`, ...extra })),
+            error => error.status === status && error.message.includes(message));
+    };
+    for (const temperature of [-0.01, 2.01, Number.NaN, Number.POSITIVE_INFINITY, '1', true]) {
+        await refused('story.passage', { ...story, connectionProfileId: 'studio-writer', temperature }, 400, 'temperature');
+    }
+    await refused('roleplay.continue', { temperature: 1 }, 400, 'needs a saved connection');
+    await refused('roleplay.continue', { connectionProfileId: 'studio-writer', temperature: 1 }, 400, 'Only a Story passage');
+    assert.deepEqual(snapshots(), before);
 });

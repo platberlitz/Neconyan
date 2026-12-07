@@ -8,6 +8,7 @@ import { readRoleplayChat } from '../src/generation/roleplay-source.js';
 import { commitRoleplayLifecycleLocked, reconcilePendingChatWrite } from '../src/roleplay-lifecycle.js';
 import { router as chatRouter, roleplayNativeHost } from '../src/endpoints/chats.js';
 import { readRoleplayAccount, readRoleplayFile, roleplayPathKey, withRoleplayAccountLock } from '../src/roleplay-store.js';
+import { storyStudioSidecarPath, normalizeStoryStudioLocator, readStoryStudioState } from '../src/endpoints/story-studio.js';
 import { mutateState, statePath } from '../src/mewmory/store.js';
 
 async function chatServer(t, f) {
@@ -31,6 +32,15 @@ const slot = (f, locator) => {
     const state = readRoleplayAccount(f.scope);
     return state.paths[roleplayPathKey(state, 'chat', locator)];
 };
+
+function studioFile(f, locator, text) {
+    const file = storyStudioSidecarPath(f.scope.directories, normalizeStoryStudioLocator(locator));
+    if (text) {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, JSON.stringify({ archive: [{ id: 'one', text }] }));
+    }
+    return file;
+}
 
 for (const group of [false, true]) {
     const label = group ? 'group' : 'solo';
@@ -83,6 +93,53 @@ for (const group of [false, true]) {
         assert.equal(reread.rawHash, saved.rawHash);
         assert.equal((await post('/rename', body)).status, 200);
         assert.equal(fs.statSync(renamed).ino, inode);
+    });
+
+    test(`${label}: interrupted Studio rename recovers, and closed receipts leave reused names intact`, async t => {
+        const f = fixture(t, group, 'studio-replay-' + label);
+        const post = await chatServer(t, f);
+        const original = studioFile(f, f.locator, 'Old manuscript');
+        const destination = { ...f.locator, chat: 'Moved' };
+        const moved = studioFile(f, destination);
+        readRoleplayChat(f.scope, f.locator);
+        const failing = { ...roleplayNativeHost, clearDeferred: () => { throw Object.assign(new Error('interrupt'), { code: 'EIO' }); } };
+        assert.throws(() => withRoleplayAccountLock(f.scope, lease => commitRoleplayLifecycleLocked(lease, {
+            operationKey: 'studio-move', action: 'chat-rename', intent: { locator: f.locator, destination },
+            steps: [{ op: 'move', kind: 'chat', locator: f.locator, destination }],
+            auxiliary: [{ task: 'chat-memory-rename', from: f.locator, to: destination }],
+        }, failing)), error => error.roleplayWritePending === true);
+        assert.equal(fs.existsSync(f.filename), false);
+        reconcilePendingChatWrite(f.scope, roleplayNativeHost);
+        assert.equal(readStoryStudioState(f.scope.directories, destination).archive[0].text, 'Old manuscript');
+        assert.equal(fs.existsSync(original), false);
+        fs.writeFileSync(f.filename, f.records.map(item => JSON.stringify(item)).join('\n'));
+        studioFile(f, f.locator, 'New manuscript');
+        const preserved = [fs.readFileSync(original), fs.readFileSync(moved)];
+        const rename = await post('/rename', { original_file: 'Source.jsonl', renamed_file: 'Moved.jsonl', is_group: group,
+            avatar_url: group ? undefined : f.locator.avatar, roleplay: { operationKey: 'studio-move' } });
+        assert.equal(rename.status, 200, JSON.stringify(rename.body));
+        assert.deepEqual([fs.readFileSync(original), fs.readFileSync(moved)], preserved);
+        const route = group ? '/group/delete' : '/delete';
+        const body = { ...(group ? { id: 'Moved' } : { avatar_url: f.locator.avatar, chatfile: 'Moved.jsonl' }), roleplay: { operationKey: 'studio-delete' } };
+        assert.equal((await post(route, body)).status, 200);
+        assert.equal(fs.existsSync(moved), false);
+        fs.writeFileSync(path.join(path.dirname(f.filename), 'Moved.jsonl'), fs.readFileSync(f.filename));
+        studioFile(f, destination, 'Replacement after delete');
+        const replacement = fs.readFileSync(moved);
+        assert.equal((await post(route, body)).status, 200);
+        assert.deepEqual(fs.readFileSync(moved), replacement);
+    });
+
+    test(`${label}: a Studio-only collision leaves the source unstamped`, async t => {
+        const f = fixture(t, group, 'studio-collision-' + label);
+        const post = await chatServer(t, f);
+        readRoleplayChat(f.scope, f.locator);
+        const target = studioFile(f, { ...f.locator, chat: 'Taken' }, 'Other');
+        const original = [fs.readFileSync(f.filename), fs.readFileSync(target)];
+        const response = await post('/rename', { original_file: 'Source.jsonl', renamed_file: 'Taken.jsonl', is_group: group,
+            avatar_url: group ? undefined : f.locator.avatar, chat_id_hash: 1234 });
+        assert.equal(response.status, 409);
+        assert.deepEqual([fs.readFileSync(f.filename), fs.readFileSync(target)], original);
     });
 
     test(`${label}: rename refuses an occupied name and a changed source keeps evidence`, async t => {

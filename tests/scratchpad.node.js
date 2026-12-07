@@ -450,6 +450,70 @@ test('a Custom model sees saved pictures without image inlining and answers from
     assert.equal(calls.length, 1);
 });
 
+test('Workshop speakers reach only their chosen provider with their own controls and keep ordinary sessions intact', async t => {
+    const { withStoryProviders } = await import('./story-studio-providers.js');
+    await withStoryProviders(async ({ active, bound }) => {
+        const a = account(t);
+        const file = path.join(a.directories.root, SETTINGS_FILE);
+        const settings = {
+            main_api: 'openai', active_generation: { api: 'openai', source: 'custom', model: active.model },
+            oai_settings: { chat_completion_source: 'custom', custom_url: active.url, custom_model: active.model,
+                temp_openai: 0.8, top_p_openai: 1, openai_max_tokens: 200, n: 1 },
+            extension_settings: { connectionManager: { profiles: [{ id: 'saved', api: 'custom', 'api-url': bound.url, model: bound.model }] } },
+        };
+        fs.writeFileSync(file, JSON.stringify(settings));
+        a.directories.openAI_Settings = path.join(a.directories.root, 'presets');
+        fs.mkdirSync(a.directories.openAI_Settings);
+        const preset = path.join(a.directories.openAI_Settings, 'Bound review.json');
+        fs.writeFileSync(preset, JSON.stringify({ temperature: 0.97, top_p: 0.59 }));
+        const session = startSession(a, { stream: false, maxTokens: 128 });
+        const current = startSession(a, { stream: false, maxTokens: 128, connection: { kind: 'current' } });
+        registerScratchpadJobs({ generate: runChatProfile });
+        const run = async (target, options) => {
+            const body = sendBody(target, { ...options, acknowledgement: { settingsRevision: 0 } });
+            const { job } = await acceptScratchpadReply(a.request(), body);
+            await runJob(getJob(a.directories, job.id));
+            return getJob(a.directories, job.id);
+        };
+        const complete = result => assert.equal(result.state, 'completed', JSON.stringify(result.error));
+        complete(await run(current, { text: 'Active calibration' }));
+        complete(await run(session, { text: 'Bound calibration' }));
+        assert.equal(active.calls.length, 1);
+        assert.equal(bound.calls.length, 1);
+        const send = { storyStudio: true, manuscript: 'A synthetic manuscript.',
+            studioSpeaker: { assistant: 'nori', connectionProfileId: 'saved', presetName: 'Bound review', temperature: 0.23, system: 'Use the workshop block.' } };
+        complete(await run(session, send));
+        assert.equal(bound.calls.length, 2);
+        assert.equal(active.calls.length, 1);
+        assert.equal(bound.calls[1].model, bound.model);
+        assert.equal(bound.calls[1].temperature, 0.23);
+        assert.equal(bound.calls[1].top_p, 0.59);
+        assert.match(JSON.stringify(bound.calls[1].messages), /Use the workshop block/);
+        assert.match(JSON.stringify(bound.calls[1].messages), /A synthetic manuscript/);
+        assert.equal(a.read(SOURCE).sessions.find(item => item.id === session.id).messages.at(-1).assistant, 'nori');
+        complete(await run(session, { ...send, studioSpeaker: { assistant: 'miso', connectionProfileId: '', temperature: 0.42 } }));
+        assert.equal(active.calls.length, 2);
+        assert.equal(active.calls[1].model, active.model);
+        assert.equal(active.calls[1].temperature, 0.42);
+        assert.doesNotMatch(JSON.stringify(active.calls[1].messages), /Use the workshop block/);
+        complete(await run(session, { text: 'Ordinary Scratchpad' }));
+        assert.equal(bound.calls.length, 3);
+        assert.doesNotMatch(JSON.stringify(bound.calls[2].messages), /Use the workshop block/);
+        for (const lost of ['preset', 'profile']) {
+            const { job } = await acceptScratchpadReply(a.request(), sendBody(session, send));
+            if (lost === 'preset') fs.renameSync(preset, preset + '.away');
+            else {
+                settings.extension_settings.connectionManager.profiles = [];
+                fs.writeFileSync(file, JSON.stringify(settings));
+            }
+            await runJob(getJob(a.directories, job.id));
+            assert.equal(getJob(a.directories, job.id).state, 'failed');
+            assert.deepEqual([active.calls.length, bound.calls.length], [2, 3]);
+            if (lost === 'preset') fs.renameSync(preset + '.away', preset);
+        }
+    });
+});
+
 test('a real Custom provider refusal of pictures settles its step and the text retry completes the job', async t => {
     t.after(forgetTextOnlyModels);
     const a = account(t, { oai: { chat_completion_source: 'custom', custom_url: 'https://proxy.example/v1', media_inlining: false }, model: 'proxy/text-model' });
@@ -2977,4 +3041,117 @@ test('the endpoint checks the account and answers with the saved Scratchpad', as
     assert.equal((await missing.json()).code, 'SCRATCHPAD_SESSION_MISSING');
     const preview = await fetch(`${url}/preview/not-a-job`, { headers: { Connection: 'close' } });
     assert.equal(preview.status, 404);
+});
+
+test('Story Studio is opt-in per message: the request is validated and cannot share a message with a rehearsal', () => {
+    const plain = jobs.normaliseReplyRequest(sendBody({ id: 'a'.repeat(24) }));
+    assert.equal(plain.storyStudio, undefined);
+    assert.equal(plain.manuscript, undefined);
+    const invalid = extra => assert.throws(() => jobs.normaliseReplyRequest(sendBody({ id: 'a'.repeat(24) }, extra)),
+        error => error.code === 'SCRATCHPAD_STORY_STUDIO_INVALID' && error.status === 400);
+    for (const flag of ['yes', 1, null, 'true']) invalid({ storyStudio: flag });
+    invalid({ storyStudio: true, manuscript: { text: 'not text' } });
+    invalid({ storyStudio: true, rehearsal: true });
+    assert.throws(() => jobs.normaliseReplyRequest(sendBody({ id: 'a'.repeat(24) }, { storyStudio: true, manuscript: 'x'.repeat(1536 * 1024 + 1) })),
+        error => error.code === 'SCRATCHPAD_STORY_STUDIO_INVALID' && error.status === 413);
+    const on = jobs.normaliseReplyRequest(sendBody({ id: 'a'.repeat(24) }, { storyStudio: true, manuscript: 'The gate was open.' }));
+    assert.deepEqual([on.storyStudio, on.manuscript], [true, 'The gate was open.']);
+    const off = jobs.normaliseReplyRequest(sendBody({ id: 'a'.repeat(24) }, { storyStudio: false, manuscript: 'ignored' }));
+    assert.equal(off.storyStudio, undefined, 'a manuscript without the flag is not shared');
+});
+
+test('Story Studio shares the manuscript as its own context block, instructs the assistant and marks the saved messages', async t => {
+    const a = account(t);
+    const session = startSession(a, { assistantPrompts: { taro: 'Answer as a concise editor.' } });
+    const prompts = [];
+    registerScratchpadJobs({ generate: async options => { prompts.push(options.messages); return { text: 'A reading.' }; } });
+    const plain = sendBody(session);
+    await runJob(getJob(a.directories, (await acceptScratchpadReply(a.request(plain), plain)).job.id));
+    assert.doesNotMatch(prompts[0][0].content, /Story Studio manuscript/);
+    assert.equal(prompts[0].some(message => message.content.includes('<manuscript>')), false);
+
+    const manuscript = 'The gate stood open. Nobody had touched it in years.';
+    const body = sendBody(session, { storyStudio: true, manuscript });
+    const accepted = await acceptScratchpadReply(a.request(body), body);
+    await runJob(getJob(a.directories, accepted.job.id));
+    const [system, ...rest] = prompts[1];
+    assert.match(system.content, /^Answer as a concise editor\./);
+    assert.match(system.content, /Story Studio manuscript for this message:/);
+    assert.match(system.content, /The context has a "manuscript" section: the story text written so far/);
+    assert.match(system.content, /```story-studio-revision\n\{"action":"replace"/);
+    assert.doesNotMatch(system.content, /This is a Writers' Room/, 'one assistant is not a Writers\' Room');
+    const block = rest.findIndex(message => message.content === `<manuscript>\n${manuscript}\n</manuscript>`);
+    assert.ok(block > 0 && rest[block].role === 'user', 'the manuscript follows the story context');
+    assert.equal(rest[block + 1].role, 'assistant');
+    assert.equal(rest.at(-1).content, body.text);
+    const saved = a.read(SOURCE).sessions[0].messages;
+    assert.deepEqual(saved.map(message => message.storyStudio), [undefined, undefined, true, true]);
+    assert.equal(JSON.stringify(saved).includes('gate stood open'), false, 'the manuscript itself is never stored');
+
+    // The same submission is returned as a duplicate; the same key with another manuscript is a conflict.
+    const again = await acceptScratchpadReply(a.request(body), body);
+    assert.equal(again.created, false);
+    assert.equal(again.job.id, accepted.job.id);
+    const changed = { ...body, manuscript: `${manuscript} Then it closed.` };
+    await assert.rejects(acceptScratchpadReply(a.request(changed), changed), error => error.code === 'JOB_SUBMISSION_CONFLICT');
+});
+
+test('Story Studio stays on for Try again and answers to its message, and the manuscript is shared only when it is sent again', async t => {
+    const a = account(t);
+    const session = startSession(a);
+    const prompts = [];
+    registerScratchpadJobs({ generate: async options => { prompts.push(options.messages); return { text: 'A reading.' }; } });
+    const manuscript = 'The gate stood open.';
+    const body = sendBody(session, { storyStudio: true, manuscript });
+    await runJob(getJob(a.directories, (await acceptScratchpadReply(a.request(body), body)).job.id));
+    const withText = prompts[0].some(message => message.content.includes('<manuscript>'));
+    assert.equal(withText, true);
+
+    const reply = a.read(SOURCE).sessions[0].messages[1].id;
+    const retry = sendBody(session, { text: undefined, regenerate: reply });
+    await runJob(getJob(a.directories, (await acceptScratchpadReply(a.request(retry), retry)).job.id));
+    assert.match(prompts[1][0].content, /Story Studio is on for this message, but no manuscript text was shared/);
+    assert.equal(prompts[1].some(message => message.content.includes('<manuscript>')), false);
+    const resent = sendBody(session, { text: undefined, regenerate: a.read(SOURCE).sessions[0].messages[1].id, storyStudio: true, manuscript });
+    await runJob(getJob(a.directories, (await acceptScratchpadReply(a.request(resent), resent)).job.id));
+    assert.equal(prompts[2].some(message => message.content.includes('<manuscript>')), true);
+    const swiped = a.read(SOURCE).sessions[0].messages[1];
+    assert.deepEqual(replySwipes(swiped).map(swipe => swipe.storyStudio), [true, true, true], 'every version keeps the mode');
+
+    const question = sendBody(session, { text: '', replyTo: a.read(SOURCE).sessions[0].messages[0].id, storyStudio: true, manuscript });
+    await assert.rejects(acceptScratchpadReply(a.request(question), question), error => error.code === 'SCRATCHPAD_REPLY_TO_INVALID');
+    const later = sendBody(session);
+    await runJob(getJob(a.directories, (await acceptScratchpadReply(a.request(later), later)).job.id));
+    assert.doesNotMatch(prompts[3][0].content, /Story Studio/, 'a later message without the flag is an ordinary one');
+    assert.equal(a.read(SOURCE).sessions[0].messages[2].storyStudio, undefined);
+    assert.equal(a.read(SOURCE).sessions[0].messages[3].storyStudio, undefined);
+
+    // Answering an unanswered Story Studio question again keeps its mode without a new flag.
+    const studioQuestion = sendBody(session, { text: 'And the gate?', storyStudio: true, manuscript });
+    await runJob(getJob(a.directories, (await acceptScratchpadReply(a.request(studioQuestion), studioQuestion)).job.id));
+    const full = a.read(SOURCE).sessions[0].messages;
+    a.mutate(SOURCE, bucket => store.deleteMessage(bucket, session.id, full[5].id));
+    const again = sendBody(session, { text: '', replyTo: full[4].id });
+    await runJob(getJob(a.directories, (await acceptScratchpadReply(a.request(again), again)).job.id));
+    assert.match(prompts.at(-1)[0].content, /Story Studio is on for this message, but no manuscript text was shared/);
+    assert.deepEqual(a.read(SOURCE).sessions[0].messages.map(message => message.storyStudio), [true, true, undefined, undefined, true, true]);
+});
+
+test('a Story Studio discussion round shares the manuscript with every assistant as a Writers\' Room', async t => {
+    const a = account(t);
+    const session = startSession(a, { roundTable: true, participants: ['miso', 'taro'] });
+    registerScratchpadJobs({ generate: async options => ({ text: `${options.characterName} view.` }) });
+    const first = sendBody(session, { text: 'Which ending is better?', storyStudio: true, manuscript: 'The gate stood open.' });
+    await runJob(getJob(a.directories, (await acceptScratchpadReply(a.request(first), first)).job.id));
+    const body = sendBody(session, { text: 'Read each other\'s answers.', discuss: true, storyStudio: true, manuscript: 'The gate stood open.' });
+    const accepted = await acceptScratchpadReply(a.request(body), body);
+    const requests = readArtifact(a.directories, accepted.job.id, 'request').replies;
+    assert.deepEqual(requests.map(request => request.characterName), ['Miso', 'Taro']);
+    for (const request of requests) {
+        assert.match(request.messages[0].content, /This is a Writers' Room: every assistant received the same material/);
+        assert.match(request.messages[0].content, /The context has a "manuscript" section/);
+        assert.ok(request.messages.some(message => message.content === '<manuscript>\nThe gate stood open.\n</manuscript>'));
+    }
+    await runJob(getJob(a.directories, accepted.job.id));
+    assert.deepEqual(a.read(SOURCE).sessions[0].messages.map(message => message.storyStudio), [true, true, true, true, true, true]);
 });

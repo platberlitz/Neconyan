@@ -291,6 +291,43 @@ export function captureProfilePresetBinding(directories, binding, presetName) {
         presetOverride: presetName, presetEvidence: presetEvidence(directories, material.backend, presetName) };
 }
 
+/** The highest sampling temperature a per-call override may ask for. */
+export const MAX_BINDING_TEMPERATURE = 2;
+
+/** A finite temperature in the accepted range, or null for the saved one. */
+export function normalizeBindingTemperature(value) {
+    if (value === undefined || value === null) return null;
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > MAX_BINDING_TEMPERATURE) {
+        fail(`Choose a temperature between 0 and ${MAX_BINDING_TEMPERATURE}.`, 400);
+    }
+    return value;
+}
+
+/**
+ * Carry one caller's sampling temperature on a saved profile binding. Only this
+ * request reads it: the profile, its preset and every other caller keep their own.
+ */
+export function withBindingTemperature(binding, temperature) {
+    const value = normalizeBindingTemperature(temperature);
+    if (value === null) return binding;
+    if (!['active', 'profile'].includes(binding?.kind)) fail('Select an active or saved connection for a separate temperature.', 409);
+    return { ...binding, temperature: value };
+}
+
+function bindingTemperature(binding) {
+    const value = binding?.temperature;
+    return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= MAX_BINDING_TEMPERATURE ? value : null;
+}
+
+// Copies, never the saved objects: settings can be a shared cached read.
+function applyBindingTemperature(material, binding) {
+    const temperature = bindingTemperature(binding);
+    if (temperature === null) return material;
+    if (material.backend === 'text') return { ...material, active: { ...material.active, temp: temperature }, temperatureOverride: temperature };
+    return { ...material, active: { ...material.active, temp_openai: temperature },
+        ...(material.preset ? { preset: { ...material.preset, temp_openai: temperature } } : {}), temperatureOverride: temperature };
+}
+
 /** Read current controls only when they still match the accepted reference. */
 export function resolveGenerationProfile(directories, binding) {
     let material = binding?.kind === 'active' ? readActiveConnection(directories) : readProfile(directories, binding?.profileId);
@@ -302,7 +339,7 @@ export function resolveGenerationProfile(directories, binding) {
         material = readProfile(directories, binding.profileId, binding.presetOverride);
     }
     if (!binding?.fingerprint || material.fingerprint !== binding.fingerprint) fail('The saved connection settings changed after this operation was accepted. Retry with the current settings.', 409);
-    return material;
+    return applyBindingTemperature(material, binding);
 }
 
 /**
@@ -369,6 +406,7 @@ export async function buildChatProfileRequest(directories, binding, messages, ma
     }).state === 'no-selector') delete result.reasoning_effort;
     delete result.__connectionProfileRequestFields;
     delete result.modelOverride;
+    if (material.temperatureOverride !== undefined) result.temperature = material.temperatureOverride;
     if (result.service_tier === '') delete result.service_tier;
     const secretType = source === 'openai_responses' ? SECRET_KEYS.OPENAI
         : source === 'vertexai' && result.vertexai_auth_mode === 'full' ? SECRET_KEYS.VERTEXAI_SERVICE_ACCOUNT : SECRET_KEYS[source.toUpperCase()];

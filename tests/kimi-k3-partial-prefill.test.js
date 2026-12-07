@@ -64,8 +64,9 @@ describe('effective prompt bias', () => {
     test('is the single source for every prefill consumer in script.js', () => {
         expect(scriptSource.match(/getEffectivePromptBias\(\)/g)).toHaveLength(3);
 
-        const getBiasStrings = scriptSource.match(/export function getBiasStrings\(textareaText, type\) \{([\s\S]*?)\n\}/);
+        const getBiasStrings = scriptSource.match(/export function getBiasStrings\(textareaText, type, messages = chat\) \{([\s\S]*?)\n\}/);
         expect(getBiasStrings).not.toBeNull();
+        expect(scriptSource).toContain('expandPrompt(() => getBiasStrings(textareaText, type, promptChat))');
         expect(getBiasStrings[1]).toContain('const userPromptBias = getEffectivePromptBias();');
         expect(getBiasStrings[1]).toContain('promptBias = messageBias || promptBias || userPromptBias || \'\';');
         expect(getBiasStrings[1]).toContain('const isUserPromptBias = promptBias === userPromptBias;');

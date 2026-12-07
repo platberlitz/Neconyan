@@ -72,7 +72,7 @@ export async function acceptApplicationOperation(request, body = {}) {
     if (typeof key !== 'string' || !key || key.length > 200) throw operationError('An operation key is required.', 400);
     const definition = definitions.get(kind);
     if (!definition) throw operationError('The requested application workflow is unavailable.', 400);
-    await definition.authorize?.(request, input);
+    await definition.authorize?.(request, input, key);
     const { base, account } = operationAccount(request);
     const existing = readOperation(base, key);
     if (existing) {

@@ -593,9 +593,9 @@ describe('fetchResumable', () => {
 test('routes all scoped-profile generation requests through fetchResumable', () => {
     expect(customRequestSource).toContain('import { fetchResumable } from \'./resumable-generation.js\';');
     // The text completion requests open through the failure watcher, which only observes them.
-    expect(customRequestSource.match(/const response = await (?:watch\.run\(\(\) => )?fetchResumable\(/g)).toHaveLength(3);
-    expect(customRequestSource).toContain('await watch.run(() => fetchResumable(getGenerateUrl(this.TYPE), {');
-    expect(customRequestSource).toContain('await watch.run(() => fetchResumable(\'/api/backends/text-completions/generate\', {');
+    expect(customRequestSource).toMatch(/const send = url => watch\.run\(\(\) => \{\s*validateStoryRoute\?\.\(\);\s*return fetchResumable\(url,/);
+    expect(customRequestSource).toContain('await send(getGenerateUrl(this.TYPE))');
+    expect(customRequestSource).toContain('await send(\'/api/backends/text-completions/generate\')');
     expect(customRequestSource).toContain('await fetchResumable(\'/api/backends/chat-completions/generate\', {');
 });
 

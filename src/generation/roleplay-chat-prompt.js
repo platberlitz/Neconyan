@@ -11,7 +11,7 @@ const fail = message => { throw roleplayError('ROLEPLAY_INVALID', message, 409);
 
 /** Assemble saved Prompt Manager slots around protected history. No page state is read. */
 export async function assembleRoleplayChatPrompt(history, snapshot, material, worldInfo, {
-    userName, characterName, groupNames = [], effect = 'append', continueIndex = history.length - 1, substitute, substituteHistory = value => value, memory, exampleLimit = Infinity, contributions = [], records = [], onSection, transformPrompt = (_id, content) => content,
+    userName, characterName, groupNames = [], effect = 'append', trigger = roleplayEffectTrigger(effect), continueIndex = history.length - 1, substitute, substituteHistory = value => value, memory, exampleLimit = Infinity, contributions = [], records = [], onSection, transformPrompt = (_id, content) => content,
 } = {}) {
     const controls = mergeChatPresetSettings(material.active, material.preset);
     const order = controls?.prompt_order?.find(value => String(value?.character_id) === '100001')?.order;
@@ -31,7 +31,6 @@ export async function assembleRoleplayChatPrompt(history, snapshot, material, wo
         if (typeof value !== 'string') fail('A saved Chat Completion prompt has invalid content.');
         return substitute(value, original);
     };
-    const trigger = roleplayEffectTrigger(effect);
     const values = {
         worldInfoBefore: worldInfo.worldInfoBefore, worldInfoAfter: worldInfo.worldInfoAfter,
         personaDescription: snapshot.personaPosition === 0 || snapshot.personaPosition === undefined ? snapshot.global.personaDescription : '',

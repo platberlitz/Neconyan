@@ -461,11 +461,15 @@ export class ConnectionManagerRequestService {
      * @param {boolean?} [custom.includeInstruct=true]
      * @param {Partial<InstructSettings>?} [custom.instructSettings] Override instruct settings
      * @param {string?} [custom.modelOverride] Override model name
+     * @param {string?} [custom.presetName] Use this saved preset instead of the profile's own
      * @param {Record<string, any>} [overridePayload] - Override payload for the request
      * @returns {Promise<import('../custom-request.js').ExtractedData | (() => AsyncGenerator<import('../custom-request.js').StreamResponse>)>} If not streaming, returns extracted data; if streaming, returns a function that creates an AsyncGenerator
      */
     static async sendRequest(profileId, prompt, maxTokens, custom = this.defaultSendRequestParams, overridePayload = {}) {
         const { stream, signal, extractData, includePreset, includeInstruct, instructSettings, modelOverride } = { ...this.defaultSendRequestParams, ...custom };
+        const validateStoryRoute = custom?.validateStoryRoute;
+        validateStoryRoute?.();
+        const presetOverride = typeof custom?.presetName === 'string' ? custom.presetName.trim() : '';
 
         const context = SillyTavern.getContext();
         if (context.extensionSettings.disabledExtensions.includes('connection-manager')) {
@@ -534,7 +538,8 @@ export class ConnectionManagerRequestService {
                     return await context.ChatCompletionService.processRequest(
                         ccRequestData,
                         {
-                            presetName: includePreset ? profile.preset : undefined,
+                            presetName: includePreset ? (presetOverride || profile.preset) : undefined,
+                            ...(validateStoryRoute ? { validateStoryRoute } : {}),
                         }, extractData, signal);
                 }
                 case 'textgenerationwebui': {
@@ -554,7 +559,8 @@ export class ConnectionManagerRequestService {
                         ...overridePayload,
                     }, {
                         instructName: includeInstruct ? profile.instruct : undefined,
-                        presetName: includePreset ? profile.preset : undefined,
+                        presetName: includePreset ? (presetOverride || profile.preset) : undefined,
+                        ...(validateStoryRoute ? { validateStoryRoute } : {}),
                         instructSettings: includeInstruct ? instructSettings : undefined,
                     }, extractData, signal);
                 }

@@ -6,8 +6,20 @@
 import * as api from './src/api.js';
 import * as ui from './src/ui.js';
 import { BODY_CLASS, parseStoryArg } from './src/core.js';
+import * as manuscript from './src/manuscript.js';
+import * as selection from './src/selection.js';
+import * as presets from './src/presets.js';
+import * as codex from './src/codex.js';
+import { invalidateSource } from './src/state-contract.js';
+import * as promptBlocks from './src/prompt-blocks.js';
+import { cancelDeferredStep, SUMMARIES_PROMPT_KEY } from './src/compaction.js';
+import * as studio from './src/studio.js';
+import { createWorkshopDeps } from './src/workshop-host.js';
+import * as wiring from './src/studio-wiring.js';
 
 const subscriptions = [];
+let workshop = null;
+let workshopLoading = null;
 let active = false;
 let mounted = false;
 let changingMode = false;
@@ -15,6 +27,18 @@ let observer = null;
 let busyObserver = null;
 let stampFrame = 0;
 let modeLifecycle = null;
+let presented = false;
+
+function leaveSource() {
+    invalidateSource();
+    api.forgetSourceHistory();
+    cancelDeferredStep();
+    api.clearRules();
+    api.clearDirection();
+    promptBlocks.clearPromptBlocks();
+    ctx().setExtensionPrompt(SUMMARIES_PROMPT_KEY, '', 0, 0);
+    wiring.disposeStoryTray();
+}
 
 function registerModeLifecycle() {
     const lifecycles = globalThis.NeconyanModeLifecycle || {};
@@ -92,6 +116,9 @@ function scheduleStamp() {
         try {
             ui.stampBlocks();
             ui.refreshBar();
+            manuscript.renderAll();
+            codex.onChatChanged();
+            wiring.refreshStudioWiring();
         } catch (error) {
             console.warn('[Story Mode] stamping failed', error);
         }
@@ -104,6 +131,9 @@ function apply({ renderDrawer = true } = {}) {
         return;
     }
     const enabled = api.isEnabled();
+    const changed = presented !== enabled;
+    if (presented && !enabled) leaveSource();
+    presented = enabled;
     if (enabled) {
         api.setRules();
     } else {
@@ -112,6 +142,11 @@ function apply({ renderDrawer = true } = {}) {
     }
     api.applyAgentGate();
     ui.applyState(enabled);
+    selection.applyState(enabled);
+    if (changed) {
+        void workshop?.refresh();
+        wiring.studioChatChanged();
+    }
     window.dispatchEvent(new CustomEvent('neconyan:story-state-changed', { detail: { enabled } }));
     if (renderDrawer) {
         ui.renderDrawer();
@@ -131,6 +166,10 @@ async function setEnabled(enabled, { renderDrawer = false, presentationOnly = fa
         return false;
     }
     changingMode = true;
+    if (!enabled && presented) {
+        leaveSource();
+        presented = false;
+    }
     try {
         if (presentationOnly) {
             if (!api.presentChat(enabled)) return false;
@@ -138,7 +177,7 @@ async function setEnabled(enabled, { renderDrawer = false, presentationOnly = fa
     } catch (error) {
         console.error('[Story Mode] mode preference was not saved', error);
         api.toast('error', 'Story Mode could not save this chat preference. Try again.');
-        ui.renderDrawer();
+        apply({ renderDrawer: true });
         return false;
     } finally {
         changingMode = false;
@@ -149,6 +188,10 @@ async function setEnabled(enabled, { renderDrawer = false, presentationOnly = fa
         window.dispatchEvent(new CustomEvent('neconyan:open-story'));
     }
     apply({ renderDrawer });
+    if (!enabled) {
+        void workshop?.refresh();
+        wiring.studioChatChanged();
+    }
     return true;
 }
 
@@ -181,7 +224,6 @@ function observeChat() {
     });
     observer.observe(chat, { childList: true, subtree: true });
     ui.checkEditor();
-    ui.refreshTransformRow();
 }
 
 /** Follow the host markers as well as its completion events. */
@@ -195,6 +237,33 @@ function observeBusy() {
     busyObserver.observe(sendForm, { attributes: true, attributeFilter: ['class'] });
 }
 
+/** The Workshop loads after the rest of Story Mode, so a failure there leaves the writing tools working. */
+function mountWorkshop() {
+    if (workshop || workshopLoading) return;
+    const loading = import('./src/workshop.js')
+        .then(({ installWorkshop }) => {
+            if (workshopLoading !== loading || !mounted) return;
+            workshop = installWorkshop(createWorkshopDeps({ api, ui, selection, manuscript, studio, buildRoleSystem: api.buildRoleSystem }));
+        })
+        .catch(error => console.error('[Story Mode] the Workshop could not start', error))
+        .finally(() => {
+            if (workshopLoading === loading) workshopLoading = null;
+        });
+    workshopLoading = loading;
+}
+
+/** Resolves to the Workshop once its lazy import has finished, or null. */
+async function getWorkshop() {
+    if (!workshop && workshopLoading) await workshopLoading;
+    return workshop;
+}
+
+function unmountWorkshop() {
+    workshopLoading = null;
+    workshop?.stop();
+    workshop = null;
+}
+
 function mountAll() {
     // APP_READY is sticky (the host replays it to late subscribers), so the
     // subscription and the direct fallback below both arrive here: mount once.
@@ -203,10 +272,13 @@ function mountAll() {
     }
     mounted = true;
     ui.mountBar();
-    ui.mountTransformRow();
     ui.bindClickToEdit();
     ui.bindEscapeSave();
-    ui.bindSelectionWatch();
+    selection.mount();
+    presets.mount({ onEditPromptBlocks: () => studio.runAction('onPromptBlocks') });
+    codex.mount();
+    mountWorkshop();
+    wiring.installStudioWiring({ getWorkshop });
     ui.ensureMenuItem({ onToggle: enabled => setEnabled(typeof enabled === 'boolean' ? enabled : !api.isEnabled(), { renderDrawer: true }) });
     ui.ensureDrawer({ onChatToggle: setEnabled, onChange: () => apply() });
     observeChat();
@@ -228,16 +300,28 @@ function start() {
     try {
         api.setHooks({
             afterGeneration: (action) => {
-                if (!active) {
-                    api.clearRules();
-                    api.clearDirection();
-                    return;
-                }
+                if (!active || action.source?.signal.aborted) return;
                 if (action.success) ui.clearDirectionInput(action.direction);
+                if (action.success) manuscript.settleBeat(action);
                 ui.reportGenerationResult(action);
                 scheduleStamp();
             },
             busyChanged: (busy) => active && ui.setBusy(busy),
+        });
+        subscribe(context, events.CHAT_CHANGED, (_id, change) => {
+            if (change?.sameChat === true) {
+                scheduleStamp();
+                return;
+            }
+            leaveSource();
+            api.clearRedo();
+            ui.clearDirectionInput();
+            selection.reset();
+            ui.cleanupStamps();
+            ui.setBusy(api.isBusy());
+            apply();
+            void workshop?.refresh();
+            wiring.studioChatChanged();
         });
         subscribe(context, events.APP_READY, () => {
             try {
@@ -245,15 +329,6 @@ function start() {
             } catch (error) {
                 console.error('[Story Mode] could not mount', error);
             }
-        });
-        subscribe(context, events.CHAT_CHANGED, () => {
-            api.clearRedo();
-            api.clearDirection();
-            ui.clearDirectionInput();
-            ui.cancelTransform();
-            ui.cleanupStamps();
-            ui.setBusy(api.isBusy());
-            apply();
         });
         subscribe(context, events.MESSAGE_SENT, (index) => {
             api.onMessageSent(index);
@@ -293,6 +368,8 @@ function start() {
             mountAll();
         }
     } catch (error) {
+        leaveSource();
+        presented = false;
         active = false;
         unregisterModeLifecycle();
         mounted = false;
@@ -303,12 +380,19 @@ function start() {
         busyObserver = null;
         cancelAnimationFrame(stampFrame);
         api.releaseAgentGate();
+        selection.unmount();
+        presets.unmount();
+        codex.unmount();
+        wiring.stopStudioWiring();
+        unmountWorkshop();
         ui.unmountAll();
         throw error;
     }
 }
 
 async function stop() {
+    leaveSource();
+    presented = false;
     active = false;
     unregisterModeLifecycle();
     mounted = false;
@@ -328,6 +412,11 @@ async function stop() {
     } catch (error) {
         console.warn('[Story Mode] cleanup skipped a step', error);
     }
+    selection.unmount();
+    presets.unmount();
+    codex.unmount();
+    wiring.stopStudioWiring();
+    unmountWorkshop();
     ui.unmountAll();
 }
 

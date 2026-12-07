@@ -26,7 +26,7 @@ function readPreset(base, ref) {
 }
 
 /** Read a hypothetical test's saved sources without selecting a character or editing a chat. */
-export function capturePromptingContext(base, account, pins, { maxTokens = 300, locator } = {}) {
+export function capturePromptingContext(base, account, pins, { maxTokens = 300, locator, savedChat } = {}) {
     const avatar = pins.characterAvatar;
     if (typeof avatar !== 'string' || !avatar || path.basename(avatar) !== avatar) throw labError('Choose a saved character for this test.');
     const bytes = readRoleplayFile(path.join(base.directories.characters, avatar), 16 * 1024 * 1024);
@@ -43,9 +43,9 @@ export function capturePromptingContext(base, account, pins, { maxTokens = 300, 
     if (selected.group || selected.avatar !== avatar || typeof selected.chat !== 'string' || path.basename(selected.chat) !== selected.chat) {
         throw labError('The test chat does not belong to its selected character.');
     }
-    const file = selected.chat ? readRoleplayFile(path.join(base.directories.chats, path.parse(avatar).name, selected.chat + '.jsonl'),
-        LAB_CHAT_LIMIT, { allowMissingParent: true }) : null;
-    const parsed = file ? parseChatJsonl(file.bytes) : null;
+    const file = savedChat?.file ?? (selected.chat ? readRoleplayFile(path.join(base.directories.chats, path.parse(avatar).name, selected.chat + '.jsonl'),
+        LAB_CHAT_LIMIT, { allowMissingParent: true }) : null);
+    const parsed = savedChat ? { status: 'ok', records: savedChat.records } : file ? parseChatJsonl(file.bytes) : null;
     if (locator?.chat && !file) throw labError('The selected saved test chat no longer exists.');
     if (parsed && parsed.status !== 'ok') throw labError('The test chat is damaged.');
     const records = parsed?.records ?? [{ user_name: settings.username || 'User', character_name: data.name, chat_metadata: {} },
@@ -77,7 +77,7 @@ export function capturePromptingContext(base, account, pins, { maxTokens = 300, 
     const controls = { ...material.active, ...material.preset, ...templates.sampler };
     const maxContext = Number(material.contextLimit || controls.openai_max_context || settings.max_context || 4096) - maxTokens;
     if (!Number.isSafeInteger(maxContext) || maxContext < 1) throw labError('The reply limit leaves no room for the test prompt.');
-    const scan = captureWorldInfoLab(base, account, { mode: 'chat', maxContext }, 'world-info.scan', {
+    const scan = captureWorldInfoLab(base, account, { mode: 'chat', maxContext, ...(savedChat ? { trigger: 'quiet' } : {}) }, 'world-info.scan', {
         chat, settings, allowEmpty: true, tokenizer: { kind: 'binding', binding },
     });
     const metadata = records[0].chat_metadata, extensions = settings.extension_settings ?? {}, note = extensions.note ?? {};

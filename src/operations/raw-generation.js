@@ -1,3 +1,4 @@
+import { MAX_BINDING_TEMPERATURE, withBindingTemperature } from '../generation/profiles.js';
 import { runChatProfile } from '../generation/service.js';
 import { isDefiniteProviderRefusal, readArtifact, writeArtifact } from '../jobs/artifacts.js';
 import { getJob } from '../jobs/store.js';
@@ -9,6 +10,8 @@ import { registerOperation } from './jobs.js';
 import { operationError, withOperation } from './store.js';
 
 const TEXT_LIMIT = 256 * 1024;
+// The active backends whose request builders read a request-local temperature.
+const TEMPERATURE_BACKENDS = new Set(['chat', 'text']);
 
 function boundedText(value, name) {
     const text = typeof value === 'string' ? value : '';
@@ -27,15 +30,56 @@ export async function captureRawGeneration(base, account, input = {}) {
     }
     const reasoningEffort = input.reasoningEffort ?? null;
     if (reasoningEffort !== null && !REASONING_CONTROL_VALUES.includes(reasoningEffort)) throw operationError('Choose a known reasoning effort.', 400);
+    const preserveReasoningBudget = input.preserveReasoningBudget ?? false;
+    if (typeof preserveReasoningBudget !== 'boolean') throw operationError('The reasoning budget choice must be true or false.', 400);
     const saved = readLabSettings(base);
     const macros = { macroEnhanced: captureEnhancedMacros(saved), names: { user: String(saved.name1 || 'User'), char: '' }, variables: {}, extra: { chat: [], chatMetadata: {}, characterScope: 'none' } };
     const messages = [
         ...(systemPrompt.trim() ? [{ role: 'system', content: systemPrompt }] : []),
         ...(prompt.trim() ? [{ role: 'user', content: prompt }] : []),
     ];
-    const { binding } = await captureLabConnection(base, { profileId: typeof input.profileId === 'string' ? input.profileId : '',
+    const temperature = rawTemperature(input.temperature);
+    const captured = await captureLabConnection(base, { profileId: typeof input.profileId === 'string' ? input.profileId : '',
         acknowledgement: input.acknowledgement, maxTokens, messages }, macros);
-    return { account, binding, macros, maxTokens, messages, ...(reasoningEffort ? { reasoningEffort } : {}) };
+    let binding = captured.binding;
+    let activeTemperature = null;
+    if (temperature !== null) {
+        // A saved profile carries the temperature on its captured binding; the
+        // active connection reads it as a request-local option. Neither is saved.
+        if (binding.kind === 'profile') binding = withBindingTemperature(binding, temperature);
+        else if (TEMPERATURE_BACKENDS.has(binding.backend)) activeTemperature = temperature;
+        else throw operationError('This connection cannot take a separate temperature.', 409);
+    }
+    return { account, binding, macros, maxTokens, messages, ...(reasoningEffort ? { reasoningEffort } : {}), ...(preserveReasoningBudget ? { preserveReasoningBudget } : {}),
+        ...(activeTemperature !== null ? { temperature: activeTemperature } : {}) };
+}
+
+/** An optional one-call temperature: a finite number from 0 to 2, or nothing to keep the saved one. */
+function rawTemperature(value) {
+    if (value === undefined || value === null) return null;
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > MAX_BINDING_TEMPERATURE) {
+        throw operationError('Choose a temperature between 0 and 2.', 400);
+    }
+    return value;
+}
+
+/**
+ * Request-local controls for the provider call. The reasoning controls only exist for the
+ * acknowledged active Chat Completion connection: a saved profile has no shared allowance to
+ * keep, and a text connection has no separate thinking budget on the server. A temperature
+ * reaches the active Chat or Text Completion connection here; a saved profile already carries
+ * its own on the binding.
+ */
+function rawRequestOptions(plan) {
+    const active = plan.binding.kind === 'active';
+    const activeChat = active && plan.binding.backend === 'chat';
+    const activeTemperature = active && TEMPERATURE_BACKENDS.has(plan.binding.backend) && Number.isFinite(plan.temperature);
+    const rawOptions = {
+        ...(plan.reasoningEffort && activeChat ? { reasoningEffort: plan.reasoningEffort } : {}),
+        ...(plan.preserveReasoningBudget && activeChat ? { preserveReasoningBudget: true } : {}),
+        ...(activeTemperature ? { temperature: plan.temperature } : {}),
+    };
+    return Object.keys(rawOptions).length ? { rawOptions } : {};
 }
 
 export async function runRawGeneration(context, plan, { generate = runChatProfile } = {}) {
@@ -47,7 +91,7 @@ export async function runRawGeneration(context, plan, { generate = runChatProfil
         response = await generate({ context: { directories: context.directories, owner: context.owner }, jobContext: context,
             binding: plan.binding, messages: plan.messages, maxTokens: plan.maxTokens,
             macroEnvironment: createMacroEnvironment(plan.macros), userName: plan.macros.names.user, characterName: '',
-            ...(plan.reasoningEffort && plan.binding.kind === 'active' && plan.binding.backend === 'chat' ? { rawOptions: { reasoningEffort: plan.reasoningEffort } } : {}),
+            ...rawRequestOptions(plan),
             signal: context.signal, stepNamespace: 'raw', beforeDispatch: () => withOperation(context, () => {}) });
     } catch (error) {
         if (error?.code !== 'PROVIDER_OUTCOME_UNKNOWN'

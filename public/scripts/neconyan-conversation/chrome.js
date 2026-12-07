@@ -101,7 +101,7 @@ import {
 } from './timeline-render.js';
 import { noteHomePersonaChoice } from '../scratchpad/home-persona.js';
 
-const CONVERSATION_STYLESHEET_HREF = 'css/neconyan-conversation.css?v=20261207-home-mecha-kris';
+const CONVERSATION_STYLESHEET_HREF = 'css/neconyan-conversation.css?v=20261207-story-studio-j';
 const CONVERSATION_STYLESHEET_ID = 'sb-conversation-css';
 
 export function ensureConversationStylesheet() {

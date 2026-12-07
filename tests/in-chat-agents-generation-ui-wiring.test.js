@@ -259,7 +259,9 @@ describe('in-chat agents generation UI wiring', () => {
         expect(coreScriptSource).toContain('!message.extra?.[IGNORE_SYMBOL]');
         expect(coreScriptSource).toContain(').filter(message => !message.extra?.[IGNORE_SYMBOL]);');
         expect(coreScriptSource).toContain('consolidateCompanionChatHistory(companionCandidateMessages, companionChatHistory');
-        expect(coreScriptSource).toContain('companionRewriteTarget && !chat.includes(companionRewriteTarget)');
+        expect(coreScriptSource).toContain('const promptChat = storyRetryPrefix ? [...chat.slice(0, -1), structuredClone(storyRetryPrefix)] : chat;');
+        expect(coreScriptSource).toContain('const lastMessage = promptChat[promptChat.length - 1];');
+        expect(coreScriptSource).toMatch(/companionRewriteTarget && !promptChat\.includes\(companionRewriteTarget\)\s*\? \[\.\.\.promptChat, companionRewriteTarget\]\s*: promptChat/);
         expect(coreScriptSource).toContain('visibleCompanionPolicyMessages = filterGroupPromptMessages(companionPolicyMessages)');
         expect(coreScriptSource).toContain('policyMessages: visibleCompanionPolicyMessages');
         expect(coreScriptSource.match(/companionHistoryTarget: companionRewriteTarget/g)).toHaveLength(2);

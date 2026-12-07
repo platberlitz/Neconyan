@@ -184,13 +184,23 @@ export function createLabClient({ request, observeJob, account, storage, uuid = 
         }
     }
 
-    async function run(kind, input, { scope = kind, prepareInput = value => value, key: presetKey, releaseFinished = false, ...options } = {}) {
+    async function run(kind, input, { scope = kind, prepareInput = value => value, validateSubmission, key: presetKey, releaseFinished = false, ...options } = {}) {
         options.signal?.throwIfAborted();
         const storageKey = `${storagePrefix}:${account}:${scope}`;
         const raw = storage.getItem(storageKey);
         let pending = raw ? JSON.parse(raw) : null;
         if (pending && (typeof pending.key !== 'string' || !pending.key || (pending.body && pending.body.kind !== kind))) {
             throw new Error(`The retained ${label} request is invalid. It has not been repeated.`);
+        }
+        if (validateSubmission && pending?.body) {
+            validateSubmission(pending.body, pending.key);
+            try {
+                const existing = await read(pending.key);
+                if (existing.state !== 'preparing') {
+                    pending = { key: pending.key };
+                    storage.setItem(storageKey, JSON.stringify(pending));
+                }
+            } catch (error) { if (error.status !== 404) throw error; }
         }
         const replaying = Boolean(pending && !pending.body);
         let record;
@@ -203,7 +213,12 @@ export function createLabClient({ request, observeJob, account, storage, uuid = 
                 storage.setItem(storageKey, JSON.stringify(pending));
             }
             try {
-                const accepted = await request(`${basePath}/submit`, { method: 'POST', body: JSON.stringify(pending.body) });
+                if (validateSubmission) {
+                    await validateSubmission(pending.body, pending.key);
+                    options.signal?.throwIfAborted();
+                }
+                const accepted = await request(`${basePath}/submit`, { method: 'POST', body: JSON.stringify(pending.body),
+                    ...(validateSubmission ? { beforeSend: () => { options.signal?.throwIfAborted(); validateSubmission(pending.body, pending.key); } } : {}) });
                 record = accepted.record;
             } catch (error) {
                 if (error.notAccepted === true) storage.removeItem(storageKey);
@@ -293,9 +308,10 @@ export function getLabClient() {
 export async function getNativeOperationClient({ basePath = '/api/labs', storagePrefix = 'neconyan-labs', label = 'Labs' } = {}) {
     const [host, jobs, user] = await Promise.all([import('../script.js'), import('./jobs.js'), import('./user.js')]);
     const account = user.getCurrentUserHandle();
-    const request = async (url, options = {}) => {
+    const request = async (url, { beforeSend, ...options } = {}) => {
         const response = await fetchWithCsrfRetry(url, () => {
             if (user.getCurrentUserHandle() !== account) throw new Error('account_changed');
+            beforeSend?.();
             return { ...options, headers: { ...host.getRequestHeaders(), 'X-Neconyan-Account': account } };
         }, { refreshCsrfToken: host.refreshCsrfToken });
         const text = await response.text();

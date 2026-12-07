@@ -1,3 +1,4 @@
+import { checkStoryStudioMove, removeStoryStudioSidecar } from './story-studio.js';
 import { assertMutableImagePath } from '../managed-image-files.js';
 import { registerMemoryReclaimer } from '../memory-pressure.js';
 import path from 'node:path';
@@ -2440,7 +2441,10 @@ function renameCharacterCard(request, oldAvatar, newAvatar, bytes) {
         assertNativeMediaTargetIdle(lease, { kind: 'character', id: newAvatar });
         const card = enrolCharacterCard(lease, oldAvatar);
         if (card === 'damaged') throw roleplayError('ROLEPLAY_SOURCE_DAMAGED', 'The character card cannot be read.', 422);
-        const { tracked, vanished } = characterChats(lease, request, oldAvatar);
+        const { tracked, untracked, loose, vanished } = characterChats(lease, request, oldAvatar);
+        const sidecars = [...tracked, ...untracked, ...loose.map(file => ({ group: false, avatar: oldAvatar, chat: path.parse(file).name }))];
+        const moves = sidecars.map(from => ({ task: 'studio-rename', from, to: { ...from, avatar: newAvatar } }));
+        for (const move of moves) checkStoryStudioMove(request.user.directories, move.from, move.to);
         const looseCard = card === 'loose' ? looseCardTask(lease, oldAvatar, path.join(request.user.directories.characters, oldAvatar)) : null;
         const result = commitRoleplayLifecycleLocked(lease, {
             action: 'character-rename',
@@ -2454,6 +2458,7 @@ function renameCharacterCard(request, oldAvatar, newAvatar, bytes) {
             auxiliary: [
                 { task: 'character-memory-rename', from: oldAvatar, to: newAvatar },
                 { task: 'chat-folder-move', from: oldAvatar, to: newAvatar },
+                ...moves,
                 ...looseCard ? [looseCard] : [],
                 { task: 'date-added-remove', entity: 'characters', id: oldAvatar },
             ],
@@ -2843,6 +2848,7 @@ function deleteCharacterCard(request, avatar, avatarPath, chatsDirectory, delete
         chats.tracked.push(...chats.vanished);
         const looseCard = card === 'loose' ? looseCardTask(lease, avatar, avatarPath) : null;
         const all = [...chats.tracked, ...chats.untracked];
+        const sidecars = [...all, ...chats.loose.map(file => ({ group: false, avatar, chat: path.parse(file).name }))];
         if (!cardTracked && !chats.tracked.length) {
             const chatFiles = all.map(locator => path.join(chatsDirectory, locator.chat + '.jsonl'));
             assertUntrackedRoleplayFiles(lease, [avatarPath, ...chatFiles, ...chats.loose]);
@@ -2852,6 +2858,7 @@ function deleteCharacterCard(request, avatar, avatarPath, chatsDirectory, delete
                     runChatRecoveryBestEffort(() => markChatDeleted(target), 'Failed to mark chat recovery state for deletion; continuing with character deletion.');
                 }
                 fs.rmSync(chatsDirectory, { recursive: true, force: true });
+                for (const locator of sidecars) removeStoryStudioSidecar(request.user.directories, locator);
                 for (const target of targets) {
                     runChatRecoveryBestEffort(() => clearChatRecoveryState(target), 'Failed to clear chat recovery state after character deletion.');
                 }
@@ -2873,6 +2880,7 @@ function deleteCharacterCard(request, avatar, avatarPath, chatsDirectory, delete
             ],
             auxiliary: [
                 ...all.map(locator => ({ task: 'chat-recovery-clear', locator })),
+                ...sidecars.map(locator => ({ task: 'studio-remove', locator })),
                 { task: 'source-memory-remove', avatar, world: '', deleteChats },
                 ...deleteChats ? [{ task: 'chat-folder-remove', avatar }] : [],
                 ...looseCard ? [looseCard] : [],
@@ -3118,6 +3126,10 @@ router.post('/get', validateAvatarUrlMiddleware, async function (request, respon
 
 router.post('/chats', validateAvatarUrlMiddleware, async function (request, response) {
     try {
+        const expectedOwner = request.get('X-Neconyan-Account');
+        if (expectedOwner && expectedOwner !== request.user?.profile?.handle) {
+            return response.status(409).send({ error: 'account_changed', code: 'ROLEPLAY_ACCOUNT_CHANGED' });
+        }
         if (!request.body) return response.sendStatus(400);
 
         const characterDirectory = (request.body.avatar_url).replace('.png', '');

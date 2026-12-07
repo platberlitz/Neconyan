@@ -1,0 +1,270 @@
+/* global document, window, innerWidth, getComputedStyle */
+// Layout rules for the Story Studio header, side panes and passage tools on phones and desktops.
+import { expect, test } from '@playwright/test';
+import { acknowledgeSettingsSave, openQuietChatForSmoke } from './chat-scroll-regression-helpers.js';
+
+test.use({ serviceWorkers: 'block' });
+test.setTimeout(120000);
+
+for (const width of [393, 1280]) {
+    const phone = width === 393;
+    test.describe(`Story Studio layout at ${width}px`, () => {
+        test.use({ viewport: { width, height: phone ? 852 : 900 }, hasTouch: phone, isMobile: phone });
+
+        test('keeps tools in reach without covering the title, the panes or the prose', async ({ page }) => {
+            await page.route('**/api/settings/save', route => acknowledgeSettingsSave(route));
+            await openQuietChatForSmoke(page);
+            const skip = page.locator('[data-tour-coach-skip]');
+            if (await skip.isVisible()) await skip.click();
+            await page.evaluate(async () => {
+                const getContext = window.SillyTavern.getContext;
+                window.SillyTavern.getContext = () => ({ ...getContext(), saveMetadata: async () => true });
+                await window.NeconyanShell.activateMode('roleplay');
+                const context = window.SillyTavern.getContext();
+                context.chat.splice(0);
+                document.querySelector('#chat').replaceChildren();
+                const paragraphs = [
+                    'The lamp was still turning when the boat came in. Mara waited by the rail and counted the gulls.',
+                    'She climbed the steps and knocked.',
+                    'There was no answer, so she knocked again and listened to the echo inside the house.',
+                    'Above her, someone began to wind the lamp.',
+                ];
+                for (const [index, mes] of paragraphs.entries()) {
+                    context.chat.push({ name: index % 2 ? 'You' : 'Miso', is_user: index % 2 === 1,
+                        is_system: false, send_date: Date.now(), mes, extra: {} });
+                }
+                await context.printMessages();
+            });
+            await expect.poll(() => page.evaluate(() => window.NeconyanShell.activateMode('story')), { timeout: 30000 }).toBe(true);
+            await expect(page.locator('body')).toHaveClass(/sbstory/);
+            const rows = page.locator('#chat > .mes');
+            await expect(rows).toHaveCount(4);
+
+            // The header shows only what fits: every chip is a 44px target and the title keeps its width.
+            const header = await page.evaluate(() => {
+                const box = n => { const r = n.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right }; };
+                const chips = [...document.querySelectorAll('.sbstory-header button')].filter(n => n.getBoundingClientRect().width > 0);
+                const title = document.querySelector('.sbstory-title');
+                const centre = document.querySelector('.sbstory-header-center');
+                return {
+                    centre: box(centre).width,
+                    chips: chips.map(n => ({ id: n.id, ...box(n), name: n.getAttribute('aria-label') || n.title })),
+                    title: { ...box(title), clipped: title.scrollWidth > title.clientWidth + 1 },
+                    width: innerWidth,
+                };
+            });
+            for (const chip of header.chips) {
+                if (phone) {
+                    expect(chip.height, `${chip.name} is tall enough to tap`).toBeGreaterThanOrEqual(44);
+                    expect(chip.width, `${chip.name} is wide enough to tap`).toBeGreaterThanOrEqual(44);
+                }
+                expect(chip.x).toBeGreaterThanOrEqual(0);
+                expect(chip.right).toBeLessThanOrEqual(header.width + 1);
+            }
+            expect(header.title.clipped, 'the character name is not cut short').toBe(false);
+            const ids = header.chips.map(chip => chip.id);
+            expect(ids).toEqual(expect.arrayContaining(['#sbstory-binder-toggle', '#sbstory-inspector-toggle', '#sbstory-paper-toggle'].map(id => id.slice(1))));
+            if (phone) {
+                expect(ids).toContain('sbstory-more-button');
+                expect(ids).not.toContain('sbstory-prompts-button');
+                expect(ids).not.toContain('sbstory-wizard-button');
+                expect(ids).not.toContain('sbstory-export-button');
+                expect(header.centre, 'the title keeps its room').toBeGreaterThanOrEqual(140);
+            } else {
+                expect(ids).not.toContain('sbstory-more-button');
+                expect(ids).toEqual(expect.arrayContaining(['sbstory-prompts-button', 'sbstory-wizard-button', 'sbstory-export-button', 'sbstory-zen-toggle']));
+            }
+
+            // Phone tools sit in the `...` menu, which stays inside the screen with full-size rows.
+            if (phone) {
+                const more = page.locator('#sbstory-more-button');
+                await expect(more).toHaveAttribute('aria-expanded', 'false');
+                await more.tap();
+                const menu = page.locator('#sbstory-studio-menu');
+                await expect(menu).toBeVisible();
+                await expect(more).toHaveAttribute('aria-expanded', 'true');
+                const items = menu.locator('button');
+                await expect(items).toHaveCount(6);
+                const box = await menu.boundingBox();
+                expect(box.x).toBeGreaterThanOrEqual(0);
+                expect(box.y).toBeGreaterThanOrEqual(0);
+                expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+                expect(box.y + box.height).toBeLessThanOrEqual(852);
+                for (const item of await items.all()) {
+                    const itemBox = await item.boundingBox();
+                    expect(itemBox.height).toBeGreaterThanOrEqual(44);
+                }
+                await page.keyboard.press('Escape');
+                await expect(menu).toBeHidden();
+                await expect(more).toHaveAttribute('aria-expanded', 'false');
+
+                // A closed prewrite tray takes no room above the Story bar.
+                const tray = page.locator('#sbstory-prewrite-tray');
+                await expect(tray).toBeHidden();
+                const bar = page.locator('#sbstory-bar');
+                const gap = await page.evaluate(() => {
+                    const tray = document.querySelector('#sbstory-prewrite-tray');
+                    const bar = document.querySelector('#sbstory-bar');
+                    const above = bar.getBoundingClientRect().top - tray.getBoundingClientRect().bottom;
+                    return { above, trayHeight: tray.getBoundingClientRect().height };
+                });
+                expect(gap.trayHeight).toBe(0);
+
+                // The menu opens the tray with the Clarify & Brief section, and the tray keeps 44px toggles.
+                await more.tap();
+                await menu.locator('button', { hasText: 'Clarify & Brief' }).tap();
+                await expect(menu).toBeHidden();
+                await expect(tray).toBeVisible();
+                await expect(tray).toHaveAttribute('data-sbstory-prewrite-open', '');
+                for (const toggle of await tray.locator('.sbstory-prewrite-toggle').all()) {
+                    expect((await toggle.boundingBox()).height).toBeGreaterThanOrEqual(44);
+                }
+                await tray.locator('.sbstory-prewrite-toggle[aria-expanded="true"]').tap();
+                await expect(tray).toBeHidden();
+                await expect(bar).toBeInViewport();
+            } else {
+                // Binder views and Inspector tabs each sit on one line without clipping.
+                const rowsOnOneLine = await page.evaluate(() => {
+                    const read = selector => [...document.querySelectorAll(selector)].map(n => {
+                        const r = n.getBoundingClientRect();
+                        return { label: n.textContent.trim(), top: Math.round(r.top), bottom: Math.round(r.bottom), right: r.right, clipped: n.scrollWidth > n.clientWidth + 1 };
+                    });
+                    return { views: read('.sbstory-binder-view'), tabs: read('.sbstory-tab') };
+                });
+                // Wider panes must not squeeze the manuscript the writer is working in.
+                const manuscriptWidth = await page.evaluate(() => Math.round(document.querySelector('#chat').getBoundingClientRect().width));
+                expect(manuscriptWidth, 'the manuscript keeps its room').toBeGreaterThanOrEqual(480);
+                expect(rowsOnOneLine.views.map(view => view.label)).toEqual(['Outline', 'Timelines', expect.stringContaining('Archive')]);
+                expect(rowsOnOneLine.tabs.map(tab => tab.label)).toEqual(['Codex', 'Workshop', 'Librarian', 'Prompts & Debug']);
+                for (const group of Object.values(rowsOnOneLine)) {
+                    expect(new Set(group.map(item => item.top)).size, 'every item shares one row').toBe(1);
+                    for (const item of group) {
+                        expect(item.clipped, `${item.label} is not cut short`).toBe(false);
+                    }
+                }
+            }
+
+            // Passage tools never sit on top of prose: they rest below the last line on hover and on tap.
+            const passage = rows.nth(1);
+            const text = passage.locator('.mes_text');
+            await passage.scrollIntoViewIfNeeded();
+            const before = await passage.evaluate(node => Math.round(node.getBoundingClientRect().height));
+            const textBox = await text.boundingBox();
+            if (phone) {
+                // A tap opens the passage editor, and closing it brings the tools back.
+                await page.touchscreen.tap(textBox.x + 20, textBox.y + 8);
+                await expect(passage.locator('.edit_textarea')).toBeVisible();
+                await passage.locator('.mes_edit_cancel').tap();
+                await expect(passage.locator('.edit_textarea')).toHaveCount(0);
+            } else await passage.hover();
+            const bar = passage.locator('.sbstory-passage-bar');
+            await expect(bar).toBeVisible();
+            await expect.poll(() => bar.evaluate(node => getComputedStyle(node).opacity)).toBe('1');
+            const covered = await passage.evaluate(node => {
+                const range = document.createRange();
+                range.selectNodeContents(node.querySelector('.mes_text'));
+                const lines = [...range.getClientRects()].filter(r => r.width > 1 && r.height > 1);
+                const bar = node.querySelector('.sbstory-passage-bar').getBoundingClientRect();
+                const hits = lines.filter(line => document.elementFromPoint(line.right - 2, line.bottom - 3));
+                return {
+                    overlaps: lines.filter(line => line.x < bar.right && bar.x < line.right && line.y < bar.bottom && bar.y < line.bottom).length,
+                    coveredEnds: hits.filter(hit => hit?.closest?.('.sbstory-passage-bar')).length,
+                    below: bar.top >= lines.at(-1).bottom,
+                    height: Math.round(node.getBoundingClientRect().height),
+                };
+            });
+            expect(covered.overlaps, 'the bar crosses no text line').toBe(0);
+            expect(covered.coveredEnds, 'the end of every line stays readable').toBe(0);
+            expect(covered.below, 'the bar rests below the last line').toBe(true);
+            if (phone) {
+                // Phones have no hover, so the tapped passage gains the bar in flow below its text.
+                await expect(bar).toHaveCSS('position', 'static');
+                expect(covered.height).toBeGreaterThan(before);
+            } else {
+                // Desktops reserve the strip in advance, so hovering moves nothing.
+                await expect(bar).toHaveCSS('position', 'absolute');
+                expect(covered.height, 'showing the bar moves nothing').toBe(before);
+
+                // The host's More / Delete / Copy panel shares that strip with the bar and covers neither.
+                const controls = passage.locator('.mes_buttons');
+                await expect.poll(() => controls.evaluate(node => getComputedStyle(node).opacity)).toBe('1');
+                const strip = await passage.evaluate(node => {
+                    const range = document.createRange();
+                    range.selectNodeContents(node.querySelector('.mes_text'));
+                    const lines = [...range.getClientRects()].filter(r => r.width > 1 && r.height > 1);
+                    const panel = node.querySelector('.mes_buttons').getBoundingClientRect();
+                    const bar = node.querySelector('.sbstory-passage-bar').getBoundingClientRect();
+                    const meets = (a, b) => a.x < b.right && b.x < a.right && a.y < b.bottom && b.y < a.bottom;
+                    return { overText: lines.filter(line => meets(line, panel)).length, overBar: meets(panel, bar), below: panel.top >= lines.at(-1).bottom };
+                });
+                expect(strip.overText, 'message controls cross no text line').toBe(0);
+                expect(strip.overBar, 'message controls sit beside the passage bar').toBe(false);
+                expect(strip.below, 'message controls rest below the last line').toBe(true);
+
+                // More opens its list over the passages below, painted above their text.
+                await passage.locator('.extraMesButtonsHint').click();
+                const list = passage.locator('.extraMesButtons');
+                await expect(list).toBeVisible();
+                const listTop = await list.evaluate(node => {
+                    const box = node.getBoundingClientRect();
+                    const hit = document.elementFromPoint(box.x + box.width / 2, box.y + Math.min(box.height - 4, 60));
+                    return { onTop: node.contains(hit), opensDown: box.top >= node.closest('.mes').querySelector('.mes_buttons').getBoundingClientRect().bottom };
+                });
+                expect(listTop.onTop, 'the More list paints above the next passage').toBe(true);
+                expect(listTop.opensDown, 'the More list opens downwards').toBe(true);
+                await page.keyboard.press('Escape');
+            }
+        });
+
+        test('keeps + Beat clear of the swipe arrows on short and long passages', async ({ page }) => {
+            await page.route('**/api/settings/save', route => acknowledgeSettingsSave(route));
+            await openQuietChatForSmoke(page);
+            const skip = page.locator('[data-tour-coach-skip]');
+            if (await skip.isVisible()) await skip.click();
+            await page.addStyleTag({ content: '#toast-container, #nn-update-toast { display: none !important; }' });
+            const long = Array.from({ length: 4 }, (_, index) => `Paragraph ${index + 1}. The tide pulled at the pier while the lamp turned overhead, and every gull on the rail seemed to wait for the same thing she was.`).join('\n\n');
+            for (const [kind, last] of [['short', 'Above her, someone began to wind the lamp.'], ['long', long]]) {
+                await page.evaluate(async last => {
+                    const getContext = window.SillyTavern.getContext;
+                    window.SillyTavern.getContext = () => ({ ...getContext(), saveMetadata: async () => true });
+                    await window.NeconyanShell.activateMode('roleplay');
+                    const context = window.SillyTavern.getContext();
+                    context.chat.splice(0);
+                    document.querySelector('#chat').replaceChildren();
+                    context.chat.push({ name: 'Miso', is_user: false, is_system: false, send_date: Date.now(), mes: 'The lamp was still turning when the boat came in.', extra: {} });
+                    context.chat.push({ name: 'You', is_user: true, is_system: false, send_date: Date.now(), mes: 'She climbed the steps and knocked.', extra: {} });
+                    context.chat.push({ name: 'Miso', is_user: false, is_system: false, send_date: Date.now(), mes: last, extra: {},
+                        swipe_id: 1, swipes: ['An earlier take.', last], swipe_info: [{}, {}] });
+                    await context.printMessages();
+                }, last);
+                await expect.poll(() => page.evaluate(() => window.NeconyanShell.activateMode('story')), { timeout: 30000 }).toBe(true);
+                const message = page.locator('#chat .last_mes');
+                const add = message.locator(':scope > .sbstory-beat-add');
+                await expect(add).toBeVisible();
+                await expect(message.locator('.swipe_left')).toBeVisible();
+                await expect(message.locator('.swipe_right')).toBeVisible();
+                await message.scrollIntoViewIfNeeded();
+
+                const layout = await message.evaluate(node => {
+                    const box = element => element.getBoundingClientRect();
+                    const add = box(node.querySelector(':scope > .sbstory-beat-add'));
+                    const gap = (a, b) => Math.max(b.left - a.right, a.left - b.right, b.top - a.bottom, a.top - b.bottom);
+                    const centre = document.elementFromPoint(add.left + add.width / 2, add.top + add.height / 2);
+                    return {
+                        height: add.height,
+                        tappable: Boolean(centre?.closest('.sbstory-beat-add')),
+                        arrows: ['.swipe_left', '.swipe_right', '.swipeRightBlock', '.swipes-counter'].map(selector => ({ selector, clearance: gap(add, box(node.querySelector(selector))) })),
+                    };
+                });
+                for (const arrow of layout.arrows) {
+                    expect(arrow.clearance, `+ Beat stays clear of ${arrow.selector} on a ${kind} passage`).toBeGreaterThanOrEqual(8);
+                }
+                expect(layout.tappable, '+ Beat is not covered by a swipe arrow').toBe(true);
+                if (phone) expect(layout.height, '+ Beat is tall enough to tap').toBeGreaterThanOrEqual(44);
+                if (kind === 'long' && process.env.STORY_STUDIO_SCREENSHOT_DIR) {
+                    await page.screenshot({ path: `${process.env.STORY_STUDIO_SCREENSHOT_DIR}/beat-swipe-fix-${phone ? 'phone' : 'desktop'}.png` });
+                }
+            }
+        });
+    });
+}

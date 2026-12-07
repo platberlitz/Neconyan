@@ -6174,7 +6174,7 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
             }
 
             // Substitute macros inline, for both this checking and also future processing
-            entry.content = substituteParams(entry.content);
+            entry.content = globalScanData.expandPrompt ? globalScanData.expandPrompt(() => substituteParams(entry.content)) : substituteParams(entry.content);
             const nextContent = `${acceptedContent}${entry.content}\n`;
 
             if (!entry.ignoreBudget && (textToScanTokens + (await getTokenCountAsync(nextContent))) >= budget) {

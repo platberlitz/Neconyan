@@ -170,6 +170,14 @@ The selected Scratchpad assistant drafts the next story reply using the material
 
 Rehearsal is available only with a story chat open. Check **Show preview** first if the draft needs a detail that isn't currently shared. To rehearse with a suggested change before saving it, see [Try a change before saving](#try-a-change-before-saving).
 
+## Story Studio
+
+Story Studio is an opt-in way to discuss a piece of writing in Scratchpad. It is off unless the sender turns it on for a message, and it never changes what a session does otherwise.
+
+Each message sent in Story Studio carries the current manuscript. The replying assistants read it as its own context block, separate from the story material in Context, and answer as editors: in a one-to-one session the assistant suggests changes to the manuscript, and in a round table every assistant is told that the others are reviewing the same text. An assistant may return proposed revisions in a fenced `story-studio-revision` block, each one a replacement for one exact passage or an addition at the end. The manuscript is never saved with the session and never changed by Scratchpad; applying a revision is a deliberate action in the page.
+
+**Try again** and answers to a Story Studio message stay in Story Studio. The manuscript is shared only when the page sends it again with that request, so a new version is reviewed against the text sent with it. A Story Studio message cannot also be a rehearsal. Session exports keep the label on each message.
+
 ## Automatic summary
 
 Under **Context → Replies → Automatic summary**, turn on **Summarise older discussion** to keep older decisions available when a session gets long. I've left it off by default because it makes extra model calls. Once the discussion exceeds 50 usable messages or the history size allowance, the first replying assistant's connection summarises the older turns before answering. A round table shares one summary. Usually the latest 20 messages stay in full beside it; unusually large turns can leave fewer.

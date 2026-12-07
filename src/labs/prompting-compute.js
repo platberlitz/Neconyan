@@ -30,7 +30,7 @@ function testRegex(pattern, text) {
 }
 
 /** A request-local prompt compiler. All transformations run in a bounded native worker. */
-export async function compilePromptingCapture({ context: plan, material, scene = [], userMessage = '' }, tokenCount, prepareMemory) {
+export async function compilePromptingCapture({ context: plan, material, scene = [], userMessage = '', storyRewrite }, tokenCount, prepareMemory) {
     const records = structuredClone(plan.records), original = structuredClone(plan.snapshot);
     for (const entry of [...scene, ...(userMessage ? [{ role: 'user', text: userMessage }] : [])]) {
         records.push({ name: entry.role === 'assistant' ? original.speakerNames.character : original.speakerNames.user,
@@ -52,7 +52,7 @@ export async function compilePromptingCapture({ context: plan, material, scene =
         const messages = records.slice(1).flatMap((record, index) => record.is_system ? [] : [plan.scan.settings.includeNames
             ? `${record.name}: ${prepared.content[index]}` : prepared.content[index]]).reverse();
         scan = await computeWorldInfoLab('world-info.scan', { ...plan.scan, macros: savedRoleplayMacroSnapshot(snapshot, records),
-            globalScanData: prepared.global, injections: prepared.global.inject, messages, chatLength: messages.length,
+            globalScanData: prepared.global, injections: storyRewrite ? [...prepared.global.inject, storyRewrite.prompt] : prepared.global.inject, messages, chatLength: messages.length,
         }, tokenCount);
         const placement = scan.placements;
         loreContext.activeLore = scan.activated.map(active => {
@@ -61,7 +61,7 @@ export async function compilePromptingCapture({ context: plan, material, scene =
         });
         lore = { worldInfoBefore: placement.worldInfoBefore, worldInfoAfter: placement.worldInfoAfter,
             EMEntries: placement.examples, ANBeforeEntries: placement.authorNoteBefore, ANAfterEntries: placement.authorNoteAfter,
-            WIDepthEntries: placement.atDepth, outletEntries: placement.outlets };
+            WIDepthEntries: storyRewrite ? [] : placement.atDepth, outletEntries: storyRewrite ? {} : placement.outlets };
     }
     const memory = plan.memory ? await prepareMemory({ records, preparedContent: prepared.content }) : null;
     if (memory?.waiting) throw new Error('This frozen prompt needs memory to catch up before it can be analysed. Update memories in the chat, then capture it again.');
@@ -102,6 +102,7 @@ export async function compilePromptingCapture({ context: plan, material, scene =
         return resolved[index].result;
     };
     const options = { userName: snapshot.speakerNames.user, characterName: snapshot.speakerNames.character, memory,
+        ...(storyRewrite ? { trigger: 'quiet', contributions: storyRewrite.page.map(item => ({ ...item, key: 'page_' + item.key, scan: false })) } : {}),
         substitute, transformPrompt: (id, content) => plan.promptTags?.enabled && isTaggablePromptIdentifier(id)
             ? applyWrap(content, plan.promptTags.rules[id], { substitute }) : content,
         substituteHistory: message => {
@@ -116,6 +117,7 @@ export async function compilePromptingCapture({ context: plan, material, scene =
     let messages = null, combinedPrompt = null, rawSections = [], selected = [...history], limit = Infinity;
     if (textBackend) {
         const builder = createRoleplayTextPrompt(history, snapshot, material, lore, { ...options,
+            ...(storyRewrite ? { quietPrompt: storyRewrite.prompt } : {}),
             onSections: parts => {
                 rawSections = [
                     { id: 'storyString', content: parts.story }, { id: 'examplesString', content: parts.examples },
@@ -137,6 +139,7 @@ export async function compilePromptingCapture({ context: plan, material, scene =
             built = await assembleRoleplayChatPrompt(selected, snapshot, material, lore,
                 { ...options, exampleLimit: limit, onSection: section => rawSections.push(section) });
             messages = built.messages;
+            if (storyRewrite) messages = [...messages, { role: 'system', content: storyRewrite.prompt }];
             if (await tokenCount(cleanMewmoryCountView(messages, memory?.suppression?.marker)) <= plan.maxContext) break;
             if (limit === Infinity) limit = built.exampleCount;
             if (!snapshot.pinExamples && limit > 0) limit--; else if (!memory?.enabled && selected.length > 1) selected.shift(); else break;

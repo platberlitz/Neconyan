@@ -83,6 +83,14 @@ const stylesheets = [
         name: 'Group chats base styles',
         url: new URL('../public/css/rm-groups.css', import.meta.url),
     },
+    {
+        name: 'Story Mode studio',
+        url: new URL('../public/scripts/extensions/third-party/Neconyan-Story-Mode/style.css', import.meta.url),
+    },
+    {
+        name: 'Story Mode Workshop',
+        url: new URL('../public/scripts/extensions/third-party/Neconyan-Story-Mode/workshop.css', import.meta.url),
+    },
 ].map(stylesheet => ({
     ...stylesheet,
     source: readFileSync(fileURLToPath(stylesheet.url), 'utf8').replace(/\r\n/g, '\n'),

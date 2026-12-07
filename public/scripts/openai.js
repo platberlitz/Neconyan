@@ -1007,7 +1007,7 @@ export function formatWorldInfo(value, { wiFormat = null } = {}) {
  * @param {Object[]} messages - Array containing all messages.
  * @returns {Promise<Object[]>} - Array containing all messages with injections.
  */
-async function populationInjectionPrompts(prompts, messages) {
+async function populationInjectionPrompts(prompts, messages, expandPrompt) {
     const roleTypes = { system: extension_prompt_roles.SYSTEM, user: extension_prompt_roles.USER,
         assistant: extension_prompt_roles.ASSISTANT };
     return injectChatPromptDepth(prompts, messages, {
@@ -1019,7 +1019,7 @@ async function populationInjectionPrompts(prompts, messages) {
                     if (!key.startsWith(IN_CHAT_AGENT_PROMPT_KEY_PREFIX) || !value.trim()) return;
                     contributions.push({ identifier: key.replace(/\W/g, '_'), name: String(prompt.name ?? '').trim() || key,
                         role, content: value.trim(), kind: getInChatAgentContributionKind(key) });
-                });
+                }, expandPrompt);
             return { content, contributions };
         },
         describePrompt: prompt => isInChatAgentPromptIdentifier(prompt.identifier) ? [{
@@ -1599,7 +1599,7 @@ async function populateChatCompletion(prompts, chatCompletion, { bias, quietProm
     }
 
     // Add in-chat injections
-    messages = await populationInjectionPrompts(absolutePrompts, messages);
+    messages = await populationInjectionPrompts(absolutePrompts, messages, evaluateMacros);
 
     // Decide whether dialogue examples should always be added
     if (power_user.pin_examples) {
@@ -1812,6 +1812,7 @@ async function preparePromptsForChatCompletion({ scenario, charPersonality, name
  */
 export async function prepareOpenAIMessages({
     name2,
+    expandPrompt,
     charDescription,
     charPersonality,
     scenario,
@@ -1831,6 +1832,7 @@ export async function prepareOpenAIMessages({
     mewmoryContext = null,
     assistantKnowledge = null,
     generationContext = null,
+    onStoryPromptCompiled,
 }, dryRun) {
     // Without a character selected, there is no way to accurately calculate tokens
     if (!promptManager.activeCharacter && dryRun) return [null, false];
@@ -1839,7 +1841,7 @@ export async function prepareOpenAIMessages({
     const promptChatId = getCurrentChatId();
     // Only synchronous substitutions are guarded; previews must not hold a global
     // read-only scope across token-counting requests or extension callbacks.
-    const evaluateMacros = dryRun ? createVariablePreview() : callback => callback();
+    const evaluateMacros = dryRun ? createVariablePreview() : (expandPrompt ?? (callback => callback()));
     if (power_user.console_log_prompts) chatCompletion.enableLogging();
 
     const userSettings = Number.isFinite(responseLength) && responseLength > 0
@@ -1914,6 +1916,7 @@ export async function prepareOpenAIMessages({
     // Neconyan: only prompt-ready listeners that mutate the finalized chat should
     // trigger the post-mutation budget recount.
     const eventData = { chat, dryRun, chatChanged: false, type, isAuxiliaryGeneration: type === 'quiet', generationContext };
+    onStoryPromptCompiled?.();
     await eventSource.emit(event_types.CHAT_COMPLETION_PROMPT_READY, eventData);
     if (!Array.isArray(eventData.chat)) {
         chatCompletion.log('Pre-generation intercepts produced an invalid chat payload.');
@@ -5541,7 +5544,7 @@ export async function createGenerationParameters(settings, model, type, messages
  * @returns {Promise<unknown>}
  * @throws {Error}
  */
-async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null, cacheScope = null, maxOutputTokens = 0, responseLength = null, preserveReasoningBudget = false, generationContext = null, temperature, reasoningEffort, stream: streamOverride } = {}) {
+async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null, cacheScope = null, maxOutputTokens = 0, responseLength = null, preserveReasoningBudget = false, generationContext = null, temperature, reasoningEffort, stream: streamOverride, validateStoryRoute } = {}) {
     // Provide default abort signal
     if (!signal) {
         signal = new AbortController().signal;
@@ -5583,6 +5586,7 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null, ca
 
     const failureSource = { provider: generate_data.chat_completion_source, model: generate_data.model, request: requestText(generate_data) };
     const generate_url = '/api/backends/chat-completions/generate';
+    validateStoryRoute?.();
     const response = await fetchResumable(generate_url, {
         method: 'POST',
         body: JSON.stringify(generate_data),

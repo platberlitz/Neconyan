@@ -397,6 +397,7 @@ import { formatTokenCounterText, getPositiveTokenCount, updateReasoningTokenAcco
 import { initDomHandlers } from './scripts/dom-handlers.js';
 import { SimpleMutex } from './scripts/util/SimpleMutex.js';
 import { AudioPlayer } from './scripts/audio-player.js';
+import { withPromptChat } from './scripts/prompt-chat-view.js';
 import { MacroEnvBuilder } from './scripts/macros/engine/MacroEnvBuilder.js';
 import { MacroEngine } from './scripts/macros/engine/MacroEngine.js';
 import { addChatBackupsBrowser } from './scripts/chat-backups.js';
@@ -466,6 +467,8 @@ import { installToastMinimumDuration } from './scripts/toast-duration.js';
 import { appendComposerSendAdditions, discardComposerSend, prepareComposerSend } from './scripts/composer-send-hooks.js';
 import { registerBackgroundMemoryHandler } from './scripts/background-memory-saver.js';
 import { claimChatOpenRequest, followRenamedCharacter, forgetRenamedCharacter, markChatOpenRequests, noteRenamedCharacter } from './scripts/chat-open-requests.js';
+import { activeConnectionTakesTemperature, appliedRequestTemperature, normalizeRequestTemperature, withRequestTemperature } from './scripts/generation-temperature.js';
+import { storyProviderDestination } from './scripts/chat-request-controls.js';
 
 const DEFERRED_STARTUP_STYLESHEETS = Object.freeze([
     { href: 'css/bright.min.css', id: 'deferred-highlight-theme-css' },
@@ -5548,7 +5551,8 @@ export async function deleteLastMessage() {
  * @param {object} [options] Optional native UI behavior.
  * @param {boolean} [options.offerUndo=false] Offer an Undo action after deletion.
  */
-export async function deleteMessage(id, swipeDeletionIndex = undefined, askConfirmation = false, { offerUndo = false } = {}) {
+export async function deleteMessage(id, swipeDeletionIndex = undefined, askConfirmation = false, { offerUndo = false, confirmSaved = false, isCurrent = null } = {}) {
+    const originalIndex = id;
     const canDeleteSwipe = swipeDeletionIndex !== undefined && swipeDeletionIndex !== null;
     const targetMessage = chat[id];
     if (!targetMessage) {
@@ -5629,6 +5633,8 @@ export async function deleteMessage(id, swipeDeletionIndex = undefined, askConfi
         minId = getFirstDisplayedMessageId();
     }
 
+    if (confirmSaved && (id !== originalIndex || isCurrent?.() === false)) return false;
+
     const record = createMessageUndoRecord({
         startIndex: id,
         messages: [targetSnapshot],
@@ -5666,7 +5672,8 @@ export async function deleteMessage(id, swipeDeletionIndex = undefined, askConfi
     if (offerUndo && isUndoScopeCurrent(record)) {
         showUndoRecord(record);
     }
-    await deletionPromise;
+    const saved = await deletionPromise;
+    if (confirmSaved) return saved === true;
 }
 
 
@@ -8249,7 +8256,34 @@ async function runAcknowledgedGeneration(client, kind, input, { prepareInput, ..
     return run(true);
 }
 
-export async function generateQuietPrompt({ quietPrompt = '', quietToLoud = false, skipWIAN = false, quietImage = null, quietName = null, responseLength = null, forceChId = null, jsonSchema = null, removeReasoning = true, trimToSentence = false, signal = null, cacheScope = 'auxiliary', preserveReasoningBudget = false } = {}) {
+export function storyRewriteSavePending() {
+    return Boolean(isChatSaving || hasPendingChatSave() || getPendingChatNameCommit());
+}
+
+export function guardActiveStoryRewrite(validate) {
+    const signature = () => {
+        const selection = captureActiveGenerationSelection();
+        // Text Completion's selection already has the actual api_server or getTextGenServer(type).
+        const controls = main_api === 'openai' ? oai_settings : textgen_settings;
+        const destination = main_api === 'kobold' ? kai_settings.api_server
+            : main_api === 'koboldhorde' ? [horde_settings.models, horde_settings.trusted_workers_only]
+                : storyProviderDestination(selection, controls);
+        return JSON.stringify([selection, getGeneratingModel(), destination,
+            selection.source === 'custom' ? selected_custom_endpoint_preset?.secretId : null]);
+    };
+    const initial = signature();
+    let expandedVariables;
+    const check = () => {
+        validate();
+        if (initial !== signature()) throw new Error('The active connection changed. Review the rewrite settings.');
+        if (expandedVariables !== undefined && expandedVariables !== JSON.stringify(chat_metadata.variables ?? {})) throw new Error('The story prompt settings changed. Select the passage again.');
+    };
+    // Active presets may assign variables as they expand. Pin their final inputs before external prompt/settings listeners run.
+    check.promptCompiled = () => { expandedVariables ??= JSON.stringify(chat_metadata.variables ?? {}); };
+    return check;
+}
+
+export async function generateQuietPrompt({ quietPrompt = '', quietToLoud = false, skipWIAN = false, quietImage = null, quietName = null, responseLength = null, forceChId = null, jsonSchema = null, removeReasoning = true, trimToSentence = false, signal = null, cacheScope = 'auxiliary', preserveReasoningBudget = false, temperature = null, storyRewrite, validateStoryRoute } = {}) {
     if (arguments.length > 0 && typeof arguments[0] !== 'object') {
         console.trace('generateQuietPrompt called with positional arguments. Please use an object instead.');
         [quietPrompt, quietToLoud, skipWIAN, quietImage, quietName, responseLength, forceChId, jsonSchema] = arguments;
@@ -8259,6 +8293,17 @@ export async function generateQuietPrompt({ quietPrompt = '', quietToLoud = fals
     // temporarily editing the shared max-tokens setting, so overlapping helpers cannot swap
     // limits or restore the wrong value.
     const requestResponseLength = typeof responseLength === 'number' && responseLength > 0 ? responseLength : null;
+    if (storyRewrite) {
+        validateStoryRoute();
+        if (!nativeOperationsReady() || selected_group || !characters[this_chid]?.avatar || !getCurrentChatId()) throw new Error('Open a confirmed saved solo chat before rewriting.');
+        const locator = { group: false, avatar: characters[this_chid].avatar, chat: String(getCurrentChatId()) };
+        const { runStoryRewrite } = await import('./scripts/story-rewrite-operation.js');
+        const reply = await runStoryRewrite({ storyRewrite, prompt: quietPrompt, maxTokens: requestResponseLength, locator, prompts: extension_prompts,
+            signal, validate: validateStoryRoute, runAcknowledged: runAcknowledgedGeneration, acknowledge: acknowledgeGenerationSettings });
+        const result = trimToSentence ? trimToEndSentence(reply) : reply;
+        return removeReasoning ? removeReasoningFromString(result) : result;
+    }
+    if (validateStoryRoute) validateStoryRoute = guardActiveStoryRewrite(validateStoryRoute);
     const externalSignal = signal instanceof AbortSignal ? signal : null;
     const quietAbortController = externalSignal ? new AbortController() : null;
     const abortFromExternalSignal = quietAbortController
@@ -8276,7 +8321,7 @@ export async function generateQuietPrompt({ quietPrompt = '', quietToLoud = fals
     // Neconyan: a plain background prompt in a saved solo chat runs as one retained server job, so
     // closing the page cannot drop it and an unknown model outcome is never sent again. Other
     // shapes (groups, images, structured output, loud replies) still use the page generator.
-    const nativeQuiet = !quietToLoud && !skipWIAN && !quietImage && !quietName && forceChId === null && !jsonSchema
+    const nativeQuiet = temperature == null && !quietToLoud && !skipWIAN && !quietImage && !quietName && forceChId === null && !jsonSchema
         && !selected_group && this_chid !== undefined && characters[this_chid]?.avatar && getCurrentChatId() && nativeOperationsReady();
     if (nativeQuiet) {
         const stop = new AbortController();
@@ -8318,14 +8363,17 @@ export async function generateQuietPrompt({ quietPrompt = '', quietToLoud = fals
             force_chid: forceChId ?? null,
             jsonSchema: jsonSchema ?? null,
             signal: quietAbortController?.signal ?? null,
+            ...(validateStoryRoute ? { validateStoryRoute } : {}),
             cacheScope,
             responseLength: requestResponseLength,
             preserveReasoningBudget,
+            ...(temperature == null ? {} : { temperature }),
         };
         if (quietAbortController) {
             abortController = quietAbortController;
         }
         let result = await Generate('quiet', generateOptions);
+        validateStoryRoute?.();
         result = trimToSentence ? trimToEndSentence(result) : result;
         result = removeReasoning ? removeReasoningFromString(result) : result;
         return result;
@@ -8487,7 +8535,7 @@ export function getExtensionPromptMaxDepth() {
  * @param {(entry: {key: string, prompt: object, value: string}) => void} [resolvedPromptCallback] Receives source prompts from the same macro expansion pass
  * @returns {Promise<string>} Extension prompt
  */
-export async function getExtensionPrompt(position = extension_prompt_types.IN_PROMPT, depth = undefined, separator = '\n', role = undefined, wrap = true, resolvedPromptCallback = null) {
+export async function getExtensionPrompt(position = extension_prompt_types.IN_PROMPT, depth = undefined, separator = '\n', role = undefined, wrap = true, resolvedPromptCallback = null, expandPrompt = null) {
     const filterByFunction = async (prompt) => {
         const hasFilter = typeof prompt.filter === 'function';
         if (hasFilter && !await prompt.filter()) {
@@ -8523,7 +8571,7 @@ export async function getExtensionPrompt(position = extension_prompt_types.IN_PR
         values = values + separator;
     }
     if (values.length) {
-        values = substituteParams(values);
+        values = expandPrompt ? expandPrompt(() => substituteParams(values)) : substituteParams(values);
     }
     if (collectResolvedPrompts) {
         for (const segment of collectedSegments) {
@@ -8613,7 +8661,7 @@ export function createLazyFields(resolvers) {
  * @param {number} [options.chid] Optional character index
  * @returns {CharacterCardFields} Character card fields with lazy evaluation
  */
-export function getCharacterCardFieldsLazy({ chid = undefined } = {}) {
+export function getCharacterCardFieldsLazy({ chid = undefined, messages = chat } = {}) {
     const currentChid = chid ?? this_chid;
     const character = characters[currentChid];
 
@@ -8627,7 +8675,7 @@ export function getCharacterCardFieldsLazy({ chid = undefined } = {}) {
         if (!cachedPurrksEvaluation) {
             cachedPurrksEvaluation = evaluateCharacterPurrks(character, {
                 chatMetadata: chat_metadata,
-                messages: selected_group ? getGroupPurrksMessages(character.avatar) : Array.isArray(chat) ? chat.filter(m => !m?.is_system) : [],
+                messages: selected_group ? getGroupPurrksMessages(character.avatar) : Array.isArray(messages) ? messages.filter(m => !m?.is_system) : [],
                 characterKey: character.avatar || '',
             });
         }
@@ -8713,8 +8761,8 @@ export function getCharacterCardFieldsLazy({ chid = undefined } = {}) {
  * @param {number} [options.chid] Optional character index
  * @returns {CharacterCardFields} Character card fields
  */
-export function getCharacterCardFields({ chid = undefined } = {}) {
-    const lazy = getCharacterCardFieldsLazy({ chid });
+export function getCharacterCardFields({ chid = undefined, messages } = {}) {
+    const lazy = getCharacterCardFieldsLazy({ chid, messages });
 
     // Resolve all lazy fields into a plain object
     return {
@@ -9701,7 +9749,7 @@ export function createRawPrompt(prompt, api, instructOverride, quietToLoud, syst
  * @param {GenerateRawParams} params Parameters for generating a message
  * @returns {Promise<object | string>} Raw API response data, or a JSON string extracted from the response when `jsonSchema` is provided.
  */
-export async function generateRawData({ prompt = '', api = null, instructOverride = false, quietToLoud = false, systemPrompt = '', responseLength = null, prefill = '', jsonSchema = null, signal = null, cacheScope = 'auxiliary', preserveReasoningBudget = false, temperature, reasoningEffort, literalPrompt = false, onChunk } = {}) {
+export async function generateRawData({ prompt = '', api = null, instructOverride = false, quietToLoud = false, systemPrompt = '', responseLength = null, prefill = '', jsonSchema = null, signal = null, cacheScope = 'auxiliary', preserveReasoningBudget = false, temperature, reasoningEffort, literalPrompt = false, onChunk, validateStoryRoute } = {}) {
     if (!api) {
         api = main_api;
     }
@@ -9734,6 +9782,7 @@ export async function generateRawData({ prompt = '', api = null, instructOverrid
     try {
         abortController.signal.throwIfAborted();
         prompt = createRawPrompt(prompt, api, instructOverride, quietToLoud, systemPrompt, prefill, { literalPrompt });
+        validateStoryRoute?.promptCompiled?.();
         /** @type {object|any[]} */
         let generateData = {};
 
@@ -9788,10 +9837,11 @@ export async function generateRawData({ prompt = '', api = null, instructOverrid
         }
         let data = {};
 
+        validateStoryRoute?.();
         if (api === 'koboldhorde') {
             data = await generateHorde(prompt.toString(), generateData, abortController.signal, false);
         } else if (api === 'openai') {
-            data = await sendOpenAIRequest('quiet', generateData, abortController.signal, { jsonSchema, cacheScope, temperature, reasoningEffort, ...requestControls, stream: typeof onChunk === 'function' ? true : undefined });
+            data = await sendOpenAIRequest('quiet', generateData, abortController.signal, { jsonSchema, cacheScope, temperature, reasoningEffort, ...requestControls, ...(validateStoryRoute ? { validateStoryRoute } : {}), stream: typeof onChunk === 'function' ? true : undefined });
         } else if (api === 'textgenerationwebui' && typeof onChunk === 'function') {
             data = await generateTextGenWithStreaming(generateData, abortController.signal, { quiet: true });
         } else {
@@ -9828,16 +9878,21 @@ export async function generateRawData({ prompt = '', api = null, instructOverrid
  * @param {GenerateRawParams} params Parameters for generating a message
  * @returns {Promise<string>} Generated output: a cleaned-up message string when `jsonSchema` is not provided, or an extracted JSON string conforming to `jsonSchema` when it is.
  */
-export async function generateRaw({ prompt = '', api = null, instructOverride = false, quietToLoud = false, systemPrompt = '', responseLength = null, trimNames = true, prefill = '', jsonSchema = null, signal = null, cacheScope = 'auxiliary', preserveReasoningBudget = false, temperature, reasoningEffort } = {}) {
+export async function generateRaw({ prompt = '', api = null, instructOverride = false, quietToLoud = false, systemPrompt = '', responseLength = null, trimNames = true, prefill = '', jsonSchema = null, signal = null, cacheScope = 'auxiliary', preserveReasoningBudget = false, temperature, reasoningEffort, validateStoryRoute } = {}) {
     if (arguments.length > 0 && typeof arguments[0] !== 'object') {
         console.trace('generateRaw called with positional arguments. Please use an object instead.');
         [prompt, api, instructOverride, quietToLoud, systemPrompt, responseLength, trimNames, prefill, jsonSchema] = arguments;
     }
 
     // Neconyan: a plain text prompt runs as one retained server job, so closing the page cannot drop
-    // it and an unknown model outcome is never sent again. Chat-message arrays, prefills, schemas,
-    // explicit backends and sampler overrides still use the page generator.
-    const nativeRaw = !api && !instructOverride && !quietToLoud && !prefill && !jsonSchema && temperature === undefined
+    // it and an unknown model outcome is never sent again. Chat-message arrays, prefills, schemas
+    // and explicit backends still use the page generator. A temperature rides on the job only when
+    // the server would accept it for the active connection; any other value keeps the page path.
+    const rawTemperature = normalizeRequestTemperature(temperature);
+    if (validateStoryRoute) validateStoryRoute = guardActiveStoryRewrite(validateStoryRoute);
+    const nativeTemperature = temperature === undefined || temperature === null
+        || (rawTemperature !== null && activeConnectionTakesTemperature(main_api));
+    const nativeRaw = !validateStoryRoute && !api && !instructOverride && !quietToLoud && !prefill && !jsonSchema && nativeTemperature
         && typeof prompt === 'string' && typeof systemPrompt === 'string' && (prompt.trim() || systemPrompt.trim()) && nativeOperationsReady();
     if (nativeRaw) {
         const stop = new AbortController();
@@ -9846,8 +9901,12 @@ export async function generateRaw({ prompt = '', api = null, instructOverride = 
         try {
             const { getOperationClient } = await import('./scripts/operations-client.js');
             const client = await getOperationClient();
+            // The reasoning budget travels with the request: a short helper reply keeps the preset's
+            // total allowance for thinking models instead of capping it at the visible reply length.
             const input = { prompt, systemPrompt, ...(Number(responseLength) >= 1 ? { maxTokens: Math.min(32768, Math.floor(Number(responseLength))) } : {}),
-                ...(typeof reasoningEffort === 'string' ? { reasoningEffort } : {}) };
+                ...(preserveReasoningBudget ? { preserveReasoningBudget: true } : {}),
+                ...(typeof reasoningEffort === 'string' ? { reasoningEffort } : {}),
+                ...(rawTemperature !== null ? { temperature: rawTemperature } : {}) };
             const record = await runAcknowledgedGeneration(client, 'raw-generation', input, {
                 // The model is part of the scope: switching models never replays another model's request.
                 scope: `raw:${getStringHash(JSON.stringify([getGeneratingApi(), getGeneratingModel(), input]))}`,
@@ -9865,7 +9924,8 @@ export async function generateRaw({ prompt = '', api = null, instructOverride = 
         }
     }
 
-    const data = await generateRawData({ prompt, api, instructOverride, quietToLoud, systemPrompt, responseLength, prefill, jsonSchema, signal, cacheScope, preserveReasoningBudget, temperature, reasoningEffort });
+    const data = await generateRawData({ prompt, api, instructOverride, quietToLoud, systemPrompt, responseLength, prefill, jsonSchema, signal, cacheScope, preserveReasoningBudget, temperature, reasoningEffort, ...(validateStoryRoute ? { validateStoryRoute } : {}) });
+    validateStoryRoute?.();
 
     // JSON string (matching the provided schema) will already be extracted.
     if (jsonSchema) {
@@ -10033,6 +10093,12 @@ function removeLastMessage(messageId = null) {
  * @property {boolean} [preserveLastMessage] Whether regeneration should retain the last assistant message as context.
  * @property {ChatMessage} [companionHistoryTarget] Rewrite target whose Companion output must stay excluded during recursive tool calls.
  * @property {boolean} [skipNativeRoleplay] Omit for browser-first routing with required server exceptions; true forces browser generation, false requests a background workflow.
+ * @property {string} [connectionProfileId] A saved Connection Manager profile a Story passage reads on the server. Other workflows ignore it.
+ * @property {string} [presetName] An optional chat completion preset that passage uses with its saved connection.
+ * @property {string} [connectionRole] An optional label the server records for the role the saved connection serves.
+ * @property {number} [temperature] A temperature from 0 to 2 for this request and its owned successors only. The browser
+ * path sends it on the active Chat or Text Completion connection; a server workflow reads it only as a Story passage with
+ * `connectionProfileId`. Anything else keeps the saved temperature. Generation events carry `temperature` only when it is sent.
  */
 
 /**
@@ -10142,7 +10208,7 @@ async function nativeRoleplayWorkflowFor(type, options, collector = null) {
         }
     } else if (!willRunNativeRoleplayWorkflow(type, options, report)) return null;
     const workflows = await loadNativeRoleplayWorkflows();
-    const name = workflows?.roleplayWorkflowNameFor?.(type) ?? null;
+    const name = workflows?.roleplayWorkflowNameFor?.(type, { storySwipe: options.storySwipe === true }) ?? null;
     // A preferred server reply may fall back to the browser only while the browser
     // can still build the complete prompt. Probe the Notebook requirement only when
     // that preferred path is unavailable, and keep the existing error when needed.
@@ -10189,7 +10255,21 @@ function consumePendingUserMessageExtra(message) {
     pendingUserMessageExtra = null;
 }
 
-export async function Generate(type, { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema = null, depth = 0, suppressUserMessage = false, cacheScope = null, preserveLastMessage = false, companionHistoryTarget = null, suppressAutoContinue = false, maxOutputTokens = 0, responseLength = null, preserveReasoningBudget = false, skipNativeRoleplay, preparedNativeRoleplay = null, mewmoryCatchUpOverride } = {}, dryRun = false) {
+export async function Generate(type, { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema = null, depth = 0, suppressUserMessage = false, cacheScope = null, preserveLastMessage = false, companionHistoryTarget = null, suppressAutoContinue = false, maxOutputTokens = 0, responseLength = null, preserveReasoningBudget = false, skipNativeRoleplay, preparedNativeRoleplay = null, mewmoryCatchUpOverride, connectionProfileId = null, presetName = null, connectionRole = null, temperature = null, validateStoryRoute = null, storySwipe = false, getStoryControls = null, storyRetryPrefix = null } = {}, dryRun = false) {
+    if (storyRetryPrefix) {
+        validateStoryRoute();
+        if (type !== 'continue' || !suppressUserMessage || !skipNativeRoleplay || selected_group
+            || !['openai', 'textgenerationwebui'].includes(main_api)) throw new Error('This connection cannot retry a continuation without replacing the original passage.');
+    }
+    const promptChat = storyRetryPrefix ? [...chat.slice(0, -1), structuredClone(storyRetryPrefix)] : chat;
+    const expandPrompt = storyRetryPrefix ? callback => withPromptChat(promptChat, callback) : callback => callback();
+    if (!dryRun && connectionProfileId) {
+        validateStoryRoute?.();
+        if (!willRunNativeRoleplayWorkflow(type, { automatic_trigger, force_name2, quiet_prompt, force_chid, jsonSchema,
+            depth, suppressUserMessage, preserveLastMessage, cacheScope, signal, skipNativeRoleplay })) {
+            throw new Error('This chat cannot use a saved Story connection. Choose Follow active in Role routing.');
+        }
+    }
     const namingCommit = getPendingChatNameCommit();
     if (!dryRun && namingCommit) await namingCommit;
     if (!dryRun && (isChatNavigationBlocked() || signal?.aborted)) {
@@ -10226,7 +10306,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     const cancelRevision = getAgentGenerationContext()?.cancelRevision;
     let agentGenerationContext = null;
     const priorReplyIndex = chat.length - 1;
-    const priorReply = ['swipe', 'continue', 'regenerate'].includes(type) && !chat.at(-1)?.is_user ? structuredClone(chat.at(-1)) : null;
+    const priorReply = !storyRetryPrefix && ['swipe', 'continue', 'regenerate'].includes(type) && !chat.at(-1)?.is_user ? structuredClone(chat.at(-1)) : null;
     if (priorReply && priorReply.swipe_id >= priorReply.swipes?.length) {
         priorReply.swipe_id = Math.max(0, priorReply.swipes.length - 1);
         priorReply.mes = priorReply.swipes[priorReply.swipe_id];
@@ -10330,10 +10410,13 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         // trip for Notebook context) finishes, and settles the decision before
         // GENERATION_AFTER_COMMANDS, the first step where the paths differ.
         const nativeDecision = dryRun ? null : preparedNativeRoleplay ?? nativeRoleplayWorkflowFor(type, { automatic_trigger, force_name2,
-            quiet_prompt, force_chid, jsonSchema, depth, suppressUserMessage, preserveLastMessage, cacheScope, signal, skipNativeRoleplay });
-        const deferNativeDecision = type === 'normal' && typeof nativeDecision?.then === 'function';
+            quiet_prompt, force_chid, jsonSchema, depth, suppressUserMessage, preserveLastMessage, cacheScope, signal, skipNativeRoleplay, storySwipe });
+        const deferNativeDecision = !connectionProfileId && type === 'normal' && typeof nativeDecision?.then === 'function';
         if (deferNativeDecision) nativeDecision.then(null, () => {});
         let nativeRoleplay = deferNativeDecision ? null : await nativeDecision;
+        if (!dryRun && connectionProfileId && nativeRoleplay?.name !== (storySwipe ? 'story.swipe' : 'story.passage')) {
+            throw new Error('The saved connection requires a Story passage. Choose Follow active in Role routing.');
+        }
         // A replacement the server owns is durable before the browser forgets the old
         // text, so the host must not delete the message it is about to replace.
         const nativeReplacement = Boolean(nativeRoleplay) && (type === 'regenerate' || type === 'swipe');
@@ -10341,7 +10424,8 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             setGenerationProgress(0);
             generation_started = new Date();
         }
-        const requestControls = { suppressUserMessage, suppressAutoContinue, maxOutputTokens, responseLength, preserveReasoningBudget, nativeRoleplay: Boolean(nativeRoleplay) };
+        const requestControls = { suppressUserMessage, suppressAutoContinue, maxOutputTokens, responseLength, preserveReasoningBudget, nativeRoleplay: Boolean(nativeRoleplay),
+            ...((type === 'quiet' || storySwipe) && validateStoryRoute ? { validateStoryRoute } : {}) };
 
         // Prevent generation from shallow characters
         await unshallowCharacter(this_chid);
@@ -10360,7 +10444,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         const shouldConsumeUserInput = type !== 'regenerate' && type !== 'swipe' && type !== 'quiet' && !isImpersonate && !dryRun && !depth && !suppressUserMessage;
         let textareaText = '';
 
-        const lastMessage = chat[chat.length - 1];
+        const lastMessage = promptChat[promptChat.length - 1];
 
         if (!selected_group) {
             if (shouldConsumeUserInput) {
@@ -10391,7 +10475,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             }
         }
 
-        let { messageBias, promptBias, isUserPromptBias } = getBiasStrings(textareaText, type);
+        let { messageBias, promptBias, isUserPromptBias } = expandPrompt(() => getBiasStrings(textareaText, type, promptChat));
 
         // These generation types should not attach pending files to the chat
         const noAttachTypes = [
@@ -10428,6 +10512,10 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             if (!isCurrent()) return;
         }
         requestControls.nativeRoleplay = Boolean(nativeRoleplay);
+        // The route is settled, so the request controls carry a temperature only when it is really sent.
+        const sentTemperature = appliedRequestTemperature(main_api, temperature, nativeRoleplay ? { name: nativeRoleplay.name, connectionProfileId } : null);
+        if (sentTemperature === null) delete requestControls.temperature;
+        else requestControls.temperature = sentTemperature;
 
         // Occurs only if the generation is not aborted due to slash commands execution
         const companionFeedbackTarget = companionHistoryTarget
@@ -10441,9 +10529,11 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         // accepted server workflow, and the host's own cleanup in the finally block
         // ends the generation it announced.
         if (nativeRoleplay) {
+            validateStoryRoute?.();
             const native = await nativeRoleplay.workflows.runNativeRoleplayGeneration(type, { page: nativeRoleplay.page, committed: nativeReplacement,
                 maxOutputTokens, jsonSchema, force_chid, force_name2, quiet_prompt, depth, cacheScope, suppressUserMessage,
-                preserveLastMessage, signal, skipNativeRoleplay: false });
+                preserveLastMessage, signal, skipNativeRoleplay: false, validateStoryRoute, storySwipe, getStoryControls, connectionProfileId, presetName, connectionRole,
+                temperature: normalizeRequestTemperature(temperature) });
             if (native) return native;
             // A committed replacement never falls back: the message the host would
             // have deleted is still there, so the browser path would generate twice.
@@ -10560,7 +10650,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             jailbreak,
             charDepthPrompt,
             creatorNotes,
-        } = getCharacterCardFields();
+        } = expandPrompt(() => getCharacterCardFields({ messages: promptChat }));
 
         // Depth prompt (character-specific A/N)
         removeDepthPrompts();
@@ -10576,18 +10666,18 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             const purrksEval = activeCharacter && typeof evaluateCharacterPurrks === 'function'
                 ? evaluateCharacterPurrks(activeCharacter, {
                     chatMetadata: chat_metadata,
-                    messages: selected_group ? getGroupPurrksMessages(activeCharacter.avatar) : Array.isArray(chat) ? chat.filter(m => !m?.is_system) : [],
+                    messages: selected_group ? getGroupPurrksMessages(activeCharacter.avatar) : promptChat.filter(m => !m?.is_system),
                     characterKey: activeCharacter.avatar || '',
                 })
                 : null;
             const purrkDepthEntries = purrksEval?.placements.depth ?? [];
             if (purrkDepthEntries.length > 0) {
-                const baseDepthText = baseChatReplace(activeCharacter?.data?.extensions?.depth_prompt?.prompt?.trim() || '');
+                const baseDepthText = expandPrompt(() => baseChatReplace(activeCharacter?.data?.extensions?.depth_prompt?.prompt?.trim() || ''));
                 const baseDepthDepth = activeCharacter?.data?.extensions?.depth_prompt?.depth ?? depth_prompt_depth_default;
                 const baseDepthRole = getExtensionPromptRoleByName(activeCharacter?.data?.extensions?.depth_prompt?.role ?? depth_prompt_role_default);
                 setExtensionPrompt(inject_ids.DEPTH_PROMPT, baseDepthText, extension_prompt_types.IN_CHAT, baseDepthDepth, extension_settings.note.allowWIScan, baseDepthRole);
                 purrkDepthEntries.forEach((entry, index) => {
-                    const entryText = baseChatReplace(entry.prompt?.trim() || '');
+                    const entryText = expandPrompt(() => baseChatReplace(entry.prompt?.trim() || ''));
                     const entryRole = getExtensionPromptRoleByName(entry.role ?? depth_prompt_role_default);
                     setExtensionPrompt(inject_ids.DEPTH_PROMPT_INDEX(index), entryText, extension_prompt_types.IN_CHAT, entry.depth ?? depth_prompt_depth_default, extension_settings.note.allowWIScan, entryRole);
                 });
@@ -10600,20 +10690,20 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         }
 
         // First message in fresh 1-on-1 chat reacts to user/character settings changes
-        const firstChatMessage = chat[0];
+        const firstChatMessage = promptChat[0];
         const firstMessageVariants = !world_info_include_names && firstChatMessage
-            ? substituteWorldInfoGreeting(firstChatMessage.mes, substituteParams, { char: name2, user: name1 })
+            ? expandPrompt(() => substituteWorldInfoGreeting(firstChatMessage.mes, substituteParams, { char: name2, user: name1 }))
             : undefined;
         const firstPromptMessage = firstChatMessage
-            ? (firstMessageVariants?.prompt ?? substituteParams(firstChatMessage.mes))
+            ? (firstMessageVariants?.prompt ?? expandPrompt(() => substituteParams(firstChatMessage.mes)))
             : undefined;
 
         // Collect messages with usable content
         const canUseTools = ToolManager.isToolCallingSupported();
         const canPerformToolCalls = !dryRun && ToolManager.canPerformToolCalls(type) && depth < ToolManager.RECURSE_LIMIT;
         let mewmoryContext = null;
-        const mewmorySourceIndices = new Map(chat.map((message, index) => [message, index]));
-        let coreChat = chat.filter(x => !x.is_system
+        const mewmorySourceIndices = new Map(promptChat.map((message, index) => [message, index]));
+        let coreChat = promptChat.filter(x => !x.is_system
         || (canUseTools && Array.isArray(x.extra?.tool_invocations))
         || hasCompanionChatHistoryForHiddenHost(x, excludedCompanionPromptIds));
         if (generationChatFilter) {
@@ -10629,9 +10719,9 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             message !== companionRewriteTarget
         && !message.extra?.[IGNORE_SYMBOL],
         );
-        const companionPolicyMessages = (companionRewriteTarget && !chat.includes(companionRewriteTarget)
-            ? [...chat, companionRewriteTarget]
-            : chat
+        const companionPolicyMessages = (companionRewriteTarget && !promptChat.includes(companionRewriteTarget)
+            ? [...promptChat, companionRewriteTarget]
+            : promptChat
         ).filter(message => !message.extra?.[IGNORE_SYMBOL]);
         const visibleCompanionPolicyMessages = filterGroupPromptMessages(companionPolicyMessages);
         const companionChatHistory = selectCompanionChatHistory(companionCandidateMessages, {
@@ -10641,10 +10731,10 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         const {
             host: consolidatedCompanionHistoryHost,
             entries: consolidatedRetainedEntries,
-        } = consolidateCompanionChatHistory(companionCandidateMessages, companionChatHistory, sourceMessage => content => substituteParams(content, {
+        } = consolidateCompanionChatHistory(companionCandidateMessages, companionChatHistory, sourceMessage => content => expandPrompt(() => substituteParams(content, {
             name2Override: String(sourceMessage.name ?? '').trim() || undefined,
             original: sourceMessage.is_system ? '' : sourceMessage.mes,
-        }), message => !Array.isArray(message?.extra?.tool_invocations), { policyMessages: visibleCompanionPolicyMessages });
+        })), message => !Array.isArray(message?.extra?.tool_invocations), { policyMessages: visibleCompanionPolicyMessages });
         const consolidatedRetainedContributions = consolidatedRetainedEntries.map(({ message: sourceMessage, contribution, ...placement }) => {
             const sourceIndex = coreChat.indexOf(sourceMessage);
             const regexType = sourceMessage.is_user ? regex_placement.USER_INPUT : regex_placement.AI_OUTPUT;
@@ -10978,7 +11068,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             trigger: GENERATION_TYPE_TRIGGERS.includes(type) ? type : 'normal',
         };
         const nativeGenerationContext = !dryRun && type !== 'quiet' ? getAgentGenerationContext() : null;
-        const { worldInfoString, worldInfoBefore, worldInfoAfter, worldInfoExamples, worldInfoDepth, outletEntries } = await getWorldInfoPrompt(chatForWI, this_max_context, dryRun, globalScanData, nativeGenerationContext);
+        const { worldInfoString, worldInfoBefore, worldInfoAfter, worldInfoExamples, worldInfoDepth, outletEntries } = await getWorldInfoPrompt(chatForWI, this_max_context, dryRun, storyRetryPrefix ? { ...globalScanData, expandPrompt } : globalScanData, nativeGenerationContext);
         if (!isCurrent()) return;
         setExtensionPrompt(inject_ids.QUIET_PROMPT, '', extension_prompt_types.IN_PROMPT, 0, true);
 
@@ -10990,7 +11080,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                 continue;
             }
 
-            const formattedExample = baseChatReplace(exampleMessage);
+            const formattedExample = expandPrompt(() => baseChatReplace(exampleMessage));
             const cleanedExample = parseMesExamples(formattedExample, isInstruct);
 
             // Insert depending on before or after position
@@ -11005,7 +11095,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         const mesExamplesRawArray = [...mesExamplesArray];
 
         if (mesExamplesArray && isInstruct) {
-            mesExamplesArray = formatInstructModeExamples(mesExamplesArray, name1, name2);
+            mesExamplesArray = expandPrompt(() => formatInstructModeExamples(mesExamplesArray, name1, name2));
         }
 
         if (skipWIAN !== true) {
@@ -11031,9 +11121,9 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         if (main_api !== 'openai') {
             if (power_user.sysprompt.enabled) {
                 system = power_user.prefer_character_prompt && system
-                    ? substituteParams(system, { original: power_user.sysprompt.content ?? '' })
-                    : baseChatReplace(power_user.sysprompt.content);
-                system = isInstruct ? substituteParams(system, { original: power_user.sysprompt.content ?? '' }) : system;
+                    ? expandPrompt(() => substituteParams(system, { original: power_user.sysprompt.content ?? '' }))
+                    : expandPrompt(() => baseChatReplace(power_user.sysprompt.content));
+                system = isInstruct ? expandPrompt(() => substituteParams(system, { original: power_user.sysprompt.content ?? '' })) : system;
             } else {
             // Nullify if it's not enabled
                 system = '';
@@ -11041,8 +11131,8 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         }
 
         // Collect before / after story string injections
-        const beforeScenarioAnchor = await getExtensionPrompt(extension_prompt_types.BEFORE_PROMPT);
-        const afterScenarioAnchor = await getExtensionPrompt(extension_prompt_types.IN_PROMPT);
+        const beforeScenarioAnchor = await getExtensionPrompt(extension_prompt_types.BEFORE_PROMPT, undefined, '\n', undefined, true, null, storyRetryPrefix ? expandPrompt : null);
+        const afterScenarioAnchor = await getExtensionPrompt(extension_prompt_types.IN_PROMPT, undefined, '\n', undefined, true, null, storyRetryPrefix ? expandPrompt : null);
         if (!isCurrent()) return;
 
         const storyStringParams = {
@@ -11064,8 +11154,8 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         };
 
         // Render the story string and combine with injections
-        const storyString = renderStoryString(storyStringParams);
-        let combinedStoryString = isInstruct ? formatInstructModeStoryString(storyString) : storyString;
+        const storyString = expandPrompt(() => renderStoryString(storyStringParams));
+        let combinedStoryString = isInstruct ? expandPrompt(() => formatInstructModeStoryString(storyString)) : storyString;
 
         // Inject the story string as in-chat prompt (if needed)
         const applyStoryStringInject = main_api !== 'openai' && power_user.context.story_string_position === extension_prompt_types.IN_CHAT;
@@ -11082,10 +11172,10 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         // Native memory stays outside both history and the optional in-chat story-string injection.
         if (main_api !== 'openai' && mewmoryContext?.enabled) {
             const memory = [mewmoryContext.npcText, mewmoryContext.memoryText].filter(Boolean).join('\n\n');
-            if (memory) combinedStoryString += '\n\n' + (isInstruct ? formatInstructModeStoryString(memory) : memory);
+            if (memory) combinedStoryString += '\n\n' + (isInstruct ? expandPrompt(() => formatInstructModeStoryString(memory)) : memory);
         }
         if (main_api !== 'openai' && assistantKnowledge?.text) {
-            combinedStoryString += '\n\n' + (isInstruct ? formatInstructModeStoryString(assistantKnowledge.text) : assistantKnowledge.text);
+            combinedStoryString += '\n\n' + (isInstruct ? expandPrompt(() => formatInstructModeStoryString(assistantKnowledge.text)) : assistantKnowledge.text);
         }
 
         // Story string rendered, safe to remove
@@ -11098,13 +11188,13 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         // Inject all Depth prompts. Chat Completion does it separately
         let injectedIndices = [];
         if (main_api !== 'openai') {
-            injectedIndices = await doChatInject(coreChat, isContinue);
+            injectedIndices = await doChatInject(coreChat, isContinue, storyRetryPrefix ? expandPrompt : null);
         }
 
         if (main_api !== 'openai' && power_user.sysprompt.enabled) {
             jailbreak = power_user.prefer_character_jailbreak && jailbreak
-                ? substituteParams(jailbreak, { original: power_user.sysprompt.post_history ?? '' })
-                : baseChatReplace(power_user.sysprompt.post_history);
+                ? expandPrompt(() => substituteParams(jailbreak, { original: power_user.sysprompt.post_history ?? '' }))
+                : expandPrompt(() => baseChatReplace(power_user.sysprompt.post_history));
 
             // Only inject the jb if there is one
             if (jailbreak) {
@@ -11136,19 +11226,19 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                 continue;
             }
 
-            chat2[i] = formatMessageHistoryItem(coreChat[j], isInstruct, false);
+            chat2[i] = expandPrompt(() => formatMessageHistoryItem(coreChat[j], isInstruct, false));
             chat2AgentContributions[i] = Array.isArray(coreChat[j].agentContributions)
                 ? structuredClone(coreChat[j].agentContributions)
                 : [];
 
             if (j === 0 && isInstruct) {
             // Reformat with the first output sequence (if any)
-                chat2[i] = formatMessageHistoryItem(coreChat[j], isInstruct, force_output_sequence.FIRST);
+                chat2[i] = expandPrompt(() => formatMessageHistoryItem(coreChat[j], isInstruct, force_output_sequence.FIRST));
             }
 
             if (lastUserMessageIndex >= 0 && j === lastUserMessageIndex && isInstruct && !isImpersonate) {
             // Reformat with the last input sequence (if any)
-                chat2[i] = formatMessageHistoryItem(coreChat[j], isInstruct, force_output_sequence.LAST);
+                chat2[i] = expandPrompt(() => formatMessageHistoryItem(coreChat[j], isInstruct, force_output_sequence.LAST));
             }
 
             // Do not suffix the message for continuation
@@ -11160,7 +11250,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                     const originalMessage = String(coreChat[j].mes ?? '');
                     coreChat[j].mes = originalMessage.replaceAll(FORMAT_TOKEN, '') + FORMAT_TOKEN;
                     // Reformat with the last output sequence (if any)
-                    chat2[i] = formatMessageHistoryItem(coreChat[j], isInstruct, force_output_sequence.LAST);
+                    chat2[i] = expandPrompt(() => formatMessageHistoryItem(coreChat[j], isInstruct, force_output_sequence.LAST));
                     coreChat[j].mes = originalMessage;
                 }
 
@@ -11181,10 +11271,10 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         if (addUserAlignment) {
             const alignmentMessage = {
                 name: name1,
-                mes: substituteParams(power_user.instruct.user_alignment_message),
+                mes: expandPrompt(() => substituteParams(power_user.instruct.user_alignment_message)),
                 is_user: true,
             };
-            userAlignmentMessage = formatMessageHistoryItem(alignmentMessage, isInstruct, force_output_sequence.FIRST);
+            userAlignmentMessage = expandPrompt(() => formatMessageHistoryItem(alignmentMessage, isInstruct, force_output_sequence.FIRST));
         }
 
         let oaiMessages = [];
@@ -11406,7 +11496,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             // here name1 is forced for all quiet prompts..why?
                 const name = name1;
                 //checks if we are in instruct, if so, formats the chat as such, otherwise just adds the quiet prompt
-                const quietAppend = isInstruct ? formatInstructModeChat(name, quiet_prompt, false, true, '', name1, name2, false) : `\n${quiet_prompt}`;
+                const quietAppend = isInstruct ? expandPrompt(() => formatInstructModeChat(name, quiet_prompt, false, true, '', name1, name2, false)) : `\n${quiet_prompt}`;
 
                 //This begins to fix quietPrompts (particularly /sysgen) for instruct
                 //previously instruct input sequence was being appended to the last chat message w/o '\n'
@@ -11436,7 +11526,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             if (isInstruct && !isContinue) {
                 const name = (quiet_prompt && !quietToLoud && !isImpersonate) ? (quietName ?? 'System') : (isImpersonate ? name1 : name2);
                 const isQuiet = quiet_prompt && type == 'quiet';
-                lastMesString += formatInstructModePrompt(name, isImpersonate, promptBias, name1, name2, isQuiet, quietToLoud);
+                lastMesString += expandPrompt(() => formatInstructModePrompt(name, isImpersonate, promptBias, name1, name2, isQuiet, quietToLoud));
             }
 
             // Get non-instruct impersonation line
@@ -11603,6 +11693,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
 
         let finalPrompt = await getCombinedPrompt(false);
 
+        if (main_api !== 'openai') validateStoryRoute?.promptCompiled?.();
         const eventData = { prompt: finalPrompt, dryRun: dryRun, type, isAuxiliaryGeneration: type === 'quiet', generationContext: agentGenerationContext };
         await eventSource.emit(event_types.GENERATE_AFTER_COMBINE_PROMPTS, eventData);
         if (!isCurrent()) return;
@@ -11650,6 +11741,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             }
             case 'openai': {
                 let [prompt, counts] = await prepareOpenAIMessages({
+                    ...(storyRetryPrefix ? { expandPrompt } : {}),
                     name2: name2,
                     charDescription: description,
                     charPersonality: personality,
@@ -11661,6 +11753,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                     type: type,
                     quietPrompt: quiet_prompt,
                     quietImage: quietImage,
+                    ...(validateStoryRoute?.promptCompiled ? { onStoryPromptCompiled: validateStoryRoute.promptCompiled } : {}),
                     cyclePrompt: cyclePrompt,
                     systemPromptOverride: system,
                     jailbreakPromptOverride: jailbreak,
@@ -12009,6 +12102,21 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             }
         }
 
+        if (storyRetryPrefix) {
+            validateStoryRoute();
+            showStopButton();
+            const reply = await sendGenerationRequest(type, { ...generate_data, stream: false }, {
+                ...requestControls, signal, stream: false, validateStoryRoute, cacheScope: generate_data.cacheScope,
+            });
+            validateStoryRoute();
+            signal?.throwIfAborted();
+            if (!isCurrent() || !reply || reply.error || classifyGenerationOutcome(reply)) return;
+            const answer = extractMessageFromData(reply);
+            if (!String(answer ?? '').trim()) return;
+            const reasoningPrefix = promptReasoning.prefixIncomplete && !extractReasoningFromData(reply) ? promptReasoning.prefixReasoningFormatted : '';
+            const limited = limitGenerationProse(answer, maxOutputTokens, power_user.reasoning, reasoningPrefix);
+            return { storySuffix: limited.text };
+        }
         return await finishGenerating().then(onSuccess, onError);
 
         /**
@@ -12355,7 +12463,7 @@ export function stopGeneration() {
  * @param {boolean} isContinue Whether the generation is a continuation. If true, the extension prompts of depth 0 are injected at position 1.
  * @returns {Promise<number[]>} Array of indices where the extension prompts were injected
  */
-async function doChatInject(messages, isContinue) {
+async function doChatInject(messages, isContinue, expandPrompt) {
     const injectedMessages = [];
     let totalInsertedMessages = 0;
     messages.reverse();
@@ -12374,7 +12482,7 @@ async function doChatInject(messages, isContinue) {
         const wrap = false;
 
         for (const role of roles) {
-            const extensionPrompt = String(await getExtensionPrompt(extension_prompt_types.IN_CHAT, i, separator, role, wrap)).trimStart();
+            const extensionPrompt = String(await getExtensionPrompt(extension_prompt_types.IN_CHAT, i, separator, role, wrap, null, expandPrompt)).trimStart();
             const isNarrator = role === extension_prompt_roles.SYSTEM;
             const isUser = role === extension_prompt_roles.USER;
             const name = names[role];
@@ -12558,7 +12666,7 @@ export function triggerAutoContinue(messageChunk, isImpersonate, options = {}) {
     }
 }
 
-export function getBiasStrings(textareaText, type) {
+export function getBiasStrings(textareaText, type, messages = chat) {
     if (type == 'impersonate' || type == 'continue') {
         return { messageBias: '', promptBias: '', isUserPromptBias: false };
     }
@@ -12568,9 +12676,9 @@ export function getBiasStrings(textareaText, type) {
 
     // If user input is not provided, retrieve the bias of the most recent relevant message
     if (!textareaText) {
-        for (let i = chat.length - 1; i >= 0; i--) {
-            const mes = chat[i];
-            if (type === 'swipe' && chat.length - 1 === i) {
+        for (let i = messages.length - 1; i >= 0; i--) {
+            const mes = messages[i];
+            if (type === 'swipe' && messages.length - 1 === i) {
                 continue;
             }
             if (mes && (mes.is_user || mes.is_system || mes.extra?.type === system_message_types.NARRATOR)) {
@@ -12886,6 +12994,7 @@ function setInContextMessages(msgInContextCount, type, preserveLastMessage = fal
  * @property {number} [maxOutputTokens]
  * @property {number} [responseLength]
  * @property {boolean} [preserveReasoningBudget]
+ * @property {number} [temperature] Request-local temperature from 0 to 2 for Chat and Text Completion.
  * @property {boolean} [stream] Request-local streaming override.
  * @property {object|null} [recoveryContext]
  */
@@ -12899,18 +13008,19 @@ function setInContextMessages(msgInContextCount, type, preserveLastMessage = fal
  * @throws {Error|object}
  */
 export async function sendGenerationRequest(type, data, options = {}) {
+    options.validateStoryRoute?.();
     const signal = options.signal ?? abortController.signal;
     setGenerationContext(signal, options.recoveryContext ?? null);
     if (main_api === 'openai') {
         return await sendOpenAIRequest(type, data.prompt, signal, options);
     }
 
-    data = applyGenerationRequestControls(data, { model: main_api === 'koboldhorde' ? horde_settings.models : getGeneratingModel(), ...options });
+    data = withRequestTemperature(main_api, applyGenerationRequestControls(data, { model: main_api === 'koboldhorde' ? horde_settings.models : getGeneratingModel(), ...options }), options.temperature);
     if (main_api === 'koboldhorde') {
         return await generateHorde(data.prompt, data, signal, true);
     }
 
-    return await requestBackendJson(main_api, data, signal);
+    return await requestBackendJson(main_api, data, signal, options.validateStoryRoute);
 }
 
 /**
@@ -12921,11 +13031,12 @@ export async function sendGenerationRequest(type, data, options = {}) {
  * @param {AbortSignal} signal
  * @returns {Promise<any>}
  */
-async function requestBackendJson(api, data, signal) {
+async function requestBackendJson(api, data, signal, validateStoryRoute) {
     const kind = api === 'kobold' ? 'kobold' : api === 'novel' ? 'novel' : 'text';
     const model = kind === 'kobold' ? (api === main_api && online_status !== 'no_connection' ? online_status : '') : data?.model;
     const watch = watchTextBackend({ kind, type: data?.api_type ?? textgen_settings.type, model, data, signal });
     return await watch.run(async () => {
+        validateStoryRoute?.();
         const response = await fetchResumable(getGenerateUrl(api), {
             method: 'POST',
             headers: getRequestHeaders(),
@@ -12953,12 +13064,13 @@ async function requestBackendJson(api, data, signal) {
  * @returns {Promise<any>} Streaming generator
  */
 export async function sendStreamingRequest(type, data, options = {}) {
+    options.validateStoryRoute?.();
     if ((options.signal ?? abortController?.signal)?.aborted) {
         throw new Error('Generation was aborted.');
     }
 
     if (main_api !== 'openai') {
-        data = applyGenerationRequestControls(data, { model: getGeneratingModel(), ...options });
+        data = withRequestTemperature(main_api, applyGenerationRequestControls(data, { model: getGeneratingModel(), ...options }), options.temperature);
     }
     setGenerationContext(streamingProcessor.requestAbortController.signal, options.recoveryContext ?? null);
     // Neconyan: a quiet request reports its own errors, so the backends do not toast them as well.
@@ -14899,7 +15011,7 @@ async function saveChatImmediately(...args) {
             return false;
         }
 
-        const isIntegrityError = errorData?.error === 'integrity' && !force
+        const isIntegrityError = errorData?.error === 'integrity' && !force && !options.createOnly
             && (errorData.roleplay?.source || Number.isSafeInteger(errorData.roleplay?.vacancy));
         if (!isIntegrityError) {
             const errorMessage = typeof errorData?.error === 'string' ? errorData.error : result.statusText;
@@ -19469,11 +19581,11 @@ export function isSwipingAllowed() {
  * @param {ChatMessage} [message=undefined] If undefined, then the message checks will be skipped.
  * @returns {boolean}
  */
-export function isMessageSwipeable(messageId, message = undefined) {
+export function isMessageSwipeable(messageId, message = undefined, prepareSwipes = true) {
     message ??= chat[messageId];
 
     //If the message does not have swipes, create them.
-    if (ensureSwipes(message)) {
+    if (prepareSwipes && ensureSwipes(message)) {
         syncMesToSwipe(messageId);
     }
 
@@ -19522,6 +19634,21 @@ function isDeleteAddSwipeApplicable(messageId, message = chat[messageId], pendin
         Number.isInteger(selectedSwipe) &&
         selectedSwipe >= 0 &&
         selectedSwipe < swipesArray.length;
+}
+
+// Read-only eligibility for the Studio toolbar and its final admission probe.
+export function storySwipeBlockReason(index, message) {
+    const passage = chatElement[0]?.querySelector(`.mes[mesid="${index}"] .mes_block .mes_text`);
+    if (index !== chat.length - 1 || !message || chat[index] !== message || message.is_system
+        || !isMessageSwipeable(index, message, false) || !passage?.getClientRects().length) {
+        return 'Open the last visible model passage to retry it.';
+    }
+    if (message.swipes && (!Array.isArray(message.swipes) || !Number.isInteger(message.swipe_id)
+        || message.swipes[message.swipe_id] !== message.mes)) return 'Save the selected passage version before retrying.';
+    if (!isSwipingAllowed()) return 'Turn on swipes and wait for the current reply to finish.';
+    if (isChatSaving || hasPendingChatSave() || getPendingChatNameCommit()) return 'Wait for the passage to finish saving before retrying.';
+    if (getOverswipeBehavior(index, message) !== OVERSWIPE_BEHAVIOR.REGENERATE) return 'This passage cycles through its existing versions.';
+    return '';
 }
 
 /**
@@ -20546,6 +20673,28 @@ export async function swipe(event, direction, { source, repeated, message = chat
 
     const mesId = Number(forceMesId ?? event?.currentTarget?.closest('.mes')?.getAttribute('mesid') ?? messageIndex ?? chat.length - 1);
 
+    if (generationOptions?.storySwipe) {
+        const validate = () => {
+            generationOptions.validateStoryRoute?.();
+            const reason = storySwipeBlockReason(mesId, message);
+            if (reason) throw new Error(reason);
+        };
+        validate();
+        const preparedNativeRoleplay = await nativeRoleplayWorkflowFor('swipe', generationOptions);
+        validate();
+        if (!preparedNativeRoleplay && generationOptions.connectionProfileId) throw new Error('The saved Story swipe is unavailable. Open a saved solo chat.');
+        if (preparedNativeRoleplay && preparedNativeRoleplay.name !== 'story.swipe') throw new Error('The Story workflow changed.');
+        // The durable effect owns the selected index and final save. Leave the
+        // current alternative, composer and any pending user save untouched.
+        if (preparedNativeRoleplay) {
+            const validateStoryRoute = () => {
+                generationOptions.validateStoryRoute?.();
+                if (isChatSaving || hasPendingChatSave() || getPendingChatNameCommit()) throw new Error('Wait for the passage to finish saving before retrying.');
+            };
+            return Generate('swipe', { ...generationOptions, preparedNativeRoleplay, validateStoryRoute });
+        }
+        generationOptions = { ...generationOptions, skipNativeRoleplay: true, validateStoryRoute: generationOptions.validateBrowserSwipe };
+    }
     if ([SWIPE_SOURCE.DELETE, SWIPE_SOURCE.BACK, SWIPE_SOURCE.AUTO_SWIPE, SWIPE_SOURCE.SLASH_COMMAND, SWIPE_SOURCE.SWIPE_PICKER].includes(source)) {
         console.info(`The ${direction} swipe source on message #${mesId} is ${source}, Most checks have been bypassed. `);
     } else {
@@ -23476,6 +23625,8 @@ jQuery(async function () {
             '#neconyan-chat-link-settings',
             '#neconyan-purrks-popover',
             '#sb-bottom-chat-purrks-btn',
+            // Story Mode's floating selection tools, preview cards and popovers sit over open panes and must not close them on press.
+            '.sbstory-float',
             // Companion windows float beside every drawer and must not close them on press.
             '.ica--cwin',
             '#floatingPrompt',
@@ -23893,7 +24044,7 @@ jQuery(async function () {
     });
 
     $(document).on('click', '.external_import_button, #external_import_button', async () => {
-        const html = await renderTemplateAsync('/scripts/templates/importCharacters.html?v=20261206-scratchpad-button-symmetry', {}, true, true, true);
+        const html = await renderTemplateAsync('/scripts/templates/importCharacters.html?v=20261207-story-studio-i', {}, true, true, true);
         const popup = new Popup(html, POPUP_TYPE.INPUT, '', {
             allowVerticalScrolling: true,
             okButton: $('#popup_template').attr('popup-button-import'),

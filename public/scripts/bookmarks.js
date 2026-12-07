@@ -17,6 +17,7 @@ import {
     saveRoleplayChatRequest,
 } from '../script.js';
 import { humanizedDateTime } from './RossAscends-mods.js';
+import { getPendingChatNameCommit } from './chat-label.js';
 import { getCharacterChatName } from './character-names.js';
 import {
     group_activation_strategy,
@@ -51,7 +52,7 @@ const bookmarkNameToken = 'Checkpoint #';
  * Gets the names of existing chats for the current character or group.
  * @returns {Promise<string[]>} - Returns a promise that resolves to an array of existing chat names.
  */
-async function getExistingChatNames() {
+async function getExistingChatNames(expectedOwner) {
     if (selected_group) {
         const group = groups.find(x => x.id == selected_group);
         if (group && Array.isArray(group.chats)) {
@@ -72,12 +73,14 @@ async function getExistingChatNames() {
 
     const response = await fetch('/api/characters/chats', {
         method: 'POST',
-        headers: getRequestHeaders(),
+        headers: expectedOwner ? { ...getRequestHeaders(), 'X-Neconyan-Account': expectedOwner } : getRequestHeaders(),
         body: JSON.stringify({ avatar_url: character.avatar, simple: true }),
     });
 
+    if (expectedOwner && !response.ok) throw new Error('The chat list could not be verified. Refresh before branching.');
     if (response.ok) {
         const data = await response.json();
+        if (expectedOwner && (!Array.isArray(data) || data.some(file => typeof file?.file_name !== 'string'))) throw new Error('The chat list could not be verified. Refresh before branching.');
         const chats = Object.values(data).map(x => x.file_name.replace('.jsonl', ''));
         return [...chats];
     }
@@ -190,7 +193,7 @@ function getBranchChatSnapshot(mesId, { swipeId = null } = {}) {
 }
 
 // Export is used by Timelines extension. Do not remove.
-export async function createBranch(mesId, { swipeId = null } = {}) {
+export async function createBranch(mesId, { swipeId = null, assertSource, withMetadata, expectedOwner } = {}) {
     if (!chat.length) {
         toastr.warning('The chat is empty.', 'Could not create branch');
         return;
@@ -203,7 +206,7 @@ export async function createBranch(mesId, { swipeId = null } = {}) {
 
     const lastMes = chat[mesId];
     const mainChatName = (getCurrentChatDetails()).sessionName;
-    const newMetadata = { main_chat: mainChatName };
+    const newMetadata = { ...withMetadata, main_chat: mainChatName };
     const selectedSwipeId = swipeId === null ? null : Number(swipeId);
 
     if (selectedSwipeId !== null && (!Number.isInteger(selectedSwipeId) || selectedSwipeId < 0 || selectedSwipeId >= (lastMes?.swipes?.length ?? 0))) {
@@ -218,7 +221,14 @@ export async function createBranch(mesId, { swipeId = null } = {}) {
         cleanName = cleanName.replace(/^Branch #\d+ - /, '');
         return `${cleanName} - Branch #${i}`;
     }
-    const existingChats = await getExistingChatNames();
+    assertSource?.();
+    if (assertSource && !expectedOwner) throw new Error('Sign in before branching this story.');
+    const existingChats = await getExistingChatNames(expectedOwner);
+    if (assertSource) {
+        let naming;
+        while ((naming = getPendingChatNameCommit())) await naming;
+        assertSource();
+    }
     const name = getUniqueName(mainChatName, (x) => existingChats.includes(x), { nameBuilder: buildBranchName });
     if (!name) {
         console.error('Could not generate a unique branch name.');
@@ -226,22 +236,30 @@ export async function createBranch(mesId, { swipeId = null } = {}) {
         return;
     }
 
-    const branchChatSnapshot = getBranchChatSnapshot(mesId, { swipeId: selectedSwipeId });
+    const snapshot = getBranchChatSnapshot(mesId, { swipeId: selectedSwipeId });
+    const branchChatSnapshot = assertSource ? structuredClone(snapshot) : snapshot;
     if (!branchChatSnapshot) {
         toastr.warning('Could not prepare the selected alternative reply for a new branch.', 'Could not create branch');
         return;
     }
 
     try {
+        assertSource?.();
         const didSaveBranch = selected_group
-            ? await saveGroupBookmarkChat(selected_group, name, newMetadata, mesId, branchChatSnapshot, { throwOnError: true })
-            : await saveChat({ chatName: name, withMetadata: newMetadata, mesId, chatData: branchChatSnapshot, throwOnError: true });
+            ? await saveGroupBookmarkChat(selected_group, name, newMetadata, mesId, branchChatSnapshot, { throwOnError: true, ...(assertSource ? { createOnly: true } : {}) })
+            : await saveChat({ chatName: name, withMetadata: newMetadata, mesId, chatData: branchChatSnapshot, throwOnError: true, ...(assertSource ? { createOnly: true } : {}) });
 
         if (!didSaveBranch) {
             return null;
         }
     } catch {
         return null;
+    }
+
+    try {
+        assertSource?.();
+    } catch (error) {
+        throw Object.assign(error, { branchName: name });
     }
 
     // append to branches list if it exists

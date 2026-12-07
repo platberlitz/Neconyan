@@ -1,14 +1,14 @@
 import { resolveGuidanceScale, resolveCfgPrompt } from '../../public/scripts/cfg-prompt-controls.js';
 import Handlebars from 'handlebars';
 import { renderRoleplayStory, formatRoleplayTextMessage, formatRoleplayTextExamples, combineRoleplayTextPrompt } from '../../public/scripts/roleplay-text-format.js';
-import { FORCE_OUTPUT_SEQUENCE, formatInstructModePrompt, formatInstructModeStoryString } from '../../public/scripts/instruct-format.js';
+import { FORCE_OUTPUT_SEQUENCE, formatInstructModeChat, formatInstructModePrompt, formatInstructModeStoryString } from '../../public/scripts/instruct-format.js';
 import { buildRoleplayPromptExtensions, insertWorldInfoExamples } from './roleplay-prompt.js';
 import { roleplayError } from '../roleplay-store.js';
 
 /** Render the final saved text-completion prompt before provider work or token fitting. */
 export function createRoleplayTextPrompt(history, snapshot, material, worldInfo, {
     userName, characterName, groupNames = [], effect = 'append', substitute = value => value,
-    substituteHistory = value => value, memory, contributions = [], records = [], onSections,
+    substituteHistory = value => value, memory, contributions = [], records = [], onSections, quietPrompt,
 } = {}) {
     const context = material.context ?? material.power?.context ?? {
         story_string: snapshot.storyTemplate, story_string_position: snapshot.storyPosition,
@@ -94,14 +94,22 @@ export function createRoleplayTextPrompt(history, snapshot, material, worldInfo,
         const text = formatRoleplayTextMessage(row, { ...format, forceOutputSequence: force });
         return continuing ? text.slice(0, text.lastIndexOf(marker)) : text;
     });
-    if (formatted.length && effect !== 'continue' && (!instruct.enabled || instruct.wrap)) {
+    if (formatted.length && effect !== 'continue' && (!instruct.enabled || (instruct.wrap && quietPrompt === undefined))) {
         formatted[formatted.length - 1] = formatted.at(-1).replace(/\n?$/, '');
     }
-    const tail = effect === 'continue' ? '' : instruct.enabled
+    let tail = effect === 'continue' ? '' : instruct.enabled
         ? formatInstructModePrompt({ name: characterName, name1: userName, name2: characterName,
             customInstruct: instruct, selectedGroup: groupNames.length > 0, promptBias: bias, substitute })
         : bias || (material.power?.always_force_name2 ?? snapshot.alwaysForceName) || groupNames.length || material.backend === 'novel'
             ? `\n${characterName}:` : '';
+    if (quietPrompt !== undefined) {
+        const task = substitute(quietPrompt);
+        const options = { name1: userName, name2: characterName, customInstruct: instruct, substitute };
+        tail = instruct.enabled
+            ? formatInstructModeChat({ ...options, name: userName, mes: task, isNarrator: true })
+                + formatInstructModePrompt({ ...options, name: 'System', isQuiet: true, promptBias: bias })
+            : '\n' + task;
+    }
     if (material.power?.strip_examples) examples = [];
     if (!story.trim() && !examples.some(value => value.trim()) && !injected.some(message => message.content.trim())) {
         throw roleplayError('ROLEPLAY_INVALID', 'The saved Roleplay prompt has no content to send.', 409);
