@@ -34,6 +34,7 @@
 - **Story Mode** now opens in a full-window **Story Studio** with an **Outline & Binder** that switches between **Outline**, **Timelines** and **Archive**, a **Context Budget** footer that can compact old chapters into summaries, **Scene Beats** you can plan and write in place, ten light and dark papers plus a **Font Size** slider under **Paper & Type**, panes you can resize and that stay how you left them on each device, a selection toolbar with a **Rewrite preview** and **Send to Workshop**, **Clarify & Brief** and **Directions** cards above the composer, **Role routing** so continuations, rewrites, beats, the **Workshop** and the **Librarian** can each use their own saved connection and temperature, an **Inspector** with **Codex**, **Workshop**, **Librarian** (continuity checks, memory and a story timeline) and **Prompts & Debug** tabs, **Character Chat** that only knows the story up to a passage you pick, **Read Aloud** and **Illustrate passage** on every passage, a **Story Wizard** that sets up a new story by asking you questions, and **Export** to Markdown, HTML, plain text or a **Story Bundle**; server-side writing that asks to keep a model's reasoning budget now keeps it as well. Switching, branching or renaming a chat keeps archived passages and **Character Chat** conversations with their story. The **Outline** redraws faster in long manuscripts. **Workshop** uses the selected connection, and **Role routing** shows missing connections and presets so you can replace or clear them.
 - **Open Mecha-Kris** on **Home** now uses the same button as **Choose a character**, so it looks right in every **Shell Style**, on phones and desktops and in **Compact** Home.
 - The **Agent changes** and **Companion agents** cards now fold down to a single row with the progress bar and count beside the title (**Hide Agent list**), remembered for later runs, and Roleplay replies written on the server now show the live **Agent changes** card too, through **Combining** to **Done**.
+- Leaving **Story Mode** clears its panels from **Roleplay**, **Home** opens at full width, and other panels keep their keyboard shortcuts while Story is open.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -73,6 +74,7 @@
 - PR #1147 (2026-12-07) `feat(home): add Mecha-Kris as a featured roleplay character`
 - PR #1148 (2026-12-07) `fix(home): give Open Mecha-Kris the Choose a character button`
 - PR #1149 (2026-12-07) `feat(agents): fold progress card and show server Post-Gen progress`
+- PR #1151 (2026-12-07) `fix(story): release studio controls when navigating away`
 
 ## v1.6.2
 
