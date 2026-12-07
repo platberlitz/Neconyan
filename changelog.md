@@ -39,6 +39,7 @@
 - A server-side reply that finishes while you're scrolling on your phone no longer moves the words you're reading.
 - Post-reply **Agents** and **Companions** run again when **Dialogue Colors** fixes or recolours earlier messages while a Roleplay reply is being written, so the reply keeps their changes and **Rerun agents** still works after a recolour.
 - **Relationship Tracker** and companion portraits now show the right picture for a character whose **{{char}}** name differs from their **Display name**, including a tracker entry about another card, and **Dialogue Colors** keeps that character marked **Keep** when **Keep the card's character** is on, in 1-on-1 and group chats.
+- The filter bar behind the search box and category buttons in **Agents** > **Library** no longer shows as a darker rectangle; it blends into the panel in every theme.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -82,6 +83,7 @@
 - PR #1151 (2026-12-07) `fix(story): release studio controls when navigating away`
 - PR #1152 (2026-12-07) `fix(scroll): keep the chat still when a server reply lands mid-scroll`
 - PR #1153 (2026-12-07) `feat: match {{char}} name in tracker portraits and Dialogue Colors`
+- PR #1154 (2026-12-07) `fix(agents): blend the library filter bar into the panel`
 - PR #1155 (2026-12-07) `fix(chat): keep quotes readable on light html cards`
 
 ## v1.6.2
