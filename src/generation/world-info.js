@@ -11,7 +11,8 @@ import { parseSavedWorldInfo } from '../world-info-file.js';
 import { readJsonShared } from '../mewmory/store.js';
 import { getCounter } from '../mewmory/tokens.js';
 import { readRoleplayFile, roleplayError, roleplayHash, roleplaySettingsHash, saveRoleplayAccount, withRoleplayAccount } from '../roleplay-store.js';
-import { assertRoleplaySourceLocked, readRoleplayEntityLocked } from './roleplay-source.js';
+import { assertRoleplaySourceLocked, followRoleplaySourceLocked, readRoleplayEntityLocked } from './roleplay-source.js';
+import { roleplayChatFollowHash } from './roleplay-chat-follow.js';
 import { prepareWorldInfoEntries } from '../../public/scripts/world-info-scan-core.js';
 import { createMacroEnvironment } from '../macros/index.js';
 import { capturedBrowserMacros, mergeBrowserMacros } from '../macros/browser-only.js';
@@ -226,7 +227,7 @@ export function readBoundPathfinderBooks(base, snapshot) {
     if (!snapshot.pathfinder) return {};
     assertRoleplayWorldInfoCurrent(base, snapshot);
     return withRoleplayAccount(base, snapshot.account, lease => {
-        assertRoleplaySourceLocked(lease, snapshot.source);
+        followRoleplaySourceLocked(lease, snapshot.source, { followHash: snapshot.chatFollowHash });
         if (roleplaySettingsHash(readJsonShared(path.join(base.directories.root, 'settings.json'), {})) !== snapshot.settingsHash) {
             throw roleplayError('ROLEPLAY_SOURCE_CHANGED', 'The saved Pathfinder settings changed after the request was accepted.');
         }
@@ -238,7 +239,7 @@ export function readBoundPathfinderBooks(base, snapshot) {
 /** Every bound book's data, read under the same identity checks as the scan, without scanning it. */
 export function readBoundRoleplayBooks(base, snapshot) {
     return withRoleplayAccount(base, snapshot.account, lease => {
-        assertRoleplaySourceLocked(lease, snapshot.source);
+        followRoleplaySourceLocked(lease, snapshot.source, { followHash: snapshot.chatFollowHash });
         if (roleplaySettingsHash(readJsonShared(path.join(base.directories.root, 'settings.json'), {})) !== snapshot.settingsHash) {
             throw roleplayError('ROLEPLAY_SOURCE_CHANGED', 'The saved World Info settings changed after the request was accepted.');
         }
@@ -330,7 +331,7 @@ function selectedBooks(settings, saved, character, avatar, personaLorebook) {
 /** Capture the actual saved book selection before private job admission. */
 export function captureRoleplayWorldInfo(base, account, source, { avatar, maxContext, tokenizer = 'o200k_base', trigger = 'normal', serverPrompt = false,
     agentIds = [], agentContext = false, nativeBindingVersion = 1, promptEffect = null, mediaPolicyVersion = 0, mediaBinding = null,
-    bundledMacros = null, browserMacros = null, groupHears = null }) {
+    bundledMacros = null, browserMacros = null, groupHears = null, followHash = null }) {
     if (![0, 1].includes(mediaPolicyVersion)) throw roleplayError('ROLEPLAY_INVALID', uiText('The page and the server are running different versions. Reload the page, then try again.'), 409);
     if (!['normal', 'continue', 'swipe', 'regenerate'].includes(trigger) || typeof serverPrompt !== 'boolean'
         || groupHears !== null && (!Number.isSafeInteger(groupHears) || groupHears < 0)
@@ -339,7 +340,11 @@ export function captureRoleplayWorldInfo(base, account, source, { avatar, maxCon
         throw roleplayError('ROLEPLAY_INVALID', 'The World Info generation trigger is invalid.', 400);
     }
     return withRoleplayAccount(base, account, lease => {
-        const saved = assertRoleplaySourceLocked(lease, source);
+        // `followHash` lets a recheck follow a save that left the chat's reply input unchanged (see followRoleplaySourceLocked).
+        const followed = followHash ? followRoleplaySourceLocked(lease, source, { followHash })
+            : { saved: assertRoleplaySourceLocked(lease, source), source };
+        const saved = followed.saved;
+        source = followed.source;
         const effect = promptEffect ?? { normal: 'append', regenerate: 'replace', swipe: 'swipe', continue: 'continue' }[trigger];
         // A first speaker answering a line they missed hears it now, as in the page.
         const viewer = groupHears !== null ? { avatar, hears: groupHears } : avatar;
@@ -612,6 +617,7 @@ export function captureRoleplayWorldInfo(base, account, source, { avatar, maxCon
                 [name, { rawHash: value.rawHash, physical: value.physical }])),
             characterFile: path.parse(avatar).name, avatar, maxContext, tokenizer, chat, chatLength: history.length, regex,
             savedChatLength: saved.records.length - 1,
+            chatFollowHash: roleplayChatFollowHash(saved),
             metadata: structuredClone(saved.records[0].chat_metadata ?? {}),
             authorNote,
             global: {
@@ -639,6 +645,7 @@ export function captureRoleplayWorldInfoForAgentScan(base, snapshot) {
         avatar: snapshot.avatar, tokenizer: snapshot.tokenizer, maxContext: 4096, serverPrompt: true, trigger: snapshot.global?.trigger,
         agentIds: snapshot.agents?.forcedIds ?? [], agentContext: snapshot.agentContext ?? false,
         mediaPolicyVersion: snapshot.mediaPolicyVersion ?? 0, mediaBinding: snapshot.mediaBinding ?? null,
+        followHash: snapshot.chatFollowHash ?? null,
     });
     const names = new Set(Object.values(snapshot.names).flat());
     if (roleplayHash(captured.names) !== roleplayHash(snapshot.names) || [...names].some(name =>
@@ -648,6 +655,8 @@ export function captureRoleplayWorldInfoForAgentScan(base, snapshot) {
     }
     return captured;
 }
+
+const ROLEPLAY_FOLLOWED_INPUT_KEYS = Object.freeze(['names', 'settings', 'bookHashes', 'bookEvidence', 'agents', 'settingsHash', 'character', 'chatFollowHash']);
 
 /** Verify named books, scan them with local token counts, and return an immutable result for a job artifact. */
 export function assertRoleplayWorldInfoCurrent(base, snapshot) {
@@ -669,18 +678,27 @@ export function assertRoleplayWorldInfoCurrent(base, snapshot) {
         nativeBindingVersion: Object.hasOwn(snapshot, 'nativeBindingVersion') ? snapshot.nativeBindingVersion : 0,
         mediaPolicyVersion: snapshot.mediaPolicyVersion ?? 0, mediaBinding: snapshot.mediaBinding ?? null,
         groupHears: snapshot.groupHears ?? null,
+        followHash: snapshot.chatFollowHash ?? null,
     });
     // Previously accepted jobs retain their original snapshot shape and write
     // policy; adding the boundary must not invalidate paid work after an update.
     if (!Object.hasOwn(snapshot, 'macroEnhanced')) delete captured.macroEnhanced;
     if (!Object.hasOwn(snapshot, 'groupMembers')) delete captured.groupMembers;
     if (!Object.hasOwn(snapshot, 'groupHistoryRestricted')) delete captured.groupHistoryRestricted;
+    if (!Object.hasOwn(snapshot, 'chatFollowHash')) delete captured.chatFollowHash;
     if (!Object.hasOwn(snapshot, 'macroPolicyVersion')) {
         delete captured.macroPolicyVersion;
         delete captured.browserMacros;
         delete captured.browserMacroSyntax;
     }
-    if (roleplayHash(captured) !== roleplayHash(snapshot)) {
+    // After a followed save (for example Dialogue Colors recolouring an earlier message) the chat-derived parts
+    // differ only in display markup and later steps read the saved chat again, so the account inputs and the
+    // chat's reply input still bind the reply.
+    const followed = captured.source.revision !== snapshot.source.revision || captured.source.rawHash !== snapshot.source.rawHash;
+    const bound = value => followed
+        ? Object.fromEntries(ROLEPLAY_FOLLOWED_INPUT_KEYS.map(key => [key, value[key] ?? null]))
+        : value;
+    if (roleplayHash(bound(captured)) !== roleplayHash(bound(snapshot))) {
         // This snapshot binds the whole reply, including settings and Agents,
         // even when no lorebooks are selected. Name the input that changed.
         const changed = key => roleplayHash(captured[key] ?? null) !== roleplayHash(snapshot[key] ?? null);
@@ -700,7 +718,7 @@ export async function prepareRoleplayWorldInfo(base, snapshot, { random = Math.r
     if (!capturedNow) assertRoleplayWorldInfoCurrent(base, snapshot);
     let records;
     const selected = withRoleplayAccount(base, snapshot.account, lease => {
-        records = assertRoleplaySourceLocked(lease, snapshot.source).records;
+        records = followRoleplaySourceLocked(lease, snapshot.source, { followHash: snapshot.chatFollowHash }).saved.records;
         const character = readRoleplayEntityLocked(lease, 'character', snapshot.avatar);
         if (character.instanceId !== snapshot.character.instanceId || character.revision !== snapshot.character.revision
             || character.rawHash !== snapshot.character.rawHash) {

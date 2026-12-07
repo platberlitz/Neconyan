@@ -15,7 +15,9 @@
  */
 import { acceptJob, getJob } from './jobs/store.js';
 import { readArtifact } from './jobs/artifacts.js';
-import { assertRoleplaySourceLocked, captureRoleplayMessage, captureRoleplayRange, captureRoleplayStorageSourceLocked } from './generation/roleplay-source.js';
+import { assertRoleplaySourceLocked, captureRoleplayMessage, captureRoleplayRange, captureRoleplayStorageSourceLocked,
+    followRoleplaySourceLocked } from './generation/roleplay-source.js';
+import { roleplayChatFollowHash } from './generation/roleplay-chat-follow.js';
 import { commitSingleChatWriteLocked } from './roleplay-lifecycle.js';
 import { applyCaptionRecords } from './generation/caption-records.js';
 import { applyAgentCompletionRecords } from './generation/agent-completion-records.js';
@@ -248,7 +250,7 @@ export function previewRoleplayWorkflowEffect(lease, { source, effect, output, r
     if (job.owner !== scope.owner || roleplayHash(job.intent) !== roleplayHash({ ...job.intent, source, effect, request })) {
         throw roleplayError('ROLEPLAY_WORKFLOW_INVALID', 'The saved workflow candidate changed.', 409);
     }
-    const saved = assertRoleplaySourceLocked(lease, source, { effect });
+    const { saved } = followRoleplaySourceLocked(lease, source, { effect, followHash: request?.worldInfo?.chatFollowHash });
     return effectRecords(saved.records, source, effect, output, request, job, scope.directories, proofOutput);
 }
 
@@ -303,7 +305,7 @@ function candidateOwnershipLocked(lease, operationKey, jobId) {
             intent: { effect, source, request } })) {
         throw roleplayError('ROLEPLAY_JOB_REJECTED', 'The candidate is not owned by this accepted workflow.', 409);
     }
-    assertRoleplaySourceLocked(lease, source, { effect });
+    followRoleplaySourceLocked(lease, source, { effect, followHash: request?.worldInfo?.chatFollowHash });
     return { receipt, job, scope };
 }
 
@@ -348,19 +350,25 @@ export function completeRoleplayCandidateJob(base, account, { operationKey, jobI
     });
 }
 
-/** The effect's anchor must still hold; unrelated later edits elsewhere are allowed only where the anchor permits. */
-function assertAnchor(saved, source, effect) {
+/**
+ * The effect's anchor must still hold; unrelated later edits elsewhere are allowed only where the anchor permits.
+ * With `followHash`, an append or replacement follows a save that left the accepted chat's reply input
+ * unchanged, such as Dialogue Colors recolouring an earlier reply.
+ */
+function assertAnchor(saved, source, effect, { followHash = null } = {}) {
     const changed = () => roleplayError('ROLEPLAY_SOURCE_CHANGED', 'The chat has moved on since this reply was requested, so the reply was not saved.');
     if (saved.instanceId !== source.instanceId) throw changed();
+    const followed = () => typeof followHash === 'string' && roleplayChatFollowHash(saved) === followHash;
     if (effect === 'append' || effect === 'notebook') {
-        if (saved.rawHash !== source.rawHash) throw changed();
+        if (saved.rawHash !== source.rawHash && !(effect === 'append' && followed())) throw changed();
         return;
     }
     try {
         const current = effect === 'replace' ? captureRoleplayRange(saved.records, source.range)
             : captureRoleplayMessage(saved.records, source.message.index);
         const expected = effect === 'replace' ? source.range : source.message;
-        if (JSON.stringify(current) !== JSON.stringify(expected)) throw changed();
+        const bound = value => effect === 'replace' && followed() ? { start: value.start, count: value.count, recordsHash: value.recordsHash } : value;
+        if (JSON.stringify(bound(current)) !== JSON.stringify(bound(expected))) throw changed();
     } catch (error) {
         if (error.code === 'ROLEPLAY_INVALID') throw changed();
         throw error;
@@ -382,7 +390,7 @@ function closeReceipt(lease, keyHash, result) {
  * Apply a finished job's output. `account` is the stamp saved in the job's
  * intent, so a callback after a reset is refused as ROLEPLAY_ACCOUNT_CHANGED.
  */
-export function applyRoleplayJobEffect(base, account, { operationKey, jobId, output }, host, { hiding = null } = {}) {
+export function applyRoleplayJobEffect(base, account, { operationKey, jobId, output }, host, { hiding = null, followChatSaves = false } = {}) {
     assertOperationKey(operationKey);
     return withRoleplayAccount(base, account, lease => {
         confirmRoleplayAccount(lease);
@@ -411,7 +419,7 @@ export function applyRoleplayJobEffect(base, account, { operationKey, jobId, out
             throw roleplayError('ROLEPLAY_SOURCE_MISSING', 'The chat this reply belongs to no longer exists.', 404);
         }
         const captured = captureRoleplayStorageSourceLocked(lease, resource.locator);
-        assertAnchor(captured.saved, source, effect);
+        assertAnchor(captured.saved, source, effect, { followHash: followChatSaves ? request?.worldInfo?.chatFollowHash : null });
         const hidden = applyOverflowHiding(effectRecords(captured.saved.records, source, effect, output, request, job, scope.directories), hiding, resource.locator);
         // The admission reservation covers this write's pending record; hand it over.
         receipt.reservedReceiptBytes = RECEIPT_RESERVE_BYTES;

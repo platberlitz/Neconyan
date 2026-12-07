@@ -7926,6 +7926,15 @@ describe('in-chat agent post-processing runner', () => {
         expect(runner.isMessageTargetCurrent(chat[0], state)).toBe(false);
     });
 
+    test('Dialogue Colours fixing a model\'s own colour tags is still a colour-only change', async () => {
+        const runner = await import('../public/scripts/extensions/in-chat-agents/agent-runner.js');
+        const written = '<font color=red>&quot;Hello there.&quot;</font> Nova waved.\n[COLOR:Nova=red]';
+        const fixed = '<font color="#d96a9e">"Hello there."</font> Nova waved.\n[COLORS:Nova=#d96a9e]';
+        expect(runner.isDialogueColourOnlyChange(written, fixed)).toBe(true);
+        expect(runner.isDialogueColourOnlyChange('<font color=\'#abc\'>Hi</font>', 'Hi ')).toBe(true);
+        expect(runner.isDialogueColourOnlyChange(written, fixed.replace('Nova waved', 'Nova left'))).toBe(false);
+    });
+
     test('starts a real successor generation even while an older raw retrieval is internally guarded', async () => {
         usePathfinderAgent();
         const runner = await import('../public/scripts/extensions/in-chat-agents/agent-runner.js');

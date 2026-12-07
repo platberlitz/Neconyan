@@ -10,6 +10,7 @@ import { chatPatchMismatch, parseChatHeaderBytes } from '../chat-patch.js';
 import { read as readCharacterCard } from '../character-card-parser.js';
 import { TavernCardValidator } from '../validator/TavernCardValidator.js';
 import { canonicalSha256, isStrictJsonTree } from '../jobs/store.js';
+import { roleplayChatFollowHash } from './roleplay-chat-follow.js';
 import { inspectRoleplayFileStat, readRoleplayFile, roleplayAvatarOwner, validRoleplayAvatar, roleplayError, roleplayHash, roleplayLease, roleplayPathKey, saveRoleplayAccount, withRoleplayAccountLock } from '../roleplay-store.js';
 
 export { roleplayPathKey } from '../roleplay-store.js';
@@ -624,6 +625,36 @@ export function assertRoleplaySourceLocked(lease, source, { effect, keepFile = f
         throw error;
     }
     return captured.saved;
+}
+
+/**
+ * Check a reply's chat like {@link assertRoleplaySourceLocked}, but follow a save that leaves what the reply
+ * reads unchanged: Dialogue Colors recolouring a message or writing its chat metadata, or a Companion card
+ * being opened. `followHash` is {@link roleplayChatFollowHash} of the chat the reply was accepted from; a save
+ * that edits words, switches a swipe or adds, removes or replaces a message still throws. A replacement also
+ * follows a recolour before or after its range, but not one of the messages it replaces.
+ */
+export function followRoleplaySourceLocked(lease, source, { effect, followHash } = {}) {
+    try {
+        return { saved: assertRoleplaySourceLocked(lease, source, { effect }), source };
+    } catch (error) {
+        if (error?.code !== 'ROLEPLAY_SOURCE_CHANGED' || !['chat-saved', 'range'].includes(error.reason)
+            || (error.reason === 'range') !== Boolean(source.range)
+            || typeof followHash !== 'string' || source.kind === 'storage') throw error;
+        const locator = effect ? roleplayLease(lease).state.resources[source.instanceId]?.locator : source.locator;
+        if (!locator) throw error;
+        const saved = readRoleplayChatLocked(lease, locator, { enrolMissing: false });
+        if (roleplayChatFollowHash(saved) !== followHash) throw error;
+        let range;
+        try {
+            range = source.range ? captureRoleplayRange(saved.records, source.range) : undefined;
+        } catch {
+            throw error;
+        }
+        if (range && range.recordsHash !== source.range.recordsHash) throw error;
+        const followed = { ...source, revision: saved.revision, rawHash: saved.rawHash, ...(range ? { range } : {}) };
+        return { saved: assertRoleplaySourceLocked(lease, followed, { effect }), source: followed };
+    }
 }
 
 export function assertRoleplaySource(scope, source) {

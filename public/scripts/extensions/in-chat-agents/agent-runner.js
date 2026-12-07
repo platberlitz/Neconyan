@@ -375,11 +375,19 @@ export function captureMessageTargetState(message, messageIndex = chat.indexOf(m
 }
 
 // Dialogue Colours can recolour a reply while its agents are running. Only colour markup
-// is ignored; a real text edit still invalidates the pending rewrite.
+// is ignored; a real text edit still invalidates the pending rewrite. When it fixes a reply it
+// may also rewrite a model's own colour tags (`<font color=red>`, a `[COLOR:` line) and quote
+// entities, so this matches the server's rule in src/generation/roleplay-chat-follow.js.
 export function isDialogueColourOnlyChange(before, after) {
     if (typeof before !== 'string' || typeof after !== 'string' || before === after) return false;
-    const plain = value => value.replace(/<font\s+color=["']#[0-9a-f]{6}["']\s*>|<\/font>/gi, '')
-        .replace(/\s*\[COLORS:(?:[^\]\n]*)\]/gi, '');
+    const plain = value => value.replace(/<\/?font\b[^>]*>/gi, '')
+        .replace(/\s*\[COLORS?:[^\]\n]*\]/gi, '')
+        .replace(/&(?:quot|#34|#x22);/gi, '"')
+        .replace(/&(?:apos|#39|#x27);/gi, '\'')
+        .replace(/&lt;/gi, '<')
+        .replace(/&gt;/gi, '>')
+        .replace(/&amp;/gi, '&')
+        .trim();
     return plain(before) === plain(after);
 }
 

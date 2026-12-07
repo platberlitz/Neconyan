@@ -1,0 +1,1 @@
+Post-reply **Agents** and **Companions** run again when **Dialogue Colors** fixes or recolours earlier messages while a Roleplay reply is being written, so the reply keeps their changes and **Rerun agents** still works after a recolour.
