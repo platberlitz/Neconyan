@@ -1,4 +1,4 @@
-/* global window, document */
+/* global window, document, getComputedStyle, requestAnimationFrame */
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { isolateSettingsSaves, trackNavigationErrors } from './chat-scroll-regression-helpers.js';
@@ -874,6 +874,129 @@ for (const width of [1280, 393]) {
                 return count;
             });
             expect(cardsUnderBar).toBe(0);
+        });
+    });
+}
+
+async function libraryFilterBarGeometry(page) {
+    return page.evaluate(() => {
+        const rect = selector => {
+            const box = document.querySelector(selector).getBoundingClientRect();
+            return { top: box.top, bottom: box.bottom, left: box.left, width: box.width };
+        };
+        const search = rect('#ica--settings .ica--template-browser .ica--template-search');
+        const hit = document.elementFromPoint(search.left + search.width / 2, search.top + 3);
+        const bar = document.querySelector('#ica--settings .ica--template-filter-bar');
+        return {
+            tabsBottom: rect('#ica--settings .ica--workspace-tabs').bottom,
+            barTop: rect('#ica--settings .ica--template-filter-bar').top,
+            searchTop: search.top,
+            searchWidth: search.width,
+            searchHitSelf: !!hit && hit.closest('.ica--template-search') !== null,
+            barPosition: getComputedStyle(bar).position,
+            inset: bar.style.getPropertyValue('--ica--library-filter-inset'),
+        };
+    });
+}
+
+async function scrollLibrary(page, list, panel) {
+    await page.evaluate(([list, panel]) => {
+        const clamp = (element, value) => value === 'end' ? element.scrollHeight - element.clientHeight : value;
+        document.querySelector('#ica--settings .ica--template-browser').scrollTop = clamp(document.querySelector('#ica--settings .ica--template-browser'), list);
+        document.querySelector('#sb-shell-panel-left-agents .sb-shell-panel-scroller').scrollTop = clamp(document.querySelector('#sb-shell-panel-left-agents .sb-shell-panel-scroller'), panel);
+    }, [list, panel]);
+}
+
+// The offset is applied on the animation frame after the scroll or resize event, so wait until the
+// bar stops moving instead of trusting a fixed number of frames.
+async function settleLibraryFilterBar(page) {
+    await expect.poll(() => page.evaluate(async () => {
+        const read = () => Math.round(document.querySelector('#ica--settings .ica--template-filter-bar').getBoundingClientRect().top * 10) / 10;
+        const first = read();
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return first === read();
+    }), { message: 'the Library filter bar is still moving' }).toBe(true);
+}
+
+async function setCompactMode(page, enabled) {
+    await page.evaluate(on => {
+        if (on) {
+            document.documentElement.dataset.sbCompactMode = 'true';
+            document.body.classList.add('sb-compact-mode');
+        } else {
+            delete document.documentElement.dataset.sbCompactMode;
+            document.body.classList.remove('sb-compact-mode');
+        }
+    }, enabled);
+}
+
+async function expectLibrarySearchBelowTabs(page) {
+    const geometry = await libraryFilterBarGeometry(page);
+    expect(geometry.barPosition).toBe('sticky');
+    expect(geometry.searchWidth).toBeGreaterThan(100);
+    expect(geometry.searchTop, `search box top ${geometry.searchTop} against tab row bottom ${geometry.tabsBottom}`).toBeGreaterThanOrEqual(geometry.tabsBottom);
+    expect(geometry.searchHitSelf, 'the tab row covers the search box').toBe(true);
+    return geometry;
+}
+
+for (const compact of [false, true]) {
+    test.describe(`Agents Library filter bar while scrolling ${compact ? 'in Compact Mode' : 'on desktop'}`, () => {
+        test.use({ viewport: { width: 1280, height: 900 } });
+
+        test('the search box stays below the sticky workspace tabs', async ({ page }, info) => {
+            await openAgents(page);
+            try {
+                await setCompactMode(page, compact);
+                await page.locator('#ica--settings .ica--workspace-tab[data-workspace-view="library"]').click();
+                await expect(page.locator('#ica--settings .ica--template-search')).toBeVisible();
+                for (const viewport of [{ width: 1101, height: 900 }, { width: 1280, height: 900 }, { width: 1600, height: 900 }, { width: 1280, height: 700 }]) {
+                    await page.setViewportSize(viewport);
+                    await scrollLibrary(page, 0, 0);
+                    await settleLibraryFilterBar(page);
+                    const resting = await expectLibrarySearchBelowTabs(page);
+                    expect(resting.barTop).toBeGreaterThan(resting.tabsBottom);
+
+                    // Scrolling only the template list leaves the resting layout alone.
+                    await scrollLibrary(page, 420, 0);
+                    await settleLibraryFilterBar(page);
+                    expect((await expectLibrarySearchBelowTabs(page)).barTop).toBeCloseTo(resting.barTop, 0);
+
+                    // Wheel scrolling carries on into the workspace panel once the list reaches its end.
+                    for (const [list, panel] of [[420, 200], [420, 'end'], ['end', 'end'], [420, 120], ['end', 'end']]) {
+                        await scrollLibrary(page, list, panel);
+                        await settleLibraryFilterBar(page);
+                        await expectLibrarySearchBelowTabs(page);
+                    }
+                    await capture(page, info, `library-scrolled-${viewport.width}x${viewport.height}`);
+
+                    // Scrolling back up restores the resting position exactly.
+                    await scrollLibrary(page, 0, 0);
+                    await settleLibraryFilterBar(page);
+                    const restored = await expectLibrarySearchBelowTabs(page);
+                    expect(restored.barTop).toBeCloseTo(resting.barTop, 0);
+                    expect(restored.searchTop).toBeCloseTo(resting.searchTop, 0);
+                    expect(restored.inset).toBe('');
+                }
+
+                // Switching Compact Mode while the panel is scrolled changes the tab row height without a scroll event.
+                await scrollLibrary(page, 420, 'end');
+                await setCompactMode(page, !compact);
+                await settleLibraryFilterBar(page);
+                await expectLibrarySearchBelowTabs(page);
+                await setCompactMode(page, compact);
+                await settleLibraryFilterBar(page);
+                await expectLibrarySearchBelowTabs(page);
+
+                // At narrow widths the bar scrolls away with the list and carries no offset.
+                await page.setViewportSize({ width: 1000, height: 900 });
+                await scrollLibrary(page, 420, 'end');
+                await settleLibraryFilterBar(page);
+                const narrow = await libraryFilterBarGeometry(page);
+                expect(narrow.barPosition).toBe('static');
+                expect(narrow.inset).toBe('');
+            } finally {
+                await setCompactMode(page, false);
+            }
         });
     });
 }
