@@ -272,14 +272,17 @@ function startLibrarian() {
         updateSettings: patch => api.updateSettings(patch),
         getRoleBinding: role => api.getRoleBinding(role),
         isBusy: () => api.isBusy(),
-        getLoreEntries: () => codex.getLoreEntries(),
+        isStoryActive: () => document.body.classList.contains('sbstory'),
+        buildRoleSystem: api.buildRoleSystem,
+        getLoreEntries: options => codex.getLoreEntries(options),
+        getTargetBook: () => codex.targetBook(),
         getMemoryText: async () => (typeof hooks().getMemoryContext === 'function' ? hooks().getMemoryContext() : ''),
         getSummariesBefore: mesId => summariesForCutoff(mesId),
         getChapterSummaries: () => compaction.getSummaries().map(summary => ({ title: summary.title, text: summary.text, mesId: summary.toAnchor })),
         onFixPassage: (mesId, suggestedFix) => fixPassage(mesId, suggestedFix),
         onJumpToPassage: (mesId) => document.querySelector(`#chat .mes[mesid="${Number(mesId)}"]`)?.scrollIntoView({ block: 'center' }),
         renderMemory: container => codex.renderMemoryPanel(container),
-        onLoreChanged: () => codex.onChatChanged?.(),
+        onLoreChanged: () => codex.refreshCodexData({ fresh: true }),
         toast,
     });
 }
@@ -349,7 +352,7 @@ export function installStudioWiring({ getWorkshop } = {}) {
 export function refreshStudioWiring() {
     if (!state.installed) return;
     try {
-        mountTray();
+        if (api.isEnabled()) mountTray();
         mountBudget();
         state.media?.renderIllustrations?.();
     } catch (error) {
@@ -357,11 +360,18 @@ export function refreshStudioWiring() {
     }
 }
 
+export function disposeStoryTray() {
+    state.traySection = null;
+    unmountTray();
+}
+
 /** The open chat changed: per-chat panels draw again. */
 export function studioChatChanged() {
     if (!state.installed) return;
+    disposeStoryTray();
+    if (api.isEnabled()) mountTray();
+    void state.librarian?.refresh?.();
     redrawBudget();
-    setPrewriteSection(null);
     state.wizard?.closeStoryWizard?.();
 }
 

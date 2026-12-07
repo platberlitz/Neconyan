@@ -15,6 +15,7 @@ import {
     extension_prompts,
     extractMessageFromData,
     Generate,
+    willRunNativeRoleplayWorkflow,
     generateQuietPrompt,
     getCharacters,
     getCurrentChatId,
@@ -69,6 +70,8 @@ import {
     refreshSwipeButtons,
     swipe,
     isSwipingAllowed,
+    storySwipeBlockReason,
+    guardActiveStoryRewrite,
     swipeState,
     ensureMessageMediaIsArray,
     getMediaDisplay,
@@ -162,6 +165,7 @@ export function getContext() {
         deleteLastMessage,
         deleteMessage,
         generate: Generate,
+        willRunNativeRoleplayWorkflow,
         generationSupportsRequestControls: true,
         /**
          * True when `generate` and `generateRaw` send a one-request `temperature` on the active connection
@@ -229,6 +233,7 @@ export function getContext() {
         /** @deprecated Use loader.hide instead. */
         hideLoader,
         mainApi: main_api,
+        guardActiveStoryRoute: guardActiveStoryRewrite,
         extensionSettings: extension_settings,
         get vectors() {
             return globalThis.SillyTavern?.vectors ?? null;
@@ -297,6 +302,7 @@ export function getContext() {
             hide: hideSwipeButtons,
             refresh: refreshSwipeButtons,
             isAllowed: isSwipingAllowed,
+            storyBlockReason: storySwipeBlockReason,
             state: () => swipeState,
         },
         variables: {

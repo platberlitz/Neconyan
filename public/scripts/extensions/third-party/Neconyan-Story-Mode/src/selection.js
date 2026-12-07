@@ -221,7 +221,8 @@ export function readEditorSelection(textarea = document.getElementById('curEditT
     if (end <= start) return null;
     const text = textarea.value.slice(start, end);
     if (!text.trim()) return null;
-    return { surface: 'editor', index: mesIndex(textarea.closest('.mes[mesid]')), start, end, text, value: textarea.value, textarea };
+    const selection = { surface: 'editor', index: mesIndex(textarea.closest('.mes[mesid]')), start, end, text, value: textarea.value, textarea };
+    return { ...selection, target: api.captureRewriteTarget(selection) };
 }
 
 /**
@@ -252,6 +253,7 @@ export function readChatSelection(selection = globalThis.getSelection?.()) {
     return {
         surface: 'chat', index, start: raw.start, end: raw.end, text: value.slice(raw.start, raw.end),
         value, rect: range.getBoundingClientRect(),
+        target: api.captureRewriteTarget({ surface: 'chat', index, start: raw.start, end: raw.end, value }),
     };
 }
 
@@ -397,6 +399,7 @@ function buildToolbar() {
     toolbarExtra.className = 'sbstory-toolbar-extra';
     toolbarStatus = document.createElement('span');
     toolbarStatus.className = 'sbstory-tstatus';
+    toolbarStatus.id = 'sbstory-selection-status';
     toolbarStatus.setAttribute('role', 'status');
     toolbarUndo = button('Undo', { title: 'Put the last replaced passage back', className: 'sbstory-undo', onClick: () => void undoLast() });
     toolbarStop = button('Stop', { title: 'Stop waiting for the rewrite', className: 'sbstory-stop', onClick: cancel });
@@ -582,10 +585,12 @@ function renderToolbar() {
     if (!toolbar) return;
     const running = job !== null;
     const waiting = !running && api.isBusy();
+    const { available, reason } = api.storyRewriteAvailability(current?.target);
     if (running || waiting) closeMore();
     for (const [kind, node] of toolbarChips) {
         node.setAttribute('aria-pressed', String(kind === 'more' ? isFloatOpen(more) : kind === opener));
-        node.disabled = running || waiting;
+        node.disabled = running || waiting || !available;
+        node.setAttribute('aria-describedby', toolbarStatus.id);
     }
     if (toolbarWorkshop) {
         toolbarWorkshop.hidden = !sendToWorkshop;
@@ -596,7 +601,7 @@ function renderToolbar() {
         toolbarExtra.replaceChildren();
         renderExtra();
     }
-    toolbarStatus.textContent = running ? `Working on the ${job.label.toLowerCase()}...` : (waiting ? 'Wait for the current reply to finish.' : statusText);
+    toolbarStatus.textContent = running ? `Working on the ${job.label.toLowerCase()}...` : (reason || (waiting ? 'Wait for the current reply to finish.' : statusText));
     toolbarStop.hidden = !running;
     toolbarUndo.hidden = !(current && !isEditorSurface(current) && !running && !waiting && Boolean(api.canUndoSelectionEdit?.()));
 }
@@ -735,6 +740,7 @@ function schedule(delay = 0) {
 export async function run(kind, { tone = '', instruction: text = instruction } = {}) {
     const selection = current;
     if (job || !selection || !PRESET_BY_KIND.has(kind)) return;
+    if (!selection.target || !api.storyRewriteAvailability(selection.target).available) { renderToolbar(); return; }
     const params = transformParams(kind, { tone, instruction: text });
     if (kind === 'custom' && !params.instruction) {
         statusText = 'Write an instruction first.';
@@ -758,9 +764,9 @@ export async function run(kind, { tone = '', instruction: text = instruction } =
     placeToolbar();
     try {
         const result = await api.transformSelection({
-            ...params, value: selection.value, start: selection.start, end: selection.end, signal: request.controller.signal,
+            ...params, value: selection.value, start: selection.start, end: selection.end, target: selection.target, signal: request.controller.signal,
         });
-        if (job !== request) return;
+        if (job !== request || !api.rewriteTargetCurrent(selection.target)) return;
         const version = makeVersion(result, params);
         if (!version.text) {
             statusText = 'Nothing came back. Try again.';
@@ -785,10 +791,10 @@ export async function run(kind, { tone = '', instruction: text = instruction } =
 }
 
 /** Stops the running rewrite and closes the preview. No text is replaced. */
-export function cancel() {
+export function cancel(reason = 'user-stop') {
     const request = job;
     job = null;
-    request?.controller.abort();
+    request?.controller.abort(typeof reason === 'string' ? reason : 'user-stop');
     if (request) api.setTransformBusy(false);
     dismissPreview();
     statusText = request ? 'Stopped. No text was replaced.' : statusText;
@@ -869,6 +875,9 @@ async function copyVersion(node) {
 function renderPreview() {
     const version = versions[versionIndex];
     const count = versions.length;
+    const availability = api.storyRewriteAvailability(previewSelection?.target);
+    preview.querySelector('.sbstory-diff-again').disabled = !availability.available;
+    preview.querySelector('.sbstory-diff-availability').textContent = availability.reason;
     preview.querySelector('.sbstory-diff-title').textContent = versionLabel(version, versionIndex, count);
     const stats = diffStats(versionDiff(previewSelection?.text, version));
     preview.querySelector('.sbstory-diff-stats').textContent = `${stats.added} added, ${stats.removed} removed`;
@@ -907,11 +916,14 @@ function buildPreview() {
     const actions = document.createElement('div');
     actions.className = 'sbstory-diff-actions';
     actions.append(
-        button('Try Again', { title: 'Write another version of the same selection', className: 'sbstory-diff-again', onClick: () => void retry() }),
+        button('Try Again', { title: 'Write another version of the same selection', className: 'sbstory-diff-again', attrs: { 'aria-describedby': 'sbstory-diff-availability' }, onClick: () => void retry() }),
         button('Cancel', { className: 'sbstory-diff-cancel', onClick: dismissPreview }),
         button('Accept', { title: 'Replace the selection with this version', className: 'sbstory-diff-accept', onClick: () => void accept() }),
     );
-    preview.append(head, tools, body, actions);
+    const availability = document.createElement('div');
+    availability.className = availability.id = 'sbstory-diff-availability';
+    availability.setAttribute('role', 'status');
+    preview.append(head, tools, body, actions, availability);
 }
 
 /** Moves through the alternative versions. */
@@ -955,6 +967,10 @@ export async function accept() {
     const target = previewSelection;
     const text = acceptedText(version, target?.text);
     if (!target || !text) return;
+    if (!api.rewriteTargetCurrent(target.target)) {
+        api.toast('info', 'The passage changed. Select it again.');
+        return;
+    }
     if (acceptMethod(target.surface) === 'editor') {
         const textarea = document.getElementById('curEditTextarea');
         if (!textarea || textarea.value !== target.value) {
@@ -982,7 +998,7 @@ export async function accept() {
     accepting = true;
     let change;
     try {
-        change = await api.applySelectionEdit({ index: target.index, start: target.start, end: target.end, replacement: text, expected: target.text });
+        change = await api.applySelectionEdit({ index: target.index, start: target.start, end: target.end, replacement: text, expected: target.text, target: target.target });
     } catch (error) {
         // The passage is already back as it was; the preview stays so Accept can be tried again.
         statusText = `${error?.message?.trim() || 'The change was not saved.'} The passage is unchanged.`;
@@ -1048,6 +1064,10 @@ export function mount() {
     listeners = new AbortController();
     const { signal } = listeners;
     const settle = () => schedule(coarsePointer() ? TOUCH_SETTLE_MS : 0);
+    globalThis.addEventListener?.('sbstory:role-routing-changed', () => {
+        if (isFloatOpen(toolbar)) renderToolbar();
+        if (isFloatOpen(preview)) renderPreview();
+    }, { signal });
     document.addEventListener('selectionchange', settle, { signal });
     for (const type of ['mouseup', 'touchend', 'keyup', 'select']) {
         document.addEventListener(type, settle, { capture: true, passive: type !== 'keyup', signal });
@@ -1073,7 +1093,7 @@ export function mount() {
 export function applyState(enabled) {
     if (!mounted) return;
     if (!enabled) {
-        cancel();
+        cancel('source-changed');
         hideToolbar();
         hideNotice();
         lastSelection = null;
@@ -1084,7 +1104,7 @@ export function applyState(enabled) {
 
 /** Another chat is open: forget this chat's selection, versions and running rewrite. */
 export function reset() {
-    cancel();
+    cancel('source-changed');
     hideToolbar();
     hideNotice();
     lastSelection = null;

@@ -32,7 +32,7 @@ export function withRequestTemperature(api, data, temperature) {
 
 /**
  * The temperature one Generate call really sends, or null when it keeps the saved one.
- * A server workflow reads it only as a Story passage with a saved connection profile
+ * A server workflow reads it for a Story passage or Story swipe
  * (`storyConnectionFields`); the browser path reads it on the active Chat or Text
  * Completion connection.
  * @param {string} api The main API
@@ -45,7 +45,7 @@ export function appliedRequestTemperature(api, temperature, native = null) {
     if (value === null) return null;
     if (native) {
         const profile = typeof native.connectionProfileId === 'string' ? native.connectionProfileId.trim() : '';
-        return native.name === 'story.passage' && profile ? value : null;
+        return ['story.passage', 'story.swipe'].includes(native.name) && (profile || activeConnectionTakesTemperature(api)) ? value : null;
     }
     return activeConnectionTakesTemperature(api) ? value : null;
 }

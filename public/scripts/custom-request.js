@@ -137,17 +137,21 @@ export class TextCompletionService {
      * @returns {Promise<ExtractedData | (() => AsyncGenerator<StreamResponse>)>} If not streaming, returns extracted data; if streaming, returns a function that creates an AsyncGenerator
      * @throws {Error}
      */
-    static async sendRequest(data, extractData = true, signal = null) {
+    static async sendRequest(data, extractData = true, signal = null, validateStoryRoute = null) {
         if (data.service_tier === '') delete data.service_tier;
         const watch = watchTextBackend({ kind: 'text', type: data.api_type, model: data.model, data, signal });
-        if (!data.stream) {
-            const response = await watch.run(() => fetchResumable(getGenerateUrl(this.TYPE), {
+        const send = url => watch.run(() => {
+            validateStoryRoute?.();
+            return fetchResumable(url, {
                 method: 'POST',
                 headers: getRequestHeaders(),
                 cache: 'no-cache',
                 body: JSON.stringify(data),
                 signal: signal ?? new AbortController().signal,
-            }));
+            });
+        });
+        if (!data.stream) {
+            const response = await send(getGenerateUrl(this.TYPE));
 
             let json;
             try {
@@ -181,13 +185,7 @@ export class TextCompletionService {
             };
         }
 
-        const response = await watch.run(() => fetchResumable('/api/backends/text-completions/generate', {
-            method: 'POST',
-            headers: getRequestHeaders(),
-            cache: 'no-cache',
-            body: JSON.stringify(data),
-            signal: signal ?? new AbortController().signal,
-        }));
+        const response = await send('/api/backends/text-completions/generate');
 
         if (!response.ok) {
             const text = await response.text();
@@ -275,7 +273,7 @@ export class TextCompletionService {
      * @throws {Error}
      */
     static async processRequest(requestData, options = {}, extractData = true, signal = null) {
-        const { presetName, instructName } = options;
+        const { presetName, instructName, validateStoryRoute } = options;
 
         // remove any undefined params in given request data
         requestData = this.createRequestData(requestData);
@@ -313,14 +311,16 @@ export class TextCompletionService {
                     // Convert preset to payload and merge with custom data
                     requestData = this.presetToGeneratePayload(preset, {}, requestData);
                 } else {
+                    if (validateStoryRoute) throw new Error('The saved Story preset is unavailable. Review Role routing.');
                     console.warn(`Preset "${presetName}" not found, continuing with default settings`);
                 }
             } else {
+                if (validateStoryRoute) throw new Error('The saved Story preset manager is unavailable. Review Role routing.');
                 console.warn('Preset manager not found, continuing with default settings');
             }
         }
 
-        const response = await this.sendRequest(requestData, extractData, signal);
+        const response = await this.sendRequest(requestData, extractData, signal, ...(validateStoryRoute ? [validateStoryRoute] : []));
 
         // Remove stopping strings from the end
         if (!requestData.stream && extractData) {
@@ -388,7 +388,7 @@ export class ChatCompletionService {
      * @returns {Promise<ExtractedData | (() => AsyncGenerator<StreamResponse>)>} If not streaming, returns extracted data; if streaming, returns a function that creates an AsyncGenerator
      * @throws {Error}
      */
-    static async sendRequest(data, extractData = true, signal = null) {
+    static async sendRequest(data, extractData = true, signal = null, validateStoryRoute = null) {
         delete data.__connectionProfileRequestFields;
         delete data.modelOverride;
         // Profiles and presets are confirmed when saved; this asks only for an address never confirmed before.
@@ -399,6 +399,7 @@ export class ChatCompletionService {
         if (data.chat_completion_source === chat_completion_sources.NANOGPT && data.service_tier) {
             data.service_tier = await getNanoGptServiceTier({ ...data, nanogpt_service_tier: data.service_tier }, data.model);
         }
+        validateStoryRoute?.();
         const response = await fetchResumable('/api/backends/chat-completions/generate', {
             method: 'POST',
             headers: getRequestHeaders(),
@@ -509,7 +510,7 @@ export class ChatCompletionService {
      * @throws {Error}
      */
     static async processRequest(requestData, options, extractData = true, signal = null) {
-        const { presetName } = options;
+        const { presetName, validateStoryRoute } = options;
         requestData = this.createRequestData(requestData);
 
         // Apply generation preset if specified
@@ -521,14 +522,16 @@ export class ChatCompletionService {
                     // Convert preset to payload and merge with custom parameters
                     requestData = await this.presetToGeneratePayload(preset, {}, requestData);
                 } else {
+                    if (validateStoryRoute) throw new Error('The saved Story preset is unavailable. Review Role routing.');
                     console.warn(`Preset "${presetName}" not found, continuing with default settings`);
                 }
             } else {
+                if (validateStoryRoute) throw new Error('The saved Story preset manager is unavailable. Review Role routing.');
                 console.warn('Preset manager not found, continuing with default settings');
             }
         }
 
-        return await this.sendRequest(requestData, extractData, signal);
+        return await this.sendRequest(requestData, extractData, signal, ...(validateStoryRoute ? [validateStoryRoute] : []));
     }
 
     /**

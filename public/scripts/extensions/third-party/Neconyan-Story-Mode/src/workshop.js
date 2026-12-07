@@ -11,6 +11,8 @@
  * Nothing at module level touches `document` or `window`, so the pure helpers
  * load under Node.
  */
+import { captureSource, sourceIsCurrent } from './state-contract.js';
+import { ROLE_WORKSHOP } from './routing.js';
 import * as api from '../../../../scratchpad/api.js';
 import { MAX_MANUSCRIPT_BYTES, applyStoryStudioRevisions, parseStoryStudioRevisions } from '../../../../scratchpad/story-studio.js';
 import { getAssistantGender, getAssistantIconSrc } from '../../../../neconyan-assistant-art.js';
@@ -385,34 +387,23 @@ export function speakerConnection(override = null, profileId = null) {
 }
 
 /** The session changes needed before `persona` can answer alone: its speaker, no round table, and the Workshop connection when one is set. */
-export function planSpeakerChanges(session, persona, override = null) {
+export function planSpeakerChanges(session, persona) {
     const changes = {};
     if (session && session.assistant !== persona) changes.assistant = persona;
     const settings = session?.settings ?? {};
-    const wanted = override ? { kind: 'profile', profileId: override.profileId } : null;
-    const connectionDiffers = wanted && (settings.connection?.kind !== 'profile' || settings.connection?.profileId !== wanted.profileId);
-    const assistantsDiffer = wanted && ROOM_ORDER.some(id => {
-        const current = settings.assistantConnections?.[id];
-        return current?.kind !== 'profile' || current?.profileId !== wanted.profileId;
-    });
-    if (settings.roundTable === true || settings.randomReply === true || connectionDiffers || assistantsDiffer) {
-        changes.settings = { roundTable: false, randomReply: false };
-        if (wanted) {
-            changes.settings.connection = wanted;
-            changes.settings.assistantConnections = Object.fromEntries(ROOM_ORDER.map(id => [id, wanted]));
-        }
-    }
+    if (settings.roundTable === true || settings.randomReply === true) changes.settings = { roundTable: false, randomReply: false };
     return Object.keys(changes).length ? changes : null;
 }
 
 /** The `/api/scratchpad/send` body for a Workshop reply. Nothing in it depends on earlier attempts. */
-export function buildWorkshopRequest({ source, sessionId, text, manuscript, names = {}, genders = {}, acknowledgement = null, submissionKey }) {
+export function buildWorkshopRequest({ source, sessionId, text, manuscript, names = {}, genders = {}, acknowledgement = null, submissionKey, studioSpeaker }) {
     const request = {
         submissionKey,
         source,
         sessionId,
         text,
         storyStudio: true,
+        ...(studioSpeaker ? { studioSpeaker } : {}),
         manuscript,
         context: '',
         help: '',
@@ -993,6 +984,33 @@ function describeError(error) {
     return message || 'The Workshop could not reply.';
 }
 
+const hostContext = () => state.deps.getContext?.() ?? globalThis.SillyTavern?.getContext?.();
+const storyActive = () => state.deps.isStoryActive?.() !== false;
+function scopeCurrent(scope) {
+    return scope && state.scope === scope && storyActive() && sourceIsCurrent(scope, hostContext());
+}
+function checkScope(scope) {
+    if (!scopeCurrent(scope)) throw new Error('The open story changed. Reopen the Workshop to retry.');
+}
+function resetScope() {
+    state.scope = null;
+    stopWatch();
+    state.charChat?.reset();
+    Object.assign(state, { busy: false, turn: null, live: null, source: null, wire: null, sessions: [], activeSession: null,
+        loadedKey: '', reloadDone: null, sentSelection: null, draftChip: '', preview: null, undo: null, notice: '', error: '', noteHandoff: null });
+    if (state.ui?.input) state.ui.input.value = '';
+    bump(...REGIONS);
+}
+function currentScope() {
+    if (!scopeCurrent(state.scope)) {
+        resetScope();
+        if (!storyActive()) return null;
+        const scope = state.scope = captureSource(hostContext());
+        scope.signal.addEventListener('abort', () => { if (scope === state.scope) resetScope(); }, { once: true });
+    }
+    return state.scope;
+}
+
 function currentKey() {
     return state.wire?.key ?? '';
 }
@@ -1195,6 +1213,10 @@ function buildSkeleton() {
 
 function render(container) {
     if (!container) return;
+    if (state.container === container && state.ui?.root?.parentNode === container) {
+        if (!scopeCurrent(state.scope)) void refreshBucket();
+        return;
+    }
     state.container = container;
     state.ui = buildSkeleton();
     state.painted = {};
@@ -1670,57 +1692,39 @@ function applyBucket(bucket) {
 }
 
 /** Re-reads the Scratchpad bucket; calls that overlap wait for the one run and see its result. */
-function reload() {
-    if (state.loading) {
-        state.reloadAgain = true;
-        return state.reloadDone;
-    }
-    state.loading = true;
-    state.reloadDone = (async () => {
-        try {
-            do {
-                state.reloadAgain = false;
-                await loadBucket();
-            } while (state.reloadAgain);
-        } finally {
-            state.loading = false;
-        }
-    })();
-    return state.reloadDone;
+function reload(scope = currentScope()) {
+    if (!scope) return Promise.resolve();
+    checkScope(scope);
+    if (state.reloadDone) return state.reloadDone;
+    const pending = loadBucket(scope).finally(() => {
+        if (state.reloadDone === pending) state.reloadDone = null;
+    });
+    state.reloadDone = pending;
+    return pending;
 }
 
 async function refreshBucket() {
+    const scope = currentScope();
+    if (!scope) return;
     try {
-        await reload();
+        await Promise.all([reload(scope), state.view === 'character' ? mountCharacterChat(scope) : null]);
     } catch (error) {
+        if (!scopeCurrent(scope)) return;
         state.error = describeError(error);
         bump('status');
     }
 }
 
-async function loadBucket() {
+async function loadBucket(scope) {
     const resolved = await resolveSource();
-    const key = resolved?.wire?.key ?? '';
-    if (!resolved || resolved.wire.kind !== 'roleplay') {
-        state.source = null;
-        state.wire = null;
-        state.sessions = [];
-        state.activeSession = null;
-        state.loadedKey = key;
-        bump('thread', 'messages', 'chips', 'composer', 'status');
-        return;
-    }
-    const changed = state.loadedKey !== key || !state.wire;
+    checkScope(scope);
+    if (!resolved || resolved.wire.kind !== 'roleplay') return;
+    const result = await api.readBucket(resolved.wire, { signal: scope.signal });
+    checkScope(scope);
     state.source = resolved.source;
     state.wire = resolved.wire;
-    state.override = normaliseConnectionOverride(await callGetter('getWorkshopConnection'));
-    if (changed) {
-        state.preview = null;
-        state.confirmClear = false;
-    }
-    const result = await api.readBucket(state.wire);
     applyBucket(result?.bucket ?? result);
-    state.loadedKey = key;
+    state.loadedKey = resolved.wire.key;
 }
 
 async function callGetter(name) {
@@ -1751,7 +1755,8 @@ async function createThread() {
     }
 }
 
-async function ensureThread({ force = false } = {}) {
+async function ensureThread({ force = false, scope = currentScope() } = {}) {
+    checkScope(scope);
     const existing = force ? null : currentThread();
     if (existing) return existing;
     if (!state.wire) throw new Error('Open a story to start a Workshop.');
@@ -1768,6 +1773,7 @@ async function ensureThread({ force = false } = {}) {
         name: workshopThreadName(mode, state.sessions.map(session => session.name)),
         settings,
     });
+    checkScope(scope);
     const bucket = result?.bucket ?? result;
     if (!bucket?.sessions) throw new Error('The Workshop thread could not be created.');
     applyBucket(bucket);
@@ -1885,13 +1891,14 @@ function buildGenders() {
     return Object.fromEntries(ROOM_ORDER.map(id => [id, getAssistantGender(id)]));
 }
 
-async function acknowledgeConnection(session, persona, override = state.override) {
-    const connection = effectiveConnection(session, persona, override);
-    if (connection?.kind !== 'current') return null;
+async function acknowledgeConnection(scope, route) {
+    checkScope(scope);
+    if (route.connectionProfileId) return null;
     const custom = state.deps.acknowledgeConnection;
     if (typeof custom === 'function') return (await custom()) ?? null;
     try {
         const host = await import('../../../../../script.js');
+        checkScope(scope);
         try {
             return host.getActiveGenerationAcknowledgement();
         } catch {
@@ -1899,6 +1906,7 @@ async function acknowledgeConnection(session, persona, override = state.override
         }
         let failure = null;
         for (let attempt = 1; attempt <= ACK_ATTEMPTS; attempt += 1) {
+            checkScope(scope);
             try {
                 if (await host.saveSettings(0, { returnResult: true })) return host.getActiveGenerationAcknowledgement();
             } catch (error) {
@@ -1913,7 +1921,7 @@ async function acknowledgeConnection(session, persona, override = state.override
     }
 }
 
-function watchReplyStep(jobId, persona) {
+function watchReplyStep(jobId, persona, scope) {
     return new Promise(resolve => {
         let settled = false;
         let timer = null;
@@ -1922,11 +1930,12 @@ function watchReplyStep(jobId, persona) {
             if (settled) return;
             settled = true;
             clearTimeout(timer);
-            state.watch = null;
+            if (scopeCurrent(scope)) state.watch = null;
             resolve(value);
         };
         const watch = api.watchReply(jobId, {
             onPreview: preview => {
+                if (!scopeCurrent(scope)) return;
                 const single = preview && typeof preview === 'object' && preview.replies && typeof preview.replies === 'object'
                     ? Object.values(preview.replies)[0]
                     : preview;
@@ -1959,15 +1968,19 @@ function findMessage(sessionId, jobId) {
     return session?.messages?.find(message => message.jobId === jobId) ?? null;
 }
 
-async function waitForReply(sessionId, jobId, persona) {
-    const watchState = await watchReplyStep(jobId, persona);
-    await reload();
+async function waitForReply(sessionId, jobId, persona, scope) {
+    const watchState = await watchReplyStep(jobId, persona, scope);
+    checkScope(scope);
+    await reload(scope);
+    checkScope(scope);
     let message = findMessage(sessionId, jobId);
     let outcome = resolveReplyOutcome(message, watchState);
     for (const delay of RECOVERY_DELAYS) {
         if (outcome !== 'unknown' && outcome !== 'pending') break;
         await sleep(delay);
-        await reload();
+        checkScope(scope);
+        await reload(scope);
+        checkScope(scope);
         message = findMessage(sessionId, jobId);
         outcome = resolveReplyOutcome(message, watchState);
     }
@@ -1978,7 +1991,8 @@ async function waitForReply(sessionId, jobId, persona) {
 }
 
 async function startTurn() {
-    if (state.busy) return;
+    const scope = currentScope();
+    if (state.busy || !scope) return;
     const ui = state.ui;
     const text = ui?.input ? ui.input.value : '';
     const chip = state.draftChip;
@@ -1990,6 +2004,7 @@ async function startTurn() {
     bump('composer', 'status', 'preview', 'thread');
     try {
         const selection = chip === 'selection' ? clipBytes(String(await readSelection()), SELECTION_QUOTE_BYTES) : '';
+        checkScope(scope);
         const prompt = buildWorkshopPrompt({ text, chip, selection });
         if (!prompt) {
             state.notice = 'Write a question for the Workshop first.';
@@ -2007,8 +2022,21 @@ async function startTurn() {
         rememberChip(prompt, chip);
         const personas = planRoomTurn(getMode());
         state.turn = { id: `turn-${Date.now()}`, prompt, chip, steps: personas.map(persona => ({ persona, state: 'queued', jobId: '', stage: '', error: '', retried: false })), index: -1, stopped: false };
+        const session = await ensureThread({ scope });
+        checkScope(scope);
+        if (!session) throw new Error('The Workshop thread could not be created.');
+        const wire = { ...state.wire };
+        const names = await buildNames();
+        checkScope(scope);
+        const manuscript = await resolveStoryManuscript(state.deps);
+        checkScope(scope);
+        const system = state.deps.buildRoleSystem?.(ROLE_WORKSHOP, '') ?? '';
+        if (!manuscript.text.trim()) state.notice = 'No manuscript to share yet, so the Workshop only saw your question.';
+        else if (manuscript.truncated) state.notice = 'The manuscript is longer than the Workshop can share, so part of it was left out.';
+        const send = { scope, wire, session, names, manuscript: manuscript.text, system };
         const notes = [];
         for (let index = 0; index < personas.length; index += 1) {
+            checkScope(scope);
             const step = state.turn.steps[index];
             if (state.turn.stopped) {
                 step.state = 'skipped';
@@ -2018,13 +2046,15 @@ async function startTurn() {
             step.state = 'sending';
             bump('messages', 'status');
             try {
-                const outcome = await runStep({ prompt, chip, index, total: personas.length, step, notes });
+                const outcome = await runStep({ ...send, prompt, index, total: personas.length, step, notes });
+                checkScope(scope);
                 if (outcome === 'retry') {
                     index -= 1;
                     continue;
                 }
                 if (outcome?.state === 'done') notes.push({ name: personaName(step.persona), text: outcome.text });
             } catch (error) {
+                if (!scopeCurrent(scope)) return;
                 step.state = 'failed';
                 step.error = describeError(error);
                 state.error = step.error;
@@ -2034,48 +2064,51 @@ async function startTurn() {
             bump('messages', 'status');
         }
         state.live = null;
+    } catch (error) {
+        if (scopeCurrent(scope)) state.error = describeError(error);
     } finally {
-        state.busy = false;
-        bump('composer', 'messages', 'status', 'thread');
-        await refreshBucket();
+        if (scopeCurrent(scope)) {
+            state.busy = false;
+            bump('composer', 'messages', 'status', 'thread');
+        }
     }
 }
 
-async function runStep({ prompt, chip, index, total, step, notes }) {
-    const session = await ensureThread();
-    if (!session) throw new Error('The Workshop thread could not be created.');
-    const latest = await callGetter('getWorkshopConnection');
-    if (latest !== undefined) state.override = normaliseConnectionOverride(latest);
-    const speaker = await assistantOverride(step.persona);
-    const changes = planSpeakerChanges(session, step.persona, speaker);
-    if (changes) {
-        const result = await api.updateSession(state.wire, session.id, changes);
-        if (result?.bucket) applyBucket(result.bucket);
+async function runStep({ scope, session, wire, manuscript, names, system, prompt, index, total, step, notes }) {
+    checkScope(scope);
+    let route;
+    if (state.deps.getSpeakerRoute) {
+        route = await state.deps.getSpeakerRoute(step.persona);
+    } else {
+        const shared = await state.deps.getWorkshopConnection?.();
+        checkScope(scope);
+        const own = await state.deps.getAssistantProfile?.(step.persona);
+        route = { connectionProfileId: speakerConnection(normaliseConnectionOverride(shared), own)?.profileId ?? '' };
     }
-    const { text: manuscript, truncated } = await resolveStoryManuscript(state.deps);
-    if (!manuscript.trim()) state.notice = 'No manuscript to share yet, so the Workshop only saw your question.';
-    else if (truncated) state.notice = 'The manuscript is longer than the Workshop can share, so part of it was left out.';
-    bump('status');
-    const acknowledgement = await acknowledgeConnection(session, step.persona, speaker);
+    checkScope(scope);
+    state.deps.validateSpeakerRoute?.(route);
+    const acknowledgement = await acknowledgeConnection(scope, route);
+    checkScope(scope);
+    if (state.turn.stopped) return { state: 'cancelled' };
+    state.deps.validateSpeakerRoute?.(route);
     const body = buildWorkshopRequest({
-        submissionKey: api.newSubmissionKey(),
-        source: state.wire,
-        sessionId: session.id,
+        submissionKey: api.newSubmissionKey(), source: wire, sessionId: session.id,
         text: buildRoomStep({ prompt, index, total, name: personaName(step.persona), notes }),
-        manuscript,
-        names: await buildNames(),
-        genders: buildGenders(),
-        acknowledgement,
+        manuscript, names, genders: buildGenders(), acknowledgement,
+        studioSpeaker: { assistant: step.persona, connectionProfileId: route.connectionProfileId ?? '', presetName: route.presetName ?? '', temperature: route.temperature ?? null, system },
     });
     let accepted;
     try {
         accepted = await api.sendReply(body);
+        checkScope(scope);
     } catch (error) {
+        checkScope(scope);
         if (error?.code === 'active_settings_ack_required' && !step.retried) {
             step.retried = true;
             state.notice = 'Saving the connection settings, then asking again.';
             bump('status');
-            await acknowledgeConnection({ settings: { connection: { kind: 'current' } } }, step.persona);
+            await acknowledgeConnection(scope, route);
+            checkScope(scope);
             return 'retry';
         }
         if (error?.code === 'SCRATCHPAD_REPLY_PENDING') throw Object.assign(new Error('This session is still replying. Wait for it or press Stop.'), { pending: true });
@@ -2087,7 +2120,8 @@ async function runStep({ prompt, chip, index, total, step, notes }) {
     step.jobId = jobId;
     step.state = 'streaming';
     bump('messages', 'status');
-    const outcome = await waitForReply(session.id, jobId, step.persona);
+    const outcome = await waitForReply(session.id, jobId, step.persona, scope);
+    checkScope(scope);
     if (outcome.state === 'done') {
         step.state = 'done';
     } else if (outcome.state === 'cancelled') {
@@ -2159,9 +2193,11 @@ async function insertBeatIntoDraft(beat) {
 
 async function openRevisionPreview(revisions) {
     const list = (Array.isArray(revisions) ? revisions : []).filter(item => item && !item.error);
-    if (!list.length) return;
+    const scope = state.scope;
+    if (!list.length || !scopeCurrent(scope)) return;
     const manuscript = await readCurrentProse();
-    state.preview = { revisions: list, ...revisionPreview(manuscript, list) };
+    if (!scopeCurrent(scope)) return;
+    state.preview = { scope, original: manuscript, revisions: list, ...revisionPreview(manuscript, list) };
     state.error = '';
     state.notice = '';
     bump('preview', 'status');
@@ -2169,22 +2205,27 @@ async function openRevisionPreview(revisions) {
 
 async function applyPreview() {
     const preview = state.preview;
-    if (!preview) return;
+    if (!preview || !scopeCurrent(preview.scope)) return;
+    const current = () => state.preview === preview && scopeCurrent(preview.scope);
     const apply = state.deps.applyManuscriptRevision;
     if (typeof apply !== 'function') {
         state.error = 'Applying revisions is not set up here.';
         bump('status');
         return;
     }
-    const before = await readCurrentProse();
     try {
+        const before = await readCurrentProse();
+        if (!current()) return;
+        if (before !== preview.original) throw new Error('The manuscript changed. Open the preview again.');
         const outcome = await apply({ text: preview.text, revisions: preview.applicable, results: preview.results });
+        if (!current()) return;
         if (outcome === false) throw new Error('The manuscript could not be updated.');
         state.notice = preview.applicable.length === 1 ? 'Applied 1 change to the manuscript.' : `Applied ${preview.applicable.length} changes to the manuscript.`;
-        state.undo = { notice: state.notice, before, after: preview.text, busy: false };
+        state.undo = { scope: preview.scope, notice: state.notice, before, after: preview.text, busy: false };
         state.preview = null;
         state.error = '';
     } catch (error) {
+        if (!current()) return;
         state.undo = null;
         state.error = `The manuscript could not be updated. ${describeError(error)}`.trim();
     }
@@ -2194,7 +2235,7 @@ async function applyPreview() {
 /** Restores the manuscript as it was before the last applied revision, then forgets the undo. */
 async function undoRevision() {
     const undo = state.undo;
-    if (!undo || undo.busy) return;
+    if (!undo || undo.busy || !scopeCurrent(undo.scope)) return;
     const restore = state.deps.undoManuscriptRevision;
     if (typeof restore !== 'function') {
         state.undo = null;
@@ -2206,11 +2247,13 @@ async function undoRevision() {
     bump('status');
     try {
         const outcome = await restore({ text: undo.before, revised: undo.after });
+        if (!scopeCurrent(undo.scope) || state.undo !== undo) return;
         if (outcome === false) throw new Error('The manuscript could not be restored.');
         state.undo = null;
         state.error = '';
         state.notice = 'Undid the revision. The manuscript is back as it was.';
     } catch (error) {
+        if (!scopeCurrent(undo.scope) || state.undo !== undo) return;
         undo.busy = false;
         state.error = `The revision could not be undone. ${describeError(error)}`.trim();
     }
@@ -2218,6 +2261,8 @@ async function undoRevision() {
 }
 
 async function saveIdeaToCodex(text) {
+    const scope = state.scope;
+    if (!scopeCurrent(scope)) return;
     const save = state.deps.saveToCodex;
     if (typeof save !== 'function') {
         state.error = 'Saving to the Codex is not set up here.';
@@ -2227,9 +2272,11 @@ async function saveIdeaToCodex(text) {
     try {
         const idea = codexIdea(text);
         await save(idea);
+        if (!scopeCurrent(scope)) return;
         state.error = '';
         state.notice = `Saved "${idea.title}" to the Codex. Check the keys before the next send.`;
     } catch (error) {
+        if (!scopeCurrent(scope)) return;
         state.error = `The idea could not be saved to the Codex. ${describeError(error)}`.trim();
     }
     bump('status');
@@ -2237,7 +2284,7 @@ async function saveIdeaToCodex(text) {
 
 async function sendNoteHandoff(mode) {
     const handoff = state.noteHandoff;
-    if (!handoff) return;
+    if (!handoff || !scopeCurrent(handoff.scope)) return;
     const send = state.deps.sendToAuthorsNote;
     if (typeof send !== 'function') {
         state.noteHandoff = null;
@@ -2247,23 +2294,28 @@ async function sendNoteHandoff(mode) {
     }
     try {
         await send(handoff.text, { mode: mode === 'replace' ? 'replace' : 'append' });
+        if (!scopeCurrent(handoff.scope) || state.noteHandoff !== handoff) return;
         state.noteHandoff = null;
         state.error = '';
         state.notice = mode === 'replace' ? 'Replaced the Author\'s Note.' : 'Added to the Author\'s Note.';
     } catch (error) {
+        if (!scopeCurrent(handoff.scope) || state.noteHandoff !== handoff) return;
         state.error = `The Author's Note could not be updated. ${describeError(error)}`.trim();
     }
     bump('handoff', 'status');
 }
 
 async function openNoteHandoff(text) {
+    const scope = state.scope;
+    if (!scopeCurrent(scope)) return;
     let current = '';
     try {
         current = String((await state.deps.getAuthorsNote?.()) ?? '');
     } catch {
         current = '';
     }
-    state.noteHandoff = { text: noteHandoffText(text), current };
+    if (!scopeCurrent(scope)) return;
+    state.noteHandoff = { scope, text: noteHandoffText(text), current };
     bump('handoff');
 }
 
@@ -2285,6 +2337,9 @@ function characterChat() {
     const extra = deps.characterChat && typeof deps.characterChat === 'object' ? deps.characterChat : {};
     const pick = (...names) => names.map(name => deps[name]).find(value => typeof value === 'function');
     state.charChat = createCharacterChat({
+        isStoryActive: deps.isStoryActive,
+        getContext: deps.getContext,
+        buildRoleSystem: deps.buildRoleSystem,
         getPassages: pick('getStoryPassages'),
         getChapters: pick('getChapters'),
         getSummariesBefore: pick('getSummariesBefore'),
@@ -2297,22 +2352,25 @@ function characterChat() {
     return state.charChat;
 }
 
-async function mountCharacterChat() {
+async function mountCharacterChat(scope = currentScope()) {
     const target = state.ui?.character;
-    if (!target) return null;
+    if (!target || !scopeCurrent(scope)) return null;
     try {
         await characterChat().render(target);
     } catch (error) {
+        if (!scopeCurrent(scope) || target !== state.ui?.character) return null;
         console.warn('[Story Mode] Character Chat could not open', error);
         const failure = h('p', 'sbstory-charchat-status is-error', `Character Chat could not open. ${describeError(error)}`.trim());
         failure.setAttribute('role', 'alert');
         target.replaceChildren(failure);
     }
-    return state.charChat;
+    return scopeCurrent(scope) && target === state.ui?.character ? state.charChat : null;
 }
 
 /** Switches to Character Chat locked at a passage (or the latest one with `null`). */
 export async function openCharacterChat(mesId = null) {
+    const scope = currentScope();
+    if (!scope) return null;
     try {
         state.deps.openWorkshopTab?.();
     } catch (error) {
@@ -2321,7 +2379,8 @@ export async function openCharacterChat(mesId = null) {
     state.view = 'character';
     bump('switcher');
     if (state.ui) paint();
-    const chat = await mountCharacterChat();
+    const chat = await mountCharacterChat(scope);
+    if (!scopeCurrent(scope)) return null;
     chat?.openAtCutoff(mesId);
     return chat;
 }
@@ -2387,16 +2446,6 @@ async function saveAssistantProfile(persona, profileId) {
     bump('switcher', 'status');
 }
 
-async function assistantOverride(persona) {
-    const getter = state.deps.getAssistantProfile;
-    if (typeof getter !== 'function') return state.override;
-    try {
-        return speakerConnection(state.override, await getter(persona));
-    } catch {
-        return state.override;
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Installation
 // ---------------------------------------------------------------------------
@@ -2444,6 +2493,8 @@ export function installWorkshop(deps = {}) {
     if (previous && typeof window !== 'undefined') window.removeEventListener('neconyan:assistant-gender-changed', previous);
     state.unregister?.();
     Object.assign(state, {
+        scope: null,
+        reloadDone: null,
         deps: { ...deps },
         ui: null,
         container: null,
@@ -2498,6 +2549,7 @@ export function installWorkshop(deps = {}) {
     if (typeof window !== 'undefined') window.addEventListener('neconyan:assistant-gender-changed', onGenderChange);
     return {
         stop() {
+            resetScope();
             stopWatch();
             state.unregister?.();
             state.unregister = null;

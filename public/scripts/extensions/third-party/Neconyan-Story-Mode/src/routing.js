@@ -157,7 +157,8 @@ export function normalizeWorkshopAssistantProfiles(raw) {
     const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
     const out = {};
     for (const id of WORKSHOP_ASSISTANTS) {
-        const binding = normalizeRoleBinding(source[id]);
+        const saved = source[id];
+        const binding = normalizeRoleBinding(typeof saved === 'string' ? { connectionProfileId: saved } : saved);
         if (hasSettings(binding)) {
             out[id] = binding;
         }
@@ -208,5 +209,44 @@ export function roleBindingSummary(binding, { profileName = '', presetName = '' 
         connectionProfileId: bound.connectionProfileId,
         title: bound.presetName ? `${profile} with the ${bound.presetName} preset` : profile,
         temperature,
+    };
+}
+
+/** Validate the captured settings against the live host immediately before dispatch. */
+export function assertRoleRoute(context, route) {
+    if (!route.connectionProfileId) {
+        if (route.temperature != null && context.generationTakesRequestTemperature === false) {
+            throw new Error('Choose a connection that supports a request temperature or clear the role temperature.');
+        }
+        return;
+    }
+    const settings = context.extensionSettings;
+    if (settings?.disabledExtensions?.includes('connection-manager')) {
+        throw new Error('Enable Connection Manager or choose Follow active in Role routing.');
+    }
+    const profile = settings?.connectionManager?.profiles?.find(item => item.id === route.connectionProfileId);
+    if (!profile) throw new Error('The saved connection no longer exists. Pick another in Role Routing.');
+    const presetName = route.presetName || profile.preset;
+    const api = context.CONNECT_API_MAP?.[profile.api]?.selected;
+    const manager = presetName && api ? context.getPresetManager?.(api) : null;
+    const preset = manager?.getCompletionPresetByName?.(presetName);
+    if (presetName && (!manager?.getAllPresets?.().includes(presetName) || (manager.getCompletionPresetByName && !preset))) {
+        throw new Error('The saved preset is unavailable. Pick another in Role routing.');
+    }
+    const instruct = profile.mode === 'tc' && profile.instruct
+        ? context.getPresetManager?.('instruct')?.getCompletionPresetByName?.(profile.instruct) : null;
+    if (profile.mode === 'tc' && profile.instruct && !instruct) throw new Error('The saved instruct preset is unavailable. Pick another in Role routing.');
+    return [profile, preset, instruct];
+}
+
+/** Pin the effective saved destination, sampler and instruct settings for one request. */
+export function captureRoleRoute(getContext, route, checkSource) {
+    function signature() {
+        checkSource?.();
+        return JSON.stringify(assertRoleRoute(getContext(), route));
+    }
+    const captured = signature();
+    return () => {
+        if (signature() !== captured) throw new Error('The saved connection or preset changed. Review Role routing and retry.');
     };
 }

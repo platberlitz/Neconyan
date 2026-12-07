@@ -21,6 +21,7 @@ import {
     BEAT_LENGTHS, DEFAULT_BEAT_LENGTH, acceptBeat, addBeat, beatDirection, beatPosition, beatSummary, dismissBeat,
     getBeat, mergeBeatText, moveBeat, pendingBeatAt, reopenBeat, setBeatStatus, updateBeat,
 } from './beats.js';
+import { captureSource, sourceIsCurrent } from './state-contract.js';
 import { archivePassage, cachedArchive, loadArchive, renderArchive, resetArchiveCache } from './archive.js';
 import { createTimelineBranch, renderTimelines } from './timelines.js';
 import { setPassageActions } from './variations.js';
@@ -382,12 +383,14 @@ function renderBinderViews() {
     const binder = document.getElementById('sbstory-binder');
     if (!binder) return;
     const panels = ensureBinderViews(binder);
-    const chatId = api.ctx()?.chatId ?? api.ctx()?.getCurrentChatId?.() ?? null;
-    if (chatId && archiveLoading !== chatId) {
-        archiveLoading = chatId;
-        void loadArchive().then(() => {
-            if (document.body.classList.contains(BODY_CLASS)) applyBinderView(binder, binderView, { archived: cachedArchive().length });
-        });
+    const source = captureSource(api.ctx());
+    if (source.locator.chatId && archiveLoading !== source.key) {
+        archiveLoading = source.key;
+        void loadArchive({ source }).then(() => {
+            if (sourceIsCurrent(source, api.ctx()) && document.body.classList.contains(BODY_CLASS)) {
+                applyBinderView(binder, binderView, { archived: cachedArchive().length });
+            }
+        }).catch(() => { /* Opening the Archive panel retries and displays the failure. */ });
     }
     const archived = cachedArchive().length;
     applyBinderView(binder, binderView, { archived });
@@ -411,43 +414,48 @@ function renderBinder(outline, tree, beats) {
     renderBinderViews();
     const list = document.getElementById(MANUSCRIPT_MOUNTS.outline);
     if (list) {
-        const rows = [];
-        for (const chapter of tree.chapters) {
-            rows.push(entryRow(chapter));
-            for (const scene of chapter.scenes) {
+        const headings = [...tree.chapters, ...tree.chapters.flatMap(chapter => chapter.scenes), ...tree.loose];
+        const signature = JSON.stringify([outline, renaming, headings.map(item => [item.words, item.compacted]), api.ctx().getCurrentLocale?.()]);
+        setBlock(list, signature, () => {
+            const rows = [];
+            for (const chapter of tree.chapters) {
+                rows.push(entryRow(chapter));
+                for (const scene of chapter.scenes) {
+                    const wrapped = entryRow(scene);
+                    wrapped.classList.add('sbstory-entry-nested');
+                    rows.push(wrapped);
+                }
+            }
+            for (const scene of tree.loose) {
                 const wrapped = entryRow(scene);
                 wrapped.classList.add('sbstory-entry-nested');
                 rows.push(wrapped);
             }
-        }
-        for (const scene of tree.loose) {
-            const wrapped = entryRow(scene);
-            wrapped.classList.add('sbstory-entry-nested');
-            rows.push(wrapped);
-        }
-        if (!rows.length) {
-            rows.push(h('p', 'sbstory-empty', label('No chapters yet. Add a chapter or scene to start the outline.', 'outline_empty')));
-        }
-        const compacted = [...tree.chapters, ...tree.chapters.flatMap((chapter) => chapter.scenes), ...tree.loose].filter((item) => item.compacted).map((item) => item.entry.id);
-        setBlock(list, JSON.stringify([outline, renaming, compacted]), () => rows);
+            if (!rows.length) {
+                rows.push(h('p', 'sbstory-empty', label('No chapters yet. Add a chapter or scene to start the outline.', 'outline_empty')));
+            }
+            return rows;
+        });
         queueMicrotask(() => focusRename(list));
     }
     const beatList = document.getElementById(MANUSCRIPT_MOUNTS.beatsList);
     if (beatList) {
-        const rows = [];
-        for (const beat of beats) {
-            if (beat.status === 'archived') continue;
-            const row = h('button', `menu_button sbstory-beat-row sbstory-beat-row-${beat.status}`, '', {
-                type: 'button', 'data-sbstory-do': 'jump', 'data-sbstory-index': beat.anchor, 'data-i18n-ignore': '',
-                title: label('Go to this beat', 'jump'),
-            });
-            row.append(h('i', `fa-solid ${beat.status === 'pending' ? 'fa-flag' : 'fa-check'}`, '', { 'aria-hidden': 'true' }), h('span', 'sbstory-beat-summary', beatSummary(beat.text, 80)));
-            rows.push(row);
-        }
-        if (!rows.length) {
-            rows.push(h('p', 'sbstory-empty', label('No scene beats yet. Press + Beat at the end of the manuscript.', 'beats_empty')));
-        }
-        setBlock(beatList, JSON.stringify(beats.filter((beat) => beat.status !== 'archived')), () => rows);
+        setBlock(beatList, JSON.stringify(beats.filter(beat => beat.status !== 'archived')), () => {
+            const rows = [];
+            for (const beat of beats) {
+                if (beat.status === 'archived') continue;
+                const row = h('button', `menu_button sbstory-beat-row sbstory-beat-row-${beat.status}`, '', {
+                    type: 'button', 'data-sbstory-do': 'jump', 'data-sbstory-index': beat.anchor, 'data-i18n-ignore': '',
+                    title: label('Go to this beat', 'jump'),
+                });
+                row.append(h('i', `fa-solid ${beat.status === 'pending' ? 'fa-flag' : 'fa-check'}`, '', { 'aria-hidden': 'true' }), h('span', 'sbstory-beat-summary', beatSummary(beat.text, 80)));
+                rows.push(row);
+            }
+            if (!rows.length) {
+                rows.push(h('p', 'sbstory-empty', label('No scene beats yet. Press + Beat at the end of the manuscript.', 'beats_empty')));
+            }
+            return rows;
+        });
     }
 }
 

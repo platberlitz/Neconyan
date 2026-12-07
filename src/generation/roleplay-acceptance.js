@@ -13,6 +13,7 @@
  * acceptance and later reads return its finished result.
  */
 import path from 'node:path';
+import { rewriteControlEvidence } from '../../public/scripts/story-rewrite-evidence.js';
 import sanitize from 'sanitize-filename';
 import { normalizeLocator, readJson } from '../mewmory/store.js';
 import { roleplayAccountBase, saveRoleplayAccount, withRoleplayAccount } from '../roleplay-store.js';
@@ -36,7 +37,7 @@ const MAX_BUNDLED_MACRO_BYTES = 64 * 1024;
 const BUNDLED_MACRO_NAMES = ['dialoguecolors'];
 const LEGACY_REPLY_BACKENDS = new Set(['kobold', 'novel', 'horde']);
 const SUBMISSION = ['key', 'name', 'intent', 'source', 'anchor', 'messageRevision', 'groupRevision', 'maxTokens', 'account', 'acknowledgement', 'bundledMacros', 'browserMacros', 'mewmoryCatchUpOverride',
-    'connectionProfileId', 'presetName', 'connectionRole', 'temperature'];
+    'connectionProfileId', 'presetName', 'connectionRole', 'temperature', 'storyControls'];
 const CONNECTION_ROLE = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_PRESET_NAME = 200;
 const ANCHOR_FIELDS = ['messageIndex', 'chosen'];
@@ -119,10 +120,13 @@ function connectionOverride(body, name) {
     const temperature = connectionTemperature(body.temperature);
     if (body.connectionProfileId === undefined && body.presetName === undefined) {
         if (role !== undefined) throw invalid('A Story Studio connection role needs a saved connection.');
-        if (temperature !== null) throw invalid('A Story Studio temperature needs a saved connection.');
+        if (temperature !== null) {
+            if (name === 'story.passage' || name === 'story.swipe') return { temperature };
+            throw invalid('A Story Studio temperature needs a saved connection.');
+        }
         return undefined;
     }
-    if (name !== 'story.passage') throw invalid('Only a Story passage can use a separate saved connection.');
+    if (name !== 'story.passage' && name !== 'story.swipe') throw invalid('Only a Story passage can use a separate saved connection.');
     if (typeof body.connectionProfileId !== 'string' || !CONNECTION_ROLE.test(body.connectionProfileId)) throw invalid('Invalid saved connection.');
     const preset = body.presetName;
     if (preset !== undefined && (typeof preset !== 'string' || !preset || preset.length > MAX_PRESET_NAME || sanitize(preset) !== preset)) {
@@ -131,6 +135,7 @@ function connectionOverride(body, name) {
     return {
         role: role ?? '',
         connectionProfileId: body.connectionProfileId,
+        controls: body.storyControls,
         ...(preset !== undefined ? { presetName: preset } : {}),
         ...(temperature !== null ? { temperature } : {}),
     };
@@ -301,8 +306,21 @@ function captureWorkflowSource(base, account, submission) {
         if (index !== submission.messageIndex) {
             throw changed('The saved Roleplay chat moved on after this workflow was captured.', 'roleplay_workflow_anchor');
         }
-        if (!messages[index] || getRoleplaySourceMessageRevision(messages[index]) !== submission.messageRevision) {
+        if (!messages[index] || getRoleplaySourceMessageRevision(messages[index], submission.name) !== submission.messageRevision) {
             throw changed('The saved Roleplay message changed after this workflow was captured.', 'roleplay_workflow_changed');
+        }
+        if (submission.named.name === 'story.swipe') {
+            const message = messages[index];
+            const extra = message.extra ?? {};
+            const cut = extra.story_mode;
+            const overswipe = extra.overswipe_behavior;
+            const pristineGreeting = index === 0 && !saved.records[0]?.chat_metadata?.tainted;
+            if (index !== messages.length - 1 || extra.isSmallSys || extra.swipeable === false || extra.mewmoryKeepHidden || cut?.compacted
+                || (message.swipes && (!Array.isArray(message.swipes) || !Number.isInteger(message.swipe_id) || message.swipes[message.swipe_id] !== message.mes))
+                || (typeof overswipe === 'string' ? overswipe !== 'regenerate' : pristineGreeting)
+                || (cut && (Object.hasOwn(cut, 'cuts') || Object.hasOwn(cut, 'revision')))) {
+                throw changed('This saved passage cannot add a new swipe.', 'roleplay_workflow_anchor');
+            }
         }
         // An append anchors the whole chat, so its source carries no message anchor.
         const captured = captureRoleplaySourceFromSavedChatLocked(lease, saved, { locator,
@@ -325,12 +343,17 @@ export async function acceptRoleplayNamedWorkflow(request, body = {}) {
     if (submission.acknowledgement.account !== owner) throw changed('This account does not match the saved one.');
     const captured = captureWorkflowSource(base, submission.account, submission);
     let binding;
-    if (submission.connection) {
+    if (submission.connection?.connectionProfileId) {
         // A separate saved connection is read, never written: its own refusals
         // (a missing profile or preset) are returned as they are.
         const profile = captureGenerationBinding(directories, { kind: 'profile', profileId: submission.connection.connectionProfileId });
-        binding = withBindingTemperature(captureProfilePresetBinding(directories, profile, submission.connection.presetName),
-            submission.connection.temperature ?? null);
+        if (profile.profileId !== submission.connection.connectionProfileId) throw changed('The saved connection profile no longer exists.');
+        const original = resolveGenerationProfile(directories, profile).profile;
+        binding = captureProfilePresetBinding(directories, profile, submission.connection.presetName);
+        const material = resolveGenerationProfile(directories, binding);
+        if (await rewriteControlEvidence(original, material.preset, material.backend === 'text' ? material.instruct : null) !== submission.connection.controls) {
+            throw changed('The selected Story connection or preset changed. Refresh Role routing before generating.');
+        }
     } else {
         try {
             binding = captureGenerationBinding(directories, { kind: 'active' }, submission.acknowledgement);
@@ -340,6 +363,7 @@ export async function acceptRoleplayNamedWorkflow(request, body = {}) {
             throw changed('The active connection settings are not acknowledged. Save them before generating a reply.', 'roleplay_settings_ack_required');
         }
     }
+    binding = withBindingTemperature(binding, submission.connection?.temperature);
     const maxTokens = workflowTokenLimit(directories, binding, submission.maxTokens);
     const workflow = captureRoleplayWorkflowRequest(base, submission.account, captured.source,
         { avatar: submission.locator.avatar, binding, maxTokens, named: submission.named, mewmoryCatchUpOverride: submission.mewmoryCatchUpOverride,
@@ -351,7 +375,7 @@ export async function acceptRoleplayNamedWorkflow(request, body = {}) {
     return { key: submission.key, name: submission.name, jobId: accepted.jobId ?? null,
         created: accepted.created !== false, state: accepted.state ?? null,
         ...(accepted.result ? { result: accepted.result } : {}),
-        ...(connection ? { connection: { kind: 'profile', profileId: binding.profileId, role: connection.role,
+        ...(connection ? { connection: { kind: binding.kind, ...(binding.kind === 'profile' ? { profileId: binding.profileId, role: connection.role } : {}),
             ...(connection.presetName !== undefined ? { presetName: connection.presetName } : {}),
             ...(connection.temperature !== undefined ? { temperature: connection.temperature } : {}) } } : {}),
         capabilities: { ...ROLEPLAY_REPLY_CAPABILITY },

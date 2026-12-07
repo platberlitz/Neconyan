@@ -302,11 +302,54 @@ describe('who answers', () => {
         expect(body.names).toEqual({ user: 'Nova', character: 'The Open Gate' });
         expect(body.genders).toEqual({ miso: 'female', taro: 'male', nori: 'neutral' });
         expect(body.acknowledgement).toBeUndefined();
-        expect(api.updateSession).toHaveBeenCalledWith(expect.objectContaining({ key: 'story-1' }), 'thread-1', expect.objectContaining({ settings: expect.objectContaining({ connection: { kind: 'profile', profileId: 'profile-1' } }) }));
+        expect(body.studioSpeaker).toMatchObject({ assistant: 'nori', connectionProfileId: 'profile-1' });
+        expect(api.updateSession).not.toHaveBeenCalled();
     });
 });
 
 describe('Writers\' Room', () => {
+    test('a delayed acknowledgement cannot submit across an owner switch', async () => {
+        const context = { chatId: 'Same', chat: [], currentUserHandle: 'one' };
+        let acknowledge;
+        mount({ getContext: () => context, getWorkshopConnection: () => null,
+            acknowledgeConnection: () => new Promise(resolve => { acknowledge = resolve; }) });
+        await handle.refresh();
+        handle.setMode('room');
+        const panel = document.getElementById('sbstory-inspector-workshop');
+        panel.querySelectorAll('sbstory-workshop-input')[0].value = 'Private manuscript';
+        panel.querySelectorAll('sbstory-workshop-composer')[0].dispatchEvent(new Event('submit'));
+        await until(() => Boolean(acknowledge));
+        context.currentUserHandle = 'two';
+        await handle.refresh();
+        acknowledge({ settingsRevision: 1 });
+        await flush();
+        expect(api.sendReply).not.toHaveBeenCalled();
+        expect(api.watchReply).not.toHaveBeenCalled();
+    });
+
+    test.each(['success', 'failure'])('navigation after the first room send stops later speakers on %s', async result => {
+        const context = { chatId: 'A', chat: [], currentUserHandle: 'owner' };
+        const getManuscriptContext = jest.fn(() => ({ prose: context.chatId + ' only' }));
+        let finish;
+        api.sendReply.mockImplementationOnce(() => new Promise((resolve, reject) => { finish = () => result === 'success' ? resolve({ job: { id: 'old' } }) : reject(new Error('HTTP 400')); }));
+        mount({ getContext: () => context, getManuscriptContext });
+        await handle.refresh();
+        handle.setMode('room');
+        const panel = document.getElementById('sbstory-inspector-workshop');
+        panel.querySelectorAll('sbstory-workshop-input')[0].value = 'Read this draft';
+        panel.querySelectorAll('sbstory-workshop-composer')[0].dispatchEvent(new Event('submit'));
+        await until(() => Boolean(finish));
+        context.chatId = 'B';
+        context.chat = [];
+        await handle.refresh();
+        finish();
+        await flush();
+        expect(api.sendReply).toHaveBeenCalledTimes(1);
+        expect(api.sendReply.mock.calls[0][0].manuscript).toBe('A only');
+        expect(getManuscriptContext).toHaveBeenCalledTimes(1);
+        expect(api.watchReply).not.toHaveBeenCalled();
+    });
+
     test('the first speaker gets the brainstorm and each later speaker quotes the notes before theirs', () => {
         const step = buildRoomStep({ prompt: 'Plot twists?', index: 0, name: 'Miso' });
         expect(step).toBe('Plot twists?');
@@ -353,9 +396,7 @@ describe('Writers\' Room', () => {
         expect(planSpeakerChanges({ assistant: 'miso', settings: { roundTable: false } }, 'miso')).toBeNull();
         const override = normaliseConnectionOverride({ profileId: 'profile-1' });
         const changes = planSpeakerChanges({ assistant: 'miso', settings: {} }, 'miso', override);
-        expect(changes.settings.connection).toEqual({ kind: 'profile', profileId: 'profile-1' });
-        expect(changes.settings.assistantConnections).toEqual({ miso: { kind: 'profile', profileId: 'profile-1' }, taro: { kind: 'profile', profileId: 'profile-1' }, nori: { kind: 'profile', profileId: 'profile-1' } });
-        expect(planSpeakerChanges({ assistant: 'miso', settings: changes.settings }, 'miso', override)).toBeNull();
+        expect(changes).toBeNull();
         expect(effectiveConnection(session, 'taro')).toEqual({ kind: 'current' });
         expect(effectiveConnection({ settings: { assistantConnections: { taro: { kind: 'profile', profileId: 'p' } } } }, 'taro')).toEqual({ kind: 'profile', profileId: 'p' });
         expect(effectiveConnection(session, 'taro', override)).toBe(override);
@@ -565,6 +606,31 @@ describe('installWorkshop', () => {
         expect(applied.revisions).toEqual([expect.objectContaining({ action: 'replace' })]);
     });
 
+    test('a delayed Apply cannot edit an identical passage in a different story', async () => {
+        const context = { chatId: 'Original', currentUserHandle: 'reader', chat: [] };
+        const getManuscriptContext = jest.fn(async () => ({ prose }));
+        const applyManuscriptRevision = jest.fn();
+        api.readBucket.mockResolvedValue({ bucket: bucketWith([{ id: 'a1', role: 'assistant', assistant: 'miso',
+            text: '```story-studio-revision\n' + revision + '\n```', state: 'done' }]) });
+        mount({ getContext: () => context, getManuscriptContext, applyManuscriptRevision });
+        await handle.refresh();
+        await flush();
+        const panel = document.getElementById('sbstory-inspector-workshop');
+        panel.querySelectorAll('sbstory-workshop-revision-card')[0].querySelectorAll('sbstory-workshop-revise')[0].dispatchEvent(new Event('click'));
+        await until(() => panel.querySelectorAll('sbstory-workshop-apply').length === 1);
+        let release;
+        getManuscriptContext.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve({ prose }); }));
+        panel.querySelectorAll('sbstory-workshop-apply')[0].dispatchEvent(new Event('click'));
+        await until(() => Boolean(release));
+        context.chatId = 'Different';
+        context.chat = [];
+        await handle.refresh();
+        release();
+        await flush();
+        expect(applyManuscriptRevision).not.toHaveBeenCalled();
+        expect(panel.querySelectorAll('sbstory-workshop-undo')).toHaveLength(0);
+    });
+
     test('an applied revision offers a one-click Undo that restores the text before it', async () => {
         const applyManuscriptRevision = jest.fn(async () => ({ applied: 1 }));
         const undoManuscriptRevision = jest.fn(async () => ({ reverted: true }));
@@ -613,6 +679,25 @@ describe('installWorkshop', () => {
         await until(() => panel.querySelectorAll('sbstory-workshop-handoff')[0].hidden === true);
     });
 
+    test('a Codex save completed after navigation cannot publish the former title in the new Workshop', async () => {
+        const context = { chatId: 'A', chat: [], currentUserHandle: 'reader' };
+        let complete;
+        const saveToCodex = () => new Promise(resolve => { complete = resolve; });
+        api.readBucket.mockResolvedValue({ bucket: bucketWith([{ id: 'a1', role: 'assistant', assistant: 'miso', text: 'A private title. A private idea.', state: 'done' }]) });
+        mount({ getContext: () => context, saveToCodex });
+        await handle.refresh();
+        await flush();
+        const panel = document.getElementById('sbstory-inspector-workshop');
+        panel.querySelectorAll('sbstory-workshop-codex')[0].dispatchEvent(new Event('click'));
+        await until(() => Boolean(complete));
+        context.chatId = 'B';
+        context.chat = [];
+        await handle.refresh();
+        complete();
+        await flush();
+        expect(panel.querySelectorAll('sbstory-workshop-status')[0].textContent).not.toContain('A private');
+    });
+
     test('switches between Editorial and Character Chat without leaving the pane', async () => {
         mount({ getStoryPassages: () => [{ mesId: 0, text: 'The gate stood open.' }], getStoryCharacters: () => [{ name: 'Edda', traits: 'Stubborn.' }] });
         await handle.refresh();
@@ -642,7 +727,7 @@ describe('installWorkshop', () => {
         panel.querySelectorAll('sbstory-workshop-composer')[0].dispatchEvent(new Event('submit'));
         await until(() => api.sendReply.mock.calls.length > 0);
         expect(getAssistantProfile).toHaveBeenCalledWith('miso');
-        expect(api.updateSession).toHaveBeenCalledWith(expect.anything(), 'thread-1', expect.objectContaining({ settings: expect.objectContaining({ connection: { kind: 'profile', profileId: 'miso-profile' } }) }));
+        expect(api.sendReply.mock.calls[0][0].studioSpeaker).toMatchObject({ assistant: 'miso', connectionProfileId: 'miso-profile' });
         expect(workshop.speakerConnection({ kind: 'profile', profileId: 'workshop' }, '')).toEqual({ kind: 'profile', profileId: 'workshop' });
         expect(workshop.speakerConnection(null, 'taro-profile')).toEqual({ kind: 'profile', profileId: 'taro-profile' });
     });
@@ -671,7 +756,7 @@ describe('the Workshop wired into Story Mode', () => {
                 getSettings: () => ({ rules: 'Past tense.' }),
                 getCardConfig: () => ({ instruction: '' }),
                 manuscript: () => ({ text: prose }),
-                ctx: () => ({ extensionPrompts: { '2_floating_prompt': { value: 'Keep it wintry. Edda is stubborn.' } }, chatMetadata: { note_prompt: 'Keep it wintry.' } }),
+                ctx: () => ({ extensionSettings: { connectionManager: { profiles: [{ id: 'workshop-profile' }] } }, extensionPrompts: { '2_floating_prompt': { value: 'Keep it wintry. Edda is stubborn.' } }, chatMetadata: { note_prompt: 'Keep it wintry.' } }),
                 isBusy: jest.fn(() => false),
                 applyManuscriptRevisions: jest.fn(async revisions => ({ applied: revisions.length, results: revisions.map(item => ({ index: item.index, applied: true })) })),
                 getRoleBinding: jest.fn(role => (role === ROLE_WORKSHOP ? { connectionProfileId: 'workshop-profile', connectionRole: role } : {})),
@@ -743,7 +828,7 @@ describe('the Workshop wired into Story Mode', () => {
         const body = api.sendReply.mock.calls[0][0];
         expect(JSON.stringify(body)).toContain('A brass key glints.');
         expect(body.manuscript).toEqual(expect.stringContaining('Raise the stakes.'));
-        expect(api.updateSession).toHaveBeenCalledWith(expect.anything(), 'thread-1', expect.objectContaining({ settings: expect.objectContaining({ connection: { kind: 'profile', profileId: 'workshop-profile' } }) }));
+        expect(api.sendReply.mock.calls[0][0].studioSpeaker).toMatchObject({ assistant: 'miso', connectionProfileId: 'workshop-profile' });
     });
 
     test('beats go to the Scene Beat draft and revisions to the manuscript blocks', async () => {
@@ -824,7 +909,7 @@ describe('the Workshop wired into Story Mode', () => {
         const index = read('index.js');
         expect(index).toContain('import { createWorkshopDeps } from \'./src/workshop-host.js\';');
         expect(index).toMatch(/import\('\.\/src\/workshop\.js'\)/);
-        expect(index).toMatch(/installWorkshop\(createWorkshopDeps\(\{ api, ui, selection, manuscript, studio \}\)\)/);
+        expect(index).toMatch(/installWorkshop\(createWorkshopDeps\(\{ api, ui, selection, manuscript, studio(?:, buildRoleSystem: [^}]+)? \}\)\)/);
         expect(index).toMatch(/codex\.mount\(\);\s*mountWorkshop\(\);/);
         expect(index.match(/unmountWorkshop\(\);/g)).toHaveLength(2);
         expect(read('src/workshop-host.js')).toContain('selection.getActiveSelection()');

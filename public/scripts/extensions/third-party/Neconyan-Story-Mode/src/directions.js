@@ -238,16 +238,23 @@ export function renderDirectionsTray(container, hooks = {}) {
         }
     }
 
+    let pendingRefresh = false;
+    const stopUnlock = api.onPassageUnlocked(() => {
+        if (!pendingRefresh || disposed) return;
+        pendingRefresh = false;
+        if (isGuidedMode()) void refresh();
+    });
     const stopListening = api.onStudioRequest?.((entry) => {
         if (entry.phase !== 'end' || !entry.success || !isGuidedMode()) return;
-        if (entry.kind !== 'continue' && entry.kind !== 'beat') return;
-        refresh();
+        if (!['continue', 'retry', 'beat'].includes(entry.kind)) return;
+        pendingRefresh = true;
     }) ?? (() => {});
 
     draw();
     return () => {
         disposed = true;
         controller?.abort();
+        stopUnlock();
         stopListening();
         root.remove();
     };

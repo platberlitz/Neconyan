@@ -310,7 +310,7 @@ export function normalizeBindingTemperature(value) {
 export function withBindingTemperature(binding, temperature) {
     const value = normalizeBindingTemperature(temperature);
     if (value === null) return binding;
-    if (binding?.kind !== 'profile') fail('Select a saved profile for a separate temperature.', 409);
+    if (!['active', 'profile'].includes(binding?.kind)) fail('Select an active or saved connection for a separate temperature.', 409);
     return { ...binding, temperature: value };
 }
 

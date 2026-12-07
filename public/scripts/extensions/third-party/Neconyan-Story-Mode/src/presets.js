@@ -113,6 +113,7 @@ function managerSettings() {
 /** Connection Manager's request service, or null when the extension is off or not installed. */
 async function requestService() {
     const context = api.ctx();
+    if (context?.extensionSettings?.disabledExtensions?.includes('connection-manager')) return null;
     if (context?.ConnectionManagerRequestService) return context.ConnectionManagerRequestService;
     try {
         return (await import('../../../shared.js')).ConnectionManagerRequestService ?? null;
@@ -122,16 +123,18 @@ async function requestService() {
 }
 
 async function supportedIds(service) {
-    if (!service) return null;
+    if (!service) return new Set();
     try {
         return new Set((service.getSupportedProfiles?.() ?? []).map((profile) => profile.id));
     } catch {
-        return null;
+        return new Set();
     }
 }
 
 async function presetManager(apiId) {
     try {
+        const context = api.ctx();
+        if (context.getPresetManager) return await context.getPresetManager(apiId);
         const { getPresetManager } = await import('../../../../preset-manager.js');
         return getPresetManager(apiId) ?? null;
     } catch {
@@ -179,7 +182,8 @@ let anchor = null;
 let stopPhoneSlot = null;
 let editPromptBlocks = null;
 let activePresetLabel = '';
-let activeApi = '';
+let liveMenu = null;
+let displayedSettings = '';
 let subscriptions = [];
 let renderToken = 0;
 
@@ -222,6 +226,13 @@ function select(className, attrs, options, value) {
     return node;
 }
 
+/** Keep the saved value selectable even when the manager no longer lists it. */
+export function rolePickerOptions(defaultLabel, choices, saved, unavailable) {
+    const options = [['', defaultLabel], ...choices];
+    if (saved && !choices.some(([value]) => value === saved)) options.push([saved, unavailable(saved)]);
+    return options;
+}
+
 function setOptions(node, options, value) {
     node.replaceChildren(...options.map(([optionValue, label]) => element('option', '', label, { value: optionValue })));
     node.value = value;
@@ -232,8 +243,15 @@ async function snapshot() {
     const profiles = profileOptions(managerSettings().profiles, await supportedIds(service));
     const selectedId = managerSettings().selectedProfile ?? '';
     const selected = profiles.find((profile) => profile.id === selectedId) ?? null;
-    const apiId = selected?.api || String(api.ctx()?.mainApi ?? activeApi ?? '');
+    const context = api.ctx();
+    const apiId = context.CONNECT_API_MAP?.[selected?.api]?.selected || context.mainApi || '';
     return { service: Boolean(service), profiles, selected, apiId };
+}
+
+function routingSettingsKey() {
+    const { profiles, selectedProfile } = managerSettings();
+    return JSON.stringify([api.ctx().mainApi, settings().disabledExtensions?.includes('connection-manager'), selectedProfile,
+        profiles?.map(profile => [profile.id, profile.api, profile.name]), api.getSettings().roleBindings]);
 }
 
 function updateTrigger(view) {
@@ -259,11 +277,11 @@ function temperatureControl(row) {
         step: '0.05',
         placeholder: TEMPERATURE_PLACEHOLDER,
         'aria-label': `${row.label} temperature`,
-        title: `Temperature for ${row.label} requests only. Empty uses the preset's own value.`,
+        title: api.ctx().t`Temperature for ${row.label} requests only. Empty uses the preset's own value. On the Custom API, temperature in Include Body YAML overrides the role temperature.`,
         'data-sbstory-role-temperature': row.role,
         'data-i18n-ignore': '',
     });
-    field.value = row.binding.temperature === null || row.binding.temperature === undefined ? '' : String(row.binding.temperature);
+    field.defaultValue = field.value = row.binding.temperature == null ? '' : String(row.binding.temperature);
     const reset = button('Reset', {
         title: `Use the preset's temperature for ${row.label}`,
         className: 'sbstory-route-temperature-reset',
@@ -282,7 +300,8 @@ function temperatureControl(row) {
         }
         field.setCustomValidity?.('');
         api.updateSettings({ roleBindings: changeTemperature(api.getSettings().roleBindings ?? {}, row.role, value) });
-        field.value = value === null ? '' : String(value);
+        announceRoleChange(row.role);
+        field.defaultValue = field.value = value === null ? '' : String(value);
         reset.disabled = value === null;
     };
     field.addEventListener('change', commit);
@@ -290,94 +309,161 @@ function temperatureControl(row) {
     return wrap;
 }
 
-async function renderPopover() {
+function refreshRoleAvailability() {
+    if (!popover || !isFloatOpen(popover)) return;
+    const retry = api.storyRetryAvailability?.();
+    const rewrite = api.storyRewriteAvailability?.();
+    for (const note of popover.querySelectorAll('[data-route-availability]')) {
+        const role = note.dataset.routeAvailability;
+        const state = role === 'selection' ? rewrite : role === (retry?.role ?? 'continuation') ? retry : null;
+        const reason = state?.available === false ? state.reason : '';
+        note.textContent = reason || '';
+        note.hidden = !reason;
+    }
+}
+
+function announceRoleChange(role) {
+    displayedSettings = routingSettingsKey();
+    window.dispatchEvent(new CustomEvent('sbstory:role-routing-changed', { detail: { role } }));
+}
+
+async function renderPopover(focusRole = '') {
     const token = ++renderToken;
     const view = await snapshot();
     if (token !== renderToken || !popover) return;
-    activeApi = view.apiId;
 
-    const bindings = api.getSettings().roleBindings ?? {};
     const presets = view.apiId ? await presetsForApi(view.apiId) : [];
     const activePreset = view.apiId ? await activePresetName(view.apiId) : '';
     if (token !== renderToken || !popover || !anchor) return;
     activePresetLabel = activePreset;
     for (const node of triggers()) node.dataset.preset = activePreset;
     updateTrigger(view);
-    popover.replaceChildren();
+    if (!liveMenu) liveMenu = createMenu();
+    liveMenu.update(view, presets, activePreset, token);
+    displayedSettings = routingSettingsKey();
+    refreshRoleAvailability();
+    if (isFloatOpen(popover)) {
+        place();
+        if (ROLE_DEFINITIONS.some(role => role.id === focusRole)) popover.querySelector(`[data-sbstory-role="${focusRole}"]`)?.focus();
+    }
+}
 
+/** Keep native controls mounted on host refresh so a current edit, focus and scroll position survive. */
+function createMenu() {
+    let view;
     const active = element('section', 'sbstory-route-section');
     active.append(element('h4', 'sbstory-route-title', 'Active connection'));
-    const note = element('p', 'sbstory-route-note', view.service ? 'Used by everything. Switching here is the same as switching in Connection Manager.' : 'Connection Manager is off, so only the completion preset can be switched here.');
-    if (view.profiles.length > 0) {
-        const profileSelect = select('sbstory-route-active', { 'aria-label': 'Active connection' },
-            view.selected ? [[view.selected.id, view.selected.name]] : [],
-            view.selected?.id ?? '');
-        const choices = view.profiles.map((profile) => [profile.id, profile.name]);
-        setOptions(profileSelect, view.selected ? choices : [['', NO_PROFILE_LABEL], ...choices], view.selected?.id ?? '');
-        profileSelect.addEventListener('change', async () => {
-            const picked = view.profiles.find((profile) => profile.id === profileSelect.value);
-            if (!picked) return;
-            profileSelect.disabled = true;
-            await runSlash(profileCommand(picked.name));
-            profileSelect.disabled = false;
-            await renderPopover();
-        });
-        active.append(profileSelect);
-    }
-    if (presets.length > 0) {
-        const presetSelect = select('sbstory-route-preset', { 'aria-label': 'Completion preset of the active connection' },
-            [['', activePreset || NO_PRESETS_LABEL], ...presets.map((name) => [name, name])], activePreset);
-        presetSelect.addEventListener('change', async () => {
-            if (!presetSelect.value) return;
-            presetSelect.disabled = true;
-            await runSlash(presetCommand(presetSelect.value));
-            presetSelect.disabled = false;
-            await renderPopover();
-        });
-        active.append(presetSelect);
-    }
-    active.append(note);
-    popover.append(active);
-
+    const activeProfile = select('sbstory-route-active', { 'aria-label': 'Active connection' }, [], '');
+    const activePresetSelect = select('sbstory-route-preset', { 'aria-label': 'Completion preset of the active connection' }, [], '');
+    const note = element('p', 'sbstory-route-note');
+    active.append(activeProfile, activePresetSelect, note);
+    activeProfile.addEventListener('change', async () => {
+        const picked = view.profiles.find(profile => profile.id === activeProfile.value);
+        if (!picked) return;
+        activeProfile.disabled = true;
+        try { await runSlash(profileCommand(picked.name)); } finally { activeProfile.disabled = false; }
+        if (isFloatOpen(popover)) void renderPopover();
+    });
+    activePresetSelect.addEventListener('change', async () => {
+        if (!activePresetSelect.value) return;
+        activePresetSelect.disabled = true;
+        try { await runSlash(presetCommand(activePresetSelect.value)); } finally { activePresetSelect.disabled = false; }
+        if (isFloatOpen(popover)) void renderPopover();
+    });
     const routing = element('section', 'sbstory-route-section');
     routing.append(element('h4', 'sbstory-route-title', 'Role routing'), element('p', 'sbstory-route-note', 'A role with its own saved connection uses it instead of the active one.'));
-    const rows = routingRows(bindings, { profiles: view.profiles, presetsFor: () => [] });
-    for (const row of rows) {
+    const refreshRows = [];
+    const { t, translate } = api.ctx();
+    const unavailable = name => t`Unavailable: ${name}`;
+    for (const row of routingRows(api.getSettings().roleBindings)) {
         const line = element('div', 'sbstory-route-row');
         const label = element('div', 'sbstory-route-label');
         label.append(element('span', 'sbstory-route-name', row.label), element('span', 'sbstory-route-hint', row.hint));
-        const binding = { connectionProfileId: row.binding.connectionProfileId, presetName: row.binding.presetName };
-        const profileSelect = select('sbstory-route-role', { 'aria-label': `${row.label} connection`, 'data-sbstory-role': row.role },
-            [['', FOLLOW_ACTIVE_LABEL], ...view.profiles.map((profile) => [profile.id, profile.name])], binding.connectionProfileId);
-        const presetSelect = select('sbstory-route-role-preset', { 'aria-label': `${row.label} preset`, 'data-sbstory-role-preset': row.role },
-            [['', PRESET_DEFAULT_LABEL]], binding.presetName);
-        presetSelect.disabled = !binding.connectionProfileId;
-        const fillPresets = async () => {
-            const profile = view.profiles.find((item) => item.id === profileSelect.value);
-            const names = profile ? await presetsForApi(profile.api) : [];
-            if (token !== renderToken || !presetSelect.isConnected) return;
-            setOptions(presetSelect, [['', PRESET_DEFAULT_LABEL], ...names.map((name) => [name, name])], binding.presetName);
-            presetSelect.disabled = !profile || names.length === 0;
-        };
-        void fillPresets();
-        const save = () => {
-            const next = changeBinding(api.getSettings().roleBindings ?? {}, row.role, {
-                connectionProfileId: profileSelect.value, presetName: presetSelect.value,
-            });
+        const noteId = `sbstory-route-status-${row.role}`;
+        const explanation = element('span', 'sbstory-route-hint', '', { id: noteId, role: 'status' });
+        const capabilityId = `sbstory-route-availability-${row.role}`;
+        const capability = element('span', 'sbstory-route-hint', '', { id: capabilityId, role: 'status', 'data-route-availability': row.role });
+        capability.hidden = true;
+        label.append(explanation, capability);
+        const describedBy = [noteId, capabilityId].join(' ');
+        const saved = () => api.getSettings().roleBindings?.[row.role] ?? {};
+        const profileSelect = select('sbstory-route-role', {
+            'aria-label': `${row.label} connection`, 'aria-describedby': describedBy, 'data-sbstory-role': row.role,
+        }, [], '');
+        const presetSelect = select('sbstory-route-role-preset', {
+            'aria-label': `${row.label} preset`, 'aria-describedby': describedBy, 'data-sbstory-role-preset': row.role,
+        }, [], '');
+        let rowToken = 0;
+        let request = 0;
+        let names = [];
+        function showPresets(loading = false) {
+            presetSelect.setAttribute('aria-busy', String(loading));
+            const preset = saved().presetName ?? '';
+            const missing = Boolean(preset && !names.includes(preset) && !loading);
+            const choices = names.map(name => [name, name]);
+            setOptions(presetSelect, rolePickerOptions(translate(PRESET_DEFAULT_LABEL), choices, preset, loading ? name => name : unavailable), preset);
+            presetSelect.disabled = !preset && !names.length;
+            const missingProfile = profileSelect.value && !view.profiles.some(item => item.id === profileSelect.value);
+            explanation.hidden = !missingProfile && !missing;
+            explanation.textContent = explanation.hidden ? '' : translate('Choose a replacement or clear the unavailable value.');
+        }
+        async function fillPresets() {
+            const ticket = ++request;
+            const profileId = profileSelect.value;
+            const profile = view.profiles.find(item => item.id === profileId);
+            const backend = profile && api.ctx().CONNECT_API_MAP?.[profile.api]?.selected;
+            names = [];
+            showPresets(Boolean(backend));
+            if (!backend) return;
+            const found = await presetsForApi(backend);
+            if (ticket !== request || rowToken !== renderToken || !presetSelect.isConnected || profileSelect.value !== profileId) return;
+            if (saved().connectionProfileId !== profileId) {
+                void renderPopover();
+                return;
+            }
+            names = found;
+            showPresets();
+        }
+        function save(presetName) {
+            const next = changeBinding(api.getSettings().roleBindings, row.role, { connectionProfileId: profileSelect.value, presetName });
             api.updateSettings({ roleBindings: next });
+            announceRoleChange(row.role);
             updateTrigger(view);
-        };
+        }
         profileSelect.addEventListener('change', () => {
-            presetSelect.value = '';
-            presetSelect.disabled = true;
+            const selected = profileSelect.value;
+            save('');
+            showProfiles(selected);
             void fillPresets();
-            save();
         });
-        presetSelect.addEventListener('change', save);
-        line.append(label, profileSelect, presetSelect, temperatureControl(row));
+        presetSelect.addEventListener('change', () => {
+            if (saved().connectionProfileId !== profileSelect.value) {
+                void renderPopover();
+                return;
+            }
+            save(presetSelect.value);
+            showPresets();
+        });
+        const temperature = temperatureControl(row);
+        const field = temperature.querySelector('input');
+        function showProfiles(selected) {
+            const choices = view.profiles.map(profile => [profile.id, profile.name]);
+            setOptions(profileSelect, rolePickerOptions(translate(FOLLOW_ACTIVE_LABEL), choices, selected, unavailable), selected);
+        }
+        refreshRows.push(token => {
+            rowToken = token;
+            const current = saved();
+            showProfiles(current.connectionProfileId ?? '');
+            const value = current.temperature == null ? '' : String(current.temperature);
+            if (field.defaultValue !== value) {
+                field.defaultValue = field.value = value;
+                temperature.querySelector('button').disabled = !value;
+            }
+            void fillPresets();
+        });
+        line.append(label, profileSelect, presetSelect, temperature);
         routing.append(line);
     }
-    popover.append(routing);
 
     const prompts = element('section', 'sbstory-route-section');
     prompts.append(
@@ -389,8 +475,17 @@ async function renderPopover() {
             onClick: openPromptBlocks,
         }),
     );
-    popover.append(prompts);
-    if (isFloatOpen(popover)) place();
+    popover.replaceChildren(active, routing, prompts);
+    return { update(next, presets, activePreset, token) {
+        view = next;
+        const choices = view.profiles.map(profile => [profile.id, profile.name]);
+        setOptions(activeProfile, view.selected ? choices : [['', NO_PROFILE_LABEL], ...choices], view.selected?.id ?? '');
+        activeProfile.hidden = !choices.length;
+        setOptions(activePresetSelect, [['', activePreset || NO_PRESETS_LABEL], ...presets.map(name => [name, name])], activePreset);
+        activePresetSelect.hidden = !presets.length;
+        note.textContent = view.service ? 'Used by roles set to Follow active connection. Changing it here also changes the active connection for the app.' : 'Connection Manager is off, so only the completion preset can be switched here.';
+        for (const refresh of refreshRows) refresh(token);
+    } };
 }
 
 function place() {
@@ -402,21 +497,28 @@ function place() {
 
 function close() {
     if (!popover || !isFloatOpen(popover)) return;
+    renderToken++;
     hideFloat(popover);
     stopDismiss?.();
     stopDismiss = null;
     for (const node of triggers()) node.setAttribute('aria-expanded', 'false');
 }
 
-function open(from = trigger) {
+function open(from = trigger, focusRole = '') {
     if (!popover || !from) return;
     anchor = from;
     renderToken++;
     showFloat(popover);
     from.setAttribute('aria-expanded', 'true');
-    void renderPopover().then(place);
+    void renderPopover(focusRole);
     stopDismiss?.();
     stopDismiss = onDismiss(popover, close, { anchors: triggers() });
+}
+
+/** Opens the same routing controls the header uses and focuses the requested role. */
+export function openRoleRouting(role) {
+    const visible = triggers().find(node => node.getClientRects().length);
+    if (visible) open(visible, role);
 }
 
 function toggle(from) {
@@ -473,12 +575,24 @@ export function mount({ onEditPromptBlocks } = {}) {
     globalThis.visualViewport?.addEventListener('resize', reposition, { signal });
     globalThis.visualViewport?.addEventListener('scroll', reposition, { signal });
     globalThis.addEventListener?.('resize', reposition, { signal });
+    window.addEventListener('neconyan:story-state-changed', refreshRoleAvailability, { signal });
+    window.addEventListener('sbstory:role-routing-changed', refreshRoleAvailability, { signal });
     const context = api.ctx();
-    for (const name of ['CONNECTION_PROFILE_LOADED', 'CONNECTION_PROFILE_UPDATED', 'PRESET_CHANGED', 'OAI_PRESET_CHANGED_AFTER']) {
+    for (const name of ['GENERATION_ENDED', 'GENERATION_STOPPED', 'MESSAGE_EDITED', 'MESSAGE_SWIPED']) {
+        const type = context?.eventTypes?.[name];
+        if (!type || typeof context.eventSource?.on !== 'function') continue;
+        context.eventSource.on(type, refreshRoleAvailability);
+        subscriptions.push({ type, onChange: refreshRoleAvailability });
+    }
+    for (const name of [
+        'CONNECTION_PROFILE_CREATED', 'CONNECTION_PROFILE_LOADED', 'CONNECTION_PROFILE_UPDATED', 'CONNECTION_PROFILE_DELETED',
+        'PRESET_CHANGED', 'PRESET_DELETED', 'PRESET_RENAMED', 'OAI_PRESET_CHANGED_AFTER', 'SETTINGS_LOADED', 'SETTINGS_UPDATED',
+    ]) {
         const type = context?.eventTypes?.[name];
         if (!type || typeof context.eventSource?.on !== 'function') continue;
         const onChange = () => {
-            if (popover && isFloatOpen(popover)) void renderPopover().then(place);
+            if (name === 'SETTINGS_UPDATED' && displayedSettings === routingSettingsKey()) return;
+            if (popover && isFloatOpen(popover)) void renderPopover();
             else if (triggers().length > 0) void snapshot().then(updateTrigger);
         };
         context.eventSource.on(type, onChange);
@@ -529,5 +643,6 @@ export function unmount() {
     listeners = null;
     popover?.remove();
     popover = null;
+    liveMenu = null;
     trigger = null;
 }

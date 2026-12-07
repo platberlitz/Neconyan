@@ -9,6 +9,7 @@
  * the manuscript and every text offset stay exactly as they were.
  */
 
+import { captureSource, sourceIsCurrent } from './state-contract.js';
 import * as api from './api.js';
 import { BODY_CLASS, EXTRA_KEY, isManuscriptBlock } from './core.js';
 import { button, h, iconButton } from './dom.js';
@@ -290,9 +291,10 @@ function directChildren(parent, attribute) {
 let renderFrame = 0;
 
 function scheduleRender() {
-    if (renderFrame) return;
+    if (!storyOn() || renderFrame) return;
     const run = () => {
         renderFrame = 0;
+        if (!storyOn()) return;
         try {
             renderIllustrations();
             syncReadingIndicator();
@@ -362,7 +364,7 @@ function readingBar(entry) {
 
 /** Puts the reading marker and its Stop bar on the passage being read, and takes them off every other one. */
 export function syncReadingIndicator() {
-    const doc = globalThis.document;
+    const doc = chatRoot();
     if (!doc) return;
     const index = storyOn() ? readingIndex() : null;
     for (const node of doc.querySelectorAll('[data-sbstory-reading]')) {
@@ -630,7 +632,7 @@ export async function illustratePassage(mesId, { prompt, signal } = {}) {
     const forward = () => controller.abort();
     if (signal?.aborted) return null;
     signal?.addEventListener?.('abort', forward, { once: true });
-    const run = { message, chat: list, controller, prompt: text };
+    const run = { message, chat: list, source: captureSource(api.ctx()), revision: JSON.stringify(message), controller, prompt: text };
     illustrating = run;
     scheduleRender();
     try {
@@ -639,19 +641,23 @@ export async function illustratePassage(mesId, { prompt, signal } = {}) {
         if (!entry?.url) throw new Error('Quick Image Gen returned no image.');
         const url = await persistIllustrationImage(entry.url, { signal: controller.signal });
         if (controller.signal.aborted) return null;
-        if (chat() !== run.chat || run.chat.indexOf(message) < 0) {
+        if (!sourceIsCurrent(run.source, api.ctx()) || list[index] !== message || JSON.stringify(message) !== run.revision) {
             api.toast('info', 'The chat changed, so the illustration was not added. It is kept in your user images.');
             return null;
         }
+        const previous = getIllustrations(message);
         const stored = addIllustration(message, { url, prompt: text, at: Date.now() });
         if (!stored) throw new Error('The illustration address could not be kept.');
+        const staged = JSON.stringify(getIllustrations(message));
         try {
-            await api.ctx().saveChat?.();
+            if (await api.ctx().saveChat({ throwOnError: true }) !== true) throw new Error('Save declined.');
         } catch (error) {
+            if (JSON.stringify(getIllustrations(message)) === staged) writeIllustrations(message, previous);
             console.warn('[Story Mode] Could not save the illustration.', error);
-            api.toast('error', 'The illustration is shown but the chat could not be saved. Try again.');
+            api.toast('error', 'The image is in your user images. Its passage could not be saved.');
+            return null;
         }
-        return stored;
+        return sourceIsCurrent(run.source, api.ctx()) ? stored : null;
     } catch (error) {
         if (controller.signal.aborted || error?.name === 'AbortError') return null;
         console.warn('[Story Mode] Illustrate passage failed.', error);
@@ -724,13 +730,18 @@ export async function openIllustrateSheet(mesId) {
 /** Removes one illustration from passage `mesId` (by its `at` stamp or url) and saves the chat. */
 export async function removeIllustration(mesId, key) {
     const message = chat()[Number(mesId)];
+    const previous = message && getIllustrations(message);
     if (!message || !removeIllustrationFrom(message, key)) return false;
+    const staged = JSON.stringify(getIllustrations(message));
     renderIllustrations();
     try {
-        await api.ctx().saveChat?.();
+        if (await api.ctx().saveChat({ throwOnError: true }) !== true) throw new Error('Save declined.');
     } catch (error) {
         console.warn('[Story Mode] Could not save after removing the illustration.', error);
-        api.toast('error', 'The illustration was removed here but the chat could not be saved. Try again.');
+        if (JSON.stringify(getIllustrations(message)) === staged) writeIllustrations(message, previous);
+        if (chat()[mesId] === message) renderIllustrations();
+        api.toast('error', 'The illustration could not be removed. Try again.');
+        return false;
     }
     return true;
 }
@@ -782,10 +793,18 @@ function pendingFigure() {
  * Safe to call as often as needed: figures already in place are left untouched.
  * Outside Story Mode every figure is taken away.
  */
-export function renderIllustrations(root = globalThis.document) {
+let renderedStory = false;
+
+export function renderIllustrations(root = chatRoot()) {
     const doc = globalThis.document;
     if (!doc) return;
     const on = storyOn();
+    if (!on) {
+        if (renderedStory) for (const node of root?.querySelectorAll('[data-sbstory-illustration]') ?? []) node.remove();
+        renderedStory = false;
+        return;
+    }
+    renderedStory = true;
     const list = chat();
     const pendingIndex = illustrating && list === illustrating.chat ? list.indexOf(illustrating.message) : -1;
     for (const mes of messageElements(root)) {
@@ -811,9 +830,6 @@ export function renderIllustrations(root = globalThis.document) {
         if (!keys.length) continue;
         for (const item of wanted) block.insertBefore(figureFor(mesId, item), anchor);
         if (keys.at(-1) === 'pending') block.insertBefore(pendingFigure(), anchor);
-    }
-    if (!on) {
-        for (const node of doc.querySelectorAll('[data-sbstory-illustration]')) node.remove();
     }
 }
 
@@ -867,6 +883,7 @@ export function mountMedia() {
             if (!nowOn) {
                 stopReadAloud();
                 stopIllustration();
+                renderIllustrations();
             }
             scheduleRender();
         });

@@ -4,7 +4,8 @@
  * It never switches the active chat; replies come through the Workshop role connection.
  */
 
-import { fetchStudioState, hostIsIdle, saveStudioState, sendRoleRequest, stateIdentity } from './librarian.js';
+import { hostIsIdle, sendRoleRequest } from './librarian.js';
+import { createScopedSlice } from './scoped-slice.js';
 
 export const ROLE_CHARACTER_CHAT = 'workshop';
 export const CHARACTER_CHAT_LIMITS = Object.freeze({
@@ -56,7 +57,9 @@ function normaliseMessage(value) {
     const text = clean(value?.text ?? value?.content, CHARACTER_CHAT_LIMITS.messageChars);
     if (!text) return null;
     const role = value?.role === 'user' ? 'user' : 'character';
-    return { id: clean(value?.id, 80) || makeId('msg'), role, text, at: Number(value?.at) || 0 };
+    const through = value?.knownThroughMesId;
+    return { id: clean(value?.id, 80) || makeId('msg'), role, text, at: Number(value?.at) || 0,
+        ...(Number.isSafeInteger(through) && through >= -1 ? { knownThroughMesId: through } : {}) };
 }
 
 export function normaliseThread(value) {
@@ -97,8 +100,8 @@ export function upsertThread(chats, thread) {
     return normaliseCharacterChats({ activeId: thread.id, threads: [thread, ...rest] });
 }
 
-export function appendMessage(thread, role, text, now = Date.now()) {
-    const message = normaliseMessage({ role, text, at: now });
+export function appendMessage(thread, role, text, now = Date.now(), knownThroughMesId = null) {
+    const message = normaliseMessage({ role, text, at: now, knownThroughMesId });
     if (!message) return thread;
     return { ...thread, messages: [...thread.messages, message].slice(-CHARACTER_CHAT_LIMITS.messages), updatedAt: now };
 }
@@ -115,6 +118,25 @@ export function slicePassagesAtCutoff(passages, cutoffMesId) {
 
 function summaryEnd(item) {
     return intOrNull(item?.mesId ?? item?.endMesId ?? item?.end ?? item?.until);
+}
+
+/** A turn can repeat earlier dialogue as well as the passages and summaries in its own prompt. */
+function turnKnowledgeBound(thread, passages, summaries) {
+    const cutoff = thread.cutoffMesId;
+    let through = -1;
+    for (const message of thread.messages) {
+        const bound = message.knownThroughMesId ?? cutoff;
+        if (!Number.isSafeInteger(bound)) return null;
+        through = Math.max(through, bound);
+    }
+    for (const item of slicePassagesAtCutoff(passages, cutoff)) through = Math.max(through, Number(item.mesId));
+    for (const item of Array.isArray(summaries) ? summaries : [summaries]) {
+        const end = summaryEnd(item);
+        if (cutoff !== null && (end === null || end > cutoff)) continue;
+        if (end === null) return null;
+        through = Math.max(through, end);
+    }
+    return through;
 }
 
 /** Chapter summaries that end at or before the cutoff. Summaries without a position are dropped once a cutoff is set. */
@@ -288,8 +310,10 @@ export function createCharacterChat(deps = {}) {
             return null;
         }
     };
-    const identity = () => deps.getStateIdentity?.() ?? stateIdentity(context());
-    const fetchImpl = () => deps.fetch ?? globalThis.fetch;
+    const isActive = () => deps.isStoryActive?.() !== false;
+    const store = createScopedSlice('characterChats', { getContext: context, getHeaders: headers, fetchImpl: deps.fetch, isActive });
+    let record = null;
+    let listed = [];
     async function headers() {
         if (deps.getRequestHeaders) return deps.getRequestHeaders();
         const ctx = context();
@@ -299,7 +323,6 @@ export function createCharacterChat(deps = {}) {
 
     const active = () => self.chats.threads.find(thread => thread.id === self.chats.activeId) ?? null;
     const characters = () => {
-        const listed = (deps.getCharacters?.() ?? []).map(normaliseCharacter).filter(Boolean);
         const merged = [...listed];
         for (const item of defaultCharacters(context())) {
             if (!merged.some(entry => entry.name.toLowerCase() === item.name.toLowerCase())) merged.push(item);
@@ -312,31 +335,61 @@ export function createCharacterChat(deps = {}) {
         return (Array.isArray(chat) ? chat : []).map((message, mesId) => ({ mesId, name: message?.name ?? '', text: message && !message.is_system ? String(message.mes ?? '') : '' })).filter(item => item.text.trim());
     }
 
-    async function load({ force = false } = {}) {
-        const who = identity();
-        const key = JSON.stringify(who);
-        if (!force && self.loadedFor === key) return self.chats;
-        self.loadedFor = key;
-        try {
-            const stored = await fetchStudioState({ fetchImpl: fetchImpl(), headers: await headers(), identity: who });
-            if (self.loadedFor !== key) return self.chats;
-            self.chats = normaliseCharacterChats(stored?.characterChats);
-        } catch (error) {
-            self.chats = emptyCharacterChats();
-            self.error = `Character chats could not load. ${error?.message ?? ''}`.trim();
-        }
-        const thread = active();
-        if (thread) self.draft = { character: thread.character, persona: thread.persona, cutoffMesId: thread.cutoffMesId };
-        paint();
-        return self.chats;
+    function reset() {
+        self.controller?.abort();
+        self.controller = null;
+        self.busy = false;
+        store.reset();
+        record = null;
+        listed = [];
+        storyCache = [];
+        self.chats = emptyCharacterChats();
+        self.error = '';
+        self.notice = '';
+        self.draft = { character: null, persona: normalisePersona({ mode: 'stranger' }), cutoffMesId: null };
+        self.loading = null;
+        self.container?.replaceChildren();
     }
 
-    async function persist() {
+    async function load({ force = false } = {}) {
+        if (force || !store.valid(record)) reset();
+        if (!isActive()) return self.chats;
+        if (record) return self.loading;
+        const own = record = store.slot();
+        own.source.signal.addEventListener('abort', () => { if (own === record) reset(); }, { once: true });
+        self.loading = (async () => {
+            try {
+                // The optional lore and memory catalogue can change while a branch is opening.
+                // Saved conversations and the host character remain available when that lookup fails.
+                const peopleRequest = Promise.resolve().then(() => deps.getCharacters?.()).catch(() => []);
+                const [stored, people, story] = await Promise.all([store.read(own), peopleRequest, passages()]);
+                if (!store.valid(own)) return;
+                listed = (Array.isArray(people) ? people : []).map(normaliseCharacter).filter(Boolean);
+                storyCache = story;
+                self.chats = normaliseCharacterChats(stored);
+                const thread = active();
+                if (thread) self.draft = { character: thread.character, persona: thread.persona, cutoffMesId: thread.cutoffMesId };
+            } catch (error) {
+                if (!store.valid(own)) return;
+                own.blocked = true;
+                self.error = `Character chats could not load. ${error.message}`;
+            }
+            paint();
+            return self.chats;
+        })();
+        return self.loading;
+    }
+
+    const writable = () => store.valid(record) && record.revision && !record.blocked;
+    async function persist(own = record) {
         try {
-            await saveStudioState({ characterChats: self.chats }, { fetchImpl: fetchImpl(), headers: await headers(), identity: identity() });
+            await store.write(own, self.chats);
             return true;
         } catch (error) {
-            self.error = `This chat could not be saved. ${error?.message ?? ''}`.trim();
+            if (store.valid(own)) {
+                self.error = `This chat could not be saved. Copy your draft before refreshing. ${error.message}`;
+                paint();
+            }
             return false;
         }
     }
@@ -356,6 +409,8 @@ export function createCharacterChat(deps = {}) {
             paint();
             return null;
         }
+        if (!writable()) return null;
+        if (self.busy) stop();
         const thread = createThread({ character, persona: self.draft.persona, cutoffMesId });
         self.draft = { ...self.draft, character, cutoffMesId };
         self.chats = upsertThread(self.chats, thread);
@@ -387,22 +442,32 @@ export function createCharacterChat(deps = {}) {
             paint();
             return null;
         }
-        const story = await passages();
-        const summaries = (await deps.getSummariesBefore?.(thread.cutoffMesId ?? (story.length ? story[story.length - 1].mesId + 1 : 0))) ?? [];
-        const request = buildCharacterChatMessages({ thread, passages: story, summaries, userText: message });
-        thread = appendMessage(thread, 'user', message);
-        self.chats = upsertThread(self.chats, thread);
+        if (!writable()) return null;
+        const own = record;
+        const controller = new AbortController();
+        const valid = () => store.valid(own) && self.controller === controller && active()?.id === thread.id && !controller.signal.aborted;
+        self.controller = controller;
         self.busy = true;
         self.error = '';
         self.notice = '';
-        const controller = new AbortController();
-        self.controller = controller;
         paint();
         try {
+            const story = await passages();
+            if (!valid()) return null;
+            const summaries = (await deps.getSummariesBefore?.(thread.cutoffMesId ?? (story.length ? story[story.length - 1].mesId + 1 : 0))) ?? [];
+            if (!valid()) return null;
+            const request = buildCharacterChatMessages({ thread, passages: story, summaries, userText: message });
+            const through = turnKnowledgeBound(thread, story, summaries);
+            thread = appendMessage(thread, 'user', message, Date.now(), through);
+            self.chats = upsertThread(self.chats, thread);
+            const sentThread = active();
+            if (!await persist(own) || !valid() || active() !== sentThread) return null;
             const reply = replyText(await sendRoleRequest({
                 context: context(),
-                role: 'Workshop',
-                system: request.system,
+                getContext: context,
+                role: ROLE_CHARACTER_CHAT,
+                guard: valid,
+                system: deps.buildRoleSystem?.(ROLE_CHARACTER_CHAT, request.system) ?? request.system,
                 messages: request.messages,
                 maxTokens: MAX_TOKENS,
                 signal: controller.signal,
@@ -410,21 +475,21 @@ export function createCharacterChat(deps = {}) {
                 temperature: deps.getRoleTemperature?.(ROLE_CHARACTER_CHAT) ?? null,
                 loadService: deps.loadConnectionService ?? (async () => (await import('../../../shared.js')).ConnectionManagerRequestService),
             }));
-            if (controller.signal.aborted) return null;
+            if (!valid() || active() !== sentThread) return null;
             if (!reply) throw new Error('The reply came back empty. Try again.');
             const current = self.chats.threads.find(item => item.id === thread.id) ?? thread;
-            self.chats = upsertThread(self.chats, appendMessage(current, 'character', reply));
-            await persist();
-            return reply;
+            self.chats = upsertThread(self.chats, appendMessage(current, 'character', reply, Date.now(), through));
+            return await persist(own) && valid() ? reply : null;
         } catch (error) {
-            if (controller.signal.aborted) return null;
+            if (!valid()) return null;
             self.error = String(error?.message ?? error);
-            await persist();
             return null;
         } finally {
-            self.busy = false;
-            if (self.controller === controller) self.controller = null;
-            paint();
+            if (store.valid(own) && self.controller === controller) {
+                self.busy = false;
+                self.controller = null;
+                paint();
+            }
         }
     }
 
@@ -436,6 +501,8 @@ export function createCharacterChat(deps = {}) {
     }
 
     async function removeThread(id) {
+        if (!writable()) return;
+        if (self.busy) stop();
         self.chats = normaliseCharacterChats({ activeId: null, threads: self.chats.threads.filter(thread => thread.id !== id) });
         const thread = active();
         if (thread) self.draft = { character: thread.character, persona: thread.persona, cutoffMesId: thread.cutoffMesId };
@@ -444,11 +511,14 @@ export function createCharacterChat(deps = {}) {
     }
 
     function selectThread(id) {
+        if (!writable()) return;
+        if (self.busy) stop();
         if (!self.chats.threads.some(thread => thread.id === id)) return;
         self.chats = { ...self.chats, activeId: id };
         const thread = active();
         self.draft = { character: thread.character, persona: thread.persona, cutoffMesId: thread.cutoffMesId };
         paint();
+        void persist();
     }
 
     function setupSection(d, story) {
@@ -569,7 +639,7 @@ export function createCharacterChat(deps = {}) {
         form.addEventListener('submit', (event) => {
             event.preventDefault?.();
             const text = input.value;
-            if (!clean(text, CHARACTER_CHAT_LIMITS.messageChars)) return;
+            if (!writable() || !clean(text, CHARACTER_CHAT_LIMITS.messageChars)) return;
             input.value = '';
             void send(text);
         });
@@ -592,14 +662,14 @@ export function createCharacterChat(deps = {}) {
         root.append(threadBar(d), setupSection(d, storyCache), messageLog(d), composer(d));
         const status = el(d, 'p', `sbstory-charchat-status${self.error ? ' is-error' : ''}`, self.error || self.notice, { role: 'status' });
         root.append(status);
+        if (record?.blocked) root.append(actionButton(d, 'Refresh saved chats', 'sbstory-charchat-refresh', () => void load({ force: true })));
         container.replaceChildren(root);
     }
 
     async function render(container) {
         self.container = container ?? self.container;
-        storyCache = await passages();
-        paint();
         await load();
+        if (store.valid(record)) paint();
         return self.container;
     }
 
@@ -621,6 +691,7 @@ export function createCharacterChat(deps = {}) {
         },
         active,
         characters,
+        reset,
         load,
         render,
         send,

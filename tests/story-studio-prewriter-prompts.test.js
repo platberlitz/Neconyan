@@ -63,6 +63,7 @@ jest.unstable_mockModule(apiPath, () => ({
         state.preparers.add(preparer);
         return () => state.preparers.delete(preparer);
     }),
+    onPassageUnlocked: jest.fn(() => () => {}),
     onStudioRequest: jest.fn(() => () => {}),
     isBusy: () => false,
     chatKey: () => 'character:1:chat',
@@ -213,14 +214,14 @@ describe('Story Studio prompt blocks', () => {
             ],
         };
         blocks.applyPromptBlocks({ role: 'continuation', guided: false }, config);
-        expect(state.extensionPrompts.get('page_sbstory_blk_voice')).toEqual({ value: 'Write as Mimi.', position: 1, depth: 2, scan: false, role: 1 });
-        expect(state.extensionPrompts.get('page_sbstory_blk_top')).toEqual({ value: 'Story bible.', position: 0, depth: 0, scan: false, role: 2 });
-        expect(state.extensionPrompts.has('page_sbstory_blk_guide')).toBe(false);
-        expect(state.extensionPrompts.has('page_sbstory_blk_off')).toBe(false);
-        expect(state.extensionPrompts.has('page_sbstory_blk_sel')).toBe(false);
+        expect(state.extensionPrompts.get('page_sbstory_blk_00_voice')).toEqual({ value: 'Write as Mimi.', position: 1, depth: 2, scan: false, role: 1 });
+        expect(state.extensionPrompts.get('page_sbstory_blk_01_top')).toEqual({ value: 'Story bible.', position: 0, depth: 0, scan: false, role: 2 });
+        expect(state.extensionPrompts.has('page_sbstory_blk_02_guide')).toBe(false);
+        expect(state.extensionPrompts.has('page_sbstory_blk_03_off')).toBe(false);
+        expect(state.extensionPrompts.has('page_sbstory_blk_04_sel')).toBe(false);
         blocks.applyPromptBlocks({ role: 'continuation', guided: true }, { customBlocks: [config.customBlocks[2]] });
-        expect(state.extensionPrompts.get('page_sbstory_blk_guide').value).toBe('Guided only.');
-        expect(state.extensionPrompts.has('page_sbstory_blk_voice')).toBe(false);
+        expect(state.extensionPrompts.get('page_sbstory_blk_00_guide').value).toBe('Guided only.');
+        expect(state.extensionPrompts.has('page_sbstory_blk_00_voice')).toBe(false);
         for (const key of state.extensionPrompts.keys()) expect(key).toMatch(/^[a-zA-Z0-9_-]{1,120}$/u);
     });
 
@@ -352,4 +353,16 @@ describe('Story Studio suggested directions', () => {
         expect(directions.TRAY_ID).toBe('sbstory-prewrite-tray');
         expect(source('src/directions.js')).toContain('setUiVisibility(');
     });
+});
+
+it('revalidates an inherited profile preset immediately before dispatch', () => {
+    const context = { CONNECT_API_MAP: { custom: { selected: 'openai' } },
+        extensionSettings: { connectionManager: { profiles: [{ id: 'saved', api: 'custom', preset: 'Harbour' }] } } };
+    let preset = { temp_openai: 0.3 };
+    context.getPresetManager = () => ({ getAllPresets: () => ['Harbour'], getCompletionPresetByName: () => preset });
+    const validate = routing.captureRoleRoute(() => context, { connectionProfileId: 'saved' });
+    preset.temp_openai = 0.9;
+    expect(validate).toThrow('changed');
+    preset = null;
+    expect(validate).toThrow('unavailable');
 });

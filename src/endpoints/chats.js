@@ -19,7 +19,7 @@ import { createChatSearchMatcher, foldSearchText } from '../chat-search-matcher.
 import validateAvatarUrlMiddleware from '../middleware/validateFileName.js';
 import { renameChatFile } from '../chat-rename.js';
 import { captureBranchMemory, chatMemoryExists, removeChatMemory, renameChatMemory } from '../mewmory/store.js';
-import { deleteStoryStudioSidecar, renameStoryStudioSidecar } from './story-studio.js';
+import { checkStoryStudioMove, deleteStoryStudioSidecar, moveStoryStudioSidecar } from './story-studio.js';
 import { applyOverflowHiding, prepareAutomaticHiding, prepareMessageHidingPolicy } from '../mewmory/hiding.js';
 import { confirmRoleplayAccount, inspectRoleplayFile, inspectRoleplayFileStat, readRoleplayFile, readRoleplayWriteJournal, roleplayAvatarOwner, roleplayError, roleplayFilePhysical, roleplayHash, roleplayLease, roleplayPathKey,
     sameRoleplayFile, sameRoleplayFileStat, saveRoleplayAccount, withRoleplayAccount, withUntrackedRoleplayFiles } from '../roleplay-store.js';
@@ -1468,8 +1468,8 @@ export async function getChatInfo(pathToFile, additionalData = {}, withMetadata 
     }
 }
 
-export async function getListableGroupChatInfo(chatFilePath, id) {
-    const chatInfo = await getChatInfo(chatFilePath);
+export async function getListableGroupChatInfo(chatFilePath, id, withMetadata = false) {
+    const chatInfo = await getChatInfo(chatFilePath, {}, withMetadata);
     const fileName = String(chatInfo?.file_name ?? '').trim();
 
     if (fileName) {
@@ -1762,6 +1762,8 @@ function roleplayErrorReply(error) {
         return [503, { error: 'roleplay_recovery_required', code: code || 'ROLEPLAY_WRITE_UNCERTAIN' }];
     }
     if (code === PATCH_BASE_ERROR) return [409, { error: 'patch_base_mismatch', reason: error.reason }];
+    if (code === 'STORY_STUDIO_TARGET_EXISTS') return [409, { error: 'target_exists', code }];
+    if (code === 'STORY_STUDIO_DAMAGED') return [422, { error: 'studio_damaged', code }];
     if (code === 'ROLEPLAY_ACCOUNT_CHANGED') return [409, { error: 'account_changed', code }];
     if (code === 'ROLEPLAY_SOURCE_MISSING') return [404, { error: 'missing', code }];
     if (code === 'ROLEPLAY_SOURCE_DAMAGED') return [422, { error: 'corrupt', code }];
@@ -2516,6 +2518,7 @@ function protectedChatLifecycle(request, { group, chat, destination = null, chat
             // Refuse a taken name before the identity stamp below changes the source chat.
             throw roleplayError('ROLEPLAY_TARGET_EXISTS', 'A chat with that name already exists.');
         }
+        if (!receipt && target) checkStoryStudioMove(base.directories, locator, target);
         if (!receipt && target && Number.isSafeInteger(chatIdHash) && roleplayTrackedInstance(lease, 'chat', locator)) {
             // Legacy renames stamp a stable chat identity first; protected chats record that as its own storage write.
             const saved = readRoleplayChatLocked(lease, locator);
@@ -2559,8 +2562,6 @@ router.post('/rename', validateAvatarUrlMiddleware, async function (request, res
             const handled = protectedChatLifecycle(request, { group: Boolean(request.body.is_group), chat: original,
                 destination: renamed, chatIdHash: request.body.chat_id_hash });
             if (handled) {
-                const sidecarSource = { chat: original, avatar: request.body.avatar_url, group: Boolean(request.body.is_group) };
-                renameStoryStudioSidecar(request.user.directories, sidecarSource, { ...sidecarSource, chat: renamed });
                 return response.set('Cache-Control', 'no-store').send({ ...handled, sanitizedFileName: renamed });
             }
         } catch (error) { return sendRoleplayError(response, error); }
@@ -2586,6 +2587,9 @@ router.post('/rename', validateAvatarUrlMiddleware, async function (request, res
                 return { status: 400, body: { error: true } };
             }
 
+            const memorySource = { chat: path.parse(originalFileName).name, avatar: request.body.avatar_url, group: Boolean(request.body.is_group) };
+            const memoryDestination = { ...memorySource, chat: sanitizedFileName };
+            checkStoryStudioMove(request.user.directories, memorySource, memoryDestination);
             const sourceRecoveryTarget = createChatRecoveryTarget(request, request.body.is_group, originalFileName);
             const destinationRecoveryTarget = createChatRecoveryTarget(request, request.body.is_group, renamedFileName);
             const requestedChatIdHash = request.body.chat_id_hash;
@@ -2621,8 +2625,6 @@ router.post('/rename', validateAvatarUrlMiddleware, async function (request, res
             }
 
             // Neconyan: atomic renames prevent interrupted chat renames from leaving cloned files behind.
-            const memorySource = { chat: path.parse(originalFileName).name, avatar: request.body.avatar_url, group: Boolean(request.body.is_group) };
-            const memoryDestination = { ...memorySource, chat: sanitizedFileName };
             let memoryMoved = false;
             let renameResult;
             try {
@@ -2632,7 +2634,7 @@ router.post('/rename', validateAvatarUrlMiddleware, async function (request, res
                 if (memoryMoved) renameChatMemory(request.user.directories, memoryDestination, memorySource);
                 throw error;
             }
-            renameStoryStudioSidecar(request.user.directories, memorySource, memoryDestination);
+            moveStoryStudioSidecar(request.user.directories, memorySource, memoryDestination);
             clearDeferredPreWriteBackupSequence(pathToOriginalFile);
             if (isBackupEnabled) {
                 const rekeyResult = runChatRecoveryBestEffort(
@@ -2677,7 +2679,6 @@ router.post('/delete', validateAvatarUrlMiddleware, function (request, response)
         try {
             const handled = protectedChatLifecycle(request, { group: false, chat: path.parse(sanitizedChatFileName).name });
             if (handled) {
-                deleteStoryStudioSidecar(request.user.directories, { avatar: request.body.avatar_url, chat: path.parse(sanitizedChatFileName).name, group: false });
                 return response.set('Cache-Control', 'no-store').send(handled);
             }
         } catch (error) { return sendRoleplayError(response, error); }
@@ -2868,7 +2869,7 @@ router.post('/group/info', async (request, response) => {
             // Keep damaged chats listable, but never offer source authority for their contents.
             if (error.code !== 'ROLEPLAY_SOURCE_DAMAGED') throw error;
         }
-        const chatInfo = await getListableGroupChatInfo(roleplayChatPath(base, locator), locator.chat);
+        const chatInfo = await getListableGroupChatInfo(roleplayChatPath(base, locator), locator.chat, request.body.metadata === true);
         response.set('Cache-Control', 'no-store');
         return response.send(chatInfo);
     } catch (error) {
@@ -2888,7 +2889,6 @@ router.post('/group/delete', (request, response) => {
         try {
             const handled = protectedChatLifecycle(request, { group: true, chat: path.parse(chatFileName).name });
             if (handled) {
-                deleteStoryStudioSidecar(request.user.directories, { chat: path.parse(chatFileName).name, group: true });
                 return response.set('Cache-Control', 'no-store').send(handled);
             }
         } catch (error) { return sendRoleplayError(response, error); }

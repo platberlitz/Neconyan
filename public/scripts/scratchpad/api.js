@@ -119,7 +119,7 @@ export function replyRetryKey(body, userHandle = getCurrentUserHandle()) {
     const studio = body?.storyStudio === true;
     return JSON.stringify([userHandle, source?.kind, source?.key, generalContext, body?.sessionId,
         body?.regenerate || '', body?.text || '', body?.attachments ?? [], body?.replyTo || '', body?.discuss === true, body?.rehearsal === true,
-        studio, studio && typeof body.manuscript === 'string' ? manuscriptFingerprint(body.manuscript) : '']);
+        studio, ...(studio && body.studioSpeaker ? [body.studioSpeaker, source?.scope] : []), studio && typeof body.manuscript === 'string' ? manuscriptFingerprint(body.manuscript) : '']);
 }
 
 /** Retry an uncertain acceptance with its original identity and context. */

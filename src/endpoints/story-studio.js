@@ -106,7 +106,8 @@ export function defaultStoryStudioState(chatId) {
         updatedAt: 0,
         archive: [],
         librarian: defaultLibrarian(),
-        characterChats: [],
+        characterChats: { version: 1, activeId: null, threads: [] },
+        revisions: Object.fromEntries(SLICES.map(key => [key, `absent-${key}`])),
     };
 }
 
@@ -145,23 +146,67 @@ function normalizeLibrarian(value) {
     };
 }
 
+const SLICES = ['archive', 'librarian', 'characterChats'];
+
+function invalid(message) {
+    throw new StoryStudioError(400, 'STORY_STUDIO_INVALID_REQUEST', message);
+}
+
+function validateList(value, limit, label) {
+    if (!Array.isArray(value) || !value.every(isPlainObject)) invalid(`Invalid ${label} list.`);
+    if (value.length > limit) throw new StoryStudioError(413, 'STORY_STUDIO_LIMIT', `The ${label} limit is ${limit}.`);
+}
+
+function validateIds(items) {
+    if (items.some(item => typeof item.id !== 'string' || !item.id.trim()) || new Set(items.map(item => item.id)).size !== items.length) {
+        invalid('Entries must have distinct IDs.');
+    }
+}
+
+function validateSlice(key, value, legacy = false) {
+    if (key === 'archive') {
+        validateList(value, STORY_STUDIO_LIMITS.archive, key);
+        validateIds(value);
+        if (value.some(item => typeof item.text !== 'string')) invalid('Archived passages require text.');
+    } else if (key === 'characterChats') {
+        const array = legacy && Array.isArray(value);
+        if (!array && (!isPlainObject(value) || value.version !== 1)) invalid('Invalid Character Chat state.');
+        const threads = array ? value : value.threads;
+        validateList(threads, STORY_STUDIO_LIMITS.characterChats, 'threads');
+        validateIds(threads);
+        for (const thread of threads) validateList(thread.messages, STORY_STUDIO_LIMITS.characterChatMessages, 'thread messages');
+        if (!array && (threads.length ? !threads.some(thread => thread.id === value.activeId) : value.activeId !== null)) invalid('Invalid active thread.');
+    } else {
+        if (!isPlainObject(value)) invalid('Invalid Librarian state.');
+        if (value.rollingSummary !== undefined && typeof value.rollingSummary !== 'string') invalid('Invalid rolling summary.');
+        if (value.lastAnalyzedMesId != null && !Number.isInteger(value.lastAnalyzedMesId)) invalid('Invalid passage index.');
+        if (value.lastAnalyzedRev != null && typeof value.lastAnalyzedRev !== 'string' && !Number.isFinite(value.lastAnalyzedRev)) invalid('Invalid passage revision.');
+        if (value.passageRevisions !== undefined && (!isPlainObject(value.passageRevisions)
+            || !Object.entries(value.passageRevisions).every(([index, rev]) => /^(0|[1-9]\d*)$/.test(index) && typeof rev === 'string'))) invalid('Invalid passage revisions.');
+        for (const field of ['contradictions', 'suggestions', 'timelineEvents', 'activityLog']) {
+            if (value[field] !== undefined) validateList(value[field], STORY_STUDIO_LIMITS[field], field);
+        }
+        if (value.structuredState !== undefined && !isPlainObject(value.structuredState)) invalid('Invalid structured state.');
+        for (const field of ['events', 'stateChanges', 'openThreads']) {
+            if (value.structuredState?.[field] !== undefined && !Array.isArray(value.structuredState[field])) invalid('Invalid structured state items.');
+        }
+    }
+}
+
 function normalizeCharacterChats(value) {
-    return boundedArray(value, STORY_STUDIO_LIMITS.characterChats).map(thread => ({
-        ...thread,
-        messages: boundedArray(thread.messages, STORY_STUDIO_LIMITS.characterChatMessages),
-    }));
+    if (!Array.isArray(value)) return value;
+    return { version: 1, activeId: value[0]?.id ?? null, threads: value };
 }
 
 export function normalizeStoryStudioState(value, chatId) {
-    const source = isPlainObject(value) ? value : {};
-    return {
-        version: STORY_STUDIO_STATE_VERSION,
-        chatId: String(chatId ?? source.chatId ?? ''),
-        updatedAt: Number.isFinite(source.updatedAt) ? source.updatedAt : 0,
-        archive: boundedArray(source.archive, STORY_STUDIO_LIMITS.archive),
-        librarian: normalizeLibrarian(source.librarian),
-        characterChats: normalizeCharacterChats(source.characterChats),
-    };
+    if (!isPlainObject(value) || !SLICES.some(key => Object.hasOwn(value, key)) || (value.version !== undefined && value.version !== 1)) invalid('Invalid stored state.');
+    const state = { ...defaultStoryStudioState(chatId), ...value, chatId };
+    for (const key of SLICES) validateSlice(key, state[key], true);
+    state.characterChats = normalizeCharacterChats(state.characterChats);
+    state.librarian = normalizeLibrarian(state.librarian);
+    if (value.revisions !== undefined && !SLICES.every(key => typeof value.revisions?.[key] === 'string' && value.revisions[key])) invalid('Invalid saved revisions.');
+    state.revisions = value.revisions ?? Object.fromEntries(SLICES.map(key => [key, 'legacy-' + crypto.createHash('sha256').update(JSON.stringify(state[key])).digest('hex')]));
+    return state;
 }
 
 function readStateFile(file, chatId) {
@@ -175,8 +220,7 @@ function readStateFile(file, chatId) {
     try {
         return normalizeStoryStudioState(JSON.parse(text), chatId);
     } catch {
-        console.warn('[Story Studio] Ignoring an unreadable sidecar:', path.basename(file));
-        return defaultStoryStudioState(chatId);
+        throw new StoryStudioError(422, 'STORY_STUDIO_DAMAGED', 'Saved Story Studio data is damaged. Recover the file before saving.');
     }
 }
 
@@ -198,20 +242,69 @@ export function readStoryStudioState(directories, locatorInput) {
  * Merges only the provided slices of `patch` onto the state on disk. Uses synchronous file access only, so the
  * read, merge and write of one request cannot interleave with another request in the same process.
  */
-export function saveStoryStudioState(directories, locatorInput, patch) {
+export function saveStoryStudioState(directories, locatorInput, patch, expectedRevisions) {
     const locator = normalizeStoryStudioLocator(locatorInput);
-    if (!isPlainObject(patch)) throw new StoryStudioError(400, 'STORY_STUDIO_INVALID_REQUEST', 'A patch object is required.');
+    if (!isPlainObject(patch) || !Object.keys(patch).length || !Object.keys(patch).every(key => SLICES.includes(key))) invalid('A patch of known slices is required.');
     const file = storyStudioSidecarPath(directories, locator);
     const current = readStateFile(file, locator.chatId);
-    const next = normalizeStoryStudioState({
-        ...current,
-        ...(patch.archive !== undefined ? { archive: patch.archive } : {}),
-        ...(patch.librarian !== undefined ? { librarian: patch.librarian } : {}),
-        ...(patch.characterChats !== undefined ? { characterChats: patch.characterChats } : {}),
-        updatedAt: Date.now(),
-    }, locator.chatId);
+    const revisions = { ...current.revisions };
+    for (const [key, value] of Object.entries(patch)) {
+        validateSlice(key, value);
+        if (typeof expectedRevisions?.[key] !== 'string') throw new StoryStudioError(428, 'STORY_STUDIO_PRECONDITION', 'Read the saved data before replacing it.');
+        if (expectedRevisions[key] !== revisions[key]) throw new StoryStudioError(409, 'STORY_STUDIO_CONFLICT', 'The saved data changed. Refresh and retry.');
+        revisions[key] = crypto.randomUUID();
+    }
+    const next = normalizeStoryStudioState({ ...current, ...patch, updatedAt: Date.now(), revisions }, locator.chatId);
     writeStateFile(file, next);
     return next;
+}
+
+function forkCharacterThread(thread, maxMesId) {
+    const cutoff = Number.isSafeInteger(thread.cutoffMesId) ? thread.cutoffMesId : null;
+    // Earlier clients locked a fixed cutoff as soon as a thread had messages.
+    // A latest-passage thread without turn provenance has no equivalent guarantee.
+    const firstUnknown = thread.messages.findIndex(message => {
+        const through = message.knownThroughMesId ?? cutoff;
+        return !Number.isSafeInteger(through) || through < -1 || through > maxMesId;
+    });
+    return { ...thread, cutoffMesId: cutoff === null ? null : Math.min(cutoff, maxMesId),
+        messages: firstUnknown < 0 ? thread.messages : thread.messages.slice(0, firstUnknown) };
+}
+
+function forkLibrarian(librarian, cutoff) {
+    const early = Number.isInteger(librarian.lastAnalyzedMesId) && librarian.lastAnalyzedMesId > cutoff;
+    const within = id => Number.isSafeInteger(id) && id >= 0 && id <= cutoff;
+    const later = id => {
+        if ((typeof id !== 'number' && typeof id !== 'string') || id === '') return false;
+        const number = Number(id);
+        return Number.isInteger(number) && number >= 0 && number > cutoff;
+    };
+    function keepRecord(item, requireSource, mesId = item?.mesId) {
+        const ids = item?.sourceMesIds ?? [];
+        if (!requireSource) return !later(mesId) && !(Array.isArray(ids) && ids.some(later));
+        if (!Array.isArray(ids) || !ids.every(within)) return false;
+        if (mesId != null) return within(mesId);
+        return ids.length > 0;
+    }
+    const history = items => items.filter(item => keepRecord(item, early));
+    const structured = librarian.structuredState;
+    const result = early ? { ...defaultLibrarian(), lastAnalyzedMesId: cutoff } : { ...librarian };
+    if (Number.isInteger(librarian.version)) result.version = librarian.version;
+    result.structuredState = {
+        ...(early ? {} : structured),
+        events: history(structured.events),
+        stateChanges: history(structured.stateChanges),
+        openThreads: history(structured.openThreads),
+    };
+    result.activityLog = history(librarian.activityLog);
+    if (Array.isArray(librarian.activity)) result.activity = history(librarian.activity);
+    if (librarian.passageRevisions) {
+        result.passageRevisions = Object.fromEntries(Object.entries(librarian.passageRevisions).filter(([id]) => within(Number(id))));
+    }
+    result.suggestions = librarian.suggestions.filter(item => keepRecord(item, false));
+    result.contradictions = librarian.contradictions.filter(item => keepRecord(item, false, item.mesId ?? item.passage ?? item.mes_id));
+    result.timelineEvents = librarian.timelineEvents.filter(item => keepRecord(item, false, item.mesId ?? item.passage));
+    return result;
 }
 
 /**
@@ -220,53 +313,82 @@ export function saveStoryStudioState(directories, locatorInput, patch) {
 export function trimStoryStudioState(state, maxMesId) {
     if (!Number.isInteger(maxMesId)) return state;
     const keep = (item, field) => !Number.isInteger(item?.[field]) || item[field] <= maxMesId;
-    const lastAnalyzed = state.librarian.lastAnalyzedMesId;
     return {
         ...state,
         archive: state.archive.filter(item => keep(item, 'originalIndex')),
-        librarian: {
-            ...state.librarian,
-            lastAnalyzedMesId: Number.isInteger(lastAnalyzed) ? Math.min(lastAnalyzed, maxMesId) : lastAnalyzed,
-            contradictions: state.librarian.contradictions.filter(item => keep(item, 'mesId')),
-            timelineEvents: state.librarian.timelineEvents.filter(item => keep(item, 'mesId')),
-        },
-        characterChats: state.characterChats.map(thread => (
-            Number.isInteger(thread.cutoffMesId) ? { ...thread, cutoffMesId: Math.min(thread.cutoffMesId, maxMesId) } : thread
-        )),
+        librarian: forkLibrarian(state.librarian, maxMesId),
+        characterChats: { ...state.characterChats, threads: state.characterChats.threads.map(thread => forkCharacterThread(thread, maxMesId)) },
     };
 }
 
 export function cloneStoryStudioState(directories, body) {
     const from = normalizeStoryStudioLocator(body, 'fromChatId');
     const to = normalizeStoryStudioLocator(body, 'toChatId');
+    const destination = storyStudioSidecarPath(directories, to);
+    const cloneReceipt = { source: sidecarKey(from), fork: body.maxMesId ?? null, operationId: body.operationId ?? null };
+    if (fs.existsSync(destination)) {
+        const existing = readStateFile(destination, to.chatId);
+        if (cloneReceipt.operationId && JSON.stringify(existing.cloneReceipt) === JSON.stringify(cloneReceipt)) return existing;
+        throw new StoryStudioError(409, 'STORY_STUDIO_CONFLICT', 'The branch already has saved Studio data.');
+    }
     const source = readStateFile(storyStudioSidecarPath(directories, from), from.chatId);
     const cloned = normalizeStoryStudioState({
         ...trimStoryStudioState(source, body?.maxMesId),
         chatId: to.chatId,
+        cloneReceipt,
+        revisions: Object.fromEntries(SLICES.map(key => [key, crypto.randomUUID()])),
         updatedAt: Date.now(),
     }, to.chatId);
     writeStateFile(storyStudioSidecarPath(directories, to), cloned);
     return cloned;
 }
 
-/**
- * Moves a chat's sidecar when the chat is renamed. Best-effort: returns false instead of throwing.
- */
-export function renameStoryStudioSidecar(directories, sourceLocator, destinationLocator) {
+function locatorFile(directories, input) {
+    return storyStudioSidecarPath(directories, normalizeStoryStudioLocator(input));
+}
+
+export function checkStoryStudioMove(directories, source, destination) {
+    const from = locatorFile(directories, source);
+    const to = locatorFile(directories, destination);
+    if (from === to) return;
+    if (fs.existsSync(to)) throw new StoryStudioError(409, 'STORY_STUDIO_TARGET_EXISTS', 'The destination already has saved Story Studio data.');
+    if (fs.existsSync(from)) readStateFile(from, normalizeStoryStudioLocator(source).chatId);
+}
+
+/** Link without replacement; a crash between link and unlink is recognised by file identity. */
+export function moveStoryStudioSidecar(directories, source, destination) {
+    const from = locatorFile(directories, source);
+    const to = locatorFile(directories, destination);
+    const original = fs.statSync(from, { bigint: true, throwIfNoEntry: false });
+    if (!original || from === to) return false;
+    const existing = fs.statSync(to, { bigint: true, throwIfNoEntry: false });
+    if (existing) {
+        if (original.dev !== existing.dev || original.ino !== existing.ino) throw new StoryStudioError(409, 'STORY_STUDIO_TARGET_EXISTS', 'The destination already has saved Story Studio data.');
+    } else {
+        fs.mkdirSync(path.dirname(to), { recursive: true });
+        fs.linkSync(from, to);
+    }
+    fs.unlinkSync(from);
+    return true;
+}
+
+export function renameStoryStudioSidecar(directories, source, destination) {
     try {
-        const source = normalizeStoryStudioLocator(sourceLocator);
-        const destination = normalizeStoryStudioLocator(destinationLocator);
-        const from = storyStudioSidecarPath(directories, source);
-        if (!fs.existsSync(from)) return false;
-        const to = storyStudioSidecarPath(directories, destination);
-        if (from === to) return true;
-        const state = readStateFile(from, destination.chatId);
-        writeStateFile(to, { ...state, chatId: destination.chatId });
-        fs.rmSync(from, { force: true });
+        return moveStoryStudioSidecar(directories, source, destination);
+    } catch (error) {
+        console.warn('[Story Studio] Could not move the sidecar:', error.message);
+        return false;
+    }
+}
+
+export function removeStoryStudioSidecar(directories, locator) {
+    const file = locatorFile(directories, locator);
+    try {
+        fs.unlinkSync(file);
         return true;
     } catch (error) {
-        console.warn('[Story Studio] Could not move the sidecar for a renamed chat:', error?.message || error);
-        return false;
+        if (error.code === 'ENOENT') return false;
+        throw error;
     }
 }
 
@@ -275,10 +397,7 @@ export function renameStoryStudioSidecar(directories, sourceLocator, destination
  */
 export function deleteStoryStudioSidecar(directories, locatorInput) {
     try {
-        const file = storyStudioSidecarPath(directories, normalizeStoryStudioLocator(locatorInput));
-        if (!fs.existsSync(file)) return false;
-        fs.rmSync(file, { force: true });
-        return true;
+        return removeStoryStudioSidecar(directories, locatorInput);
     } catch (error) {
         console.warn('[Story Studio] Could not remove the sidecar for a deleted chat:', error?.message || error);
         return false;
@@ -299,7 +418,9 @@ export function deleteGroupStoryStudioSidecars(directories, chatIds) {
 function route(url, handler) {
     router.post(url, (request, response) => {
         try {
-            if (!request.user?.directories?.root) return response.sendStatus(401);
+            const handle = request.user?.profile?.handle;
+            if (!handle || !request.user?.directories?.root) return response.sendStatus(401);
+            if (request.get('X-Neconyan-Account') !== handle) throw new StoryStudioError(409, 'STORY_STUDIO_ACCOUNT_CHANGED', 'The signed-in account changed. Refresh the page.');
             return response.json({ ok: true, state: handler(request.user.directories, request.body || {}) });
         } catch (error) {
             if (error instanceof StoryStudioError) {
@@ -312,5 +433,5 @@ function route(url, handler) {
 }
 
 route('/state/get', (directories, body) => readStoryStudioState(directories, body));
-route('/state/save', (directories, body) => saveStoryStudioState(directories, body, body.patch));
+route('/state/save', (directories, body) => saveStoryStudioState(directories, body, body.patch, body.expectedRevisions));
 route('/state/clone', (directories, body) => cloneStoryStudioState(directories, body));

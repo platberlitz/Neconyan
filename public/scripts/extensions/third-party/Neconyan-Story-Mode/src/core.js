@@ -369,6 +369,23 @@ export function countWords(text, locale) {
     return (String(text ?? '').match(/\S*[\p{L}\p{N}]\S*/gu) ?? []).length;
 }
 
+const messageWordCounts = new WeakMap();
+
+export function manuscriptWordCount(chat, locale) {
+    let words = 0;
+    for (const message of Array.isArray(chat) ? chat : []) {
+        if (!isManuscriptBlock(message)) continue;
+        const text = message.mes;
+        let cached = messageWordCounts.get(message);
+        if (!cached || cached.text !== text || cached.locale !== locale) {
+            cached = { text, locale, count: countWords(text, locale) };
+            messageWordCounts.set(message, cached);
+        }
+        words += cached.count;
+    }
+    return words;
+}
+
 export function buildRules(template, { lengthHint } = {}) {
     const text = nonEmptyText(template, DEFAULT_RULES);
     return text.replace(/\{\{length\}\}/giu, nonEmptyText(lengthHint, DEFAULT_SETTINGS.lengthHint)).trim();

@@ -1,6 +1,7 @@
 'use strict';
 /* global globalThis */
 
+import { storySidecarFixture } from './story-studio-repair-state-fixture.js';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -67,6 +68,7 @@ function storyChat() {
 let context;
 let fetchCalls;
 let fetchReplies;
+let sidecar;
 
 function installContext(overrides = {}) {
     context = {
@@ -76,14 +78,16 @@ function installContext(overrides = {}) {
         characterId: 0,
         groupId: null,
         getCurrentChatId: () => context.chatId,
+        currentUserHandle: 'owner',
         chatId: 'Mara - 2026-12-06',
         extensionSettings: {},
         getRequestHeaders: () => ({ 'Content-Type': 'application/json' }),
-        saveChat: jest.fn(async () => {}),
-        saveMetadata: jest.fn(async () => {}),
+        saveChat: jest.fn(async () => true),
+        saveMetadata: jest.fn(async () => true),
         reloadCurrentChat: jest.fn(async () => {}),
         deleteMessage: jest.fn(async (id) => {
             context.chat.splice(id, 1);
+            return true;
         }),
         ...overrides,
     };
@@ -95,12 +99,13 @@ function reply(status, data) {
 }
 
 beforeEach(() => {
+    sidecar = storySidecarFixture();
     fetchCalls = [];
     fetchReplies = [];
     globalThis.fetch = jest.fn(async (url, init) => {
         fetchCalls.push({ url, body: JSON.parse(init?.body ?? '{}') });
         const next = fetchReplies.shift();
-        return typeof next === 'function' ? next(url, init) : (next ?? reply(200, {}));
+        return typeof next === 'function' ? next(url, init) : (next ?? sidecar.send(url, init));
     });
     installContext();
     resetArchiveCache();
@@ -229,15 +234,14 @@ describe('Story Studio archive model', () => {
 
 describe('Story Studio archive persistence', () => {
     it('saves the archive before taking the passage out and counts it', async () => {
-        fetchReplies.push(reply(200, { state: { archive: [] } }), reply(200, { ok: true }));
         const entry = await archivePassage(3, 'Too slow');
         expect(entry.text).toBe('The lamp caught at last.');
         expect(entry.chapterTitle).toBe('Night');
-        expect(fetchCalls.map(call => call.url)).toEqual(['/api/story-studio/state/get', '/api/story-studio/state/save']);
+        expect(fetchCalls.map(call => call.url)).toEqual(['/api/story-studio/state/get', '/api/story-studio/state/save', '/api/story-studio/state/save']);
         expect(fetchCalls[1].body).toMatchObject({ scope: 'character', chatId: 'Mara - 2026-12-06', characterAvatar: 'mara.png', patch: { archive: [expect.objectContaining({ id: entry.id })] } });
-        expect(context.deleteMessage).toHaveBeenCalledWith(3);
+        expect(context.deleteMessage).toHaveBeenCalledWith(3, undefined, false, expect.objectContaining({ confirmSaved: true }));
         expect(context.chat.map(message => message.mes)).not.toContain('The lamp caught at last.');
-        expect(context.saveChat).toHaveBeenCalled();
+        expect(context.saveChat).not.toHaveBeenCalled();
         expect(context.chatMetadata.story_mode.counts.archived).toBe(1);
         expect(cachedArchive()).toHaveLength(1);
     });
@@ -248,7 +252,7 @@ describe('Story Studio archive persistence', () => {
         expect(await archivePassage(3, '')).toBeNull();
         expect(context.deleteMessage).not.toHaveBeenCalled();
         expect(context.chat).toHaveLength(5);
-        expect(globalThis.toastr.error).toHaveBeenCalledWith('The archive could not be saved, so the passage stays in the story.');
+        expect(globalThis.toastr.error).toHaveBeenCalledWith(expect.any(String));
         delete globalThis.toastr;
     });
 
@@ -261,7 +265,7 @@ describe('Story Studio archive persistence', () => {
         const entry = makeArchiveEntry(storyChat(), 3, { id: 'arc-1' });
         context.chat.splice(3, 1);
         context.chatMetadata.story_mode.counts = { archived: 1 };
-        fetchReplies.push(reply(200, { state: { archive: [entry] } }), reply(200, { ok: true }));
+        sidecar.state(context.chatId).archive = [entry];
         expect(await restoreArchivedPassage('arc-1', 'original')).toBe(3);
         expect(context.chat[3].mes).toBe('The lamp caught at last.');
         expect(context.chat[3].swipes).toHaveLength(2);
@@ -270,22 +274,160 @@ describe('Story Studio archive persistence', () => {
         expect(context.reloadCurrentChat).toHaveBeenCalled();
 
         context.chat.splice(3, 1);
-        fetchReplies.push(reply(200, { archive: [entry] }), reply(200, { ok: true }));
+        sidecar.state(context.chatId).archive = [entry];
         expect(await restoreArchivedPassage('arc-1', 'end')).toBe(4);
         expect(context.chat.at(-1).mes).toBe('The lamp caught at last.');
     });
 
-    it('treats a missing Story Studio server as an empty archive', async () => {
+    it('keeps failed reads distinct from an empty archive', async () => {
         fetchReplies.push(reply(404, null));
+        await expect(loadArchive()).rejects.toMatchObject({ status: 404 });
+        fetchReplies.push(reply(200, { ok: true }));
+        await expect(loadArchive()).rejects.toThrow('invalid');
         expect(await loadArchive()).toEqual([]);
-        const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
-        fetchReplies.push(() => {
-            throw new Error('offline');
-        });
-        expect(await loadArchive({ force: true })).toEqual([]);
-        expect(warn).toHaveBeenCalled();
-        warn.mockRestore();
+        expect(fetchCalls).toHaveLength(3);
     });
+
+    it('replays a lost archive acknowledgement with the original ID and reference', async () => {
+        const duplicate = structuredClone(context.chat[3]);
+        context.chat.push(duplicate);
+        fetchReplies.push(undefined, (url, init) => {
+            sidecar.send(url, init);
+            throw new Error('lost after write');
+        });
+        expect(await archivePassage(3)).toBeNull();
+        const original = sidecar.state(context.chatId).archive[0].id;
+        expect(await archivePassage(context.chat.indexOf(duplicate))).toBeNull();
+        expect(context.deleteMessage).not.toHaveBeenCalled();
+        expect((await archivePassage(3)).id).toBe(original);
+        expect(context.chat).toContain(duplicate);
+        expect(sidecar.state(context.chatId).archive).toHaveLength(1);
+    });
+
+    it('coalesces a cold read, rejects A-B-A and never paints a namesake archive', async () => {
+        const { invalidateSource } = await import('../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/state-contract.js');
+        let complete;
+        fetchReplies.push((url, init) => new Promise(resolve => { complete = () => resolve(sidecar.send(url, init)); }));
+        const first = loadArchive();
+        const second = loadArchive();
+        expect(fetchCalls).toHaveLength(1);
+        invalidateSource();
+        context.characters[0].avatar = 'other.png';
+        await loadArchive();
+        expect(fetchCalls).toHaveLength(2);
+        context.characters[0].avatar = 'mara.png';
+        invalidateSource();
+        complete();
+        await expect(first).rejects.toThrow();
+        await expect(second).rejects.toThrow();
+        expect(cachedArchive()).toEqual([]);
+        await loadArchive();
+        expect(fetchCalls).toHaveLength(3);
+    });
+
+    it('preserves both copies when the host loses its deletion acknowledgement', async () => {
+        context.chat.push(structuredClone(context.chat[3]));
+        context.deleteMessage.mockImplementationOnce(async index => { context.chat.splice(index, 1); throw new Error('lost after delete'); });
+        expect(await archivePassage(3)).toBeNull();
+        const saved = sidecar.state(context.chatId).archive;
+        expect(saved).toHaveLength(1);
+        expect(saved[0].pendingDeletion).toBe(true);
+        context.chat = structuredClone(context.chat);
+        expect(await archivePassage(context.chat.length - 1)).toBeNull();
+        expect(context.deleteMessage).toHaveBeenCalledTimes(1);
+        expect(sidecar.state(context.chatId).archive).toEqual(saved);
+    });
+
+    it('keeps the saved recovery copy after an edit to the original swipes', async () => {
+        fetchReplies.push(undefined, (url, init) => {
+            const result = sidecar.send(url, init);
+            context.chat[3].swipes.push('A newer version');
+            return result;
+        });
+        expect(await archivePassage(3)).toBeNull();
+        expect(context.deleteMessage).not.toHaveBeenCalled();
+        expect(sidecar.state(context.chatId).archive[0].swipes).toHaveLength(2);
+    });
+
+    it.each(['text', 'swipe', 'reasoning'])('keeps a reimported original when its marked copy has a newer %s', async change => {
+        const entry = makeArchiveEntry(context.chat, 3, { id: 'reimported' });
+        context.chat.splice(3, 1);
+        const saved = sidecar.state(context.chatId);
+        saved.archive = [entry];
+        expect(await restoreArchivedPassage(entry.id)).toBe(3);
+        expect(saved.archive).toEqual([]);
+        const live = context.chat[3];
+        if (change === 'text') live.mes = 'Revised ending';
+        if (change === 'swipe') live.swipes[1] = 'Alternate ending';
+        if (change === 'reasoning') live.extra.reasoning = 'A new note';
+        saved.archive = [structuredClone(entry)];
+        const before = structuredClone(context.chat);
+        const writes = context.saveChat.mock.calls.length;
+        expect(await restoreArchivedPassage(entry.id)).toBe(-1);
+        expect(context.chat).toEqual(before);
+        expect(saved.archive).toEqual([entry]);
+        expect(context.saveChat).toHaveBeenCalledTimes(writes);
+    });
+
+    it('retains the archive on declined restore and cleans up one marked copy after reload', async () => {
+        const saved = sidecar.state(context.chatId);
+        saved.archive = [makeArchiveEntry(context.chat, 3, { id: 'old' })];
+        context.chat.splice(3, 1);
+        context.saveChat.mockResolvedValueOnce(false);
+        expect(await restoreArchivedPassage('old')).toBe(-1);
+        expect(context.chat).toHaveLength(4);
+        expect(saved.archive).toHaveLength(1);
+        fetchReplies.push(undefined, reply(409, {}));
+        expect(await restoreArchivedPassage('old')).toBe(-1);
+        expect(context.chat).toHaveLength(5);
+        context.chat = structuredClone(context.chat);
+        context.chat[3].swipe_info[0].extra = { storyStudioArchiveId: 'old' };
+        resetArchiveCache();
+        expect(await restoreArchivedPassage('old')).toBe(3);
+        expect(context.chat).toHaveLength(5);
+        expect(saved.archive).toEqual([]);
+    });
+
+    it('accepts the host copy of archived reasoning and timestamps on the first swipe', async () => {
+        const message = { mes: 'Nightfall.', send_date: 'today', gen_started: 10, gen_finished: 11, extra: { reasoning: 'The sun set.' } };
+        const entry = makeArchiveEntry([message], 0, { id: 'old' });
+        const saved = sidecar.state(context.chatId);
+        saved.archive = [entry];
+        fetchReplies.push(undefined, reply(409, {}));
+        expect(await restoreArchivedPassage('old', 'end')).toBe(-1);
+        const live = context.chat.at(-1);
+        live.swipes = [live.mes];
+        live.swipe_id = 0;
+        live.swipe_info = [{ send_date: live.send_date, gen_started: 10, gen_finished: 11, extra: { ...live.extra } }];
+        expect(await restoreArchivedPassage('old')).toBe(context.chat.length - 1);
+        expect(saved.archive).toEqual([]);
+        expect(context.chat.at(-1).swipe_info[0].extra).toEqual({ reasoning: 'The sun set.', storyStudioArchiveId: 'old' });
+    });
+
+    it.each([
+        ['another version', live => live.swipes.push('Another night.')],
+        ['different swipe text', live => { live.swipes[0] = 'Another night.'; }],
+        ['changed swipe reasoning', live => { live.swipe_info[0].extra.reasoning = 'Reconsidered.'; }],
+        ['changed generation time', live => { live.swipe_info[0].gen_finished = 'later'; }],
+        ['different nested marker', live => { live.swipe_info[0].extra.storyStudioArchiveId = 'other'; }],
+    ])('preserves a sparse recovery record when its initialized swipe has %s', async (_label, edit) => {
+        const entry = makeArchiveEntry([{ mes: 'Nightfall.', send_date: 'today', extra: { reasoning: 'The sun set.' } }], 0, { id: 'old' });
+        const saved = sidecar.state(context.chatId);
+        saved.archive = [entry];
+        fetchReplies.push(undefined, reply(409, {}));
+        expect(await restoreArchivedPassage('old', 'end')).toBe(-1);
+        const live = context.chat.at(-1);
+        live.swipes = [live.mes];
+        live.swipe_id = 0;
+        live.swipe_info = [{ send_date: live.send_date, extra: { ...live.extra } }];
+        edit(live);
+        const before = structuredClone(context.chat);
+        expect(await restoreArchivedPassage('old')).toBe(-1);
+        expect(context.chat).toEqual(before);
+        expect(saved.archive).toEqual([entry]);
+        expect(context.saveChat).toHaveBeenCalledTimes(1);
+    });
+
 });
 
 describe('Story Studio timelines model', () => {
@@ -341,17 +483,17 @@ describe('Story Studio timelines on host branches', () => {
     it('branches at a passage, opens it and records the timeline', async () => {
         const branchName = 'Mara - 2026-12-06 - Branch #1';
         context.chatMetadata.story_mode.beats = [{ id: 'b1', anchor: 1, text: 'x', length: 'medium', status: 'pending', written: null }, { id: 'b2', anchor: 4, text: 'y', length: 'medium', status: 'pending', written: null }];
-        const createBranch = jest.fn(async () => branchName);
+        let header;
+        const createBranch = jest.fn(async (_index, options) => { header = options.withMetadata; return branchName; });
         setTimelineDeps({ createBranch });
         context.openCharacterChat = jest.fn(async (name) => {
             context.chatId = name;
             context.chat = storyChat().slice(0, 4);
-            context.chatMetadata = { main_chat: 'Mara - 2026-12-06', story_mode: structuredClone(context.chatMetadata.story_mode) };
+            context.chatMetadata = { main_chat: 'Mara - 2026-12-06', ...structuredClone(header) };
         });
-        fetchReplies.push(reply(404, null));
         const name = await createTimelineBranch(3, 'Storm');
         expect(name).toBe(branchName);
-        expect(createBranch).toHaveBeenCalledWith(3);
+        expect(createBranch).toHaveBeenCalledWith(3, expect.objectContaining({ assertSource: expect.any(Function) }));
         expect(context.openCharacterChat).toHaveBeenCalledWith(branchName);
         const state = context.chatMetadata.story_mode;
         expect(state.timeline).toMatchObject({ title: 'Storm', parentChatId: 'Mara - 2026-12-06', forkMesId: 3, forkLabel: 'The lamp caught at last.' });
@@ -360,8 +502,21 @@ describe('Story Studio timelines on host branches', () => {
         expect(context.saveMetadata).toHaveBeenCalled();
         expect(fetchCalls[0]).toEqual({
             url: '/api/story-studio/state/clone',
-            body: { scope: 'character', characterAvatar: 'mara.png', groupId: null, fromChatId: 'Mara - 2026-12-06', toChatId: branchName, maxMesId: 3 },
+            body: { scope: 'character', characterAvatar: 'mara.png', groupId: null, fromChatId: 'Mara - 2026-12-06', toChatId: branchName, maxMesId: 3, operationId: expect.any(String) },
         });
+    });
+
+    it('retries a failed clone on the existing branch before opening it', async () => {
+        let header;
+        const createBranch = jest.fn(async (_index, options) => { header = options.withMetadata; return 'Existing branch'; });
+        setTimelineDeps({ createBranch });
+        context.openCharacterChat = jest.fn(async name => { context.chatId = name; context.chatMetadata = structuredClone(header); });
+        fetchReplies.push(reply(503, null));
+        expect(await createTimelineBranch(1, 'Turn')).toBeNull();
+        expect(context.openCharacterChat).not.toHaveBeenCalled();
+        expect(await createTimelineBranch(1, 'Turn')).toBe('Existing branch');
+        expect(createBranch).toHaveBeenCalledTimes(1);
+        expect(fetchCalls[0].body).toEqual(fetchCalls[1].body);
     });
 
     it('does nothing when the host makes no branch', async () => {

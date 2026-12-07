@@ -30,6 +30,16 @@ describe('the Story Studio request', () => {
         expect(() => read({ storyStudio: flag })).toThrow(expect.objectContaining({ code: 'SCRATCHPAD_STORY_STUDIO_INVALID', status: 400 }));
     });
 
+    test('a per-call speaker requires a bounded, explicit route and stays out of ordinary sends', () => {
+        const studioSpeaker = { assistant: 'taro', connectionProfileId: 'editor', presetName: 'Careful', system: 'Use first person.', temperature: 0.25 };
+        expect(read({ storyStudio: true, studioSpeaker }).studioSpeaker).toEqual(studioSpeaker);
+        expect(read({ studioSpeaker })).not.toHaveProperty('studioSpeaker');
+        for (const invalid of [{ temperature: 3 }, { connectionProfileId: '' }, { assistant: 'unknown' }, { system: 'a'.repeat(100000) }]) {
+            expect(() => read({ storyStudio: true, studioSpeaker: { ...studioSpeaker, ...invalid } })).toThrow();
+        }
+        expect(replyRetryKey({ storyStudio: true, studioSpeaker })).not.toEqual(replyRetryKey({ storyStudio: true, studioSpeaker: { ...studioSpeaker, connectionProfileId: 'other' } }));
+    });
+
     test('refuses a manuscript that is not text or is too large', () => {
         expect(() => read({ storyStudio: true, manuscript: { text: 'no' } })).toThrow('The manuscript must be text.');
         expect(() => read({ storyStudio: true, manuscript: 'é'.repeat(MAX_MANUSCRIPT_BYTES / 2 + 1) })).toThrow(expect.objectContaining({ status: 413 }));

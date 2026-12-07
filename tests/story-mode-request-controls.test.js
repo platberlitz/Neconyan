@@ -4,6 +4,8 @@ import { formatPromptReasoning } from '../public/scripts/reasoning-prompt-format
 /* eslint-disable playwright/no-standalone-expect -- Jest test.each tables are not Playwright tests. */
 import { describe, expect, jest, test } from '@jest/globals';
 import { readFileSync } from 'node:fs';
+import { withStoryProviders } from './story-studio-providers.js';
+import { captureRoleRoute } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/routing.js';
 import { EventEmitter } from 'node:events';
 import vm from 'node:vm';
 import * as generationOutcome from '../public/scripts/generation-outcome.js';
@@ -21,6 +23,7 @@ import { getNativeReasoningRoute } from '../public/scripts/chat-reasoning-capabi
 import { buildChatCompletionSamplerMetadata, filterChatCompletionSamplingParameters, applyClaudeModelParameterConstraints, applyKimiK3ModelParameterConstraints, isKimiK3Model } from '../public/scripts/openai-model-capabilities.js';
 import { resolveGenerationOutputBufferState, resolveGenerationUnblockState, resolveStopGenerationState } from '../public/scripts/generation-lifecycle/index.js';
 import { event_types } from '../public/scripts/events.js';
+import { withPromptChat, promptChatOr } from '../public/scripts/prompt-chat-view.js';
 import { OVERSWIPE_BEHAVIOR, SWIPE_DIRECTION, SWIPE_SOURCE, SWIPE_STATE } from '../public/scripts/constants.js';
 import { buildAssistantKnowledge, getAssistantKnowledgeBudget } from '../public/scripts/neconyan-assistant-knowledge.js';
 import { combineRoleplayTextPrompt } from '../public/scripts/roleplay-text-format.js';
@@ -30,7 +33,7 @@ import { isSlashCommandText } from '../public/scripts/slash-commands/SlashComman
 import { collectGenerationStream } from '../public/scripts/generation-stream-result.js';
 import * as generationTemperature from '../public/scripts/generation-temperature.js';
 
-const sources = Object.fromEntries(['script.js', 'scripts/openai.js', 'scripts/reasoning.js', 'scripts/stream-completion.js', 'scripts/generation-format.js', 'scripts/group-chats.js', 'scripts/utils.js', 'scripts/sentence-boundaries.js', 'scripts/st-context.js', 'scripts/sse-stream.js', 'scripts/textgen-settings.js'].map(file => {
+const sources = Object.fromEntries(['script.js', 'scripts/openai.js', 'scripts/reasoning.js', 'scripts/stream-completion.js', 'scripts/neconyan-conversation/roleplay-workflows.js', 'scripts/custom-request.js', 'scripts/generation-format.js', 'scripts/group-chats.js', 'scripts/utils.js', 'scripts/sentence-boundaries.js', 'scripts/st-context.js', 'scripts/sse-stream.js', 'scripts/textgen-settings.js'].map(file => {
     const source = readFileSync(new URL(`../public/${file}`, import.meta.url), 'utf8');
     return [file, { source, ast: parse(source, { ecmaVersion: 'latest', sourceType: 'module' }) }];
 }));
@@ -78,6 +81,7 @@ function makeRuntime({ api = 'openai', model = 'gpt-4o', stream = false, buffer 
         combineRoleplayTextPrompt, formatPromptReasoning,
         // This harness runs the host generation flow without the Neconyan server
         // lane, so the Stage 9 funnel reports that it has no named workflow.
+        willRunNativeRoleplayWorkflow: (type, options) => type === 'continue' && options.skipNativeRoleplay === false && !options.suppressUserMessage,
         nativeRoleplayWorkflowFor: async () => null,
         nativeOperationsReady: () => false,
         AbortController, AbortSignal, DOMException, Event, MessageEvent, TextDecoderStream, TransformStream, structuredClone,
@@ -635,9 +639,9 @@ describe('one-request temperature on Generate', () => {
         const runNativeRoleplayGeneration = jest.fn(async () => ({ native: true, state: 'completed' }));
         context.nativeRoleplayWorkflowFor = jest.fn(async () => ({ name: 'story.passage', workflows: { runNativeRoleplayGeneration } }));
         const sent = sentTemperatures(eventSource);
-        const options = { ...quietContinue, skipNativeRoleplay: false, connectionProfileId: 'writer', presetName: 'Prose', connectionRole: 'continuation' };
+        const options = { suppressAutoContinue: true, skipNativeRoleplay: false, connectionProfileId: 'writer', presetName: 'Prose', connectionRole: 'continuation' };
         await context.Generate('continue', { ...options, temperature: 0.7 });
-        // Without a saved profile the server keeps the profile-less connection's own temperature.
+        // A Story workflow on the active connection also carries a request-local temperature.
         await context.Generate('continue', { ...quietContinue, skipNativeRoleplay: false, temperature: 0.7 });
         await context.Generate('continue', { ...options, temperature: 2.5 });
         expect(requests).toHaveLength(0);
@@ -645,7 +649,7 @@ describe('one-request temperature on Generate', () => {
             ['continue', 'writer', 0.7], ['continue', null, 0.7], ['continue', 'writer', null],
         ]);
         expect(runNativeRoleplayGeneration.mock.calls[0][1]).toMatchObject({ presetName: 'Prose', connectionRole: 'continuation' });
-        expect(sent).toEqual([0.7, 'none', 'none']);
+        expect(sent).toEqual([0.7, 0.7, 'none']);
     });
 
     test('a reply workflow never reports a temperature, even with a saved connection', async () => {
@@ -653,8 +657,9 @@ describe('one-request temperature on Generate', () => {
         const runNativeRoleplayGeneration = jest.fn(async () => ({ native: true, state: 'completed' }));
         context.nativeRoleplayWorkflowFor = jest.fn(async () => ({ name: 'roleplay.continue', workflows: { runNativeRoleplayGeneration } }));
         const sent = sentTemperatures(eventSource);
-        await context.Generate('continue', { ...quietContinue, skipNativeRoleplay: false, connectionProfileId: 'writer', temperature: 0.7 });
-        expect(sent).toEqual(['none']);
+        await expect(context.Generate('continue', { ...quietContinue, skipNativeRoleplay: false, connectionProfileId: 'writer', temperature: 0.7 })).rejects.toThrow('saved Story connection');
+        expect(sent).toEqual([]);
+        expect(runNativeRoleplayGeneration).not.toHaveBeenCalled();
     });
 
     test('the context reports which active connections take a request temperature', () => {
@@ -1503,4 +1508,112 @@ describe('stopping strings and the assistant prefill while a proxy confirmation 
         const data = await claudeRequestDuringConfirmation((_context, live) => { live.stops = ['later']; });
         expect(data.stop).toEqual(['early']);
     });
+});
+
+describe('Story submission routing across delayed host work', () => {
+    test.each([
+        ['macros', 0, 0], ['acknowledgement', 0, 0], ['save', 1, 0], ['acknowledgement retry', 1, 1],
+    ])('losing the route at %s stops before another save or POST', async (stage, saves, posts) => {
+        let current = true;
+        const settle = point => { if (stage === point) current = false; };
+        const runtime = vm.createContext({
+            preloadRoleplayPreview() {}, roleplayAccountStamp: () => ({ account: {} }),
+            pending: new Map(), captureBrowserMacros: () => [], captureBundledMacros: async () => { settle('macros'); return []; },
+            acknowledgedSettingsRevision: async options => { settle(options?.force ? 'acknowledgement retry' : 'acknowledgement'); return 1; },
+            createKey: () => 'unique', messageRevisionAt: () => 'rev',
+            awaitFinished: () => Promise.resolve(), saveChatConditional: jest.fn(async () => { settle('save'); }),
+            postSubmission: jest.fn(async () => { throw Object.assign(new Error(), { status: 409, body: { code: 'roleplay_settings_ack_required' } }); }),
+        });
+        load(runtime, 'scripts/neconyan-conversation/roleplay-workflows.js', ['submitRoleplayWorkflowRequest']);
+        await expect(runtime.submitRoleplayWorkflowRequest({
+            name: 'story.passage', intent: { prompt: 'private passage' }, locator: {}, anchorIndex: 0, account: 'test',
+            validateStoryRoute() { if (!current) throw new Error('Route changed'); },
+        })).rejects.toThrow('Route changed');
+        expect(runtime.saveChatConditional).toHaveBeenCalledTimes(saves);
+        expect(runtime.postSubmission).toHaveBeenCalledTimes(posts);
+    });
+});
+
+test.each([true, false])('text-profile transport checks the inherited preset at final dispatch (stream=%s)', async stream => {
+    await withStoryProviders(async ({ active, bound }) => {
+        let available = true;
+        let instruct = { input_sequence: 'User:' };
+        const host = {
+            CONNECT_API_MAP: { local: { selected: 'textgenerationwebui' } },
+            extensionSettings: { connectionManager: { profiles: [{ id: 'writer', mode: 'tc', api: 'local', preset: bound.preset, instruct: 'Writer' }] } },
+            getPresetManager: api => api === 'instruct' ? { getCompletionPresetByName: () => instruct } : ({ getAllPresets: () => available ? [bound.preset] : [],
+                getCompletionPresetByName: () => available ? { temperature: 0.45 } : null }),
+        };
+        let beforeDispatch = () => {};
+        const runtime = vm.createContext({
+            watchTextBackend: () => ({
+                run: async send => { await beforeDispatch(); return send(); },
+                answered() {},
+                inspect() {},
+                observe: stream => stream,
+            }),
+            getGenerateUrl: () => '/api/backends/text-completions/generate', getRequestHeaders: () => ({}),
+            classifyGenerationOutcome: () => null, parseJsonResponse: reply => reply.json(), AbortController,
+            EventSourceStream: TransformStream,
+            fetchResumable: async (_url, init) => {
+                const data = JSON.parse(init.body);
+                if (![active.url, bound.url].includes(data.api_server)) throw new Error('Unknown mock provider');
+                return fetch(data.api_server + '/completions', { method: 'POST', body: init.body, headers: { 'Content-Type': 'application/json' } });
+            },
+        });
+        load(runtime, 'scripts/custom-request.js', ['TextCompletionService']);
+        const service = vm.runInContext('TextCompletionService', runtime);
+        const body = endpoint => ({ api_type: 'local', api_server: endpoint.url, model: endpoint.model, stream, prompt: 'Calibration' });
+        const validate = captureRoleRoute(() => host, { connectionProfileId: 'writer' });
+        await service.sendRequest(body(active), false);
+        await service.sendRequest(body(bound), false, null, validate);
+        expect(active.calls).toHaveLength(1);
+        expect(bound.calls).toHaveLength(1);
+        beforeDispatch = () => { instruct = { input_sequence: 'Changed:' }; };
+        await expect(service.sendRequest({ ...body(bound), prompt: 'Private instruct marker' }, false, null, validate)).rejects.toThrow('changed');
+        beforeDispatch = () => { instruct = null; };
+        await expect(service.sendRequest({ ...body(bound), prompt: 'Missing instruct marker' }, false, null, validate)).rejects.toThrow('instruct preset');
+        beforeDispatch = () => { available = false; };
+        await expect(service.sendRequest({ ...body(bound), prompt: 'Keep this marker private' }, false, null, validate)).rejects.toThrow('preset');
+        expect([active.calls.length, bound.calls.length]).toEqual([1, 1]);
+    });
+});
+
+describe('the Story swipe entry point preserves the selected version during admission', () => {
+    test.each(['pending save', 'loop', 'none', 'pristine greeting', 'hidden', 'stale target'])('%s refuses before cancelling saves or touching a swipe', async cause => {
+        const original = { mes: 'Middle.', swipe_id: 1, swipes: ['First.', 'Middle.', 'Third.'], extra: {} };
+        const message = structuredClone(original);
+        const context = vm.createContext({
+            chat: [message], chatElement: [{ querySelector: () => ({ getClientRects: () => cause === 'hidden' ? [] : [{}] }) }],
+            OVERSWIPE_BEHAVIOR, isMessageSwipeable: () => true, isSwipingAllowed: () => true,
+            isChatSaving: false, hasPendingChatSave: () => cause === 'pending save', getPendingChatNameCommit: () => null,
+            getOverswipeBehavior: () => ({ loop: 'loop', none: 'none', 'pristine greeting': 'pristine_greeting' })[cause] || 'regenerate',
+            cancelDebouncedChatSave: jest.fn(), Generate: jest.fn(), nativeRoleplayWorkflowFor: jest.fn(async () => {
+                context.chat[0] = structuredClone(message);
+                return { name: 'story.swipe' };
+            }),
+        });
+        load(context, 'script.js', ['swipe', 'storySwipeBlockReason']);
+        await expect(context.swipe(null, 'right', { message, generationOptions: { storySwipe: true, connectionProfileId: 'bound' } })).rejects.toThrow();
+        expect(message).toEqual(original);
+        expect(context.cancelDebouncedChatSave).not.toHaveBeenCalled();
+        expect(context.Generate).not.toHaveBeenCalled();
+    });
+});
+
+test('projected macro reads are synchronous, nest safely, and release after errors', async () => {
+    const live = ['whole'];
+    const prefix = ['prefix'];
+    const inner = ['inner'];
+    const ordinary = Promise.resolve().then(() => promptChatOr(live));
+    withPromptChat(prefix, () => {
+        expect(promptChatOr(live)).toBe(prefix);
+        expect(() => withPromptChat(inner, () => {
+            expect(promptChatOr(live)).toBe(inner);
+            throw new Error('Failed macro');
+        })).toThrow('Failed macro');
+        expect(promptChatOr(live)).toBe(prefix);
+    });
+    expect(await ordinary).toBe(live);
+    expect(promptChatOr(live)).toBe(live);
 });

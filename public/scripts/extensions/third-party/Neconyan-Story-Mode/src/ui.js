@@ -4,9 +4,10 @@
  * the settings drawer. The manuscript look itself is style.css under body.sbstory.
  */
 import * as api from './api.js';
+import { openRoleRouting } from './presets.js';
 import { getCurrentLocale, t, translate } from '../../../../i18n.js';
 import { formatLocalizedCount } from '../../../../localization-format.js';
-import { BODY_CLASS, DEFAULT_RULES, classifyBlock, computeJoins, formatDuration, isCompactedProse } from './core.js';
+import { BODY_CLASS, DEFAULT_RULES, classifyBlock, computeJoins, formatDuration, isCompactedProse, manuscriptWordCount } from './core.js';
 import { PAPERS } from './papers.js';
 import { applyStudio, runAction, typographyChanged, unmountStudio } from './studio.js';
 import { cleanupManuscript, renderAll as renderManuscript } from './manuscript.js';
@@ -139,7 +140,9 @@ export function mountBar() {
         iconButton({ id: 'sbstory-export', icon: 'fa-file-arrow-down', label: 'Export', title: 'Export the story as Markdown, HTML, plain text or a Story Bundle', onClick: () => runAction('onExport') || exportManuscript() }),
         directionWrap,
         barStatus,
+        el('span', { className: 'sbstory-status', attrs: { id: 'sbstory-retry-reason' } }),
     );
+    bar.querySelector('#sbstory-retry').setAttribute('aria-describedby', 'sbstory-retry-reason');
     placeBar();
     return bar;
 }
@@ -212,6 +215,15 @@ async function onContinue() {
 
 async function runHistoryAction(kind, label) {
     if (api.isBusy()) return;
+    if (kind === 'retry') {
+        const availability = api.storyRetryAvailability();
+        if (!availability.available) {
+            if (barStatus) barStatus.textContent = availability.reason;
+            api.toast('info', availability.reason);
+            openRoleRouting(availability.role);
+            return;
+        }
+    }
     const context = { ...api.ctx() };
     if (barStatus) barStatus.textContent = '';
     try {
@@ -304,8 +316,8 @@ export function refreshBar() {
         return;
     }
     const revertable = api.canUndo();
-    // ponytail: the whole manuscript is rebuilt on every refresh; cache per block if long chats ever make this noticeable.
-    const { words } = api.manuscript();
+    const context = api.ctx();
+    const words = manuscriptWordCount(context.chat, context.getCurrentLocale?.());
     if (wordCount) {
         const locale = getCurrentLocale();
         let countText = String(words);
@@ -323,21 +335,34 @@ export function refreshBar() {
             manyCategory: arabic ? 'few' : undefined,
             number: countText,
         });
-        const splitAt = formatted.indexOf(countText);
-        if (splitAt === -1) {
-            wordCount.replaceChildren(el('span', { className: 'sbstory-words-num', attrs: { 'data-i18n-ignore': '' }, text: formatted }));
-        } else {
-            const before = formatted.slice(0, splitAt);
-            const after = formatted.slice(splitAt + countText.length);
-            const unitText = text => text.replace(/^ /, '\u00a0').replace(/ $/, '\u00a0');
-            wordCount.replaceChildren(
-                ...(before ? [el('span', { className: 'sbstory-words-unit', attrs: { 'data-i18n-ignore': '' }, text: unitText(before) })] : []),
-                el('span', { className: 'sbstory-words-num', attrs: { 'data-i18n-ignore': '' }, text: countText }),
-                ...(after ? [el('span', { className: 'sbstory-words-unit', attrs: { 'data-i18n-ignore': '' }, text: unitText(after) })] : []),
-            );
+        if (wordCount.dataset.formatted !== formatted) {
+            wordCount.dataset.formatted = formatted;
+            const splitAt = formatted.indexOf(countText);
+            if (splitAt === -1) {
+                wordCount.replaceChildren(el('span', { className: 'sbstory-words-num', attrs: { 'data-i18n-ignore': '' }, text: formatted }));
+            } else {
+                const before = formatted.slice(0, splitAt);
+                const after = formatted.slice(splitAt + countText.length);
+                const unitText = text => text.replace(/^ /, '\u00a0').replace(/ $/, '\u00a0');
+                wordCount.replaceChildren(
+                    ...(before ? [el('span', { className: 'sbstory-words-unit', attrs: { 'data-i18n-ignore': '' }, text: unitText(before) })] : []),
+                    el('span', { className: 'sbstory-words-num', attrs: { 'data-i18n-ignore': '' }, text: countText }),
+                    ...(after ? [el('span', { className: 'sbstory-words-unit', attrs: { 'data-i18n-ignore': '' }, text: unitText(after) })] : []),
+                );
+            }
         }
     }
-    for (const [id, enabled] of [['sbstory-undo', revertable], ['sbstory-retry', revertable], ['sbstory-redo', api.canRedo()], ['sbstory-export', words > 0]]) {
+    const retry = document.getElementById('sbstory-retry');
+    if (retry) {
+        const { available, reason } = api.storyRetryAvailability();
+        const disabled = String(!available);
+        const title = available ? 'Retry the last passage (Alt+R)' : reason;
+        if (retry.getAttribute('aria-disabled') !== disabled) retry.setAttribute('aria-disabled', disabled);
+        if (retry.title !== title) retry.title = title;
+        const description = document.getElementById('sbstory-retry-reason');
+        if (description.textContent !== reason) description.textContent = reason;
+    }
+    for (const [id, enabled] of [['sbstory-undo', revertable], ['sbstory-redo', api.canRedo()], ['sbstory-export', words > 0]]) {
         const button = document.getElementById(id);
         if (button) {
             button.disabled = !enabled;
@@ -835,6 +860,10 @@ function composerIdle() {
         || !focused.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), video');
 }
 
+function rewriteContextHint() {
+    return api.storyRewriteAvailability().reason || 'The selected connection’s context limit determines how much saved history fits.';
+}
+
 /** Keyboard layer: Alt+Enter continue, Alt+R/Z/Y, host swipe keys held off, Escape keeps an edit. */
 export function bindEscapeSave() {
     if (document.documentElement.dataset.sbstoryEscape) {
@@ -842,6 +871,11 @@ export function bindEscapeSave() {
     }
     listenerController ??= new AbortController();
     document.documentElement.dataset.sbstoryEscape = '1';
+    window.addEventListener('sbstory:role-routing-changed', () => {
+        refreshBar();
+        const hint = document.getElementById('sbstory-rewrite-context-hint');
+        if (hint) hint.textContent = rewriteContextHint();
+    }, { signal: listenerController.signal });
     document.addEventListener('keydown', (event) => {
         if (event.isComposing || !document.body.classList.contains(BODY_CLASS)) {
             return;
@@ -1304,12 +1338,17 @@ export function renderDrawer() {
 
     content.append(checkboxRow({
         id: 'sbstory-opt-fullctx',
-        label: 'Rewrites see the whole story (slower, costs more, matches voice better)',
+        label: 'Use story chat context for rewrites',
         checked: settings.transformsUseFullContext,
         onChange: (value) => {
             api.updateSettings({ transformsUseFullContext: value });
+            window.dispatchEvent(new CustomEvent('sbstory:role-routing-changed', { detail: { role: 'selection' } }));
         },
     }));
+    const rewriteHint = el('div', { className: 'sbstory-hint', attrs: { id: 'sbstory-rewrite-context-hint', role: 'status' },
+        text: rewriteContextHint() });
+    content.querySelector('#sbstory-opt-fullctx').setAttribute('aria-describedby', rewriteHint.id);
+    content.append(rewriteHint);
     content.append(checkboxRow({
         id: 'sbstory-opt-snapshots',
         label: 'Keep a version before big hand edits',

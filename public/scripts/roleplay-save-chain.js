@@ -256,6 +256,14 @@ export function getRoleplaySourceId(locator) {
     return entry && !entry.blocked ? entry.head?.source?.instanceId || null : null;
 }
 
+/** Read-only receipt for guarded work on the chat already loaded by the editor. */
+export function confirmedRoleplayChat(locator) {
+    if (!binding?.available) return null;
+    const entry = binding.chains.get(locatorKey(locator));
+    if (!entry?.head?.source || entry.blocked || entry.recovering || (entry.tail && !entry.tail.complete)) return null;
+    return { ...entry.head.source };
+}
+
 /** Existing solo/group queues schedule these tokens; they are not a second task queue. */
 export function beginRoleplaySave(locator, { operationKey, owner = roleplayAccountStamp().owner, create = false, evidence = null, after = null } = {}) {
     const stamp = roleplayAccountStamp();

@@ -1,8 +1,8 @@
 import { keepLoadedImages } from '../loaded-images.js';
 
-const replacements = new Set(['roleplay.swipe', 'roleplay.correct', 'guided.swipe', 'guided.regenerate', 'guided.correction']);
+const replacements = new Set(['roleplay.swipe', 'story.swipe', 'roleplay.correct', 'guided.swipe', 'guided.regenerate', 'guided.correction']);
 // Swipes and regenerates write a whole new reply, so the cleared card shrinks at once.
-const collapsingReplacements = new Set(['roleplay.swipe', 'roleplay.correct', 'guided.swipe', 'guided.regenerate']);
+const collapsingReplacements = new Set(['roleplay.swipe', 'story.swipe', 'roleplay.correct', 'guided.swipe', 'guided.regenerate']);
 const sources = new WeakMap();
 const reserves = new Map();
 const REPLY_KEPT_IMAGES = '.avatar img, img.neconyan-message-sleeper';

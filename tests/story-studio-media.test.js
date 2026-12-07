@@ -245,7 +245,7 @@ beforeEach(() => {
         ],
         name2: 'Mara',
         extensionSettings: { tts: { enabled: true } },
-        saveChat: jest.fn(async () => {}),
+        saveChat: jest.fn(async () => true),
         getRequestHeaders: () => ({ 'Content-Type': 'application/json', 'X-CSRF-Token': 'token' }),
         eventTypes: {},
         eventSource: { on: jest.fn(), removeListener: jest.fn() },

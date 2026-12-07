@@ -467,6 +467,8 @@ export class ConnectionManagerRequestService {
      */
     static async sendRequest(profileId, prompt, maxTokens, custom = this.defaultSendRequestParams, overridePayload = {}) {
         const { stream, signal, extractData, includePreset, includeInstruct, instructSettings, modelOverride } = { ...this.defaultSendRequestParams, ...custom };
+        const validateStoryRoute = custom?.validateStoryRoute;
+        validateStoryRoute?.();
         const presetOverride = typeof custom?.presetName === 'string' ? custom.presetName.trim() : '';
 
         const context = SillyTavern.getContext();
@@ -537,6 +539,7 @@ export class ConnectionManagerRequestService {
                         ccRequestData,
                         {
                             presetName: includePreset ? (presetOverride || profile.preset) : undefined,
+                            ...(validateStoryRoute ? { validateStoryRoute } : {}),
                         }, extractData, signal);
                 }
                 case 'textgenerationwebui': {
@@ -557,6 +560,7 @@ export class ConnectionManagerRequestService {
                     }, {
                         instructName: includeInstruct ? profile.instruct : undefined,
                         presetName: includePreset ? (presetOverride || profile.preset) : undefined,
+                        ...(validateStoryRoute ? { validateStoryRoute } : {}),
                         instructSettings: includeInstruct ? instructSettings : undefined,
                     }, extractData, signal);
                 }

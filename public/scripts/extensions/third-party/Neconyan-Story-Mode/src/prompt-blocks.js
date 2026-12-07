@@ -438,10 +438,10 @@ export function blockApplies(block, role, state = {}) {
 }
 
 /** The `setExtensionPrompt` arguments for one block. */
-export function blockPrompt(block, value) {
+export function blockPrompt(block, value, order = 0) {
     const beforeChat = block.position === 'before_chat';
     return {
-        key: `${BLOCK_KEY_PREFIX}${block.id}`,
+        key: `${BLOCK_KEY_PREFIX}${String(order).padStart(2, '0')}_${block.id}`,
         value,
         position: beforeChat ? POSITION_IN_PROMPT : POSITION_IN_CHAT,
         depth: beforeChat ? 0 : block.depth,
@@ -459,10 +459,10 @@ export function promptsFor(role, state = {}, rawConfig = activePromptConfig()) {
         const value = stripUnresolved(resolveMacros(override));
         if (value) prompts.push({ key: `${BLOCK_KEY_PREFIX}role_${role}`, value, position: POSITION_IN_PROMPT, depth: 0, scan: false, role: 0 });
     }
-    for (const block of config?.customBlocks ?? []) {
+    for (const [order, block] of config.customBlocks.entries()) {
         if (!blockApplies(block, role, state)) continue;
         const value = stripUnresolved(resolveMacros(block.content));
-        if (value) prompts.push(blockPrompt(block, value));
+        if (value) prompts.push(blockPrompt(block, value, order));
     }
     return prompts;
 }
@@ -495,8 +495,8 @@ export function clearPromptBlocks() {
  * The system prompt of a side request for `role`: the writer's override or the role default,
  * then every matching block for that role in order.
  */
-export function systemPromptFor(role, state = {}, config = activePromptConfig()) {
-    const base = config?.roleOverrides?.[role]?.system || DEFAULT_ROLE_SYSTEM[role] || '';
+export function systemPromptFor(role, state = {}, config = activePromptConfig(), defaultSystem = DEFAULT_ROLE_SYSTEM[role]) {
+    const base = config?.roleOverrides?.[role]?.system || defaultSystem || '';
     const parts = [resolveMacros(base)];
     for (const block of config?.customBlocks ?? []) {
         if (blockApplies(block, role, state)) parts.push(resolveMacros(block.content));

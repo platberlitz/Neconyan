@@ -450,6 +450,70 @@ test('a Custom model sees saved pictures without image inlining and answers from
     assert.equal(calls.length, 1);
 });
 
+test('Workshop speakers reach only their chosen provider with their own controls and keep ordinary sessions intact', async t => {
+    const { withStoryProviders } = await import('./story-studio-providers.js');
+    await withStoryProviders(async ({ active, bound }) => {
+        const a = account(t);
+        const file = path.join(a.directories.root, SETTINGS_FILE);
+        const settings = {
+            main_api: 'openai', active_generation: { api: 'openai', source: 'custom', model: active.model },
+            oai_settings: { chat_completion_source: 'custom', custom_url: active.url, custom_model: active.model,
+                temp_openai: 0.8, top_p_openai: 1, openai_max_tokens: 200, n: 1 },
+            extension_settings: { connectionManager: { profiles: [{ id: 'saved', api: 'custom', 'api-url': bound.url, model: bound.model }] } },
+        };
+        fs.writeFileSync(file, JSON.stringify(settings));
+        a.directories.openAI_Settings = path.join(a.directories.root, 'presets');
+        fs.mkdirSync(a.directories.openAI_Settings);
+        const preset = path.join(a.directories.openAI_Settings, 'Bound review.json');
+        fs.writeFileSync(preset, JSON.stringify({ temperature: 0.97, top_p: 0.59 }));
+        const session = startSession(a, { stream: false, maxTokens: 128 });
+        const current = startSession(a, { stream: false, maxTokens: 128, connection: { kind: 'current' } });
+        registerScratchpadJobs({ generate: runChatProfile });
+        const run = async (target, options) => {
+            const body = sendBody(target, { ...options, acknowledgement: { settingsRevision: 0 } });
+            const { job } = await acceptScratchpadReply(a.request(), body);
+            await runJob(getJob(a.directories, job.id));
+            return getJob(a.directories, job.id);
+        };
+        const complete = result => assert.equal(result.state, 'completed', JSON.stringify(result.error));
+        complete(await run(current, { text: 'Active calibration' }));
+        complete(await run(session, { text: 'Bound calibration' }));
+        assert.equal(active.calls.length, 1);
+        assert.equal(bound.calls.length, 1);
+        const send = { storyStudio: true, manuscript: 'A synthetic manuscript.',
+            studioSpeaker: { assistant: 'nori', connectionProfileId: 'saved', presetName: 'Bound review', temperature: 0.23, system: 'Use the workshop block.' } };
+        complete(await run(session, send));
+        assert.equal(bound.calls.length, 2);
+        assert.equal(active.calls.length, 1);
+        assert.equal(bound.calls[1].model, bound.model);
+        assert.equal(bound.calls[1].temperature, 0.23);
+        assert.equal(bound.calls[1].top_p, 0.59);
+        assert.match(JSON.stringify(bound.calls[1].messages), /Use the workshop block/);
+        assert.match(JSON.stringify(bound.calls[1].messages), /A synthetic manuscript/);
+        assert.equal(a.read(SOURCE).sessions.find(item => item.id === session.id).messages.at(-1).assistant, 'nori');
+        complete(await run(session, { ...send, studioSpeaker: { assistant: 'miso', connectionProfileId: '', temperature: 0.42 } }));
+        assert.equal(active.calls.length, 2);
+        assert.equal(active.calls[1].model, active.model);
+        assert.equal(active.calls[1].temperature, 0.42);
+        assert.doesNotMatch(JSON.stringify(active.calls[1].messages), /Use the workshop block/);
+        complete(await run(session, { text: 'Ordinary Scratchpad' }));
+        assert.equal(bound.calls.length, 3);
+        assert.doesNotMatch(JSON.stringify(bound.calls[2].messages), /Use the workshop block/);
+        for (const lost of ['preset', 'profile']) {
+            const { job } = await acceptScratchpadReply(a.request(), sendBody(session, send));
+            if (lost === 'preset') fs.renameSync(preset, preset + '.away');
+            else {
+                settings.extension_settings.connectionManager.profiles = [];
+                fs.writeFileSync(file, JSON.stringify(settings));
+            }
+            await runJob(getJob(a.directories, job.id));
+            assert.equal(getJob(a.directories, job.id).state, 'failed');
+            assert.deepEqual([active.calls.length, bound.calls.length], [2, 3]);
+            if (lost === 'preset') fs.renameSync(preset + '.away', preset);
+        }
+    });
+});
+
 test('a real Custom provider refusal of pictures settles its step and the text retry completes the job', async t => {
     t.after(forgetTextOnlyModels);
     const a = account(t, { oai: { chat_completion_source: 'custom', custom_url: 'https://proxy.example/v1', media_inlining: false }, model: 'proxy/text-model' });

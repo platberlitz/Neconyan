@@ -25,6 +25,7 @@ import {
     removeVariation,
     selectVariation,
     setPassageActions,
+    stepVariation,
     variationLabel,
     variationState,
 } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/variations.js';
@@ -166,7 +167,7 @@ describe('Story Studio hand-edit snapshots', () => {
             context = {
                 chat: [passage(NEW)],
                 extensionSettings: {},
-                saveChat: jest.fn(async () => {}),
+                saveChat: jest.fn(async () => true),
             };
             globalThis.SillyTavern = { getContext: () => context };
         });
@@ -179,6 +180,26 @@ describe('Story Studio hand-edit snapshots', () => {
             expect(await recordManualEditSnapshot(0, OLD, NEW)).toBe(true);
             expect(context.chat[0].swipes).toEqual([NEW, OLD]);
             expect(context.saveChat).toHaveBeenCalledTimes(1);
+        });
+
+        it('refuses a version change if a different story opens during editor completion', async () => {
+            const first = context;
+            first.chatId = 'Draft';
+            appendVariation(first.chat[0], OLD, { source: 'refine' });
+            const next = { ...first, chat: structuredClone(first.chat), saveChat: jest.fn(async () => true) };
+            const before = structuredClone(next.chat);
+            const stepping = stepVariation(0, 1);
+            context = next;
+            expect(await stepping).toBe(false);
+            expect(context.chat).toEqual(before);
+            expect(context.saveChat).not.toHaveBeenCalled();
+        });
+
+        it('keeps the original versions when the host declines a snapshot save', async () => {
+            const original = structuredClone(context.chat[0]);
+            context.saveChat.mockResolvedValueOnce(false);
+            expect(await recordManualEditSnapshot(0, OLD, NEW)).toBe(false);
+            expect(context.chat[0]).toEqual(original);
         });
 
         it('does nothing when the setting is off, the text moved on, or the block is a note', async () => {
@@ -218,6 +239,14 @@ describe('Story Studio Whole-Passage Refine', () => {
         const first = refineWindow(chat, 0);
         expect(first.start).toBe(0);
         expect(first.value.slice(first.start, first.end)).toBe('One.');
+    });
+
+    it('withholds hidden, compacted and private neighbours in a group rewrite', () => {
+        const chat = [{ mes: 'Visible before' }, { mes: 'Private whisper', extra: { group_scene: { present: ['other.png'] } } },
+            { mes: 'Hidden memory', extra: { mewmoryKeepHidden: true } }, { mes: 'Selected words' },
+            { mes: 'Compacted', extra: { story_mode: { compacted: true } } }, { mes: 'System', is_system: true }, { mes: 'Visible after' }];
+        const context = { chat, groupId: 'group', characterId: 0, characters: [{ avatar: 'reader.png' }] };
+        expect(refineWindow(chat, 3, 2, context).value).toBe('Visible before\n\nSelected words\n\nVisible after');
     });
 
     it('builds a refine prompt with room for a whole passage', () => {

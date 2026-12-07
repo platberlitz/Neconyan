@@ -3,7 +3,7 @@
  * story and how its beats and revisions reach the manuscript. Every host
  * module comes in through `host`, so the wiring can be checked without a page.
  */
-import { ROLE_WORKSHOP } from './routing.js';
+import { ROLE_WORKSHOP, resolveWorkshopRoute, normalizeWorkshopAssistantProfiles, assertRoleRoute } from './routing.js';
 
 const AUTHORS_NOTE_PROMPT = '2_floating_prompt';
 const ASSISTANT_IDS = Object.freeze(['miso', 'taro', 'nori']);
@@ -59,10 +59,7 @@ export function composedAuthorsNote(context) {
 
 /** A saved per-assistant profile id, or '' when the assistant follows the Workshop route. */
 export function assistantProfileFrom(settings, assistantId) {
-    const map = settings?.workshopAssistantProfiles;
-    if (!map || typeof map !== 'object') return '';
-    const value = map[String(assistantId || '').toLowerCase()];
-    return typeof value === 'string' ? value.trim() : '';
+    return normalizeWorkshopAssistantProfiles(settings?.workshopAssistantProfiles)[assistantId]?.connectionProfileId ?? '';
 }
 
 /** The settings patch that assigns (or clears, with '') one assistant's profile. */
@@ -72,7 +69,11 @@ export function assistantProfilesPatch(settings, assistantId, profileId) {
     const next = { ...(current && typeof current === 'object' ? current : {}) };
     const value = text(profileId);
     if (!ASSISTANT_IDS.includes(id)) return { workshopAssistantProfiles: next };
-    if (value) next[id] = value;
+    const binding = { ...normalizeWorkshopAssistantProfiles(current)[id] };
+    if (binding.connectionProfileId !== value) delete binding.presetName;
+    if (value) binding.connectionProfileId = value;
+    else delete binding.connectionProfileId;
+    if (Object.keys(binding).length) next[id] = binding;
     else delete next[id];
     return { workshopAssistantProfiles: next };
 }
@@ -91,6 +92,15 @@ export function createWorkshopDeps(host) {
         }
     };
     return {
+        getContext: () => api.ctx(),
+        isStoryActive: () => api.isEnabled?.() !== false,
+        buildRoleSystem: host.buildRoleSystem ?? api.buildRoleSystem,
+        getSpeakerRoute(assistant) {
+            const all = settings();
+            const shared = api.getRoleBinding(ROLE_WORKSHOP);
+            return resolveWorkshopRoute({ ...all, roleBindings: { ...all.roleBindings, [ROLE_WORKSHOP]: shared } }, assistant);
+        },
+        validateSpeakerRoute(route) { assertRoleRoute(api.ctx(), route); },
         registerInspectorPanel: (name, panel) => studio.registerInspectorPanel(name, panel),
         getMountPoint: name => studio.getMountPoint(name),
         async getManuscriptContext() {

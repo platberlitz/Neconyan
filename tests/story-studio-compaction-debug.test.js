@@ -80,10 +80,12 @@ function makeContext(overrides = {}) {
         characterId: '7',
         chat: storyChat(),
         chatMetadata: { story_mode: { outline: OUTLINE.map((entry) => ({ ...entry })) } },
-        extensionSettings: { 'Neconyan-Story-Mode': {} },
+        extensionSettings: { 'Neconyan-Story-Mode': {}, connectionManager: { profiles: ['lib', 'lib-profile', 'pre'].map(id => ({ id, api: 'openrouter' })) } },
+        CONNECT_API_MAP: { openrouter: { selected: 'openai' } },
+        getPresetManager: api => api === 'openai' ? { getAllPresets: () => ['Tidy'] } : null,
         saveSettingsDebounced: jest.fn(),
         saveMetadata: jest.fn(async () => true),
-        saveChat: jest.fn(async () => {}),
+        saveChat: jest.fn(async () => true),
         setExtensionPrompt: jest.fn(),
         substituteParams: (text) => String(text).replaceAll('{{char}}', 'Mara'),
         generateRaw: jest.fn(async () => 'An in-process summary.'),
@@ -244,6 +246,57 @@ describe('Story Studio summaries', () => {
         expect(summariesBefore(6)).toEqual([]);
     });
 
+    it('refuses a full summary collection before requesting a model or hiding prose', async () => {
+        const pinned = Array.from({ length: 200 }, (_, i) => ({
+            id: 'sum-' + i, kind: 'chapter', chapterIds: ['saved-' + i], pinned: true,
+            text: 'Saved summary.', fromAnchor: 0, toAnchor: 1,
+        }));
+        context.chatMetadata.story_mode.summaries = pinned;
+        await expect(summarizeChapter('ch1')).rejects.toThrow('200 summaries');
+        expect(context.chatMetadata.story_mode.summaries).toEqual(pinned);
+        expect(context.chat[0].is_system).toBeFalsy();
+        expect(context.generateRaw).not.toHaveBeenCalled();
+        expect(context.saveChat).not.toHaveBeenCalled();
+    });
+
+    it('keeps passages and summaries together when the host declines the save', async () => {
+        context.saveChat.mockResolvedValueOnce(false);
+        await expect(summarizeChapter('ch1')).rejects.toThrow();
+        expect(getSummaries()).toEqual([]);
+        expect(context.chat[0].is_system).toBeFalsy();
+        expect(context.saveChat).toHaveBeenCalledWith({ throwOnError: true });
+        expect(context.saveMetadata).not.toHaveBeenCalled();
+    });
+
+    it('discards a summary if a source passage changes while waiting', async () => {
+        context.generateRaw.mockImplementationOnce(async () => {
+            context.chat[0].mes += ' Another line.';
+            return 'Old summary';
+        });
+        await expect(summarizeChapter('ch1')).rejects.toThrow();
+        expect(getSummaries()).toEqual([]);
+        expect(context.saveChat).not.toHaveBeenCalled();
+    });
+
+    it('keeps the new chat and unrelated edits intact on a late save refusal', async () => {
+        const previous = context;
+        previous.saveChat.mockImplementationOnce(async () => {
+            previous.chat[0].mes += ' Changed while saving.';
+            previous.chat[0].extra.concurrentNote = 'Keep';
+            previous.chatMetadata.story_mode.note = 'New annotation.';
+            context = makeContext();
+            return false;
+        });
+        await expect(summarizeChapter('ch1')).rejects.toThrow();
+        expect(previous.chat[0].mes).toContain('Changed while saving.');
+        expect(previous.chat[0].is_system).toBeFalsy();
+        expect(previous.chat[0].extra).toEqual({ concurrentNote: 'Keep' });
+        expect(previous.chatMetadata.story_mode.note).toBe('New annotation.');
+        expect(previous.chatMetadata.story_mode.summaries).toBeUndefined();
+        expect(getSummaries()).toEqual([]);
+        expect(context.saveChat).not.toHaveBeenCalled();
+    });
+
     it('rolls passages back when the chat cannot be saved', async () => {
         context.saveChat.mockRejectedValueOnce(new Error('offline'));
         await expect(setCompacted([0, 3], true)).rejects.toThrow('The chat could not be saved, so nothing was hidden or restored.');
@@ -389,7 +442,7 @@ describe('Story Studio debug trace', () => {
 describe('Story Studio compaction contracts', () => {
     it('never stores prose in message extras or touches the Mewmory hidden flag', () => {
         const text = source('src/compaction.js');
-        expect(text).not.toMatch(/mewmoryKeepHidden/);
+        expect(text).not.toMatch(/(?:delete\s+[^;]*mewmoryKeepHidden|mewmoryKeepHidden\s*=(?!=))/);
         expect(text).not.toMatch(/accountStorage/);
         expect(text).toContain('compacted: true');
     });

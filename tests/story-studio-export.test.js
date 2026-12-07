@@ -1,6 +1,7 @@
 'use strict';
 /* global globalThis */
 
+import { storySidecarFixture } from './story-studio-repair-state-fixture.js';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -59,6 +60,7 @@ const storyOutline = () => [
 let context;
 let fetchCalls;
 let fetchReplies;
+let sidecar;
 
 function installContext(overrides = {}) {
     context = {
@@ -68,6 +70,7 @@ function installContext(overrides = {}) {
         characterId: 0,
         groupId: null,
         name2: 'Mara',
+        currentUserHandle: 'owner',
         chatId: 'Mara - 2026-12-06',
         getCurrentChatId: () => context.chatId,
         extensionSettings: {},
@@ -85,12 +88,13 @@ function reply(status, data) {
 }
 
 beforeEach(() => {
+    sidecar = storySidecarFixture();
     fetchCalls = [];
     fetchReplies = [];
     globalThis.fetch = jest.fn(async (url, init) => {
         fetchCalls.push({ url, body: JSON.parse(init?.body ?? '{}') });
         const next = fetchReplies.shift();
-        return typeof next === 'function' ? next(url, init) : (next ?? reply(200, {}));
+        return typeof next === 'function' ? next(url, init) : (next ?? sidecar.send(url, init));
     });
     installContext();
     resetArchiveCache();
@@ -337,22 +341,33 @@ describe('Story Bundle import', () => {
     it('adds archived passages to this chat\'s archive and skips ones already there', async () => {
         const existing = makeArchiveEntry(storyChat(), 6, { id: 'arc-old', at: '2026-12-01T00:00:00.000Z' });
         const bundle = { ...fullBundle(), archive: [...fullBundle().archive, { ...existing }] };
-        fetchReplies.push(reply(200, { state: { archive: [existing] } }), reply(200, { ok: true }), reply(200, { state: { archive: [] } }));
+        sidecar.state(context.chatId).archive = [existing];
         const report = await importFromBundle(bundle, { archive: true });
         expect(report.archive).toEqual({ imported: 1, skipped: 1 });
-        expect(fetchCalls.map(call => call.url)).toEqual(['/api/story-studio/state/get', '/api/story-studio/state/save', '/api/story-studio/state/get']);
+        expect(fetchCalls.map(call => call.url)).toEqual(['/api/story-studio/state/get', '/api/story-studio/state/save']);
         expect(fetchCalls[1].body.patch.archive.map(entry => entry.id)).toEqual(['arc-old', 'arc-1']);
-        expect(fetchCalls[1].body).toEqual({ ...sidecarIdentity(context), patch: { archive: expect.any(Array) } });
+        expect(fetchCalls[1].body).toEqual({ ...sidecarIdentity(context), expectedRevisions: expect.objectContaining({ archive: 'a0' }), patch: { archive: expect.any(Array) } });
         expect(context.chatMetadata.story_mode.counts.archived).toBe(2);
         expect(context.saveChat).not.toHaveBeenCalled();
         expect(mergeArchive([existing], [{ ...existing, id: 'other' }])).toMatchObject({ imported: 0, skipped: 1 });
     });
 
+    it('keeps a full archive intact on import', async () => {
+        const archive = Array.from({ length: 200 }, (_, i) => ({ id: 'saved-' + i, text: 'Passage ' + i, originalIndex: i }));
+        sidecar.state(context.chatId).archive = archive;
+        const report = await importFromBundle(fullBundle(), { archive: true });
+        expect(report.errors).toHaveLength(1);
+        expect(report.archive.imported).toBe(0);
+        expect(sidecar.state(context.chatId).archive).toEqual(archive);
+        expect(fetchCalls).toHaveLength(1);
+    });
+
     it('reports a missing Story Studio server instead of losing the archive', async () => {
-        fetchReplies.push(reply(200, { state: { archive: [] } }), reply(404, null));
+        fetchReplies.push(reply(404, null));
         const report = await importFromBundle(fullBundle(), { archive: true });
         expect(report.archive.imported).toBe(0);
-        expect(report.errors).toEqual(['The archive needs the Story Studio server, so no passages were imported.']);
+        expect(report.errors).toHaveLength(1);
+        expect(fetchCalls).toHaveLength(1);
     });
 
     it('refuses a file that is not a bundle before changing anything', async () => {

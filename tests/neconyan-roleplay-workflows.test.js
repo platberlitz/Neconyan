@@ -272,7 +272,8 @@ test('a Story Studio role sends its own temperature only with its saved connecti
     for (const temperature of [null, undefined, -0.1, 2.1, Number.NaN, Number.POSITIVE_INFINITY, '1']) {
         expect(workflows.storyConnectionFields('story.passage', { ...connection, temperature })).toEqual(connection);
     }
-    expect(workflows.storyConnectionFields('story.passage', { temperature: 1 })).toEqual({});
+    expect(workflows.storyConnectionFields('story.passage', { temperature: 1 })).toEqual({ temperature: 1 });
+    expect(workflows.storyConnectionFields('story.swipe', { temperature: 0 })).toEqual({ temperature: 0 });
     expect(workflows.storyConnectionFields('roleplay.reply', { ...connection, temperature: 1 })).toEqual({});
 });
 
@@ -311,7 +312,7 @@ test('a group turn submits browser-local custom macro names only', async () => {
     }
 });
 
-test.each(['roleplay.swipe', 'roleplay.correct', 'guided.swipe', 'guided.regenerate', 'guided.correction'])('%s clears the display before saving and restores it after cancellation', async name => {
+test.each(['roleplay.swipe', 'story.swipe', 'roleplay.correct', 'guided.swipe', 'guided.regenerate', 'guided.correction'])('%s clears the display before saving and restores it after cancellation', async name => {
     const pending = workflows.submitRoleplayWorkflow({ name });
     expect(beginRoleplayReplacement).toHaveBeenCalledWith(name, 1, expect.any(Function));
     expect(saved).toHaveLength(0);
@@ -2314,6 +2315,23 @@ describe('a submission whose answer never arrived', () => {
         expect(outcome.refused).toBeUndefined();
         expect(activations).toEqual(['busy', 'idle']);
         expect(globalThis.toastr.error).not.toHaveBeenCalled();
+    });
+
+    test('a saved Story swipe with a lost acknowledgement follows the same key and returns its selected version', async () => {
+        extensionPrompts.sbstory_rules = { value: 'Keep the tide.', position: 1, depth: 1, scan: false, role: 0 };
+        submitHandler = lost;
+        let reads = 0;
+        const result = { named: { count: 3, index: 2 } };
+        receiptHandler = () => response(200, ++reads === 1 ? running : { ...closed, result });
+        const pending = workflows.runNativeRoleplayGeneration('swipe', { storySwipe: true, connectionProfileId: 'studio-writer', temperature: 0 });
+        await waitFor(() => previews.has('job-1'));
+        expect(submits()).toHaveLength(1);
+        const body = submits()[0].body;
+        expect(body).toMatchObject({ name: 'story.swipe', connectionProfileId: 'studio-writer', temperature: 0 });
+        expect(receiptReads()[0].url).toContain(encodeURIComponent(body.key));
+        await observers.get('job-1').onStop('done');
+        expect(await pending).toMatchObject({ name: 'story.swipe', key: body.key, result });
+        expect(submits()).toHaveLength(1);
     });
 
     test('an answer whose body was lost on the way back is treated the same way', async () => {

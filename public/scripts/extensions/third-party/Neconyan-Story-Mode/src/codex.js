@@ -5,6 +5,7 @@
  * stored message (`chat[i].mes`) is never touched, so a highlight is removed by
  * unwrapping its span and nothing else changes.
  */
+import { captureSource, assertCurrentSource, sourceIsCurrent } from './state-contract.js';
 import * as api from './api.js';
 import { openInspectorTab, registerInspectorPanel } from './studio.js';
 import { MARK_CLASS, activationView, applyMarks, bookRows, buildOptimizePrompt, cleanOptimizedContent, entriesInBook, entryTitle, entityModel, forcedActivation, manuscriptTail, newEntryDraft, planMarks, splitKeyList, traceContext, unifiedSearch } from './codex-model.js';
@@ -115,55 +116,100 @@ function highlightOn() {
 
 // ---------------------------------------------------------------- data
 
-/** With `fresh`, a load already running (started before a save) is followed by a new one. */
-function loadEntries({ fresh = false } = {}) {
-    if (entriesRequest && fresh) return entriesRequest.then(() => loadEntries());
-    if (!entriesRequest) {
-        entriesRequest = getSortedEntries()
-            .then((list) => {
-                entries = Array.isArray(list) ? list : [];
-            })
-            .catch((error) => {
-                console.warn('[Story Mode] The lorebook entries did not load', error);
-                entries = [];
-            })
-            .finally(() => {
-                entriesRequest = null;
-            });
-    }
-    return entriesRequest;
+let owner = null;
+let entriesLoaded = false;
+let memoryLoaded = false;
+let initialMemoryView = null;
+let removeLoreListeners = null;
+
+function resetData() {
+    owner = null;
+    entries = [];
+    entriesLoaded = false;
+    entriesRequest = null;
+    entities = [];
+    memoryLoaded = false;
+    memoryView = null;
+    memoryRequest = null;
+    bookFilter = '';
+    filter = '';
+    editing = null;
+    optimizing?.controller.abort();
+    optimizing = null;
+    clearTimeout(noteTimer);
+    clearTimeout(cardNoteTimer);
+    clearTimeout(refreshTimer);
+    refreshTimer = 0;
+    lastRefresh = 0;
 }
 
-function loadMemory() {
+function source() {
+    if (!sourceIsCurrent(owner, api.ctx())) {
+        resetData();
+        owner = captureSource(api.ctx());
+        initialMemoryView = mewmory.view;
+        owner.signal.addEventListener('abort', resetData, { once: true });
+    }
+    return owner;
+}
+
+async function loadEntries({ fresh = false } = {}) {
+    const who = source();
+    if (!fresh && entriesLoaded) return;
+    if (!fresh && entriesRequest) return entriesRequest;
+    entriesLoaded = false;
+    const pending = Promise.resolve().then(() => {
+        assertCurrentSource(who, api.ctx());
+        return getSortedEntries();
+    }).then(list => {
+        assertCurrentSource(who, api.ctx());
+        if (entriesRequest !== pending) return entriesRequest;
+        entries = Array.isArray(list) ? list : [];
+        entriesLoaded = true;
+    }).finally(() => {
+        if (entriesRequest === pending) entriesRequest = null;
+    });
+    entriesRequest = pending;
+    return pending;
+}
+
+async function loadMemory({ fresh = false } = {}) {
+    const who = source();
+    if (!fresh && memoryLoaded) return;
+    if (memoryRequest) return memoryRequest;
     if (!getMewmoryLocator()) {
         memoryView = null;
-        return Promise.resolve();
+        memoryLoaded = true;
+        return;
     }
-    if (!memoryRequest) {
-        memoryRequest = requestMewmory('inspect', {})
-            .then((view) => {
-                memoryView = view && typeof view === 'object' ? view : null;
-            })
-            .catch(() => {
-                memoryView = null;
-            })
-            .finally(() => {
-                memoryRequest = null;
-            });
-    }
-    return memoryRequest;
+    const pending = requestMewmory('inspect', {}).then(view => {
+        assertCurrentSource(who, api.ctx());
+        memoryView = view && typeof view === 'object' ? view : null;
+        memoryLoaded = true;
+    }).finally(() => {
+        if (memoryRequest === pending) memoryRequest = null;
+    });
+    memoryRequest = pending;
+    return pending;
+}
+
+function reusableMemoryView(view, initial, locator, filters) {
+    if (!view || view === initial || !locator || Object.keys(filters ?? {}).length) return false;
+    const saved = view.locator;
+    return saved?.chat === locator.chat && saved.avatar === locator.avatar && saved.group === locator.group;
 }
 
 /** Mewmory announces each refresh it makes, so reuse its unfiltered result rather than asking the server again. */
 function onMewmoryUpdated() {
     if (!document.body.classList.contains('sbstory') || mewmory.loading) return;
-    if (mewmory.view && Object.keys(mewmory.filters || {}).length === 0) {
+    source();
+    if (reusableMemoryView(mewmory.view, initialMemoryView, getMewmoryLocator(), mewmory.filters)) {
         memoryView = mewmory.view;
+        memoryLoaded = true;
         syncEntities();
-        return;
+    } else if (!mewmory.error) {
+        void loadMemory({ fresh: true }).then(syncEntities).catch(() => {});
     }
-    if (mewmory.error) return;
-    void loadMemory().then(syncEntities);
 }
 
 function syncEntities() {
@@ -174,8 +220,15 @@ function syncEntities() {
 }
 
 /** Loads lorebook entries and Mewmory names, then redraws highlights and the open panel. */
-export async function refreshCodexData() {
-    await Promise.all([loadEntries(), loadMemory()]);
+export async function refreshCodexData({ fresh = false } = {}) {
+    const who = source();
+    try {
+        await Promise.all([loadEntries({ fresh }), loadMemory({ fresh })]);
+    } catch (error) {
+        if (sourceIsCurrent(who, api.ctx())) console.warn('[Story Mode] Codex refresh failed', error);
+        return;
+    }
+    if (!sourceIsCurrent(who, api.ctx())) return;
     syncEntities();
     rerender('codex');
 }
@@ -546,6 +599,7 @@ async function requestOptimize(prompt, signal) {
     const context = api.ctx();
     return sendRoleRequest({
         context,
+        getContext: api.ctx,
         role: 'Codex',
         system: prompt.system,
         user: prompt.user,
@@ -749,7 +803,8 @@ function createControls() {
     return wrap;
 }
 
-function targetBook() {
+export function targetBook() {
+    source();
     return bookFilter || String(api.ctx()?.chatMetadata?.world_info ?? '').trim();
 }
 
@@ -765,21 +820,26 @@ async function addEntry(keys, content) {
 }
 
 /** Adds one entry to the chat's book (made on demand), revision guarded. */
-async function createEntry({ keys, content, comment = '' }) {
+async function createEntry({ keys, content, comment = '' }, who = source()) {
     const context = api.ctx();
+    assertCurrentSource(who, context);
     let book = targetBook();
     if (!book) {
         await context.executeSlashCommandsWithOptions('/getchatbook');
+        assertCurrentSource(who, api.ctx());
         book = String(context.chatMetadata?.world_info ?? '').trim();
         if (!book) throw new Error('The chat book was not created.');
     }
     const data = await loadWorldInfo(book);
+    assertCurrentSource(who, api.ctx());
     if (!data) throw new Error('The book did not open.');
     const entry = createWorldInfoEntry(book, data);
     if (!entry) throw new Error('The entry could not be added.');
     Object.assign(entry, newEntryDraft({ keys: keys.join(', '), content, comment }));
     if (await saveWorldInfo(book, data, true) === null) throw new Error('The book revision changed.');
+    assertCurrentSource(who, api.ctx());
     await loadEntries({ fresh: true });
+    assertCurrentSource(who, api.ctx());
     syncEntities();
     return { world: book, uid: entry.uid };
 }
@@ -805,7 +865,9 @@ function boundedLines(lines, maxBytes) {
 
 /** Entries likely to be in play: always-on, matched by the manuscript tail or activated last send. */
 async function codexContext() {
-    if (!entries.length) await loadEntries();
+    const who = source();
+    await loadEntries();
+    assertCurrentSource(who, api.ctx());
     const rows = traceContext(entries, manuscriptTail(api.ctx()?.chat));
     let activated = null;
     try {
@@ -829,7 +891,9 @@ async function codexContext() {
 }
 
 async function memoryContext() {
-    if (!memoryView) await loadMemory();
+    const who = source();
+    await loadMemory();
+    assertCurrentSource(who, api.ctx());
     const records = memoryRecords().filter((record) => record && record.excluded !== true && String(record.text ?? record.summary ?? '').trim());
     records.sort((a, b) => Number(b.pinned === true) - Number(a.pinned === true));
     const lines = records.map((record) => `${record.name || 'Memory'}${record.pinned === true ? ' (pinned)' : ''}: ${String(record.text ?? record.summary).trim().slice(0, CONTEXT_ENTRY_CHARS)}`);
@@ -842,13 +906,16 @@ async function saveIdeaToCodex({ title = '', content = '', keys = [] } = {}) {
     if (!text) throw new Error('There is nothing to save.');
     const name = String(title ?? '').trim().slice(0, 80) || text.split(/\s+/u).slice(0, 4).join(' ');
     const keyList = (Array.isArray(keys) ? keys : splitKeyList(String(keys ?? ''))).filter(Boolean);
-    const created = await createEntry({ keys: keyList.length ? keyList : [name], content: text, comment: name });
+    const who = source();
+    const created = await createEntry({ keys: keyList.length ? keyList : [name], content: text, comment: name }, who);
+    assertCurrentSource(who, api.ctx());
     openCodexEditor(created.world, created.uid, name);
     return created;
 }
 
 /** Workshop `Send to Author's Note`: appends to or replaces the chat's note. */
 async function sendIdeaToAuthorsNote(text, { mode = 'append' } = {}) {
+    const who = source();
     const context = api.ctx();
     if (!context.chatMetadata) throw new Error('Open a chat to keep a note.');
     const value = String(text ?? '').trim();
@@ -857,6 +924,7 @@ async function sendIdeaToAuthorsNote(text, { mode = 'append' } = {}) {
     const next = mode === 'replace' || !current.trim() ? value : `${current.replace(/\s+$/u, '')}\n\n${value}`;
     context.chatMetadata[NOTE_KEYS.prompt] = next;
     await context.saveMetadata();
+    assertCurrentSource(who, api.ctx());
     setFloatingPrompt();
     const host = document.getElementById('extension_floating_prompt');
     if (host) host.value = next;
@@ -866,8 +934,11 @@ async function sendIdeaToAuthorsNote(text, { mode = 'append' } = {}) {
 
 /** Story characters for Character Chat: lorebook and Mewmory names, merged. */
 async function storyCharacters() {
-    if (!entries.length) await loadEntries();
-    if (!memoryView) await loadMemory();
+    const who = source();
+    await loadEntries();
+    assertCurrentSource(who, api.ctx());
+    await loadMemory();
+    assertCurrentSource(who, api.ctx());
     const merged = mergeEntities(lorebookEntities(entries), mewmoryEntities(memoryView?.entities));
     const seen = new Set();
     const out = [];
@@ -949,7 +1020,7 @@ function renderCodex(container) {
     if (character) cardInstruction.addEventListener('blur', () => { window.clearTimeout(cardNoteTimer); void api.setCardConfig({ instruction: cardInstruction.value }).catch(toastError); });
     listCodexRows();
     updateTrace();
-    if (!entries.length && !entriesRequest) void loadEntries().then(() => { syncEntities(); listCodexRows(); updateTrace(); });
+    if (!entriesLoaded && !entriesRequest) void loadEntries().then(() => { syncEntities(); listCodexRows(); updateTrace(); }).catch(() => {});
 }
 
 async function setHighlight(value) {
@@ -1062,7 +1133,9 @@ export function renderMewmoryControls(container) {
 
 /** Lorebook entries already loaded for the Codex, for other Story Studio tools. */
 export async function getLoreEntries({ fresh = false } = {}) {
-    if (!entries.length || fresh) await loadEntries({ fresh });
+    const who = source();
+    await loadEntries({ fresh });
+    assertCurrentSource(who, api.ctx());
     return entries;
 }
 
@@ -1222,12 +1295,23 @@ export function mount(options = null) {
         document.getElementById('sbstory-tab-librarian')?.addEventListener('click', () => { if (memoryNodes && mountOf('memory')) void drawMemory(memoryNodes.memory); }, options);
         window.addEventListener('mewmory:updated', onMewmoryUpdated, options);
         document.addEventListener('scroll', () => { if (card && isFloatOpen(card)) hideCard(); }, { ...options, capture: true, passive: true });
+        const { eventSource, eventTypes } = api.ctx() ?? {};
+        const changes = ['WORLDINFO_UPDATED', 'WORLDINFO_DELETED', 'WORLDINFO_RENAMED', 'WORLDINFO_SETTINGS_UPDATED']
+            .map(name => eventTypes?.[name]).filter(Boolean);
+        const changed = () => {
+            entriesLoaded = false;
+            entriesRequest = null;
+            if (document.body.classList.contains('sbstory')) void refreshCodexData({ fresh: true });
+        };
+        for (const type of changes) eventSource?.on(type, changed);
+        removeLoreListeners = () => { for (const type of changes) eventSource?.removeListener?.(type, changed); };
         listeners = controller;
     }
 }
 
 /** Called when the chat or its messages change: redraws highlights with the names already loaded. */
 export function onChatChanged() {
+    source();
     // Story tools such as the passage bar also change the chat; the card stays while its name is still on the page.
     if (!cardAnchor?.isConnected) hideCard();
     // A passage the host redrew (an edit closed, a swipe) lost its marks while the names stayed the same.
@@ -1236,6 +1320,9 @@ export function onChatChanged() {
 }
 
 export function unmount() {
+    resetData();
+    removeLoreListeners?.();
+    removeLoreListeners = null;
     hideCard();
     stopCodex?.();
     stopCodex = null;

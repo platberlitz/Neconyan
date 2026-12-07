@@ -243,7 +243,7 @@ export function observeRoleplayPreview(jobId, { account, isCurrent, onTerminal, 
                 return;
             }
             const messageElement = updateMessageElement(message, { messageId, isPreview: true,
-                previewAddsSwipe: Boolean(replacement) && (name === 'roleplay.swipe' || name === 'guided.swipe'),
+                previewAddsSwipe: Boolean(replacement) && (name === 'roleplay.swipe' || name === 'story.swipe' || name === 'guided.swipe'),
                 ...(node?.isConnected ? { messageElement: globalThis.jQuery(node) } : {}) });
             if (!node?.isConnected) {
                 node = messageElement[0];

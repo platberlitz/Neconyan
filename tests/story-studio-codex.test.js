@@ -1,3 +1,5 @@
+import { captureSource, assertCurrentSource } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/state-contract.js';
+import { runInNewContext } from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -212,8 +214,15 @@ describe('Story Studio Codex entries', () => {
         expect(codex).toContain('window.addEventListener(\'mewmory:updated\', onMewmoryUpdated, options);');
         const handler = codex.slice(codex.indexOf('function onMewmoryUpdated()'), codex.indexOf('function syncEntities()'));
         expect(handler).toContain('if (!document.body.classList.contains(\'sbstory\') || mewmory.loading) return;');
-        expect(handler).toMatch(/if \(mewmory\.view && Object\.keys\(mewmory\.filters \|\| \{\}\)\.length === 0\) \{\s+memoryView = mewmory\.view;/);
-        expect(handler.indexOf('memoryView = mewmory.view')).toBeLessThan(handler.indexOf('loadMemory()'));
+        expect(handler).toContain('reusableMemoryView(mewmory.view, initialMemoryView, getMewmoryLocator(), mewmory.filters)');
+        const fn = codex.slice(codex.indexOf('function reusableMemoryView('), codex.indexOf('/** Mewmory announces each refresh'));
+        const reuse = runInNewContext('(' + fn.trim() + ')');
+        const locator = { chat: 'Draft', avatar: 'A.png', group: false };
+        const view = { locator: { ...locator } };
+        expect(reuse(view, null, locator, {})).toBe(true);
+        expect(reuse(view, view, locator, {})).toBe(false);
+        expect(reuse(view, null, { ...locator, avatar: 'B.png' }, {})).toBe(false);
+        expect(reuse(view, null, locator, { search: 'hero' })).toBe(false);
     });
 
     it('forces a whole entry, content included, for the next reply', () => {
@@ -395,6 +404,46 @@ describe('Story Studio Codex quick card and editor wiring', () => {
         expect(codex).toContain('\'Accept\'');
         expect(codex).toContain('\'Discard\'');
         expect(codex).toContain('The entry changed after the rewrite started. Nothing was saved.');
+    });
+
+    it.each([false, true])('publishes Workshop handoffs only to the originating story (navigate=%s)', async navigate => {
+        const handler = name => {
+            const start = codex.indexOf('async function ' + name + '(');
+            return codex.slice(start, codex.indexOf('\n}', start) + 2);
+        };
+        for (const action of ['note', 'codex']) {
+            const a = { currentUserHandle: 'writer', chatId: 'A', chat: [], chatMetadata: { note: 'First note' } };
+            const b = { ...a, chatId: 'B', chat: [], chatMetadata: { note: 'Other note' } };
+            let context = a;
+            const published = [];
+            const host = { value: 'Other note' };
+            let release, started;
+            const writing = new Promise(resolve => { started = resolve; });
+            const pending = new Promise(resolve => { release = resolve; });
+            const saved = async () => { started(); await pending; return true; };
+            a.saveMetadata = saved;
+            const deps = {
+                api: { ctx: () => context }, source: () => captureSource(context), assertCurrentSource,
+                newEntryDraft, targetBook: () => 'Book A', loadWorldInfo: async () => ({ entries: {} }),
+                createWorldInfoEntry: () => ({ uid: 0 }), saveWorldInfo: saved,
+                loadEntries: async () => published.push('entries'), syncEntities: () => published.push('entities'),
+                openCodexEditor: () => published.push('editor'), NOTE_KEYS: { prompt: 'note' },
+                setFloatingPrompt: () => published.push('prompt'), document: { getElementById: () => host }, rerender: () => published.push('memory'),
+            };
+            const handoffs = runInNewContext([handler('createEntry'), handler('saveIdeaToCodex'), handler('sendIdeaToAuthorsNote'),
+                '({ saveIdeaToCodex, sendIdeaToAuthorsNote })'].join('\n'), deps);
+            const result = action === 'note' ? handoffs.sendIdeaToAuthorsNote('A-only text', { mode: 'replace' })
+                : handoffs.saveIdeaToCodex({ title: 'A-only title', content: 'A-only text', keys: ['A'] });
+            await writing;
+            if (navigate) context = b;
+            release();
+            const rejection = await result.then(() => '', error => error.message);
+            const updates = action === 'note' ? ['prompt', 'memory'] : ['entries', 'entities', 'editor'];
+            expect(rejection).toBe(navigate ? 'The open story changed. Reopen it to retry.' : '');
+            expect(published).toEqual(navigate ? [] : updates);
+            expect(host.value).toBe(!navigate && action === 'note' ? 'A-only text' : 'Other note');
+            expect(b.chatMetadata.note).toBe('Other note');
+        }
     });
 
     it('shares Codex and Mewmory context with the Workshop', () => {

@@ -10,9 +10,12 @@
  * modules are reached through `deps` or loaded lazily at the point of use.
  */
 import { diffStats, diffWords } from './diff.js';
-import { STATE_GET_URL, STATE_SAVE_URL, locatorIsComplete, saveBody, stateLocator } from './state-contract.js';
+import { captureSource, sourceIsCurrent } from './state-contract.js';
+import { createScopedSlice } from './scoped-slice.js';
+import { captureRoleRoute } from './routing.js';
+import { textRevision } from './core.js';
 
-export { STATE_GET_URL, STATE_SAVE_URL };
+export { STATE_GET_URL, STATE_SAVE_URL, fetchStudioState, saveStudioState, stateLocator as stateIdentity } from './state-contract.js';
 export const ROLE_LIBRARIAN = 'librarian';
 export const LIBRARIAN_PANEL = 'librarian';
 export const LIBRARIAN_TABS = Object.freeze([
@@ -89,6 +92,7 @@ export function normaliseContradiction(item, now = Date.now()) {
     const description = clean(item.description ?? item.issue ?? item.problem);
     if (!description) return null;
     return {
+        ...(Array.isArray(item.sourceMesIds) ? { sourceMesIds: item.sourceMesIds.filter(Number.isInteger).slice(0, LIBRARIAN_LIMITS.passages) } : {}),
         id: clean(item.id, 120) || librarianId('c', description),
         mesId: intOrNull(item.mesId ?? item.passage ?? item.mes_id),
         excerpt: clean(item.excerpt ?? item.quote, LIBRARIAN_LIMITS.excerpt),
@@ -106,6 +110,7 @@ export function normaliseSuggestion(item, now = Date.now()) {
     if (!name || !content) return null;
     const target = SUGGESTION_TARGETS.includes(item.target) ? item.target : /mew|memory/iu.test(String(item.target ?? '')) ? 'mewmory' : 'world-info';
     return {
+        ...(Array.isArray(item.sourceMesIds) ? { sourceMesIds: item.sourceMesIds.filter(Number.isInteger).slice(0, LIBRARIAN_LIMITS.passages) } : {}),
         id: clean(item.id, 120) || librarianId('s', name),
         target,
         name,
@@ -126,6 +131,7 @@ export function normaliseTimelineEvent(item, index = 0) {
     const event = clean(item.event ?? item.description ?? item.text, 400);
     if (!event) return null;
     return {
+        ...(Array.isArray(item.sourceMesIds) ? { sourceMesIds: item.sourceMesIds.filter(Number.isInteger).slice(0, LIBRARIAN_LIMITS.passages) } : {}),
         id: clean(item.id, 120) || librarianId('t', event),
         mesId: intOrNull(item.mesId ?? item.passage),
         when: clean(item.when ?? item.time, 120),
@@ -149,7 +155,7 @@ function normaliseActivity(item) {
 }
 
 export function emptyLibrarianState() {
-    return { version: 1, contradictions: [], suggestions: [], timelineEvents: [], activity: [], lastAnalyzedMesId: null };
+    return { version: 1, contradictions: [], suggestions: [], timelineEvents: [], activity: [], passageRevisions: {}, lastAnalyzedMesId: null };
 }
 
 function keepNewest(list, limit, isLive) {
@@ -170,10 +176,16 @@ export function normaliseLibrarianState(value) {
     const list = (items, fn) => (Array.isArray(items) ? items : []).map(fn).filter(Boolean);
     return {
         version: 1,
+        ...(typeof source.rollingSummary === 'string' ? { rollingSummary: source.rollingSummary } : {}),
+        ...(typeof source.lastAnalyzedRev === 'string' || Number.isFinite(source.lastAnalyzedRev) ? { lastAnalyzedRev: source.lastAnalyzedRev } : {}),
+        ...(source.structuredState && typeof source.structuredState === 'object' && !Array.isArray(source.structuredState)
+            ? { structuredState: structuredClone(source.structuredState) } : {}),
+        ...(Array.isArray(source.activityLog) ? { activityLog: structuredClone(source.activityLog) } : {}),
         contradictions: keepNewest(list(source.contradictions, (item) => normaliseContradiction(item)), LIBRARIAN_LIMITS.contradictions, (item) => item.status === 'open'),
         suggestions: keepNewest(list(source.suggestions, (item) => normaliseSuggestion(item)), LIBRARIAN_LIMITS.suggestions, (item) => item.status === 'pending'),
         timelineEvents: sortTimeline(list(source.timelineEvents, normaliseTimelineEvent)).slice(-LIBRARIAN_LIMITS.timeline),
         activity: list(source.activity, normaliseActivity).slice(-LIBRARIAN_LIMITS.activity),
+        passageRevisions: Object.fromEntries(Object.entries(source.passageRevisions ?? {}).filter(([key, value]) => /^(0|[1-9]\d*)$/u.test(key) && typeof value === 'string')),
         lastAnalyzedMesId: intOrNull(source.lastAnalyzedMesId),
     };
 }
@@ -187,11 +199,12 @@ export function librarianCounts(state) {
 }
 
 /** The passages a check reads: those after the last analysed one, or the latest few for a manual check. */
-export function passagesToAnalyse(passages, { after = null, limit = LIBRARIAN_LIMITS.passages, all = false } = {}) {
+export function passagesToAnalyse(passages, { after = null, revisions = null, limit = LIBRARIAN_LIMITS.passages, all = false } = {}) {
     const list = (Array.isArray(passages) ? passages : [])
         .map((item) => ({ mesId: intOrNull(item?.mesId), text: String(item?.text ?? '') }))
         .filter((item) => item.mesId !== null && item.text.trim());
-    const fresh = all || after === null ? list : list.filter((item) => item.mesId > after);
+    const fresh = revisions && !all ? list.filter(item => revisions[item.mesId] !== textRevision(item.text))
+        : all || after === null ? list : list.filter(item => item.mesId > after);
     return fresh.slice(-limit);
 }
 
@@ -277,7 +290,7 @@ export function mergeAnalysis(state, analysis, { lore = [], mesId = null, passag
     let addedSuggestions = 0;
     for (const item of analysis?.suggestions ?? []) {
         const duplicate = suggestions.findIndex((existing) => existing.status === 'pending' && existing.target === item.target && fold(existing.name) === fold(item.name));
-        const next = { ...item, status: 'pending', createdAt: now };
+        const next = { ...item, world: '', uid: null, previousContent: null, status: 'pending', createdAt: now };
         if (item.target === 'world-info') {
             const entry = matchLoreEntry(item, lore);
             if (entry) {
@@ -426,7 +439,12 @@ function replyText(raw) {
  * `ConnectionManagerRequestService` (its temperature applied), or the current connection
  * through `generateRaw` with the reasoning budget preserved.
  */
-export async function sendRoleRequest({ context, role, system, user = '', messages = null, maxTokens = MAX_TOKENS, signal, binding = null, temperature = null, loadService = null }) {
+export async function sendRoleRequest({ guard = () => true, context, getContext = () => context, role, system, user = '', messages = null, maxTokens = MAX_TOKENS, signal, binding = null, temperature = null, loadService = null }) {
+    const checkSource = () => {
+        if (signal?.aborted || !guard()) throw new Error('The open story changed. Try again.');
+    };
+    const ready = getContext()?.extensionSettings ? captureRoleRoute(getContext, binding ?? {}, checkSource) : checkSource;
+    ready();
     const profileId = binding?.connectionProfileId || '';
     const wanted = temperature ?? binding?.temperature ?? null;
     const heat = wanted === null || wanted === '' ? NaN : Number(wanted);
@@ -437,46 +455,26 @@ export async function sendRoleRequest({ context, role, system, user = '', messag
     if (profileId) {
         let service = context?.ConnectionManagerRequestService ?? null;
         if (!service && loadService) service = await loadService();
+        ready();
         if (service?.sendRequest) {
             try {
                 const raw = await service.sendRequest(profileId, [{ role: 'system', content: system }, ...turns], maxTokens,
-                    { signal, extractData: true, includePreset: true, presetName: binding?.presetName || undefined }, overridePayload);
+                    { signal, extractData: true, includePreset: true, presetName: binding?.presetName || undefined, validateStoryRoute: ready }, overridePayload);
                 return replyText(raw);
             } catch (error) {
                 if (signal?.aborted) throw error;
                 const message = String(error?.message ?? error);
                 if (/^Profile not found/iu.test(message)) throw new Error(`The connection profile saved for the ${role} role is gone. Pick another in Story Studio settings.`);
-                if (!/Connection Manager is not available/iu.test(message)) throw error;
+                throw error;
             }
         }
+        throw new Error('Enable Connection Manager or choose another connection for this role.');
     }
+    if (binding?.presetName) throw new Error('Choose a saved connection for this preset.');
+    ready();
     if (typeof context?.generateRaw !== 'function') throw new Error('No connection is ready for this request.');
     const prompt = turns.length === 1 ? turns[0].content : turns.map(item => `${item.role === 'assistant' ? '[Reply]' : '[Message]'}\n${item.content}`).join('\n\n');
     return replyText(await context.generateRaw({ systemPrompt: system, prompt, responseLength: maxTokens, signal, preserveReasoningBudget: true, temperature: Number.isFinite(heat) ? heat : null }));
-}
-
-/** The chat a Story Studio state belongs to, in the server's locator shape. */
-export function stateIdentity(context) {
-    return stateLocator(context);
-}
-
-/** Reads the chat's Story Studio state from the server. `null` when there is none or the route is missing. */
-export async function fetchStudioState({ fetchImpl = globalThis.fetch, headers = {}, identity = {}, signal } = {}) {
-    if (!locatorIsComplete(identity) || typeof fetchImpl !== 'function') return null;
-    const response = await fetchImpl(STATE_GET_URL, { method: 'POST', headers, body: JSON.stringify(identity), signal });
-    if (response?.status === 404) return null;
-    if (!response?.ok) throw new Error(`Story Studio state did not load (${response?.status ?? 'no response'}).`);
-    const data = await response.json();
-    const state = data?.state ?? data;
-    return state && typeof state === 'object' ? state : null;
-}
-
-/** Saves one part of the chat's Story Studio state, such as `{ librarian }` or `{ characterChats }`. */
-export async function saveStudioState(patch, { fetchImpl = globalThis.fetch, headers = {}, identity = {}, signal } = {}) {
-    if (!locatorIsComplete(identity) || typeof fetchImpl !== 'function') return false;
-    const response = await fetchImpl(STATE_SAVE_URL, { method: 'POST', headers, body: JSON.stringify(saveBody(identity, patch)), signal });
-    if (!response?.ok) throw new Error(`Story Studio state was not saved (${response?.status ?? 'no response'}).`);
-    return true;
 }
 
 /** Writes the badge counts to `chat_metadata.story_mode.counts`. True when they changed. */
@@ -487,7 +485,7 @@ export function syncCountsToMetadata(metadata, counts) {
     const previous = metadata.story_mode?.counts ?? { openContradictions: 0, pendingSuggestions: 0 };
     if (previous.openContradictions === next.openContradictions && previous.pendingSuggestions === next.pendingSuggestions) return false;
     const story = metadata.story_mode && typeof metadata.story_mode === 'object' ? metadata.story_mode : (metadata.story_mode = {});
-    story.counts = next;
+    story.counts = { ...previous, ...next };
     return true;
 }
 
@@ -496,15 +494,25 @@ export function syncCountsToMetadata(metadata, counts) {
  * entry must still hold the content the suggestion was based on, and the save is
  * revision-guarded.
  */
-export async function applyLoreSuggestion(suggestion, { worldInfo, book = '' } = {}) {
+export async function applyLoreSuggestion(suggestion, { worldInfo, book = '', lore = [], guard = () => {} } = {}) {
     const { loadWorldInfo, saveWorldInfo, createWorldInfoEntry } = worldInfo;
-    const target = String(suggestion?.world || book || '').trim();
+    guard();
+    const match = matchLoreEntry(suggestion, lore);
+    if (suggestion.uid != null || suggestion.previousContent != null) {
+        if (!match || !suggestion.world || match.world !== suggestion.world || String(match.uid) !== String(suggestion.uid)
+            || suggestion.previousContent !== String(match.content ?? '')) {
+            throw new Error('That entry changed after the Librarian read it. Run the check again.');
+        }
+    } else if (match) {
+        throw new Error('A matching entry appeared. Run the check again.');
+    }
+    const target = String(match?.world || book || '').trim();
     if (!target) throw new Error('Choose a lorebook for this chat in the Codex first.');
     const data = await loadWorldInfo(target);
+    guard();
     if (!data?.entries) throw new Error('The lorebook did not open.');
-    let entry = suggestion.uid != null ? data.entries[suggestion.uid] : null;
-    if (suggestion.uid != null && !entry) throw new Error('That entry is no longer in the book. Run the check again.');
-    if (entry && suggestion.previousContent != null && String(entry.content ?? '') !== suggestion.previousContent) {
+    let entry = match ? data.entries[match.uid] : null;
+    if (match && (!entry || String(entry.content ?? '') !== suggestion.previousContent || !matchLoreEntry(suggestion, [entry]))) {
         throw new Error('That entry changed after the Librarian read it. Run the check again.');
     }
     if (!entry) {
@@ -590,8 +598,11 @@ export function createLibrarian(deps = {}) {
         if (typeof ctx?.getRequestHeaders === 'function') return ctx.getRequestHeaders();
         return { 'Content-Type': 'application/json' };
     }
-    const identity = () => deps.getStateIdentity?.() ?? stateIdentity(context());
-    const fetchImpl = () => deps.fetch ?? globalThis.fetch;
+    const isActive = () => deps.isStoryActive?.() !== false;
+    const store = createScopedSlice('librarian', { getContext: context, getHeaders: headers, fetchImpl: deps.fetch, isActive });
+    let record = null;
+    let loading = null;
+    const writable = () => store.valid(record) && record.revision && !record.blocked;
     function toast(kind, text) {
         if (deps.toast) return deps.toast(kind, text);
         globalThis.toastr?.[kind]?.(text);
@@ -605,30 +616,51 @@ export function createLibrarian(deps = {}) {
         return counts;
     }
 
-    async function persist() {
-        publishCounts();
+    async function persist(own = record) {
         try {
-            await saveStudioState({ librarian: self.state }, { fetchImpl: fetchImpl(), headers: await headers(), identity: identity() });
+            await store.write(own, self.state);
+            if (store.valid(own)) publishCounts();
+            return true;
         } catch (error) {
-            self.error = `The Librarian could not save. ${error?.message ?? ''}`.trim();
+            if (store.valid(own)) {
+                self.error = `The Librarian could not save. Copy your changes before refreshing. ${error.message}`;
+                render();
+            }
+            return false;
         }
     }
 
-    async function load() {
-        const who = identity();
-        const key = JSON.stringify(who);
-        self.loadedFor = key;
-        try {
-            const stored = await fetchStudioState({ fetchImpl: fetchImpl(), headers: await headers(), identity: who });
-            if (self.loadedFor !== key) return self.state;
-            self.state = normaliseLibrarianState(stored?.librarian);
-        } catch (error) {
-            self.state = emptyLibrarianState();
-            self.error = `The Librarian could not load. ${error?.message ?? ''}`.trim();
-        }
-        publishCounts();
-        render();
-        return self.state;
+    function reset() {
+        stopCheck();
+        self.busy = false;
+        self.state = emptyLibrarianState();
+        self.error = '';
+        self.notice = '';
+        store.reset();
+        record = null;
+        loading = null;
+    }
+
+    function load({ force = false } = {}) {
+        if (force || !store.valid(record)) reset();
+        if (!isActive() || loading) return loading;
+        const own = record = store.slot();
+        own.source.signal.addEventListener('abort', () => { if (record === own) reset(); }, { once: true });
+        loading = (async () => {
+            try {
+                const stored = await store.read(own);
+                if (!store.valid(own)) return;
+                self.state = normaliseLibrarianState(stored);
+                publishCounts();
+            } catch (error) {
+                if (!store.valid(own)) return;
+                own.blocked = true;
+                self.error = `The Librarian could not load. ${error.message}`;
+            }
+            render();
+            return self.state;
+        })();
+        return loading;
     }
 
     function readPassages() {
@@ -638,16 +670,14 @@ export function createLibrarian(deps = {}) {
     }
 
     async function check({ signal, all = false } = {}) {
-        if (self.busy) return null;
+        if (!isActive()) return null;
+        const pending = load();
+        const slot = record;
+        await pending;
+        if (self.busy || !store.valid(slot) || !slot.revision || slot.blocked) return null;
         const isBusy = deps.isBusy ?? null;
         if (!hostIsIdle({ doc: doc(), isBusy })) {
             self.notice = 'The Librarian waits until the reply finishes.';
-            render();
-            return null;
-        }
-        const passages = passagesToAnalyse(await readPassages(), { after: all ? null : self.state.lastAnalyzedMesId, all });
-        if (!passages.length) {
-            self.notice = 'No new passages to check.';
             render();
             return null;
         }
@@ -660,52 +690,104 @@ export function createLibrarian(deps = {}) {
         self.error = '';
         self.notice = '';
         render();
-        const last = passages[passages.length - 1].mesId;
+        const valid = () => store.valid(slot) && self.controller === own && !own.signal.aborted && !slot.blocked;
+        const guard = () => { if (!valid()) throw new Error('The story changed. Run the check again.'); };
+        const revisionsOf = rows => Object.fromEntries(rows.filter(row => row.text?.trim()).map(row => [row.mesId, textRevision(row.text)]));
+        let passages = [];
+        let last = null;
         try {
+            const rows = await readPassages();
+            guard();
+            const revisions = revisionsOf(rows);
+            const previous = self.state.passageRevisions ?? {};
+            const changed = new Set(Object.keys(previous).filter(key => previous[key] !== revisions[key]).map(Number));
+            const remainingRevisions = { ...previous };
+            for (const id of changed) delete remainingRevisions[id];
+            function keepCurrent(items) {
+                return items.filter(item => {
+                    const dependencies = item.sourceMesIds ?? [item.mesId];
+                    if (!dependencies.some(id => changed.has(id))) return true;
+                    // Unnumbered findings and older batches can depend on several passages.
+                    // Every surviving dependency remains due until a bounded check has read it.
+                    for (const id of dependencies) delete remainingRevisions[id];
+                    return false;
+                });
+            }
+            const invalidated = {
+                ...self.state, contradictions: keepCurrent(self.state.contradictions), suggestions: keepCurrent(self.state.suggestions),
+                timelineEvents: keepCurrent(self.state.timelineEvents), passageRevisions: remainingRevisions,
+            };
+            passages = passagesToAnalyse(rows, { revisions: remainingRevisions, all });
+            if (!passages.length) {
+                if (changed.size) { self.state = invalidated; await persist(slot); }
+                if (valid()) self.notice = 'No new passages to check.';
+                return null;
+            }
+            last = passages.at(-1).mesId;
             const lore = (await deps.getLoreEntries?.()) ?? [];
+            guard();
             const memory = (await deps.getMemoryText?.()) ?? '';
+            guard();
             const summaries = (await deps.getSummariesBefore?.(passages[0].mesId)) ?? '';
-            const prompt = buildLibrarianPrompt({ passages, lore, memory, summaries: Array.isArray(summaries) ? summaries.map((item) => item?.text ?? item).join('\n') : summaries, state: self.state });
+            guard();
+            const prompt = buildLibrarianPrompt({ passages, lore, memory, summaries: Array.isArray(summaries) ? summaries.map((item) => item?.text ?? item).join('\n') : summaries, state: invalidated });
             const reply = await sendRoleRequest({
                 context: context(),
+                getContext: context,
                 role: ROLE_LIBRARIAN,
-                system: prompt.system,
+                guard: valid,
+                system: deps.buildRoleSystem?.(ROLE_LIBRARIAN, prompt.system) ?? prompt.system,
                 user: prompt.user,
                 signal: own.signal,
                 binding: deps.getRoleBinding?.(ROLE_LIBRARIAN) ?? null,
                 temperature: deps.getRoleTemperature?.(ROLE_LIBRARIAN) ?? null,
                 loadService: deps.loadConnectionService ?? (async () => (await import('../../../shared.js')).ConnectionManagerRequestService),
             });
-            if (own.signal.aborted) return null;
+            guard();
+            const latest = revisionsOf(await readPassages());
+            guard();
+            if (Object.keys(latest).length !== Object.keys(revisions).length || Object.keys(latest).some(id => revisions[id] !== latest[id])) {
+                throw new Error('The passages changed while the Librarian was reading. Run the check again.');
+            }
             const analysis = parseLibrarianReply(reply);
-            self.state = mergeAnalysis(self.state, analysis, { lore, mesId: last, passages: passages.length, durationMs: Date.now() - started });
+            const sourceMesIds = passages.map(item => item.mesId);
+            for (const items of Object.values(analysis)) {
+                for (const item of items) item.sourceMesIds = sourceMesIds.includes(item.mesId) ? [item.mesId] : sourceMesIds;
+            }
+            self.state = mergeAnalysis(invalidated, analysis, { lore, mesId: last, passages: passages.length, durationMs: Date.now() - started });
+            for (const id of sourceMesIds) self.state.passageRevisions[id] = revisions[id];
             if (settings().librarianAutoApplyLore) {
                 for (const item of self.state.suggestions.filter((entry) => entry.status === 'pending' && entry.target === 'world-info' && entry.createdAt >= started)) {
-                    await applySuggestion(item.id, { quiet: true });
+                    guard();
+                    await applySuggestion(item.id, { quiet: true, guard });
+                    guard();
                 }
             }
             const counts = librarianCounts(self.state);
             self.notice = `Checked ${passages.length === 1 ? '1 passage' : `${passages.length} passages`}: ${counts.openContradictions} open, ${counts.pendingSuggestions} to review.`;
-            await persist();
-            return analysis;
+            return await persist(slot) && valid() ? analysis : null;
         } catch (error) {
-            if (own.signal.aborted) return null;
+            if (!valid()) return null;
             self.error = String(error?.message ?? error);
             self.state = normaliseLibrarianState({ ...self.state, activity: [...self.state.activity, { at: Date.now(), mesId: last, passages: passages.length, durationMs: Date.now() - started, error: self.error }] });
             return null;
         } finally {
-            self.busy = false;
-            if (self.controller === own) self.controller = null;
-            render();
+            if (store.valid(slot) && self.controller === own) {
+                self.busy = false;
+                self.controller = null;
+                render();
+            }
         }
     }
 
     function stopCheck() {
+        self.busy = false;
         self.controller?.abort();
         self.controller = null;
     }
 
     async function setStatus(kind, id, status) {
+        if (!writable() || self.busy) return;
         self.state = setItemStatus(self.state, kind, id, status);
         render();
         await persist();
@@ -716,27 +798,51 @@ export function createLibrarian(deps = {}) {
         return import('../../../../world-info.js');
     }
 
-    async function applySuggestion(id, { quiet = false } = {}) {
+    async function applySuggestion(id, { quiet = false, guard: ownerGuard } = {}) {
+        if (!writable() || self.busy && !quiet) return false;
+        const slot = record;
         const item = self.state.suggestions.find((entry) => entry.id === id);
         if (!item || item.status !== 'pending') return false;
+        const guard = () => {
+            ownerGuard?.();
+            if (!store.valid(slot) || slot.blocked || !self.state.suggestions.includes(item)) throw new Error('The story changed. Run the check again.');
+        };
         try {
+            if (item.sourceMesIds?.length) {
+                const current = new Map((await readPassages()).map(row => [row.mesId, textRevision(row.text)]));
+                guard();
+                if (item.sourceMesIds.some(id => self.state.passageRevisions[id] !== current.get(id))) throw new Error('The passage changed. Run the check again.');
+            }
             if (item.target === 'mewmory') {
                 const record = mewmoryRecordFromSuggestion(item);
                 if (deps.saveToMewmory) await deps.saveToMewmory(record);
-                else await (await import('../../../../mewmory/index.js')).changeMewmory('record/save', { record });
+                else {
+                    const { changeMewmory } = await import('../../../../mewmory/index.js');
+                    guard();
+                    await changeMewmory('record/save', { record });
+                }
+                guard();
                 if (!quiet) toast('success', `"${item.name}" saved to Mewmory.`);
             } else {
-                await applyLoreSuggestion(item, { worldInfo: await loadWorldInfo(), book: (await deps.getTargetBook?.()) ?? String(context()?.chatMetadata?.world_info ?? '') });
+                const lore = await deps.getLoreEntries?.({ fresh: true }) ?? [];
+                guard();
+                const worldInfo = await loadWorldInfo();
+                guard();
+                const book = (await deps.getTargetBook?.()) ?? String(context()?.chatMetadata?.world_info ?? '');
+                guard();
+                await applyLoreSuggestion(item, { worldInfo, book, lore, guard });
+                guard();
                 deps.onLoreChanged?.();
                 if (!quiet) toast('success', `"${item.name}" saved to World Info.`);
             }
             self.state = setItemStatus(self.state, 'suggestion', id, 'applied');
             render();
-            if (!quiet) await persist();
-            return true;
+            return quiet || await persist(slot);
         } catch (error) {
-            self.error = String(error?.message ?? error);
-            render();
+            if (store.valid(slot)) {
+                self.error = String(error?.message ?? error);
+                render();
+            }
             return false;
         }
     }
@@ -918,6 +1024,7 @@ export function createLibrarian(deps = {}) {
         const bar = el(d, 'div', 'sbstory-librarian-bar');
         const run = actionButton(d, self.busy ? 'Checking' : 'Check now', 'sbstory-librarian-run is-accent', () => void check({ all: false }), { disabled: self.busy });
         bar.append(run);
+        if (record?.blocked) bar.append(actionButton(d, 'Refresh saved notes', 'sbstory-librarian-refresh', () => void load({ force: true })));
         if (self.busy) bar.append(actionButton(d, 'Stop', 'sbstory-librarian-stop', stopCheck));
         bar.append(
             toggle(d, 'Check after each reply', 'librarianAutoRun', 'sbstory-librarian-autorun'),
@@ -957,6 +1064,7 @@ export function createLibrarian(deps = {}) {
         load,
         check,
         stopCheck,
+        reset,
         render,
         setTab(tab) {
             if (LIBRARIAN_TABS.some((item) => item.id === tab)) self.tab = tab;
@@ -993,8 +1101,10 @@ export function installLibrarian(deps = {}) {
     let scheduler = null;
     const librarian = createLibrarian({ ...deps, onAutoRunOff: () => scheduler?.abort() });
     const ctx = () => deps.getContext?.() ?? globalThis.SillyTavern?.getContext?.() ?? null;
+    let scheduled = null;
+    const isActive = () => deps.isStoryActive?.() !== false;
     scheduler = createLibrarianScheduler({
-        run: ({ signal }) => librarian.check({ signal }),
+        run: ({ signal }) => isActive() && sourceIsCurrent(scheduled, ctx()) && librarian.settings().librarianAutoRun && librarian.check({ signal }),
         isIdle: () => hostIsIdle({ doc: deps.document ?? globalThis.document, isBusy: deps.isBusy ?? null }),
         delayMs: deps.delayMs ?? DEFAULT_DELAY_MS,
         setTimer: deps.setTimer,
@@ -1016,21 +1126,24 @@ export function installLibrarian(deps = {}) {
     });
     // Returns at once: the check is scheduled, never awaited here, so the Send lock is free.
     on(types.GENERATION_ENDED, () => {
-        if (librarian.settings().librarianAutoRun === true) scheduler.schedule();
+        if (isActive() && librarian.settings().librarianAutoRun === true) {
+            scheduled = captureSource(ctx());
+            scheduler.schedule();
+        }
     });
     on(types.CHAT_CHANGED, () => {
         scheduler.abort();
-        librarian.stopCheck();
-        void librarian.load();
+        librarian.reset();
+        if (isActive()) void librarian.load();
     });
-    void librarian.load();
+    if (isActive()) void librarian.load();
     return {
         librarian,
         scheduler,
-        refresh: () => librarian.load(),
+        refresh: () => { scheduler.abort(); return librarian.load(); },
         stop() {
             scheduler.abort();
-            librarian.stopCheck();
+            librarian.reset();
             for (const [type, fn] of listeners) events?.removeListener?.(type, fn) ?? events?.off?.(type, fn);
             listeners.length = 0;
             if (typeof unregister === 'function') unregister();

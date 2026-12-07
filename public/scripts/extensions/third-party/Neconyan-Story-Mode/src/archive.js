@@ -8,7 +8,8 @@
 import * as api from './api.js';
 import { CHAT_KEY, countWords, isManuscriptBlock, textRevision } from './core.js';
 import { h } from './dom.js';
-import { STATE_ROOT, locatorIsComplete, saveBody, stateLocator } from './state-contract.js';
+import { newEntryId } from './binder.js';
+import { assertCurrentSource, captureSource, fetchStudioState, saveStudioState, sourceIsCurrent, stateLocator, validArchive } from './state-contract.js';
 
 export const ARCHIVE_RESTORE_MODES = Object.freeze(['original', 'end']);
 const PREVIEW_CHARS = 160;
@@ -123,172 +124,235 @@ export function sidecarIdentity(context = api.ctx(), chatId = undefined) {
     return stateLocator(context, chatId);
 }
 
-/**
- * POSTs to the Story Studio state endpoints. A missing route (404) or a network
- * failure resolves `{ ok: false }` instead of throwing.
- */
-export async function storyStateRequest(action, body) {
-    const context = api.ctx();
-    try {
-        const response = await fetch(`${STATE_ROOT}/${action}`, {
-            method: 'POST',
-            headers: context?.getRequestHeaders?.() ?? { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body ?? {}),
-        });
-        let data = null;
-        try {
-            data = await response.json();
-        } catch {
-            data = null;
-        }
-        return { ok: response.ok, status: response.status, data };
-    } catch (error) {
-        console.warn('[Story Studio] State request failed', action, error);
-        return { ok: false, status: 0, data: null };
-    }
+const current = source => sourceIsCurrent(source, api.ctx());
+let cache;
+let pendingRead;
+let operation;
+const unfinished = new WeakMap();
+
+function remember(source, state) {
+    assertCurrentSource(source, api.ctx());
+    cache = { source, state };
+    return state;
 }
 
-let cache = { chatId: null, list: [], available: true };
-
-function readArchiveList(data) {
-    return normalizeArchive(data?.state?.archive ?? data?.archive ?? []);
+export async function readArchiveState(source, force = false) {
+    assertCurrentSource(source, api.ctx());
+    if (pendingRead && current(pendingRead.source)) return pendingRead.promise;
+    if (!force && cache && current(cache.source)) return cache.state;
+    const read = { source };
+    read.promise = fetchStudioState({ source, getContext: api.ctx }).then(state => {
+        if (pendingRead !== read) throw new Error('The archive was refreshed.');
+        return remember(source, state);
+    }).catch(error => {
+        if (pendingRead === read) cache = undefined;
+        throw error;
+    }).finally(() => {
+        if (pendingRead === read) pendingRead = undefined;
+    });
+    pendingRead = read;
+    return read.promise;
 }
 
-/** Archived passages for the open chat. Cached per chat; `force` refetches. */
-export async function loadArchive({ force = false } = {}) {
-    const identity = sidecarIdentity();
-    if (!locatorIsComplete(identity)) return [];
-    if (!force && cache.chatId === identity.chatId) return cache.list;
-    const result = await storyStateRequest('get', identity);
-    if (sidecarIdentity().chatId !== identity.chatId) return [];
-    cache = { chatId: identity.chatId, list: result.ok ? readArchiveList(result.data) : [], available: result.ok || result.status !== 404 };
-    return cache.list;
+export async function loadArchive({ force = false, source = captureSource(api.ctx()) } = {}) {
+    return (await readArchiveState(source, force)).archive;
 }
 
 export function cachedArchive() {
-    return cache.chatId === sidecarIdentity().chatId ? cache.list : [];
+    return cache && current(cache.source) ? cache.state.archive : [];
 }
 
 export function archiveAvailable() {
-    return cache.available;
+    return Boolean(cache && current(cache.source));
 }
 
-async function saveArchive(identity, list) {
-    if (!locatorIsComplete(identity)) return false;
-    const result = await storyStateRequest('save', saveBody(identity, { archive: list }));
-    if (result.ok && sidecarIdentity().chatId === identity.chatId) {
-        cache = { chatId: identity.chatId, list, available: true };
-    }
-    if (result.status === 404) cache.available = false;
-    return result.ok;
+export async function replaceArchive(source, state, archive) {
+    if (!validArchive(archive)) throw new Error('Check for duplicate passages or a full archive. The archive holds 200 passages.');
+    const saved = await saveStudioState({ archive }, { source, getContext: api.ctx, expectedRevisions: state.revisions });
+    if (JSON.stringify(saved.archive) !== JSON.stringify(archive)) throw new Error('The server did not confirm the archive update.');
+    return remember(source, saved);
 }
 
-async function setArchivedCount(count) {
-    const metadata = api.ctx()?.chatMetadata;
+export async function setArchivedCount(source, count) {
+    assertCurrentSource(source, api.ctx());
+    const context = api.ctx();
+    const metadata = context.chatMetadata;
     if (!metadata) return;
-    const state = metadata[CHAT_KEY] && typeof metadata[CHAT_KEY] === 'object' ? metadata[CHAT_KEY] : (metadata[CHAT_KEY] = {});
-    const counts = state.counts && typeof state.counts === 'object' ? state.counts : (state.counts = {});
+    const state = metadata[CHAT_KEY] ??= {};
+    const counts = state.counts ??= {};
     if (counts.archived === count) return;
     counts.archived = count;
-    try {
-        await api.ctx().saveMetadata?.();
-    } catch (error) {
-        console.warn('[Story Studio] Archive count not saved', error);
-    }
+    if (await context.saveMetadata?.({ throwOnError: true }) !== true) throw new Error('The archive count could not be saved.');
 }
 
-let busy = false;
+function startOperation() {
+    if ((operation && current(operation)) || api.isBusy?.()) return null;
+    operation = captureSource(api.ctx());
+    return operation;
+}
 
-/**
- * Takes chat[mesId] out of the story into the archive. The archive is saved
- * first; when that fails the passage stays where it is.
- */
+function recoveryNotice(source, error) {
+    if (current(source)) api.toast?.('error', error?.message || 'Refresh the archive and retry.');
+}
+
+/** A lost acknowledgement can be retried only with the original message reference and entry ID. */
 export async function archivePassage(mesId, reason = '') {
-    if (busy || api.isBusy?.()) return null;
-    busy = true;
+    const source = startOperation();
+    if (!source) return null;
     try {
-        await api.finishOpenEdit?.();
         const context = api.ctx();
-        const chat = context?.chat;
-        const message = chat?.[mesId];
-        if (!message || !isManuscriptBlock(message)) return null;
-        const identity = sidecarIdentity(context);
-        const meta = api.getStoryMeta?.() ?? {};
-        const entry = makeArchiveEntry(chat, mesId, { reason, chapterTitle: chapterTitleAt(meta.outline, mesId) });
-        const list = [...await loadArchive({ force: true }), entry];
-        if (!await saveArchive(identity, list)) {
-            api.toast?.('error', 'The archive could not be saved, so the passage stays in the story.');
-            return null;
+        const message = source.chat?.[mesId];
+        if (!isManuscriptBlock(message)) return null;
+        if (await api.finishOpenEdit?.() === false) throw new Error('Finish the open edit before changing the story.');
+        assertCurrentSource(source, api.ctx());
+        if (source.chat[mesId] !== message) throw new Error('The passage moved. Select it again.');
+        const snapshot = JSON.stringify(message);
+        const unchanged = () => current(source) && source.chat[mesId] === message && JSON.stringify(message) === snapshot;
+        let state = await readArchiveState(source, true);
+        if (!unchanged()) throw new Error('The passage changed. Review it before archiving.');
+        let attempt = unfinished.get(message);
+        if (attempt && (!current(attempt.source) || attempt.snapshot !== snapshot || attempt.entry.originalIndex !== mesId)) attempt = null;
+        if (!attempt) {
+            if (state.archive.some(entry => entry.pendingDeletion && entry.text === message.mes)) {
+                throw new Error('A recovery copy already exists. Review it in the archive before removing this passage.');
+            }
+            const entry = makeArchiveEntry(source.chat, mesId, { reason, chapterTitle: chapterTitleAt(api.getStoryMeta?.()?.outline, mesId) });
+            entry.pendingDeletion = true;
+            attempt = { entry, source, snapshot };
+            unfinished.set(message, attempt);
         }
-        await context.deleteMessage?.(mesId);
-        const after = api.ctx();
-        if (after.chat?.includes(message)) {
-            await saveArchive(identity, list.filter(item => item.id !== entry.id));
-            api.toast?.('error', 'The passage could not be taken out of the story.');
-            return null;
-        }
-        await after.saveChat?.();
-        await setArchivedCount(list.length);
-        return entry;
+        const { entry } = attempt;
+        const stored = state.archive.find(item => item.id === entry.id);
+        if (stored && JSON.stringify(stored) !== JSON.stringify(entry)) throw new Error('The archive copy changed. Review it before removing this passage.');
+        if (!stored) state = await replaceArchive(source, state, [...state.archive, entry]);
+        if (!unchanged()) throw new Error('The archive copy is saved. The passage changed before deletion.');
+        const deleted = await context.deleteMessage?.(mesId, undefined, false, { confirmSaved: true, isCurrent: unchanged });
+        assertCurrentSource(source, api.ctx());
+        if (deleted !== true) throw new Error('The archive holds a recovery copy. Refresh the story to check whether the passage was removed.');
+        const complete = { ...entry };
+        delete complete.pendingDeletion;
+        state = await replaceArchive(source, state, state.archive.map(item => item.id === entry.id ? complete : item));
+        unfinished.delete(message);
+        await setArchivedCount(source, state.archive.length);
+        return complete;
+    } catch (error) {
+        recoveryNotice(source, error);
+        return null;
     } finally {
-        busy = false;
+        if (operation === source) operation = null;
     }
 }
 
-/** Puts an archived passage back, at its old place or at the end of the story. */
+function matchesArchivedCopy(live, entry, context) {
+    const expected = restoredMessage(entry);
+    const actual = structuredClone(live);
+    expected.name ||= (expected.is_user ? context.name1 : context.name2) || 'Narrator';
+    expected.extra = { ...expected.extra, storyStudioArchiveId: entry.id };
+    const copiedMarker = live.swipe_info?.[live.swipe_id]?.extra?.storyStudioArchiveId === entry.id;
+    if (!expected.swipes && Array.isArray(live.swipes) && !expected.is_user && !expected.extra.isSmallSys) {
+        // Opening the swipe counter materializes one version of a sparse host message.
+        expected.swipes = [expected.mes];
+        expected.swipe_id = 0;
+        expected.swipe_info = [{
+            send_date: expected.send_date,
+            gen_started: expected.gen_started,
+            gen_finished: expected.gen_finished,
+            extra: copiedMarker ? { ...expected.extra } : {},
+        }];
+    } else if (copiedMarker && expected.swipe_info?.[expected.swipe_id]) {
+        const active = expected.swipe_info[expected.swipe_id];
+        active.extra = { ...active.extra, storyStudioArchiveId: entry.id };
+    }
+    // Restore assigns a fresh host identity when the archived one is missing or already in use.
+    delete expected.mewmory_id;
+    delete actual.mewmory_id;
+    const sorted = (_key, value) => value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value;
+    return JSON.stringify(actual, sorted) === JSON.stringify(expected, sorted);
+}
+
 export async function restoreArchivedPassage(archiveId, mode = 'original') {
-    if (busy || api.isBusy?.()) return -1;
-    busy = true;
+    const source = startOperation();
+    if (!source) return -1;
     try {
-        await api.finishOpenEdit?.();
         const context = api.ctx();
-        const identity = sidecarIdentity(context);
-        const list = await loadArchive({ force: true });
-        const entry = list.find(item => item.id === archiveId);
-        if (!entry || !Array.isArray(context?.chat)) return -1;
-        const index = findRestoreIndex(context.chat, entry, ARCHIVE_RESTORE_MODES.includes(mode) ? mode : 'original');
-        context.chat.splice(index, 0, restoredMessage(entry));
-        try {
-            await context.saveChat?.();
-        } catch (error) {
-            context.chat.splice(index, 1);
-            console.error('[Story Studio] Restore not saved', error);
-            api.toast?.('error', 'The passage could not be put back.');
-            return -1;
+        if (await api.finishOpenEdit?.() === false) throw new Error('Finish the open edit before changing the story.');
+        assertCurrentSource(source, api.ctx());
+        const state = await readArchiveState(source, true);
+        assertCurrentSource(source, api.ctx());
+        const entry = state.archive.find(item => item.id === archiveId);
+        const chat = source.chat;
+        if (!entry || !Array.isArray(chat)) return -1;
+        const marked = chat.filter(item => item.extra?.storyStudioArchiveId === archiveId);
+        if (marked.length > 1) throw new Error('This passage has multiple restored copies. Review them before discarding the archive.');
+        if (entry.pendingDeletion && !marked.length && chat.some(item => item.mes === entry.text)) {
+            throw new Error('A matching passage is still in this story. Check it before restoring the recovery copy.');
         }
-        const rest = list.filter(item => item.id !== archiveId);
-        await saveArchive(identity, rest);
-        await setArchivedCount(rest.length);
+        if (marked.length && !matchesArchivedCopy(marked[0], entry, context)) {
+            throw new Error('The restored passage differs from the archived original. Both copies have been kept.');
+        }
+        let message = marked[0];
+        let index = chat.indexOf(message);
+        if (!message) {
+            index = findRestoreIndex(chat, entry, ARCHIVE_RESTORE_MODES.includes(mode) ? mode : 'original');
+            message = restoredMessage(entry);
+            // Older bundles may carry only prose. A listable host message also needs a speaker.
+            if (!message.name) message.name = (message.is_user ? context.name1 : context.name2) || 'Narrator';
+            if (!/^[a-zA-Z0-9-]{1,80}$/.test(message.mewmory_id || '') || chat.some(item => item.mewmory_id === message.mewmory_id)) {
+                message.mewmory_id = newEntryId('restore');
+            }
+            message.extra = { ...message.extra, storyStudioArchiveId: archiveId };
+            chat.splice(index, 0, message);
+        }
+        const snapshot = JSON.stringify(message);
+        const unchanged = () => current(source) && chat[index] === message && JSON.stringify(message) === snapshot;
+        try {
+            if (await context.saveChat?.({ throwOnError: true }) !== true) throw new Error('The restore was not confirmed. The passage is still in the archive.');
+        } catch (error) {
+            if (!marked.length && unchanged()) chat.splice(index, 1);
+            throw error;
+        }
+        if (!unchanged()) throw new Error('The restored passage changed. Its recovery copy remains in the archive.');
+        const saved = await replaceArchive(source, state, state.archive.filter(item => item.id !== archiveId));
+        await setArchivedCount(source, saved.archive.length);
+        assertCurrentSource(source, api.ctx());
         await context.reloadCurrentChat?.();
         return index;
+    } catch (error) {
+        recoveryNotice(source, error);
+        return -1;
     } finally {
-        busy = false;
+        if (operation === source) operation = null;
     }
 }
 
-/** Removes an archived passage for good. */
-export async function discardArchivedPassage(archiveId) {
-    const identity = sidecarIdentity();
-    const list = await loadArchive({ force: true });
-    const rest = list.filter(item => item.id !== archiveId);
-    if (rest.length === list.length) return false;
-    const saved = await saveArchive(identity, rest);
-    if (saved) await setArchivedCount(rest.length);
-    return saved;
+export async function discardArchivedPassage(archiveId, source = captureSource(api.ctx())) {
+    try {
+        const state = await readArchiveState(source, true);
+        const archive = state.archive.filter(item => item.id !== archiveId);
+        if (archive.length === state.archive.length) return false;
+        await replaceArchive(source, state, archive);
+        await setArchivedCount(source, archive.length);
+        return true;
+    } catch (error) {
+        recoveryNotice(source, error);
+        return false;
+    }
 }
 
 // ---------------------------------------------------------------- binder panel
 
-function entryNode(entry, { onChange }) {
+function entryNode(entry, { onChange, source }) {
     const words = countWords(entry.text);
-    const meta = [entry.chapterTitle, `${words} ${words === 1 ? 'word' : 'words'}`, entry.reason].filter(Boolean).join(' \u00b7 ');
+    const meta = [entry.pendingDeletion ? 'Recovery copy' : '', entry.chapterTitle, `${words} ${words === 1 ? 'word' : 'words'}`, entry.reason].filter(Boolean).join(' \u00b7 ');
     const act = (label, title, className, run) => h('button', `menu_button sbstory-archive-action ${className}`, label, {
         type: 'button',
         title,
         'aria-label': title,
         onclick: async () => {
+            if (!current(source)) return;
             await run();
-            onChange?.();
+            if (current(source)) onChange?.();
         },
     });
     return node('div', 'sbstory-archive-entry', '', { dataset: { sbstoryArchive: entry.id } }, [
@@ -299,7 +363,7 @@ function entryNode(entry, { onChange }) {
             act('Restore at end', 'Put this passage back at the end of the story', 'sbstory-archive-restore-end', () => restoreArchivedPassage(entry.id, 'end')),
             act('Discard', 'Remove this passage from the archive for good', 'sbstory-archive-discard', async () => {
                 const confirmed = await confirmPopup('Remove this passage from the archive for good?');
-                if (confirmed) await discardArchivedPassage(entry.id);
+                if (confirmed && current(source)) await discardArchivedPassage(entry.id, source);
             }),
         ]),
     ]);
@@ -315,9 +379,18 @@ export async function confirmPopup(text) {
 /** Fills the Archive view of the binder. */
 export async function renderArchive(panel, { onChange } = {}) {
     if (!panel) return;
-    const list = await loadArchive();
-    if (!panel.isConnected) return;
-    const signature = `${cache.chatId}|${cache.available}|${list.map(entry => entry.id).join(',')}`;
+    const source = captureSource(api.ctx());
+    let state;
+    let failure;
+    try {
+        state = await readArchiveState(source);
+    } catch (error) {
+        failure = error;
+        if (!current(source) || !panel.isConnected) return;
+    }
+    if (!current(source) || !panel.isConnected) return;
+    const list = state?.archive ?? [];
+    const signature = JSON.stringify([source.key, state?.revisions.archive]);
     if (panel.dataset.sbstoryKey === signature) return;
     panel.dataset.sbstoryKey = signature;
     const rerender = () => {
@@ -325,17 +398,20 @@ export async function renderArchive(panel, { onChange } = {}) {
         onChange?.();
     };
     panel.replaceChildren();
-    if (!cache.available) {
-        panel.append(h('p', 'sbstory-empty', 'The archive needs the Story Studio server. Passages stay in the story until it is available.'));
+    if (!state) {
+        const retry = h('button', 'menu_button sbstory-archive-action', 'Refresh', { type: 'button',
+            onclick: () => { if (current(source)) void renderArchive(panel, { onChange }); } });
+        panel.append(h('p', 'sbstory-empty', failure?.message || 'The archive needs the Story Studio server. Passages stay in the story until it is available.'), retry);
         return;
     }
     if (!list.length) {
         panel.append(h('p', 'sbstory-empty', 'No archived passages. Archive a passage from its \u2026 menu to keep it out of the story.'));
         return;
     }
-    panel.append(...list.slice().reverse().map(entry => entryNode(entry, { onChange: rerender })));
+    panel.append(...list.slice().reverse().map(entry => entryNode(entry, { onChange: rerender, source })));
 }
 
 export function resetArchiveCache() {
-    cache = { chatId: null, list: [], available: true };
+    cache = undefined;
+    pendingRead = undefined;
 }

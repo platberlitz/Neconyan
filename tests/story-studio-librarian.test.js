@@ -4,6 +4,7 @@ import path from 'node:path';
 
 const librarianPath = path.resolve('../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/librarian.js');
 const librarian = await import(librarianPath);
+const { captureSource } = await import('../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/state-contract.js');
 const {
     LIBRARIAN_LIMITS,
     LIBRARIAN_TABS,
@@ -29,6 +30,24 @@ const {
     suggestionDiff,
     syncCountsToMetadata,
 } = librarian;
+
+function librarianServer(chatId, initial = {}, saved = []) {
+    let state = {
+        version: 1, chatId, archive: [], librarian: {}, characterChats: { version: 1, activeId: null, threads: [] },
+        revisions: { archive: 'a', librarian: 'l', characterChats: 'c' }, ...initial,
+    };
+    return jest.fn(async (url, init) => {
+        const body = JSON.parse(init.body);
+        expect(body.chatId).toBe(chatId);
+        if (url === STATE_SAVE_URL) {
+            if (body.expectedRevisions?.librarian !== state.revisions.librarian) return { ok: false, status: 409 };
+            saved.push(body.patch);
+            state = { ...state, ...body.patch, revisions: { ...state.revisions, librarian: 'l-' + saved.length } };
+        }
+        const snapshot = structuredClone(state);
+        return { ok: true, status: 200, json: async () => ({ ok: true, state: snapshot }) };
+    });
+}
 
 class FakeNode {
     constructor(tagName) {
@@ -348,7 +367,23 @@ describe('Librarian requests and storage', () => {
         });
         expect(reply).toBe('ok');
         expect(sendRequest).toHaveBeenCalledWith('lib-profile', [{ role: 'system', content: 'System' }, { role: 'user', content: 'User' }], expect.any(Number),
-            { signal, extractData: true, includePreset: true, presetName: 'Careful' }, { temperature: 0.3 });
+            { signal, extractData: true, includePreset: true, presetName: 'Careful', validateStoryRoute: expect.any(Function) }, { temperature: 0.3 });
+    });
+
+    test('a withdrawn role profile during final transport preparation cannot dispatch', async () => {
+        const profiles = [{ id: 'lib-profile', api: 'custom', model: 'one' }];
+        const ctx = { extensionSettings: { connectionManager: { profiles } } };
+        const delivered = [];
+        const sendRequest = jest.fn(async (_id, messages, _limit, options) => {
+            await Promise.resolve();
+            profiles[0] = { ...profiles[0], model: 'another' };
+            options.validateStoryRoute();
+            delivered.push(messages);
+            return 'reply';
+        });
+        await expect(sendRoleRequest({ context: ctx, role: ROLE_LIBRARIAN, user: 'private',
+            binding: { connectionProfileId: 'lib-profile' }, loadService: async () => ({ sendRequest }) })).rejects.toThrow(/changed/);
+        expect(delivered).toEqual([]);
     });
 
     test('falls back to generateRaw with the reasoning budget kept', async () => {
@@ -356,8 +391,8 @@ describe('Librarian requests and storage', () => {
         const sendRequest = jest.fn(async () => {
             throw new Error('Connection Manager is not available');
         });
-        await expect(sendRoleRequest({ context: { generateRaw, ConnectionManagerRequestService: { sendRequest } }, role: 'librarian', system: 'S', user: 'U', binding: { connectionProfileId: 'x' } })).resolves.toBe('fallback');
-        expect(generateRaw).toHaveBeenCalledWith(expect.objectContaining({ systemPrompt: 'S', prompt: 'U', preserveReasoningBudget: true, temperature: null }));
+        await expect(sendRoleRequest({ context: { generateRaw, ConnectionManagerRequestService: { sendRequest } }, role: 'librarian', system: 'S', user: 'U', binding: { connectionProfileId: 'x' } })).rejects.toThrow('Connection Manager');
+        expect(generateRaw).not.toHaveBeenCalled();
         await sendRoleRequest({ context: { generateRaw }, role: 'librarian', system: 'S', user: 'U', binding: { temperature: 0.4 } });
         expect(generateRaw).toHaveBeenLastCalledWith(expect.objectContaining({ preserveReasoningBudget: true, temperature: 0.4 }));
         await expect(sendRoleRequest({ context: { ConnectionManagerRequestService: { sendRequest: async () => {
@@ -367,21 +402,17 @@ describe('Librarian requests and storage', () => {
     });
 
     test('loads and saves through the Story Studio state routes with the request headers', async () => {
-        const calls = [];
-        const fetchImpl = async (url, init) => {
-            calls.push({ url, init });
-            return { ok: true, status: 200, json: async () => ({ state: { librarian: { contradictions: [] } } }) };
-        };
-        const headers = { 'X-CSRF-Token': 'abc' };
-        const identity = { scope: 'character', chatId: 'Edda - 1', characterAvatar: 'edda.png', groupId: null };
-        await expect(fetchStudioState({ fetchImpl, headers, identity })).resolves.toEqual({ librarian: { contradictions: [] } });
-        await expect(saveStudioState({ librarian: emptyLibrarianState() }, { fetchImpl, headers, identity })).resolves.toBe(true);
-        expect(calls.map(call => call.url)).toEqual([STATE_GET_URL, STATE_SAVE_URL]);
-        expect(calls[0].init).toMatchObject({ method: 'POST', headers });
-        expect(JSON.parse(calls[1].init.body)).toEqual({ ...identity, patch: { librarian: emptyLibrarianState() } });
-        await expect(fetchStudioState({ fetchImpl, headers, identity: { chatId: '' } })).resolves.toBeNull();
-        expect(calls).toHaveLength(2);
-        await expect(fetchStudioState({ fetchImpl: async () => ({ ok: false, status: 404 }), identity })).resolves.toBeNull();
+        const context = { currentUserHandle: 'reader', chatId: 'A', groupId: 'g', chat: [] };
+        const fetchImpl = librarianServer('A');
+        const options = { fetchImpl, headers: { 'X-CSRF-Token': 'abc' }, source: captureSource(context), getContext: () => context };
+        const stored = await fetchStudioState(options);
+        const written = await saveStudioState({ librarian: emptyLibrarianState() }, { ...options, expectedRevisions: { librarian: stored.revisions.librarian } });
+        expect(written.revisions.librarian).not.toBe(stored.revisions.librarian);
+        expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([STATE_GET_URL, STATE_SAVE_URL]);
+        expect(fetchImpl.mock.calls[0][1].headers).toMatchObject({ 'x-csrf-token': 'abc', 'x-neconyan-account': 'reader' });
+        expect(JSON.parse(fetchImpl.mock.calls[1][1].body)).toMatchObject({ chatId: 'A', expectedRevisions: { librarian: 'l' } });
+        fetchImpl.mockResolvedValueOnce({ ok: false, status: 404 });
+        await expect(fetchStudioState(options)).rejects.toThrow();
     });
 
     test('applies a lore suggestion only when the entry and the book revision are unchanged', async () => {
@@ -399,17 +430,18 @@ describe('Librarian requests and storage', () => {
             }),
         };
         const update = { target: 'world-info', name: 'Harrowsgate', keywords: ['the Gate'], content: 'A walled port.', world: 'Harbour', uid: 7, previousContent: 'A port city.' };
-        await expect(applyLoreSuggestion(update, { worldInfo })).resolves.toEqual({ world: 'Harbour', uid: 7 });
+        const lore = [{ ...books.Harbour.entries[7], world: 'Harbour' }];
+        await expect(applyLoreSuggestion(update, { worldInfo, lore })).resolves.toEqual({ world: 'Harbour', uid: 7 });
         expect(books.Harbour.entries[7]).toMatchObject({ content: 'A walled port.', key: ['Harrowsgate', 'the Gate'] });
         expect(worldInfo.saveWorldInfo).toHaveBeenCalledWith('Harbour', expect.any(Object), true);
 
-        await expect(applyLoreSuggestion(update, { worldInfo })).rejects.toThrow('That entry changed after the Librarian read it.');
+        await expect(applyLoreSuggestion(update, { worldInfo, lore })).rejects.toThrow('That entry changed after the Librarian read it.');
         const created = await applyLoreSuggestion({ target: 'world-info', name: 'Edda', keywords: ['Edda'], content: 'Courier.', uid: null, previousContent: null }, { worldInfo, book: 'Harbour' });
         expect(books.Harbour.entries[created.uid]).toMatchObject({ comment: 'Edda', key: ['Edda'], content: 'Courier.' });
 
         worldInfo.saveWorldInfo.mockResolvedValueOnce(null);
-        await expect(applyLoreSuggestion({ ...update, previousContent: 'A walled port.' }, { worldInfo })).rejects.toThrow('The book revision changed.');
-        await expect(applyLoreSuggestion({ ...update, world: '' }, { worldInfo })).rejects.toThrow('Choose a lorebook');
+        await expect(applyLoreSuggestion({ ...update, previousContent: 'A walled port.' }, { worldInfo, lore: [{ ...books.Harbour.entries[7], world: 'Harbour' }] })).rejects.toThrow('The book revision changed.');
+        await expect(applyLoreSuggestion({ name: 'New', keywords: [] }, { worldInfo })).rejects.toThrow('Choose a lorebook');
     });
 });
 
@@ -422,6 +454,7 @@ describe('installLibrarian', () => {
         const saved = [];
         const settings = { librarianAutoRun: false, librarianAutoApplyLore: false, ...overrides.settings };
         const context = {
+            currentUserHandle: 'reader',
             eventSource: events,
             eventTypes: { GENERATION_STARTED: 'generation_started', GENERATION_ENDED: 'generation_ended', CHAT_CHANGED: 'chat_id_changed' },
             chatMetadata,
@@ -431,10 +464,7 @@ describe('installLibrarian', () => {
             characters: [{ name: 'Edda', avatar: 'edda.png' }],
             getRequestHeaders: () => ({ 'X-CSRF-Token': 'abc' }),
         };
-        const fetchImpl = jest.fn(async (url, init) => {
-            if (url === STATE_SAVE_URL) saved.push(JSON.parse(init.body).patch);
-            return { ok: true, status: 200, json: async () => ({ state: overrides.stored ?? {} }) };
-        });
+        const fetchImpl = librarianServer('Edda - 1', overrides.stored, saved);
         const sendRequest = jest.fn(async () => REPLY);
         const books = { Harbour: { entries: { 7: { uid: 7, key: ['Harrowsgate'], comment: 'Harrowsgate', content: 'A port city.' } } } };
         let panel = null;
@@ -567,6 +597,102 @@ describe('installLibrarian', () => {
         await flush();
         expect(on.sendRequest).toHaveBeenCalledTimes(1);
         on.handle.stop();
+    });
+
+    test('checking a legacy sidecar preserves its summary, structured records and prior activity on save', async () => {
+        const legacy = { rollingSummary: 'Earlier chapters', lastAnalyzedRev: 'old-revision',
+            structuredState: { events: [{ mesId: 2, label: 'Old event' }], stateChanges: ['harbour closed'], openThreads: ['missing key'] },
+            activityLog: [{ time: 1, action: 'summarized' }] };
+        const { handle, saved } = setup({ stored: { librarian: structuredClone(legacy) } });
+        await handle.librarian.check();
+        expect(saved.at(-1).librarian).toMatchObject(legacy);
+        handle.stop();
+    });
+
+    test('an old revision is checked again, outdated findings disappear, and an unchanged page stays idle', async () => {
+        const rows = [{ mesId: 3, text: 'Before.' }];
+        const { handle, sendRequest, saved } = setup({ deps: { getPassages: () => rows } });
+        await handle.librarian.check();
+        await handle.librarian.check();
+        expect(sendRequest).toHaveBeenCalledTimes(1);
+        rows[0].text = 'After the continuation.';
+        sendRequest.mockResolvedValueOnce('{}');
+        await handle.librarian.check();
+        expect(sendRequest).toHaveBeenCalledTimes(2);
+        expect(saved.at(-1).librarian).toMatchObject({ contradictions: [], suggestions: [], timelineEvents: [] });
+        handle.stop();
+    });
+
+    test('changing one passage in a batch preserves the independent finding for its neighbour', async () => {
+        const rows = [{ mesId: 0, text: 'Passage A original' }, { mesId: 1, text: 'Passage B original' }];
+        const { handle, sendRequest, saved } = setup({ deps: { getPassages: () => rows } });
+        sendRequest.mockResolvedValueOnce(JSON.stringify({ contradictions: [
+            { mesId: 0, description: 'Fix A' }, { mesId: 1, description: 'Fix B' },
+        ] }));
+        await handle.librarian.check();
+        rows[0].text = 'Passage A fixed';
+        sendRequest.mockResolvedValueOnce('{}');
+        await handle.librarian.check();
+        expect(sendRequest.mock.calls[1][1].at(-1).content).not.toContain('Passage B original');
+        expect(saved.at(-1).librarian.contradictions.map(item => item.description)).toEqual(['Fix B']);
+        await handle.librarian.check();
+        expect(sendRequest).toHaveBeenCalledTimes(2);
+        handle.stop();
+    });
+
+    test('a finding without a passage number rechecks its surviving sources on deletion', async () => {
+        const rows = [{ mesId: 0, text: 'Passage A original' }, { mesId: 1, text: 'Passage B original' }];
+        const { handle, sendRequest, saved } = setup({ deps: { getPassages: () => rows } });
+        sendRequest.mockResolvedValueOnce(JSON.stringify({ suggestions: [{ name: 'Unnumbered', content: 'Joint detail' }] }));
+        await handle.librarian.check();
+        rows.pop();
+        sendRequest.mockResolvedValueOnce('{}');
+        await handle.librarian.check();
+        expect(sendRequest.mock.calls[1][1].at(-1).content).toContain('Passage A original');
+        expect(saved.at(-1).librarian.suggestions).toEqual([]);
+        expect(Object.keys(saved.at(-1).librarian.passageRevisions)).toEqual(['0']);
+        handle.stop();
+    });
+
+    test('a manual check waiting for its first read cannot analyse the next chat', async () => {
+        let releaseFirst;
+        const gate = new Promise(resolve => { releaseFirst = resolve; });
+        const fetch = jest.fn(async (_url, init) => {
+            const { chatId } = JSON.parse(init.body);
+            if (chatId === 'Edda - 1') await gate;
+            return { ok: true, json: async () => ({ ok: true, state: { version: 1, chatId, archive: [], librarian: { rollingSummary: chatId },
+                characterChats: { version: 1, activeId: null, threads: [] }, revisions: { archive: 'a', characterChats: 'c', librarian: 'l' } } }) };
+        });
+        const getPassages = jest.fn(() => [{ mesId: 0, text: 'Private text from B' }]);
+        const { handle, context, events, sendRequest } = setup({ deps: { fetch, getPassages } });
+        const oldClick = handle.librarian.check();
+        await flush();
+        expect(fetch).toHaveBeenCalledTimes(1);
+        context.getCurrentChatId = () => 'Edda - 2';
+        events.emit('chat_id_changed');
+        await handle.librarian.load();
+        expect(handle.librarian.state.rollingSummary).toBe('Edda - 2');
+        releaseFirst();
+        await expect(oldClick).resolves.toBeNull();
+        expect(getPassages).not.toHaveBeenCalled();
+        expect(sendRequest).not.toHaveBeenCalled();
+        expect(fetch.mock.calls.map(([url]) => url)).toEqual([STATE_GET_URL, STATE_GET_URL]);
+        handle.stop();
+    });
+
+    test('a scheduled Story check cannot start after leaving Story Mode', async () => {
+        let active = true;
+        const { handle, events, timers, sendRequest, fetchImpl } = setup({ settings: { librarianAutoRun: true }, deps: { isStoryActive: () => active } });
+        await handle.librarian.load();
+        events.emit('generation_ended');
+        active = false;
+        timers.runNext();
+        events.emit('chat_id_changed');
+        events.emit('generation_ended');
+        await flush();
+        expect(sendRequest).not.toHaveBeenCalled();
+        expect(fetchImpl).toHaveBeenCalledTimes(1);
+        handle.stop();
     });
 
     test('a manual check refuses to run while the story is generating', async () => {

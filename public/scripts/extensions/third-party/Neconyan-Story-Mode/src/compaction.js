@@ -9,7 +9,8 @@
  */
 import * as api from './api.js';
 import { button, h } from './dom.js';
-import { countWords, escapeMacros, estimateTokens } from './core.js';
+import { assertCurrentSource, captureSource, sourceIsCurrent } from './state-contract.js';
+import { CHAT_KEY, countWords, escapeMacros, estimateTokens } from './core.js';
 import { renderTemplate, requestState, systemPromptFor } from './prompt-blocks.js';
 import { ROLE_LIBRARIAN, ROLE_PREWRITER, resolveRoleRoute } from './routing.js';
 
@@ -183,16 +184,43 @@ function syncMessageNode(index, hidden) {
     node?.setAttribute('is_system', String(hidden));
 }
 
-async function saveChat() {
-    const context = api.ctx?.();
-    if (typeof context?.saveChat === 'function') await context.saveChat();
+function captureCompaction(from, to) {
+    const context = api.ctx();
+    const source = captureSource(context);
+    const revision = () => JSON.stringify([chapters(), getSummaries(), context.chat.slice(from, to + 1)]);
+    const before = revision();
+    const passages = context.chat.slice(from, to + 1);
+    return () => {
+        assertCurrentSource(source, api.ctx());
+        if (passages.some((message, index) => message !== context.chat[from + index]) || revision() !== before) {
+            throw new Error('The chapter changed. Read it again before summarising.');
+        }
+    };
 }
 
-/**
- * Hides (`on`) or restores passages. Only passages Studio hid are restored, and passages hidden
- * by the writer or by Mewmory are left alone. Rolls back when the chat cannot be saved.
- */
-export async function setCompacted(indices, on, chat = chatList()) {
+/** Publish metadata and passage visibility together through one confirmed host save. */
+async function commitCompaction(indices, on, summaries, chat = chatList(), clearStep = false) {
+    const context = api.ctx();
+    const source = captureSource(context);
+    if (chat !== source.chat) throw new Error('The open story changed.');
+    const meta = context.chatMetadata;
+    const previous = meta?.[CHAT_KEY];
+    const next = { ...previous };
+    if (summaries !== undefined) {
+        if (!meta) throw new Error('The chapter metadata is unavailable.');
+        if (summaries.length > MAX_SUMMARIES) throw new Error('The story already has 200 summaries. Remove a summary before adding another.');
+        if (summaries.length) {
+            next.summaries = normalizeSummaries(summaries);
+            if (next.summaries.length !== summaries.length) throw new Error('The chapter summaries could not be kept together.');
+        } else {
+            delete next.summaries;
+        }
+        if (clearStep && next.contextBudget) {
+            next.contextBudget = { ...next.contextBudget };
+            delete next.contextBudget.deferredStep;
+        }
+        meta[CHAT_KEY] = next;
+    }
     const changed = [];
     for (const index of indices) {
         const message = chat[index];
@@ -210,22 +238,55 @@ export async function setCompacted(indices, on, chat = chatList()) {
             const extra = { ...message.extra };
             if (Object.keys(storyMode).length) extra.story_mode = storyMode;
             else delete extra.story_mode;
-            message.is_system = false;
+            message.is_system = Boolean(message.extra.mewmoryKeepHidden);
             message.extra = extra;
         }
     }
-    if (!changed.length) return 0;
+    if (!changed.length && summaries === undefined) return 0;
+    for (const entry of changed) {
+        entry.hidden = entry.message.is_system;
+        entry.stagedCompacted = entry.message.extra?.story_mode?.compacted;
+    }
+    const stagedSummaries = JSON.stringify(next.summaries);
     try {
-        await saveChat();
+        if (await context.saveChat({ throwOnError: true }) !== true) throw new Error('Save declined.');
+        assertCurrentSource(source, api.ctx());
     } catch (error) {
+        const current = meta?.[CHAT_KEY];
+        if (summaries !== undefined && current && current.summaries === next.summaries && JSON.stringify(current.summaries) === stagedSummaries) {
+            if (previous?.summaries === undefined) delete current.summaries;
+            else current.summaries = previous.summaries;
+            if (clearStep && current.contextBudget === next.contextBudget && !current.contextBudget?.deferredStep && previous?.contextBudget?.deferredStep) {
+                current.contextBudget.deferredStep = previous.contextBudget.deferredStep;
+            }
+            if (previous === undefined && !Object.keys(current).length) delete meta[CHAT_KEY];
+        }
         for (const entry of changed) {
-            entry.message.is_system = entry.isSystem;
-            entry.message.extra = entry.extra;
+            const { message } = entry;
+            if (chat[entry.index] !== message || message.extra?.story_mode?.compacted !== entry.stagedCompacted) continue;
+            if (message.is_system === entry.hidden) {
+                if (message.extra?.mewmoryKeepHidden && !entry.extra?.mewmoryKeepHidden) message.is_system = true;
+                else if (entry.isSystem === undefined) delete message.is_system;
+                else message.is_system = entry.isSystem;
+            }
+            if (entry.extra?.story_mode && Object.hasOwn(entry.extra.story_mode, 'compacted')) {
+                message.extra ??= {};
+                message.extra.story_mode ??= {};
+                message.extra.story_mode.compacted = entry.extra.story_mode.compacted;
+            } else if (message.extra?.story_mode) {
+                delete message.extra.story_mode.compacted;
+                if (!Object.keys(message.extra.story_mode).length && !entry.extra?.story_mode) delete message.extra.story_mode;
+            }
+            if (!entry.extra && message.extra && !Object.keys(message.extra).length) delete message.extra;
         }
         throw new Error('The chat could not be saved, so nothing was hidden or restored.', { cause: error });
     }
-    for (const entry of changed) syncMessageNode(entry.index, Boolean(on));
+    for (const entry of changed) syncMessageNode(entry.index, entry.hidden);
     return changed.length;
+}
+
+export function setCompacted(indices, on, chat = chatList()) {
+    return commitCompaction(indices, on, undefined, chat);
 }
 
 // ---------------------------------------------------------------- summaries in requests
@@ -291,11 +352,12 @@ function cleanSummary(reply) {
         .slice(0, MAX_SUMMARY_CHARS);
 }
 
-async function requestSummary({ title, passages, words, signal }) {
+async function requestSummary({ title, passages, words, signal, background = false }) {
     const role = librarianRole();
     const promptRole = role === ROLE_PREWRITER ? 'prewriter' : 'librarian';
     const reply = await api.runRoleRequest(role, {
         kind: 'librarian',
+        background,
         systemPrompt: systemPromptFor(promptRole, requestState({ role: promptRole })),
         prompt: renderTemplate('summarizeChapter', { words: String(words), title, passages }),
         responseLength: Math.ceil(words * 2),
@@ -310,14 +372,18 @@ async function requestSummary({ title, passages, words, signal }) {
  * Summarises a chapter and, unless `compact` is false, hides its passages from the prompt.
  * An existing summary for the chapter is replaced. Resolves to the saved summary.
  */
-export async function summarizeChapter(chapterId, { compact = true, signal, words = SUMMARY_WORDS.chapter } = {}) {
+export async function summarizeChapter(chapterId, { compact = true, signal, background = false, words = SUMMARY_WORDS.chapter } = {}) {
     const range = chapterRange(chapterId);
     if (!range) throw new Error('That chapter has no passages yet.');
     const indices = storyIndices(range.from, range.to);
     if (!indices.length) throw new Error('That chapter has no passages yet.');
-    const text = await requestSummary({ title: range.chapter.title, passages: sourceText(indices), words, signal });
     const existing = getSummaries();
     const kept = existing.filter((summary) => !(summary.kind === 'chapter' && summary.chapterIds.includes(chapterId)));
+    if (kept.length >= MAX_SUMMARIES) throw new Error('The story already has 200 summaries. Remove a summary before adding another.');
+    const check = captureCompaction(range.from, range.to);
+    const text = await requestSummary({ title: range.chapter.title, passages: sourceText(indices), words, signal, background });
+    signal?.throwIfAborted();
+    check();
     const summary = normalizeSummary({
         id: newSummaryId(new Set(existing.map((item) => item.id))),
         kind: 'chapter',
@@ -329,8 +395,7 @@ export async function summarizeChapter(chapterId, { compact = true, signal, word
         pinned: existing.find((item) => item.kind === 'chapter' && item.chapterIds.includes(chapterId))?.pinned ?? false,
         updatedAt: Date.now(),
     });
-    await saveSummaries([...kept, summary]);
-    if (compact) await setCompacted(indices, true);
+    await commitCompaction(compact ? indices : [], true, [...kept, summary], chatList(), background);
     return summary;
 }
 
@@ -342,7 +407,10 @@ export async function compactEra(summaryIds, { signal, words = SUMMARY_WORDS.era
     if (chosen.length < 2) throw new Error('Pick at least two unpinned summaries to merge.');
     const title = chosen.map((summary) => summary.title).filter(Boolean).join(', ').slice(0, MAX_TITLE_CHARS) || 'Earlier chapters';
     const passages = chosen.map((summary) => [summary.title && `${summary.title}:`, summary.text].filter(Boolean).join('\n')).join('\n\n');
+    const check = captureCompaction(Math.min(...chosen.map(item => item.fromAnchor)), Math.max(...chosen.map(item => item.toAnchor)));
     const text = await requestSummary({ title, passages, words, signal });
+    signal?.throwIfAborted();
+    check();
     const era = normalizeSummary({
         id: newSummaryId(new Set(existing.map((item) => item.id))),
         kind: 'era',
@@ -355,7 +423,7 @@ export async function compactEra(summaryIds, { signal, words = SUMMARY_WORDS.era
         updatedAt: Date.now(),
     });
     const ids = new Set(chosen.map((summary) => summary.id));
-    await saveSummaries([...existing.filter((summary) => !ids.has(summary.id)), era]);
+    await commitCompaction([], false, [...existing.filter((summary) => !ids.has(summary.id)), era]);
     return era;
 }
 
@@ -371,8 +439,10 @@ export async function removeSummary(summaryId) {
     const existing = getSummaries();
     const summary = existing.find((item) => item.id === summaryId);
     if (!summary) return false;
-    await setCompacted(storyIndices(summary.fromAnchor, summary.toAnchor), false);
-    await saveSummaries(existing.filter((item) => item.id !== summaryId));
+    const kept = existing.filter(item => item.id !== summaryId);
+    const restore = storyIndices(summary.fromAnchor, summary.toAnchor).filter(index =>
+        !kept.some(item => index >= item.fromAnchor && index <= item.toAnchor));
+    await commitCompaction(restore, false, kept);
     return true;
 }
 
@@ -411,45 +481,51 @@ export function nextChapterToCompact(outline, summaries = getSummaries(), chat =
 }
 
 let deferTimer = null;
-let compacting = false;
+let compacting = null;
 
-function hostBusy() {
-    return api.isBusy?.() || globalThis.document?.body?.dataset?.generating === 'true';
+export function cancelDeferredStep() {
+    clearTimeout(deferTimer);
+    deferTimer = null;
+    compacting?.abort();
+    compacting = null;
 }
 
-/** Runs a saved compaction step once nothing is generating, so a reply never waits for it. */
 export async function runDeferredStep() {
     deferTimer = null;
-    if (compacting) return false;
-    const budget = getContextBudget();
-    const step = budget.deferredStep;
-    if (!step) return false;
-    if (hostBusy()) {
-        scheduleDeferredStep();
-        return false;
-    }
-    compacting = true;
+    if (compacting || api.isBusy() || !api.isEnabled()) return false;
+    const step = getContextBudget().deferredStep;
+    if (!step || !resolveRoleRoute(api.getSettings(), librarianRole()).connectionProfileId) return false;
+    const controller = new AbortController();
+    const source = captureSource(api.ctx());
+    compacting = controller;
     try {
-        await saveContextBudget({ deferredStep: null });
-        await summarizeChapter(step.chapterId);
+        await summarizeChapter(step.chapterId, { background: true, signal: controller.signal });
         return true;
     } catch (error) {
-        api.toast?.('warning', error?.message || 'A chapter could not be summarised.');
+        if (sourceIsCurrent(source, api.ctx()) && error.name !== 'AbortError') api.toast?.('warning', error.message);
         return false;
     } finally {
-        compacting = false;
+        if (compacting === controller) compacting = null;
     }
 }
 
 export function scheduleDeferredStep() {
-    if (deferTimer || typeof setTimeout !== 'function') return;
-    deferTimer = setTimeout(() => runDeferredStep(), DEFER_MS);
+    if (deferTimer || !api.isEnabled() || typeof setTimeout !== 'function') return;
+    const source = captureSource(api.ctx());
+    deferTimer = setTimeout(() => {
+        deferTimer = null;
+        if (sourceIsCurrent(source, api.ctx())) void runDeferredStep();
+    }, DEFER_MS);
 }
 
 /** After a passage lands, queues the oldest finished chapter when the story is over budget. */
 export async function checkBudget() {
     const budget = getContextBudget();
-    if (!budget.autoCompactChapters || budget.mode === 'all' || budget.deferredStep) return null;
+    if (budget.deferredStep) {
+        scheduleDeferredStep();
+        return null;
+    }
+    if (!budget.autoCompactChapters || budget.mode === 'all') return null;
     if (!contextUsage(budget).over) return null;
     const chapterId = nextChapterToCompact(api.getStoryMeta?.()?.outline ?? []);
     if (!chapterId) return null;
@@ -468,15 +544,14 @@ export function install() {
     }) ?? (() => {});
     const stopListener = api.onStudioRequest?.((entry) => {
         if (entry.phase !== 'end' || !entry.success) return;
-        if (entry.kind !== 'continue' && entry.kind !== 'beat') return;
+        if (!['continue', 'retry', 'beat'].includes(entry.kind)) return;
         checkBudget().catch(() => {});
     }) ?? (() => {});
     if (getContextBudget().deferredStep) scheduleDeferredStep();
     stopInstall = () => {
         stopPreparer();
         stopListener();
-        if (deferTimer) clearTimeout(deferTimer);
-        deferTimer = null;
+        cancelDeferredStep();
         api.ctx?.()?.setExtensionPrompt?.(SUMMARIES_PROMPT_KEY, '', POSITION_IN_PROMPT, 0);
         stopInstall = null;
     };

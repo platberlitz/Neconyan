@@ -29,7 +29,15 @@ export function normaliseStoryStudioRequest(body = {}, fail) {
     const manuscript = body.manuscript ?? '';
     if (typeof manuscript !== 'string') return reject('The manuscript must be text.');
     if (bytes(manuscript) > MAX_MANUSCRIPT_BYTES) return reject('The manuscript is too long.', 413);
-    return { storyStudio: true, manuscript };
+    if (body.studioSpeaker === undefined) return { storyStudio: true, manuscript };
+    const speaker = body.studioSpeaker;
+    if (!speaker || !['miso', 'taro', 'nori'].includes(speaker.assistant)) return reject('Choose a Workshop assistant.');
+    const { assistant, connectionProfileId, presetName = '', temperature = null, system = '' } = speaker;
+    if (typeof connectionProfileId !== 'string' || connectionProfileId !== connectionProfileId.trim() || bytes(connectionProfileId) > 256
+        || typeof presetName !== 'string' || bytes(presetName) > 256 || presetName && !connectionProfileId) return reject('Choose a valid Workshop profile and preset.');
+    if (temperature !== null && (!Number.isFinite(temperature) || temperature < 0 || temperature > 2)) return reject('Choose a Workshop temperature between 0 and 2.');
+    if (typeof system !== 'string' || bytes(system) > 96 * 1024) return reject('Shorten the Workshop role instructions.');
+    return { storyStudio: true, manuscript, studioSpeaker: { assistant, connectionProfileId, presetName, temperature, system } };
 }
 
 /** The manuscript as its own context block, or an empty string when nothing was shared. */

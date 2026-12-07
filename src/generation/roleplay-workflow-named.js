@@ -39,6 +39,7 @@ export const ROLEPLAY_WORKFLOW_NAMES = Object.freeze({
     'roleplay.continue': { effect: 'continue', anchor: 'block', prompt: 'none', instruction: 'optional', automatic: true },
     'roleplay.swipe': { effect: 'swipe', anchor: 'assistant', prompt: 'none', instruction: 'none', automatic: true },
     'roleplay.correct': { effect: 'replace', anchor: 'assistant', prompt: 'none', instruction: 'none', automatic: true },
+    'story.swipe': { effect: 'swipe', anchor: 'assistant', prompt: 'story', instruction: 'none', automatic: false },
     'story.passage': { effect: 'continue', anchor: 'block', prompt: 'story', instruction: 'none', automatic: false },
     'guided.response': { effect: 'append', anchor: 'end', prompt: 'guided', instruction: 'none', automatic: false },
     'guided.swipe': { effect: 'swipe', anchor: 'assistant', prompt: 'guided', instruction: 'none', automatic: false },
@@ -103,7 +104,7 @@ function normalizeStory(prompt) {
  * entry is final text at a saved position, depth and role; it is never scanned by
  * World Info, because the server's scan was captured from the saved chat alone.
  */
-function normalizePage(page) {
+export function normalizePage(page) {
     if (!Array.isArray(page) || page.length > MAX_PAGE_PROMPTS) throw invalid('The page prompts are invalid.', 400);
     let bytes = 0;
     let previous = '';

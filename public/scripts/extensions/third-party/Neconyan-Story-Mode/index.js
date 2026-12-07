@@ -10,6 +10,9 @@ import * as manuscript from './src/manuscript.js';
 import * as selection from './src/selection.js';
 import * as presets from './src/presets.js';
 import * as codex from './src/codex.js';
+import { invalidateSource } from './src/state-contract.js';
+import * as promptBlocks from './src/prompt-blocks.js';
+import { cancelDeferredStep, SUMMARIES_PROMPT_KEY } from './src/compaction.js';
 import * as studio from './src/studio.js';
 import { createWorkshopDeps } from './src/workshop-host.js';
 import * as wiring from './src/studio-wiring.js';
@@ -24,6 +27,18 @@ let observer = null;
 let busyObserver = null;
 let stampFrame = 0;
 let modeLifecycle = null;
+let presented = false;
+
+function leaveSource() {
+    invalidateSource();
+    api.forgetSourceHistory();
+    cancelDeferredStep();
+    api.clearRules();
+    api.clearDirection();
+    promptBlocks.clearPromptBlocks();
+    ctx().setExtensionPrompt(SUMMARIES_PROMPT_KEY, '', 0, 0);
+    wiring.disposeStoryTray();
+}
 
 function registerModeLifecycle() {
     const lifecycles = globalThis.NeconyanModeLifecycle || {};
@@ -116,6 +131,9 @@ function apply({ renderDrawer = true } = {}) {
         return;
     }
     const enabled = api.isEnabled();
+    const changed = presented !== enabled;
+    if (presented && !enabled) leaveSource();
+    presented = enabled;
     if (enabled) {
         api.setRules();
     } else {
@@ -125,6 +143,10 @@ function apply({ renderDrawer = true } = {}) {
     api.applyAgentGate();
     ui.applyState(enabled);
     selection.applyState(enabled);
+    if (changed) {
+        void workshop?.refresh();
+        wiring.studioChatChanged();
+    }
     window.dispatchEvent(new CustomEvent('neconyan:story-state-changed', { detail: { enabled } }));
     if (renderDrawer) {
         ui.renderDrawer();
@@ -144,6 +166,10 @@ async function setEnabled(enabled, { renderDrawer = false, presentationOnly = fa
         return false;
     }
     changingMode = true;
+    if (!enabled && presented) {
+        leaveSource();
+        presented = false;
+    }
     try {
         if (presentationOnly) {
             if (!api.presentChat(enabled)) return false;
@@ -151,7 +177,7 @@ async function setEnabled(enabled, { renderDrawer = false, presentationOnly = fa
     } catch (error) {
         console.error('[Story Mode] mode preference was not saved', error);
         api.toast('error', 'Story Mode could not save this chat preference. Try again.');
-        ui.renderDrawer();
+        apply({ renderDrawer: true });
         return false;
     } finally {
         changingMode = false;
@@ -162,6 +188,10 @@ async function setEnabled(enabled, { renderDrawer = false, presentationOnly = fa
         window.dispatchEvent(new CustomEvent('neconyan:open-story'));
     }
     apply({ renderDrawer });
+    if (!enabled) {
+        void workshop?.refresh();
+        wiring.studioChatChanged();
+    }
     return true;
 }
 
@@ -213,7 +243,7 @@ function mountWorkshop() {
     const loading = import('./src/workshop.js')
         .then(({ installWorkshop }) => {
             if (workshopLoading !== loading || !mounted) return;
-            workshop = installWorkshop(createWorkshopDeps({ api, ui, selection, manuscript, studio }));
+            workshop = installWorkshop(createWorkshopDeps({ api, ui, selection, manuscript, studio, buildRoleSystem: api.buildRoleSystem }));
         })
         .catch(error => console.error('[Story Mode] the Workshop could not start', error))
         .finally(() => {
@@ -270,11 +300,7 @@ function start() {
     try {
         api.setHooks({
             afterGeneration: (action) => {
-                if (!active) {
-                    api.clearRules();
-                    api.clearDirection();
-                    return;
-                }
+                if (!active || action.source?.signal.aborted) return;
                 if (action.success) ui.clearDirectionInput(action.direction);
                 if (action.success) manuscript.settleBeat(action);
                 ui.reportGenerationResult(action);
@@ -282,16 +308,13 @@ function start() {
             },
             busyChanged: (busy) => active && ui.setBusy(busy),
         });
-        subscribe(context, events.APP_READY, () => {
-            try {
-                mountAll();
-            } catch (error) {
-                console.error('[Story Mode] could not mount', error);
+        subscribe(context, events.CHAT_CHANGED, (_id, change) => {
+            if (change?.sameChat === true) {
+                scheduleStamp();
+                return;
             }
-        });
-        subscribe(context, events.CHAT_CHANGED, () => {
+            leaveSource();
             api.clearRedo();
-            api.clearDirection();
             ui.clearDirectionInput();
             selection.reset();
             ui.cleanupStamps();
@@ -299,6 +322,13 @@ function start() {
             apply();
             void workshop?.refresh();
             wiring.studioChatChanged();
+        });
+        subscribe(context, events.APP_READY, () => {
+            try {
+                mountAll();
+            } catch (error) {
+                console.error('[Story Mode] could not mount', error);
+            }
         });
         subscribe(context, events.MESSAGE_SENT, (index) => {
             api.onMessageSent(index);
@@ -338,6 +368,8 @@ function start() {
             mountAll();
         }
     } catch (error) {
+        leaveSource();
+        presented = false;
         active = false;
         unregisterModeLifecycle();
         mounted = false;
@@ -359,6 +391,8 @@ function start() {
 }
 
 async function stop() {
+    leaveSource();
+    presented = false;
     active = false;
     unregisterModeLifecycle();
     mounted = false;

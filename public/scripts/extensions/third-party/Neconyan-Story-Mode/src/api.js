@@ -9,7 +9,6 @@ import {
     PROMPT_DIRECTION_KEY,
     PROMPT_RULES_KEY,
     SETTINGS_KEY,
-    adjustCuts,
     buildDirection,
     buildManuscript,
     buildRules,
@@ -25,6 +24,11 @@ import {
     resolveEnabled,
     textRevision,
 } from './core.js';
+import { assertCurrentSource, captureSource, sourceIsCurrent } from './state-contract.js';
+import { confirmedRoleplayChat } from '../../../../roleplay-save-chain.js';
+import { rewriteControlEvidence } from '../../../../story-rewrite-evidence.js';
+import { canGroupMemberSee, readGroupSceneRules } from '../../../../group-chat-visibility.js';
+import { requestState, systemPromptFor } from './prompt-blocks.js';
 import { normalizeOutline } from './binder.js';
 import { beatDirection, normalizeBeats, pendingBeatAt } from './beats.js';
 import {
@@ -32,6 +36,8 @@ import {
     ROLE_CONTINUATION,
     ROLE_SELECTION,
     ROLE_WORKSHOP,
+    assertRoleRoute,
+    captureRoleRoute,
     normalizeTemperature,
     normalizeWorkshopAssistantProfiles,
     resolveRoleRoute,
@@ -373,12 +379,13 @@ export function chatKey() {
 
 function captureChat() {
     const context = ctx();
-    return { context, chat: context.chat, key: chatIdentity(context) };
+    const source = captureSource(context);
+    return { context, chat: context.chat, key: source.key, source };
 }
 
 function isCurrentChat(action) {
     const context = ctx();
-    return chatIdentity(context) === action.key && context.chat === action.chat;
+    return sourceIsCurrent(action.source, context);
 }
 
 function pushMessageCut(message) {
@@ -497,7 +504,7 @@ function hasCutMetadata(message) {
     return Boolean(state && (Object.hasOwn(state, 'cuts') || Object.hasOwn(state, 'revision')));
 }
 
-function restoreMessage(message, snapshot, expected = message) {
+export function restoreMessage(message, snapshot, expected = message) {
     for (const key of new Set([...Object.keys(snapshot), ...Object.keys(expected)])) {
         if (sameMessage(message[key], expected[key])) {
             if (Object.hasOwn(snapshot, key)) Object.defineProperty(message, key, { value: structuredClone(snapshot[key]), writable: true, enumerable: true, configurable: true });
@@ -584,6 +591,7 @@ async function saveChat(action, options = {}) {
     if (await action.context.saveChat({ throwOnError: true, ...options }) !== true) {
         throw new Error('The story was not saved');
     }
+    assertCurrentSource(action.source, ctx());
 }
 
 async function saveRollback(action, options = {}) {
@@ -678,14 +686,12 @@ export function addRequestPreparer(preparer) {
     return () => requestPreparers.delete(preparer);
 }
 
-async function prepareRequest(info) {
+async function prepareRequest(info, source) {
     for (const preparer of requestPreparers) {
-        try {
-            await preparer(info);
-        } catch (error) {
-            console.warn('[Story Mode] a request preparer failed', error);
-        }
+        assertCurrentSource(source, ctx());
+        await preparer(info);
     }
+    assertCurrentSource(source, ctx());
 }
 
 export function isInflight() {
@@ -769,6 +775,7 @@ async function finalize(action) {
             setCuts(message, [...getCuts(before).filter(cut => cut < prefix.length), prefix.length]);
             syncSwipe(message);
             const state = {
+                ...(action.beatId ? { role: ROLE_BEATS, beatId: action.beatId, direction: action.direction } : {}),
                 cut: prefix.length, revision: textRevision(prefix), message: metadataUndo(before, message),
                 swipeId: message.swipe_id ?? null,
                 swipe: metadataUndo(before.swipe_info?.[before.swipe_id], message.swipe_info?.[message.swipe_id]),
@@ -847,6 +854,17 @@ export async function finishOpenEdit() {
 let busy = false;
 let transformBusy = false;
 let transformRequest = null;
+let afterUnlock = null;
+let backgroundRequest = null;
+
+export function onPassageUnlocked(callback) {
+    afterUnlock = callback;
+    return () => { if (afterUnlock === callback) afterUnlock = null; };
+}
+
+function preemptBackground() {
+    backgroundRequest?.abort();
+}
 let mutating = 0;
 
 export function setTransformBusy(value) {
@@ -863,6 +881,7 @@ export function isBusy() {
 }
 
 async function locked(action) {
+    preemptBackground();
     if (isBusy()) {
         return false;
     }
@@ -877,6 +896,7 @@ async function locked(action) {
     } finally {
         busy = false;
         hooks.busyChanged?.(isBusy());
+        afterUnlock?.();
     }
 }
 
@@ -927,14 +947,11 @@ async function continueUnlocked({ hasText: hasTextHint = false, direction = '', 
             toast('info', 'The last block is hidden from the model. Unhide it or write something first.');
             return false;
         }
-        if (!preserveRedo) {
-            clearRedo();
-        }
         action.expectCut = hasText;
         action.expectedIndex = hasText ? chat.length : -1;
         action.mesid = hasText ? -1 : last;
         // A pending beat under the last block steers a plain Continue; it is a direction, never a user bubble.
-        if (!direction && !hasText) {
+        if (!direction && !hasText && !target) {
             const beat = pendingBeatAt(getStoryMeta().beats, last);
             if (beat) {
                 direction = beatDirection(beat);
@@ -942,18 +959,6 @@ async function continueUnlocked({ hasText: hasTextHint = false, direction = '', 
                 action.beatId = beat.id;
             }
         }
-        if (direction) {
-            setDirection(direction);
-        } else {
-            clearDirection();
-        }
-        if (!hasText) {
-            action.message = chat[last];
-            action.before = structuredClone(action.message);
-            pushMessageCut(action.message);
-        }
-        started = true;
-        hooks.beforeGeneration?.();
         const options = {
             suppressAutoContinue: true,
             suppressUserMessage: Boolean(target),
@@ -961,11 +966,18 @@ async function continueUnlocked({ hasText: hasTextHint = false, direction = '', 
         };
         // Only the saved-passage job can read a connection bound to this role, so ask for that job explicitly.
         const route = continuationRoute(Boolean(action.beatId));
-        if (route.connectionProfileId && !target) {
-            Object.assign(options, route, { skipNativeRoleplay: false });
+        if (route.connectionProfileId) {
+            Object.assign(options, route, { skipNativeRoleplay: false, getStoryControls: () => savedStoryEvidence(context, route) });
+            options.validateStoryRoute = captureRoleRoute(ctx, route, () => {
+                assertCurrentSource(action.source, ctx());
+                if (!context.willRunNativeRoleplayWorkflow?.('continue', options)) {
+                    throw new Error('This chat cannot continue on a saved connection. Choose Follow active in Role routing.');
+                }
+            });
         }
         // The role's temperature rides on this request only (browser and saved-passage paths); presets stay untouched.
         const requestTemperature = normalizeTemperature(temperature) ?? route.temperature ?? null;
+        assertRoleRoute(context, { ...route, temperature: requestTemperature });
         if (requestTemperature !== null) options.temperature = requestTemperature;
         else delete options.temperature;
         const requestKind = kind || (action.beatId ? 'beat' : 'continue');
@@ -976,13 +988,32 @@ async function continueUnlocked({ hasText: hasTextHint = false, direction = '', 
             presetName: options.presetName ?? null,
             temperature: requestTemperature,
             direction: action.direction || '',
-            chatKey: action.key,
+            chatKey: chatIdentity(context),
             startedAt,
         };
-        await prepareRequest({ ...requestInfo, guided: Boolean(guided) });
+        const originalMessage = chat[last];
+        const original = !hasText && structuredClone(originalMessage);
+        if (direction) setDirection(direction);
+        else clearDirection();
+        await prepareRequest({ ...requestInfo, guided: Boolean(guided) }, action.source);
+        options.validateStoryRoute?.();
+        if (chat.length !== last + 1 || (!hasText && (chat[last] !== originalMessage || !sameMessage(chat[last], original)))) return false;
+        if (!hasText) {
+            action.message = chat[last];
+            action.before = original;
+            // The server records a bound passage boundary after its durable save.
+            if (!route.connectionProfileId) pushMessageCut(action.message);
+        }
+        if (!preserveRedo && !route.connectionProfileId) clearRedo();
+        started = true;
+        hooks.beforeGeneration?.();
         emitStudioRequest({ ...requestInfo, phase: 'start' });
         action.requestInfo = requestInfo;
         const outcome = await context.generate('continue', options);
+        if (route.connectionProfileId && outcome?.refused) {
+            action.native = true;
+            return false;
+        }
         if (outcome?.native) {
             action.native = true;
             await finalizeNative(action, outcome);
@@ -993,7 +1024,8 @@ async function continueUnlocked({ hasText: hasTextHint = false, direction = '', 
             console.error('[Story Mode] continue failed', error);
         }
     } finally {
-        if (started && !action.native) {
+        if (action.error && (!started || action.requestInfo?.connectionProfileId)) toast('error', action.error.message);
+        if (started && !action.native && !(action.error && action.requestInfo?.connectionProfileId)) {
             await finalize(action);
         } else if (inflight === action) {
             inflight = null;
@@ -1002,7 +1034,7 @@ async function continueUnlocked({ hasText: hasTextHint = false, direction = '', 
             emitStudioRequest({
                 ...action.requestInfo,
                 phase: 'end',
-                success: action.success,
+                success: action.success && isCurrentChat(action),
                 error: action.error ? String(action.error?.message ?? action.error) : '',
                 mesId: action.mesid,
                 elapsedMs: Date.now() - startedAt,
@@ -1022,6 +1054,7 @@ async function finalizeNative(action, outcome) {
     mutating++;
     try {
         const { context } = action;
+        if (!isCurrentChat(action)) return;
         const cut = Number(outcome?.result?.named?.cut);
         action.chat = context.chat;
         const message = action.chat[action.mesid];
@@ -1047,9 +1080,10 @@ async function finalizeNative(action, outcome) {
             setCuts(message, [...getCuts(action.before ?? {}).filter(entry => entry < cut), cut]);
             syncSwipe(message);
             const state = {
+                ...(action.beatId ? { role: ROLE_BEATS, beatId: action.beatId, direction: action.direction } : {}),
                 cut, revision: textRevision(String(message.mes).slice(0, cut)), message: metadataUndo(action.before, message),
                 swipeId: message.swipe_id ?? null,
-                swipe: metadataUndo(action.before?.swipes?.[action.before?.swipe_id], message.swipe_info?.[message.swipe_id]),
+                swipe: metadataUndo(action.before?.swipe_info?.[action.before?.swipe_id], message.swipe_info?.[message.swipe_id]),
                 hadSwipes: Array.isArray(action.before?.swipes), hadSwipeInfo: Array.isArray(action.before?.swipe_info),
             };
             storyExtra(message).continuations = [...(action.before?.extra?.[EXTRA_KEY]?.continuations ?? []), state];
@@ -1076,9 +1110,9 @@ async function finalizeNative(action, outcome) {
         mutating--;
         if (inflight === action) {
             inflight = null;
-            if (action.success && chatIdentity(ctx()) === action.key) clearDirection();
+            if (action.success && isCurrentChat(action)) clearDirection();
         }
-        if (chatIdentity(ctx()) === action.key && !action.success) {
+        if (isCurrentChat(action) && !action.success) {
             toast(action.error ? 'error' : 'info', action.error
                 ? 'Story Mode could not complete the change. Check the story before trying again.'
                 : 'No passage was added. Your direction is unchanged.');
@@ -1095,7 +1129,7 @@ export function continueStory(options) {
 
 const redoByChat = new Map();
 
-function redoStack(key = chatIdentity()) {
+function redoStack(key = captureSource(ctx()).key) {
     if (!redoByChat.has(key)) {
         redoByChat.set(key, []);
     }
@@ -1158,7 +1192,7 @@ function redoMatches(entry, chat, key) {
 export function clearRedoIfDiverged() {
     if (mutating) return false;
     const context = ctx();
-    const key = chatIdentity(context);
+    const key = captureSource(context).key;
     const stack = redoByChat.get(key);
     if (stack?.length && !redoMatches(stack.at(-1), context.chat, key)) {
         const retained = stack.filter(entry => entry.failed);
@@ -1169,7 +1203,7 @@ export function clearRedoIfDiverged() {
     return false;
 }
 
-async function truncateLastContinuation(action) {
+function continuationEntry(action) {
     const { chat } = action;
     const index = chat.length - 1;
     const message = chat[index];
@@ -1203,6 +1237,10 @@ async function truncateLastContinuation(action) {
             const info = before.swipe_info?.[recorded.swipeId];
             if (info) restoreMetadata(info, recorded.swipe);
         }
+        if (cuts.length) {
+            setCuts(before, cuts);
+            syncSwipe(before);
+        }
         if (!recorded.hadSwipes && before.swipes?.length === 1) delete before.swipes;
         if (!recorded.hadSwipeInfo && before.swipe_info?.length === 1) delete before.swipe_info;
     } else {
@@ -1226,7 +1264,13 @@ async function truncateLastContinuation(action) {
         setCuts(before, cuts);
         syncSwipe(before);
     }
-    const entry = { kind: 'snapshot', chat, chatKey: action.key, index, message, before, after };
+    return { kind: 'snapshot', chat, chatKey: action.key, index, message, before, after };
+}
+
+async function truncateLastContinuation(action) {
+    const entry = continuationEntry(action);
+    if (!entry) return null;
+    const { chat, index, message, before, after } = entry;
     redoStack(action.key).push(entry);
     mutating++;
     try {
@@ -1357,43 +1401,129 @@ export function redo() {
     });
 }
 
+function retryOrigin(message) {
+    const history = message?.extra?.[EXTRA_KEY]?.continuations;
+    const last = Array.isArray(history) ? history.at(-1) : null;
+    if (last?.role !== ROLE_BEATS || !last.beatId || !message.extra[EXTRA_KEY].cuts?.length) return { role: ROLE_CONTINUATION };
+    return { role: ROLE_BEATS, beatId: last.beatId, direction: last.direction };
+}
+
+export function storyRetryAvailability() {
+    const context = ctx();
+    const index = context.chat?.length - 1;
+    const message = context.chat?.[index];
+    const { role } = retryOrigin(message);
+    const refuse = reason => ({ available: false, reason, role });
+    if (!message || !context.generationSupportsRequestControls) return refuse('Open a passage before retrying.');
+    if (message.is_system || message.extra?.mewmoryKeepHidden || message.extra?.[EXTRA_KEY]?.compacted) return refuse('Open the last visible passage to retry it.');
+    const route = resolveRoleRoute(getSettings(), role);
+    const cuts = getCuts(message);
+    if (cuts.length) {
+        const history = message.extra[EXTRA_KEY].continuations ?? [];
+        const record = Array.isArray(history) ? history.at(-1) : null;
+        const cut = cuts.at(-1);
+        const damaged = !Array.isArray(history) || (history.length > 0 && (record?.cut !== cut
+            || record.revision !== textRevision(message.mes.slice(0, cut)) || !Array.isArray(record.message?.fields)
+            || !Array.isArray(record.swipe?.fields) || (record.swipeId != null && record.swipeId !== message.swipe_id)));
+        if (cut >= String(message.mes).length || damaged) {
+            return refuse('This block changed since its continuation was recorded, so it cannot be retried safely.');
+        }
+        if (route.connectionProfileId) return refuse('Retry a continuation with Follow active. This profile can retry a whole model passage as a new version.');
+        if (context.groupId || (context.mainApi && !['openai', 'textgenerationwebui'].includes(context.mainApi))) {
+            return refuse('Retrying a continuation needs a solo Chat Completion or Text Completion connection.');
+        }
+        if (context.mainApi && !pageInspector) {
+            void preparePageInspector();
+            return refuse('Checking the active story prompt before Retry.');
+        }
+        const issue = pageInspector?.();
+        if (issue) return refuse(issue);
+    } else {
+        if (hasCutMetadata(message)) return refuse('This block changed since its continuation was recorded, so it cannot be retried safely.');
+        if (message.is_user || message.is_system) return refuse('Retry needs a model passage or a saved continuation.');
+        const reason = context.swipe?.storyBlockReason?.(index, message);
+        if (reason) return refuse(reason);
+        if (!context.swipe?.to || context.swipe.isAllowed?.() === false) return refuse('Swipes are off or a generation is still running.');
+        if (route.connectionProfileId && (!context.swipe.storyBlockReason || !context.willRunNativeRoleplayWorkflow?.('swipe', { skipNativeRoleplay: false }))) {
+            return refuse('A saved connection can retry a whole model passage in a saved solo chat.');
+        }
+    }
+    try {
+        assertRoleRoute(context, route);
+    } catch (error) { return refuse(error.message); }
+    return { available: true, reason: '', role };
+}
+
 export function retry() {
     return locked(async () => {
         if (isInflight()) {
             return false;
         }
         const action = captureChat();
-        if (!await finishOpenEdit() || !isCurrentChat(action) || hostSwiping()) {
-            return false;
-        }
         const { context, chat } = action;
         const index = chat.length - 1;
         const message = chat[index];
-        if (!message) {
+        if (!message || context.generationSupportsRequestControls !== true) return false;
+        const availability = storyRetryAvailability();
+        if (!availability.available) {
+            toast('info', availability.reason);
             return false;
         }
-        if (context.generationSupportsRequestControls !== true) return false;
-        if (getCuts(message).length) {
-            const removed = await truncateLastContinuation(action);
-            if (!removed) return false;
-            const result = isCurrentChat(action) && await continueUnlocked({ preserveRedo: true, target: removed });
-            if (result) {
-                clearRedo();
-            } else if (!removed.finalized && chat[index] === message && sameMessage(message, removed.before)) {
-                mutating++;
-                try {
-                    restoreMessage(message, removed.after);
-                    removed.before = structuredClone(removed.after);
-                    await saveChat(action);
-                    dropRecovery(removed);
-                } catch (error) {
-                    retainRecovery(removed);
-                    throw error;
-                } finally {
-                    try { await renderMessage(action, index, message); } finally { mutating--; }
-                }
+        const { role, beatId, direction } = retryOrigin(message);
+        const route = resolveRoleRoute(getSettings(), role);
+        const { mewmory_id: originalMemoryId, ...passage } = message;
+        const snapshot = JSON.stringify(passage);
+        let memoryId = originalMemoryId;
+        const activeRoute = !route.connectionProfileId && context.guardActiveStoryRoute?.(() => {});
+        const validateOrigin = captureRoleRoute(ctx, route, () => {
+            if (activeRoute) activeRoute();
+            assertCurrentSource(action.source, ctx());
+            if (chat[index] !== message || chat.at(-1) !== message || !sameMessage(route, resolveRoleRoute(getSettings(), role))) {
+                throw new Error('The passage or its route changed. Review it and retry.');
             }
-            return result;
+        });
+        const validate = () => {
+            validateOrigin();
+            // Saving an older passage can assign its first Mewmory ID. Pin that
+            // ID as soon as the host supplies it, alongside the original fields.
+            const { mewmory_id: currentId, ...currentPassage } = message;
+            if (memoryId == null && typeof currentId === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(currentId)) memoryId = currentId;
+            if (currentId !== memoryId || JSON.stringify(currentPassage) !== snapshot) throw new Error('The passage or its route changed. Review it and retry.');
+        };
+        if (!await finishOpenEdit()) return false;
+        validate();
+        if (!storyRetryAvailability().available) return false;
+        if (getCuts(message).length) {
+            const entry = continuationEntry(action);
+            if (!entry) return false;
+            const guidance = direction ?? (beatId ? beatDirection(getStoryMeta().beats?.find(beat => beat.id === beatId)) : '');
+            if (guidance) setDirection(guidance);
+            else clearDirection();
+            const info = { kind: 'retry', role, direction: guidance, ...route, temperature: route.temperature ?? null,
+                chatKey: chatIdentity(context), startedAt: Date.now() };
+            await prepareRequest(info, action.source);
+            validate();
+            Object.assign(action, { message, mesid: index, before: entry.before, rollback: entry.after, beatId, direction: guidance });
+            inflight = action;
+            emitStudioRequest({ ...info, phase: 'start' });
+            try {
+                hooks.beforeGeneration?.();
+                const result = await context.generate('continue', { suppressAutoContinue: true, suppressUserMessage: true,
+                    maxOutputTokens: getSettings().maxTokens, ...route, skipNativeRoleplay: true, signal: action.source.signal,
+                    storyRetryPrefix: entry.before, validateStoryRoute: validate });
+                validate();
+                if (!result?.storySuffix?.trim()) return false;
+                const replacement = structuredClone(entry.before);
+                replacement.mes += result.storySuffix;
+                restoreMessage(message, replacement, entry.after);
+                await finalize(action);
+                if (action.success) clearRedo();
+                return action.success === true;
+            } finally {
+                if (inflight === action) inflight = null;
+                if (isCurrentChat(action)) clearDirection();
+                emitStudioRequest({ ...info, phase: 'end', elapsedMs: Date.now() - info.startedAt, success: Boolean(action.success) });
+            }
         }
         if (hasCutMetadata(message)) {
             toast('info', 'This block changed since its continuation was recorded, so it cannot be retried safely.');
@@ -1406,18 +1536,52 @@ export function retry() {
             }
             if (typeof context.swipe?.to !== 'function') return false;
             Object.assign(action, { message, mesid: index, before: structuredClone(message), direction: '', swipe: true, success: false });
+            const info = { kind: 'retry', role, ...route, temperature: route.temperature ?? null, chatKey: chatIdentity(context), startedAt: Date.now() };
+            clearDirection();
+            await prepareRequest(info, action.source);
+            if (message !== chat[index] || !sameMessage(message, action.before)) return false;
+            validate();
+            if (!storyRetryAvailability().available) return false;
             inflight = action;
             mutating++;
+            emitStudioRequest({ ...info, phase: 'start' });
+            let native = false;
             try {
                 hooks.beforeGeneration?.();
-                await context.swipe.to(null, 'right', {
+                const outcome = await context.swipe.to(null, 'right', {
                     source: 'story-mode', message, forceSwipeId: message.swipes?.length ?? 1,
-                    generationOptions: { suppressAutoContinue: true, suppressUserMessage: true, maxOutputTokens: getSettings().maxTokens },
+                    generationOptions: {
+                        ...route, validateStoryRoute: validate, ...(route.connectionProfileId ? { skipNativeRoleplay: false, getStoryControls: () => savedStoryEvidence(context, route) } : {}),
+                        validateBrowserSwipe() {
+                            validateOrigin();
+                            const original = action.before;
+                            const swipes = original.swipes ?? [original.mes];
+                            if (message.mes !== '...' || message.swipe_id !== swipes.length || !sameMessage(swipes, message.swipes)
+                                || original.name !== message.name || original.is_user !== message.is_user || original.is_system !== message.is_system) {
+                                throw new Error('The passage or its route changed. Review it and retry.');
+                            }
+                        },
+                        storySwipe: true, suppressAutoContinue: true, maxOutputTokens: getSettings().maxTokens,
+                    },
                 });
+                native = Boolean(outcome?.native);
+                if (native) {
+                    const result = outcome?.result?.named;
+                    const stored = ctx().chat[index];
+                    action.success = Boolean(isCurrentChat(action) && outcome?.native && outcome.name === 'story.swipe'
+                        && Number.isInteger(result?.index) && result.index === stored?.swipe_id && result.count === stored.swipes?.length);
+                }
             } catch (error) {
-                if (error?.name !== 'AbortError') action.error = error;
+                if (error?.name !== 'AbortError') {
+                    action.error = error;
+                    if (isCurrentChat(action)) toast('error', error.message);
+                }
             } finally {
-                try { await finalize(action); } finally { mutating--; }
+                try {
+                    if (!native && !route.connectionProfileId) await finalize(action);
+                    else if (inflight === action) inflight = null;
+                } finally { mutating--; }
+                emitStudioRequest({ ...info, phase: 'end', success: action.success && isCurrentChat(action), elapsedMs: Date.now() - info.startedAt });
             }
             if (action.success) clearRedo();
             return action.success;
@@ -1512,18 +1676,13 @@ async function connectionService() {
     return service;
 }
 
+export function buildRoleSystem(role, base) {
+    return systemPromptFor(role, requestState({ role }), undefined, base);
+}
+
 function replyText(raw) {
     return typeof raw === 'string' ? raw : String(raw?.content ?? raw?.text ?? raw?.message?.content ?? '');
 }
-
-const ROLE_LABELS = Object.freeze({
-    prewriter: 'Prewriter',
-    librarian: 'Librarian',
-    beats: 'Scene Beats',
-    selection: 'Selection Tools',
-    workshop: 'Workshop Brainstorming',
-    continuation: 'Prose Continuation',
-});
 
 /**
  * One Studio side request (prewriter brief, clarifying questions, directions, summaries) for `role`.
@@ -1531,16 +1690,24 @@ const ROLE_LABELS = Object.freeze({
  * its temperature in the request body; otherwise it runs in-process on the active connection.
  * Either way the reply keeps the thinking budget and stops on `signal`. Resolves to the reply text.
  */
-export async function runRoleRequest(role, { systemPrompt = '', prompt = '', responseLength = 400, signal, kind = role, temperature = null, assistant = '' } = {}) {
+export async function runRoleRequest(role, { systemPrompt = '', prompt = '', responseLength = 400, signal, kind = role, temperature = null, assistant = '', background = false } = {}) {
+    if (!background) preemptBackground();
     if (busy || isInflight() || hostGenerating() || hostSwiping() || transformRequest) {
         throw new Error('Wait for the current reply to finish, then try again.');
     }
     signal?.throwIfAborted();
     const route = role === ROLE_WORKSHOP && assistant ? resolveWorkshopRoute(getSettings(), assistant) : resolveRoleRoute(getSettings(), role);
     const requestTemperature = normalizeTemperature(temperature) ?? route.temperature ?? null;
+    const source = captureSource(ctx());
+    const validateStoryRoute = captureRoleRoute(ctx, route, () => assertCurrentSource(source, ctx()));
+    const reservation = new AbortController();
+    signal = AbortSignal.any([source.signal, reservation.signal, ...(signal ? [signal] : [])]);
+    if (background && !route.connectionProfileId) throw new Error('Automatic summaries need a saved Librarian connection.');
     const request = {};
-    transformRequest = request;
+    if (background) backgroundRequest = reservation;
+    else transformRequest = request;
     const release = () => {
+        if (backgroundRequest === reservation) backgroundRequest = null;
         if (transformRequest === request) {
             transformRequest = null;
             refreshBusy();
@@ -1563,32 +1730,25 @@ export async function runRoleRequest(role, { systemPrompt = '', prompt = '', res
     let text = '';
     let failure = null;
     try {
-        let routed = null;
         if (route.connectionProfileId) {
             const service = await connectionService();
-            if (service) {
-                try {
-                    routed = await service.sendRequest(
-                        route.connectionProfileId,
-                        [{ role: 'system', content: systemPrompt }, { role: 'user', content: prompt }],
-                        responseLength,
-                        { signal, extractData: true, includePreset: true, presetName: route.presetName },
-                        temperaturePayload(requestTemperature),
-                    );
-                } catch (error) {
-                    if (/^Profile not found/u.test(String(error?.message ?? ''))) {
-                        throw new Error(`The saved connection for ${ROLE_LABELS[role] ?? 'this role'} no longer exists. Pick another in Role Routing.`);
-                    }
-                    if (error?.message !== 'Connection Manager is not available') throw error;
-                }
-            }
-        }
-        if (routed !== null) {
-            text = replyText(routed);
+            signal.throwIfAborted();
+            assertCurrentSource(source, ctx());
+            validateStoryRoute();
+            if (!service) throw new Error('Enable Connection Manager or choose Follow active in Role routing.');
+            text = replyText(await service.sendRequest(
+                route.connectionProfileId,
+                [{ role: 'system', content: systemPrompt }, { role: 'user', content: prompt }],
+                responseLength,
+                { signal, extractData: true, includePreset: true, presetName: route.presetName, validateStoryRoute },
+                temperaturePayload(requestTemperature),
+            ));
         } else {
             const context = ctx();
+            assertRoleRoute(context, { temperature: requestTemperature });
             text = replyText(await context.generateRaw({ systemPrompt, prompt, responseLength, signal, preserveReasoningBudget: true, temperature: requestTemperature ?? null }));
         }
+        assertCurrentSource(source, ctx());
         signal?.throwIfAborted();
         return text;
     } catch (error) {
@@ -1610,120 +1770,256 @@ export async function runRoleRequest(role, { systemPrompt = '', prompt = '', res
 
 // ---------------------------------------------------------------- selection transforms
 
-export async function runTransform({ kind, instruction = '', tone = '', value, start, end, signal }) {
-    // The UI owns transformBusy across its dialog and request. Do not reject that reservation.
-    if (busy || isInflight() || hostGenerating() || hostSwiping() || transformRequest) return '';
-    signal?.throwIfAborted();
+function rewriteMessageRevision(message) {
+    // A first save can assign a memory ID and materialize the default swipe for an unchanged passage.
+    return JSON.stringify([message.mes, message.swipe_id ?? 0, message.swipes ?? [message.mes],
+        Boolean(message.is_user), Boolean(message.is_system), message.name, message.extra?.story_mode, Boolean(message.extra?.mewmoryKeepHidden), message.extra?.group_scene]);
+}
+
+export function captureRewriteTarget({ index, start, end, surface, textarea, value }) {
     const context = ctx();
-    const window = contextWindow(value, start, end);
-    if (!window.selection.trim()) {
-        return '';
+    const message = context.chat?.[index];
+    if (!message) return null;
+    return { source: captureSource(context), message, revision: rewriteMessageRevision(message), index, start, end, surface,
+        value: String(value ?? message.mes), textarea };
+}
+
+export function rewriteTargetCurrent(target) {
+    if (!target || !sourceIsCurrent(target.source, ctx()) || ctx().chat[target.index] !== target.message
+        || rewriteMessageRevision(target.message) !== target.revision) return false;
+    return !target.textarea || (target.textarea.isConnected && target.textarea.value === target.value);
+}
+
+export function rewriteVisible(message, context = ctx()) {
+    if (!message || message.is_system || message.extra?.mewmoryKeepHidden || message.extra?.story_mode?.compacted) return false;
+    if (!context.groupId) return true;
+    const viewer = context.characters?.[context.characterId]?.avatar;
+    if (!viewer) return !context.chatMetadata?.group_scene && !message.extra?.group_scene;
+    return canGroupMemberSee(message, viewer, readGroupSceneRules(context.chatMetadata, context.chat));
+}
+
+const rewriteChoices = 'Choose Follow active for Selection or turn off story chat context for rewrites.';
+let pageInspector;
+let previewPageText;
+let savePending;
+let loadingInspector;
+function preparePageInspector() {
+    loadingInspector ??= Promise.all([import('../../../../neconyan-conversation/roleplay-workflows.js'), import('../../../../../script.js')]).then(([module, host]) => {
+        pageInspector = module.storyRewriteInterceptorIssue;
+        previewPageText = module.previewStoryPageText;
+        savePending = host.storyRewriteSavePending;
+    }, () => {
+        pageInspector = () => 'The saved connection cannot inspect this story prompt.';
+    }).finally(() => globalThis.window?.dispatchEvent(new Event('sbstory:role-routing-changed')));
+    return loadingInspector;
+}
+function rewritePreset(context, api, name) {
+    if (!name) return null;
+    const preset = context.getPresetManager?.(api)?.getCompletionPresetByName?.(name);
+    if (!preset) throw new Error('The selected prompt preset is missing. Review Role routing.');
+    return preset;
+}
+
+function savedStoryEvidence(context, route) {
+    const { profile, sampler, instruct } = savedRewriteControls(context, route);
+    return rewriteControlEvidence(profile, sampler, instruct);
+}
+
+function savedRewriteControls(context, route) {
+    const profile = context.extensionSettings.connectionManager.profiles.find(item => item.id === route.connectionProfileId);
+    const backend = context.CONNECT_API_MAP?.[profile.api]?.selected;
+    if (!['openai', 'textgenerationwebui'].includes(backend)) throw new Error('This connection cannot rebuild saved story chat context.', { cause: rewriteChoices });
+    const sampler = rewritePreset(context, backend, route.presetName || (profile.exclude?.includes('preset') ? null : profile.preset));
+    let instruct = null;
+    if (backend === 'textgenerationwebui') {
+        const named = rewritePreset(context, 'instruct', profile.exclude?.includes('instruct') ? null : profile.instruct);
+        const inherited = context.powerUserSettings?.instruct ?? {};
+        const state = profile.exclude?.includes('instruct-state') ? undefined : profile['instruct-state'];
+        const enabled = state === undefined ? Boolean(named || (profile.exclude?.includes('instruct') && inherited.enabled))
+            : ['true', 'on', '1'].includes(String(state).toLowerCase());
+        instruct = { ...(named ?? inherited), enabled };
     }
-    const request = {};
-    transformRequest = request;
-    const release = () => {
-        if (transformRequest === request) {
-            transformRequest = null;
-            refreshBusy();
-        }
-    };
-    signal?.addEventListener('abort', release, { once: true });
-    refreshBusy();
+    return { backend, profile, sampler, instruct };
+}
+
+export function storyRewriteAvailability(target = null) {
+    const context = ctx();
+    const settings = getSettings();
+    const route = resolveRoleRoute(settings, ROLE_SELECTION);
+    const unavailable = (...reasons) => ({ available: false, reason: reasons.map(reason => context.translate?.(reason) ?? reason).join(' ') });
     try {
-        const { systemPrompt, prompt, responseLength } = buildTransformPrompt(kind, { ...window, instruction, tone });
-        const raw = getSettings().transformsUseFullContext
-            ? await context.generateQuietPrompt({ quietPrompt: `${systemPrompt}\n\n${prompt}`, skipWIAN: true, responseLength, signal, preserveReasoningBudget: true })
-            : await context.generateRaw({ systemPrompt, prompt, responseLength, signal, preserveReasoningBudget: true });
-        signal?.throwIfAborted();
-        const result = cleanTransformResult(raw, window.selection);
-        if (!result) return '';
-        const leading = window.selection.match(/^\s*/u)?.[0] ?? '';
-        const trailing = window.selection.match(/\s*$/u)?.[0] ?? '';
-        return `${leading}${result}${trailing}`;
-    } finally {
-        signal?.removeEventListener('abort', release);
-        release();
+        assertRoleRoute(context, route);
+        if (target && !rewriteTargetCurrent(target)) throw new Error('The passage changed. Select it again.');
+        if (target && !rewriteVisible(target.message, context)) throw new Error('Select a passage visible to the model.');
+        if (settings.transformsUseFullContext && context.chat?.some(item => !item.is_system && item.extra?.story_mode?.compacted)) {
+            const reason = 'A compacted passage was unhidden in chat. Use Show passages in Story Studio, or turn off story chat context for rewrites.';
+            return unavailable(reason);
+        }
+        if (context.groupId && !context.characters?.[context.characterId]?.avatar
+            && (context.chatMetadata?.group_scene || context.chat?.some(item => item.extra?.group_scene))) throw new Error('Choose a visible group speaker before rewriting private passages.');
+        if (settings.transformsUseFullContext && route.connectionProfileId) {
+            if (context.groupId) return unavailable('Saved story chat context requires a solo chat.', rewriteChoices);
+            if (target?.surface === 'editor' && target.value !== target.message.mes) throw new Error('Save the open passage edit before using saved story chat context.');
+            const locator = { group: false, chat: context.getCurrentChatId?.(), avatar: context.characters?.[context.characterId]?.avatar };
+            if (savePending?.()) return unavailable('Wait for the story to finish saving before rewriting.');
+            if (!locator.avatar || !locator.chat || !confirmedRoleplayChat(locator)) throw new Error('Open a confirmed saved solo chat before using story chat context.');
+            savedRewriteControls(context, route);
+            if (!pageInspector) {
+                void preparePageInspector();
+                const reason = 'Checking whether the saved connection can use this story prompt.';
+                return unavailable(reason);
+            }
+            const issue = rewritePageIssue(context);
+            if (issue) return unavailable(issue, rewriteChoices);
+        }
+        return { available: true, reason: '' };
+    } catch (error) {
+        return error.cause === rewriteChoices ? unavailable(error.message, rewriteChoices) : unavailable(error.message);
     }
 }
 
-/**
- * Rewrites a selected passage. When the Selection Tools role names a saved connection the request
- * goes through Connection Manager, which reads that profile and preset without changing the active
- * ones. Otherwise it runs in-process like the editor's rewrite row. Either way the reply keeps the
- * writer's thinking budget and stops on `signal`.
- * Returns the replacement passage, or '' when the request could not run or was stopped.
- */
-export async function transformSelection(options) {
-    const route = resolveRoleRoute(getSettings(), ROLE_SELECTION);
-    if (route.connectionProfileId) {
-        const routed = await runRoutedTransform(options, route);
-        if (routed !== null) return routed;
+function rewritePageIssue(context) {
+    const interceptor = pageInspector();
+    if (interceptor) return interceptor;
+    const vectors = context.extensionSettings?.vectors;
+    if (vectors?.enabled_chats || vectors?.enabled_files || vectors?.enabled_world_info) return 'This story uses live vector retrieval.';
+    let count = 0;
+    let bytes = 0;
+    for (const [key, entry] of Object.entries(context.extensionPrompts ?? {})) {
+        if (!entry?.value?.trim() || Number(entry.position) === -1) continue;
+        if (/^(?:3_vectors|4_vectors_data_bank|inchat_agent_|pathfinder_|customDepthWI|__STORY_STRING__|QUIET_PROMPT)/u.test(key)) return 'This story uses a live prompt that the saved connection cannot reproduce.';
+        if (['2_floating_prompt', 'PERSONA_DESCRIPTION'].includes(key) || key.startsWith('DEPTH_PROMPT')) continue;
+        if (entry.scan) return 'A live story prompt requires a World Info scan.';
+        if (typeof entry.filter === 'function') return 'A live story prompt depends on a page filter.';
+        if (!/^[a-zA-Z0-9_-]{1,120}$/u.test(key) || ![0, 1, 2].includes(Number(entry.position))
+            || ![0, 1, 2].includes(Number(entry.role ?? 0)) || !Number.isSafeInteger(Number(entry.depth ?? 0))
+            || Number(entry.depth ?? 0) < 0 || Number(entry.depth ?? 0) > 10000) return 'A live story prompt has an unsupported key, position, depth or role.';
+        const value = previewPageText(entry.value);
+        if (value === null) return 'A live story prompt contains an unresolved macro.';
+        if (!value.trim()) continue;
+        const size = new TextEncoder().encode(value).length;
+        bytes += size;
+        if (++count > 32 || size > 64 * 1024 || bytes > 120 * 1024) return 'The live story prompts exceed the saved connection’s page prompt limit.';
     }
-    return runTransform(options);
+    return '';
 }
 
-/**
- * The Connection Manager path. Resolves to null, so the caller uses the in-process path, only when
- * Connection Manager cannot run the request at all (not installed, disabled). A failed request throws.
- */
-async function runRoutedTransform({ kind, instruction = '', tone = '', value, start, end, signal }, route) {
-    if (busy || isInflight() || hostGenerating() || hostSwiping() || transformRequest) return null;
-    signal?.throwIfAborted();
+export async function runTransform({ kind, instruction = '', tone = '', value, start, end, signal }) {
+    return transformSelection({ kind, instruction, tone, value, start, end, signal });
+}
+
+async function runRoutedTransform(route, request, signal, validateStoryRoute) {
+    const service = await connectionService();
+    signal.throwIfAborted();
+    validateStoryRoute();
+    if (!service) throw new Error('Enable Connection Manager or choose Follow active in Role routing.');
+    const { prompt, systemPrompt, responseLength } = request;
+    return service.sendRequest(route.connectionProfileId,
+        [{ role: 'system', content: systemPrompt }, { role: 'user', content: prompt }],
+        responseLength, { signal, extractData: true, includePreset: true, presetName: route.presetName, validateStoryRoute },
+        temperaturePayload(route.temperature));
+}
+
+/** Keep the transform task with the selection's instructions on either transport. */
+export async function transformSelection({ kind, instruction = '', tone = '', value, start, end, signal, target = null }) {
+    preemptBackground();
+    if (busy || isInflight() || hostGenerating() || hostSwiping() || transformRequest) return '';
+    const context = ctx();
+    const source = target?.source ?? captureSource(context);
+    signal = signal ? AbortSignal.any([signal, source.signal]) : source.signal;
+    signal.throwIfAborted();
     const window = contextWindow(value, start, end);
     if (!window.selection.trim()) return '';
-    const service = await connectionService();
-    if (!service) {
-        console.warn('[Story Mode] Connection Manager is unavailable; the selection rewrite used the active connection.');
-        return null;
-    }
-    const request = {};
-    transformRequest = request;
-    const release = () => {
-        if (transformRequest === request) {
-            transformRequest = null;
-            refreshBusy();
-        }
+    const route = resolveRoleRoute(getSettings(), ROLE_SELECTION);
+    const checkActiveConnection = !route.connectionProfileId && context.guardActiveStoryRoute?.(() => {});
+    const full = getSettings().transformsUseFullContext;
+    if (full && route.connectionProfileId && !pageInspector) await preparePageInspector();
+    signal.throwIfAborted();
+    if (transformRequest) return '';
+    const availability = storyRewriteAvailability(target);
+    if (!availability.available) throw new Error(availability.reason);
+    const history = full && target ? context.chat.map(item => [item, item.mes, item.swipe_id ?? 0, Boolean(item.is_system), Boolean(item.extra?.mewmoryKeepHidden), Boolean(item.extra?.story_mode?.compacted)]) : null;
+    const contextMetadata = () => {
+        const { variables = {}, timedWorldInfo = {}, MacroEnhanced = {}, ...fields } = ctx().chatMetadata ?? {};
+        delete fields.lastInContextMessageId;
+        delete fields.tainted;
+        delete fields.integrity;
+        // Quiet compilation initializes these stores on first use, including Macro Enhanced's clock and generation count.
+        const { counters = {}, ...macro } = MacroEnhanced;
+        delete macro.version;
+        const counts = { ...counters };
+        delete counts.firstSeenAt;
+        delete counts.generations;
+        return JSON.stringify([fields, route.connectionProfileId ? variables : null, { sticky: {}, cooldown: {}, ...timedWorldInfo },
+            { frozen: {}, sticky: {}, daily: {}, rolls: {}, chatVars: {}, customMacros: [], pronouns: { user: '', char: '' }, ...macro },
+            { userMessages: 0, charMessages: 0, swipes: 0, ...counts }]);
     };
-    signal?.addEventListener('abort', release, { once: true });
+    const meta = history ? contextMetadata() : '';
+    const validateStoryRoute = captureRoleRoute(ctx, route, () => {
+        if (checkActiveConnection) checkActiveConnection();
+        assertCurrentSource(source, ctx());
+        if (target && (!rewriteTargetCurrent(target) || target.neighboursChanged?.())) throw new Error('The selected passage or its neighbours changed. Select it again.');
+        if (history && (history.length !== ctx().chat.length || history.some(([item, text, swipe, hidden, memory, compacted], index) =>
+            context.chat[index] !== item || item.mes !== text || (item.swipe_id ?? 0) !== swipe || Boolean(item.is_system) !== hidden
+            || Boolean(item.extra?.mewmoryKeepHidden) !== memory || Boolean(item.extra?.story_mode?.compacted) !== compacted))) throw new Error('The story changed. Select the passage again.');
+        if (history && meta !== contextMetadata()) throw new Error('The story prompt settings changed. Select the passage again.');
+        if (getSettings().transformsUseFullContext !== full || JSON.stringify(resolveRoleRoute(getSettings(), ROLE_SELECTION)) !== JSON.stringify(route)) throw new Error('The Selection route changed. Review the rewrite settings.');
+    });
+    const request = buildTransformPrompt(kind, { ...window, instruction, tone });
+    request.systemPrompt = [buildRoleSystem(ROLE_SELECTION), request.systemPrompt].filter(Boolean).join('\n\n');
+    if (full && route.connectionProfileId && !target) throw new Error('Select a saved passage before using story chat context.');
+    const reservation = {};
+    transformRequest = reservation;
+    const release = () => {
+        if (transformRequest !== reservation) return;
+        transformRequest = null;
+        refreshBusy();
+    };
+    signal.addEventListener('abort', release, { once: true });
     refreshBusy();
+    const { systemPrompt, prompt, responseLength } = request;
+    const info = { kind: 'selection', role: ROLE_SELECTION, ...route, prompt: [systemPrompt, prompt].join('\n\n'), chatKey: chatIdentity(), startedAt: Date.now() };
+    emitStudioRequest({ ...info, phase: 'start' });
     try {
-        const { systemPrompt, prompt, responseLength } = buildTransformPrompt(kind, { ...window, instruction, tone });
+        assertRoleRoute(ctx(), route);
+        signal.throwIfAborted();
+        const controls = { responseLength, signal, preserveReasoningBudget: true, ...temperaturePayload(route.temperature) };
         let raw;
-        const startedAt = Date.now();
-        const info = {
-            kind: 'selection', role: ROLE_SELECTION, connectionProfileId: route.connectionProfileId, presetName: route.presetName ?? null,
-            temperature: route.temperature ?? null, prompt: `${systemPrompt}\n\n${prompt}`, chatKey: chatIdentity(), startedAt,
-        };
-        emitStudioRequest({ ...info, phase: 'start' });
-        try {
-            // The role's temperature rides in the request body only; the saved preset keeps its own.
-            raw = await service.sendRequest(
-                route.connectionProfileId,
-                [{ role: 'system', content: systemPrompt }, { role: 'user', content: prompt }],
-                responseLength,
-                { signal, extractData: true, includePreset: true, presetName: route.presetName },
-                temperaturePayload(route.temperature),
-            );
-            emitStudioRequest({ ...info, phase: 'end', success: true, reply: replyText(raw), elapsedMs: Date.now() - startedAt });
-        } catch (error) {
-            emitStudioRequest({ ...info, phase: 'end', success: false, error: String(error?.message ?? error), elapsedMs: Date.now() - startedAt });
-            if (error?.message === 'Connection Manager is not available') {
-                console.warn('[Story Mode] Connection Manager is off; the selection rewrite used the active connection.');
-                return null;
-            }
-            if (/^Profile not found/u.test(String(error?.message ?? ''))) {
-                throw new Error('The saved connection for Selection Tools no longer exists. Pick another in Role Routing.');
-            }
-            throw error;
-        }
-        signal?.throwIfAborted();
-        const result = cleanTransformResult(replyText(raw), window.selection);
+        if (full) {
+            const { applySummaries, summariesBefore, summaryBlock } = await import('./compaction.js');
+            validateStoryRoute();
+            const options = { quietPrompt: info.prompt, skipWIAN: true, ...controls, validateStoryRoute };
+            if (route.connectionProfileId) {
+                const { backend, profile, sampler, instruct } = savedRewriteControls(context, route);
+                const controlSnapshot = JSON.stringify([profile, sampler, instruct]);
+                const evidence = await rewriteControlEvidence(profile, sampler, instruct);
+                validateStoryRoute();
+                options.validateStoryRoute = () => {
+                    validateStoryRoute();
+                    if (savePending?.()) throw new Error('Wait for the story to finish saving before rewriting.');
+                    const live = savedRewriteControls(ctx(), route);
+                    if (JSON.stringify([live.profile, live.sampler, live.instruct]) !== controlSnapshot) throw new Error('The saved Selection controls changed. Review Role routing.');
+                };
+                options.storyRewrite = { owner: source.handle, epoch: source.epoch, profileId: route.connectionProfileId,
+                    backend, presetName: route.presetName ?? '', temperature: route.temperature ?? null, controls: evidence,
+                    target: { index: target.index, start: target.start, end: target.end, selected: target.value.slice(target.start, target.end), swipe: target.message.swipe_id ?? 0 },
+                    summary: summaryBlock(summariesBefore(null)) };
+            } else applySummaries();
+            raw = await context.generateQuietPrompt(options);
+        } else if (route.connectionProfileId) raw = await runRoutedTransform(route, request, signal, validateStoryRoute);
+        else raw = await context.generateRaw({ systemPrompt, prompt, ...controls, validateStoryRoute });
+        validateStoryRoute();
+        signal.throwIfAborted();
+        const text = replyText(raw);
+        emitStudioRequest({ ...info, phase: 'end', success: true, reply: text, elapsedMs: Date.now() - info.startedAt });
+        const result = cleanTransformResult(text, window.selection);
         if (!result) return '';
-        const leading = window.selection.match(/^\s*/u)?.[0] ?? '';
-        const trailing = window.selection.match(/\s*$/u)?.[0] ?? '';
-        return `${leading}${result}${trailing}`;
+        return `${window.selection.match(/^\s*/u)[0]}${result}${window.selection.match(/\s*$/u)[0]}`;
+    } catch (error) {
+        emitStudioRequest({ ...info, phase: 'end', success: false, error: error.message, elapsedMs: Date.now() - info.startedAt });
+        throw error;
     } finally {
-        signal?.removeEventListener('abort', release);
+        signal.removeEventListener('abort', release);
         release();
     }
 }
@@ -1742,12 +2038,17 @@ function rememberSelectionChange(key, change) {
 }
 
 /** Forgets the undoable selection edits of a chat (it changed by hand, or closed). */
-export function clearSelectionHistory(key = chatIdentity()) {
+export function clearSelectionHistory(key = captureSource(ctx()).key) {
     selectionHistory.delete(key);
 }
 
+export function forgetSourceHistory() {
+    selectionHistory.clear();
+    redoByChat.clear();
+}
+
 export function canUndoSelectionEdit() {
-    return (selectionHistory.get(chatIdentity())?.length ?? 0) > 0;
+    return (selectionHistory.get(captureSource(ctx()).key)?.length ?? 0) > 0;
 }
 
 function clampRange(text, start, end) {
@@ -1757,9 +2058,67 @@ function clampRange(text, start, end) {
     return { from, to };
 }
 
-async function applySelectionEditUnlocked({ index, start, end, replacement, expected, record = true }) {
-    if (!await finishOpenEdit()) return null;
-    const action = { ...captureChat() };
+// Rebase the offsets and saved metadata lengths together. Older cuts without a
+// metadata snapshot still use the same mapping as the recorded continuations.
+function replacePassageRange(message, from, to, replacement) {
+    const cuts = getCuts(message);
+    const state = message.extra?.[EXTRA_KEY];
+    const delta = replacement.length - (to - from);
+    const offset = cut => cut >= to ? cut + delta : cut;
+    const removed = new Set(cuts.filter(cut => cut > from && cut < to));
+    // Deleting exactly between two cuts merges their offsets. Keep the earlier
+    // boundary and its original metadata recovery.
+    if (replacement.length === 0 && from < to && cuts.includes(from) && cuts.includes(to)) removed.add(to);
+    const survives = cut => !removed.has(cut) && (cut <= from || cut >= to);
+    const text = String(message.mes ?? '');
+    message.mes = text.slice(0, from) + replacement + text.slice(to);
+    if (cuts.length) {
+        const continuations = state.continuations ?? [];
+        const reasonings = state.reasonings ?? [];
+        const newCuts = cuts.filter(survives).map(offset);
+        const priorArrays = { cuts, reasonings, continuations };
+        const rebaseMetadata = meta => {
+            if (!meta?.story) return;
+            meta.story.fields = meta.story.fields.filter(([field]) => field !== 'revision');
+            for (const [key, length] of Object.entries(meta.story.lengths)) {
+                const entries = priorArrays[key];
+                if (entries) meta.story.lengths[key] = entries.slice(0, length).filter(item => survives(item.cut ?? item)).length;
+            }
+        };
+        if (state.continuations) state.continuations = continuations.filter(item => survives(item.cut)).map(item => {
+            const next = structuredClone(item);
+            next.cut = offset(item.cut);
+            next.revision = textRevision(message.mes.slice(0, next.cut));
+            rebaseMetadata(next.message);
+            rebaseMetadata(next.swipe);
+            return next;
+        });
+        if (state.reasonings) state.reasonings = reasonings.filter(item => survives(item.cut)).map(item => ({ ...item, cut: offset(item.cut) }));
+        setCuts(message, [...new Set(newCuts)]);
+    }
+    syncSwipe(message);
+}
+
+function passageHistory(message) {
+    const state = message.extra?.[EXTRA_KEY] ?? {};
+    return Object.fromEntries(['revision', 'cuts', 'continuations', 'reasonings']
+        .filter(key => Object.hasOwn(state, key)).map(key => [key, structuredClone(state[key])]));
+}
+
+function restorePassageHistory(message, history) {
+    if (!history) return;
+    const state = storyExtra(message);
+    for (const key of ['revision', 'cuts', 'continuations', 'reasonings']) {
+        if (Object.hasOwn(history, key)) state[key] = structuredClone(history[key]);
+        else delete state[key];
+    }
+    if (!Object.keys(state).length) delete message.extra[EXTRA_KEY];
+    syncSwipe(message);
+}
+
+async function applySelectionEditUnlocked({ index, start, end, replacement, expected, target, record = true, undoHistory = null }) {
+    const action = captureChat();
+    if (!await finishOpenEdit() || !isCurrentChat(action) || (target && !rewriteTargetCurrent(target))) return null;
     const message = action.chat[Number(index)];
     if (!message) return null;
     const before = String(message.mes ?? '');
@@ -1772,13 +2131,10 @@ async function applySelectionEditUnlocked({ index, start, end, replacement, expe
     const after = `${before.slice(0, from)}${text}${before.slice(to)}`;
     if (after === before) return null;
     const rollback = structuredClone(message);
-    // Cuts are read against the text they were recorded for, then moved past the edit.
-    const cuts = getCuts(message);
-    message.mes = after;
-    if (cuts.length) {
-        setCuts(message, adjustCuts(cuts, from, to, text.length) ?? []);
+    replacePassageRange(message, from, to, text);
+    if (undoHistory && sameMessage(passageHistory(rollback), undoHistory.after) && textRevision(after) === undoHistory.revision) {
+        restorePassageHistory(message, undoHistory.before);
     }
-    syncSwipe(message);
     const attempted = structuredClone(message);
     try {
         await saveChat(action);
@@ -1793,7 +2149,10 @@ async function applySelectionEditUnlocked({ index, start, end, replacement, expe
         await renderMessage(action, Number(index), message);
     }
     const change = { key: action.key, index: Number(index), start: from, end: from + text.length, removed, inserted: text };
-    if (record) rememberSelectionChange(action.key, change);
+    if (record) {
+        change.history = { before: passageHistory(rollback), after: passageHistory(attempted), revision: textRevision(before) };
+        rememberSelectionChange(action.key, change);
+    }
     return change;
 }
 
@@ -1803,8 +2162,8 @@ async function applySelectionEditUnlocked({ index, start, end, replacement, expe
  * With `expected`, nothing is applied unless the range still holds that text.
  * Resolves to the applied change, or null when nothing was applied.
  */
-export async function applySelectionEdit({ index, start, end, replacement, expected }) {
-    return locked(() => applySelectionEditUnlocked({ index, start, end, replacement, expected }));
+export async function applySelectionEdit({ index, start, end, replacement, expected, target }) {
+    return locked(() => applySelectionEditUnlocked({ index, start, end, replacement, expected, target }));
 }
 
 /**
@@ -1814,8 +2173,8 @@ export async function applySelectionEdit({ index, start, end, replacement, expec
  */
 async function applyBlockEditsUnlocked(edits) {
     if (!Array.isArray(edits) || edits.length === 0) return null;
-    if (!await finishOpenEdit()) return null;
-    const action = { ...captureChat() };
+    const action = captureChat();
+    if (!await finishOpenEdit() || !isCurrentChat(action)) return null;
     const drafts = new Map();
     const changes = [];
     for (const edit of edits) {
@@ -1827,21 +2186,23 @@ async function applyBlockEditsUnlocked(edits) {
         const text = String(edit.text ?? '');
         if (before.slice(from, to) !== String(edit.removed ?? '')) return null;
         drafts.set(index, `${before.slice(0, from)}${text}${before.slice(to)}`);
-        changes.push({ key: action.key, index, start: from, end: from + text.length, removed: before.slice(from, to), inserted: text, from, to });
+        changes.push({ key: action.key, index, start: from, end: from + text.length, removed: before.slice(from, to), inserted: text, from, to, undoHistory: edit.undoHistory });
     }
     const touched = [...drafts.keys()].map((index) => {
         const message = action.chat[index];
-        return { index, message, rollback: structuredClone(message), cuts: getCuts(message) };
+        return { index, message, rollback: structuredClone(message) };
     });
     for (const entry of touched) {
-        let cuts = entry.cuts;
         for (const change of changes) {
-            if (change.index !== entry.index || !cuts.length) continue;
-            cuts = adjustCuts(cuts, change.from, change.to, change.inserted.length) ?? [];
+            if (change.index !== entry.index) continue;
+            const before = passageHistory(entry.message);
+            const revision = textRevision(entry.message.mes);
+            replacePassageRange(entry.message, change.from, change.to, change.inserted);
+            if (change.undoHistory && sameMessage(before, change.undoHistory.after) && textRevision(entry.message.mes) === change.undoHistory.revision) {
+                restorePassageHistory(entry.message, change.undoHistory.before);
+            }
+            change.history = { before, after: passageHistory(entry.message), revision };
         }
-        entry.message.mes = drafts.get(entry.index);
-        if (entry.cuts.length) setCuts(entry.message, cuts);
-        syncSwipe(entry.message);
         entry.attempted = structuredClone(entry.message);
     }
     try {
@@ -1868,8 +2229,9 @@ async function applyBlockEditsUnlocked(edits) {
  */
 export async function applyManuscriptRevisions(revisions) {
     return locked(async () => {
-        if (!await finishOpenEdit()) return { applied: 0, results: [] };
-        const plan = planManuscriptRevisions(captureChat().chat, revisions);
+        const action = captureChat();
+        if (!await finishOpenEdit() || !isCurrentChat(action)) return { applied: 0, results: [] };
+        const plan = planManuscriptRevisions(action.chat, revisions);
         if (plan.edits.length === 0 || plan.results.some((result) => !result.applied)) {
             return { applied: 0, results: plan.results };
         }
@@ -1883,7 +2245,7 @@ export async function applyManuscriptRevisions(revisions) {
 /** Reverts a grouped change (newest edit first) in one save. */
 async function undoGroupedChange(change) {
     const reverse = [...change.group].reverse().map((edit) => ({
-        index: edit.index, from: edit.start, to: edit.end, text: edit.removed, removed: edit.inserted,
+        index: edit.index, from: edit.start, to: edit.end, text: edit.removed, removed: edit.inserted, undoHistory: edit.history,
     }));
     return applyBlockEditsUnlocked(reverse);
 }
@@ -1891,7 +2253,7 @@ async function undoGroupedChange(change) {
 /** Reverts the newest selection edit of this chat. Resolves to the reverted change, or null. */
 export async function undoSelectionEdit() {
     return locked(async () => {
-        const key = chatIdentity();
+        const key = captureSource(ctx()).key;
         const stack = selectionHistory.get(key) ?? [];
         while (stack.length > 0) {
             const change = stack.pop();
@@ -1917,7 +2279,7 @@ export async function undoSelectionEdit() {
             let reverted;
             try {
                 reverted = await applySelectionEditUnlocked({
-                    index: change.index, start: change.start, end: change.end, replacement: change.removed, expected: change.inserted, record: false,
+                    index: change.index, start: change.start, end: change.end, replacement: change.removed, expected: change.inserted, record: false, undoHistory: change.history,
                 });
             } catch (error) {
                 // The rewrite is still in place, so the same undo stays available.

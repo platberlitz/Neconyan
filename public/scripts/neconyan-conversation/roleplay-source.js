@@ -1,4 +1,4 @@
-export function getRoleplaySourceMessageRevision(message) {
+export function getRoleplaySourceMessageRevision(message, workflowName = '') {
     return JSON.stringify({
         id: message?.id ?? '',
         is_user: Boolean(message?.is_user),
@@ -6,6 +6,7 @@ export function getRoleplaySourceMessageRevision(message) {
         name: message?.name || '',
         original_avatar: message?.original_avatar || message?.extra?.original_avatar || message?.extra?.avatar || '',
         role: message?.role || '',
+        ...(workflowName === 'story.swipe' ? { swipeId: message?.swipe_id ?? 0, swipeCount: message?.swipes?.length ?? 1 } : {}),
     });
 }
 

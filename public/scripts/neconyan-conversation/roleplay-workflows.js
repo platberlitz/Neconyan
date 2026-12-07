@@ -1,4 +1,5 @@
 import { generationBlockedNotice } from '../generation-outcome-ui.js';
+import { withReadOnlyVariables } from '../variable-read-only.js';
 /**
  * Submit, observe and read back the server's named Roleplay workflows.
  *
@@ -112,7 +113,7 @@ function settleFinished(key, receipt) {
 /** The named vocabulary a control may ask for. The server owns the mapping. */
 export const ROLEPLAY_WORKFLOW_NAMES = Object.freeze([
     'roleplay.reply', 'roleplay.continue', 'roleplay.swipe', 'roleplay.correct',
-    'story.passage', 'guided.response', 'guided.swipe', 'guided.regenerate', 'guided.correction',
+    'story.passage', 'story.swipe', 'guided.response', 'guided.swipe', 'guided.regenerate', 'guided.correction',
     'deep-swipe.reply', 'deep-swipe.user',
 ]);
 
@@ -126,7 +127,7 @@ export const ROLEPLAY_WORKFLOW_NAMES = Object.freeze([
  */
 export const ROLEPLAY_WORKFLOW_ANCHORS = Object.freeze({
     'roleplay.reply': 'end', 'roleplay.continue': 'block', 'roleplay.swipe': 'assistant',
-    'roleplay.correct': 'assistant', 'story.passage': 'block',
+    'roleplay.correct': 'assistant', 'story.passage': 'block', 'story.swipe': 'assistant',
     'guided.response': 'end', 'guided.swipe': 'assistant', 'guided.regenerate': 'assistant', 'guided.correction': 'assistant',
     'deep-swipe.reply': 'chosen', 'deep-swipe.user': 'chosen',
 });
@@ -178,10 +179,10 @@ export function finalModelMessageIndex() {
     return null;
 }
 
-function messageRevisionAt(index) {
+function messageRevisionAt(index, name) {
     const message = chat[index];
     if (!message) throw new Error('The message this workflow answers is no longer in the chat.');
-    return getRoleplaySourceMessageRevision(message);
+    return getRoleplaySourceMessageRevision(message, name);
 }
 
 /**
@@ -273,14 +274,22 @@ export function activeDoomsEnhancementSuite() {
     return null;
 }
 
+/** Check browser-only hooks and prompt macros before a saved Story rewrite is offered. */
+export function storyRewriteInterceptorIssue() {
+    if (activeDoomsEnhancementSuite()) return 'Doom’s Enhancement Suite changes this story prompt in the browser.';
+    if (activeGenerationInterceptors().some(({ key }) => !['DialogueColorsInterceptor', 'vectors_rearrangeChat'].includes(key))) {
+        return 'A live generation interceptor changes this story prompt in the browser.';
+    }
+    return '';
+}
+
+export function previewStoryPageText(value) {
+    return String(value).includes('{{') ? withReadOnlyVariables(() => resolvePageText(value)) : value;
+}
+
 /**
- * The prompt additions only this page knows about (a Dialogue Colours instruction,
- * a /inject note, a summary), resolved exactly as the browser prompt would have
- * used them. The server rebuilds everything else itself. Returns null when any
- * addition cannot be carried faithfully, so the caller keeps the browser path
- * instead of silently generating without it. Each refusal logs one DEBUG line
- * naming the workflow and the refusing condition; a caller that is only probing
- * the decision can pass a collector to take the reason instead of a log line.
+ * The prompt additions only this page knows about, resolved as the browser uses them.
+ * Null means this workflow cannot carry a page contribution faithfully.
  */
 export async function capturePagePrompts(name, collector = null) {
     const refuse = label => {
@@ -306,7 +315,7 @@ export async function capturePagePrompts(name, collector = null) {
         if (!entry || typeof entry.value !== 'string' || !entry.value.trim()) continue;
         if (Number(entry.position) === -1) continue;
         if (SERVER_PROMPT_KEYS.has(key) || SERVER_PROMPT_PREFIXES.some(prefix => key.startsWith(prefix))) continue;
-        if (name === 'story.passage' && (key === STORY_RULES_KEY || key === STORY_DIRECTION_KEY)) continue;
+        if ((name === 'story.passage' || name === 'story.swipe') && (key === STORY_RULES_KEY || key === STORY_DIRECTION_KEY)) continue;
         if (POLICY_PROMPT_PREFIXES.some(prefix => key.startsWith(prefix))) return refuse('policy-prefix');
         if (entry.scan) return refuse('scan');
         if (typeof entry.filter === 'function') {
@@ -439,17 +448,17 @@ export function captureBrowserMacros() {
 }
 
 /** The one place that turns a generation type into the named workflow the server owns. */
-export function roleplayWorkflowNameFor(type, { quiet = false } = {}) {
+export function roleplayWorkflowNameFor(type, { quiet = false, storySwipe = false } = {}) {
     if (quiet) return null;
     if (type === 'normal') return 'roleplay.reply';
-    if (type === 'swipe') return 'roleplay.swipe';
+    if (type === 'swipe') return storySwipe && storyPrompt() ? 'story.swipe' : 'roleplay.swipe';
     if (type === 'regenerate') return 'roleplay.correct';
     if (type === 'continue') return storyPrompt() ? 'story.passage' : 'roleplay.continue';
     return null;
 }
 
 function workflowIntent(name) {
-    return name === 'story.passage' ? { prompt: storyPrompt() } : {};
+    return name === 'story.passage' || name === 'story.swipe' ? { prompt: storyPrompt() } : {};
 }
 
 function createKey(name) {
@@ -1308,20 +1317,20 @@ async function acknowledgedSettingsRevision({ force = false } = {}) {
 }
 
 /**
- * The saved connection a Story passage reads. Only `story.passage` may carry one,
- * and only a named profile makes the route real: a bare preset or role is dropped.
+ * A Story passage or swipe can use a saved connection, or a per-request
+ * temperature on the active connection. A bare preset or role is dropped.
  * The server reads the profile without changing anything the page has selected.
  * A role's temperature travels only as a finite number from 0 to 2; anything else
  * keeps the profile's own temperature.
  */
 export function storyConnectionFields(name, { connectionProfileId, presetName, connectionRole, temperature } = {}) {
-    if (name !== 'story.passage') return {};
+    if (name !== 'story.passage' && name !== 'story.swipe') return {};
     const profileId = typeof connectionProfileId === 'string' ? connectionProfileId.trim() : '';
-    if (!profileId) return {};
     const preset = typeof presetName === 'string' ? presetName.trim() : '';
     const role = typeof connectionRole === 'string' ? connectionRole.trim() : '';
     const roleTemperature = typeof temperature === 'number' && Number.isFinite(temperature) && temperature >= 0 && temperature <= 2
         ? temperature : null;
+    if (!profileId) return roleTemperature === null ? {} : { temperature: roleTemperature };
     return {
         connectionProfileId: profileId,
         ...(preset ? { presetName: preset } : {}),
@@ -1335,7 +1344,9 @@ export function storyConnectionFields(name, { connectionProfileId, presetName, c
  * looking at is the message the server anchors its write to, and an uncertain
  * response keeps the whole payload so an identical retry cannot duplicate it.
  */
-export async function submitRoleplayWorkflow({ name, intent: named = {}, page = [], messageIndex = null, maxTokens = 0, account = getCurrentUserHandle(), mewmoryCatchUpOverride, connectionProfileId = null, presetName = null, connectionRole = null, temperature = null }) {
+export async function submitRoleplayWorkflow({ name, intent: named = {}, page = [], messageIndex = null, maxTokens = 0, account = getCurrentUserHandle(), mewmoryCatchUpOverride, connectionProfileId = null, presetName = null, connectionRole = null, temperature = null, validateStoryRoute = null, getStoryControls = null }) {
+    validateStoryRoute?.();
+    if (validateStoryRoute && connectionProfileId && name !== 'story.passage' && name !== 'story.swipe') throw new Error('The selected connection requires a Story passage.');
     const intent = Array.isArray(page) && page.length ? { ...named, page } : named;
     const anchorKind = ROLEPLAY_WORKFLOW_ANCHORS[name];
     if (!anchorKind) throw new Error(`Unknown named Roleplay workflow: ${name}`);
@@ -1347,10 +1358,14 @@ export async function submitRoleplayWorkflow({ name, intent: named = {}, page = 
             : anchorKind === 'block' ? finalBlockMessageIndex() : finalModelMessageIndex();
     if (!Number.isSafeInteger(anchorIndex) || anchorIndex < 0) throw new Error('The saved Roleplay chat has no message to answer.');
     const connection = storyConnectionFields(name, { connectionProfileId, presetName, connectionRole, temperature });
+    if (getStoryControls && connection.connectionProfileId) {
+        connection.storyControls = await getStoryControls();
+        validateStoryRoute?.();
+    }
     const restore = beginRoleplayReplacement(name, anchorIndex,
         () => account === getCurrentUserHandle() && matchesCurrentWorkflowLocator(locator));
     try {
-        const accepted = await submitRoleplayWorkflowRequest({ name, intent, locator, anchorIndex, chosen, maxTokens, account, mewmoryCatchUpOverride, connection });
+        const accepted = await submitRoleplayWorkflowRequest({ name, intent, locator, anchorIndex, chosen, maxTokens, account, mewmoryCatchUpOverride, connection, validateStoryRoute });
         void accepted.finished.then(restore);
         return accepted;
     } catch (error) {
@@ -1364,33 +1379,35 @@ function preloadRoleplayPreview() {
     void import('./roleplay-preview.js').catch(() => {});
 }
 
-async function submitRoleplayWorkflowRequest({ name, intent, locator, anchorIndex, chosen, maxTokens, account, mewmoryCatchUpOverride, connection = {} }) {
+async function submitRoleplayWorkflowRequest({ name, intent, locator, anchorIndex, chosen, maxTokens, account, mewmoryCatchUpOverride, connection = {}, validateStoryRoute = null }) {
     preloadRoleplayPreview();
     const stamp = roleplayAccountStamp().account;
     const signature = JSON.stringify([account, name, intent, anchorIndex, chosen, maxTokens, locator, stamp, mewmoryCatchUpOverride, connection]);
     const known = pending.get(account);
-    const browserMacros = captureBrowserMacros();
-    let payload = known?.signature === signature ? known.payload : {
-        key: createKey(name),
-        name,
-        intent,
-        ...connection,
-        // An uncertain submission reuses its capture and key, even if the page changed.
-        bundledMacros: await captureBundledMacros(),
-        ...(browserMacros.length ? { browserMacros } : {}),
-        source: { locator },
-        anchor: { messageIndex: anchorIndex, chosen },
-        messageRevision: messageRevisionAt(anchorIndex),
-        account: stamp,
-        acknowledgement: { account, settingsRevision: await acknowledgedSettingsRevision() },
-        ...(mewmoryCatchUpOverride ? { mewmoryCatchUpOverride } : {}),
-        ...(Number(maxTokens) > 0 ? { maxTokens: Number(maxTokens) } : {}),
-    };
-    pending.set(account, { signature, payload });
-    // Registered before the request, so a workflow that finishes before the
-    // response is read still resolves the caller's wait.
-    const finished = awaitFinished(payload.key);
+    let payload = known?.signature === signature ? known.payload : null;
+    if (!payload) {
+        const browserMacros = captureBrowserMacros();
+        const bundledMacros = await captureBundledMacros();
+        validateStoryRoute?.();
+        const messageRevision = messageRevisionAt(anchorIndex, name);
+        const settingsRevision = await acknowledgedSettingsRevision();
+        validateStoryRoute?.();
+        payload = {
+            key: createKey(name), name, intent, ...connection, bundledMacros,
+            ...(browserMacros.length ? { browserMacros } : {}),
+            source: { locator }, anchor: { messageIndex: anchorIndex, chosen }, messageRevision,
+            account: stamp, acknowledgement: { account, settingsRevision },
+            ...(mewmoryCatchUpOverride ? { mewmoryCatchUpOverride } : {}),
+            ...(Number(maxTokens) > 0 ? { maxTokens: Number(maxTokens) } : {}),
+        };
+    }
+    validateStoryRoute?.();
     await saveChatConditional({ throwOnError: true, account, skipUnchanged: true });
+    validateStoryRoute?.();
+    // Register before dispatch so an immediate receipt is observed. Keep the captured
+    // key and payload from the first dispatched request if its acknowledgement is lost.
+    const finished = awaitFinished(payload.key);
+    pending.set(account, { signature, payload });
     let accepted;
     try {
         accepted = await postSubmission(payload, account);
@@ -1401,7 +1418,9 @@ async function submitRoleplayWorkflowRequest({ name, intent, locator, anchorInde
             if (error.body?.code !== 'roleplay_settings_ack_required') pending.delete(account);
         }
         if (error.body?.code === 'roleplay_settings_ack_required') {
+            validateStoryRoute?.();
             const retry = { ...payload, acknowledgement: { account, settingsRevision: await acknowledgedSettingsRevision({ force: true }) } };
+            validateStoryRoute?.();
             pending.set(account, { signature, payload: retry });
             accepted = await postSubmission(retry, account);
         } else {
@@ -1619,7 +1638,8 @@ export async function submitRoleplayGroupTurn({ groupId, forcedAvatars, generati
  * paid call this migration must never make, so a refused call still returns a
  * result and the host never generates a second time.
  */
-export async function runNativeRoleplayGeneration(type, { committed = false, page = null, maxOutputTokens = 0, signal = null, skipNativeRoleplay = false, mewmoryCatchUpOverride, connectionProfileId = null, presetName = null, connectionRole = null, temperature = null } = {}) {
+export async function runNativeRoleplayGeneration(type, { committed = false, page = null, maxOutputTokens = 0, signal = null, skipNativeRoleplay = false, mewmoryCatchUpOverride, connectionProfileId = null, presetName = null, connectionRole = null, temperature = null, validateStoryRoute = null, storySwipe = false, getStoryControls = null } = {}) {
+    validateStoryRoute?.();
     const refuse = () => {
         globalThis.toastr?.error?.('A Roleplay workflow is already running.', 'Nothing was generated');
         return { native: true, name: null, key: null, jobId: null, state: 'refused', result: null, refused: true };
@@ -1629,7 +1649,8 @@ export async function runNativeRoleplayGeneration(type, { committed = false, pag
         logRoleplayRefusal({ type, reason: 'busy' });
         return committed ? refuse() : null;
     }
-    const name = roleplayWorkflowNameFor(type);
+    const name = roleplayWorkflowNameFor(type, { storySwipe });
+    if (validateStoryRoute && connectionProfileId && name !== 'story.passage' && name !== 'story.swipe') throw new Error('The selected connection requires a Story passage.');
     if (!name) return null;
     if (!isNativeRoleplayWorkflowReady()) {
         logRoleplayRefusal({ type, reason: 'not-ready' });
@@ -1669,6 +1690,8 @@ export async function runNativeRoleplayGeneration(type, { committed = false, pag
         let override = mewmoryCatchUpOverride;
         let firstAttempt = true;
         for (;;) {
+            validateStoryRoute?.();
+            if (connectionProfileId && roleplayWorkflowNameFor(type, { storySwipe }) !== name) throw new Error('The Story workflow changed.');
             stopRequested = false;
             leftChat = false;
             const detached = new Promise(resolve => { detach = resolve; });
@@ -1691,7 +1714,7 @@ export async function runNativeRoleplayGeneration(type, { committed = false, pag
             try {
                 accepted = await submitRoleplayWorkflow({ name, intent: workflowIntent(name), page: prompts,
                     maxTokens: Number(maxOutputTokens) > 0 ? Number(maxOutputTokens) : 0, mewmoryCatchUpOverride: override,
-                    connectionProfileId, presetName, connectionRole, temperature });
+                    connectionProfileId, presetName, connectionRole, temperature, validateStoryRoute, getStoryControls });
                 currentJobId = accepted.jobId ?? null;
                 if (stopRequested) onStop();
                 firstAttempt = false;

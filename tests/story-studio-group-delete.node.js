@@ -20,7 +20,7 @@ async function server(t, f) {
     t.after(() => new Promise(resolve => { listening.closeAllConnections(); listening.close(resolve); }));
     const base = `http://127.0.0.1:${listening.address().port}/api`;
     return async (route, body) => {
-        const response = await fetch(base + route, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        const response = await fetch(base + route, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Neconyan-Account': f.scope.owner }, body: JSON.stringify(body) });
         const text = await response.text();
         let json = null;
         try { json = JSON.parse(text); } catch { /* status-only responses */ }
@@ -32,7 +32,8 @@ const sidecar = (f, locator) => storyStudioSidecarPath(f.scope.directories, norm
 
 /** Saves through the route with the identity the Story Mode client modules send. */
 async function save(post, identity, id) {
-    const result = await post('/story-studio/state/save', { ...identity, patch: { archive: [{ id }] } });
+    const read = await post('/story-studio/state/get', identity);
+    const result = await post('/story-studio/state/save', { ...identity, expectedRevisions: read.body.state.revisions, patch: { archive: [{ id, text: 'Group passage' }] } });
     assert.equal(result.status, 200, JSON.stringify(result.body));
 }
 
@@ -48,7 +49,7 @@ test('a client identity with a groupId saves under the group scope', async t => 
     assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).archive[0].id, 'from-Nova.png');
     assert.equal(fs.existsSync(path.join(f.scope.directories.root, 'story-studio', 'character')), false, 'no character sidecar is written for a group chat');
     const read = await post('/story-studio/state/get', { chatId: 'Source', avatar: '', groupId: 'group' });
-    assert.deepEqual(read.body.state.archive, [{ id: 'from-Nova.png' }]);
+    assert.deepEqual(read.body.state.archive, [{ id: 'from-Nova.png', text: 'Group passage' }]);
     const solo = await post('/story-studio/state/get', { chatId: 'Source', avatar: 'Nova.png', groupId: '' });
     assert.deepEqual(solo.body.state.archive, [], 'an empty groupId is a character chat');
 });

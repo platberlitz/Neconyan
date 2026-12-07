@@ -4676,7 +4676,7 @@ export async function importGroupChat(formData, options = {}) {
  * @param {{throwOnError?: boolean}} [options] Additional save options
  * @returns {Promise<boolean>} Promise that resolves to whether the group chat was saved
  */
-export async function saveGroupBookmarkChat(groupId, name, metadata, mesId, chatData = undefined, { throwOnError = false } = {}) {
+export async function saveGroupBookmarkChat(groupId, name, metadata, mesId, chatData = undefined, { throwOnError = false, createOnly = false } = {}) {
     const group = groups.find(x => x.id === groupId);
 
     if (!group) {
@@ -4704,7 +4704,7 @@ export async function saveGroupBookmarkChat(groupId, name, metadata, mesId, chat
         token = beginRoleplaySave({ group: true, chat: name }, { operationKey: uuidv4(), create: true });
         const payload = { id: name, chat: [chatHeader, ...trimmedChat] };
         let response = await saveRoleplayChatRequest(token, payload);
-        if (!response.ok && response.data?.error === 'integrity' && response.data.roleplay?.source) {
+        if (!createOnly && !response.ok && response.data?.error === 'integrity' && response.data.roleplay?.source) {
             const confirmation = await Popup.show.input(t`A chat with this name already exists.`, t`Enter OVERWRITE to replace it.`, '');
             if (confirmation === 'OVERWRITE') {
                 confirmRoleplayOverwrite(token, uuidv4());

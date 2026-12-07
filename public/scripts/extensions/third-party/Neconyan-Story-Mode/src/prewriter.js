@@ -6,6 +6,7 @@
  * prose model as the one-off direction and clears it once the passage lands. The brief and the
  * writer's choices live in `chat_metadata.story_mode.prewriter`; nothing here touches settings.
  */
+import { captureSource, assertCurrentSource } from './state-contract.js';
 import * as api from './api.js';
 import { button, h } from './dom.js';
 import { summaryDigest } from './compaction.js';
@@ -148,6 +149,7 @@ export function formatAnswers(questions = [], answers = []) {
 // ---------------------------------------------------------------- brief
 
 export async function draftBrief({ direction = '', questions = [], answers = [], level, signal } = {}) {
+    const source = captureSource(api.ctx());
     const chosen = BRIEF_LEVELS.includes(level) ? level : getPrewriter().level;
     const state = requestState({ role: 'prewriter', direction });
     const reply = await api.runRoleRequest(PREWRITER_REQUEST.role, {
@@ -161,6 +163,8 @@ export async function draftBrief({ direction = '', questions = [], answers = [],
         responseLength: BRIEF_LENGTHS[chosen],
         signal,
     });
+    assertCurrentSource(source, api.ctx());
+    signal?.throwIfAborted();
     const brief = cleanBrief(reply);
     if (!brief) throw new Error('The Prewriter sent back an empty brief. Try again or write one yourself.');
     await savePrewriter({ activeBrief: brief, level: chosen });
@@ -179,11 +183,14 @@ export function briefDirection(brief) {
  * saved brief once the passage arrives. Resolves to whether a passage was written.
  */
 export async function writeFromBrief({ brief, ...options } = {}) {
+    const source = captureSource(api.ctx());
     const value = cleanBrief(brief ?? getPrewriter().activeBrief);
     if (!value) throw new Error('Write or draft a brief first.');
     if (brief !== undefined && value !== getPrewriter().activeBrief) await setActiveBrief(value);
+    assertCurrentSource(source, api.ctx());
     const success = await api.continueStory({ ...options, direction: briefDirection(value), kind: 'continue' });
-    if (success) await clearActiveBrief();
+    assertCurrentSource(source, api.ctx());
+    if (success && getPrewriter().activeBrief === value) await clearActiveBrief();
     return success;
 }
 
@@ -307,6 +314,7 @@ export function renderPrewriterPanel(container, hooks = {}) {
     }
 
     async function commit(patch) {
+        if (disposed) return;
         try {
             state = await savePrewriter(patch);
         } catch (error) {

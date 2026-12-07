@@ -10,6 +10,7 @@
  * This module is browser-only: it imports the running app's live globals.
  * The server never imports it; it builds env.extra itself.
  */
+import { promptChatOr } from '../../prompt-chat-view.js';
 import { chat_metadata, main_api, getCurrentChatId, getMaxPromptTokens, getMaxContextTokens, getMaxResponseTokens, extension_prompts, chat, characters } from '../../../script.js';
 import { power_user } from '../../power-user.js';
 import { parseMesExamples } from '../../../script.js';
@@ -64,10 +65,11 @@ function buildBrowserVariables() {
  * @returns {{ chat: any[], chatMessageIds?: number[] }}
  */
 function buildBrowserChat() {
-    const visible = filterGroupPromptMessages(chat);
-    if (visible === chat || visible.length === chat.length) return { chat: visible };
+    const messages = promptChatOr(chat);
+    const visible = filterGroupPromptMessages(messages);
+    if (visible === messages || visible.length === messages.length) return { chat: visible };
     const chatMessageIds = [];
-    chat.forEach((message, index) => {
+    messages.forEach((message, index) => {
         if (isGroupPromptMessageVisible(message)) chatMessageIds.push(index);
     });
     return { chat: visible, chatMessageIds };

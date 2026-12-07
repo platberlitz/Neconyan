@@ -5,6 +5,7 @@
  * hover bar on a passage, the inline Whole-Passage Refine and the hand-edit snapshots.
  */
 
+import { captureSource, sourceIsCurrent } from './state-contract.js';
 import * as api from './api.js';
 import { BODY_CLASS, EXTRA_KEY, isManuscriptBlock } from './core.js';
 import { diffStats, diffWords, renderDiffSegments } from './diff.js';
@@ -146,7 +147,7 @@ export function applyManualSnapshot(message, previousText, nextText, { at = Date
 }
 
 /** The passage with up to two neighbouring passages each side, for a whole-passage rewrite. */
-export function refineWindow(chat, mesId, count = 2) {
+export function refineWindow(chat, mesId, count = 2, context = {}) {
     const list = Array.isArray(chat) ? chat : [];
     const text = String(list[mesId]?.mes ?? '');
     const pick = (from, step) => {
@@ -154,7 +155,7 @@ export function refineWindow(chat, mesId, count = 2) {
         for (let i = from; i >= 0 && i < list.length && out.length < count; i += step) {
             const block = list[i];
             const value = String(block?.mes ?? '').trim();
-            if (isManuscriptBlock(block) && value) out.push(value);
+            if (api.rewriteVisible(block, context) && value) out.push(value);
         }
         return out;
     };
@@ -210,12 +211,24 @@ function emitUpdated(mesId) {
     }
 }
 
-async function commit(mesId, message) {
+async function commit(mesId, message, before, announce = true) {
     const context = api.ctx();
-    context.updateMessageBlock?.(mesId, message);
-    api.clearSelectionHistory();
-    await context.saveChat?.();
-    emitUpdated(mesId);
+    const owner = captureSource(context);
+    const attempted = structuredClone(message);
+    try {
+        if (await context.saveChat({ throwOnError: true }) !== true) throw new Error('The version could not be saved.');
+    } catch (error) {
+        if (context.chat[mesId] === message) {
+            api.restoreMessage(message, before, attempted);
+        }
+        throw error;
+    }
+    if (!sourceIsCurrent(owner, api.ctx()) || api.ctx().chat[mesId] !== message) throw new Error('The story changed while saving the version.');
+    if (announce) {
+        context.updateMessageBlock?.(mesId, message);
+        api.clearSelectionHistory();
+        emitUpdated(mesId);
+    }
 }
 
 /**
@@ -226,12 +239,14 @@ export async function recordManualEditSnapshot(mesId, previousText, nextText) {
     if (!api.getSettings().autoSnapshotEdits) return false;
     const message = chat()[mesId];
     if (!isManuscriptBlock(message) || String(message.mes ?? '') !== String(nextText ?? '')) return false;
+    const before = structuredClone(message);
     const index = applyManualSnapshot(message, previousText, nextText);
     if (index < 0) return false;
     try {
-        await api.ctx().saveChat?.();
+        await commit(mesId, message, before, false);
     } catch (error) {
-        console.warn('[Story Mode] Could not save the snapshot version.', error);
+        api.toast('error', error.message);
+        return false;
     }
     refreshPassageBar();
     return true;
@@ -240,16 +255,21 @@ export async function recordManualEditSnapshot(mesId, previousText, nextText) {
 /** Shows the next (`step` 1) or previous (-1) version of a passage. */
 export async function stepVariation(mesId, step) {
     if (api.isBusy()) return false;
-    if (!await api.finishOpenEdit()) return false;
-    const message = chat()[mesId];
+    const owner = captureSource(api.ctx());
+    const message = owner.chat[mesId];
+    const revision = JSON.stringify(message);
+    if (!await api.finishOpenEdit() || !sourceIsCurrent(owner, api.ctx())
+        || chat()[mesId] !== message || JSON.stringify(message) !== revision) return false;
     const { index, count } = variationState(message);
     if (!message || count < 2) return false;
     const target = (index + step + count) % count;
+    const before = structuredClone(message);
     if (!selectVariation(message, target)) return false;
     try {
-        await commit(mesId, message);
+        await commit(mesId, message, before);
     } catch (error) {
         api.toast('error', error?.message || 'The version could not be saved.');
+        return false;
     }
     refreshPassageBar();
     return true;
@@ -312,12 +332,14 @@ function renderRefine() {
     node.append(head);
 
     const running = Boolean(refine.controller);
+    const { available, reason } = api.storyRewriteAvailability(refine.target);
     const chips = h('div', 'sbstory-refine-chips', '', { role: 'group', 'aria-label': 'Quick instructions' });
     for (const chip of REFINE_CHIPS) {
         chips.append(button(chip.label, {
             className: 'sbstory-refine-chip',
             title: chip.instruction,
-            disabled: running,
+            disabled: running || !available,
+            attrs: { 'aria-describedby': 'sbstory-refine-status' },
             pressed: refine.choice === chip.id,
             onClick: () => runRefine(chip.id),
         }));
@@ -349,12 +371,13 @@ function renderRefine() {
     custom.append(input, button('Refine', {
         className: 'sbstory-refine-run',
         title: 'Rewrite the whole passage with this instruction',
-        disabled: running,
+        disabled: running || !available,
+        attrs: { 'aria-describedby': 'sbstory-refine-status' },
         onClick: () => runRefine(input.value),
     }));
     node.append(custom);
 
-    const status = h('div', 'sbstory-refine-status', refine.status ?? '', { role: 'status', 'aria-live': 'polite' });
+    const status = h('div', 'sbstory-refine-status', reason || refine.status || '', { id: 'sbstory-refine-status', role: 'status', 'aria-live': 'polite' });
     if (running) {
         status.append(button('Stop', { className: 'sbstory-refine-stop', title: 'Stop waiting for the rewrite', onClick: () => stopRefine() }));
     }
@@ -368,8 +391,9 @@ export function openPassageRefine(mesId, prefillInstruction = '') {
     const id = Number(mesId);
     const message = chat()[id];
     if (!isManuscriptBlock(message)) return false;
-    if (refine && refine.mesId !== id) closePassageRefine();
-    refine ??= { mesId: id, custom: '', status: '', result: '', controller: null };
+    if (refine && (refine.mesId !== id || refine.message !== message || !sourceIsCurrent(refine.owner, api.ctx()))) closePassageRefine();
+    refine ??= { mesId: id, owner: captureSource(api.ctx()), message, custom: '', status: '', result: '', controller: null,
+        target: api.captureRewriteTarget({ index: id, start: 0, end: String(message.mes ?? '').length, surface: 'refine' }) };
     renderRefine();
     if (!refine) return false;
     const prefill = String(prefillInstruction ?? '').trim();
@@ -395,7 +419,7 @@ export function closePassageRefine() {
 
 function stopRefine() {
     if (!refine?.controller) return;
-    refine.controller.abort();
+    refine.controller.abort('user-stop');
     refine.controller = null;
     api.setTransformBusy(false);
     refine.status = 'Stopped. The passage is unchanged.';
@@ -404,6 +428,7 @@ function stopRefine() {
 
 async function runRefine(choice) {
     if (!refine || refine.controller) return;
+    if (!api.storyRewriteAvailability(refine.target).available) { renderRefine(); return; }
     const instruction = refineInstruction(choice);
     if (!instruction) {
         refine.status = 'Write an instruction first.';
@@ -433,9 +458,10 @@ async function runRefine(choice) {
     api.setTransformBusy(true);
     renderRefine();
     try {
-        const window = refineWindow(chat(), request.mesId);
-        const result = await api.transformSelection({ kind: 'refine', instruction, tone: '', ...window, signal });
-        if (refine !== request || signal.aborted) return;
+        const window = refineWindow(chat(), request.mesId, 2, api.ctx());
+        request.target.neighboursChanged = () => refineWindow(chat(), request.mesId, 2, api.ctx()).value !== window.value;
+        const result = await api.transformSelection({ kind: 'refine', instruction, tone: '', ...window, target: request.target, signal });
+        if (refine !== request || signal.aborted || !api.rewriteTargetCurrent(request.target)) return;
         request.result = String(result ?? '');
         request.status = request.result.trim() ? '' : 'Nothing came back. Try again.';
     } catch (error) {
@@ -452,19 +478,22 @@ async function runRefine(choice) {
 async function acceptRefine() {
     const request = refine;
     if (!request?.result?.trim() || request.controller) return;
-    if (!await api.finishOpenEdit()) return;
-    const message = chat()[request.mesId];
-    if (!message || String(message.mes ?? '') !== request.source) {
+    const message = request.message;
+    const revision = JSON.stringify(message);
+    if (!api.rewriteTargetCurrent(request.target) || !await api.finishOpenEdit()) return;
+    if (refine !== request || !sourceIsCurrent(request.owner, api.ctx()) || chat()[request.mesId] !== message) return;
+    if (JSON.stringify(message) !== revision || String(message.mes ?? '') !== request.source) {
         request.status = 'The passage changed while you were waiting. Try again.';
         request.result = '';
         renderRefine();
         return;
     }
+    const before = structuredClone(message);
     const index = appendVariation(message, request.result, { source: 'refine', note: request.label });
     selectVariation(message, index);
     closePassageRefine();
     try {
-        await commit(request.mesId, message);
+        await commit(request.mesId, message, before);
     } catch (error) {
         api.toast('error', error?.message || 'The new version could not be saved.');
     }
@@ -628,6 +657,7 @@ export function mountVariations() {
     if (listeners) return;
     listeners = new AbortController();
     const { signal } = listeners;
+    globalThis.addEventListener?.('sbstory:role-routing-changed', renderRefine, { signal });
     const show = (event) => {
         if (event.type === 'pointerover' && event.pointerType !== 'mouse') return;
         const mesId = eligible(fromEvent(event));

@@ -3,6 +3,27 @@ export { getNanoGptReasoningCapabilities, checkNanoGptReasoningEffort } from './
 
 export const REVERSE_PROXY_SUPPORTED_SOURCES = ['claude', 'openai', 'openai_responses', 'mistralai', 'makersuite', 'vertexai', 'deepseek', 'xai', 'zai', 'moonshot'];
 
+const storyRouteFields = {
+    azure_openai: ['azure_base_url', 'azure_deployment_name', 'azure_api_version'],
+    custom: ['custom_url', 'custom_include_body', 'custom_exclude_body', 'custom_include_headers'],
+    vertexai: ['vertexai_region', 'vertexai_auth_mode', 'vertexai_express_project_id'],
+    workers_ai: ['workers_ai_account_id'],
+    openrouter: ['openrouter_providers', 'openrouter_allow_fallbacks', 'openrouter_quantizations', 'openrouter_service_tier', 'openrouter_use_fallback'],
+    nanogpt: ['nanogpt_provider', 'nanogpt_allowed_providers', 'nanogpt_ignored_providers', 'nanogpt_service_tier', 'nanogpt_payg_override'],
+    zai: ['zai_endpoint'],
+    minimax: ['minimax_endpoint'],
+    siliconflow: ['siliconflow_endpoint'],
+    linkapi: ['linkapi_endpoint'],
+};
+
+/** Private, transient comparison for a guarded Story action. Never serialize this material to a job or log. */
+export function storyProviderDestination(selection, settings) {
+    const fields = storyRouteFields[selection.source] ?? [];
+    const values = fields.map(key => settings[key]);
+    if (selection.api === 'openai' && REVERSE_PROXY_SUPPORTED_SOURCES.includes(selection.source)) values.push(settings.reverse_proxy);
+    return values;
+}
+
 export function resolveChatReasoningEffort(settings, model, modelList, metadata = settings.model_sampler_metadata, route = getNativeReasoningRoute(settings)) {
     const source = settings.chat_completion_source;
     let effort = resolveKnownInvalidNoneEffort({ effort: settings.reasoning_effort, source, model, metadata, route });

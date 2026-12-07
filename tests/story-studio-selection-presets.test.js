@@ -19,7 +19,7 @@ import {
     versionLabel,
     workshopPayload,
 } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/selection.js';
-import { changeBinding, presetCommand, profileCommand, profileOptions, routingRows, slashQuote, switchLabel } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/presets.js';
+import { changeBinding, presetCommand, profileCommand, profileOptions, rolePickerOptions, routingRows, slashQuote, switchLabel } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/presets.js';
 import { FOLLOW_ACTIVE_LABEL, ROLE_BEATS, ROLE_CONTINUATION, ROLE_DEFINITIONS, ROLE_SELECTION, ROLE_WORKSHOP, normalizeRoleBindings, resolveRoleRoute } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/routing.js';
 import { buildTransformPrompt, DEFAULT_SETTINGS, POV_OPTIONS, TRANSFORMS } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/core.js';
 import { diffStats, diffWords, joinDiff, tokenize } from '../public/scripts/extensions/third-party/Neconyan-Story-Mode/src/diff.js';
@@ -208,6 +208,19 @@ describe('routing persistence', () => {
         expect(rows.find(row => row.role === ROLE_WORKSHOP)).toBeTruthy();
     });
 
+    it('represents a missing saved value alongside every repair option, including a clear with no presets', () => {
+        const missing = saved => 'Unavailable: ' + saved;
+        const choices = [['local', 'Local'], ['other', 'Other']];
+        expect(rolePickerOptions('Follow active', choices, 'gone', missing)).toEqual([
+            ['', 'Follow active'], ...choices, ['gone', 'Unavailable: gone'],
+        ]);
+        expect(rolePickerOptions('Profile default', [], 'Harbour', missing)).toEqual([
+            ['', 'Profile default'], ['Harbour', 'Unavailable: Harbour'],
+        ]);
+        expect(rolePickerOptions('Follow active', choices, 'local', missing)).toEqual([['', 'Follow active'], ...choices]);
+        expect(rolePickerOptions('Profile default', [], '', missing)).toEqual([['', 'Profile default']]);
+    });
+
     it('changes one role through changeBinding without touching the others', () => {
         const first = changeBinding({}, ROLE_BEATS, { connectionProfileId: 'c', presetName: '' });
         const second = changeBinding(first, ROLE_SELECTION, { connectionProfileId: 'a', presetName: 'quick' });
@@ -252,7 +265,7 @@ describe('request routing contracts', () => {
         const api = source('src/api.js');
         expect(api).toContain('export async function transformSelection(');
         expect(api).toContain('runRoutedTransform(');
-        expect(api).toContain('The saved connection for Selection Tools no longer exists.');
+        expect(source('src/routing.js')).toContain('The saved connection no longer exists.');
         expect(api).toContain('export function getRoleBinding(');
         expect(api).toContain('preserveReasoningBudget: true');
         // Accepting a preview never overwrites a passage that changed after the selection was read.

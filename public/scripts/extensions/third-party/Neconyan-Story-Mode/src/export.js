@@ -12,8 +12,9 @@ import { CHAT_KEY, countWords, endsMidSentence, isCompactedProse, isManuscriptBl
 import { normalizeOutline } from './binder.js';
 import { normalizeBeats } from './beats.js';
 import { FONT_STACKS, LINE_HEIGHTS, PAGE_WIDTHS, PAPERS, resolvePaper } from './papers.js';
-import { loadArchive, normalizeArchive, sidecarIdentity, storyStateRequest } from './archive.js';
-import { fetchStudioState, normaliseLibrarianState, stateIdentity } from './librarian.js';
+import { normalizeArchive, readArchiveState, replaceArchive, setArchivedCount } from './archive.js';
+import { assertCurrentSource, captureSource, sourceIsCurrent, validArchive } from './state-contract.js';
+import { normaliseLibrarianState } from './librarian.js';
 import {
     MAX_CUSTOM_BLOCKS,
     activePromptConfig,
@@ -533,6 +534,7 @@ export function parseStoryBundle(raw) {
     const version = Number(value.version);
     if (!Number.isInteger(version) || version < 1) throw new Error(NOT_A_BUNDLE);
     if (version > BUNDLE_VERSION) throw new Error('This Story Bundle comes from a newer Story Studio. Update Neconyan, then import it again.');
+    if (Array.isArray(value.archive) && value.archive.length > 200) throw new Error('The archive holds 200 passages.');
     const manuscript = normalizeManuscript(value.manuscript);
     const title = cleanTitle(value.title) || manuscript.title || 'Story';
     const bundle = {
@@ -680,21 +682,6 @@ export function mergeArchive(existing, incoming) {
     return { list, imported, skipped };
 }
 
-async function writeArchivedCount(count) {
-    const context = api.ctx();
-    const metadata = context?.chatMetadata;
-    if (!metadata) return;
-    const state = isPlain(metadata[CHAT_KEY]) ? metadata[CHAT_KEY] : (metadata[CHAT_KEY] = {});
-    const counts = isPlain(state.counts) ? state.counts : (state.counts = {});
-    if (counts.archived === count) return;
-    counts.archived = count;
-    try {
-        await context.saveMetadata?.();
-    } catch (error) {
-        console.warn('[Story Studio] Archive count not saved', error);
-    }
-}
-
 /**
  * Imports the parts of a bundle the writer ticked into the open chat. Prompt blocks and
  * Errata notes join this chat's prompt blocks (`scope` 'chat', the default with a chat open)
@@ -702,6 +689,7 @@ async function writeArchivedCount(count) {
  * manuscript are never touched. Returns what came in, what was skipped and any errors.
  */
 export async function importFromBundle(bundle, { promptBlocks = false, archive = false, legacyErrata = false, scope = null } = {}) {
+    const owner = captureSource(api.ctx());
     const report = {
         promptBlocks: { imported: 0, filled: 0, skipped: 0 },
         archive: { imported: 0, skipped: 0 },
@@ -709,6 +697,11 @@ export async function importFromBundle(bundle, { promptBlocks = false, archive =
         errors: [],
     };
     const source = parseStoryBundle(bundle);
+    const raw = typeof bundle === 'string' ? JSON.parse(bundle) : bundle;
+    if (archive && raw.archive !== undefined && !validArchive(raw.archive)) {
+        report.errors.push('The bundle contains invalid or duplicate passages, or exceeds the limit of 200.');
+        return report;
+    }
     if (promptBlocks || legacyErrata) {
         const target = scope === 'global' || scope === 'chat' ? scope : (api.hasChat?.() ? 'chat' : 'global');
         let config = target === 'chat' ? (chatPromptConfig() ?? globalPromptConfig()) : globalPromptConfig();
@@ -740,61 +733,36 @@ export async function importFromBundle(bundle, { promptBlocks = false, archive =
         }
     }
     if (archive && source.archive.length) {
-        const identity = sidecarIdentity();
-        if (!identity.chatId) {
-            report.errors.push('Open a chat to import archived passages.');
-        } else {
-            const merged = mergeArchive(await loadArchive({ force: true }), source.archive);
-            report.archive = { imported: merged.imported, skipped: merged.skipped };
+        try {
+            assertCurrentSource(owner, api.ctx());
+            const state = await readArchiveState(owner, true);
+            const merged = mergeArchive(state.archive, source.archive);
+            report.archive.skipped = merged.skipped;
             if (merged.imported) {
-                const result = await storyStateRequest('save', { ...identity, patch: { archive: merged.list } });
-                if (result.ok) {
-                    await loadArchive({ force: true });
-                    await writeArchivedCount(merged.list.length);
-                } else {
-                    report.archive.imported = 0;
-                    report.errors.push(result.status === 404
-                        ? 'The archive needs the Story Studio server, so no passages were imported.'
-                        : 'The archive could not be saved, so no passages were imported.');
-                }
+                await replaceArchive(owner, state, merged.list);
+                report.archive.imported = merged.imported;
+                await setArchivedCount(owner, merged.list.length);
             }
+        } catch (error) {
+            report.errors.push(error.message);
         }
     }
+    assertCurrentSource(owner, api.ctx());
     return report;
 }
 
 // ---------------------------------------------------------------- gathering the live story
 
-async function loadLore() {
-    try {
-        // Lazy: codex.js pulls in the host's World Info modules.
-        const codex = await import('./codex.js');
-        return await codex.getLoreEntries();
-    } catch (error) {
-        console.warn('[Story Studio] Lore not included in the export', error);
-        return [];
-    }
-}
-
-async function loadLibrarian(context) {
-    try {
-        const state = await fetchStudioState({ headers: context?.getRequestHeaders?.() ?? {}, identity: stateIdentity(context) });
-        return state?.librarian ?? null;
-    } catch (error) {
-        console.warn('[Story Studio] Librarian state not included in the export', error);
-        return null;
-    }
-}
-
-/** The open story as a bundle: prose, outline, beats, lore, archive, Librarian state and prompt blocks. */
 export async function collectStoryBundle(model, context = api.ctx()) {
-    const meta = api.getStoryMeta();
-    const [lore, archive, librarian] = await Promise.all([
-        loadLore(),
-        loadArchive().catch(() => []),
-        loadLibrarian(context),
-    ]);
-    return buildStoryBundle({ model, outline: meta.outline, beats: meta.beats, lore, archive, librarian, promptBlocks: activePromptConfig(), meta: { title: model?.title } });
+    const source = captureSource(context);
+    const meta = structuredClone(api.getStoryMeta());
+    const snapshot = { model: exportModel(context, meta, { title: model?.title }), meta, promptBlocks: structuredClone(activePromptConfig()) };
+    const codex = await import('./codex.js');
+    assertCurrentSource(source, api.ctx());
+    const [lore, state] = await Promise.all([codex.getLoreEntries(), readArchiveState(source, true)]);
+    assertCurrentSource(source, api.ctx());
+    return buildStoryBundle({ model: snapshot.model, outline: snapshot.meta.outline, beats: snapshot.meta.beats,
+        lore, archive: state.archive, librarian: state.librarian, promptBlocks: snapshot.promptBlocks, meta: { title: model?.title } });
 }
 
 /** JSZip ships in public/lib (the host loads it the same way for EPUB files) and sets window.JSZip. */
@@ -940,6 +908,7 @@ function importReportText(report) {
 }
 
 function importSection() {
+    const owner = captureSource(api.ctx());
     const section = h('details', 'sbstory-export-import');
     section.append(h('summary', 'sbstory-export-import-summary', 'Import a Story Bundle'));
     const body = h('div', 'sbstory-export-import-body');
@@ -981,11 +950,14 @@ function importSection() {
         refreshRun();
         status.textContent = 'Importing...';
         try {
+            assertCurrentSource(owner, api.ctx());
             const report = await importFromBundle(bundle, wanted);
+            assertCurrentSource(owner, api.ctx());
             const message = importReportText(report);
             status.textContent = message;
             api.toast(report.errors.length ? 'warning' : 'success', message);
         } catch (error) {
+            if (!sourceIsCurrent(owner, api.ctx())) return;
             console.error('[Story Studio] Import failed', error);
             status.textContent = error?.message || 'The import did not finish.';
             api.toast('error', 'The import did not finish.');
@@ -1008,7 +980,9 @@ function importSection() {
         status.textContent = '';
         picked.textContent = 'Reading the bundle...';
         try {
-            bundle = await readBundleFile(chosen);
+            const read = await readBundleFile(chosen);
+            if (!sourceIsCurrent(owner, api.ctx())) return;
+            bundle = read;
         } catch (error) {
             picked.textContent = error?.message || NOT_A_BUNDLE;
             for (const row of Object.values(rows)) {
@@ -1044,6 +1018,7 @@ function importSection() {
 export async function openExportDialog() {
     if (openPopup) return openPopup;
     const context = api.ctx();
+    const owner = captureSource(context);
     if (typeof context?.Popup !== 'function') {
         api.toast('error', 'The export window could not open.');
         return null;
@@ -1157,6 +1132,7 @@ export async function openExportDialog() {
         refresh();
         status.textContent = 'Preparing the export...';
         try {
+            assertCurrentSource(owner, api.ctx());
             model = exportModel(api.ctx(), api.getStoryMeta(), { title: state.title });
             if (!model.passages) {
                 status.textContent = 'Nothing to export yet. Write a passage first.';
@@ -1168,11 +1144,15 @@ export async function openExportDialog() {
             if (state.format === 'bundle') {
                 status.textContent = 'Gathering the outline, lore and archive...';
                 const bundle = await collectStoryBundle(model);
+                assertCurrentSource(owner, api.ctx());
                 const json = JSON.stringify(bundle, null, 2);
                 if (state.packaging === 'zip') {
                     try {
-                        saveFile(await zipBlob(bundleZipEntries(bundle, htmlOptions())), exportFileName(state.title, 'zip'), 'application/zip');
+                        const blob = await zipBlob(bundleZipEntries(bundle, htmlOptions()));
+                        assertCurrentSource(owner, api.ctx());
+                        saveFile(blob, exportFileName(state.title, 'zip'), 'application/zip');
                     } catch (error) {
+                        assertCurrentSource(owner, api.ctx());
                         console.warn('[Story Studio] Zip export failed', error);
                         api.toast('warning', 'The zip could not be built, so the bundle was saved as a .neconyan-story.json file.');
                         saveFile(json, exportFileName(state.title, 'bundle'), 'application/json');

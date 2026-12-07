@@ -101,9 +101,7 @@ function fakeDocument() {
     return { body: new FakeNode('body'), createElement: tag => new FakeNode(tag) };
 }
 
-const flush = async () => {
-    for (let i = 0; i < 12; i++) await Promise.resolve();
-};
+const flush = () => new Promise(resolve => setImmediate(resolve));
 
 const PASSAGES = [
     { mesId: 0, text: 'Edda leaves the farm at dawn.' },
@@ -206,23 +204,27 @@ describe('createCharacterChat', () => {
     function setup(overrides = {}) {
         const doc = fakeDocument();
         const saved = [];
-        const stored = overrides.stored ?? null;
+        let state = { version: 1, chatId: 'chat-1', librarian: {}, archive: [], characterChats: { version: 1, activeId: null, threads: [], ...overrides.stored?.characterChats }, revisions: { archive: 'a', librarian: 'l', characterChats: 'c' } };
         const fetchImpl = jest.fn(async (url, init) => {
             const body = JSON.parse(init.body);
-            if (url.endsWith('/save')) saved.push(body.patch);
-            return { ok: true, status: 200, json: async () => (url.endsWith('/get') ? { state: stored ?? {} } : { ok: true }) };
+            if (url.endsWith('/save')) {
+                expect(body.expectedRevisions.characterChats).toBe(state.revisions.characterChats);
+                saved.push(body.patch);
+                state = { ...state, ...body.patch, revisions: { ...state.revisions, characterChats: String(saved.length) } };
+            }
+            return { ok: true, status: 200, json: async () => ({ ok: true, state }) };
         });
         const sendRequest = jest.fn(async () => overrides.reply ?? 'I have never heard of a brother.');
         const deps = {
             document: doc,
-            getContext: () => ({ chatId: 'chat-1', characterId: 0, characters: [{ name: 'Edda', avatar: 'edda.png', description: 'A farm girl.' }] }),
+            getContext: () => ({ currentUserHandle: 'reader', chatId: 'chat-1', characterId: 0, characters: [{ name: 'Edda', avatar: 'edda.png', description: 'A farm girl.' }] }),
             getStateIdentity: () => ({ scope: 'character', chatId: 'chat-1', characterAvatar: 'edda.png', groupId: null }),
             fetch: fetchImpl,
             getRequestHeaders: () => ({ 'X-CSRF-Token': 'token' }),
             getPassages: () => PASSAGES,
             getChapters: () => CHAPTERS,
             getSummariesBefore: jest.fn(() => CHAPTERS),
-            getCharacters: () => [{ name: 'The ferryman', traits: 'Gruff.' }],
+            getCharacters: async () => [{ name: 'The ferryman', traits: 'Gruff.' }],
             getRoleBinding: jest.fn(() => ({ connectionProfileId: 'workshop-profile', presetName: '' })),
             getRoleTemperature: () => 0.8,
             loadConnectionService: async () => ({ sendRequest }),
@@ -272,6 +274,18 @@ describe('createCharacterChat', () => {
         const stored = saved.at(-1).characterChats;
         expect(stored.threads[0].messages.map(item => item.role)).toEqual(['user', 'character']);
         expect(stored.threads[0].cutoffMesId).toBe(1);
+        expect(stored.threads[0].messages.map(message => message.knownThroughMesId)).toEqual([1, 1]);
+    });
+
+    test('latest-passage turns record the actual bounds of the captured story on each send', async () => {
+        let passages = PASSAGES.slice(0, 1);
+        const { chat, container, saved } = setup({ deps: { getPassages: () => passages, getSummariesBefore: () => [] } });
+        await chat.render(container);
+        await chat.send('First question');
+        passages = PASSAGES;
+        await chat.send('Later question');
+        const messages = saved.at(-1).characterChats.threads[0].messages;
+        expect(messages.map(item => item.knownThroughMesId)).toEqual([PASSAGES[0].mesId, PASSAGES[0].mesId, PASSAGES.at(-1).mesId, PASSAGES.at(-1).mesId]);
     });
 
     test('loads saved threads for this chat and sends through the composer form', async () => {
@@ -279,7 +293,7 @@ describe('createCharacterChat', () => {
         const { chat, container, fetchImpl, sendRequest } = setup({ stored: { characterChats: { activeId: 'saved', threads: [thread] } } });
         await chat.render(container);
         expect(fetchImpl.mock.calls[0][0]).toBe('/api/story-studio/state/get');
-        expect(fetchImpl.mock.calls[0][1].headers).toEqual({ 'X-CSRF-Token': 'token' });
+        expect(fetchImpl.mock.calls[0][1].headers).toMatchObject({ 'x-csrf-token': 'token', 'x-neconyan-account': 'reader' });
         expect(chat.active().id).toBe('saved');
         expect(container.find('sbstory-charchat-thread').textContent).toContain('Edda (#0, 0)');
         const input = container.find('sbstory-charchat-input');
@@ -297,6 +311,49 @@ describe('createCharacterChat', () => {
         expect(await chat.send('Hello?')).toBeNull();
         expect(chat.notice).toBe('Wait for the story reply to finish, then send.');
         expect(sendRequest).not.toHaveBeenCalled();
+    });
+
+    test('switching thread during a pending reply preserves the newly selected thread', async () => {
+        let finish;
+        const original = createThread({ character: { name: 'Edda' } });
+        const other = createThread({ character: { name: 'Taro' } });
+        const { chat, container, saved } = setup({ stored: { characterChats: { activeId: original.id, threads: [original, other] } },
+            deps: { loadConnectionService: async () => ({ sendRequest: () => new Promise(resolve => { finish = resolve; }) }) } });
+        await chat.render(container);
+        const sending = chat.send('Question for Edda');
+        await flush();
+        chat.selectThread(other.id);
+        finish('A late answer');
+        expect(await sending).toBeNull();
+        await flush();
+        expect(chat.active().id).toBe(other.id);
+        expect(saved.at(-1).characterChats.activeId).toBe(other.id);
+        expect(JSON.stringify(saved)).not.toContain('A late answer');
+    });
+
+    test('reopens the saved branch thread even when its optional character catalogue changes during navigation', async () => {
+        const thread = appendMessage(createThread({ character: { name: 'Edda' }, now: 1 }), 'character', 'At the ferry.', 2, 0);
+        const { chat, container, saved } = setup({
+            stored: { characterChats: { activeId: thread.id, threads: [thread] } },
+            deps: { getCharacters: async () => { throw new Error('The active chat changed.'); } },
+        });
+        await chat.render(container);
+        expect(chat.active().id).toBe(thread.id);
+        expect(container.find('sbstory-charchat-message').textContent).toContain('At the ferry.');
+        expect(chat.error).toBe('');
+        await chat.send('What next?');
+        expect(saved.at(-1).characterChats.threads[0].messages).toHaveLength(3);
+    });
+
+    test('a damaged read cannot be replaced by an empty chat', async () => {
+        const fetch = jest.fn(async () => ({ ok: true, json: async () => ({ ok: true }) }));
+        const { chat, container } = setup({ deps: { fetch } });
+        await chat.render(container);
+        chat.setDraft({ character: { name: 'Edda' } });
+        expect(chat.startThread()).toBeNull();
+        expect(await chat.send('Question')).toBeNull();
+        expect(fetch).toHaveBeenCalledTimes(1);
+        expect(chat.error).toContain('could not load');
     });
 
     test('asks for a character when there is none to talk to', async () => {

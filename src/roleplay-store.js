@@ -947,7 +947,7 @@ const DATE_ADDED_ENTITIES = ['characters', 'groups'];
 
 function validLifecycleTask(task) {
     if (!object(task)) return false;
-    if (['chat-memory-remove', 'chat-recovery-clear'].includes(task.task)) return Object.keys(task).length === 2 && isStoredLocator('chat', task.locator);
+    if (['chat-memory-remove', 'chat-recovery-clear', 'studio-remove'].includes(task.task)) return Object.keys(task).length === 2 && isStoredLocator('chat', task.locator);
     if (task.task === 'date-added-remove') return Object.keys(task).length === 3 && DATE_ADDED_ENTITIES.includes(task.entity) && safeIdentifier(task.id);
     if (task.task === 'date-added-create') {
         return Object.keys(task).length === 4 && DATE_ADDED_ENTITIES.includes(task.entity) && safeIdentifier(task.id) && integer(task.time);
@@ -962,7 +962,7 @@ function validLifecycleTask(task) {
     if (task.task === 'chat-folder-move') return Object.keys(task).length === 3 && validRoleplayAvatar(task.from) && validRoleplayAvatar(task.to);
     if (task.task === 'chat-folder-remove') return Object.keys(task).length === 2 && validRoleplayAvatar(task.avatar);
     if (task.task === 'loose-card-remove') return Object.keys(task).length === 3 && validRoleplayAvatar(task.avatar) && validPhysical(task.physical);
-    return task.task === 'chat-memory-rename' && Object.keys(task).length === 3
+    return ['chat-memory-rename', 'studio-rename'].includes(task.task) && Object.keys(task).length === 3
         && isStoredLocator('chat', task.from) && isStoredLocator('chat', task.to);
 }
 
