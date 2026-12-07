@@ -581,15 +581,21 @@ function publishPlan(context, job, chosen, plan, { effectId = 'final', proof = n
         const planned = roleplayChatWriteIdentity(lease, write());
         const progress = roleplayChatWriteProgressLocked(lease, plan.writeKey);
         if (progress && progress.intentHash !== planned.intentHash && progress.intentHash !== prior?.writeIntent) throw error('The saved workflow write differs.');
+        // The intent of the write as it was made, kept on the finished record: a write rebuilt over a recolour is
+        // not the planned write, and a retry finds it again by this intent while its receipt still exists.
+        let intent = planned.intentHash;
         let result = null;
         if (progress?.state === 'closed') {
             cleanupRoleplayReceiptsLocked(lease, planned.operationKeyHash);
             result = progress.result;
+            intent = progress.intentHash;
         } else if (progress?.state === 'pending') {
             result = settleRoleplayChatWriteLocked(lease, plan.writeKey, roleplayNativeHost);
+            intent = progress.intentHash;
         } else if (prior?.state === 'done') {
             // A finished write whose receipt has since been pruned replays from its recorded result.
             result = prior.result;
+            intent = prior.writeIntent ?? intent;
         }
         if (!result) {
             // The write was planned in an earlier lock, and a Dialogue Colors save may have recoloured the chat since
@@ -605,8 +611,9 @@ function publishPlan(context, job, chosen, plan, { effectId = 'final', proof = n
                     throw error('The saved workflow chat changed.');
                 }
             }
+            intent = roleplayChatWriteIdentity(lease, write()).intentHash;
             value.effects[effectId] = { state: 'writing', candidateHash: plan.candidateHash,
-                recordsHash: plan.recordsHash, writeKey: plan.writeKey, writeIntent: roleplayChatWriteIdentity(lease, write()).intentHash };
+                recordsHash: plan.recordsHash, writeKey: plan.writeKey, writeIntent: intent };
             save();
             try {
                 result = commitSingleChatWriteLocked(lease, write(), roleplayNativeHost);
@@ -619,7 +626,7 @@ function publishPlan(context, job, chosen, plan, { effectId = 'final', proof = n
         }
         if (prior?.state === 'done' && roleplayHash(prior.result) !== roleplayHash(result)) throw error('The saved workflow write changed.');
         value.effects[effectId] = { state: 'done', candidateHash: plan.candidateHash,
-            recordsHash: plan.recordsHash, writeKey: plan.writeKey, result };
+            recordsHash: plan.recordsHash, writeKey: plan.writeKey, writeIntent: intent, result };
         save();
         return result;
     }, { checkSource: false });

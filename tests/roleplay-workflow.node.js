@@ -255,6 +255,28 @@ test('a retried publish rebuilds its saved plan over a recolour that landed afte
     withNativeMediaReceipt(f.context(), ({ value }) => assert.equal(value.effects.final.state, 'done'));
 });
 
+test('a write rebuilt over a recolour is found again by a retry while its receipt still exists', async t => {
+    const f = prepared(t, 'append', { agents: true, tracker: true });
+    updateJob(f.dirs, f.jobId, { state: 'running' });
+    await runRoleplayWorkflowJob(f.context());
+    await f.candidate('Raw reply.', { count: 0 }, { generateAgent: async ({ messages }) =>
+        ({ text: messages[0].content.includes('TRACKER') ? '[SCENE]Courtyard[/SCENE]' : 'Rewritten reply.' }) });
+    // The write is rebuilt over the recolour, and the acknowledgement is lost before the job closes.
+    await assert.rejects(runRoleplayWorkflowJob(f.context(), { beforeCommit: () => recolourEarlierReply(f),
+        beforePublication: () => { throw new Error('Lost parent acknowledgement'); } }), /Lost parent acknowledgement/);
+    const plan = readArtifact(f.dirs, f.jobId, 'roleplay-workflow-final');
+    // The rebuilt write is not the planned one, and its receipt has not been retired yet.
+    withRoleplayAccount(f.f.scope, f.account, lease => assert.equal(roleplayChatWriteProgressLocked(lease, plan.writeKey).state, 'closed'));
+    withNativeMediaReceipt(f.context(), ({ value }) => assert.equal(value.effects.final.state, 'done'), { checkSource: false });
+    const saved = f.records();
+    const output = await runRoleplayWorkflowJob(f.context());
+    assert.equal(output.result.status, 'completed');
+    assert.equal(output.result.agentsFailed, undefined);
+    assert.deepEqual(f.records(), saved, 'the retry replays the finished write');
+    assertRecolouredReply(f, /Rewritten reply\./);
+    assert.deepEqual(await runRoleplayWorkflowJob(f.context()), output);
+});
+
 test('a blocked reply with text publishes over a recolour that lands during the reply', async t => {
     const f = prepared(t, 'append', { agents: true });
     updateJob(f.dirs, f.jobId, { state: 'running' });
