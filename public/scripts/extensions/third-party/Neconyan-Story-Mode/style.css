@@ -254,8 +254,8 @@
 /* Above the mobile shell the studio is the whole window beside the workspace rail; the page width
    setting shapes the manuscript column inside it. Visual Novel mode's short bottom strip does not apply. */
 @media (min-width: 769px) {
-    html body.sbstory:not(.movingUI) #sheld,
-    html body.sbstory.waifuMode:not(.movingUI) #sheld {
+    html body.sbstory:not(.movingUI):where(:not(.neconyan-home-visible)) #sheld,
+    html body.sbstory.waifuMode:not(.movingUI):where(:not(.neconyan-home-visible)) #sheld {
         position: fixed;
         inset: var(--sb-topbar-layout-offset, 0px) 0 0 var(--neco-sidebar-offset, 0px);
         width: auto;
@@ -821,7 +821,7 @@ html body.sbstory.sbstory-studio :is(#sbstory-binder, #sbstory-inspector, #sbsto
 
 /* Calico paints #sheld, #chat and #form_sheld transparent with !important; the
    studio paints its own desk and sheet one step above that rule. */
-html body.sbstory.sbstory-studio #sheld {
+html body.sbstory.sbstory-studio:where(:not(.neconyan-home-visible)) #sheld {
     background-color: var(--sbst-desk) !important;
     background-image: var(--sbst-grain);
     background-size: 256px 256px;
@@ -1818,7 +1818,7 @@ html body.sbstory.sbstory-studio #sbstory-inspector {
 /* ---------------------------------------------------------------- layout: desktop, three panes */
 
 @media (min-width: 1100px) {
-    html body.sbstory.sbstory-studio #sheld {
+    html body.sbstory.sbstory-studio:where(:not(.neconyan-home-visible)) #sheld {
         display: grid;
         grid-template-columns: var(--sbst-binder-width) minmax(0, 1fr) var(--sbst-inspector-width);
         grid-template-rows: auto auto minmax(0, 1fr) auto;
@@ -2238,6 +2238,7 @@ html body.sbstory.sbstory-studio #sbstory-binder {
     line-height: 1.5;
 }
 
+body.neconyan-home-visible > .sbstory-float,
 .sbstory-float[hidden],
 .sbstory-float [hidden],
 .sbstory-float .menu_button.sbstory-chip[hidden] {

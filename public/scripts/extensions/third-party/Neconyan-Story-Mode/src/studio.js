@@ -14,7 +14,7 @@
 import * as api from './api.js';
 import { BODY_CLASS, FONT_SIZE_BOUNDS } from './core.js';
 import { WIDTH_BOUNDS, clampWidth, readLayout, writeLayout } from './layout-store.js';
-import { button as menuButton, floatRoot, hideFloat, isFloatOpen, onDismiss, placeFixed, showFloat } from './dom.js';
+import { button as menuButton, floatRoot, hideFloat, isFloatOpen, isHomeVisible, onDismiss, placeFixed, showFloat, storyOwnsKey } from './dom.js';
 import {
     FONT_STACKS, LINE_HEIGHTS, PAGE_WIDTHS, PAPERS, PARAGRAPH_STYLES, PAPER_TONES,
     paperCss, pickPaper, resolvePaper,
@@ -213,7 +213,10 @@ function buildHeader() {
     const zenToggle = button('sbstory-zen-toggle', 'fa-moon', 'Zen', { 'aria-pressed': 'false', title: 'Zen Focus Mode: hide both side panes' });
     zenToggle.addEventListener('click', () => setZen(!isZen()));
     const paperToggle = button('sbstory-paper-toggle', 'fa-font', 'Paper & Type', { 'aria-controls': STUDIO_MOUNTS.popover, 'aria-expanded': 'false' });
-    paperToggle.addEventListener('click', () => setPopover(!view.popover));
+    paperToggle.addEventListener('click', () => {
+        if (!view.popover && !storyOwnsKey()) paperToggle.focus({ preventScroll: true });
+        setPopover(!view.popover);
+    });
     const promptsButton = button('sbstory-prompts-button', 'fa-layer-group', 'Prompt Blocks', { title: 'Prompt Blocks: the notes added to every story request' });
     promptsButton.addEventListener('click', () => runAction('onPromptBlocks'));
     const wizardButton = button('sbstory-wizard-button', 'fa-wand-magic-sparkles', 'Story Wizard', { title: 'Story Wizard: set up a story by answering a few questions' });
@@ -385,7 +388,7 @@ export function mountStudio() {
     sheld.insertBefore(binderHandle, chat ?? null);
     sheld.append(inspectorHandle, inspector, scrim);
     document.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape' && view.popover) {
+        if (event.key === 'Escape' && view.popover && storyOwnsKey(event)) {
             event.preventDefault();
             setPopover(false);
             document.getElementById('sbstory-paper-toggle')?.focus();
@@ -458,7 +461,11 @@ export function applyStudio(enabled) {
             if (name.startsWith('sbstory')) delete body.dataset[name];
         }
         // The nodes stay mounted for a quick return; nothing of the studio shows outside Story Mode.
-        document.getElementById(STUDIO_MOUNTS.header)?.setAttribute('hidden', '');
+        if (nodes) {
+            for (const node of [nodes.header, nodes.binder, nodes.inspector, nodes.binderHandle, nodes.inspectorHandle, nodes.scrim]) {
+                node.hidden = true;
+            }
+        }
         return;
     }
     mountStudio();
@@ -530,9 +537,9 @@ export function closePanes() {
 }
 
 function syncPanes() {
-    if (!nodes) return;
-    measureHeader();
     const body = document.body;
+    if (!nodes || !body.classList.contains(BODY_CLASS)) return;
+    measureHeader();
     const zen = body.classList.contains('sbstory-zen');
     const binderOpen = isOpen('binder') && !zen;
     const inspectorOpen = isOpen('inspector') && !zen;
@@ -550,7 +557,7 @@ function syncPanes() {
     nodes.scrim.hidden = !overlay;
     nodes.binderHandle.hidden = !binderOpen;
     nodes.inspectorHandle.hidden = !inspectorOpen;
-    rememberPanes();
+    if (!isHomeVisible()) rememberPanes();
 }
 
 /** Zen is kept per device; a device that never chose follows the older account-wide setting. */

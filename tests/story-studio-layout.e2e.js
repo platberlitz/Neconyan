@@ -1,15 +1,523 @@
 /* global document, window, innerWidth, getComputedStyle */
 // Layout rules for the Story Studio header, side panes and passage tools on phones and desktops.
 import { expect, test } from '@playwright/test';
-import { acknowledgeSettingsSave, openQuietChatForSmoke } from './chat-scroll-regression-helpers.js';
+import { acknowledgeSettingsSave, openQuietChatForSmoke, waitForAnimationFrames } from './chat-scroll-regression-helpers.js';
 
 test.use({ serviceWorkers: 'block' });
 test.setTimeout(120000);
+
+const draft = 'Meet me at the harbour';
+const passages = ['Mara waited by the rail.', 'Which boat is ours?', 'The one with the lantern.'];
+const home = '#neconyan-home-host';
+const studioRoots = '#sbstory-studio-header, #sbstory-binder, #sbstory-inspector, [data-sbstory-resize], #sbstory-scrim';
+
+async function openNavigationChat(page) {
+    await page.route('**/api/settings/save', route => acknowledgeSettingsSave(route));
+    await openQuietChatForSmoke(page);
+    await page.addStyleTag({ content: '#toast-container, #nn-update-toast { display: none !important; }' });
+    await page.evaluate(async texts => {
+        const getContext = window.SillyTavern.getContext;
+        window.storySaves = { chat: 0, metadata: 0 };
+        window.SillyTavern.getContext = () => ({
+            ...getContext(),
+            saveChat: async () => { window.storySaves.chat++; return true; },
+            saveMetadata: async () => { window.storySaves.metadata++; return true; },
+        });
+        await window.NeconyanShell.activateMode('roleplay');
+        const context = window.SillyTavern.getContext();
+        context.chat.splice(0);
+        document.querySelector('#chat').replaceChildren();
+        for (const [index, mes] of texts.entries()) {
+            context.chat.push({ name: index === 1 ? 'You' : 'Miso', is_user: index === 1,
+                is_system: false, send_date: Date.now(), mes, extra: {} });
+        }
+        await context.printMessages();
+    }, passages);
+    await page.locator('#send_textarea').fill(draft);
+}
+
+async function settleNavigation(page) {
+    await waitForAnimationFrames(page);
+    await page.evaluate(async () => {
+        const surfaces = document.querySelectorAll('#chat, #neconyan-home-host, #neconyan-workspace-rail, .sbstory-float');
+        const animations = [...surfaces].flatMap(node => node.getAnimations())
+            .filter(animation => Number.isFinite(animation.effect?.getComputedTiming().endTime));
+        await Promise.allSettled(animations.map(animation => animation.finished));
+    });
+    await waitForAnimationFrames(page);
+}
+
+async function workspaceRail(page) {
+    const rail = page.locator('#neconyan-workspace-rail');
+    if (page.viewportSize().width < 769 && await rail.getAttribute('aria-hidden') !== 'false') {
+        await page.locator('#sb-hamburger').tap();
+        await expect(rail).toHaveAttribute('aria-hidden', 'false');
+        await expect(rail).toHaveJSProperty('inert', false);
+    }
+    return rail;
+}
+
+async function navigateRail(page, destination) {
+    const rail = await workspaceRail(page);
+    if (destination === 'home') {
+        await rail.locator('[data-neconyan-route="home"]').click();
+        await expect(page.locator(home)).toBeVisible();
+    } else {
+        await rail.locator('[data-neconyan-chat-mode="' + destination + '"]').click();
+        await expect(page.locator('body')).toHaveAttribute('data-neconyan-chat-mode', destination);
+        await expect(page.locator(home)).toBeHidden();
+    }
+    await settleNavigation(page);
+}
+
+async function expectHiddenStudio(page) {
+    const roots = page.locator(studioRoots);
+    await expect(roots).toHaveCount(6);
+    expect(await roots.evaluateAll(nodes => nodes.filter(node => !node.hidden || node.getClientRects().length)
+        .map(node => node.id || node.dataset.sbstoryResize))).toEqual([]);
+}
+
+async function boxes(page, selectors) {
+    const result = {};
+    for (const selector of selectors) {
+        const box = await page.locator(selector).boundingBox();
+        expect(box, selector).toBeTruthy();
+        expect(box.width, selector).toBeGreaterThan(0);
+        expect(box.height, selector).toBeGreaterThan(0);
+        result[selector] = box;
+    }
+    return result;
+}
+
+function expectMatchingBoxes(actual, expected) {
+    for (const [selector, box] of Object.entries(expected)) {
+        for (const [axis, value] of Object.entries(box)) {
+            expect(Math.abs(actual[selector][axis] - value), selector + ' ' + axis).toBeLessThanOrEqual(1);
+        }
+    }
+}
+
+const layout = page => page.evaluate(() => window.localStorage.getItem('sbstory-studio-layout'));
+const chatContents = page => page.evaluate(() => window.SillyTavern.getContext().chat.map(message => message.mes));
+const alternateViewport = phone => phone ? { width: 1280, height: 900 } : { width: 850, height: 850 };
+
+async function measureHome(page) {
+    await expect(page.locator(home + ' [data-welcome-panel-mode-target="list"]')).toHaveAttribute('aria-pressed', 'true');
+    const bounds = await boxes(page, ['#sheld', home, '#welcome-recent-chat-list', '.neconyan-home-layout-bar']);
+    const paint = await page.locator('#sheld').evaluate(node => {
+        const style = getComputedStyle(node);
+        return [style.backgroundColor, style.backgroundImage];
+    });
+    expect(Math.abs(bounds[home].width - bounds['#sheld'].width)).toBeLessThanOrEqual(1);
+    return { bounds, paint };
+}
+
+// Record target delivery and the final result after document-level key handlers have run.
+async function sendFocusedKey(control, options) {
+    await control.focus();
+    await expect(control).toBeFocused();
+    return control.evaluate((node, key) => {
+        let delivered = false;
+        const onKey = () => { delivered = true; };
+        node.addEventListener('keydown', onKey);
+        const event = new window.KeyboardEvent('keydown', { ...key, bubbles: true, cancelable: true });
+        node.dispatchEvent(event);
+        node.removeEventListener('keydown', onKey);
+        return { delivered, prevented: event.defaultPrevented };
+    }, options);
+}
+
+async function interceptRetry(page) {
+    const retry = page.locator('#sbstory-retry');
+    await retry.evaluate(button => {
+        button.dataset.testClicks = '0';
+        button.addEventListener('click', event => {
+            event.stopImmediatePropagation();
+            button.dataset.testClicks = String(Number(button.dataset.testClicks) + 1);
+        }, { capture: true });
+    });
+    return retry;
+}
+
+// Listen at the actual target. An opening workspace may leave focus on the body.
+async function pressAtFocus(page, key, code, control) {
+    if (control) {
+        await control.focus();
+        await expect(control).toBeFocused();
+    }
+    const probe = await page.evaluateHandle(code => {
+        const target = document.activeElement;
+        let received;
+        const record = event => { if (event.code === code && event.target === target) received = event; };
+        target.addEventListener('keydown', record, true);
+        return () => {
+            target.removeEventListener('keydown', record, true);
+            return { focus: target.id || target.tagName, delivered: Boolean(received), prevented: received?.defaultPrevented };
+        };
+    }, code);
+    await page.keyboard.press(key);
+    const result = await probe.evaluate(read => read());
+    await probe.dispose();
+    return result;
+}
 
 for (const width of [393, 1280]) {
     const phone = width === 393;
     test.describe(`Story Studio layout at ${width}px`, () => {
         test.use({ viewport: { width, height: phone ? 852 : 900 }, hasTouch: phone, isMobile: phone });
+
+        test('hides Studio panes when returning to Roleplay', async ({ page }) => {
+            await openNavigationChat(page);
+            await settleNavigation(page);
+            const viewport = page.viewportSize();
+            const chatBoxes = ['#chat', '#send_textarea'];
+            const normal = await boxes(page, chatBoxes);
+            await navigateRail(page, 'story');
+            const binder = page.locator('#sbstory-binder');
+            const inspector = page.locator('#sbstory-inspector');
+            const scrim = page.locator('#sbstory-scrim');
+            const workshop = page.locator('#sbstory-tab-workshop');
+            if (phone) {
+                await page.locator('#sbstory-binder-toggle').tap();
+                await expect(scrim).toBeVisible();
+            } else {
+                await expect(inspector).toBeVisible();
+                await workshop.click();
+                await expect(workshop).toHaveAttribute('aria-selected', 'true');
+            }
+            await expect(binder).toBeVisible();
+            const savedLayout = await layout(page);
+            await navigateRail(page, 'roleplay');
+
+            const checkInactive = async () => {
+                await expectHiddenStudio(page);
+                await expect(page.locator('#sbstory-bar')).toBeHidden();
+                await expect(page.locator('#sbstory-prewrite-tray')).toBeHidden();
+                expect(await page.locator('body').evaluate(body => [
+                    ...[...body.classList].filter(name => name.startsWith('sbstory')),
+                    ...Object.keys(body.dataset).filter(name => name.startsWith('sbstory')),
+                ])).toEqual([]);
+                expect(await layout(page)).toBe(savedLayout);
+            };
+            await checkInactive();
+            expectMatchingBoxes(await boxes(page, chatBoxes), normal);
+            expect(await chatContents(page)).toEqual(passages);
+            await expect(page.locator('#chat .mes_text')).toHaveText(passages);
+            const composer = page.locator('#send_textarea');
+            await expect(composer).toHaveValue(draft);
+            if (phone) await composer.tap(); else await composer.click();
+            await expect(composer).toBeFocused();
+            await page.keyboard.press('End');
+            await page.keyboard.type(' at noon');
+            await expect(composer).toHaveValue(draft + ' at noon');
+
+            for (const size of [alternateViewport(phone), viewport]) {
+                await page.setViewportSize(size);
+                await waitForAnimationFrames(page);
+                await checkInactive();
+            }
+            await navigateRail(page, 'story');
+            await expect(binder).toBeVisible();
+            if (phone) {
+                await expect(scrim).toBeVisible();
+                const point = await scrim.evaluate(node => {
+                    const box = node.getBoundingClientRect();
+                    const headerBottom = document.querySelector('#sbstory-studio-header').getBoundingClientRect().bottom;
+                    const binderTop = document.querySelector('#sbstory-binder').getBoundingClientRect().top;
+                    const x = box.left + box.width / 2;
+                    const y = (headerBottom + binderTop) / 2;
+                    return { position: { x: x - box.left, y: y - box.top }, onScrim: document.elementFromPoint(x, y) === node };
+                });
+                expect(point.onScrim).toBe(true);
+                await scrim.tap({ position: point.position });
+                await expect(binder).toBeHidden();
+                await expect(scrim).toBeHidden();
+            } else {
+                await expect(inspector).toBeVisible();
+                await expect(workshop).toHaveAttribute('aria-selected', 'true');
+            }
+            const trigger = page.locator('.sbstory-route-trigger:visible').first();
+            const picker = page.locator('.sbstory-route');
+            await trigger.click();
+            await expect(picker).toBeVisible();
+            expect(await page.evaluate(() => window.NeconyanShell.activateMode('roleplay'))).toBe(true);
+            await expect(picker).toBeHidden();
+            await navigateRail(page, 'story');
+            await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+            await trigger.click();
+            await expect(picker).toBeVisible();
+        });
+
+        test('yields Story keys to foreground panels', async ({ page }) => {
+            await openNavigationChat(page);
+            await navigateRail(page, 'story');
+            const composer = page.locator('#send_textarea');
+            const body = page.locator('body');
+            const retry = await interceptRetry(page);
+            const submissions = [];
+            page.on('request', request => {
+                const path = new URL(request.url()).pathname;
+                if (request.method() === 'POST' && /\/(?:generate|jobs\/submit|scratchpad\/send)$/.test(path)) submissions.push(path);
+            });
+            const checkRetry = async (label, expectedIncrement, control) => {
+                const before = Number(await retry.getAttribute('data-test-clicks'));
+                const key = await pressAtFocus(page, 'Alt+r', 'KeyR', control);
+                const after = Number(await retry.getAttribute('data-test-clicks'));
+                const detail = label + ' focused ' + key.focus + ', Retry count ' + before + ' → ' + after;
+                test.info().annotations.push({ type: 'Keyboard focus', description: detail });
+                expect(after - before, detail).toBe(expectedIncrement);
+                if (!expectedIncrement) expect(key.delivered, detail).toBe(true);
+                await expect(body).toHaveClass(/\bsbstory\b/);
+            };
+            const chooseRoute = async name => (await workspaceRail(page)).locator('[data-neconyan-route="' + name + '"]').click();
+            const blurToBody = async control => {
+                await control.blur();
+                await expect(body).toBeFocused();
+            };
+
+            await expect(page.locator('.sbstory-float:not([hidden])')).toHaveCount(0);
+            await checkRetry('Story composer', 1, composer);
+            await blurToBody(composer);
+            await checkRetry('Story body', 1);
+
+            const settings = page.locator('#user-settings-block');
+            const settingsTab = settings.locator('.sb-settings-tab-btn:visible').first();
+            await chooseRoute('settings');
+            await expect(settings).toHaveClass(/openDrawer/);
+            await expect(settingsTab).toBeVisible();
+            await checkRetry('Opening Settings', 0);
+            await checkRetry('Settings tab', 0, settingsTab);
+            await page.keyboard.press('Escape');
+            await expect(settings).toBeHidden();
+
+            const notes = page.locator('#neconyan-notes');
+            const notesClose = notes.locator('.notes-close');
+            const gate = Promise.withResolvers();
+            const started = Promise.withResolvers();
+            await page.route('**/api/notebooks/list', async route => {
+                started.resolve();
+                await gate.promise;
+                await route.continue();
+            }, { times: 1 });
+            try {
+                await chooseRoute('notes');
+                await expect(notes).toBeVisible();
+                await started.promise;
+                expect(await notes.getAttribute('data-layout') || '').toBe('');
+                await checkRetry('Opening Notebooks with list pending', 0);
+            } finally {
+                gate.resolve();
+            }
+            await expect(notes).toHaveAttribute('data-layout', phone ? 'phone' : 'full');
+            await checkRetry('Notebooks control', 0, notesClose);
+            await blurToBody(notesClose);
+            await checkRetry('Full-width Notebooks with body focus', 0);
+            await notesClose.click();
+            await expect(notes).toBeHidden();
+
+            const scratchpad = page.locator('#neconyan-scratchpad');
+            const back = scratchpad.getByRole('button', { name: 'Back to chat', exact: true });
+            await chooseRoute('scratchpad');
+            await expect(back).toBeVisible();
+            if (!phone && await scratchpad.getAttribute('data-layout') !== 'beside') {
+                await scratchpad.locator('.scratchpad-layout-toggle').click();
+            }
+            await expect(scratchpad).toHaveAttribute('data-layout', phone ? 'phone' : 'beside');
+            await checkRetry('Scratchpad control', 0, back);
+            if (!phone) {
+                await checkRetry('Story beside Scratchpad', 1, composer);
+                await checkRetry('Back in Scratchpad', 0, back);
+            }
+            await back.click();
+            await expect(scratchpad).toBeHidden();
+            await checkRetry('Story after Back to chat', 1, composer);
+
+            if (!phone) {
+                const passage = page.locator('#chat > .mes').nth(1);
+                await passage.hover();
+                await passage.locator('.extraMesButtonsHint').click();
+                const menu = passage.locator('.extraMesButtons');
+                await expect(menu).toBeVisible();
+                await checkRetry('Host message actions', 0, menu.locator('.mes_save_note'));
+                await page.keyboard.press('Escape');
+                await expect(menu).toBeHidden();
+            }
+
+            // Keep the drawer opener identical for the ordinary Escape and the one over Connection.
+            const openSettings = async () => {
+                await composer.focus();
+                await page.evaluate(() => window.NeconyanShell.openTab('right', 'settings'));
+                await expect(settingsTab).toBeVisible();
+            };
+            const closeSettings = async () => {
+                const key = await pressAtFocus(page, 'Escape', 'Escape', settingsTab);
+                expect(key.delivered, 'Escape reached the Settings control').toBe(true);
+                await expect(settings).toBeHidden();
+                await waitForAnimationFrames(page);
+                const restored = await page.evaluate(() => document.activeElement.id || document.activeElement.tagName);
+                return { key, restored };
+            };
+            await openSettings();
+            const ordinaryEscape = await closeSettings();
+            const connection = page.locator('.sbstory-route');
+            await page.locator('.sbstory-route-trigger:visible').first().click();
+            await expect(connection).toBeVisible();
+            await openSettings();
+            await expect(connection).toHaveJSProperty('hidden', false);
+            expect(await closeSettings()).toEqual(ordinaryEscape);
+            await expect(connection).toBeVisible();
+            const connectionControl = connection.locator('button:visible:enabled, select:visible:enabled').first();
+            await connectionControl.focus();
+            await expect(connectionControl).toBeFocused();
+            await page.keyboard.press('Escape');
+            await expect(connection).toBeHidden();
+
+            if (!phone) {
+                await expect(settings).toBeHidden();
+                const railSettings = (await workspaceRail(page)).locator('[data-neconyan-route="settings"]');
+                for (const [trigger, tool] of [
+                    ['.sbstory-route-trigger:visible', '.sbstory-route'],
+                    ['#sbstory-paper-toggle', '#sbstory-paper-popover'],
+                ]) {
+                    await railSettings.focus();
+                    await expect(railSettings).toBeFocused();
+                    await page.locator(trigger).first().click();
+                    const surface = page.locator(tool);
+                    await expect(surface).toBeVisible();
+                    const focus = await page.evaluate(() => {
+                        const node = document.activeElement;
+                        return node.id || node.dataset.neconyanRoute || node.getAttribute('aria-label') || node.className || node.tagName;
+                    });
+                    const detail = trigger + ' opened with focus on ' + focus;
+                    test.info().annotations.push({ type: 'Keyboard focus', description: detail });
+                    await page.keyboard.press('Escape');
+                    await expect(surface, detail).toBeHidden();
+                }
+            }
+
+            await expect(composer).toHaveValue(draft);
+            expect(await chatContents(page)).toEqual(passages);
+            expect(submissions).toEqual([]);
+        });
+
+        test('hides Studio panes on direct exits to Conversation and Meower', async ({ page }) => {
+            await openNavigationChat(page);
+            for (const [mode, surface] of [['conversation', '#sb_conversation_stage'], ['meower', '.sbtw-shell']]) {
+                await navigateRail(page, 'story');
+                const binder = page.locator('#sbstory-binder');
+                if (phone && !await binder.isVisible()) await page.locator('#sbstory-binder-toggle').tap();
+                await expect(binder).toBeVisible();
+                await navigateRail(page, mode);
+                await expect(page.locator(surface)).toBeVisible();
+                await expect(page.locator('body')).not.toHaveClass(/\bsbstory\b/);
+                await expectHiddenStudio(page);
+            }
+        });
+
+        test('keeps Home full width over Story Mode', async ({ page }) => {
+            await page.route('**/api/settings/get', async route => {
+                const response = await route.fetch();
+                const envelope = await response.json();
+                if (typeof envelope.settings !== 'string') return route.fulfill({ response });
+                const settings = JSON.parse(envelope.settings);
+                settings.accountStorage = { ...settings.accountStorage, WelcomePage_PanelMode: 'list' };
+                await route.fulfill({ response, json: { ...envelope, settings: JSON.stringify(settings) } });
+            });
+            await openNavigationChat(page);
+            const viewport = page.viewportSize();
+            const list = page.locator(home + ' [data-welcome-panel-mode-target="list"]');
+            const full = page.locator(home + ' [data-welcome-panel-mode-target="full"]');
+            const header = page.locator('#sbstory-studio-header');
+            const escape = { key: 'Escape', code: 'Escape' };
+            const retryKey = { key: 'r', code: 'KeyR', altKey: true };
+            await navigateRail(page, 'home');
+            const ordinary = await measureHome(page);
+            const ordinaryEscape = await sendFocusedKey(list, escape);
+            expect(ordinaryEscape.delivered).toBe(true);
+
+            // Full Home has a distinct Resume button. List-only Home resumes via the active rail mode.
+            if (phone) await full.tap(); else await full.click();
+            await expect(full).toHaveAttribute('aria-pressed', 'true');
+            await navigateRail(page, 'story');
+            await navigateRail(page, 'home');
+            const resume = page.getByRole('button', { name: 'Continue your chat' });
+            if (phone) await resume.tap(); else await resume.click();
+            await expect(header).toBeVisible();
+            await navigateRail(page, 'home');
+            if (phone) await list.tap(); else await list.click();
+            await expect(list).toHaveAttribute('aria-pressed', 'true');
+            await navigateRail(page, 'story');
+            const binder = page.locator('#sbstory-binder');
+            if (phone) await page.locator('#sbstory-binder-toggle').tap();
+            await expect(binder).toBeVisible();
+            const savedLayout = await layout(page);
+            const composer = page.locator('#send_textarea');
+            const retry = await interceptRetry(page);
+            await expect(page.locator('.sbstory-float:not([hidden])')).toHaveCount(0);
+            await sendFocusedKey(page.locator('#sbstory-binder-toggle'), retryKey);
+            await expect(retry).toHaveAttribute('data-test-clicks', '1');
+            await retry.evaluate(button => { button.dataset.testClicks = '0'; });
+
+            expect(await page.evaluate(async () => (await import('/script.js')).flushPendingChatSavesForNavigation())).toBe(true);
+            const chatState = () => page.evaluate(() => {
+                const { chatId, characterId, groupId, chatMetadata } = window.SillyTavern.getContext();
+                return { chatId, characterId, groupId, chatMetadata, saves: window.storySaves };
+            });
+            const before = await chatState();
+            expect(String(before.chatId ?? '').trim()).not.toBe('');
+            expect(String(before.groupId ?? before.characterId ?? '').trim()).not.toBe('');
+            const writes = [];
+            const onRequest = request => {
+                const path = new URL(request.url()).pathname;
+                if (request.method() === 'POST' && /\/api\/(?:chats\/(?:group\/)?save|story-studio\/state\/(?:save|clone)|jobs\/submit|[^?]*\/generate|scratchpad\/send)$/.test(path)) writes.push(path);
+            };
+            page.on('request', onRequest);
+            await navigateRail(page, 'home');
+            const direct = await measureHome(page);
+            expectMatchingBoxes(direct.bounds, ordinary.bounds);
+            expect(direct.paint).toEqual(ordinary.paint);
+            expect(await sendFocusedKey(list, retryKey)).toEqual({ delivered: true, prevented: false });
+            await expect(retry).toHaveAttribute('data-test-clicks', '0');
+            for (const size of [alternateViewport(phone), viewport]) {
+                await page.setViewportSize(size);
+                await waitForAnimationFrames(page);
+                expect(await layout(page)).toBe(savedLayout);
+            }
+            await navigateRail(page, 'story');
+            await expect(header).toBeVisible();
+            await expect(binder).toBeVisible();
+            expect(await chatState()).toEqual(before);
+            if (phone) await page.locator('#sbstory-binder-toggle').tap();
+
+            // No outside pointer press between opening Connection and sending Escape to Home.
+            await page.locator('.sbstory-route-trigger:visible').first().click();
+            await expect(page.locator('.sbstory-route')).toBeVisible();
+            await page.evaluate(() => window.NeconyanShell.showHome());
+            await expect(list).toBeVisible();
+            await settleNavigation(page);
+            expect(await sendFocusedKey(list, escape)).toEqual(ordinaryEscape);
+            await expect(page.locator('.sbstory-float:visible')).toHaveCount(0);
+            expect(await page.locator('.sbstory-float :is(button, input, select, textarea, a[href], [tabindex])').evaluateAll(nodes => {
+                for (const node of nodes) {
+                    node.focus({ preventScroll: true });
+                    if (document.activeElement === node) return false;
+                }
+                return true;
+            })).toBe(true);
+            await navigateRail(page, 'story');
+            await expect(header).toBeVisible();
+            await expect(composer).toHaveValue(draft);
+            expect(await chatContents(page)).toEqual(passages);
+            expect(await chatState()).toEqual(before);
+            expect(writes).toEqual([]);
+            page.off('request', onRequest);
+
+            await navigateRail(page, 'roleplay');
+            await navigateRail(page, 'home');
+            const viaRoleplay = await measureHome(page);
+            expectMatchingBoxes(viaRoleplay.bounds, ordinary.bounds);
+            expect(viaRoleplay.paint).toEqual(ordinary.paint);
+        });
 
         test('keeps tools in reach without covering the title, the panes or the prose', async ({ page }) => {
             await page.route('**/api/settings/save', route => acknowledgeSettingsSave(route));
