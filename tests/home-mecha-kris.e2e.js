@@ -55,6 +55,7 @@ async function openHomeFromWorkspace(page) {
 async function measureButtonContrast(locator) {
     return locator.evaluate(el => {
         const style = getComputedStyle(el);
+        const labelStyle = getComputedStyle(el.querySelector('[data-home-character-action-label]') || el);
         const canvas = document.createElement('canvas');
         canvas.width = 1;
         canvas.height = 1;
@@ -70,18 +71,67 @@ async function measureButtonContrast(locator) {
             const linear = s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
             return sum + linear * [0.2126, 0.7152, 0.0722][idx];
         }, 0);
-        const bg = sample(style.backgroundColor);
-        const fg = sample(style.color);
-        const blendedFg = fg.map((v, i) => (i < 3 ? v * (fg[3] / 255) + bg[i] * (1 - fg[3] / 255) : 255));
-        const l1 = luminance(blendedFg);
-        const l2 = luminance(bg);
-        const contrast = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+        // The primary Home action paints a gradient over a transparent colour, so check the label against every stop.
+        // Accent-mixed stops compute to color(srgb ...), which the canvas also accepts.
+        const fills = [style.backgroundColor, ...(style.backgroundImage.match(/(?:rgba?|color)\([^)]+\)/g) || [])]
+            .map(sample)
+            .filter(rgba => rgba[3] > 0);
+        const fg = sample(labelStyle.color);
+        const contrasts = fills.map(bg => {
+            const blendedFg = fg.map((v, i) => (i < 3 ? v * (fg[3] / 255) + bg[i] * (1 - fg[3] / 255) : 255));
+            const l1 = luminance(blendedFg);
+            const l2 = luminance(bg);
+            return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+        });
         return {
             backgroundColor: style.backgroundColor,
-            color: style.color,
-            contrast: Number(contrast.toFixed(2)),
+            backgroundImage: style.backgroundImage,
+            color: labelStyle.color,
+            fillCount: fills.length,
+            contrast: contrasts.length ? Number(Math.min(...contrasts).toFixed(2)) : 0,
         };
     });
+}
+
+const SHELL_STYLES = ['calico', 'clean-minimal', 'cozy-warm', 'hypr-glow', 'kittyless', 'macos-minimal', 'slate-flat',
+    'starlight-conservatory', 'sunken-reef', 'windows-98', 'windows-aero', 'windows-xp'];
+
+const BUTTON_STYLE_PROPS = ['display', 'min-height', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
+    'border-top-width', 'border-top-style', 'border-top-color', 'border-top-left-radius', 'background-color', 'background-image',
+    'color', 'font-family', 'font-size', 'font-weight', 'line-height', 'text-align', 'justify-content', 'align-items', 'gap',
+    'box-shadow', 'text-transform', 'letter-spacing', 'opacity', 'cursor'];
+
+async function switchShellStyle(page, id) {
+    await page.evaluate(themeId => {
+        const option = document.querySelector(`[data-sb-theme-option="${themeId}"]`);
+        if (!option) throw new Error(`Missing shell style option ${themeId}`);
+        option.click();
+    }, id);
+    await expect.poll(() => page.evaluate(themeId => document.documentElement.dataset.sbTheme === themeId
+        && [...document.querySelectorAll('link[rel="stylesheet"]')].every(link => link.sheet), id), { timeout: 20_000 }).toBe(true);
+    await settleCssTransitions(page);
+}
+
+async function compareOpenWithChooseButton(page) {
+    return page.evaluate(props => {
+        const pick = el => {
+            const style = getComputedStyle(el);
+            const label = el.querySelector('span');
+            const arrow = el.querySelector('.fa-arrow-right');
+            return {
+                ...Object.fromEntries(props.map(prop => [prop, style.getPropertyValue(prop)])),
+                labelColor: label ? getComputedStyle(label).color : '',
+                arrowOpacity: arrow ? getComputedStyle(arrow).opacity : '',
+                classes: [...el.classList].sort().join(' '),
+            };
+        };
+        const choose = document.querySelector('.neconyan-home-intro .neconyan-home-actions > [data-action="open-characters-menu"]');
+        const open = document.querySelector('article[data-home-character-id="mecha-kris"] .neconyan-home-actions > [data-home-character-open]');
+        if (!choose || !open) return { missing: { choose: Boolean(choose), open: Boolean(open) } };
+        const a = pick(choose);
+        const b = pick(open);
+        return Object.fromEntries(Object.keys(a).filter(key => a[key] !== b[key]).map(key => [key, { choose: a[key], open: b[key] }]));
+    }, BUTTON_STYLE_PROPS);
 }
 
 async function getCsrfToken(page) {
@@ -142,23 +192,31 @@ test('fresh account lazy-installs Mecha-Kris, links lorebook and sprites, stays 
     const desktopGeometry = await page.evaluate(() => {
         const cardEl = document.querySelector('[data-home-character-id="mecha-kris"]');
         const btnEl = cardEl?.querySelector('[data-home-character-open]');
+        const labelEl = btnEl?.querySelector('[data-home-character-action-label]');
         const imgEl = cardEl?.querySelector('.neconyan-home-character-portrait');
         const cardRect = cardEl.getBoundingClientRect();
         const btnRect = btnEl.getBoundingClientRect();
+        const labelRect = labelEl.getBoundingClientRect();
         return {
             scrollWidth: document.documentElement.scrollWidth,
             innerWidth: window.innerWidth,
             cardRight: cardRect.right,
+            btnLeft: btnRect.left,
             btnRight: btnRect.right,
-            btnScrollWidth: btnEl.scrollWidth,
-            btnClientWidth: btnEl.clientWidth,
+            labelLeft: labelRect.left,
+            labelRight: labelRect.right,
+            labelScrollWidth: labelEl.scrollWidth,
+            labelClientWidth: labelEl.clientWidth,
             portraitLoaded: Boolean(imgEl && imgEl.complete && imgEl.naturalWidth > 0),
         };
     });
     expect(desktopGeometry.scrollWidth).toBeLessThanOrEqual(desktopGeometry.innerWidth + 1);
     expect(desktopGeometry.cardRight).toBeLessThanOrEqual(desktopGeometry.innerWidth + 1);
     expect(desktopGeometry.btnRight).toBeLessThanOrEqual(desktopGeometry.innerWidth + 1);
-    expect(desktopGeometry.btnScrollWidth).toBeLessThanOrEqual(desktopGeometry.btnClientWidth + 1);
+    // Calico's cat whiskers hang past the button edges on purpose, so check the label itself is not clipped.
+    expect(desktopGeometry.labelScrollWidth).toBeLessThanOrEqual(desktopGeometry.labelClientWidth + 1);
+    expect(desktopGeometry.labelLeft).toBeGreaterThanOrEqual(desktopGeometry.btnLeft);
+    expect(desktopGeometry.labelRight).toBeLessThanOrEqual(desktopGeometry.btnRight);
     expect(desktopGeometry.portraitLoaded).toBe(true);
 
     // 3. Clicking Open creates Mecha-Kris (non-assistant), enters Roleplay mode, creates lorebook + 28 sprites, renders neutral sprite.
@@ -345,9 +403,11 @@ test('phone layout (393x852) keeps Mecha-Kris Home card and Open button unclippe
             const cardEl = document.querySelector('[data-home-character-id="mecha-kris"]');
             const btnEl = cardEl?.querySelector('[data-home-character-open]');
             const toggleEl = document.querySelector('[data-action="collapse-home-characters"]');
+            const labelEl = btnEl?.querySelector('[data-home-character-action-label]');
             const imgEl = cardEl?.querySelector('.neconyan-home-character-portrait');
             const cardRect = cardEl.getBoundingClientRect();
             const btnRect = btnEl.getBoundingClientRect();
+            const labelRect = labelEl.getBoundingClientRect();
             const toggleRect = toggleEl.getBoundingClientRect();
             return {
                 scrollWidth: document.documentElement.scrollWidth,
@@ -356,9 +416,12 @@ test('phone layout (393x852) keeps Mecha-Kris Home card and Open button unclippe
                 cardRight: cardRect.right,
                 btnWidth: btnRect.width,
                 btnHeight: btnRect.height,
+                btnLeft: btnRect.left,
                 btnRight: btnRect.right,
-                btnScrollWidth: btnEl.scrollWidth,
-                btnClientWidth: btnEl.clientWidth,
+                labelLeft: labelRect.left,
+                labelRight: labelRect.right,
+                labelScrollWidth: labelEl.scrollWidth,
+                labelClientWidth: labelEl.clientWidth,
                 toggleHeight: toggleRect.height,
                 portraitLoaded: Boolean(imgEl && imgEl.complete && imgEl.naturalWidth > 0),
             };
@@ -370,7 +433,9 @@ test('phone layout (393x852) keeps Mecha-Kris Home card and Open button unclippe
         expect(metrics.btnWidth).toBeGreaterThanOrEqual(44);
         expect(metrics.btnHeight).toBeGreaterThanOrEqual(44);
         expect(metrics.btnRight).toBeLessThanOrEqual(metrics.innerWidth + 1);
-        expect(metrics.btnScrollWidth).toBeLessThanOrEqual(metrics.btnClientWidth + 1);
+        expect(metrics.labelScrollWidth).toBeLessThanOrEqual(metrics.labelClientWidth + 1);
+        expect(metrics.labelLeft).toBeGreaterThanOrEqual(metrics.btnLeft);
+        expect(metrics.labelRight).toBeLessThanOrEqual(metrics.btnRight);
         expect(metrics.toggleHeight).toBeGreaterThanOrEqual(44);
         expect(metrics.portraitLoaded).toBe(true);
         expect(pageErrors).toEqual([]);
@@ -421,3 +486,34 @@ test('Mecha-Kris Home Open button preserves contrast across default Calico, pale
 
     expect(pageErrors).toEqual([]);
 });
+
+for (const device of ['desktop', 'phone']) {
+    test(`Open Mecha-Kris uses the Choose a character button in every shell style on ${device}`, async ({ browser }) => {
+        const context = await browser.newContext(device === 'phone'
+            ? { viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true }
+            : { viewport: { width: 1280, height: 900 } });
+        const page = await context.newPage();
+        const pageErrors = [];
+        page.on('pageerror', err => pageErrors.push(err.message));
+        const differences = {};
+
+        try {
+            await isolateSettingsSaves(page);
+            await installUiDismissHandlers(page);
+            await page.goto('/', { waitUntil: 'domcontentloaded' });
+            await waitForHomeReady(page);
+
+            for (const shellStyle of SHELL_STYLES) {
+                await switchShellStyle(page, shellStyle);
+                await dismissTransientOverlays(page);
+                differences[shellStyle] = await compareOpenWithChooseButton(page);
+            }
+        } finally {
+            await switchShellStyle(page, 'calico').catch(() => {});
+            await context.close();
+        }
+
+        expect(differences).toEqual(Object.fromEntries(SHELL_STYLES.map(shellStyle => [shellStyle, {}])));
+        expect(pageErrors).toEqual([]);
+    });
+}

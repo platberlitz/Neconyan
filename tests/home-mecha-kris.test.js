@@ -489,6 +489,20 @@ describe('Bundled Home roleplay character: Mecha-Kris', () => {
             expect(html).toContain('Roleplay character');
             expect(html).toContain('data-action="collapse-home-characters"');
             expect(html).toContain('data-home-character-open data-home-character-id="mecha-kris"');
+            // Open is the same Home action button as 'Choose a character', primary under the same condition.
+            const actionButtonClasses = source => [...source.matchAll(/<button type="button" class="([^"]+)"[^>]*(data-action="open-characters-menu"|data-home-character-open)/g)]
+                .map(match => [match[2], match[1].trim().split(/\s+/).sort().join(' ')]);
+            expect(actionButtonClasses(html)).toEqual([
+                ['data-action="open-characters-menu"', 'menu_button neconyan-home-primary welcomeActionButton'],
+                ['data-home-character-open', 'menu_button neconyan-home-primary welcomeActionButton'],
+            ]);
+            const withActiveChat = template({ empty: true, welcomePanelMode: 'full', hasActiveChat: true, homeCharacters: [{ id: 'mecha-kris', name: 'Mecha-Kris' }] });
+            expect(actionButtonClasses(withActiveChat).map(([, classes]) => classes)).toEqual([
+                'menu_button welcomeActionButton',
+                'menu_button welcomeActionButton',
+            ]);
+            expect(readPublic('scripts/startup-templates.js')).toContain('{{#unless @root.hasActiveChat}}neconyan-home-primary{{/unless}}" data-home-character-open');
+            expect(html).toMatch(/<div class="neconyan-home-actions neconyan-home-character-actions">\s*<button[^>]*data-home-character-open/);
             expect(html).toContain('Mecha-Kris\u2019 World (49 entries)');
             expect(html).toContain('6 Purrks');
             expect(html).toContain('9 greetings');
@@ -530,8 +544,11 @@ describe('Bundled Home roleplay character: Mecha-Kris', () => {
             expect(sectionCss).not.toContain('//');
             expect(sectionCss).toContain('var(--neco-ginger)');
             expect(sectionCss).toContain('var(--neco-ginger-hover)');
-            expect(sectionCss).toContain('var(--neco-on-accent)');
-            expect(sectionCss).toContain('min-height: 44px');
+            // Open borrows the Home action button, so no stylesheet keeps a look of its own for it.
+            expect(sectionCss).toContain('.neconyan-home-character-card > .neconyan-home-character-actions { grid-area: action;');
+            for (const sheet of [homeCss, compactCss, readPublic('css/neconyan-calico.css')]) {
+                expect(sheet).not.toContain('neconyan-home-character-open');
+            }
             expect(homeCss).toContain('.welcomePanel--listOnly > :is(.neconyan-assistant-picker, .neconyan-home-characters) { display: none; }');
             expect(compactCss).toContain('.welcomePanel--compact .neconyan-home-characters');
             expect(bgCss).toContain('.neconyan-home-characters');
