@@ -35,6 +35,8 @@
 - **Open Mecha-Kris** on **Home** now uses the same button as **Choose a character**, so it looks right in every **Shell Style**, on phones and desktops and in **Compact** Home.
 - The **Agent changes** and **Companion agents** cards now fold down to a single row with the progress bar and count beside the title (**Hide Agent list**), remembered for later runs, and Roleplay replies written on the server now show the live **Agent changes** card too, through **Combining** to **Done**.
 - Leaving **Story Mode** clears its panels from **Roleplay**, **Home** opens at full width, and other panels keep their keyboard shortcuts while Story is open.
+- Quoted lines inside a light-coloured HTML card or note in a chat message now stay dark and readable in **Roleplay** and **Conversation**, including when **Dialogue Colors** recolours the speaker, while quotes on dark cards and in plain prose keep their colours.
+- A server-side reply that finishes while you're scrolling on your phone no longer moves the words you're reading.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -75,6 +77,8 @@
 - PR #1148 (2026-12-07) `fix(home): give Open Mecha-Kris the Choose a character button`
 - PR #1149 (2026-12-07) `feat(agents): fold progress card and show server Post-Gen progress`
 - PR #1151 (2026-12-07) `fix(story): release studio controls when navigating away`
+- PR #1152 (2026-12-07) `fix(scroll): keep the chat still when a server reply lands mid-scroll`
+- PR #1155 (2026-12-07) `fix(chat): keep quotes readable on light html cards`
 
 ## v1.6.2
 
