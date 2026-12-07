@@ -1,1 +1,0 @@
-The **Agent changes** and **Companion agents** cards now fold down to a single row with the progress bar and count beside the title (**Hide Agent list**), remembered for later runs, and Roleplay replies written on the server now show the live **Agent changes** card too, through **Combining** to **Done**.
