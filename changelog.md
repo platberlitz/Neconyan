@@ -41,6 +41,7 @@
 - **Relationship Tracker** and companion portraits now show the right picture for a character whose **{{char}}** name differs from their **Display name**, including a tracker entry about another card, and **Dialogue Colors** keeps that character marked **Keep** when **Keep the card's character** is on, in 1-on-1 and group chats.
 - The filter bar behind the search box and category buttons in **Agents** > **Library** no longer shows as a darker rectangle; it blends into the panel in every theme.
 - In **Dialogue Colors**, **Add current card** now lists the card under its character name (the optional **{{char}}** name) when the card has one, so the row matches the name on its messages.
+- In **Agents** > **Library**, the search box and filter pills now stay below the **My agents**, **Library** and **Connections & defaults** tabs when you scroll the template list on a wide screen.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -87,6 +88,7 @@
 - PR #1154 (2026-12-07) `fix(agents): blend the library filter bar into the panel`
 - PR #1155 (2026-12-07) `fix(chat): keep quotes readable on light html cards`
 - PR #1156 (2026-12-07) `fix(dialogue-colors): add current card under its {{char}} name`
+- PR #1157 (2026-12-07) `fix(agents): keep the library filter bar below the sticky tabs`
 
 ## v1.6.2
 
