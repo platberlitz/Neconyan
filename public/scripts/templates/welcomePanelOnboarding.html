@@ -74,7 +74,9 @@
                         </ul>
                         {{#if displayTags}}<ul class="neconyan-home-character-tags" aria-label="{{tagsAriaLabel}}">{{#each displayTags}}<li>{{this}}</li>{{/each}}</ul>{{/if}}
                     </div>
-                    <button type="button" class="menu_button neconyan-home-character-open" data-home-character-open data-home-character-id="{{id}}" aria-label="{{openAriaLabel}}"><span data-home-character-action-label>{{openLabel}}</span><i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
+                    <div class="neconyan-home-actions neconyan-home-character-actions">
+                        <button type="button" class="menu_button welcomeActionButton {{#unless @root.hasActiveChat}}neconyan-home-primary{{/unless}}" data-home-character-open data-home-character-id="{{id}}" aria-label="{{openAriaLabel}}"><i class="fa-solid fa-masks-theater" aria-hidden="true"></i><span data-home-character-action-label>{{openLabel}}</span><i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
+                    </div>
                 </article>
                 {{/each}}
             </div>

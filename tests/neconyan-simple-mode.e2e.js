@@ -144,7 +144,7 @@ for (const [name, viewport, hasTouch] of [['desktop', { width: 1280, height: 900
             expect(await shown('persona')).toBe(true);
             expect(await shown('sampling')).toBe(false);
 
-            const home = page.locator('.neconyan-home-actions');
+            const home = page.locator('.neconyan-home-intro .neconyan-home-actions');
             await expect(home.getByRole('button', { name: /^Import a character/ })).toBeVisible();
             // Every Home button keeps its icon, text and arrow inside its own edges, long second lines included.
             const spills = await home.evaluate(list => [...list.querySelectorAll(':scope > button')]
@@ -240,7 +240,7 @@ for (const [name, viewport, hasTouch] of [['desktop', { width: 1280, height: 900
             await ready(page);
             const railButton = page.locator('#neconyan-workspace-rail .neconyan-rail-button[data-neconyan-route="botsearcher"]');
             await expect(railButton.locator('span').first()).toHaveText('BotSearcher');
-            await page.locator('.neconyan-home-actions').getByRole('button', { name: /^Import a character/ }).click();
+            await page.locator('.neconyan-home-intro .neconyan-home-actions').getByRole('button', { name: /^Import a character/ }).click();
             await expect(page.locator('#sbbs_import_action')).toBeVisible();
             await page.locator('#sbbs_import_action').click();
             const search = page.locator('#sbbs_query');

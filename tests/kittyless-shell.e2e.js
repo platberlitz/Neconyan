@@ -56,7 +56,7 @@ for (const phone of [false, true]) {
         await page.evaluate(() => NeconyanShell.showHome());
         await syncPhoneCss(page, phone);
 
-        const primary = page.locator('.neconyan-home-actions > .neconyan-home-primary');
+        const primary = page.locator('.neconyan-home-intro .neconyan-home-actions > .neconyan-home-primary');
         await expect(primary).toHaveCSS('border-radius', '999px');
         await expect(primary).toHaveCSS('padding-left', '20px');
         const primaryColour = await primary.evaluate(() => {
