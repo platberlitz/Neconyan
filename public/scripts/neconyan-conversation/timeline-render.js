@@ -726,6 +726,35 @@ function shiftTimelineReaderPlace(delta) {
     }
 }
 
+let timelineWindowTouchListenersBound = false;
+const trackedTimelineTouchTargets = new Map();
+
+function clearTrackedTimelineTouchTargets() {
+    for (const [target, onEnd] of trackedTimelineTouchTargets) {
+        target.removeEventListener('touchend', onEnd);
+        target.removeEventListener('touchcancel', onEnd);
+    }
+    trackedTimelineTouchTargets.clear();
+}
+
+function releaseTimelineTouch(event) {
+    if (event?.touches?.length > 0) return;
+    clearTrackedTimelineTouchTargets();
+    if (!timelineScrollMotion.isTouchActive()) return;
+    timelineScrollMotion.noteInput(event?.type || 'touchend', { touches: 0 });
+}
+
+function trackTimelineTouchTarget(target, timeline) {
+    if (typeof target?.addEventListener !== 'function' || target === timeline || target === window) return;
+    if (trackedTimelineTouchTargets.has(target)) return;
+    const onEnd = event => releaseTimelineTouch(event);
+    trackedTimelineTouchTargets.set(target, onEnd);
+    // If a touched transient node (such as a typing row) is removed before
+    // touchend, the browser dispatches touchend only to that detached target.
+    target.addEventListener('touchend', onEnd, { passive: true });
+    target.addEventListener('touchcancel', onEnd, { passive: true });
+}
+
 function bindConversationTimelineScrollTracking(timeline) {
     if (!timeline?.dataset || timeline.dataset.sbConversationScrollBound) {
         return;
@@ -734,9 +763,30 @@ function bindConversationTimelineScrollTracking(timeline) {
     for (const event of ['touchstart', 'wheel', 'pointerdown', 'keydown']) {
         timeline.addEventListener?.(event, cancelConversationTimelineBottomScroll, { passive: true });
     }
-    const noteInput = event => timelineScrollMotion.noteInput(event.type, { touches: event.touches?.length || 0 });
+    const noteInput = event => {
+        const touches = event.touches?.length || 0;
+        timelineScrollMotion.noteInput(event.type, { touches, pointerType: event.pointerType });
+        if (event.type === 'touchstart') {
+            trackTimelineTouchTarget(event.target, timeline);
+        } else if ((event.type === 'touchend' || event.type === 'touchcancel') && touches === 0) {
+            clearTrackedTimelineTouchTargets();
+        }
+    };
     for (const event of ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'wheel', 'pointerdown', 'keydown']) {
         timeline.addEventListener?.(event, noteInput, { passive: true, capture: true });
+    }
+    if (!timelineWindowTouchListenersBound && typeof window !== 'undefined') {
+        timelineWindowTouchListenersBound = true;
+        window.addEventListener('touchend', releaseTimelineTouch, { passive: true, capture: true });
+        window.addEventListener('touchcancel', releaseTimelineTouch, { passive: true, capture: true });
+        const resetTouchOnHide = () => {
+            clearTrackedTimelineTouchTargets();
+            timelineScrollMotion.clearTouch();
+        };
+        document?.addEventListener?.('visibilitychange', () => {
+            if (document.hidden) resetTouchOnHide();
+        });
+        window.addEventListener('pagehide', resetTouchOnHide);
     }
     timeline.addEventListener?.('scroll', () => timelineScrollMotion.noteScroll(readTimelineScrollPosition(timeline)), { passive: true });
 }

@@ -23,11 +23,20 @@ export function createConversationTimelineScrollMotion() {
     let detached = false;
 
     return {
-        noteInput(type, { touches = 0, now = Date.now() } = {}) {
+        noteInput(type, { touches = 0, now = Date.now(), pointerType = '' } = {}) {
             lastInputAt = now;
-            lastInputWasTouch = typeof type === 'string' && type.startsWith('touch');
+            // On touchscreens, touchstart is immediately followed by a touch pointerdown;
+            // keep lastInputWasTouch set so touch momentum is still recognised after touchend.
+            lastInputWasTouch = typeof type === 'string' && type.startsWith('touch')
+                || type === 'pointerdown' && pointerType === 'touch';
             if (type === 'touchstart') touchActive = true;
             if (type === 'touchend' || type === 'touchcancel') touchActive = touches > 0;
+        },
+        isTouchActive() {
+            return touchActive;
+        },
+        clearTouch() {
+            touchActive = false;
         },
         /** The app's own scrollTop write; its scroll event is not the reader's. */
         noteProgrammaticScroll(scrollTop) {

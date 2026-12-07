@@ -228,4 +228,31 @@ describe('held chat reader changes', () => {
         expect(queue.pendingShift).toBe(0);
         expect(state.waiting).toHaveLength(0);
     });
+
+    test('a write clamped at the chat bottom counts as applied and is not retried', () => {
+        const state = { moving: true, waiting: [], applied: 0 };
+        let rawScrollTop = 1400;
+        const chat = {
+            scrollHeight: 2000,
+            clientHeight: 600,
+            get scrollTop() {
+                return rawScrollTop;
+            },
+            set scrollTop(value) {
+                rawScrollTop = Math.max(0, Math.min(1400, value));
+            },
+        };
+        const queue = createChatReaderChangeQueue({
+            isTouchScrollInMotion: () => state.moving,
+            runWhenTouchScrollStops: callback => state.waiting.push(callback),
+            getScrollElement: () => chat,
+            getGeneration: () => 1,
+            onShiftApplied: () => state.applied++,
+        });
+
+        queue.shift(200, { immediate: true });
+        expect(chat.scrollTop).toBe(1400);
+        expect(queue.pendingShift).toBe(0);
+        expect(state.waiting).toHaveLength(0);
+    });
 });

@@ -1,5 +1,5 @@
 // @ts-check
-/* global document, Element, globalThis, Touch, TouchEvent */
+/* global document, Element, globalThis, PointerEvent, Touch, TouchEvent */
 // A server reply finishing while the reader is scrolling must not move the words they
 // are on. Conversation mode always renders through a server job, and its timeline has no
 // native scroll anchoring on iOS, so the app's reader-anchor correction is the only thing
@@ -61,6 +61,10 @@ function timelineTouch(page, type) {
             const e = new Event(t, { bubbles: true });
             Object.defineProperty(e, 'touches', { value: t === 'touchend' ? [] : [{ clientY: 300 }] });
             tl.dispatchEvent(e);
+        }
+        // Real touchscreens follow touchstart with a touch pointerdown; touch tracking must stay touch.
+        if (t === 'touchstart' && typeof PointerEvent === 'function') {
+            tl.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch' }));
         }
     }, { t: type, sel: TIMELINE });
 }

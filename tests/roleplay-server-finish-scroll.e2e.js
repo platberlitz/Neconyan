@@ -1,4 +1,4 @@
-/* global window, document */
+/* global window, document, Element */
 import { randomUUID } from 'node:crypto';
 import { expect } from '@playwright/test';
 import { test, MODEL } from './neconyan-conversation-durable-fixture.js';
@@ -35,7 +35,7 @@ async function seedChat(account, name, count) {
     return name;
 }
 
-async function openServerChat(app, { phone, messenger = false }) {
+async function openServerChat(app, { phone, messenger = false, count = 40 }) {
     const account = await app.account({ phone, activeConnection: true,
         contextOptions: phone ? IPHONE_SAFARI_CONTEXT : {},
         configureSettings(saved) {
@@ -46,7 +46,7 @@ async function openServerChat(app, { phone, messenger = false }) {
             }
         } });
     if (phone) await installIPhoneSafari(account.context);
-    const name = await seedChat(account, `Server finish ${Date.now()}`, 40);
+    const name = await seedChat(account, `Server finish ${Date.now()}`, count);
     const page = await account.open({ workspace: false });
     await page.evaluate(async ({ avatar, chatName }) => {
         const core = await import('/script.js');
@@ -79,16 +79,16 @@ const chromeState = page => page.evaluate(() => ({
     genHold: document.body.dataset.genHold ?? null,
 }));
 
-async function sendHeldReply(page, app) {
+async function sendHeldReply(page, app, { answer = ANSWER, expectedCalls = 1 } = {}) {
     app.provider.mode.hold = MODEL;
-    app.provider.mode.reply = { choices: [{ message: { content: ANSWER } }] };
+    app.provider.mode.reply = { choices: [{ message: { content: answer } }] };
     const submission = page.waitForResponse(response => response.url().endsWith('/api/roleplay/workflow/submit') && response.status() !== 409);
     await page.locator('#send_textarea').fill('Finish this while I read.');
     await page.locator('#send_textarea').press('Enter');
     const accepted = await submission;
     expect(accepted.ok(), await accepted.text()).toBe(true);
     await expect(page.locator('#neconyan-roleplay-preview')).toBeVisible({ timeout: 30000 });
-    await expect.poll(() => app.provider.calls.length).toBe(1);
+    await expect.poll(() => app.provider.calls.length).toBe(expectedCalls);
 }
 
 async function touch(cdp, type, x, y) {
@@ -162,4 +162,124 @@ test('a finished server reply keeps a scrolled-up desktop reader in place', asyn
     await expect.poll(async () => Math.abs(await markerTop(page) - reader.top), { timeout: 8000 }).toBeLessThan(3);
     await expect.poll(async () => (await chromeState(page)).genHold, { timeout: 8000 }).toBe(null);
     expect((await chromeState(page)).hideAll).toBe(false);
+});
+
+const LONG_ANSWER = Array.from({ length: 12 }, (_, index) => (
+    `Paragraph ${index + 1}: The rain drummed steadily against the tall glass windows while the kettle hissed on the back burner.`
+)).join('\n\n');
+
+test('default style on a large chat: finishing a server reply mid-scroll defers top pruning and holds the reading line', async ({ app }) => {
+    const { page } = await openServerChat(app, { phone: true, messenger: false, count: 120 });
+    await expect(page.locator('#show_more_messages')).toBeVisible();
+    await sendHeldReply(page, app, { answer: LONG_ANSWER });
+    const reader = await placeReader(page);
+    const firstBefore = await page.evaluate(() => document.querySelector('#chat .mes[mesid]')?.getAttribute('mesid'));
+
+    await dispatchChatTouch(page, 'touchstart');
+    await app.release();
+    await expect(page.locator('#neconyan-roleplay-preview')).toHaveCount(0, { timeout: 30000 });
+    await expect(page.locator('#chat .mes[mesid]').last().locator('.mes_text')).toContainText('Paragraph 12');
+
+    // While the finger is still on the chat, top-of-window pruning must wait so the viewport never jumps down.
+    const duringFirst = await page.evaluate(() => document.querySelector('#chat .mes[mesid]')?.getAttribute('mesid'));
+    expect(duringFirst).toBe(firstBefore);
+    expect(Math.abs(await markerTop(page) - reader.top), 'the reader keeps their line while the reply lands').toBeLessThan(3);
+
+    await dispatchChatTouch(page, 'touchend');
+    await expect.poll(
+        () => page.evaluate(() => Number(document.querySelector('#chat .mes[mesid]')?.getAttribute('mesid'))),
+        { timeout: 10000 },
+    ).toBeGreaterThan(Number(firstBefore));
+    await expect.poll(async () => Math.abs(await markerTop(page) - reader.top), { timeout: 5000 }).toBeLessThan(3);
+    await expect.poll(async () => (await chromeState(page)).genHold, { timeout: 5000 }).toBe(null);
+});
+
+test('default style on a large chat: a finger on the preview clears touch state and avoids a jump when iOS drops mid-touch scroll writes', async ({ app, browserName }) => {
+    test.skip(browserName !== 'chromium', 'A held native touch needs the Chromium DevTools protocol.');
+    const { page } = await openServerChat(app, { phone: true, messenger: false, count: 120 });
+    await expect(page.locator('#show_more_messages')).toBeVisible();
+
+    let releaseGet;
+    const getGate = new Promise(resolve => { releaseGet = resolve; });
+    let intercepted = false;
+    await page.route('**/api/chats/get', async route => {
+        if (!intercepted) {
+            intercepted = true;
+            await getGate;
+        }
+        await route.continue();
+    });
+
+    await sendHeldReply(page, app, { answer: LONG_ANSWER });
+    await app.release();
+    await expect(page.locator('#neconyan-roleplay-preview .mes_text')).toContainText('Paragraph 12', { timeout: 30000 });
+    await expect.poll(() => intercepted, { timeout: 30000 }).toBe(true);
+
+    const before = await page.evaluate(() => {
+        const chat = document.querySelector('#chat');
+        const preview = document.querySelector('#neconyan-roleplay-preview');
+        const chatTop = chat.getBoundingClientRect().top;
+        chat.scrollTop += preview.getBoundingClientRect().top - chatTop - 160;
+        const rect = preview.getBoundingClientRect();
+        return {
+            previewTop: Math.round((rect.top - chatTop) * 10) / 10,
+            firstId: document.querySelector('#chat .mes[mesid]')?.getAttribute('mesid'),
+            touchX: Math.round(rect.left + rect.width / 2),
+            touchY: Math.round(Math.min(rect.top + 140, 500)),
+        };
+    });
+
+    // Simulate iOS Safari dropping programmatic scrollTop writes while a finger is on the glass.
+    await page.evaluate(() => {
+        const chat = document.querySelector('#chat');
+        const desc = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop');
+        window.__dropScrollTop = true;
+        Object.defineProperty(chat, 'scrollTop', {
+            configurable: true,
+            get() { return desc.get.call(this); },
+            set(value) {
+                if (window.__dropScrollTop) return;
+                desc.set.call(this, value);
+            },
+        });
+    });
+
+    const cdp = await page.context().newCDPSession(page);
+    await touch(cdp, 'touchStart', before.touchX, before.touchY);
+    await page.waitForTimeout(260);
+    releaseGet();
+    await expect(page.locator('#neconyan-roleplay-preview')).toHaveCount(0, { timeout: 30000 });
+    await page.waitForTimeout(200);
+
+    const underFinger = await page.evaluate(() => {
+        const chat = document.querySelector('#chat');
+        const saved = [...chat.querySelectorAll('.mes[mesid]')].at(-1);
+        return {
+            savedTop: Math.round((saved.getBoundingClientRect().top - chat.getBoundingClientRect().top) * 10) / 10,
+            firstId: document.querySelector('#chat .mes[mesid]')?.getAttribute('mesid'),
+        };
+    });
+    expect(underFinger.firstId, 'top pruning stays deferred while the finger is down').toBe(before.firstId);
+    expect(Math.abs(underFinger.savedTop - before.previewTop), 'no jump from #show_more_messages or top pruning').toBeLessThan(15);
+
+    await page.evaluate(() => {
+        window.__dropScrollTop = false;
+        delete document.querySelector('#chat').scrollTop;
+    });
+    await touch(cdp, 'touchEnd', before.touchX, before.touchY);
+    await page.unroute('**/api/chats/get');
+
+    // Lifting the finger must clear touch state even though #neconyan-roleplay-preview was detached mid-touch.
+    await expect.poll(() => page.evaluate(async () => {
+        const core = await import('/script.js');
+        return core.isChatScrollInMotion();
+    }), { timeout: 2500 }).toBe(false);
+    await expect.poll(async () => (await chromeState(page)).genHold, { timeout: 2500 }).toBe(null);
+
+    const afterLift = await page.evaluate(() => {
+        const chat = document.querySelector('#chat');
+        const saved = [...chat.querySelectorAll('.mes[mesid]')].at(-1);
+        return Math.round((saved.getBoundingClientRect().top - chat.getBoundingClientRect().top) * 10) / 10;
+    });
+    expect(Math.abs(afterLift - before.previewTop)).toBeLessThan(5);
 });

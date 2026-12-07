@@ -69,10 +69,13 @@ export function createChatReaderChangeQueue({
         fractionalRemainder = Math.abs(remainder) <= 1 ? remainder : 0;
         lastScrollTop = actual;
         lastGeneration = generation;
+        const clampedAtTop = target <= 0 && actual <= 0.5;
+        const maxScroll = element.scrollHeight - element.clientHeight;
+        const clampedAtBottom = Number.isFinite(maxScroll) && target >= maxScroll && actual >= maxScroll - 0.5;
         // iOS ignores scroll writes during a touch drag or its momentum. A write
-        // that moved nothing was dropped, not clamped, so keep the delta for
-        // another try instead of losing the reader's place.
-        return Math.abs(actual - before) >= 0.5 || Math.abs(remainder) <= 1;
+        // that moved nothing (and was not already clamped at an edge) was dropped,
+        // so keep the delta for another try instead of losing the reader's place.
+        return clampedAtTop || clampedAtBottom || Math.abs(actual - before) >= 0.5 || Math.abs(remainder) <= 1;
     }
 
     /** Waits for the touch scroll to stop, then applies whatever was held. */

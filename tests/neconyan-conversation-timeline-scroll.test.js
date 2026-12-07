@@ -299,11 +299,17 @@ describe('Conversation timeline scroll motion tracking', () => {
         motion.noteInput('pointerdown', { now: 10_200 });
         expect(motion.isTouchScrollInMotion(10_250)).toBe(false);
         motion.noteInput('touchstart', { now: 11_000 });
+        // Real touchscreens fire pointerdown with pointerType="touch" right after touchstart.
+        motion.noteInput('pointerdown', { now: 11_005, pointerType: 'touch' });
         expect(motion.isTouchScrollInMotion(20_000)).toBe(true);
         motion.noteInput('touchend', { touches: 0, now: 11_500 });
         motion.noteScroll({ ...position, scrollTop: 4300, now: 11_600 });
         expect(motion.isTouchScrollInMotion(11_700)).toBe(true);
         expect(motion.isTouchScrollInMotion(11_600 + CONVERSATION_TIMELINE_SCROLL_QUIET_MS + 1)).toBe(false);
+        // Mouse or pen pointerdown clears touch mode.
+        motion.noteInput('pointerdown', { now: 12_000, pointerType: 'mouse' });
+        motion.noteScroll({ ...position, scrollTop: 4250, now: 12_050 });
+        expect(motion.isTouchScrollInMotion(12_100)).toBe(false);
     });
 });
 
