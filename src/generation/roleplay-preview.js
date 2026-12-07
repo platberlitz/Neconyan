@@ -33,7 +33,7 @@ export function publishRoleplayPreview(context, update) {
     // Completed model text survives a browser or server reconnect. The write is
     // display-only and not fsynced. A crash can lose a stopped partial frame
     // before the terminal keeper captures it, but never a saved paid result.
-    if ((update.stage && update.stage !== 'generating') || update.inChatAgentCompanionResults) {
+    if ((update.stage && update.stage !== 'generating') || update.inChatAgentCompanionResults || 'inChatAgentPostProgress' in update) {
         try { writeArtifact(directories, id, 'roleplay-preview', value, { durable: false }); } catch { /* A display failure cannot invalidate a paid reply. */ }
     }
 }

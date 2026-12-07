@@ -430,6 +430,78 @@ export async function runRoleplayThinkingRecovery(context, options) {
         profileLabel: run.profileLabel, modelLabel: run.modelLabel, timestamp: run.timestamp, modelHash: run.modelHash });
 }
 
+/** Reads a finished Post-Gen model run in the browser runner's result words. */
+function postProgressStatus(run, body, append) {
+    switch (run?.status) {
+        case 'done': return (append ? String(run.outputText ?? '').trim() : String(run.outputText ?? '').trim() !== String(body ?? '').trim()) ? 'changed' : 'unchanged';
+        case 'refused': return 'refused';
+        case 'length-limited': return 'truncated';
+        case 'empty': return 'empty-response';
+        case 'stopped': return 'cancelled';
+        default: return 'error';
+    }
+}
+
+/**
+ * Live Post-Gen Agent progress for the reply preview. Each change sends a fresh
+ * plain object, so a reconnecting page reads the latest state from one field.
+ * A broken observer never fails the paid Agent work it reports on.
+ */
+function createPostProgressTracker(agents, emit) {
+    if (typeof emit !== 'function' || !agents.length) return null;
+    let phase = 'running';
+    const entries = new Map(agents.map(agent => [agent.id, { id: agent.id, name: agent.name, status: 'pending' }]));
+    const publish = () => {
+        try {
+            emit({ phase, agents: [...entries.values()].map(entry => ({ ...entry })) });
+        } catch { /* Progress is display only. */ }
+    };
+    const set = (id, status, error, nextPhase = phase) => {
+        const entry = entries.get(id);
+        const changed = Boolean(entry) && (entry.status !== status || Boolean(error));
+        if (!changed && phase === nextPhase) return;
+        phase = nextPhase;
+        if (changed) {
+            entry.status = status;
+            if (error) entry.error = String(error).slice(0, 500);
+            else delete entry.error;
+        }
+        publish();
+    };
+    publish();
+    return {
+        running: id => set(id, 'running', '', 'running'),
+        settle: (id, run, body, append) => set(id, postProgressStatus(run, body, append), run?.status === 'error' ? run.error : ''),
+        failed: (id, error) => set(id, 'error', String(error?.message ?? error ?? '')),
+        combining: () => {
+            if (phase === 'combining') return;
+            phase = 'combining';
+            publish();
+        },
+        finish: next => {
+            phase = next;
+            for (const entry of entries.values()) {
+                if (entry.status === 'pending' || entry.status === 'running') entry.status = 'cancelled';
+            }
+            publish();
+        },
+    };
+}
+
+/** Runs one Post-Gen model step and records its chip, keeping a thrown error unchanged for the caller. */
+async function trackedPostRun(progress, agent, body, append, run) {
+    progress?.running(agent.id);
+    let result;
+    try {
+        result = await run();
+    } catch (error) {
+        progress?.failed(agent.id, error);
+        throw error;
+    }
+    progress?.settle(agent.id, result, body, append);
+    return result;
+}
+
 function postprocessingPlan(context, account, phaseName, identity, selected, modelName) {
     const name = `${phaseName}:plan`;
     const saved = readPhase(context, account, name, identity);
@@ -491,6 +563,9 @@ export async function runRoleplayAgentPostprocessing(context, options) {
     // Run together shares one provider scope, so rewrite and append steps can be in flight at once.
     const scope = parallel ? { ...context, providerScope: context.providerScope ?? createProviderScope(context) } : context;
     const runStages = version === 1 ? runLegacyPromptTransformStages : version === 2 ? runOrderedPromptTransformStages : runPromptTransformStages;
+    // Only the normal reply pass shows the Agent changes toast; Companion notes and manual runs have their own UI.
+    const progress = !companionOutput && !manual && !options.repairTrackers ? createPostProgressTracker(
+        selected.filter(agent => agent.postProcess.promptTransformShowNotifications !== false), options.onAgentProgress) : null;
     const { draft } = await runStages({
         // The model step checks for saved results before honouring Stop. Walk
         // the stages even on a save-only pass so completed work is retained.
@@ -504,7 +579,7 @@ export async function runRoleplayAgentPostprocessing(context, options) {
         isAppend: agent => agent.postProcess.promptTransformMode === 'append',
         isFinalPass: isTranslatorAgent,
         runRewrite: async (agent, body) => {
-            const run = await modelRun(scope, options, agent, body, modelName(agent.id));
+            const run = await trackedPostRun(progress, agent, body, false, () => modelRun(scope, options, agent, body, modelName(agent.id)));
             // The Continuity Companion is told what the Corrector fixed, so it does not report those slips again.
             const corrections = !companionOutput && isContinuityCorrector(agent) && run.outputText ? { corrections: describeTextCorrections(body, run.outputText) } : {};
             runs.push({ ...run, ...corrections, mode: 'rewrite' });
@@ -515,7 +590,7 @@ export async function runRoleplayAgentPostprocessing(context, options) {
             let results;
             const completed = new Map();
             const runAppend = async item => {
-                const run = await modelRun(scope, options, item, body, modelName(item.id));
+                const run = await trackedPostRun(progress, item, body, true, () => modelRun(scope, options, item, body, modelName(item.id)));
                 completed.set(item.id, run);
                 onProgress(batch.filter(agent => completed.has(agent.id)).map(agent => ({ agent, text: completed.get(agent.id).outputText })));
                 return run;
@@ -539,6 +614,8 @@ export async function runRoleplayAgentPostprocessing(context, options) {
             const agent = rewrites.at(-1).agent;
             const synthesisAgent = { ...agent, postProcess: { ...agent.postProcess,
                 promptTransformMaxTokens: Math.max(...rewrites.map(item => item.agent.postProcess.promptTransformMaxTokens)) } };
+            // Combining stays lit until the pass finishes or a final-pass Agent starts, so the label never blinks off in between.
+            progress?.combining();
             const run = await modelRun(scope, { ...options, synthesisMessages: buildPromptTransformSynthesisMessages(original, rewrites, draft) },
                 synthesisAgent, original, `${options.namespace ? options.namespace + ':' : ''}post-synthesis`);
             runs.push({ ...run, agentName: 'Combined reply', mode: 'synthesis' });
@@ -547,6 +624,7 @@ export async function runRoleplayAgentPostprocessing(context, options) {
             return { text: run.outputText };
         },
     });
+    progress?.finish(roleplayAgentsStopped(context) ? 'stopped' : 'done');
     const agentOrder = new Map(selected.map((agent, index) => [agent.id, index]));
     runs.sort((left, right) => agentOrder.get(left.agentId) - agentOrder.get(right.agentId));
     let text = composePromptTransformDraft(draft, join);

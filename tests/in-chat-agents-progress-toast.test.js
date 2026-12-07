@@ -2,14 +2,22 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globals';
 
 import {
+    AGENT_PROGRESS_COLLAPSED_STORAGE_KEY,
     AGENT_PROGRESS_DONE_HOLD_MS,
     AGENT_PROGRESS_FAILED_HOLD_MS,
     clearAllAgentProgressToasts,
     getActiveAgentProgressToasts,
     getAgentProgressToast,
+    readAgentProgressCollapsed,
     setAgentProgressToastTranslator,
     showAgentProgressToast,
+    writeAgentProgressCollapsed,
 } from '../public/scripts/extensions/in-chat-agents/agent-progress-toast.js';
+import {
+    describePromptTransformProgress,
+    installRoleplayPreviewPostGenProgress,
+    POST_GEN_PROGRESS_TITLE,
+} from '../public/scripts/extensions/in-chat-agents/post-gen-progress.js';
 import {
     describeCompanionProgress,
     installRoleplayPreviewCompanionProgress,
@@ -147,6 +155,15 @@ function createDocument() {
             for (const listener of listeners.get(type) ?? []) listener({ type, detail });
         },
         listenerCount: type => (listeners.get(type) ?? []).length,
+    };
+}
+
+function createStorage(initial = {}) {
+    const values = new Map(Object.entries(initial));
+    return {
+        values,
+        getItem: jest.fn(key => (values.has(key) ? values.get(key) : null)),
+        setItem: jest.fn((key, value) => values.set(key, String(value))),
     };
 }
 
@@ -344,13 +361,13 @@ describe('Agent progress toast', () => {
     test('hover and focus keep a finished toast open until the pointer and focus leave', () => {
         const toast = open();
         const toastElement = toastr.shown[0][0];
-        toastElement.dispatch('mouseenter');
+        toastElement.dispatch('pointerenter', { pointerType: 'mouse' });
         toast.finish();
         jest.advanceTimersByTime(AGENT_PROGRESS_DONE_HOLD_MS * 3);
         expect(toast.dismissed).toBe(false);
 
         toastElement.dispatch('focusin');
-        toastElement.dispatch('mouseleave');
+        toastElement.dispatch('pointerleave', { pointerType: 'mouse' });
         jest.advanceTimersByTime(AGENT_PROGRESS_DONE_HOLD_MS * 3);
         expect(toast.dismissed).toBe(false);
 
@@ -361,6 +378,19 @@ describe('Agent progress toast', () => {
 
         toastElement.dispatch('focusout', { relatedTarget: null });
         jest.advanceTimersByTime(AGENT_PROGRESS_DONE_HOLD_MS);
+        expect(toast.dismissed).toBe(true);
+    });
+
+    test('a tap on a phone does not hold a finished toast open', () => {
+        const toast = open();
+        const toastElement = toastr.shown[0][0];
+        const toggle = toast.element.querySelector('.ica--progress-toggle');
+        toggle.matches = selector => selector !== ':focus-visible';
+        toastElement.dispatch('pointerenter', { pointerType: 'touch' });
+        toastElement.dispatch('focusin', { target: toggle });
+        toggle.dispatch('click');
+        toast.finish();
+        jest.advanceTimersByTime(AGENT_PROGRESS_DONE_HOLD_MS + 10);
         expect(toast.dismissed).toBe(true);
     });
 
@@ -594,5 +624,290 @@ describe('Companion progress', () => {
         expect(getAgentProgressToast('companion:job:off')).toBeNull();
         expect(toastr.api.info).not.toHaveBeenCalled();
         uninstall();
+    });
+});
+
+describe('Collapsible Agent progress toast', () => {
+    let documentRef;
+    let toastr;
+    let storage;
+
+    beforeEach(() => {
+        jest.useFakeTimers();
+        documentRef = createDocument();
+        toastr = createToastr();
+        storage = createStorage();
+    });
+
+    afterEach(() => {
+        clearAllAgentProgressToasts();
+        jest.useRealTimers();
+    });
+
+    function open(options = {}) {
+        return showAgentProgressToast({
+            key: 'companion:9',
+            kind: 'companion',
+            title: 'Companion agents',
+            agents: Array.from({ length: 16 }, (_, index) => ({ id: `c${index}`, name: `Companion ${index + 1}` })),
+            toastrApi: toastr.api,
+            documentRef,
+            storage,
+            ...options,
+        });
+    }
+
+    const part = (toast, name) => toast.element.querySelector(`.ica--progress-${name}`);
+
+    test('opens expanded with a labelled toggle that controls the Agent list', () => {
+        const toast = open();
+        const toggle = part(toast, 'toggle');
+        const list = part(toast, 'chips');
+        expect(toast.collapsed).toBe(false);
+        expect(toast.getState().collapsed).toBe(false);
+        expect(toast.element.dataset.collapsed).toBe('false');
+        expect(toastr.shown[0][0].dataset.collapsed).toBe('false');
+        expect(toggle.type).toBe('button');
+        expect(toggle.getAttribute('aria-label')).toBe('Agent list');
+        expect(toggle.getAttribute('aria-expanded')).toBe('true');
+        expect(toggle.getAttribute('title')).toBe('Hide Agent list');
+        expect(list.id).toMatch(/^ica-progress-chips-\d+$/);
+        expect(toggle.getAttribute('aria-controls')).toBe(list.id);
+        expect(part(toast, 'drawer').getAttribute('aria-hidden')).toBe('false');
+        expect(chips(toast)).toHaveLength(16);
+    });
+
+    test('the toggle folds the list away, keeps the bar live and remembers the choice', () => {
+        const toast = open();
+        const toggle = part(toast, 'toggle');
+        toggle.dispatch('click');
+        expect(toast.collapsed).toBe(true);
+        expect(toast.element.dataset.collapsed).toBe('true');
+        expect(toast.element.dataset.motion).toBe('ready');
+        expect(toggle.getAttribute('aria-expanded')).toBe('false');
+        expect(toggle.getAttribute('title')).toBe('Show Agent list');
+        expect(part(toast, 'drawer').getAttribute('aria-hidden')).toBe('true');
+        expect(storage.values.get(AGENT_PROGRESS_COLLAPSED_STORAGE_KEY)).toBe('1');
+        expect(toastr.api.clear).not.toHaveBeenCalled();
+
+        for (let index = 0; index < 11; index += 1) toast.setStatus(`c${index}`, 'done');
+        expect(part(toast, 'count').textContent).toBe('11/16');
+        expect(part(toast, 'track').getAttribute('aria-valuenow')).toBe('11');
+        toast.setCombining(true);
+        expect(part(toast, 'phase').textContent).toBe('Combining');
+        expect(toast.collapsed).toBe(true);
+
+        toggle.dispatch('click');
+        expect(toast.collapsed).toBe(false);
+        expect(storage.values.get(AGENT_PROGRESS_COLLAPSED_STORAGE_KEY)).toBe('0');
+    });
+
+    test('a later run opens folded when the list was folded last time', () => {
+        storage.values.set(AGENT_PROGRESS_COLLAPSED_STORAGE_KEY, '1');
+        const toast = open();
+        expect(toast.collapsed).toBe(true);
+        expect(part(toast, 'toggle').getAttribute('aria-expanded')).toBe('false');
+        expect(toast.element.dataset.motion).toBeUndefined();
+        expect(open({ collapsed: false, key: 'other' }).collapsed).toBe(false);
+    });
+
+    test('tapping the title or Combining badge toggles; the bar folds only when folded', () => {
+        const toast = open();
+        part(toast, 'title').dispatch('click');
+        expect(toast.collapsed).toBe(true);
+        part(toast, 'row').dispatch('click');
+        expect(toast.collapsed).toBe(false);
+        part(toast, 'row').dispatch('click');
+        expect(toast.collapsed).toBe(false);
+        part(toast, 'phase').dispatch('click');
+        expect(toast.collapsed).toBe(true);
+        expect(toast.dismissed).toBe(false);
+    });
+
+    test('folding one toast folds the others on screen too', () => {
+        const companions = open();
+        const changes = open({ key: 'post-gen:2', kind: 'post-gen', title: 'Agent changes', agents: [{ id: 'a', name: 'Polish' }] });
+        companions.toggleCollapsed();
+        expect(changes.collapsed).toBe(true);
+        expect(storage.setItem).toHaveBeenCalledTimes(1);
+        changes.setCollapsed(false);
+        expect(companions.collapsed).toBe(false);
+    });
+
+    test('survives storage that throws or is missing', () => {
+        const broken = {
+            getItem: () => { throw new Error('blocked'); },
+            setItem: () => { throw new Error('full'); },
+        };
+        expect(readAgentProgressCollapsed(broken)).toBe(false);
+        expect(() => writeAgentProgressCollapsed(broken, true)).not.toThrow();
+        expect(readAgentProgressCollapsed(null)).toBe(false);
+        expect(() => writeAgentProgressCollapsed(null, true)).not.toThrow();
+        const toast = open({ storage: broken });
+        expect(() => toast.toggleCollapsed()).not.toThrow();
+        expect(toast.collapsed).toBe(true);
+    });
+});
+
+describe('Server Post-Gen progress', () => {
+    let documentRef;
+    let toastr;
+
+    beforeEach(() => {
+        jest.useFakeTimers();
+        documentRef = createDocument();
+        toastr = createToastr();
+    });
+
+    afterEach(() => {
+        clearAllAgentProgressToasts();
+        jest.useRealTimers();
+    });
+
+    function install(options = {}) {
+        return installRoleplayPreviewPostGenProgress({
+            documentRef,
+            toastOptions: { toastrApi: toastr.api, documentRef, storage: createStorage() },
+            ...options,
+        });
+    }
+
+    const agents = (...entries) => entries.map(([id, status, error]) => ({ id, name: id.toUpperCase(), status, ...(error ? { error } : {}) }));
+    const frame = (progress, { jobId = 'job-1', element = null, companions } = {}) => documentRef.dispatch('neconyan:roleplay-preview-rendered', {
+        jobId,
+        element,
+        message: { extra: { inChatAgentPostProgress: progress, ...(companions ? { inChatAgentCompanionResults: companions } : {}) } },
+    });
+    const statuses = toast => toast.getState().agents.map(agent => agent.status);
+
+    test('maps server results to chips the same way as browser runs', () => {
+        expect(POST_GEN_PROGRESS_TITLE).toBe('Agent changes');
+        expect(describePromptTransformProgress({ status: 'changed' })).toEqual({ status: 'changed' });
+        expect(describePromptTransformProgress({ status: 'unchanged' })).toEqual({ status: 'unchanged' });
+        expect(describePromptTransformProgress({ status: 'refused' })).toEqual({ status: 'warning', label: 'Refused' });
+        expect(describePromptTransformProgress({ status: 'truncated' })).toEqual({ status: 'warning', label: 'Ran out of room' });
+        expect(describePromptTransformProgress({ status: 'empty-response' })).toEqual({ status: 'warning', label: 'Empty reply' });
+        expect(describePromptTransformProgress({ status: 'error', error: 'HTTP 500' })).toEqual({ status: 'error', detail: 'HTTP 500' });
+        expect(describePromptTransformProgress({ status: 'cancelled' })).toEqual({ status: 'cancelled' });
+        expect(describePromptTransformProgress(null)).toEqual({ status: 'skipped' });
+    });
+
+    test('follows a server reply from running through Combining to Done, then closes', () => {
+        const uninstall = install();
+        frame(undefined);
+        expect(toastr.api.info).not.toHaveBeenCalled();
+
+        frame({ phase: 'running', agents: agents(['polish', 'pending'], ['tone', 'pending'], ['grammar', 'pending']) });
+        const toast = getAgentProgressToast('post-gen:job:job-1');
+        expect(toast).toMatchObject({ kind: 'post-gen', title: 'Agent changes' });
+        expect(statuses(toast)).toEqual(['pending', 'pending', 'pending']);
+
+        frame({ phase: 'running', agents: agents(['polish', 'running'], ['tone', 'running'], ['grammar', 'pending']) });
+        expect(statuses(toast)).toEqual(['running', 'running', 'pending']);
+
+        frame({ phase: 'running', agents: agents(['polish', 'changed'], ['tone', 'error', 'HTTP 500'], ['grammar', 'unchanged']) });
+        expect(statuses(toast)).toEqual(['changed', 'error', 'unchanged']);
+        expect(toast.getState().agents[1].detail).toBe('HTTP 500');
+
+        frame({ phase: 'combining', agents: agents(['polish', 'changed'], ['tone', 'error', 'HTTP 500'], ['grammar', 'unchanged']) });
+        expect(toast.getState().phase).toBe('combining');
+
+        frame({ phase: 'done', agents: agents(['polish', 'changed'], ['tone', 'error', 'HTTP 500'], ['grammar', 'unchanged']) });
+        expect(toast.getState()).toMatchObject({ phase: 'done', finished: true, settled: 3 });
+        expect(toastr.api.info).toHaveBeenCalledTimes(1);
+
+        frame({ phase: 'done', agents: agents(['polish', 'changed']) });
+        expect(toastr.api.info).toHaveBeenCalledTimes(1);
+        jest.advanceTimersByTime(5000);
+        expect(getAgentProgressToast('post-gen:job:job-1')).toBeNull();
+        uninstall();
+        expect(documentRef.listenerCount('neconyan:roleplay-preview-rendered')).toBe(0);
+        expect(documentRef.listenerCount('neconyan:roleplay-preview-removed')).toBe(0);
+    });
+
+    test('picks a run up mid-flight after a reload, and never shows a finished one', () => {
+        const uninstall = install();
+        frame({ phase: 'done', agents: agents(['polish', 'changed']) }, { jobId: 'old' });
+        frame({ phase: 'failed', agents: agents(['polish', 'cancelled']) }, { jobId: 'old' });
+        expect(getAgentProgressToast('post-gen:job:old')).toBeNull();
+
+        frame({ phase: 'combining', agents: agents(['polish', 'changed'], ['tone', 'unchanged']) }, { jobId: 'mid' });
+        const toast = getAgentProgressToast('post-gen:job:mid');
+        expect(toast.getState()).toMatchObject({ phase: 'combining', settled: 2 });
+        uninstall();
+        expect(toast.dismissed).toBe(true);
+    });
+
+    test('marks failures and stops, and starts over when the server retries', () => {
+        const uninstall = install();
+        frame({ phase: 'running', agents: agents(['polish', 'running'], ['tone', 'pending']) });
+        const first = getAgentProgressToast('post-gen:job:job-1');
+        frame({ phase: 'failed', agents: agents(['polish', 'error', 'Bad gateway'], ['tone', 'cancelled']) });
+        expect(first.getState()).toMatchObject({ phase: 'failed', finished: true });
+
+        frame({ phase: 'running', agents: agents(['polish', 'running'], ['tone', 'pending']) });
+        const retry = getAgentProgressToast('post-gen:job:job-1');
+        expect(retry).not.toBe(first);
+        expect(statuses(retry)).toEqual(['running', 'pending']);
+
+        frame({ phase: 'stopped', agents: agents(['polish', 'cancelled'], ['tone', 'cancelled']) });
+        expect(retry.getState()).toMatchObject({ phase: 'stopped', finished: true });
+        uninstall();
+    });
+
+    test('closes when the progress disappears or the preview goes away mid-run', () => {
+        const uninstall = install();
+        frame({ phase: 'running', agents: agents(['polish', 'running']) }, { jobId: 'cleared' });
+        const cleared = getAgentProgressToast('post-gen:job:cleared');
+        frame(undefined, { jobId: 'cleared' });
+        expect(cleared.getState()).toMatchObject({ finished: true, phase: 'done' });
+
+        const element = new FakeElement('div');
+        frame({ phase: 'running', agents: agents(['polish', 'running']) }, { jobId: 'gone', element });
+        const gone = getAgentProgressToast('post-gen:job:gone');
+        documentRef.dispatch('neconyan:roleplay-preview-removed', { element });
+        expect(gone.getState().finished).toBe(true);
+        uninstall();
+    });
+
+    test('a closed toast stays closed for the rest of that run', () => {
+        const uninstall = install();
+        frame({ phase: 'running', agents: agents(['polish', 'running']) });
+        const toast = getAgentProgressToast('post-gen:job:job-1');
+        toast.element.querySelector('.ica--progress-close').dispatch('click');
+        frame({ phase: 'running', agents: agents(['polish', 'changed']) });
+        frame({ phase: 'done', agents: agents(['polish', 'changed']) });
+        expect(toastr.api.info).toHaveBeenCalledTimes(1);
+        uninstall();
+    });
+
+    test('respects the notifications switch', () => {
+        const uninstall = install({ isEnabled: () => false });
+        frame({ phase: 'running', agents: agents(['polish', 'running']) });
+        expect(getAgentProgressToast('post-gen:job:job-1')).toBeNull();
+        expect(toastr.api.info).not.toHaveBeenCalled();
+        uninstall();
+    });
+
+    test('sits beside the Companion toast for the same reply without either replacing the other', () => {
+        const uninstallPost = install();
+        const uninstallCompanions = installRoleplayPreviewCompanionProgress({ documentRef, toastOptions: { toastrApi: toastr.api, documentRef, storage: createStorage() } });
+        frame(
+            { phase: 'running', agents: agents(['polish', 'running']) },
+            { companions: { mood: { agentName: 'Mood', status: 'pending' } } },
+        );
+        const post = getAgentProgressToast('post-gen:job:job-1');
+        const companions = getAgentProgressToast('companion:job:job-1');
+        expect(post.kind).toBe('post-gen');
+        expect(companions.kind).toBe('companion');
+        frame(
+            { phase: 'done', agents: agents(['polish', 'changed']) },
+            { companions: { mood: { agentName: 'Mood', status: 'pending' } } },
+        );
+        expect(post.getState().phase).toBe('done');
+        expect(companions.getState().finished).toBe(false);
+        expect(toastr.api.info).toHaveBeenCalledTimes(2);
+        uninstallPost();
+        uninstallCompanions();
     });
 });
