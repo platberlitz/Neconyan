@@ -514,6 +514,38 @@ describe('unchanged expression pictures stay on screen', () => {
         expect(setImage).toHaveBeenLastCalledWith('#expression-image', '/img/default-expressions/joy.png', expect.objectContaining({ force: true }));
     });
 
+    test('a restored expression shows the sprite holder, which nothing else reveals for a fully saved chat', async () => {
+        const reply = { mes: 'Saved reply', saved: { src: '/characters/Kris/smile.webp' } };
+        const holder = { style: { display: 'none' } };
+        const setImage = jest.fn(async (_img, path) => path);
+        const runtime = vm.createContext({
+            extension_settings: {},
+            MODULE_NAME: 'expressions',
+            isVisualNovelMode: () => false,
+            getLastCharacterMessage: () => reply,
+            getSavedMessageExpression: message => message.saved,
+            getChatGeneration: () => 1,
+            $: selector => selector,
+            setImage,
+            document: { getElementById: id => id === 'expression-holder' ? holder : null },
+        });
+        vm.runInContext(extract(expressions, 'restoreExpressionHistory'), runtime);
+
+        await runtime.restoreExpressionHistory();
+        expect(holder.style.display).toBe('');
+
+        // A swipe or a newer reply without a saved picture gives no sprite to show.
+        holder.style.display = 'none';
+        setImage.mockResolvedValue(null);
+        await runtime.restoreExpressionHistory();
+        expect(holder.style.display).toBe('none');
+
+        // A restore abandoned for a newer chat leaves the holder alone.
+        setImage.mockResolvedValue(undefined);
+        await runtime.restoreExpressionHistory();
+        expect(holder.style.display).toBe('none');
+    });
+
     test('a redrawn row shows the expression picture it took over from the previous row', () => {
         const holder = () => ({ classList: { names: new Set(), add(name) { this.names.add(name); } } });
         const [loaded, loading, broken] = [holder(), holder(), holder()];

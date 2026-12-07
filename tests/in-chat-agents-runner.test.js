@@ -75,8 +75,10 @@ describe('in-chat agent post-processing runner', () => {
     let getForcedToolChoice;
     let itemizedPrompts;
     let translatedKeys;
+    let serverAgentAction;
 
     beforeEach(async () => {
+        serverAgentAction = async () => null;
         jest.resetModules();
         jest.useRealTimers();
 
@@ -572,6 +574,10 @@ describe('in-chat agent post-processing runner', () => {
                 getItem: key => accountFlags.get(key) ?? null,
                 setItem: (key, value) => accountFlags.set(key, value),
             },
+        }));
+
+        await jest.unstable_mockModule('../public/scripts/extensions/in-chat-agents/server-agent-actions.js', () => ({
+            runAgentActionOnServer: (...args) => serverAgentAction(...args),
         }));
     });
 
@@ -2760,7 +2766,8 @@ describe('in-chat agent post-processing runner', () => {
             releaseRewrite('Rewritten reply.');
             expect(await waitForCondition(() => generateQuietPrompt.mock.calls.length >= 2)).toBe(true);
             await received;
-            expect(globalThis.toastr.clear).toHaveBeenCalled();
+            // The progress toast holds Done briefly, then closes itself.
+            expect(await waitForCondition(() => globalThis.toastr.clear.mock.calls.length > 0)).toBe(true);
         }, 20000);
 
         test('a token accounting failure does not skip companion agents', async () => {
@@ -12328,7 +12335,7 @@ describe('in-chat agent post-processing runner', () => {
         }
     });
 
-    test('shows the resolved profile model in prompt-transform running toasts', async () => {
+    test('shows the resolved profile model on the Agent changes progress chip', async () => {
         usePromptTransformPostAgent();
         enabledAgents[0].connectionProfile = 'profile-cc';
         enabledAgents[0].postProcess.promptTransformShowNotifications = true;
@@ -12353,11 +12360,14 @@ describe('in-chat agent post-processing runner', () => {
 
         await eventSource.emit(eventTypes.MESSAGE_RECEIVED, 0, 'normal');
 
-        expect(globalThis.toastr.info).toHaveBeenCalled();
-        const [messageHtml, title] = globalThis.toastr.info.mock.calls[0];
-        expect(title).toBe('Post Transform');
-        expect(messageHtml).toContain('Model: claude-3.5-sonnet (Example profile)');
-        expect(messageHtml).not.toContain('Model: Example profile');
+        const { getAgentProgressToast } = await import('../public/scripts/extensions/in-chat-agents/agent-progress-toast.js');
+        const progress = getAgentProgressToast('post-gen:0')?.getState();
+        expect(progress).toEqual(expect.objectContaining({ title: 'Agent changes', phase: 'done', total: 1, settled: 1 }));
+        const [chip] = progress.agents;
+        expect(chip).toEqual(expect.objectContaining({ name: 'Post Transform', status: 'changed' }));
+        expect(chip.detail).toBe('Model: claude-3.5-sonnet (Example profile)');
+        expect(globalThis.toastr.success).not.toHaveBeenCalled();
+        expect(globalThis.toastr.info.mock.calls.some(([, title]) => title === 'Post Transform')).toBe(false);
         expect(connectionManagerRequestService.sendRequest).toHaveBeenCalledWith(
             'profile-cc',
             expect.any(Array),
@@ -12366,7 +12376,7 @@ describe('in-chat agent post-processing runner', () => {
         );
     });
 
-    test('follows Short Model Name in running toasts and saves the full model on agent changes', async () => {
+    test('follows Short Model Name on progress chips and saves the full model on agent changes', async () => {
         usePromptTransformPostAgent();
         enabledAgents[0].connectionProfile = 'profile-cc';
         enabledAgents[0].postProcess.promptTransformShowNotifications = true;
@@ -12392,15 +12402,255 @@ describe('in-chat agent post-processing runner', () => {
 
         await eventSource.emit(eventTypes.MESSAGE_RECEIVED, 0, 'normal');
 
-        const [messageHtml] = globalThis.toastr.info.mock.calls[0];
-        expect(messageHtml).toContain('Model: claude-3.5-sonnet (Example profile)');
-        expect(messageHtml).not.toContain('anthropic/');
+        const { getAgentProgressToast } = await import('../public/scripts/extensions/in-chat-agents/agent-progress-toast.js');
+        const [chip] = getAgentProgressToast('post-gen:0').getState().agents;
+        expect(chip.detail).toBe('Model: claude-3.5-sonnet (Example profile)');
+        expect(chip.detail).not.toContain('anthropic/');
         const history = chat[0].extra.inChatAgentTransformHistory ?? [];
         expect(history.length).toBeGreaterThan(0);
         expect(history.at(-1)).toEqual(expect.objectContaining({
             model: 'anthropic/claude-3.5-sonnet',
             profileLabel: 'Example profile',
         }));
+    });
+
+    describe('Agent changes progress toast', () => {
+        function notifyAll(mode = 'parallel') {
+            useManualTransformAgents();
+            globalSettings.appendAgentsExecutionMode = mode;
+            globalSettings.promptTransformShowNotifications = true;
+            for (const agent of enabledAgents) Object.assign(agent.postProcess, { enabled: true, promptTransformShowNotifications: true });
+        }
+
+        async function progressState() {
+            const { getAgentProgressToast } = await import('../public/scripts/extensions/in-chat-agents/agent-progress-toast.js');
+            return getAgentProgressToast('post-gen:0')?.getState() ?? null;
+        }
+
+        afterEach(async () => {
+            const { clearAllAgentProgressToasts } = await import('../public/scripts/extensions/in-chat-agents/agent-progress-toast.js');
+            clearAllAgentProgressToasts();
+        });
+
+        test('parallel rewrites tick off each Agent, show Combining while merging and end Done', async () => {
+            notifyAll('parallel');
+            const { getAgentProgressToast } = await import('../public/scripts/extensions/in-chat-agents/agent-progress-toast.js');
+            let duringCombine = null;
+            generateQuietPrompt.mockImplementation(async request => {
+                if (request.quietPrompt.includes('Combine parallel edits')) {
+                    duringCombine = getAgentProgressToast('post-gen:0').getState();
+                    return 'Merged reply';
+                }
+                return request.quietPrompt.includes('Rewrite as A') ? 'First improvement' : 'Second improvement';
+            });
+            chat.push({ name: 'Assistant', mes: 'Main reply', is_user: false, is_system: false, extra: {} });
+            const runner = await import('../public/scripts/extensions/in-chat-agents/agent-runner.js');
+            runner.initAgentRunner();
+            await eventSource.emit(eventTypes.MESSAGE_RECEIVED, 0, 'normal');
+
+            expect(duringCombine).toEqual(expect.objectContaining({ title: 'Agent changes', kind: 'post-gen', phase: 'combining', total: 2, settled: 2 }));
+            expect(duringCombine.agents.map(chip => [chip.name, chip.status])).toEqual([['Manual A', 'changed'], ['Manual B', 'changed']]);
+            const finished = await progressState();
+            expect(finished).toEqual(expect.objectContaining({ phase: 'done', total: 2, settled: 2 }));
+            expect(finished.agents.map(chip => chip.name)).not.toContain('Combined reply');
+            expect(chat[0].mes).toBe('Merged reply');
+            expect(globalThis.toastr.success).not.toHaveBeenCalled();
+            expect(globalThis.toastr.info.mock.calls.some(([, title]) => ['Manual A', 'Manual B', 'Combined reply'].includes(title))).toBe(false);
+        });
+
+        test('sequential runs keep later Agents waiting and mark No changes apart from a real failure', async () => {
+            notifyAll('sequential');
+            const { getAgentProgressToast } = await import('../public/scripts/extensions/in-chat-agents/agent-progress-toast.js');
+            let whileFirstRuns = null;
+            let whileSecondRuns = null;
+            generateQuietPrompt.mockImplementation(async request => {
+                if (request.quietPrompt.includes('Rewrite as A')) {
+                    whileFirstRuns = getAgentProgressToast('post-gen:0').getState();
+                    return 'Main reply';
+                }
+                whileSecondRuns = getAgentProgressToast('post-gen:0').getState();
+                throw new Error('Model went away');
+            });
+            chat.push({ name: 'Assistant', mes: 'Main reply', is_user: false, is_system: false, extra: {} });
+            const runner = await import('../public/scripts/extensions/in-chat-agents/agent-runner.js');
+            runner.initAgentRunner();
+            await eventSource.emit(eventTypes.MESSAGE_RECEIVED, 0, 'normal');
+
+            expect(whileFirstRuns.agents.map(chip => chip.status)).toEqual(['running', 'pending']);
+            expect(whileSecondRuns.agents.map(chip => chip.status)).toEqual(['unchanged', 'running']);
+            const finished = await progressState();
+            expect(finished.phase).toBe('failed');
+            expect(finished.agents.map(chip => chip.status)).toEqual(['unchanged', 'error']);
+            expect(finished.agents[1].detail).toContain('Model went away');
+            expect(globalThis.toastr.info.mock.calls.some(([text]) => text === 'no change')).toBe(false);
+            expect(globalThis.toastr.error.mock.calls.some(([, title]) => title === 'Manual B')).toBe(true);
+            await eventSource.emit(eventTypes.GENERATION_STOPPED);
+        });
+
+        test('a failed Agent beside a kept edit ends Done with its own error chip', async () => {
+            notifyAll('parallel');
+            generateQuietPrompt.mockImplementation(async request => {
+                if (request.quietPrompt.includes('Rewrite as A')) return 'First improvement';
+                throw new Error('Model went away');
+            });
+            chat.push({ name: 'Assistant', mes: 'Main reply', is_user: false, is_system: false, extra: {} });
+            const runner = await import('../public/scripts/extensions/in-chat-agents/agent-runner.js');
+            runner.initAgentRunner();
+            await eventSource.emit(eventTypes.MESSAGE_RECEIVED, 0, 'normal');
+
+            const finished = await progressState();
+            expect(finished.phase).toBe('done');
+            expect(finished.agents.map(chip => chip.status)).toEqual(['changed', 'error']);
+            expect(chat[0].mes).toBe('First improvement');
+            await eventSource.emit(eventTypes.GENERATION_STOPPED);
+        });
+
+        test('a manual rerun shows the same progress toast', async () => {
+            notifyAll('parallel');
+            enabledAgents = enabledAgents.slice(0, 1);
+            generateQuietPrompt.mockResolvedValue('Rerun result');
+            chat.push({ name: 'Assistant', mes: 'Original reply', is_user: false, is_system: false, extra: {} });
+            const runner = await import('../public/scripts/extensions/in-chat-agents/agent-runner.js');
+            await runner.rerunPostGenerationAgentsOnMessage(0);
+            const finished = await progressState();
+            expect(finished).toEqual(expect.objectContaining({ title: 'Agent changes', phase: 'done', total: 1 }));
+            expect(finished.agents[0]).toEqual(expect.objectContaining({ name: 'Manual A', status: 'changed' }));
+            expect(globalThis.toastr.success.mock.calls.some(([, title]) => title === 'Manual A')).toBe(false);
+        });
+
+        test.each([
+            ['the global switch is off', false, true],
+            ['the Agent hides its notifications', true, false],
+        ])('stays hidden when %s', async (_label, globalSwitch, agentSwitch) => {
+            notifyAll('parallel');
+            globalSettings.promptTransformShowNotifications = globalSwitch;
+            for (const agent of enabledAgents) agent.postProcess.promptTransformShowNotifications = agentSwitch;
+            generateQuietPrompt.mockImplementation(async request => request.quietPrompt.includes('Rewrite as A') ? 'First improvement' : 'Second improvement');
+            chat.push({ name: 'Assistant', mes: 'Main reply', is_user: false, is_system: false, extra: {} });
+            const runner = await import('../public/scripts/extensions/in-chat-agents/agent-runner.js');
+            runner.initAgentRunner();
+            await eventSource.emit(eventTypes.MESSAGE_RECEIVED, 0, 'normal');
+            expect(await progressState()).toBeNull();
+            expect(globalThis.toastr.info).not.toHaveBeenCalled();
+            expect(globalThis.toastr.success).not.toHaveBeenCalled();
+        });
+
+        test('Stop clears the progress toast while Agents are still running', async () => {
+            notifyAll('parallel');
+            const releases = [];
+            generateQuietPrompt.mockImplementation(() => new Promise(resolve => releases.push(resolve)));
+            chat.push({ name: 'Assistant', mes: 'Main reply', is_user: false, is_system: false, extra: {} });
+            const runner = await import('../public/scripts/extensions/in-chat-agents/agent-runner.js');
+            runner.initAgentRunner();
+            const pending = eventSource.emit(eventTypes.MESSAGE_RECEIVED, 0, 'normal');
+            await waitFor(() => releases.length === 2);
+            expect((await progressState()).agents.map(chip => chip.status)).toEqual(['running', 'running']);
+            runner.cancelAgentGeneration();
+            expect(await progressState()).toBeNull();
+            releases.forEach(release => release('Late edit'));
+            await pending;
+            expect(await progressState()).toBeNull();
+            expect(chat[0].mes).toBe('Main reply');
+        });
+    });
+
+    describe('Companion agents progress toast', () => {
+        async function progressToasts() {
+            return import('../public/scripts/extensions/in-chat-agents/agent-progress-toast.js');
+        }
+
+        afterEach(async () => {
+            (await progressToasts()).clearAllAgentProgressToasts();
+        });
+
+        test('concurrent Post-Gen and Companion runs keep separate toasts that each finish on their own', async () => {
+            globalSettings.companionConcurrentWithPostGen = true;
+            globalSettings.promptTransformShowNotifications = true;
+            const companions = [['companion-a', 'Scout'], ['companion-b', 'Scribe']].map(([id, name]) => ({
+                ...createCompanionAgent({ id, name }),
+                connectionProfile: id,
+            }));
+            const transformer = {
+                ...createCompanionOutputTransformAgent({
+                    name: 'Polish',
+                    conditions: { runOnCompanionOutputs: false },
+                    postProcess: { promptTransformShowNotifications: true },
+                }),
+                connectionProfile: 'post-pass',
+            };
+            enabledAgents = [...companions, transformer];
+            const responses = new Map();
+            connectionManagerRequestService = {
+                sendRequest: jest.fn(profile => new Promise((resolve, reject) => responses.set(profile, { resolve, reject }))),
+            };
+            chat.push(
+                { mes: 'Can you continue?', name: 'User', is_user: true, is_system: false, extra: {} },
+                { mes: 'Assistant reply', name: 'Assistant', is_user: false, is_system: false, extra: {} },
+            );
+            const companionRunner = await import('../public/scripts/extensions/in-chat-agents/companion/companion-runner.js');
+            const { initAgentRunner, registerCompanionRuntime } = await import('../public/scripts/extensions/in-chat-agents/agent-runner.js');
+            const { getAgentProgressToast } = await progressToasts();
+            registerCompanionRuntime(companionRunner);
+            initAgentRunner();
+
+            const running = eventSource.emit(eventTypes.MESSAGE_RECEIVED, 1, 'normal');
+            await waitFor(() => responses.size === 3);
+            const companionToast = getAgentProgressToast('companion:1');
+            const postGenToast = getAgentProgressToast('post-gen:1');
+            expect(companionToast).not.toBe(postGenToast);
+            expect(companionToast.getState()).toEqual(expect.objectContaining({ kind: 'companion', title: 'Companion agents', phase: 'running', total: 2 }));
+            expect(companionToast.getState().agents.map(chip => [chip.name, chip.status])).toEqual([['Scout', 'running'], ['Scribe', 'running']]);
+            expect(postGenToast.getState()).toEqual(expect.objectContaining({ kind: 'post-gen', title: 'Agent changes', total: 1 }));
+
+            responses.get('post-pass').resolve({ content: 'Rewritten reply' });
+            await waitFor(() => postGenToast.getState().phase === 'done');
+            expect(postGenToast.getState().agents[0]).toEqual(expect.objectContaining({ name: 'Polish', status: 'changed' }));
+            expect(companionToast.getState().phase).toBe('running');
+
+            responses.get('companion-a').resolve({ content: 'Scout note' });
+            await waitFor(() => companionToast.getState().agents[0].status === 'done');
+            expect(companionToast.getState().agents[1].status).toBe('running');
+            responses.get('companion-b').resolve({ content: 'Scribe note' });
+            await running;
+            await waitFor(() => companionToast.getState().phase === 'done');
+            expect(companionToast.getState()).toEqual(expect.objectContaining({ phase: 'done', settled: 2 }));
+            expect(globalThis.toastr.success).not.toHaveBeenCalled();
+        });
+
+        test('follows a Companion run that finishes on the server', async () => {
+            globalSettings.promptTransformShowNotifications = true;
+            const companion = createCompanionAgent({ id: 'keeper', name: 'Keeper' });
+            enabledAgents = [companion];
+            chat.push({ mes: 'Reply', name: 'Assistant', is_user: false, is_system: false, extra: {} });
+            const companionRunner = await import('../public/scripts/extensions/in-chat-agents/companion/companion-runner.js');
+            const { getAgentProgressToast } = await progressToasts();
+            let whileServerRuns = null;
+            serverAgentAction = async action => {
+                expect(action).toEqual(expect.objectContaining({ mode: 'companions', agentIds: ['keeper'], messageIndex: 0 }));
+                action.onAccepted('job-7');
+                await new Promise(resolve => setTimeout(resolve, 0));
+                whileServerRuns = getAgentProgressToast('companion:0').getState();
+                companionRunner.setCompanionResult(chat[0], companion, { status: 'done', content: 'Server note' });
+                return { state: 'completed', error: '', jobId: 'job-7', current: true };
+            };
+
+            const results = await companionRunner.runCompanionsOnMessage(0);
+            expect(results[0]).toEqual(expect.objectContaining({ status: 'done', content: 'Server note' }));
+            expect(generateQuietPrompt).not.toHaveBeenCalled();
+            expect(whileServerRuns.agents[0]).toEqual(expect.objectContaining({ name: 'Keeper', status: 'running' }));
+            expect(getAgentProgressToast('companion:0').getState()).toEqual(expect.objectContaining({ phase: 'done', settled: 1 }));
+        });
+
+        test('stays hidden when Agent notifications are off', async () => {
+            globalSettings.promptTransformShowNotifications = false;
+            enabledAgents = [createCompanionAgent({ id: 'keeper', name: 'Keeper' })];
+            generateQuietPrompt.mockResolvedValue('Note');
+            chat.push({ mes: 'Reply', name: 'Assistant', is_user: false, is_system: false, extra: {} });
+            const companionRunner = await import('../public/scripts/extensions/in-chat-agents/companion/companion-runner.js');
+            await companionRunner.runCompanionsOnMessage(0);
+            expect(companionRunner.getCompanionResults(chat[0]).keeper.status).toBe('done');
+            expect((await progressToasts()).getActiveAgentProgressToasts()).toHaveLength(0);
+        });
     });
 
     test('reports the model that actually answered a prompt-transform request', async () => {

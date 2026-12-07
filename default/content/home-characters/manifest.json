@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "characters": [
+    {
+      "id": "mecha-kris",
+      "version": "1.0",
+      "name": "Mecha-Kris",
+      "creator": "purachina",
+      "tagline": "Bespoke Rain-Shadow synthetic with eleven loud cats",
+      "summary": "Blunt, literal, quick-tempered synthetic in an oversized green hoodie. Includes 9 opening scenarios, 6 Purrks, and the 49-entry Mecha-Kris’ World lorebook.",
+      "tags": [
+        "Male",
+        "Robot",
+        "Synthetic",
+        "Cyberpunk",
+        "Magical Realism",
+        "Sci-Fi",
+        "Slice of Life",
+        "Original Character",
+        "AnyPOV"
+      ],
+      "alternateGreetingCount": 8,
+      "purrksCount": 6,
+      "lorebookName": "Mecha-Kris’ World",
+      "lorebookEntryCount": 49,
+      "card": "mecha-kris/card.png",
+      "cardJson": "mecha-kris/card.json",
+      "portrait": "mecha-kris/card.png",
+      "lorebook": "mecha-kris/lorebook.json",
+      "expressions": "mecha-kris/expressions"
+    }
+  ]
+}

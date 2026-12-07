@@ -57,6 +57,13 @@ import {
     readChatJsonlStrict,
     runChatRecoveryBestEffort,
 } from '../chat-recovery.js';
+import {
+    buildHomeCharacterCatalog,
+    clearHomeCharacterMetadataCache,
+    homeCharacterMetadataFromCard,
+    installBundledHomeCharacter,
+    loadHomeCharacterManifest,
+} from '../home-characters.js';
 
 /**
  * Imports embedded Risu sprites without letting a bad sprite block the character itself.
@@ -103,6 +110,7 @@ registerMemoryReclaimer(() => {
     memoryCache.clear();
     shallowCardCache.clear();
     assistantMetadataCache.clear();
+    clearHomeCharacterMetadataCache();
     characterListCache.clear();
 });
 const CHARACTER_LIST_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -1366,6 +1374,7 @@ const calculateDataSize = (data) => {
  */
 export const toShallow = (character) => {
     const nickname = getCharacterNickname(character);
+    const homeCharacterMetadata = homeCharacterMetadataFromCard(character);
     return {
         shallow: true,
         name: character.name,
@@ -1391,6 +1400,9 @@ export const toShallow = (character) => {
                 ...(character.data?.extensions?.neconyan_group_role === 'narrator' ? { neconyan_group_role: 'narrator' } : {}),
                 ...(_.get(character, 'data.extensions.neconyan_assistant.id') ? {
                     neconyan_assistant: { id: character.data.extensions.neconyan_assistant.id },
+                } : {}),
+                ...(homeCharacterMetadata ? {
+                    neconyan_home_character: { id: homeCharacterMetadata.id },
                 } : {}),
             },
         },
@@ -1525,13 +1537,17 @@ function convertToV2(char, directories) {
 /**
  * Removes fields that are not meant to be shared.
  */
-function unsetPrivateFields(char, { preserveAssistantMetadata = false } = {}) {
+export function unsetPrivateFields(char, { preserveAssistantMetadata = false, preserveHomeCharacterMetadata = false } = {}) {
     _.set(char, 'fav', false);
     _.set(char, 'data.extensions.fav', false);
     _.unset(char, 'chat');
     if (!preserveAssistantMetadata) {
         _.unset(char, 'data.extensions.neconyan_assistant');
         _.unset(char, 'extensions.neconyan_assistant');
+    }
+    if (!preserveHomeCharacterMetadata) {
+        _.unset(char, 'data.extensions.neconyan_home_character');
+        _.unset(char, 'extensions.neconyan_home_character');
     }
 }
 
@@ -2114,7 +2130,7 @@ async function importFromJson(uploadPath, { request }, preservedFileName) {
  * @param {string|undefined} preservedFileName Preserved file name
  * @returns {Promise<string>} Internal name of the character
  */
-async function importFromPng(uploadPath, { request }, preservedFileName, { preserveAssistantMetadata = false } = {}) {
+async function importFromPng(uploadPath, { request }, preservedFileName, { preserveAssistantMetadata = false, preserveHomeCharacterMetadata = false } = {}) {
     const imgData = await readCharacterData(uploadPath);
     if (imgData === undefined) throw new Error('Failed to read character data');
 
@@ -2125,7 +2141,7 @@ async function importFromPng(uploadPath, { request }, preservedFileName, { prese
     if (jsonData.spec !== undefined) {
         console.info(`Found a ${jsonData.spec} character file.`);
         importRisuSpritesSafely(request.user.directories, jsonData);
-        unsetPrivateFields(jsonData, { preserveAssistantMetadata });
+        unsetPrivateFields(jsonData, { preserveAssistantMetadata, preserveHomeCharacterMetadata });
         jsonData = readFromV2(jsonData);
         jsonData.create_date = new Date().toISOString();
         applyImportedCharacterPurrks(jsonData, { autoExtract: shouldAutoExtractImportedPurrks(request) });
@@ -2221,6 +2237,55 @@ router.post('/assistants/update-copy', async function (request, response) {
         }
         console.error(`Failed to update Neconyan assistant ${assistantId}.`, error);
         return response.status(500).json({ error: 'Assistant copy could not be updated.' });
+    }
+});
+
+/**
+ * Returns bundled non-assistant Home roleplay characters without creating or modifying user files.
+ */
+router.get('/home', async function (request, response) {
+    try {
+        return response.json(await buildHomeCharacterCatalog(request, { readCharacterData }));
+    } catch (error) {
+        console.error('Failed to load bundled Home characters catalog.', error);
+        return response.status(500).json({ error: 'Home characters could not be loaded.' });
+    }
+});
+
+router.get('/home/:id/portrait', function (request, response) {
+    try {
+        const manifest = loadHomeCharacterManifest();
+        const entry = manifest.byId.get(String(request.params.id));
+        if (!entry) {
+            return response.sendStatus(404);
+        }
+        const cacheControl = request.query?.v === entry.portraitVersion
+            ? 'public, max-age=31536000, immutable'
+            : 'public, max-age=3600';
+        return response.sendFile(entry.portraitPath, { headers: { 'Cache-Control': cacheControl } });
+    } catch {
+        return response.sendStatus(404);
+    }
+});
+
+router.post('/home/install', async function (request, response) {
+    const characterId = typeof request.body?.id === 'string' ? request.body.id.trim() : '';
+    const preferredAvatar = typeof request.body?.preferred_avatar === 'string' ? request.body.preferred_avatar : '';
+    if (!characterId) {
+        return response.status(400).json({ error: 'Unknown Home character.' });
+    }
+    try {
+        const result = await installBundledHomeCharacter(request, characterId, preferredAvatar, {
+            importFromPng,
+            readCharacterData,
+        });
+        return response.json(result);
+    } catch (error) {
+        if (error?.code === 'HOME_CHARACTER_NOT_FOUND') {
+            return response.status(400).json({ error: 'Unknown Home character.' });
+        }
+        console.error(`Failed to install bundled Home character ${characterId}.`, error);
+        return response.status(500).json({ error: 'Character could not be opened.' });
     }
 });
 

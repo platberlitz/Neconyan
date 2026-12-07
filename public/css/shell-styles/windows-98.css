@@ -381,7 +381,7 @@
 }
 
 /* Home: each block is a small window with a caption bar drawn along its top edge. */
-:root[data-sb-theme='windows-98'] body.neconyan:not(.sbterm) :is(.neconyan-home-intro, .neconyan-assistant-picker, .welcomeRecentShell) {
+:root[data-sb-theme='windows-98'] body.neconyan:not(.sbterm) :is(.neconyan-home-intro, .neconyan-assistant-picker, .neconyan-home-characters, .welcomeRecentShell) {
     padding-top: 34px;
     background: var(--w98-caption) 3px 3px / calc(100% - 6px) 20px no-repeat, rgb(from var(--w98-face) r g b / var(--sb-home-opacity));
     border: 0;

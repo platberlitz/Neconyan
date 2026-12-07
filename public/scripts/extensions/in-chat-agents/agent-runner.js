@@ -111,6 +111,9 @@ import { isStreamCompleted, setContinuationEmptyMarker } from '../../stream-comp
 import { runAgentActionOnServer } from './server-agent-actions.js';
 import { setAgentWorkProbe } from './agent-work-state.js';
 import { mapWithConcurrency, PARALLEL_AGENT_REQUEST_LIMIT } from './request-concurrency.js';
+import { clearAllAgentProgressToasts, setAgentProgressToastTranslator, showAgentProgressToast } from './agent-progress-toast.js';
+
+setAgentProgressToastTranslator(text => translate(text));
 
 const PROMPT_KEY_PREFIX = 'inchat_agent_';
 const AUTHORS_NOTE_PROMPT_KEY = '2_floating_prompt';
@@ -554,6 +557,7 @@ export function cancelAgentGeneration() {
     clearDeferredPostProcessing();
     clearMissedGenerationEndRecoveryCheck();
     clearAllPromptTransformRunningToasts();
+    clearAllAgentProgressToasts();
     clearInitialGenerationToast();
     clearPathfinderRetrievalToast();
     abortActiveAgentRequests('Agent generation cancelled by user.');
@@ -4325,7 +4329,55 @@ async function runThinkingRecoveryAgent(agent, message, generationType, reasonin
     }
 }
 
+/**
+ * Reads a Post-Gen Agent result as a chip on the progress toast.
+ * @param {object} result
+ * @returns {{status: string, label?: string, detail?: string}}
+ */
+function describePromptTransformProgress(result) {
+    switch (result?.status) {
+        case 'changed': return { status: 'changed' };
+        case 'unchanged': return { status: 'unchanged' };
+        case 'refused': return { status: 'warning', label: 'Refused' };
+        case 'truncated': return { status: 'warning', label: 'Ran out of room' };
+        case 'empty-response': return { status: 'warning', label: 'Empty reply' };
+        case 'error': return { status: 'error', detail: String(result.error ?? '') };
+        case 'cancelled': return { status: 'cancelled' };
+        default: return { status: 'skipped' };
+    }
+}
+
+function startPostGenProgressToast(agents, messageIndex) {
+    if (!getGlobalSettings()?.promptTransformShowNotifications) return null;
+    const shown = agents.filter(agent => isAgentRuntimeAllowed(agent)
+        && !isThinkingRecoveryAgent(agent)
+        && shouldShowPromptTransformNotifications(agent));
+    if (!shown.length) return null;
+    const progress = showAgentProgressToast({
+        key: `post-gen:${Number.isInteger(messageIndex) ? messageIndex : 'text'}`,
+        kind: 'post-gen',
+        title: 'Agent changes',
+        agents: shown.map(agent => ({ id: agent.id, name: agent.name || 'In-Chat Agent' })),
+    });
+    return progress.dismissed ? null : progress;
+}
+
 async function runPromptTransformAgent(agent, message, generationType, messageTextOverride = null, messageIndex = null, options = {}) {
+    const progress = options.progressChip === false ? null : options.progressToast;
+    if (!progress) return await runPromptTransformAgentRequest(agent, message, generationType, messageTextOverride, messageIndex, options);
+    progress.markRunning(agent.id);
+    try {
+        const result = await runPromptTransformAgentRequest(agent, message, generationType, messageTextOverride, messageIndex, options);
+        const { status, ...chip } = describePromptTransformProgress(result);
+        progress.setStatus(agent.id, status, chip);
+        return result;
+    } catch (error) {
+        progress.setStatus(agent.id, 'error', { detail: describeAgentError(error) });
+        throw error;
+    }
+}
+
+async function runPromptTransformAgentRequest(agent, message, generationType, messageTextOverride = null, messageIndex = null, options = {}) {
     // The recovery Agent writes a missing reply through its own path; as a normal rewrite it would edit a reply that already exists.
     if (isThinkingRecoveryAgent(agent)) {
         return { agentId: agent.id, agentName: agent.name, changed: false, status: 'skipped-thinking-recovery', mode: getPromptTransformMode(agent),
@@ -4403,9 +4455,13 @@ async function runPromptTransformAgent(agent, message, generationType, messageTe
             promptTransformMode,
             getPromptTransformRecentChat(agent, message, options.recentChatEndIndex ?? messageIndex),
         ));
-        const runningToast = showNotifications
+        const progressToast = options.progressToast ?? null;
+        const runningToast = showNotifications && !progressToast
             ? showPromptTransformRunningToast(agent, promptTransformMode, profileId)
             : null;
+        if (progressToast && options.progressChip !== false) {
+            progressToast.setStatus(agent.id, 'running', { detail: `Model: ${describeAgentRunModel(runMetadata) || 'Current model'}` });
+        }
 
         try {
             const maxTokens = normalizePromptTransformMaxTokens(agent.postProcess?.promptTransformMaxTokens);
@@ -4506,7 +4562,7 @@ async function runPromptTransformAgent(agent, message, generationType, messageTe
                 beforeText: currentMessageText,
             };
 
-            if (showNotifications) {
+            if (showNotifications && !progressToast) {
                 showPromptTransformResultToast(agent, result);
             }
 
@@ -4559,7 +4615,7 @@ async function runPromptTransformAgent(agent, message, generationType, messageTe
     } catch (error) { diagnosticOutcome = error?.name === 'AbortError' ? 'cancel' : 'error'; throw error; } finally { try { globalThis.NeconyanCrashDiagnostics?.endAgent?.(diagnosticHandle, diagnosticOutcome); } catch { /* Optional diagnostics. */ } }
 }
 
-async function runPromptTransformAppendBatch(agents, message, generationType, messageTextOverride = null, messageIndex = null, { cancelRevision = null, runtimeAgents = [], stopOnBlocked = false, recentChatEndIndex = null, executionMode = getGlobalSettings().appendAgentsExecutionMode, failureNotices = null } = {}) {
+async function runPromptTransformAppendBatch(agents, message, generationType, messageTextOverride = null, messageIndex = null, { cancelRevision = null, runtimeAgents = [], stopOnBlocked = false, recentChatEndIndex = null, executionMode = getGlobalSettings().appendAgentsExecutionMode, failureNotices = null, progressToast = null } = {}) {
     const targetState = captureMessageTargetState(message);
     const currentMessageText = unwrapAssistantResponseWrapper(
         messageTextOverride !== null ? messageTextOverride : message?.mes,
@@ -4586,6 +4642,7 @@ async function runPromptTransformAppendBatch(agents, message, generationType, me
                     cancelRevision,
                     recentChatEndIndex,
                     failureNotices,
+                    progressToast,
                 });
                 results.push(result);
                 if (isCancelled() || result.status === 'cancelled' || (stopOnBlocked && result.code === 'GENERATION_BLOCKED')) {
@@ -4619,6 +4676,7 @@ async function runPromptTransformAppendBatch(agents, message, generationType, me
                     cancelRevision,
                     recentChatEndIndex,
                     failureNotices,
+                    progressToast,
                 });
             } catch (error) {
                 return {
@@ -4665,8 +4723,9 @@ function isRefusedPromptTransformRun(run) {
  * cleaned of echoed text and duplicates, then joined around the finished body.
  * With Run together every agent request starts together.
  */
-async function runPromptTransformPasses(agents, message, generationType, text, messageIndex = null, { cancelRevision = null, runtimeAgents = [], stopOnFailure = false, stopOnBlocked = false, stopOnFailureStatuses = null, isCurrent = () => true, recentChatEndIndex = null, executionMode = getGlobalSettings().appendAgentsExecutionMode, failureToastsShown = null } = {}) {
+async function runPromptTransformPasses(agents, message, generationType, text, messageIndex = null, { cancelRevision = null, runtimeAgents = [], stopOnFailure = false, stopOnBlocked = false, stopOnFailureStatuses = null, isCurrent = () => true, recentChatEndIndex = null, executionMode = getGlobalSettings().appendAgentsExecutionMode, failureToastsShown = null, progressToast: showProgress = false } = {}) {
     const promptRuns = [];
+    const progress = showProgress ? startPostGenProgressToast(agents, messageIndex) : null;
     const failureNotices = createAgentFailureNotices({ deferred: executionMode !== 'sequential', shown: failureToastsShown });
     const outcome = { cancelled: false, staleTarget: false, failed: false };
     const initialText = unwrapAssistantResponseWrapper(text);
@@ -4690,6 +4749,7 @@ async function runPromptTransformPasses(agents, message, generationType, text, m
         timestamp: new Date().toISOString(),
     });
 
+    let threw = false;
     const { draft } = await runPromptTransformStages({
         agents,
         text: initialText,
@@ -4711,6 +4771,7 @@ async function runPromptTransformPasses(agents, message, generationType, text, m
                     runtimeAgents,
                     recentChatEndIndex,
                     failureNotices,
+                    progressToast: progress,
                     ...(cancelRevision !== null ? { cancelRevision } : {}),
                 });
             } catch (error) {
@@ -4739,7 +4800,7 @@ async function runPromptTransformPasses(agents, message, generationType, text, m
             return { text: result.nextMessageText };
         },
         runAppend: async (batchAgents, body) => {
-            const batch = await runPromptTransformAppendBatch(batchAgents, message, generationType, body, messageIndex, { cancelRevision, runtimeAgents, stopOnBlocked, recentChatEndIndex, executionMode, failureNotices });
+            const batch = await runPromptTransformAppendBatch(batchAgents, message, generationType, body, messageIndex, { cancelRevision, runtimeAgents, stopOnBlocked, recentChatEndIndex, executionMode, failureNotices, progressToast: progress });
             promptRuns.push(...batch.results);
             if (batch.cancelled || isCancelled()) {
                 outcome.cancelled = true;
@@ -4760,11 +4821,13 @@ async function runPromptTransformPasses(agents, message, generationType, text, m
             const agent = rewrites.at(-1).agent;
             const synthesisAgent = { ...agent, name: 'Combined reply', postProcess: { ...agent.postProcess,
                 promptTransformMaxTokens: Math.max(...rewrites.map(item => normalizePromptTransformMaxTokens(item.agent.postProcess?.promptTransformMaxTokens))) } };
+            progress?.setCombining(true);
             const result = await runPromptTransformAgent(synthesisAgent, message, generationType, original, messageIndex, {
                 applyToMessage: false, stopOnBlocked, runtimeAgents: [...runtimeAgents, ...agents.filter(isAgentRuntimeAllowed)], recentChatEndIndex, failureNotices,
+                progressToast: progress, progressChip: false,
                 ...(cancelRevision !== null ? { cancelRevision } : {}),
                 promptMessages: buildPromptTransformSynthesisMessages(original, rewrites, draft),
-            });
+            }).finally(() => progress?.setCombining(false));
             promptRuns.push({ ...result, mode: 'synthesis' });
             rethrowBlockedResult(result);
             if (result.status === 'stale-target') outcome.staleTarget = true;
@@ -4773,7 +4836,17 @@ async function runPromptTransformPasses(agents, message, generationType, text, m
             if (!['changed', 'unchanged'].includes(result.status)) throw new Error('The combined Agent reply was empty or cut short. The original reply was kept.');
             return { text: result.nextMessageText };
         },
-    }).finally(() => failureNotices.flush());
+    }).catch((error) => {
+        threw = true;
+        throw error;
+    }).finally(() => {
+        failureNotices.flush();
+        if (!progress) return;
+        if (outcome.staleTarget || !isCurrent()) return progress.dismiss();
+        // A failed Agent beside kept edits still ends as Done; its own chip shows the failure.
+        const keptEdits = !stopOnFailure && promptRuns.some(run => run?.status === 'changed');
+        progress.finish({ failed: threw || (outcome.failed && !keptEdits), cancelled: outcome.cancelled || isCancelled() });
+    });
 
     // Runs finish in any order when agents run together; list them in agent Order.
     const agentOrder = new Map(agents.map((agent, index) => [agent.id, index]));
@@ -5059,6 +5132,7 @@ function onGenerationStopped(generationContext) {
     clearMissedGenerationEndRecoveryCheck();
     clearDeferredPostProcessing();
     clearAllPromptTransformRunningToasts();
+    clearAllAgentProgressToasts({ kind: 'post-gen' });
     clearPathfinderRetrievalToast();
     clearInitialGenerationToast();
     pendingGenerationRecords.clear();
@@ -5450,6 +5524,7 @@ async function runReceivedMessagePostProcessing(messageIndex, message, generatio
             stopOnBlocked: true,
             isCurrent: isOperationCurrent,
             failureToastsShown: agentFailureToastsShown.get(message),
+            progressToast: true,
         });
         const promptRuns = promptTransformResult.promptRuns;
         if (promptTransformResult.staleTarget || !isOperationCurrent()) return;
@@ -6976,6 +7051,7 @@ async function runManualThinkingRecoveryFollowUp(message, messageIndex, generati
                 cancelRevision,
                 stopOnBlocked: true,
                 isCurrent: isFollowUpCurrent,
+                progressToast: true,
             });
             promptRuns = promptStage.promptRuns ?? [];
             if (promptStage.staleTarget || !isFollowUpCurrent()) return;
@@ -7888,6 +7964,7 @@ async function executeRerunPostGenerationAgentsOnMessage(submittedTarget, cancel
             stopOnFailure: true,
             stopOnFailureStatuses: RERUN_AGENT_STOP_STATUSES,
             executionMode,
+            progressToast: true,
         });
     } catch (error) {
         if (isRerunCancelled()) {

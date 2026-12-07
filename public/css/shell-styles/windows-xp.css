@@ -316,7 +316,7 @@
 }
 
 /* Home: each block is a small window with a caption bar drawn along its top edge. */
-:root[data-sb-theme='windows-xp'] body.neconyan:not(.sbterm) :is(.neconyan-home-intro, .neconyan-assistant-picker, .welcomeRecentShell) {
+:root[data-sb-theme='windows-xp'] body.neconyan:not(.sbterm) :is(.neconyan-home-intro, .neconyan-assistant-picker, .neconyan-home-characters, .welcomeRecentShell) {
     padding-top: 36px;
     background: var(--xp-caption) 0 0 / 100% 26px no-repeat, rgb(from var(--xp-face) r g b / var(--sb-home-opacity));
     border: 1px solid var(--xp-frame);

@@ -1,5 +1,5 @@
 import { initializeNeconyanHome, NECONYAN_WHISKERS } from './neconyan-home.js';
-import { characters, chat, deleteCharacterChatByName, displayVersion, doNewChat, event_types, eventSource, flushCharacterSaveDebounced, getCharacters, getChatGeneration, getCurrentChatId, getRequestHeaders, getThumbnailUrlForViewport, is_send_press, newAssistantChat, openCharacterChat, printCharactersDebounced, renameGroupOrCharacterChat, saveSettings, saveSettingsDebounced, selectCharacterById, setActiveCharacter, setActiveGroup, system_avatar, this_chid } from '../script.js';
+import { characters, chat, deleteCharacterChatByName, displayVersion, doNewChat, event_types, eventSource, flushCharacterSaveDebounced, getCharacters, getChatGeneration, getCurrentChatId, getRequestHeaders, getSavedMessageExpression, getThumbnailUrlForViewport, is_send_press, newAssistantChat, openCharacterChat, printCharactersDebounced, renameGroupOrCharacterChat, saveSettings, saveSettingsDebounced, selectCharacterById, setActiveCharacter, setActiveGroup, system_avatar, this_chid } from '../script.js';
 import { deleteGroupChatByName, getGroupAvatar, groups, is_group_generating, openGroupById, openGroupChat, selected_group } from './group-chats.js';
 import { extension_settings } from './extensions.js';
 import { t, translate } from './i18n.js';
@@ -30,12 +30,16 @@ const tutorialHiddenKey = 'NeconyanTutorialHidden.v1';
 const assistantSeedKey = 'NeconyanAssistantSeed.v1';
 const welcomePanelModeKey = 'WelcomePage_PanelMode';
 const assistantsCollapsedKey = 'WelcomePage_AssistantsCollapsed';
+const homeCharactersCollapsedKey = 'WelcomePage_HomeCharactersCollapsed';
 
 let activeTutorialPanel = null;
 let welcomeRequestId = 0;
 let assistantCatalogPromise = null;
 let assistantSelectionPending = false;
 let assistantSeedPromise = null;
+let homeCharacterCatalogPromise = null;
+let homeCharacterSelectionPending = false;
+let homeCharacterOpenPromise = null;
 
 // Home and the rail can ask for the same recent list during startup. Share only
 // the request already in flight; once it completes, the next consumer fetches
@@ -361,6 +365,42 @@ function fetchAssistantCatalog({ retry = false } = {}) {
     return assistantCatalogPromise;
 }
 
+function normalizeHomeCharacterCatalog(payload) {
+    if (!Array.isArray(payload?.characters)) return [];
+    return payload.characters.map(character => ({
+        id: String(character?.id || ''),
+        version: String(character?.version || ''),
+        name: String(character?.name || ''),
+        creator: String(character?.creator || ''),
+        tagline: String(character?.tagline || ''),
+        summary: String(character?.summary || ''),
+        tags: Array.isArray(character?.tags) ? character.tags.map(tag => String(tag || '').trim()).filter(Boolean) : [],
+        alternateGreetingCount: Number.isInteger(character?.alternateGreetingCount) ? character.alternateGreetingCount : 0,
+        purrksCount: Number.isInteger(character?.purrksCount) ? character.purrksCount : 0,
+        lorebookName: String(character?.lorebookName || ''),
+        lorebookEntryCount: Number.isInteger(character?.lorebookEntryCount) ? character.lorebookEntryCount : 0,
+        portrait: String(character?.portraitUrl || character?.portrait || ''),
+        installedAvatar: typeof character?.installedAvatar === 'string'
+            ? character.installedAvatar
+            : (typeof character?.installed?.avatar === 'string' ? character.installed.avatar : ''),
+    })).filter(character => character.id && character.name && character.portrait);
+}
+
+function fetchHomeCharacterCatalog({ retry = false } = {}) {
+    if (retry) homeCharacterCatalogPromise = null;
+    homeCharacterCatalogPromise ??= fetch('/api/characters/home', { headers: getRequestHeaders(), signal: AbortSignal.timeout(HOME_REQUEST_TIMEOUT_MS) })
+        .then(response => {
+            if (!response.ok) throw new Error(`Home character catalog request failed: ${response.status}`);
+            return response.json();
+        })
+        .then(normalizeHomeCharacterCatalog)
+        .catch(error => {
+            console.warn('Neconyan home character catalog unavailable.', error);
+            return [];
+        });
+    return homeCharacterCatalogPromise;
+}
+
 function isWelcomePanelMode(mode) {
     return Object.values(WELCOME_PANEL_MODES).includes(mode);
 }
@@ -416,7 +456,7 @@ function restoreWelcomeUiPreference(key, value) {
     setWelcomeUiPreference(key, value);
 }
 
-function buildWelcomeTemplateData(chats, assistantPersonalities = null) {
+function buildWelcomeTemplateData(chats, assistantPersonalities = null, homeCharacters = null) {
     const welcomePanelMode = getWelcomePanelMode();
     const conversationStage = document.getElementById('sb_conversation_stage');
     const hasActiveConversation = document.getElementById('sheld')?.dataset.sbConversationMode === 'on'
@@ -432,11 +472,27 @@ function buildWelcomeTemplateData(chats, assistantPersonalities = null) {
             initialPortrait: personality.variants.find(variant => variant.gender === getAssistantGender(personality.id))?.portrait || '',
         }))
         : assistantPersonalities;
+    const featuredHomeCharacters = Array.isArray(homeCharacters) && homeCharacters.length
+        ? homeCharacters.map(character => ({
+            ...character,
+            displayTags: character.tags.slice(0, 6),
+            tagsAriaLabel: t`Character tags`,
+            lorebookSummary: character.lorebookName && character.lorebookEntryCount > 0
+                ? t`${character.lorebookName} (${character.lorebookEntryCount} entries)`
+                : character.lorebookName,
+            purrksSummary: character.purrksCount > 0 ? t`${character.purrksCount} Purrks` : '',
+            greetingsSummary: character.alternateGreetingCount > 0 ? t`${character.alternateGreetingCount + 1} greetings` : '',
+            portraitAlt: t`${character.name} portrait`,
+            openLabel: t`Open ${character.name}`,
+            openAriaLabel: t`Open ${character.name} in Roleplay`,
+        }))
+        : null;
 
     return {
         // The open button's caption is built here with t (key 'Open ${0}'), so its span can be marked as holding names.
         chats: chats.map(chat => ({ ...chat, open_label: t`Open ${`${chat.char_name}: ${chat.chat_name}`}` })),
         assistantPersonalities: pickerPersonalities,
+        homeCharacters: featuredHomeCharacters,
         assistantVariant,
         empty: !chats.length,
         hasActiveChat,
@@ -444,6 +500,7 @@ function buildWelcomeTemplateData(chats, assistantPersonalities = null) {
         more: chats.length > getRecentChatsSettings().collapsedDisplayed,
         welcomePanelMode,
         assistantsCollapsed: getWelcomeUiPreference(assistantsCollapsedKey) === 'true',
+        homeCharactersCollapsed: getWelcomeUiPreference(homeCharactersCollapsedKey) === 'true',
         welcomePanelFull: welcomePanelMode === WELCOME_PANEL_MODES.full,
         welcomePanelCompact: welcomePanelMode === WELCOME_PANEL_MODES.compact,
         welcomePanelListOnly: welcomePanelMode === WELCOME_PANEL_MODES.list,
@@ -1154,6 +1211,17 @@ async function handleWelcomeAction(button) {
             if (label) label.textContent = collapsed ? t`Expand` : t`Collapse`;
             break;
         }
+        case 'collapse-home-characters': {
+            const picker = button.closest('[data-home-character-picker]');
+            if (!picker) break;
+            const collapsed = picker.classList.toggle('is-collapsed');
+            setWelcomeUiPreference(homeCharactersCollapsedKey, collapsed);
+            button.setAttribute('aria-expanded', String(!collapsed));
+            button.querySelector('i')?.classList.replace(collapsed ? 'fa-chevron-up' : 'fa-chevron-down', collapsed ? 'fa-chevron-down' : 'fa-chevron-up');
+            const label = button.querySelector('span');
+            if (label) label.textContent = collapsed ? t`Expand` : t`Collapse`;
+            break;
+        }
         case 'resume-chat':
             globalThis.NeconyanShell?.closeWorkspace?.();
             hideWelcomeHome();
@@ -1238,6 +1306,7 @@ export async function openWelcomeScreen({ force = false, expand = false } = {}) 
     if (force) {
         // An explicit Home open must not join an older request.
         invalidateRecentChats();
+        homeCharacterCatalogPromise = null;
     }
     const requestId = ++welcomeRequestId;
     const currentChatId = getCurrentChatId();
@@ -1247,9 +1316,10 @@ export async function openWelcomeScreen({ force = false, expand = false } = {}) 
         return;
     }
 
-    const [recentChats, assistantPersonalities] = await Promise.all([
+    const [recentChats, assistantPersonalities, homeCharacters] = await Promise.all([
         getRecentChats(),
         fetchAssistantCatalog(),
+        fetchHomeCharacterCatalog(),
     ]);
     const chatAfterFetch = getCurrentChatId();
     if (chatAfterFetch !== currentChatId || requestId !== welcomeRequestId) {
@@ -1257,7 +1327,7 @@ export async function openWelcomeScreen({ force = false, expand = false } = {}) 
         return;
     }
 
-    await sendWelcomePanel(recentChats, expand, requestId, assistantPersonalities);
+    await sendWelcomePanel(recentChats, expand, requestId, assistantPersonalities, homeCharacters);
 }
 
 function assistantGenderLabel(gender) {
@@ -1384,6 +1454,9 @@ function seedBundledAssistants() {
                 const result = await response.json().catch(() => ({}));
                 if (!response.ok || !result.avatar || !result.spriteFolder) throw new Error(result.error || 'The assistant could not be installed.');
                 installed.push(result);
+            }
+            if (homeCharacterOpenPromise) {
+                await homeCharacterOpenPromise.catch(() => {});
             }
             if (account !== getCurrentUserHandle()) return false;
             extension_settings.expressionOverrides ??= [];
@@ -1542,21 +1615,204 @@ function initializeAssistantPicker(root) {
     });
 }
 
+function setHomeCharacterPickerBusy(root, busy) {
+    root.dataset.homeCharacterBusy = String(busy);
+    root.querySelectorAll('[data-home-character-open]').forEach(control => {
+        control.disabled = busy;
+    });
+}
+
+function setHomeCharacterPickerStatus(root, message, error = false) {
+    const status = root.querySelector('[data-home-character-status]');
+    if (!(status instanceof HTMLElement)) return;
+    status.textContent = message;
+    status.classList.toggle('is-error', error);
+}
+
+function assertHomeCharacterOpeningCurrent(origin) {
+    if (origin.account !== getCurrentUserHandle() || origin.generation !== getChatGeneration() || is_send_press || is_group_generating || origin.isCurrent?.() === false) {
+        throw new Error('The workspace changed. Your character is available in Characters.');
+    }
+}
+
+async function activateInstalledHomeCharacter(result, origin) {
+    assertHomeCharacterOpeningCurrent(origin);
+    extension_settings.expressionOverrides ??= [];
+    const overrides = extension_settings.expressionOverrides;
+    const spriteFolder = typeof result.spriteFolder === 'string' ? result.spriteFolder.trim() : '';
+    let addedOverride;
+    let overrideSaved = false;
+    let opened = false;
+    try {
+        if (await flushCharacterSaveDebounced() === false) throw new Error('Save the current character before opening another.');
+        assertHomeCharacterOpeningCurrent(origin);
+        await getCharacters();
+        assertHomeCharacterOpeningCurrent(origin);
+        const characterIndex = characters.findIndex(character => character.avatar === result.avatar);
+        if (characterIndex < 0) throw new Error('The character was not returned by the character list.');
+
+        const avatarStem = result.avatar.replace(/\.[^/.]+$/, '');
+        if (spriteFolder && !overrides.some(override => override?.name === avatarStem)) {
+            addedOverride = { name: avatarStem, path: spriteFolder };
+            overrides.push(addedOverride);
+            if (await saveSettings(0, { returnResult: true }) !== true) {
+                throw new Error('The character was added, but its expression folder could not be saved.');
+            }
+            overrideSaved = true;
+        }
+        try {
+            const { updateWorldInfoList } = await import('./world-info.js');
+            await updateWorldInfoList();
+        } catch (error) {
+            console.warn('Could not refresh world info list after installing home character:', error);
+        }
+        const stylesPrefKey = `AllowGlobalStyles-${result.avatar}`;
+        if (accountStorage.getItem(stylesPrefKey) === null) {
+            // Keep bundled Creator's Notes CSS safely scoped to Creator's Notes on first open.
+            accountStorage.setItem(stylesPrefKey, 'false');
+        }
+        assertHomeCharacterOpeningCurrent(origin);
+        const selected = await selectCharacterById(characterIndex, { switchMenu: false });
+        if (selected === null) throw new Error('The workspace changed. Your character is available in Characters.');
+        if (!selected) throw new Error('The character was added, but its chat could not be opened.');
+        opened = true;
+        if (origin.account !== getCurrentUserHandle() || characters[this_chid]?.avatar !== result.avatar || origin.isCurrent?.() === false) {
+            throw new Error('The workspace changed before the character finished opening.');
+        }
+        setActiveCharacter(result.avatar);
+        saveSettingsDebounced();
+        const activeMode = globalThis.NeconyanShell?.getActiveMode?.();
+        if (activeMode && activeMode !== 'roleplay') {
+            await activateNeconyanModeFromWelcome('roleplay');
+        }
+        globalThis.NeconyanShell?.closeWorkspace?.();
+        hideWelcomeHome();
+        const effectiveSpriteFolder = overrides.find(override => override?.name === avatarStem)?.path || spriteFolder;
+        if (effectiveSpriteFolder && !extension_settings.disabledExtensions?.includes('expressions')) {
+            const lastCharacterMessage = Array.isArray(chat)
+                ? [...chat].reverse().find(message => message && !message.is_user && !message.is_system)
+                : null;
+            if (lastCharacterMessage && !getSavedMessageExpression(lastCharacterMessage)) {
+                try {
+                    const { sendExpressionCall } = await import('./extensions/expressions/index.js');
+                    await sendExpressionCall(effectiveSpriteFolder, 'neutral', { force: true });
+                } catch (error) {
+                    console.warn('Could not display initial expression sprite for home character:', error);
+                }
+            }
+        }
+        focusSendTextarea(document.getElementById('send_textarea'), { skipIOS: true });
+        return result.avatar;
+    } catch (error) {
+        let failure = error;
+        if (!opened && overrideSaved && addedOverride && origin.account === getCurrentUserHandle()
+            && overrides.includes(addedOverride) && addedOverride.path === spriteFolder) {
+            overrides.splice(overrides.indexOf(addedOverride), 1);
+            try {
+                if (await saveSettings(0, { returnResult: true }) !== true) throw new Error('Expression override recovery failed.');
+            } catch {
+                // The failure may be a string or a plain object rather than an Error; keep its text either way.
+                const note = 'Expression settings could not be restored; retry before reloading.';
+                const reason = error instanceof Error ? error.message : typeof error === 'string' ? error : error?.message;
+                failure = error instanceof Error ? error : new Error();
+                failure.message = [reason, note].filter(part => typeof part === 'string' && part).join(' ');
+            }
+        }
+        throw failure;
+    }
+}
+
+/** Open a bundled non-assistant Home roleplay character lazily on demand. */
+export async function openBundledHomeCharacter(characterId, { preferredAvatar = '', isCurrent = () => true } = {}) {
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(String(characterId || ''))) {
+        throw new Error('Choose a valid Home character.');
+    }
+    if (homeCharacterSelectionPending || assistantSelectionPending) {
+        throw new Error('A character is still opening. Try again in a moment.');
+    }
+    const origin = { account: getCurrentUserHandle(), generation: getChatGeneration(), isCurrent };
+    assertHomeCharacterOpeningCurrent(origin);
+    homeCharacterSelectionPending = true;
+    try {
+        if (assistantSeedPromise) {
+            await assistantSeedPromise.catch(() => false);
+            assertHomeCharacterOpeningCurrent(origin);
+        }
+        const openTask = (async () => {
+            const response = await fetch('/api/characters/home/install', {
+                method: 'POST',
+                headers: { ...getRequestHeaders(), 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id: characterId, preferred_avatar: preferredAvatar || undefined }),
+            });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok || !result.avatar) {
+                throw new Error(result.error || 'The character could not be opened.');
+            }
+            homeCharacterCatalogPromise = null;
+            return await activateInstalledHomeCharacter(result, origin);
+        })();
+        homeCharacterOpenPromise = openTask;
+        return await openTask;
+    } finally {
+        homeCharacterOpenPromise = null;
+        homeCharacterSelectionPending = false;
+        document.querySelectorAll('[data-home-character-picker]').forEach(picker => {
+            setHomeCharacterPickerBusy(picker, false);
+        });
+    }
+}
+
+async function openSelectedHomeCharacter(root, card) {
+    if (!(root instanceof HTMLElement) || !(card instanceof HTMLElement) || homeCharacterSelectionPending || assistantSelectionPending) return;
+    if (is_send_press || is_group_generating) {
+        setHomeCharacterPickerStatus(root, t`Stop the current reply before opening a character.`, true);
+        return;
+    }
+    const characterId = card.dataset.homeCharacterId || '';
+    const characterName = card.dataset.homeCharacterName || 'your character';
+    const preferredAvatar = card.dataset.homeCharacterAvatar || '';
+    if (!characterId) return;
+
+    setHomeCharacterPickerBusy(root, true);
+    setHomeCharacterPickerStatus(root, t`Preparing ${characterName}...`);
+    try {
+        await openBundledHomeCharacter(characterId, { preferredAvatar });
+    } catch (error) {
+        console.error('Neconyan home character open failed:', error);
+        setHomeCharacterPickerStatus(root, error instanceof Error ? error.message : t`The character could not be opened. Try again.`, true);
+    } finally {
+        homeCharacterSelectionPending = false;
+        setHomeCharacterPickerBusy(root, false);
+        document.querySelectorAll('[data-home-character-picker]').forEach(picker => {
+            setHomeCharacterPickerBusy(picker, false);
+        });
+    }
+}
+
+function initializeHomeCharacterPicker(root) {
+    const picker = root.querySelector('[data-home-character-picker]');
+    if (!(picker instanceof HTMLElement)) return;
+    setHomeCharacterPickerBusy(picker, homeCharacterSelectionPending);
+    picker.querySelectorAll('.neconyan-home-character-card').forEach(card => {
+        card.querySelector('[data-home-character-open]')?.addEventListener('click', () => void openSelectedHomeCharacter(picker, card));
+    });
+}
+
 /**
  * Sends the welcome panel to the chat.
  * @param {RecentChat[]} chats List of recent chats
  * @param {boolean} [expand=false] If true, expands the recent chats section
  * @param {number} requestId Current Home request; replaced requests cannot reopen it
  */
-async function sendWelcomePanel(chats, expand, requestId, assistantPersonalities = null) {
+async function sendWelcomePanel(chats, expand, requestId, assistantPersonalities = null, homeCharacters = null) {
     try {
         const chatElement = document.getElementById('chat');
         if (!chatElement) {
             console.error('Chat element not found');
             return;
         }
-        const templateData = buildWelcomeTemplateData(chats, assistantPersonalities);
-        const template = await renderTemplateAsync('/scripts/templates/welcomePanelOnboarding.html?v=20261201-whats-new', templateData, true, true, true);
+        const templateData = buildWelcomeTemplateData(chats, assistantPersonalities, homeCharacters);
+        const template = await renderTemplateAsync('/scripts/templates/welcomePanelOnboarding.html?v=20261207-home-mecha-kris', templateData, true, true, true);
         if (requestId !== welcomeRequestId) {
             return;
         }
@@ -1587,6 +1843,7 @@ async function sendWelcomePanel(chats, expand, requestId, assistantPersonalities
         fragment.querySelectorAll('.welcomePanel').forEach((root) => {
             initializeNeconyanHome(root);
             initializeAssistantPicker(root);
+            initializeHomeCharacterPicker(root);
             root.querySelectorAll('[data-welcome-panel-mode-target]').forEach((button) => {
                 button.addEventListener('click', () => {
                     setWelcomePanelMode(root, button.getAttribute('data-welcome-panel-mode-target') || WELCOME_PANEL_MODES.full);
@@ -3776,12 +4033,14 @@ export function initWelcomeScreen() {
         if (target === 'set_as_assistant') assignCharacterAsAssistant(this_chid);
     });
     eventSource.on(event_types.CHARACTER_RENAMED, (oldAvatar, newAvatar) => {
+        homeCharacterCatalogPromise = null;
         if (accountStorage.getItem(assistantAvatarKey) === oldAvatar) {
             accountStorage.setItem(assistantAvatarKey, newAvatar);
         }
         syncAssistantTools();
     });
     eventSource.on(event_types.CHARACTER_DELETED, event => {
+        homeCharacterCatalogPromise = null;
         syncAssistantTools();
         if (accountStorage.getItem(assistantAvatarKey) === event?.character?.avatar) {
             accountStorage.removeItem(assistantAvatarKey);
