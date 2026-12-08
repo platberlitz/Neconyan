@@ -121,6 +121,7 @@
 - PR #1173 (2026-12-08) `feat(scratchpad): add a full screen button beside the Sessions tab`
 - PR #1174 (2026-12-08) `feat(agents): add tooltip explanations for what the chat model sees`
 - PR #1175 (2026-12-08) `feat(agents): catch stock flustered lines and impossible animal traits`
+- PR #1176 (2026-12-08) `test(notebooks): cover the 320px phone layout`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
