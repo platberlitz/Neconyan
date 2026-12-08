@@ -19,6 +19,8 @@
   "{{pick::blonde::brown::red::black::blue}}": "red",
   "{{banned::delve}}": "",
   "{{outlet::character-achievements}}": "",
+  "{{char1}}": "",
+  "{{cast}}": "",
   "{{groupHeard::12}}": "",
   "{{greeting}}": "",
   "{{greeting::0}}": "",

@@ -141,7 +141,7 @@ describe('every registered exampleUsage', () => {
     test('evaluates exactly as it did on origin/staging', () => {
         const actual = evaluateEveryExample({ createMacroEnvironment, MacroRegistry });
         const baseline = readExampleUsageBaseline();
-        expect(Object.keys(baseline)).toHaveLength(58);
+        expect(Object.keys(baseline)).toHaveLength(60);
         expect(Object.keys(actual).sort()).toEqual(Object.keys(baseline).sort());
         const differing = Object.keys(baseline)
             .filter(example => !CLOCK_OR_RANDOM.has(example))

@@ -207,6 +207,57 @@ test.describe('MacroEnvBuilder', () => {
         });
     });
 
+    test('reads the current card cast in both macro paths and drops it for a name override that is not the card', async ({ page }) => {
+        const result = await page.evaluate(async () => {
+            /** @type {import('../../public/scripts/macros/engine/MacroEnvBuilder.js')} */
+            const { MacroEnvBuilder } = await import('./scripts/macros/engine/MacroEnvBuilder.js');
+            const { MacroEngine } = await import('./scripts/macros/engine/MacroEngine.js');
+            const core = await import('./script.js');
+            const { power_user } = await import('./scripts/power-user.js');
+            const previousId = core.this_chid;
+            const previousEngine = power_user.experimental_macro_engine;
+            const card = {
+                name: 'Duo',
+                avatar: 'duo-cast-test.png',
+                data: {
+                    name: 'Duo',
+                    extensions: {
+                        neconyan_cast: { version: 1, members: [{ name: 'Kaveh' }, { name: 'Alhaitham' }, { name: 'Tighnari' }] },
+                    },
+                },
+            };
+            core.characters.push(card);
+            core.setCharacterId(core.characters.length - 1);
+            try {
+                const text = '{{char1}}|{{char2}}|{{char3}}|{{char4}}|{{cast}}|{{castCount}}|{{char9}}';
+                const own = MacroEnvBuilder.buildFromRawEnv({ content: '', name1Override: 'User', name2Override: 'Duo' });
+                const other = MacroEnvBuilder.buildFromRawEnv({ content: '', name1Override: 'User', name2Override: 'Stranger' });
+                power_user.experimental_macro_engine = false;
+                return {
+                    ownCast: own.names?.cast,
+                    otherCast: other.names?.cast,
+                    own: MacroEngine.evaluate(text, own),
+                    other: MacroEngine.evaluate(text, other),
+                    legacyOwn: core.substituteParamsLegacy(text, 'User', 'Duo'),
+                    legacyOther: core.substituteParamsLegacy(text, 'User', 'Stranger'),
+                };
+            } finally {
+                power_user.experimental_macro_engine = previousEngine;
+                core.characters.splice(core.characters.indexOf(card), 1);
+                core.setCharacterId(previousId);
+            }
+        });
+
+        expect(result).toEqual({
+            ownCast: ['Kaveh', 'Alhaitham', 'Tighnari'],
+            otherCast: [],
+            own: 'Kaveh|Alhaitham|Tighnari||Kaveh, Alhaitham and Tighnari|3|{{char9}}',
+            other: 'Stranger||||Stranger|0|{{char9}}',
+            legacyOwn: 'Kaveh|Alhaitham|Tighnari||Kaveh, Alhaitham and Tighnari|3|{{char9}}',
+            legacyOther: 'Stranger||||Stranger|0|{{char9}}',
+        });
+    });
+
     test.describe('Dynamic macros in env', () => {
         test('merges dynamicMacros properties into env.dynamicMacros', async ({ page }) => {
             const dynamicMacros = await page.evaluate(async () => {

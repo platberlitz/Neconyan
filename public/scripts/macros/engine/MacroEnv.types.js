@@ -24,6 +24,7 @@
  * @property {string} group
  * @property {string} groupNotMuted
  * @property {string} notChar
+ * @property {string[]} [cast] Cast member names of the card `char` describes (empty when it has no cast).
  */
 
 /**

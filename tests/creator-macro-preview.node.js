@@ -58,3 +58,21 @@ test('macro preview ignores test options smuggled into the input', async () => {
     const result = await previewCreatorMacros({ text: 'ok', workerUrl: fixture('macro-worker-runaway.js').href, startupTimeoutMs: 1 });
     assert.equal(result.output, 'ok');
 });
+
+test('macro preview fills the card cast macros from the draft cast', async () => {
+    const text = '{{char1}}|{{char2}}|{{char3}}|{{cast}}|{{castCount}}|{{char9}}';
+    const duo = await previewCreatorMacros({ text, character: 'Duo', cast: ['Kaveh', 'Alhaitham'] });
+    assert.equal(duo.output, 'Kaveh|Alhaitham||Kaveh and Alhaitham|2|{{char9}}');
+    const solo = await previewCreatorMacros({ text, character: 'Mira' });
+    assert.equal(solo.output, 'Mira|||Mira|0|{{char9}}');
+});
+
+test('macro preview refuses a cast it cannot use', async () => {
+    const refused = error => error.message === 'Keep the preview cast to 8 names of up to 100 characters.' && error.status === 400;
+    await assert.rejects(async () => previewCreatorMacros({ text: 'x', cast: 'Kaveh' }), refused);
+    await assert.rejects(async () => previewCreatorMacros({ text: 'x', cast: Array.from({ length: 9 }, (_, index) => `M${index}`) }), refused);
+    await assert.rejects(async () => previewCreatorMacros({ text: 'x', cast: [42] }), refused);
+    await assert.rejects(async () => previewCreatorMacros({ text: 'x', cast: ['K'.repeat(101)] }), refused);
+    const eight = Array.from({ length: 8 }, (_, index) => `M${index + 1}`);
+    assert.equal((await previewCreatorMacros({ text: '{{char8}} {{castCount}}', character: 'Crew', cast: eight })).output, 'M8 8');
+});

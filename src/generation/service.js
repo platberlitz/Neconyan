@@ -24,7 +24,7 @@ import { getNativeReasoningRoute } from '../../public/scripts/chat-reasoning-cap
 import { getConfigValue } from '../util.js';
 import { buildChatCompletionSamplerMetadata } from '../../public/scripts/openai-model-capabilities.js';
 import { getNanoGptServiceTiers, isNanoGptPayg } from '../../public/scripts/service-tiers.js';
-import { createMacroEnvironment } from '../macros/index.js';
+import { createMacroEnvironment, speakerMacroNames } from '../macros/index.js';
 import { runLegacyProfile } from './legacy-request.js';
 import { notifyPromptReady } from './prompt-ready.js';
 import { validFunctionTools } from '../../public/scripts/chat-input-capabilities.js';
@@ -213,7 +213,7 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
         }
         const material = resolveGenerationProfile(context.directories, binding);
         if (macroEnvironment) {
-            macroEnvironment.names = { ...macroEnvironment.names, user: userName, char: characterName,
+            macroEnvironment.names = { ...speakerMacroNames(macroEnvironment.names, characterName), user: userName, char: characterName,
                 group: macroEnvironment.names?.group ?? (groupNames.join(', ') || characterName),
                 groupNotMuted: macroEnvironment.names?.groupNotMuted ?? (groupNames.join(', ') || characterName),
                 notChar: macroEnvironment.names?.notChar ?? [...groupNames.filter(name => name !== characterName), userName].join(', ') };

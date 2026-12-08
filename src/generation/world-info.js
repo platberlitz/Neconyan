@@ -36,6 +36,7 @@ import { evaluateCharacterPurrks } from '../purrks.js';
 import { blankUnheardGroupRecords, groupViewerMissedLines } from './roleplay-group-scene.js';
 import { groupSceneCardMembers } from '../../public/scripts/group-chat-visibility.js';
 import { getCharacterChatName } from '../character-names.js';
+import { getCastNames } from '../../public/scripts/character-cast.js';
 
 /**
  * Adds active Purrk text after a card field. Without Purrks the field stays exactly as saved,
@@ -377,6 +378,7 @@ export function captureRoleplayWorldInfo(base, account, source, { avatar, maxCon
             card: member === avatar ? character.data : readRoleplayEntityLocked(lease, 'character', member).data })) : [];
         const cardMembers = group ? groupSceneCardMembers(saved.records[0].chat_metadata, group.members, [avatar]) : [];
         const memberName = member => getCharacterChatName(member.card);
+        const characterCast = getCastNames(character.data);
         const names = selectedBooks(settings, saved, character, avatar, persona.lorebook);
         const hookPolicy = captureWorldInfoHookPolicy(base.directories, savedSettings,
             saved.records[0].chat_metadata, avatar, saved.locator.group);
@@ -530,10 +532,14 @@ export function captureRoleplayWorldInfo(base, account, source, { avatar, maxCon
             ...(agentContext ? { agentContext: true } : {}),
             character: { instanceId: character.instanceId, revision: character.revision, rawHash: character.rawHash },
             speakerNames: { character: getCharacterChatName(character.data),
+                ...(characterCast.length ? { cast: characterCast } : {}),
                 user: persona.name || (saved.records[0].user_name !== 'unused' && saved.records[0].user_name) || 'User' },
             groupNames: members.map(memberName),
             unmutedGroupNames: members.filter(member => !group.disabled_members?.includes(member.avatar)).map(memberName),
-            ...(group ? { groupMembers: members.map(member => ({ avatar: member.avatar, name: memberName(member) ?? member.avatar })) } : {}),
+            ...(group ? { groupMembers: members.map(member => {
+                const cast = getCastNames(member.card);
+                return { avatar: member.avatar, name: memberName(member) ?? member.avatar, ...(cast.length ? { cast } : {}) };
+            }) } : {}),
             pinExamples: Boolean(settings.power_user?.pin_examples),
             alwaysForceName: Boolean(settings.power_user?.always_force_name2),
             contextRetention: { html: settings.power_user?.html_context_depth ?? -1, ooc: settings.power_user?.ooc_context_depth ?? -1 },
@@ -553,8 +559,10 @@ export function captureRoleplayWorldInfo(base, account, source, { avatar, maxCon
                     const baseDesc = member.card.data?.description ?? member.card.description ?? '';
                     const memberDesc = appendPurrkText(baseDesc, memberPurrks.placements.description);
                     const baseDepthObj = member.card.data?.extensions?.depth_prompt ?? member.card.extensions?.depth_prompt ?? {};
+                    const memberCast = getCastNames(member.card);
                     return {
                         name: memberName(member),
+                        ...(memberCast.length ? { cast: memberCast } : {}),
                         selected: member.avatar === avatar,
                         disabled: Boolean(group.disabled_members?.includes(member.avatar)),
                         fields: {

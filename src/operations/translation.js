@@ -4,7 +4,7 @@ import { commitSingleChatWriteLocked } from '../roleplay-lifecycle.js';
 import { roleplayNativeHost } from '../endpoints/chats.js';
 import { captureSavedTranslationPolicy, translateCapturedFields, translatorCredentials } from '../generation/roleplay-translation.js';
 import { captureLabChat as captureSavedChat, readLabSettings as readSavedSettings } from '../labs/sources.js';
-import { createMacroEnvironment } from '../macros/index.js';
+import { createMacroEnvironment, speakerMacroNames } from '../macros/index.js';
 import { operationError, withOperation } from './store.js';
 import { registerOperation } from './jobs.js';
 import { captureSavedTokenizer, savedTokenCounter } from '../generation/saved-token-counter.js';
@@ -49,7 +49,7 @@ export function captureTranslation(base, account, input) {
             const fields = [];
             if (input.mode !== 'clear') {
                 const environment = createMacroEnvironment({ ...snapshot.macros,
-                    names: { ...snapshot.macros.names, char: row.is_user ? snapshot.macros.names.char : row.name || snapshot.macros.names.char } });
+                    names: speakerMacroNames(snapshot.macros.names, row.is_user ? snapshot.macros.names.char : row.name || snapshot.macros.names.char, snapshot.macros.groupMembers) });
                 if (selectedFields.includes('body')) fields.push({ key: `${index}:body`, text: text(environment.evaluate(text(row.mes))) });
                 if (selectedFields.includes('reasoning') && policy.translateReasoning && row.extra?.reasoning) {
                     fields.push({ key: `${index}:reasoning`, text: text(environment.evaluate(text(row.extra.reasoning))) });
