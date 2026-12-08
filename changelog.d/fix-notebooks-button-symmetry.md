@@ -1,0 +1,1 @@
+Buttons in **Notebooks** now come in even pairs that take less room: the phone formatting toolbar fits on two rows, **Graph** puts **Diagram** and **List** beside its title, and the **Property table** sorts from one **Sort by** menu.

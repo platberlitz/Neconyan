@@ -3115,7 +3115,7 @@ function loadMewmoryStyles() {
     if (!style) {
         style = document.createElement('link');
         style.id = 'mewmory-css';
-        style.href = 'css/mewmory.css?v=20261208-model-sees-tooltips';
+        style.href = 'css/mewmory.css?v=20261208-notebooks-button-symmetry';
         document.head.append(style);
     }
     if (style.rel !== 'stylesheet') {

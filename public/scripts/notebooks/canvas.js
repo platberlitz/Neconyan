@@ -426,9 +426,10 @@ export function createCanvasView(app, container) {
         const current = () => sameDocument(captured);
         clear(container);
         container.append(h('div', { class: 'notes-canvas-header' }, h('h2', { text: 'Planning canvases' }),
-            button('Back to note', () => { if (current() && view.canLeave()) app.closeNotebookView(); }),
-            button('New canvas', () => { if (current()) void createNew(); }, { disabled: saving }),
-            button('Refresh files', () => { if (current()) void refreshGallery(); })));
+            h('div', { class: 'notes-nav-actions notes-head-actions' },
+                button('Back to note', () => { if (current() && view.canLeave()) app.closeNotebookView(); }),
+                button('New canvas', () => { if (current()) void createNew(); }, { disabled: saving }),
+                button('Refresh files', () => { if (current()) void refreshGallery(); }))));
         container.append(h('p', { class: 'notes-hint', text: 'Portable .canvas files live in this notebook. Cards do not change note access or publish lore. Background images and plugins are not run.' }));
         const gallery = h('details', { class: 'notes-canvas-files' }, h('summary', { text: `Canvases in this notebook (${canvases.length})` }));
         const files = h('div', { class: 'notes-canvas-file-list' });
@@ -437,8 +438,9 @@ export function createCanvasView(app, container) {
         container.append(gallery);
         for (const warning of warnings) container.append(h('div', { class: 'notes-notice notes-canvas-recovery' },
             h('p', { text: warning.message || 'An interrupted save could not replace this file. The recovery copy is kept.' }),
-            button('Save recovery as copy', () => void recoveryAction(warning, 'save_copy')),
-            button('Discard interrupted save', () => void recoveryAction(warning, 'discard'))));
+            h('div', { class: 'notes-nav-actions' },
+                button('Save recovery as copy', () => void recoveryAction(warning, 'save_copy')),
+                button('Discard interrupted save', () => void recoveryAction(warning, 'discard')))));
         if (notice) container.append(h('p', { class: 'notes-notice', role: 'status', text: notice }));
         if (!canvas || !document) {
             container.append(h('p', { class: 'notes-hint', text: canvases.length ? 'Choose a .canvas file to open it.' : 'Create a canvas, or import a notebook ZIP containing .canvas files.' }));
@@ -448,13 +450,15 @@ export function createCanvasView(app, container) {
         container.append(h('h3', { class: 'notes-canvas-title', text: canvas.path, 'data-i18n-ignore': '' }), h('p', { class: 'notes-hint', 'data-canvas-status': '', text: saving ? 'Saving canvas...' : conflict ? 'Needs your choice' : dirty ? draftSafe ? 'Draft saved on this device. Not saved to the notebook yet.' : 'Draft is only in this window.' : 'Saved canvas' }));
         if (staleDraft) container.append(h('div', { class: 'notes-notice notes-canvas-draft-conflict' },
             h('p', { text: 'This device has an older canvas draft. Keep it as a copy, use it deliberately, or discard it; the saved canvas stays unchanged until you save.' }),
-            button('Use device draft', () => { if (current()) { const draft = staleDraft; staleDraft = null; apply(draft.document); } }),
-            button('Save device draft as copy', () => { if (current()) void saveCopy(staleDraft.document, `${canvas.title} (device draft)`); }),
-            button('Discard device draft', () => { if (current()) { clearCanvasDraft(scope.account, scope.notebookId, canvas.id); staleDraft = null; render(); } })));
+            h('div', { class: 'notes-nav-actions' },
+                button('Use device draft', () => { if (current()) { const draft = staleDraft; staleDraft = null; apply(draft.document); } }),
+                button('Save device draft as copy', () => { if (current()) void saveCopy(staleDraft.document, `${canvas.title} (device draft)`); }),
+                button('Discard device draft', () => { if (current()) { clearCanvasDraft(scope.account, scope.notebookId, canvas.id); staleDraft = null; render(); } }))));
         if (conflict) container.append(h('div', { class: 'notes-notice notes-canvas-save-conflict' }, h('p', { text: 'Nothing was overwritten. Choose which version to keep.' }),
-            button('Use saved canvas', () => { if (current()) void useSaved(); }),
-            button('Save my canvas as copy', () => { if (current()) void saveCopy(); }),
-            button('Keep my version', () => { if (current()) void keepMine(); })));
+            h('div', { class: 'notes-nav-actions' },
+                button('Use saved canvas', () => { if (current()) void useSaved(); }),
+                button('Save my canvas as copy', () => { if (current()) void saveCopy(); }),
+                button('Keep my version', () => { if (current()) void keepMine(); }))));
         const actions = h('div', { class: 'notes-canvas-actions' }, button('Save canvas', () => void save(), { disabled: saving || conflict || !dirty, className: 'notes-primary' }),
             button('Download canvas', () => {
                 if (!current()) return;
@@ -509,8 +513,9 @@ export function createCanvasView(app, container) {
                 text: translate('Connections', 'scoped.links.connections'), 'data-i18n-ignore': '',
             }));
             for (const edge of document.edges) connections.append(h('div', { class: 'notes-canvas-connection' }, h('span', { text: edge.label || 'Connection', 'data-i18n-ignore': edge.label ? '' : null }),
-                button('Edit connection', () => { if (current()) void edgeEditor(edge); }, { disabled: saving }),
-                button('Remove connection', () => { if (current()) change([{ type: 'remove-edge', id: edge.id }]); }, { disabled: saving })));
+                h('div', { class: 'notes-nav-actions' },
+                    button('Edit connection', () => { if (current()) void edgeEditor(edge); }, { disabled: saving }),
+                    button('Remove connection', () => { if (current()) change([{ type: 'remove-edge', id: edge.id }]); }, { disabled: saving }))));
             container.append(connections);
         }
     }

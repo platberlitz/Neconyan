@@ -480,7 +480,7 @@ function bindingRow(app, binding) {
         actions.push(button('See lore edits', () => compare('Last published (-) and the lore entry now (+)', binding.publishedTargetText, binding.loreText), { icon: 'fa-code-compare' }));
         actions.push(button('Copy lore into note', async () => {
             if (!(await app.flushSave())) return app.toast('warning', 'Save the note first.');
-            const ok = await dialog(h('p', {}, userPhrase`Replace "${regionLabel(binding.selector, binding.selectorLabel)}" in this note with the lore entry's text? Other sections are not touched, and history keeps the old text.`),
+            const ok = await dialog(h('p', { class: 'notes-dialog' }, userPhrase`Replace "${regionLabel(binding.selector, binding.selectorLabel)}" in this note with the lore entry's text? Other sections are not touched, and history keeps the old text.`),
                 { okButton: 'Copy into note', cancelButton: 'Not now' });
             if (ok.ok) await act('/lore/pull', { expectedRevision: state.note.revision, expectedLoreHash: binding.loreHash }, 'The note section now matches the lore entry.');
         }, { icon: 'fa-download' }));
@@ -499,7 +499,7 @@ function bindingRow(app, binding) {
     }, binding.policy === 'live' ? 'Lore now updates only when you choose Update lore.' : 'Your own saves now update this entry. Assistant and imported changes still wait for review.'),
     { icon: 'fa-rotate', pressed: binding.policy === 'live' }));
     actions.push(button('Detach', async () => {
-        const ok = await dialog(h('p', { text: 'Detach this note from the lore entry? Both keep their current text; they just stop being linked.' }), { okButton: 'Detach', cancelButton: 'Not now' });
+        const ok = await dialog(h('p', { class: 'notes-dialog', text: 'Detach this note from the lore entry? Both keep their current text; they just stop being linked.' }), { okButton: 'Detach', cancelButton: 'Not now' });
         if (ok.ok) await act('/lore/detach', {}, 'Detached. Nothing was deleted.');
     }, { icon: 'fa-link-slash' }));
     return h('li', { class: 'notes-binding', dataset: { status: binding.status } },

@@ -118,10 +118,14 @@ export function createGraphView(app, container) {
             views.append(control);
         }
         output = h('div', { class: 'notes-graph-results' });
+        const controls = h('div', { class: 'notes-graph-controls' }, caps);
         container.append(h('div', { class: 'notes-graph-head' }, h('h2', { class: 'notes-heading', text: 'Notebook graph' }),
-            button('Back to note', () => { if (usable()) app.closeNotebookView(); }), button('Refresh graph', () => { if (usable()) void refresh(); })),
+            h('div', { class: 'notes-graph-controls notes-graph-views' }, views),
+            h('div', { class: 'notes-nav-actions notes-head-actions' },
+                button('Back to note', () => { if (usable()) app.closeNotebookView(); }),
+                button('Refresh graph', () => { if (usable()) void refresh(); }))),
         h('p', { class: 'notes-hint', text: 'Lines show links between saved notes. Use the list to open a note with a keyboard or by tapping it. Showing a link does not share a note with an assistant or a chat.' }),
-        filters, caps, views, output);
+        filters, controls, output);
     }
 
     function render() {
