@@ -50,6 +50,7 @@
 - **Trope Guard** now shows up in **Agents** > **My agents** on existing accounts too, installed and switched off, so you don't have to dig it out of the **Library**; delete it and it stays deleted.
 - The built-in **Chatroom** sites now write fresh, scene-specific posts from a mix of poster types instead of repeating the same stock lines, and custom styles follow the same rule.
 - **Scratchpad** is easier to find when you just want to ask something: Home has an **Ask in Scratchpad** row, each assistant in **Choose an assistant** has its own **Ask in Scratchpad** button, the last **First paws** step and the '/?' help guide point there too, and **General Scratchpad** now says it takes Neconyan and everyday questions, with new **How do I…** and **Everyday question** starters.
+- The **Extra Character Reactors** list in the Chatroom agent editor now shows each character's small round avatar beside their name, the way Meower does, and **Edit site prompts** keeps its accent colour in every Shell Style instead of turning into a grey button with dark text.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -109,6 +110,7 @@
 - PR #1167 (2026-12-08) `feat(agents): add Trope Guard anti-trope companion`
 - PR #1168 (2026-12-08) `docs(changelog): record direct staging commits`
 - PR #1169 (2026-12-08) `feat(scratchpad): help beginners find Scratchpad for questions`
+- PR #1170 (2026-12-08) `fix(chatroom): show reactor avatars and keep site button accent`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
