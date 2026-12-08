@@ -552,3 +552,107 @@ test('composer post passes preserve provider failure metadata without changing d
     expect(result.promptRuns).toEqual([{ status: 'error', error: 'Provider unavailable' }]);
     expect(runtime.runPromptTransformAgentsForText.mock.calls[0][3]).toMatchObject({ executionMode: 'sequential' });
 });
+
+describe('ensureDefaultBundledAgents seeding for existing and new accounts', () => {
+    const extractDecl = pattern => indexSource.match(pattern)[0];
+    const seedBundle = [
+        extractDecl(/^const DEFAULT_BUNDLED_TEMPLATE_IDS = new Set\(\[[\s\S]*?^\]\);/m),
+        extractDecl(/^const EXISTING_ACCOUNT_AUTO_SEED_TEMPLATE_IDS = new Set\(\[[\s\S]*?^\]\);/m),
+        extractDecl(/^const INTERNAL_BUNDLED_TEMPLATE_IDS = new Set\(\[[\s\S]*?^\]\);/m),
+        extractDecl(/^function getDefaultBundledTemplates\(\) \{[\s\S]*?^\}/m),
+        extractDecl(/^async function ensureDefaultBundledAgents\(\) \{[\s\S]*?^\}/m),
+    ].join('\n\n');
+
+    const sampleTemplates = [
+        { id: 'tpl-trope-guard-companion', name: 'Trope Guard', enabled: false },
+        { id: 'tpl-plot-compass-companion', name: 'Plot Compass', enabled: false },
+        { id: 'tpl-proofreader', name: 'Proofreader', enabled: false },
+        { id: 'tpl-pathfinder', name: 'Pawthfinder', enabled: false },
+        { id: 'tpl-visual-map-companion', name: 'Visual Map', enabled: false },
+    ];
+
+    function createSeedRuntime({ autoSeeded = [], existingAgents = [] } = {}) {
+        const saved = [...existingAgents];
+        const autoSeededTemplateIds = new Set(autoSeeded);
+        const persistExtensionState = jest.fn();
+        const saveAgent = jest.fn(async agent => {
+            saved.push(agent);
+        });
+        const runtime = vm.createContext({
+            templates: sampleTemplates,
+            autoSeededTemplateIds,
+            buildAgentFromTemplate: template => ({ ...template, sourceTemplateId: template.id }),
+            addDefaultPathfinderTools: jest.fn(),
+            hasMatchingAgentSnapshot: snapshot => saved.some(agent => agent.sourceTemplateId === snapshot.sourceTemplateId),
+            saveAgent,
+            persistExtensionState,
+        });
+        vm.runInContext(seedBundle, runtime);
+        return { runtime, saved, autoSeededTemplateIds, saveAgent, persistExtensionState };
+    }
+
+    test('seeds Trope Guard once for existing accounts without adding unrelated starter templates, and respects later deletion', async () => {
+        const { runtime, saved, autoSeededTemplateIds, saveAgent, persistExtensionState } = createSeedRuntime({
+            autoSeeded: ['tpl-proofreader', 'tpl-pathfinder'],
+            existingAgents: [{ sourceTemplateId: 'tpl-pathfinder', name: 'Pawthfinder', enabled: false }],
+        });
+
+        await runtime.ensureDefaultBundledAgents();
+
+        expect(saveAgent).toHaveBeenCalledTimes(1);
+        expect(saved.map(agent => agent.sourceTemplateId)).toEqual(['tpl-pathfinder', 'tpl-trope-guard-companion']);
+        expect(saved.find(agent => agent.sourceTemplateId === 'tpl-trope-guard-companion')?.enabled).toBe(false);
+        expect(autoSeededTemplateIds.has('tpl-trope-guard-companion')).toBe(true);
+        expect(autoSeededTemplateIds.has('tpl-plot-compass-companion')).toBe(false);
+        expect(persistExtensionState).toHaveBeenCalledTimes(1);
+
+        // Deleting Trope Guard later must keep it deleted on subsequent startup runs.
+        saved.splice(saved.findIndex(agent => agent.sourceTemplateId === 'tpl-trope-guard-companion'), 1);
+        saveAgent.mockClear();
+        persistExtensionState.mockClear();
+
+        await runtime.ensureDefaultBundledAgents();
+
+        expect(saveAgent).not.toHaveBeenCalled();
+        expect(saved.map(agent => agent.sourceTemplateId)).toEqual(['tpl-pathfinder']);
+        expect(persistExtensionState).not.toHaveBeenCalled();
+    });
+
+    test('does not duplicate Trope Guard on existing accounts that already installed it from the Library', async () => {
+        const { runtime, saved, autoSeededTemplateIds, saveAgent, persistExtensionState } = createSeedRuntime({
+            autoSeeded: ['tpl-proofreader', 'tpl-pathfinder'],
+            existingAgents: [
+                { sourceTemplateId: 'tpl-pathfinder', name: 'Pawthfinder', enabled: false },
+                { sourceTemplateId: 'tpl-trope-guard-companion', name: 'Trope Guard', enabled: true },
+            ],
+        });
+
+        await runtime.ensureDefaultBundledAgents();
+
+        expect(saveAgent).not.toHaveBeenCalled();
+        expect(saved.filter(agent => agent.sourceTemplateId === 'tpl-trope-guard-companion')).toHaveLength(1);
+        expect(saved.find(agent => agent.sourceTemplateId === 'tpl-trope-guard-companion')?.enabled).toBe(true);
+        expect(autoSeededTemplateIds.has('tpl-trope-guard-companion')).toBe(true);
+        expect(persistExtensionState).toHaveBeenCalledTimes(1);
+    });
+
+    test('still seeds every default template plus Pawthfinder on a fresh account', async () => {
+        const { runtime, saved, autoSeededTemplateIds, persistExtensionState } = createSeedRuntime();
+
+        await runtime.ensureDefaultBundledAgents();
+
+        expect(saved.map(agent => agent.sourceTemplateId)).toEqual([
+            'tpl-trope-guard-companion',
+            'tpl-plot-compass-companion',
+            'tpl-proofreader',
+            'tpl-pathfinder',
+        ]);
+        expect([...autoSeededTemplateIds]).toEqual([
+            'tpl-trope-guard-companion',
+            'tpl-plot-compass-companion',
+            'tpl-proofreader',
+            'tpl-pathfinder',
+        ]);
+        expect(persistExtensionState).toHaveBeenCalledTimes(1);
+    });
+});

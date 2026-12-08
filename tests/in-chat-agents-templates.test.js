@@ -1587,6 +1587,11 @@ describe('in-chat agent bundled templates', () => {
         for (const id of defaultIds) {
             expect(catalog.find(template => template.id === id)?.enabled).toBe(false);
         }
+        const existingAccountAutoSeedIds = [...readIndexSetBody('EXISTING_ACCOUNT_AUTO_SEED_TEMPLATE_IDS').matchAll(/'([^']+)'/g)].map(match => match[1]);
+        expect(existingAccountAutoSeedIds).toContain('tpl-trope-guard-companion');
+        for (const id of existingAccountAutoSeedIds) {
+            expect(defaultIds).toContain(id);
+        }
     });
 
     test('keeps Pura\'s trackers and the Ethereality kit disabled in the library catalogue', () => {

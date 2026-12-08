@@ -849,7 +849,8 @@ const BUNDLED_CATALOGUE_REVISION_KEY = 'ica--catalogue-revision';
 let autoSeededTemplateIds = new Set();
 
 // Light starter set seeded once for brand-new accounts, all switched off by default.
-// Existing accounts keep their already-installed agents; all bundled templates remain in the Library tab.
+// Existing accounts keep their already-installed agents, except templates listed in
+// EXISTING_ACCOUNT_AUTO_SEED_TEMPLATE_IDS; all bundled templates remain in the Library tab.
 const DEFAULT_BUNDLED_TEMPLATE_IDS = new Set([
     'tpl-plot-compass-companion',
     'tpl-trope-guard-companion',
@@ -859,6 +860,13 @@ const DEFAULT_BUNDLED_TEMPLATE_IDS = new Set([
     'tpl-scene-tracker',
     'tpl-status-tracker',
     'tpl-grounded-complication',
+]);
+
+// Starter templates seeded once for existing accounts too, so newly added
+// default agents appear in My agents without needing a manual Library install.
+// Tracked in autoSeededTemplateIds so deleting one keeps it deleted.
+const EXISTING_ACCOUNT_AUTO_SEED_TEMPLATE_IDS = new Set([
+    'tpl-trope-guard-companion',
 ]);
 
 // Internal bundled templates stay available for migrations/settings even when
@@ -1835,7 +1843,9 @@ function mergeTemplateDefaults(template) {
 function getDefaultBundledTemplates() {
     return templates.filter(template => {
         const templateId = String(template?.id ?? '').trim();
-        return DEFAULT_BUNDLED_TEMPLATE_IDS.has(templateId) || INTERNAL_BUNDLED_TEMPLATE_IDS.has(templateId);
+        return DEFAULT_BUNDLED_TEMPLATE_IDS.has(templateId)
+            || EXISTING_ACCOUNT_AUTO_SEED_TEMPLATE_IDS.has(templateId)
+            || INTERNAL_BUNDLED_TEMPLATE_IDS.has(templateId);
     });
 }
 
@@ -2957,7 +2967,8 @@ async function ensureDefaultBundledAgents() {
         }
 
         const isInternal = INTERNAL_BUNDLED_TEMPLATE_IDS.has(templateId);
-        const shouldEnsureTemplate = isInternal || (isFreshProfile && !autoSeededTemplateIds.has(templateId));
+        const shouldSeedOnce = isFreshProfile || EXISTING_ACCOUNT_AUTO_SEED_TEMPLATE_IDS.has(templateId);
+        const shouldEnsureTemplate = isInternal || (shouldSeedOnce && !autoSeededTemplateIds.has(templateId));
         if (shouldEnsureTemplate) {
             const seededAgent = buildAgentFromTemplate(template);
             // A new account gets Pawthfinder's tools straight away, rather than an 'Agents updated' notice.
@@ -2967,7 +2978,7 @@ async function ensureDefaultBundledAgents() {
             }
         }
 
-        if ((isInternal || isFreshProfile) && !autoSeededTemplateIds.has(templateId)) {
+        if ((isInternal || shouldSeedOnce) && !autoSeededTemplateIds.has(templateId)) {
             autoSeededTemplateIds.add(templateId);
             touchedSeedState = true;
         }
