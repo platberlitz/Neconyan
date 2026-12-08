@@ -8420,7 +8420,8 @@ body.reduced-motion .ica--progress-toast .ica--progress[data-motion='ready'][dat
 }
 
 #ica--editor .ica--chatroom-base-prompt-note > span {
-    flex: 1 1 220px;
+    flex: 1 1 0;
+    min-width: min(220px, 100%);
 }
 
 #ica--editor .ica--chatroom-jump-btn.menu_button:not(.disabled):not([disabled]) {
