@@ -315,9 +315,14 @@ describe('Chatroom authentic per-site prompts and separated prompt architecture'
         expect(studioCss).toContain('var(--neco-on-accent');
         expect(studioCss).toContain('prefers-reduced-motion: reduce');
         expect(studioCss).toContain('body.reduced-motion');
+        expect(styleCss).toContain('.ica--editor-section-actions');
+        expect(styleCss).toContain('grid-auto-columns: minmax(0, 1fr)');
+        expect(styleCss).toContain('dialog.popup:has(#ica--editor) .popup-controls');
+        expect(studioCss).toContain('.ica--chatroom-site-editor-actions');
 
         const mobileCss = readRepoFile('public/css/neconyan-mobile-shell.css');
         expect(mobileCss).toContain('.ica--chatroom-site-pill');
+        expect(mobileCss).toContain('.ica--chatroom-site-editor-actions');
         expect(mobileCss).toContain('min-height: 44px');
     });
 });

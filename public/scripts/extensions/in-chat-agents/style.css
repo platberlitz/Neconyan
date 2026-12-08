@@ -596,19 +596,21 @@ button.ica--card-pill--version-update {
 }
 
 .ica--editor-section-actions {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    align-items: stretch;
+    gap: 8px;
 }
 
-.ica--editor-section-actions .menu_button_icon:is(#ica--editor-preview-prompt, #ica--editor-refine, #ica--editor-fullscreen) {
-    width: auto;
+.ica--editor-section-actions > .menu_button_icon {
+    width: 100%;
     min-width: 0;
     min-height: 36px;
     padding: 6px 12px;
     gap: 6px;
     justify-content: center;
+    text-align: center;
     white-space: nowrap;
 }
 
@@ -6446,12 +6448,38 @@ body.reduced-motion .ica--card-toggle::after {
 @media (max-width: 768px) {
     .ica--editor-section-actions {
         width: 100%;
+        grid-auto-flow: row;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
     }
 
-    .ica--editor-section-actions .menu_button_icon:is(#ica--editor-preview-prompt, #ica--editor-refine, #ica--editor-fullscreen) {
+    .ica--editor-section-actions > .menu_button_icon {
+        width: 100%;
         min-height: 44px;
-        padding: 8px 12px;
-        flex: 1 1 auto;
+        padding: 8px 10px;
+    }
+
+    #ica--editor #ica--companion-section .ica--editor-section-actions > .menu_button_icon,
+    #ica--editor #ica--regex-section .ica--editor-section-actions > .menu_button_icon {
+        padding: 8px 6px;
+        gap: 5px;
+        font-size: calc(var(--mainFontSize) * 0.82);
+        line-height: 1.2;
+        white-space: normal;
+    }
+
+    #ica--editor #ica--companion-section .ica--editor-section-actions > .menu_button_icon > span,
+    #ica--editor #ica--regex-section .ica--editor-section-actions > .menu_button_icon > span {
+        font-size: inherit;
+        white-space: normal;
+        overflow: visible;
+        text-overflow: clip;
+    }
+
+    .ica--editor-section-actions > #ica--editor-fullscreen,
+    #ica--editor #ica--regex-section .ica--editor-section-actions:has(> #ica--regex-resetTemplate[style*='display: none']) > #ica--regex-add,
+    #ica--editor #ica--tracker-builder-section .ica--editor-section-actions > #ica--tracker-builder-generate {
+        grid-column: 1 / -1;
     }
 
     .ica--multi-picker-option {
@@ -8368,7 +8396,18 @@ body.reduced-motion .ica--progress-toast .ica--progress[data-motion='ready'][dat
     min-width: 0;
 }
 
-#ica--editor .ica--chatroom-site-editor-actions,
+#ica--editor .ica--chatroom-site-editor-actions {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    align-items: stretch;
+    gap: 8px;
+}
+
+#ica--editor .ica--chatroom-site-editor-actions:not(:has(> button:not([hidden]))) {
+    display: none;
+}
+
 #ica--editor .ica--chatroom-custom-fields-footer {
     display: flex;
     flex-wrap: wrap;
@@ -8422,6 +8461,34 @@ body.reduced-motion .ica--progress-toast .ica--progress[data-motion='ready'][dat
 #ica--editor .ica--chatroom-danger-btn.menu_button:not(.disabled):not([disabled]) {
     border-color: color-mix(in srgb, var(--sb-danger, var(--neco-ginger, var(--SmartThemeQuoteColor))) 52%, var(--neco-border, var(--SmartThemeBorderColor)));
     color: var(--neco-ink, var(--SmartThemeBodyColor));
+}
+
+#ica--editor .ica--chatroom-site-editor-actions > button.menu_button:not(.disabled):not([disabled]),
+#ica--editor .ica--chatroom-site-editor-actions > button.menu_button {
+    width: 100%;
+    min-width: 0;
+    justify-content: center;
+    text-align: center;
+    white-space: nowrap;
+}
+
+#ica--editor .ica--chatroom-site-editor-actions > button.menu_button[hidden] {
+    display: none;
+}
+
+dialog.popup:has(#ica--editor) .popup-controls {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 8px;
+}
+
+dialog.popup:has(#ica--editor) .popup-controls > .menu_button {
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    flex: none;
+    justify-content: center;
 }
 
 #ica--editor .ica--chatroom-site-textarea {
