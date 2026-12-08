@@ -116,6 +116,23 @@ body.neconyan dialog.popup.wide_dialogue_popup:has(.scratchpad-picture-review .s
     border-left: 1px solid var(--neco-border);
 }
 
+/* Full screen covers the top bar and the sidebar, and hides its own header and resize handle. */
+.scratchpad-app[data-fullscreen="true"] {
+    inset: 0;
+    width: auto;
+    z-index: var(--sb-z-popout, 4000);
+    border-left: 0;
+}
+
+/* Without the top bar above it, the tab bar keeps the notch clear itself. */
+.scratchpad-app[data-fullscreen="true"] .scratchpad-tab-row {
+    padding-top: calc(8px + env(safe-area-inset-top, 0px));
+}
+
+.scratchpad-app[data-fullscreen="true"] :is(.scratchpad-header, .scratchpad-resizer) {
+    display: none;
+}
+
 body.neconyan.neconyan-scratchpad-beside #sheld {
     right: var(--neco-scratchpad-width, 420px);
 }
@@ -125,6 +142,10 @@ body.neconyan.neconyan-scratchpad-beside #sheld {
 @media (min-width: 769px) {
     body.neconyan #top-settings-holder:has(> * > #right-nav-panel.openDrawer.pinnedOpen:not(.sb-character-editor-fullscreen)) ~ .scratchpad-app {
         right: min(400px, 38vw);
+    }
+
+    body.neconyan #top-settings-holder:has(> * > #right-nav-panel.openDrawer.pinnedOpen:not(.sb-character-editor-fullscreen)) ~ .scratchpad-app[data-fullscreen="true"] {
+        right: 0;
     }
 
     body.neconyan.neconyan-scratchpad-beside #top-settings-holder:has(> * > #right-nav-panel.openDrawer.pinnedOpen:not(.sb-character-editor-fullscreen)) ~ #sheld {
@@ -271,13 +292,13 @@ body.neconyan.neconyan-scratchpad-beside #sheld {
     cursor: not-allowed;
 }
 
-#neconyan-scratchpad :is(.scratchpad-round-table, .scratchpad-random)[aria-pressed="true"] {
+#neconyan-scratchpad :is(.scratchpad-round-table, .scratchpad-random, .scratchpad-fullscreen-toggle)[aria-pressed="true"] {
     background: var(--neco-ginger);
     border-color: var(--neco-ginger);
     color: var(--neco-on-accent);
 }
 
-#neconyan-scratchpad :is(.scratchpad-round-table, .scratchpad-random)[aria-pressed="true"]:hover:not(:disabled) {
+#neconyan-scratchpad :is(.scratchpad-round-table, .scratchpad-random, .scratchpad-fullscreen-toggle)[aria-pressed="true"]:hover:not(:disabled) {
     background: var(--neco-ginger-hover);
 }
 
@@ -290,13 +311,30 @@ body.neconyan.neconyan-scratchpad-beside #sheld {
     text-decoration: underline;
 }
 
-.scratchpad-tabs {
+/* The section tabs and the full screen button share one bar. */
+.scratchpad-tab-row {
     display: flex;
-    flex-wrap: wrap;
+    align-items: center;
     gap: 6px;
     padding: 8px 14px;
     border-bottom: 1px solid var(--neco-border);
     background: var(--neco-surface);
+}
+
+.scratchpad-tabs {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+}
+
+.scratchpad-app .scratchpad-fullscreen-toggle {
+    flex: 0 0 auto;
+    width: 36px;
+    min-width: 36px;
+    padding: 0;
+    border-radius: 999px;
 }
 
 .scratchpad-tab {
@@ -1271,9 +1309,23 @@ body.neconyan.neconyan-scratchpad-beside #sheld {
     grid-column: 1 / -1;
 }
 
+/* On a narrow phone the full screen button leaves too little room for an icon and a label. */
 @container scratchpad (max-width: 360px) {
     .scratchpad-session-tools {
         grid-template-columns: minmax(0, 1fr);
+    }
+
+    .scratchpad-app .scratchpad-tabs {
+        gap: 4px;
+    }
+
+    .scratchpad-app .scratchpad-tab {
+        gap: 0;
+        padding-inline: 4px;
+    }
+
+    .scratchpad-app .scratchpad-tab > i {
+        display: none;
     }
 }
 
@@ -3414,6 +3466,15 @@ body.reduced-motion .scratchpad-drawer > .scratchpad-drawer-summary::before {
     .scratchpad-app .scratchpad-header-actions > .scratchpad-button {
         width: 44px;
         min-height: 44px;
+    }
+
+    .scratchpad-app .scratchpad-fullscreen-toggle {
+        width: 44px;
+        min-width: 44px;
+    }
+
+    .scratchpad-app[data-fullscreen="true"] .scratchpad-tab-row {
+        padding-top: calc(14px + env(safe-area-inset-top, 0px));
     }
 
     /* A phone dialog's confirm row pairs up: two equal buttons, and a third or a lone one

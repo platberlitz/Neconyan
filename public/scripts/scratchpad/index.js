@@ -89,7 +89,7 @@ import {
 
 const { t, translate } = i18n;
 
-const STYLESHEET = 'css/neconyan-scratchpad.css?v=20261208-model-sees-tooltips';
+const STYLESHEET = 'css/neconyan-scratchpad.css?v=20261208-scratchpad-fullscreen-2';
 const PHONE_QUERY = '(max-width: 768px)';
 const PREFS_KEY = 'neconyanScratchpad';
 const DEFAULT_WIDTH = 420;
@@ -235,6 +235,8 @@ const app = {
     opening: 0,
     layout: 'beside',
     width: DEFAULT_WIDTH,
+    /* Full screen lasts for one opening: the saved layout and width stay as they are. */
+    fullscreen: false,
     assistant: 'miso',
     connections: {},
     library: { assistants: [], revision: 0 },
@@ -718,14 +720,22 @@ function applyLayout() {
     if (!root) return;
     const phone = isPhone();
     const layout = phone ? 'phone' : app.layout;
+    const fullscreen = app.open && app.fullscreen;
     root.dataset.layout = layout;
-    app.el.layoutButton.hidden = phone;
+    root.dataset.fullscreen = String(fullscreen);
+    app.el.layoutButton.hidden = phone || fullscreen;
     const toggleLabel = app.layout === 'full' ? t`Beside chat` : t`Full width`;
     app.el.layoutButton.querySelector('span').textContent = toggleLabel;
     app.el.layoutButton.title = toggleLabel;
     app.el.layoutButton.querySelector('i').className = `fa-solid ${app.layout === 'full' ? 'fa-table-columns' : 'fa-expand'}`;
+    const fullscreenLabel = fullscreen ? (phone ? t`Exit full screen` : t`Exit full screen (Escape)`) : t`Full screen`;
+    app.el.fullscreenButton.querySelector('i').className = `fa-solid ${fullscreen ? 'fa-compress' : 'fa-expand'}`;
+    app.el.fullscreenButton.title = fullscreenLabel;
+    app.el.fullscreenButton.setAttribute('aria-label', fullscreenLabel);
+    app.el.fullscreenButton.setAttribute('aria-pressed', String(fullscreen));
     document.body.classList.toggle('neconyan-scratchpad-open', app.open);
-    document.body.classList.toggle('neconyan-scratchpad-beside', app.open && layout === 'beside');
+    // Full screen covers the chat instead of sitting beside it, so the chat keeps its place.
+    document.body.classList.toggle('neconyan-scratchpad-beside', app.open && layout === 'beside' && !fullscreen);
     const reserved = dockedWidth();
     const width = clampWidth(app.width, reserved);
     document.body.style.setProperty('--neco-scratchpad-width', `${width}px`);
@@ -733,6 +743,23 @@ function applyLayout() {
     app.el.resizer.setAttribute('aria-valuemax', String(clampWidth(Infinity, reserved)));
     app.el.resizer.setAttribute('aria-valuenow', String(width));
     document.dispatchEvent(new Event('neconyan:scratchpad-visibility'));
+}
+
+function setFullscreen(enabled) {
+    enabled = Boolean(enabled) && app.open;
+    if (app.fullscreen === enabled) return;
+    app.fullscreen = enabled;
+    applyLayout();
+}
+
+/* Menus, the message editor, talk mode and dialogs close themselves on Escape and stop it there,
+   so Escape reaching the document belongs to full screen. */
+function fullscreenEscape(event) {
+    if (event.key !== 'Escape' || !app.fullscreen || event.defaultPrevented || event.isComposing) return;
+    if (event.target instanceof Element && event.target.closest('dialog')) return;
+    if (!app.el.composeMenu.hidden || app.openMenus.size || app.talk || app.editing) return;
+    setFullscreen(false);
+    app.el.fullscreenButton.focus({ preventScroll: true });
 }
 
 function startResize(event) {
@@ -788,6 +815,7 @@ function build() {
         if (app.source?.kind === 'notebook') void openNotebook(app.source);
         else hideScratchpad();
     }, { icon: 'fa-comments', className: 'scratchpad-close', title: t`Back to chat` });
+    el.fullscreenButton = iconButton('', () => setFullscreen(!app.fullscreen), { icon: 'fa-expand', className: 'scratchpad-fullscreen-toggle', title: t`Full screen`, pressed: false });
 
     el.tabs = {};
     el.panels = {};
@@ -827,9 +855,10 @@ function build() {
                 el.sourceLabel,
                 el.sourceHint),
             h('div', { class: 'scratchpad-header-actions' }, el.newSession, el.layoutButton, el.close)),
-        tabList,
+        h('div', { class: 'scratchpad-tab-row' }, tabList, el.fullscreenButton),
         h('div', { class: 'scratchpad-body' }, el.panels.chat, el.panels.context, el.panels.sessions));
     document.body.append(el.root);
+    document.addEventListener('keydown', fullscreenEscape);
 
     globalThis.matchMedia?.(PHONE_QUERY).addEventListener?.('change', () => app.open && applyLayout());
     globalThis.addEventListener('resize', () => app.open && applyLayout());
@@ -5350,6 +5379,7 @@ export function hideScratchpad() {
     stopWatchers();
     setNotebookSource(null);
     app.el.root.hidden = true;
+    app.fullscreen = false;
     applyLayout();
     if (restoreFocus) {
         const opener = app.opener;
@@ -5375,7 +5405,7 @@ export function isScratchpadOpen() {
 /** Workspace rail navigation hides a full-width or phone Scratchpad, and Notes always replaces it. */
 export function onWorkspaceRoute(route) {
     if (route === 'scratchpad') return;
-    if (!app.open || route === 'notes' || isPhone() || app.layout === 'full') hideScratchpad();
+    if (!app.open || route === 'notes' || isPhone() || app.layout === 'full' || app.fullscreen) hideScratchpad();
 }
 
 globalThis.NeconyanScratchpad = Object.freeze({

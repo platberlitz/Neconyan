@@ -382,6 +382,8 @@ export const refreshedKnowledgeCases = [
     ['How do I set up a story with the Story Wizard?', 'story.wizard', 'nothing is written to the story until you commit'],
     ['How do I export my story as a Story Bundle?', 'story.export', '.neconyan-story.json Bundle file'],
     ['How do I open Scratchpad?', 'scratchpad.start', 'Nothing written there goes into the story'],
+    ['How do I give Scratchpad the whole screen?', 'scratchpad.fullscreen', 'expand button to the right of the Sessions tab'],
+    ['How do I leave Scratchpad full screen?', 'scratchpad.fullscreen', 'Press it again to leave'],
     ['How do I add my own assistant to Scratchpad?', 'scratchpad.assistants', 'You can save 24 assistants'],
     ['Can I use a character card as a Scratchpad assistant?', 'scratchpad.assistants', 'independent'],
     ['How do I make Scratchpad assistants take turns randomly?', 'scratchpad.round-table', 'chosen at random on the server'],
