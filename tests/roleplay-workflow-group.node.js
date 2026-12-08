@@ -283,6 +283,28 @@ test('a server group Agent reads the memories its speaker heard', async t => {
     assert.equal((await runRoleplayWorkflowJob(f.context())).result.status, 'completed');
 });
 
+test('a server group Proofreader reads only the current speaker\'s species from that speaker\'s card', async t => {
+    const template = JSON.parse(fs.readFileSync(new URL('../public/scripts/extensions/in-chat-agents/templates/proofreader.json', import.meta.url)));
+    const f = prepared(t, { agents: [{ ...template, enabled: true, sourceTemplateId: template.id }],
+        novaCard: { name: 'Nova', description: 'Species: Cat-girl\nTail: long and black', data: { name: 'Nova', description: 'Species: Cat-girl\nTail: long and black' } },
+        otherCard: { name: 'Other', description: '{{char}} is a bunny-girl with a short white cottontail.', data: { name: 'Other', description: '{{char}} is a bunny-girl with a short white cottontail.' } } });
+    updateJob(f.dirs, f.jobId, { state: 'running' });
+    assert.equal((await runRoleplayWorkflowJob(f.context())).waiting, true);
+    const count = { value: 0 };
+    const read = {};
+    const reader = name => options => {
+        read[name] = String(options.messages[1].content).match(/<character_context>\n([\s\S]*?)\n<\/character_context>/)?.[1];
+        return `${name} proofread.`;
+    };
+    await f.completeCandidate(0, { avatar: 'Nova.png', name: 'Nova', modelOverride: '', reply: 'Nova replies.', generateAgent: reader('Nova') }, count);
+    assert.equal((await runRoleplayWorkflowJob(f.context())).waiting, true);
+    await f.completeCandidate(1, { avatar: 'Other.png', name: 'Other', modelOverride: 'fixture-override', reply: 'Other replies.',
+        generateAgent: reader('Other') }, count);
+    assert.equal(read.Nova, 'Nova (speaker):\n- Species: Cat-girl\n- Tail: long and black');
+    assert.equal(read.Other, 'Other (speaker):\n- Other is a bunny-girl with a short white cottontail.');
+    assert.equal((await runRoleplayWorkflowJob(f.context())).result.status, 'completed');
+});
+
 test('server group replies leave out every line before the chat\'s memory starting point, and what was remembered from them', async t => {
     const f = prepared(t, { scene: records => {
         records[0].chat_metadata = { group_scene: { away: [], location: '', whisper_to: [], heard_from: 2 } };

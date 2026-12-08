@@ -13694,6 +13694,90 @@ Helper context.`;
         expect(textarea.value).toBe('Polished impersonation');
     });
 
+    function characterContextOf(prompt) {
+        return prompt.match(/<character_context>\n([\s\S]*?)\n<\/character_context>/)?.[1] ?? null;
+    }
+
+    function useProofreaderBesideAnotherRewrite() {
+        useManualTransformAgents();
+        enabledAgents[0].sourceTemplateId = 'tpl-proofreader';
+        enabledAgents[1].sourceTemplateId = 'tpl-format-fixer';
+        generateQuietPrompt.mockResolvedValue('Edited reply');
+    }
+
+    test('a solo Proofreader reads the speaker\'s species from that card and other rewrites do not', async () => {
+        useProofreaderBesideAnotherRewrite();
+        contextCharacters = [{ name: 'Mira', avatar: 'mira.png', description: 'Species: Cat-girl\nTail: long and black\nLikes {{user}}.' }];
+        contextCharacterId = 0;
+        contextPowerUserSettings = { persona_description: 'A tall librarian.' };
+        chat.push({ name: 'User', mes: 'Hello', is_user: true, is_system: false, extra: {} });
+        chat.push({ name: 'Mira', mes: 'Her tail wags happily.', is_user: false, is_system: false, extra: {} });
+        const runner = await import('../public/scripts/extensions/in-chat-agents/agent-runner.js');
+
+        await runner.runAgentOnMessage('agent-manual-a', 1);
+        await runner.runAgentOnMessage('agent-manual-b', 1);
+
+        const [proofreaderPrompt, otherPrompt] = generateQuietPrompt.mock.calls.map(([request]) => request.quietPrompt);
+        expect(characterContextOf(proofreaderPrompt)).toBe('Mira (speaker):\n- Species: Cat-girl\n- Tail: long and black');
+        expect(proofreaderPrompt.indexOf('</recent_chat>')).toBeLessThan(proofreaderPrompt.indexOf('<character_context>'));
+        expect(proofreaderPrompt.indexOf('</character_context>')).toBeLessThan(proofreaderPrompt.indexOf('<assistant_response>'));
+        expect(proofreaderPrompt).not.toContain('librarian');
+        expect(otherPrompt).not.toContain('character_context');
+    });
+
+    test('a group Proofreader reads only the speaking member\'s card', async () => {
+        useProofreaderBesideAnotherRewrite();
+        contextCharacters = [
+            { name: 'Mira', avatar: 'mira.png', description: 'Species: Cat-girl\nTail: long and black' },
+            { name: 'Oren', avatar: 'oren.png', description: '{{char}} is a bunny-boy with a short white cottontail.' },
+        ];
+        contextCharacterId = 0;
+        contextGroups = [{ id: 'group-1', members: ['mira.png', 'oren.png'] }];
+        contextGroupId = 'group-1';
+        chat.push({ name: 'Oren', original_avatar: 'oren.png', mes: 'His tail curls around her wrist.', is_user: false, is_system: false, extra: {} });
+        chat.push({ name: 'Mira', mes: 'Her tail wags.', is_user: false, is_system: false, extra: {} });
+        const runner = await import('../public/scripts/extensions/in-chat-agents/agent-runner.js');
+
+        await runner.runAgentOnMessage('agent-manual-a', 0);
+        await runner.runAgentOnMessage('agent-manual-a', 1);
+
+        const [orenPrompt, miraPrompt] = generateQuietPrompt.mock.calls.map(([request]) => request.quietPrompt);
+        expect(characterContextOf(orenPrompt)).toBe('Oren (speaker):\n- Oren is a bunny-boy with a short white cottontail.');
+        expect(characterContextOf(miraPrompt)).toBe('Mira (speaker):\n- Species: Cat-girl\n- Tail: long and black');
+    });
+
+    test('an impersonation Proofreader reads the persona\'s species beside the solo character', async () => {
+        useImpersonateTransformAgent({ runOnImpersonate: true });
+        enabledAgents[0].sourceTemplateId = 'tpl-proofreader';
+        generateQuietPrompt.mockResolvedValue('<assistant_response>Polished impersonation</assistant_response>');
+        contextCharacters = [{ name: 'Mira', avatar: 'mira.png', description: 'Species: Cat-girl' }];
+        contextCharacterId = 0;
+        contextPowerUserSettings = { persona_description: '{{user}} is a fox-girl with a bushy red tail.' };
+        const { initAgentRunner } = await import('../public/scripts/extensions/in-chat-agents/agent-runner.js');
+        initAgentRunner();
+        const textarea = { value: 'Draft impersonation', dispatchEvent: jest.fn() };
+        document.querySelector = jest.fn(selector => selector === '#send_textarea' ? textarea : null);
+
+        await eventSource.emit(eventTypes.GENERATION_STARTED, 'impersonate', {}, false);
+        await eventSource.emit(eventTypes.GENERATION_AFTER_COMMANDS, 'impersonate', {}, false);
+        await eventSource.emit(eventTypes.IMPERSONATE_READY, 'Draft impersonation');
+
+        expect(generateQuietPrompt).toHaveBeenCalledTimes(1);
+        expect(characterContextOf(generateQuietPrompt.mock.calls[0][0].quietPrompt)).toBe('User (speaker, user persona):\n- User is a fox-girl with a bushy red tail.\nMira (character):\n- Species: Cat-girl');
+        expect(textarea.value).toBe('Polished impersonation');
+    });
+
+    test('a Proofreader run with no character card adds no character context', async () => {
+        useProofreaderBesideAnotherRewrite();
+        chat.push({ name: 'Assistant', mes: 'A plain reply.', is_user: false, is_system: false, extra: {} });
+        const runner = await import('../public/scripts/extensions/in-chat-agents/agent-runner.js');
+
+        await runner.runAgentOnMessage('agent-manual-a', 0);
+
+        expect(generateQuietPrompt).toHaveBeenCalledTimes(1);
+        expect(generateQuietPrompt.mock.calls[0][0].quietPrompt).not.toContain('character_context');
+    });
+
     test('a filtered impersonation that began before the Agents started keeps its draft', async () => {
         useImpersonateTransformAgent({ runOnImpersonate: true });
         generateQuietPrompt.mockResolvedValue('<assistant_response>Polished impersonation</assistant_response>');

@@ -1,6 +1,7 @@
 import { projectPromptMediaRecords } from '../../public/scripts/prompt-media-policy.js';
 import { appendHelperPrefillMessages } from '../../public/scripts/extensions/helper-prefill.js';
-import { buildPromptTransformRecentChat, getAgentLengthTarget, getAgentTargetLanguage, isTranslatorAgent } from '../../public/scripts/extensions/in-chat-agents/prompt-transform-context.js';
+import { buildPromptTransformCharacterContext, buildPromptTransformRecentChat, formatPromptTransformCharacterContext, getAgentLengthTarget, getAgentTargetLanguage, isTranslatorAgent,
+    resolveCharacterContextNames, shouldIncludePromptTransformCharacterContext } from '../../public/scripts/extensions/in-chat-agents/prompt-transform-context.js';
 import { ACTIVE_LORE_MACRO, buildAgentContextMacros, capturePresetPrompts, captureSecretsTrackerState, captureTrackerState, PRESET_PROMPTS_MACRO, SECRETS_TRACKER_MACRO, TRACKER_STATE_MACRO, usesAgentMacro } from '../../public/scripts/extensions/in-chat-agents/agent-context-macros.js';
 import { mergeChatPresetSettings } from '../../public/scripts/chat-preset-request.js';
 import { CONTINUITY_NOTES_MACRO, describeTextCorrections, isContinuityCorrector, latestContinuityNotes } from '../../public/scripts/extensions/in-chat-agents/continuity-link.js';
@@ -219,7 +220,21 @@ function unwrap(value) {
     return text;
 }
 
-function messagesFor(agent, text, prompt, generationType, assistantName, format, intercept, recentChat = '') {
+/** Proofreader's species notes, read only from the frozen snapshot of the speaker's card and persona. */
+function characterContextFor(agent, snapshot, generationType, intercept, skip) {
+    const mode = agent.postProcess?.promptTransformMode === 'append' ? 'append' : 'rewrite';
+    if (skip || isTranslatorAgent(agent) || !shouldIncludePromptTransformCharacterContext(agent, { mode, generationType, intercept })) return '';
+    const global = snapshot?.global ?? {};
+    const char = String(snapshot?.speakerNames?.character ?? '').trim();
+    const user = String(snapshot?.speakerNames?.user ?? '').trim();
+    const card = { name: char || 'Character', label: 'speaker', texts: [global.characterDescription, global.characterPersonality] };
+    const persona = { name: user || 'User', label: 'user persona', texts: [global.personaDescription] };
+    const sources = generationType === 'impersonate' ? [{ ...persona, label: 'speaker, user persona' }, { ...card, label: 'character' }] : [card, persona];
+    return formatPromptTransformCharacterContext(buildPromptTransformCharacterContext(sources,
+        { resolve: value => resolveCharacterContextNames(value, { char, user }) }));
+}
+
+function messagesFor(agent, text, prompt, generationType, assistantName, format, intercept, recentChat = '', characterContext = '') {
     if (intercept) {
         const post = agent.preProcess.interceptTiming === 'post-main-generation';
         const instruction = post
@@ -234,7 +249,7 @@ function messagesFor(agent, text, prompt, generationType, assistantName, format,
         : 'Return ONLY the final rewritten response. If no changes are needed, return the original response verbatim. Do not include explanations or markdown fences.';
     const label = generationType === 'impersonate' ? 'Current impersonation text' : generationType === 'companion_output' ? 'Current companion note' : 'Current assistant response';
     const recent = recentChat ? `Recent chat, oldest first. Read-only context: do not rewrite, repeat, or return it.\n<recent_chat>\n${recentChat}\n</recent_chat>\n\n` : '';
-    return [{ role: 'system', content: `${prompt}\n\n${instruction}` }, { role: 'user', content: `Assistant name: ${assistantName}\nGeneration type: ${generationType}\n\n${recent}${label}:\n<assistant_response>\n${text}\n</assistant_response>` }];
+    return [{ role: 'system', content: `${prompt}\n\n${instruction}` }, { role: 'user', content: `Assistant name: ${assistantName}\nGeneration type: ${generationType}\n\n${recent}${characterContext}${label}:\n<assistant_response>\n${text}\n</assistant_response>` }];
 }
 
 async function modelRun(context, options, agent, text, name, intercept = false, format = 'text') {
@@ -247,6 +262,7 @@ async function modelRun(context, options, agent, text, name, intercept = false, 
     const recentChat = intercept ? '' : buildPromptTransformRecentChat(records.slice(1, endIndex), agent.postProcess.promptTransformContextMessages, unwrap,
         { skipUserMessages: agent.postProcess.promptTransformSkipUserMessages });
     const postTransform = !intercept && !options.thinkingRecovery;
+    const characterContext = characterContextFor(agent, snapshot, generationType, intercept, isNote || options.thinkingRecovery || options.synthesisMessages);
     const isRefusal = output => snapshot.agents.refusalGuard !== false && isLikelyPromptTransformRefusal(unwrap(output), text);
     const result = await runAgentModelStep(context, { base, account: snapshot.account, name,
         ...(postTransform ? { fallbackOnRefusal: true, isEmptyOutput: output => !unwrap(output), acceptOutput: output => !isRefusal(output) } : {}),
@@ -264,7 +280,7 @@ async function modelRun(context, options, agent, text, name, intercept = false, 
             const prompt = evaluate(environment, agent.prompt, snapshot);
             if (options.thinkingRecovery) return appendHelperPrefillMessages(buildThinkingRecoveryMessages(prompt,
                 { reasoning: text, assistantName: options.assistantName, generationType, recentChat, continuation: options.thinkingRecovery === 'continue', prefix: options.continuationPrefix ?? '', toolResults: options.toolResults ?? '' }), snapshot.agents.helperPrefill);
-            return appendHelperPrefillMessages(messagesFor(agent, text, prompt, generationType, options.assistantName, format, intercept, recentChat), snapshot.agents.helperPrefill);
+            return appendHelperPrefillMessages(messagesFor(agent, text, prompt, generationType, options.assistantName, format, intercept, recentChat, characterContext), snapshot.agents.helperPrefill);
         } }).catch(error => {
         // An exhausted parallel peer contributes no edit; its successful siblings still apply.
         // Synthesis is one combined edit and must retain its existing failure contract.
