@@ -9,6 +9,7 @@ import { runChatProfile } from '../generation/service.js';
 import { scratchpadMacroEnvironment } from '../scratchpad/macros.js';
 import { creatorConnection, creatorConnectionError } from '../../public/scripts/creator/connection.js';
 import { creatorPrefill, joinCreatorPrefill } from '../../public/scripts/creator/prefill.js';
+import { markAssistantPrefill, assistantPrefillWasSkipped } from '../../public/scripts/assistant-prefill.js';
 import { assertCreatorReplyNotRefused } from '../../public/scripts/creator/refusal.js';
 import { isGenerationLengthFinish } from '../../public/scripts/generation-request-controls.js';
 import { creatorStepMessages, mergeCreatorFieldRevision, mergeCreatorStep, reviseCreatorConversion } from '../../public/scripts/creator/conversion.js';
@@ -127,12 +128,14 @@ export async function runCreatorGeneration(context, { generate = runChatProfile,
                 const prefill = creatorPrefill(connection, material.profile?.model || material.active?.model_novel);
                 const prompt = structuredClone(messages);
                 const chat = !binding.backend || binding.backend === 'chat';
-                if (prefill.text && (chat || binding.kind !== 'active')) prompt.push({ role: 'assistant', content: prefill.text, ...(prefill.partial ? { partial: true } : {}) });
+                // Neconyan: a marked assistant message is a prefill; the server drops it when the model cannot accept one.
+                if (prefill.text && (chat || binding.kind !== 'active')) prompt.push(markAssistantPrefill({ role: 'assistant', content: prefill.text, ...(prefill.partial ? { partial: true } : {}) }));
                 const names = { user: 'Interviewer', char: getCharacterChatName(input.draft.card) || 'Character' };
                 let previewAt = 0;
                 let previewText = '';
+                let prefillSkipped = false;
                 const preview = value => {
-                    writeArtifact(directories, job.id, 'creator-preview', { text: joinCreatorPrefill(value.text || '', prefill), reasoning: value.reasoning || '' }, { durable: false });
+                    writeArtifact(directories, job.id, 'creator-preview', { text: prefillSkipped ? value.text || '' : joinCreatorPrefill(value.text || '', prefill), reasoning: value.reasoning || '' }, { durable: false });
                     previewAt = Date.now();
                     previewText = value.text || '';
                 };
@@ -143,13 +146,15 @@ export async function runCreatorGeneration(context, { generate = runChatProfile,
                     preparedMessages: chat, stepNamespace: `${namespace}:${profile}`, stream: connection.stream === true,
                     rawOptions: binding.kind === 'active' ? { trimNames: false, cacheScope: 'auxiliary', ...(!chat ? { prefill: prefill.text } : {}) } : { includePreset: false, includeInstruct: false },
                     beforeDispatch: check,
-                    onStream: value => { if (Date.now() - previewAt >= 250 || !previewAt || (!previewText && value.text)) preview(value); },
+                    onStream: value => { prefillSkipped ||= Boolean(value.assistant_prefill_skipped); if (Date.now() - previewAt >= 250 || !previewAt || (!previewText && value.text)) preview(value); },
                 });
-                preview(result);
                 check();
                 if (result.outcome || isGenerationLengthFinish(result.response)) throw fail('The model did not return a complete reply. Try a smaller request.');
                 if (!result.text?.trim()) throw fail('The model returned no text.');
-                const text = joinCreatorPrefill(result.text, prefill);
+                // Decided before the preview, so the skipped prefill never shows as part of the reply.
+                prefillSkipped ||= assistantPrefillWasSkipped(result.response);
+                preview(result);
+                const text = prefillSkipped ? result.text : joinCreatorPrefill(result.text, prefill);
                 assertCreatorReplyNotRefused(text, messages);
                 return text;
             } catch (error) {

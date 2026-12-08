@@ -255,7 +255,8 @@ test('two saved Text AI passes use exact scene, lore, auxiliary preset, history 
     assert.equal(passes.length, 2);
     assert.match(passes[0].messages[0].content, /Ari: Look at the orchard|User: Look at the orchard/);
     assert.match(passes[1].messages[0].content, /Nova in the orchard/);
-    assert.deepEqual(passes[1].messages.at(-1), { role: 'assistant', content: 'Tags:' });
+    // The prefill is marked so the server can leave it out for a model that cannot continue one.
+    assert.deepEqual(passes[1].messages.at(-1), { role: 'assistant', content: 'Tags:', prefill: true });
     assert.match(results[0].prompt, /quality, cinematic, movie still, Nova, orchard, fine detail, dramatic lighting, anamorphic, canvas/);
     assert.equal(results[0].prompt.split('fine detail').length - 1, 1);
     assert.ok(readArtifact(f.directories, f.admission.jobId, 'image:world-info').selection.activated.length);

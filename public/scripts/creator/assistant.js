@@ -6,6 +6,7 @@ import { renderCreatorQuestionsOption } from './questions.js';
 import { element, button, textField } from './fields.js';
 import { requestCreatorConnection, withCreatorAbort } from './connection.js';
 import { creatorPrefill, joinCreatorPrefill } from './prefill.js';
+import { assistantPrefillWasSkipped, markAssistantPrefill } from '../assistant-prefill.js';
 import { collectGenerationStream } from '../generation-stream-result.js';
 import { clearCreatorLiveReply, updateCreatorLiveReply } from './live-reply.js';
 import { assertCreatorReplyNotRefused } from './refusal.js';
@@ -141,13 +142,16 @@ async function sendCreatorReply(workspace, draft, messages, { signal, isCurrent,
             const connection = draft.writing?.connection ?? {};
             const model = profile ? ConnectionManagerRequestService.getProfile(profile)?.model : getGeneratingModel();
             const prefill = creatorPrefill(connection, model);
+            // The server leaves the prefill out when the model cannot continue it; the reply then stands alone.
+            let prefillSkipped = false;
             const streaming = connection.stream === true && !quiet;
             const prompt = structuredClone(finalPrompt);
             if (streaming) updateCreatorLiveReply(workspace, { draftId: draft.id, text: '', reasoning: '', status: `Waiting for ${profile ? ConnectionManagerRequestService.getProfile(profile)?.name || profile : 'Current connection'}…` });
             const onChunk = streaming ? chunk => {
                 workspace.session.assertOwner();
                 if (signal.aborted || !current()) throw new Error('Request cancelled. Nothing was applied.');
-                updateCreatorLiveReply(workspace, { text: joinCreatorPrefill(chunk.text, prefill), reasoning: chunk.state?.reasoning || '', status: 'Receiving reply…' });
+                prefillSkipped ||= chunk.state?.assistantPrefillSkipped === true;
+                updateCreatorLiveReply(workspace, { text: prefillSkipped ? chunk.text : joinCreatorPrefill(chunk.text, prefill), reasoning: chunk.state?.reasoning || '', status: 'Receiving reply…' });
             } : undefined;
             let result;
             if (!profile) result = await generateRawData({ prompt, prefill: prefill.text, responseLength: maxTokens, signal, cacheScope: 'auxiliary', literalPrompt: true, onChunk });
@@ -155,7 +159,7 @@ async function sendCreatorReply(workspace, draft, messages, { signal, isCurrent,
                 try {
                     for (const item of ConnectionManagerRequestService.getSupportedProfiles()) profileNames.set(item.id, item.name);
                 } catch { /* A missing manager is reported by sendRequest below. */ }
-                if (prefill.text) prompt.push({ role: 'assistant', content: prefill.text, ...(prefill.partial ? { partial: true } : {}) });
+                if (prefill.text) prompt.push(markAssistantPrefill({ role: 'assistant', content: prefill.text, ...(prefill.partial ? { partial: true } : {}) }));
                 result = await ConnectionManagerRequestService.sendRequest(profile, prompt, maxTokens, {
                     signal, stream: streaming, extractData: false, includePreset: false, includeInstruct: false,
                 });
@@ -164,9 +168,10 @@ async function sendCreatorReply(workspace, draft, messages, { signal, isCurrent,
             workspace.session.assertOwner();
             if (signal.aborted || !current()) throw new Error('Request cancelled. Nothing was applied.');
             if (isGenerationLengthFinish(result)) throw new Error('The model ran out of output space. Request a smaller change; nothing was applied.');
+            prefillSkipped ||= assistantPrefillWasSkipped(result);
             const continuation = extractProfileResponseText(result, { preserveWhitespace: true });
             if (!continuation.trim()) throw new Error('The model returned no text. Check the connection and try again.');
-            const text = joinCreatorPrefill(continuation, prefill);
+            const text = prefillSkipped ? continuation : joinCreatorPrefill(continuation, prefill);
             assertCreatorReplyNotRefused(text, messages);
             if (streaming) updateCreatorLiveReply(workspace, { text });
             return text;

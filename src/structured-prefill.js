@@ -3,6 +3,7 @@ import { StringDecoder } from 'node:string_decoder';
 import { Script } from 'node:vm';
 import fetch, { Response } from 'node-fetch';
 import { compileStructuredPrefill, structuredPrefillRequest, structuredPrefillSchema, structuredPrefillStarterWarning } from '../public/scripts/structured-prefill.js';
+import { withoutAssistantPrefillProbe } from '../public/scripts/assistant-prefill.js';
 import { abortOnRequestClose } from './util.js';
 import { normalisePrefillReply } from './structured-prefill-formats.js';
 import { assertStructuredPrefillRuntime } from './runtime-support.js';
@@ -116,7 +117,7 @@ async function generatedStarter(request, config, messages) {
         const stops = config.prefill_gen_stop.split('\n').filter(Boolean);
         const result = await runChatProfile({ context: { owner: request.user.profile.handle, directories: request.user.directories },
             binding, messages: prompt, userName: request.body.user_name, characterName: request.body.char_name, groupNames: request.body.group_names,
-            maxTokens: config.prefill_gen_max_tokens, signal: controller.signal, fetch: request.fetch,
+            maxTokens: config.prefill_gen_max_tokens, signal: controller.signal, fetch: withoutAssistantPrefillProbe(request.fetch),
             rawOptions: { resolvedStoppingStrings: config.starter_stopping_strings },
             overridePayload: { stop: [...config.starter_stopping_strings, ...stops] }, ephemeralStops: stops, generationType: 'quiet' });
         if (result.outcome || !result.text) throw setupError('The starter model returned no usable text.');

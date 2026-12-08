@@ -1,4 +1,5 @@
 import { isKimiK3Model } from '../../public/scripts/openai-model-capabilities.js';
+import { markAssistantPrefill } from '../../public/scripts/assistant-prefill.js';
 import { appendAutoAppendReasoningInstruction } from '../../public/scripts/chat-reasoning-instruction.js';
 import { injectChatPromptDepth } from '../../public/scripts/chat-prompt-depth.js';
 import { roleplayError } from '../roleplay-store.js';
@@ -166,14 +167,21 @@ export async function assembleRoleplayChatPrompt(history, snapshot, material, wo
     if (injected.at(-1)?.role === 'assistant' && controls.send_if_empty) injected.push({ role: 'user', content: controls.send_if_empty });
     if (groupNudge) injected.push(boundary(groupNudge));
     const result = [];
+    const assistantPromptsAfterHistory = new Set();
+    let afterHistory = false;
     for (const prompt of prompts) {
         if (prompt.injection_position === 1) continue;
-        if (prompt.identifier === 'chatHistory') { result.push(...injected); continue; }
+        if (prompt.identifier === 'chatHistory') { result.push(...injected); afterHistory = true; continue; }
         if (prompt.identifier === 'dialogueExamples') { result.push(...examples); continue; }
         if (prompt.identifier === 'main') {
             result.push(...relative.filter(item => item.position === 2).reverse().map(({ role, content }) => ({ role, content })));
         }
-        if (prompt.content) result.push({ role: prompt.role, content: prompt.content });
+        // An assistant prompt after the chat history is a prefill only while nothing else follows it, as in the browser request.
+        if (prompt.content) {
+            const message = { role: prompt.role, content: prompt.content };
+            result.push(message);
+            if (prompt.role === 'assistant' && afterHistory) assistantPromptsAfterHistory.add(message);
+        }
         if (prompt.identifier === 'main') {
             result.push(...relative.filter(item => item.position === 0).map(({ role, content }) => ({ role, content })));
         }
@@ -189,7 +197,11 @@ export async function assembleRoleplayChatPrompt(history, snapshot, material, wo
     const defaultBias = ['custom', 'moonshot', 'nanogpt', 'openrouter'].includes(material.source) && isKimiK3Model(material.profile?.model)
         ? controls.kimi_partial_prefill || material.power?.user_prompt_bias : material.power?.user_prompt_bias;
     const bias = effect === 'continue' ? '' : render(savedBias || defaultBias || '');
-    if (bias.trim()) result.push({ role: 'assistant', content: bias });
+    for (let index = result.length - 1; index >= 0 && result[index].role === 'assistant'; index--) {
+        if (assistantPromptsAfterHistory.has(result[index])) markAssistantPrefill(result[index]);
+    }
+    // Neconyan: the marked message is a prefill, not saved history. The server leaves it out when the model cannot accept it.
+    if (bias.trim()) result.push(markAssistantPrefill({ role: 'assistant', content: bias }));
     result.push(...control);
     if (!controls.squash_system_messages) return { messages: appendAutoAppendReasoningInstruction(result, { ...controls, chat_completion_source: material.source }, material.profile?.model, trigger), exampleCount: exampleBlocks.length, presetPrompts };
     const messages = [];

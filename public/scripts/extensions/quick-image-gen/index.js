@@ -1,6 +1,7 @@
 import { conversationState } from '../../neconyan-conversation/state.js';
 import { generatedImageInputPreference } from '../../prompt-media-policy.js';
 import { effectiveBrowserPromptMediaContext, generatedImagePromptPolicy, preflightImageInput } from '../../prompt-media-client.js';
+import { assistantPrefillWasSkipped } from '../../assistant-prefill.js';
 import {
     MAX_IMAGE_BYTES,
     MAX_PROVIDER_RESPONSE_BYTES,
@@ -2005,6 +2006,7 @@ async function callDirectMainChatRawRequest(instruction, {
 
     return {
         ...extractLLMResponseDetails(response),
+        ...(assistantPrefillWasSkipped(response) ? { assistant_prefill_skipped: true } : {}),
         route: "main_chat_ai",
         requestMethod: "directChatCompletions",
     };
@@ -2046,6 +2048,7 @@ async function callInternalStandaloneLLM(instruction, {
         }
         const meta = {
             ...extractLLMResponseDetails(response),
+            ...(assistantPrefillWasSkipped(response) ? { assistant_prefill_skipped: true } : {}),
             route: "main_chat_ai",
             requestMethod,
         };
@@ -7125,6 +7128,7 @@ async function callOverrideLLM(instruction, systemPrompt = "", signal = null, { 
         const details = extractLLMResponseDetails(response);
         const meta = {
             ...details,
+            ...(assistantPrefillWasSkipped(response) ? { assistant_prefill_skipped: true } : {}),
             route: "llm_override",
             requestedMaxTokens,
             profileId: s.llmOverrideProfileId,
@@ -7448,7 +7452,8 @@ async function generateLLMPrompt(s, basePrompt, signal, options = {}) {
         if (effectivePrefill && shouldStripPrefillFromLLMResult(effectivePrefill, profile) && cleaned.toLowerCase().startsWith(effectivePrefill.toLowerCase())) {
             cleaned = cleaned.substring(effectivePrefill.length).trim();
         }
-        cleaned = mergeMeaningfulPrefillIntoLLMResult(cleaned, effectivePrefill, profile);
+        // A prefill the model did not accept was never written, so it is not merged into the result.
+        if (!helperResponseMeta?.assistant_prefill_skipped) cleaned = mergeMeaningfulPrefillIntoLLMResult(cleaned, effectivePrefill, profile);
 
         // CRITICAL: Check if response looks like roleplay dialogue (indicates LLM used chat context)
         // Roleplay dialogue typically has dialogue markers, quotation marks, or narrative text

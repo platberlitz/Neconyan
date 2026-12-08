@@ -81,6 +81,7 @@ import {
     joinHelperPartialPrefill,
     stripPrefilledReasoning,
 } from '../helper-prefill.js';
+import { assistantPrefillWasSkipped } from '../../assistant-prefill.js';
 import {
     getToolAction,
     getToolFormatter,
@@ -3948,6 +3949,7 @@ async function requestMainModelPromptTransform(context, promptMessages, maxToken
         runner: 'main',
         profileId: '',
         lengthLimited: isGenerationLengthFinish(response),
+        assistantPrefillSkipped: assistantPrefillWasSkipped(response),
     };
 }
 
@@ -4026,6 +4028,7 @@ async function requestProfilePromptTransform(isRuntimeAllowed, CMRS, profileId, 
                 runner: 'profile',
                 profileId,
                 lengthLimited: primaryResponse?.lengthLimited === true,
+                assistantPrefillSkipped: assistantPrefillWasSkipped(primaryResponse),
             };
         }
     } catch (error) {
@@ -4183,8 +4186,10 @@ export async function requestPromptTransform(agent, promptMessages, maxTokens, o
             }
             // Profiles always receive the assistant tail; the main model only when it is allowed.
             const sentMessages = attemptProfileId || allowAssistantPrefillTail ? prefill.messages : [];
-            const output = stripPrefilledReasoning(result.output, sentMessages);
-            return { ...result, output: joinHelperPartialPrefill(output, prefill.reply) };
+            // When the server left the prefill out, the reply does not start with it and must not be joined to it.
+            const prefillSkipped = result.assistantPrefillSkipped === true;
+            const output = prefillSkipped ? result.output : stripPrefilledReasoning(result.output, sentMessages);
+            return { ...result, output: prefillSkipped ? output : joinHelperPartialPrefill(output, prefill.reply) };
         };
         // Each attempt stops waiting as soon as it is cancelled or runs out of time, even when the
         // connection ignores the abort, so a stalled request cannot keep Agents marked as running.

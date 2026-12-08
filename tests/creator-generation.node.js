@@ -8,6 +8,7 @@ import { saveCreatorDraft, getCreatorDraft } from '../src/creator/store.js';
 import { acceptCreatorProposal, createCreatorDraft } from '../public/scripts/creator/model.js';
 import { startCreatorConversion } from '../public/scripts/creator/conversion.js';
 import { importCreatorServerProposal, recoverCreatorServerReply } from '../public/scripts/creator/server-generation.js';
+import { readArtifact } from '../src/jobs/artifacts.js';
 const { acceptCreatorGeneration, runCreatorGeneration, creatorGenerationStatus } = await import('../src/creator/generation.js');
 const { setJobState } = await import('../src/jobs/store.js');
 
@@ -127,7 +128,8 @@ test('server writing sends the prefill and keeps prose and seeded reasoning out 
         const f = setup(t, draft => { draft.writing = { connection: { prefill } }; });
         let calls = 0;
         await runCreatorGeneration(f.context, { generate: async options => {
-            assert.deepEqual(options.messages.at(-1), { role: 'assistant', content: prefill }, `prompt for ${JSON.stringify(prefill)}`);
+            // The trailing prefill carries the marker the server uses to leave it out when the model refuses it.
+            assert.deepEqual(options.messages.at(-1), { role: 'assistant', content: prefill, prefill: true }, `prompt for ${JSON.stringify(prefill)}`);
             return { text: replies[calls++] };
         } });
         assert.equal(calls, 2, prefill);
@@ -147,6 +149,21 @@ test('server length-limited replies never become proposals', async t => {
         text: '{"fields":{"name":"Truncated"}}', response: { choices: [{ finish_reason: 'length' }] },
     }) }), /complete reply/);
     assert.equal(f.status().result, null);
+});
+
+test('server writing never previews a prefill the model did not accept', async t => {
+    const prefill = 'Sure! Here is the JSON:';
+    const step = field => JSON.stringify({ fields: { [field]: field === 'name' ? 'Mira' : 'A shipwright.' } });
+    const f = setup(t, draft => { draft.writing = { connection: { prefill } }; });
+    const replies = [step('name'), step('description')];
+    let calls = 0;
+    await runCreatorGeneration(f.context, { generate: async options => {
+        assert.deepEqual(options.messages.at(-1), { role: 'assistant', content: prefill, prefill: true });
+        return { text: replies[calls++], response: { choices: [{ finish_reason: 'stop', assistant_prefill_skipped: true }] } };
+    } });
+    // The last preview is written once the reply is complete, after the verdict is known.
+    assert.equal(readArtifact(f.scope.directories, f.job.id, 'creator-preview').text, replies[1]);
+    assert.deepEqual(f.status().result.proposal.changes.map(change => change.after), ['Mira', 'A shipwright.']);
 });
 
 test('server field regeneration preserves the other proposed fields and plan', async t => {

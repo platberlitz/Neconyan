@@ -7,6 +7,7 @@ import { roleplayError, roleplayHash, withRoleplayAccount } from '../roleplay-st
 import { MAX_AGENT_FALLBACK_CONNECTIONS } from './agent-definition.js';
 import { getChatProfileContextLimit, resolveGenerationProfile } from './profiles.js';
 import { prepareHelperPartialPrefill, joinHelperPartialPrefill, stripPrefilledReasoning } from '../../public/scripts/extensions/helper-prefill.js';
+import { markAssistantPrefill, assistantPrefillWasSkipped } from '../../public/scripts/assistant-prefill.js';
 import { runChatProfile } from './service.js';
 import { beginDiagnosticAgent, endDiagnosticAgent } from '../diagnostic-activity.js';
 import { isRoleplayAgentStop, withRoleplayAgentStop } from './roleplay-agent-stop.js';
@@ -128,6 +129,8 @@ async function runSingleAgentModelStep(context, { base, account, name, identity,
             const prefill = prepareHelperPartialPrefill(buildMessages(environment), partialPrefill,
                 material && (!material.backend || material.backend === 'chat') ? modelOverride || material.profile.model : '');
             const messages = prefill.messages;
+            // Neconyan: a marked trailing assistant message is a prefill; the server drops it when the model cannot accept one.
+            if (prefill.active) markAssistantPrefill(messages[messages.length - 1]);
             if (!Array.isArray(messages) || !messages.length || Buffer.byteLength(JSON.stringify(messages)) > 2 * 1024 * 1024) throw fail('The Agent request is empty or too large.');
             const limit = lock(() => getChatProfileContextLimit(context.directories, binding)) ?? fallbackContext;
             const counter = await getCounter(tokenizer);
@@ -171,7 +174,10 @@ async function runSingleAgentModelStep(context, { base, account, name, identity,
         const blocked = classifyGenerationOutcome(response?.response);
         if (blocked) throw providerBlockedError(blocked);
         if (typeof response?.text !== 'string' || Buffer.byteLength(response.text) > 256 * 1024) throw fail('The Agent returned no valid bounded text result.');
-        const result = { identity: inputIdentity, inputHash, text: joinHelperPartialPrefill(stripPrefilledReasoning(response.text, input.messages), input.prefillReply), lengthLimited: limited(response), macroState: input.macroState,
+        // Neconyan: a prefill the server left out was never continued, so its text is neither completed nor removed from the reply.
+        const prefillSkipped = assistantPrefillWasSkipped(response?.response);
+        const prefillText = prefillSkipped ? response.text : stripPrefilledReasoning(response.text, input.messages);
+        const result = { identity: inputIdentity, inputHash, text: input.prefillReply && !prefillSkipped ? joinHelperPartialPrefill(prefillText, input.prefillReply) : prefillText, lengthLimited: limited(response), macroState: input.macroState,
             profileId: binding.profileId ?? '', model: modelOverride || response.generation?.model || '', completedAt: Date.now() };
         completed = { ...result, hash: roleplayHash(result) };
         save(`${key}:result`, completed);

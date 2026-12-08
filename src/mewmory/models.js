@@ -18,6 +18,7 @@ import { captureVectorPolicy, requestVectorEmbedding } from '../operations/vecto
 import { seedKimiK3PartialReasoning } from '../prompt-converters.js';
 import { isKimiK3Model } from '../../public/scripts/openai-model-capabilities.js';
 import { joinHelperPartialPrefill, stripPrefilledReasoning } from '../../public/scripts/extensions/helper-prefill.js';
+import { markAssistantPrefill, assistantPrefillWasSkipped, removeAssistantPrefillFlags } from '../../public/scripts/assistant-prefill.js';
 import { RAG_DEFAULTS } from '../../public/scripts/mewmory/rag-settings.js';
 import {
     DECISION_MODES, DECISION_ROLES, defaultDecisionThreshold,
@@ -660,6 +661,8 @@ async function requestModel(directories, config, name, payload, dataTypes, signa
             data = { ...result, choices: [{ ...(result.choices?.[0] || {}), message: { content: extractGeneratedText(result) } }] };
         } else {
             const body = { model: role.model, ...payload };
+            // A manual endpoint gets no chat completions handler, so the prefill marker is removed here.
+            removeAssistantPrefillFlags(body.messages);
             // Saved connections get this from the chat completions handler; a manual endpoint needs it here.
             if (Array.isArray(body.messages) && body.messages.at(-1)?.partial === true) {
                 body.messages = seedKimiK3PartialReasoning(body.messages.map(message => ({ ...message })),
@@ -791,7 +794,7 @@ function rolePrefill(role) {
     if (!value.trim()) return null;
     const thinking = value.match(/^\s*<think>[\s\S]*?(?:<\/think>|$)/i);
     return {
-        message: { role: 'assistant', content: value, ...(partial ? { partial: true } : {}) },
+        message: markAssistantPrefill({ role: 'assistant', content: value, ...(partial ? { partial: true } : {}) }),
         reply: thinking ? value.slice(thinking[0].length).trimStart() : value,
     };
 }
@@ -854,7 +857,7 @@ export async function callJsonRole(directories, config, name, contract, input, {
         let content = result.data.choices?.[0]?.message?.content;
         if (result.data.choices?.[0]?.finish_reason === 'length') fail('The ' + ROLE_LABELS[name] + ' model ran out of reply space, so its answer was cut short and nothing was saved. Raise ' + ROLE_LABELS[name] + ' > Output limit, tokens in Mewmory settings if your model supports it, or lower Messages per update.', 502);
         if (typeof content !== 'string') fail('The model for ' + ROLE_LABELS[name] + ' sent back an empty reply. Check its model connection in Mewmory settings, then try again.', 502);
-        if (prefill) content = joinHelperPartialPrefill(stripPrefilledReasoning(content, sent), prefill.reply);
+        if (prefill && !assistantPrefillWasSkipped(result.data)) content = joinHelperPartialPrefill(stripPrefilledReasoning(content, sent), prefill.reply);
         let value;
         try {
             value = parseJsonReply(content);

@@ -70,6 +70,11 @@ import {
     addOpenRouterSignatures,
 } from '../../prompt-converters.js';
 import { applyReasoningEffortNormalization, toWireReasoningEffort } from '../../reasoning-effort.js';
+import {
+    planAssistantPrefill, removeAssistantPrefill, removeAssistantPrefillFlags, isKnownNoPrefillModel,
+    createAssistantPrefillProbe, guardResponseForPrefillRetry, withAssistantPrefillSkipped, AssistantPrefillRejectedError,
+    isAssistantPrefillProbe, inspectAssistantPrefillTransport, assistantPrefillSkippedFrame,
+} from '../../../public/scripts/assistant-prefill.js';
 import { isBunRuntime } from '../../runtime.js';
 
 import { readSecret, SECRET_KEYS, secretIdExists } from '../secrets.js';
@@ -440,7 +445,6 @@ async function sendClaudeRequest(request, response) {
         const betaHeaders = ['output-128k-2025-02-19', 'context-1m-2025-08-07'];
         const useTools = Array.isArray(request.body.tools) && request.body.tools.length > 0;
         const useSystemPrompt = Boolean(request.body.use_sysprompt);
-        const convertedPrompt = convertClaudeMessages(request.body.messages, request.body.assistant_prefill, useSystemPrompt, useTools, getPromptNames(request));
         // Neconyan: claude-fable-5 support (substring match also catches router ids like 'anthropic/claude-fable-5')
         const isFableModel = /claude-fable/.test(request.body.model);
         // Neconyan: Claude Sonnet 5 and Opus 5 require adaptive thinking and reject sampling params and assistant prefill.
@@ -452,6 +456,7 @@ async function sendClaudeRequest(request, response) {
         const noPrefillModel = /^claude-(opus-4-6|opus-4-7|opus-4-8|sonnet-4-6)/.test(request.body.model) || isFableModel || isSonnetOrOpus5;
         // Sonnet 5 and Opus 5 are always adaptive; other adaptive models require the feature flag.
         const isAdaptiveModel = (enableAdaptiveThinking && (/^claude-(opus-4-6|opus-4-7|opus-4-8|sonnet-4-6)/.test(request.body.model) || isFableModel)) || isSonnetOrOpus5;
+        const convertedPrompt = convertClaudeMessages(request.body.messages, request.body.assistant_prefill, useSystemPrompt, useTools, getPromptNames(request));
         let fixThinkingPrefill = false;
         // Add custom stop sequences
         const stopSequences = [];
@@ -622,8 +627,11 @@ async function sendClaudeRequest(request, response) {
             },
         };
         // Neconyan: node-fetch's stream pipeline leaks Bun timeout rejections; direct HTTPS preserves global agents.
-        const generateResponse = !request.fetch && isBunRuntime() && request.body.stream && request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.LINKAPI
-            ? await fetchBunLinkApiStream(requestUrl, requestOptions)
+        // The prefill probe is not a transport: it only inspects fetch replies, so Bun keeps its own path.
+        const useBunTransport = (!request.fetch || isAssistantPrefillProbe(request.fetch)) && isBunRuntime()
+            && request.body.stream && request.body.chat_completion_source === CHAT_COMPLETION_SOURCES.LINKAPI;
+        const generateResponse = useBunTransport
+            ? await inspectAssistantPrefillTransport(request.fetch, await fetchBunLinkApiStream(requestUrl, requestOptions))
             : await (request.fetch || fetch)(requestUrl, requestOptions);
 
         if (request.body.stream) {
@@ -2819,6 +2827,12 @@ function forwardResponsesApiStream(fetchResponse, expressResponse, request, onDi
     setEventStreamHeaders(expressResponse);
     expressResponse.setHeader('Connection', 'keep-alive');
 
+    // Neconyan: a reply generated without the assistant prefill says so first, as forwardFetchResponse does.
+    if (request?.assistantPrefillSkipped && !request.assistantPrefillSkipAnnounced) {
+        request.assistantPrefillSkipAnnounced = true;
+        expressResponse.write(assistantPrefillSkippedFrame());
+    }
+
     let buffer = '';
     // A character can arrive split across two network chunks, so bytes are decoded as one stream.
     const decoder = new StringDecoder('utf8');
@@ -3125,7 +3139,110 @@ function getSafeCompletionErrorStatus(status) {
 }
 
 // Neconyan divergence: export the existing handler so Conversation REST can reuse upstream request assembly without forking backend logic.
+/**
+ * Neconyan: answers a chat completion, leaving out the assistant prefill when the model cannot
+ * accept it. Models known to refuse a prefill never receive it. Any other model that rejects the
+ * request with a prefill error gets one automatic retry without it, on every provider, for
+ * streamed and non-streamed replies alike. The reply then carries `assistant_prefill_skipped`.
+ * @param {express.Request} request Express request
+ * @param {express.Response} response Express response
+ */
 export async function handleChatCompletionsGenerate(request, response) {
+    const plan = request.body ? planAssistantPrefill(request.body) : null;
+    // A structured prefill makes the model write the prefill itself: nothing is continued, so it
+    // is kept for every model and the request is sent as it arrived.
+    if (plan?.hasPrefill && plan.structured) {
+        const { structuredPrefillRequest } = await import('../../../public/scripts/structured-prefill.js');
+        const settings = request.body.structured_prefill;
+        if (structuredPrefillRequest(request.body, settings, settings?.type)) {
+            plan.hasPrefill = false;
+            // A prefill the preparation keeps is sent as an ordinary message: the internal marker
+            // never reaches a provider.
+            removeAssistantPrefillFlags(request.body.messages);
+        }
+    }
+    if (!plan?.hasPrefill) return handleChatCompletionsGenerateOnce(request, response);
+
+    // The handler converts the messages for its provider in place, so each attempt works on its
+    // own copy and the retry starts from the request as it arrived. A body that cannot be copied
+    // is sent once, as it came.
+    const originalBody = request.body;
+    const copyRequestBody = body => { try { return structuredClone(body); } catch { return null; } };
+    const firstBody = copyRequestBody(originalBody);
+    const retryBody = copyRequestBody(originalBody);
+    if (isKnownNoPrefillModel(originalBody.model) || claudeThinkingForbidsPrefill(originalBody)) {
+        request.body = firstBody ?? originalBody;
+        removeAssistantPrefill(request.body);
+        request.assistantPrefillSkipped = true;
+        announceAssistantPrefillSkip(response);
+        return handleChatCompletionsGenerateOnce(request, response);
+    }
+    if (!firstBody || !retryBody) {
+        // The internal marker never reaches a provider.
+        removeAssistantPrefillFlags(originalBody.messages);
+        return handleChatCompletionsGenerateOnce(request, response);
+    }
+
+    const baseFetch = request.fetch || fetch;
+    const probe = createAssistantPrefillProbe(baseFetch);
+    const guarded = guardResponseForPrefillRetry(response, probe);
+    request.body = firstBody;
+    removeAssistantPrefillFlags(request.body.messages);
+    request.fetch = probe.fetch;
+    // The handler catches provider faults itself and answers 502 on the guarded response, so the
+    // probe's state decides whether the first attempt was a prefill rejection.
+    let firstAttempt;
+    try {
+        firstAttempt = await handleChatCompletionsGenerateOnce(request, guarded);
+    } catch (error) {
+        if (!probe.rejected() && !(error instanceof AssistantPrefillRejectedError)) throw error;
+    }
+    if (!probe.rejected()) return firstAttempt;
+    console.warn('[Neconyan] The model rejected the assistant prefill. Sending the request again without it.');
+    request.body = retryBody;
+    removeAssistantPrefill(request.body);
+    request.structuredPrefill = undefined;
+    request.assistantPrefillSkipped = true;
+    request.fetch = baseFetch === fetch ? undefined : baseFetch;
+    announceAssistantPrefillSkip(response);
+    return handleChatCompletionsGenerateOnce(request, response);
+}
+
+/**
+ * Neconyan: a Claude model with thinking enabled cannot continue an assistant prefill.
+ * @param {any} body Chat completion request body
+ * @returns {boolean}
+ */
+function claudeThinkingForbidsPrefill(body) {
+    const model = String(body?.model ?? '');
+    // Mirrors the thinking switch in sendClaudeRequest, so a prefill is only left out when thinking is really sent.
+    const thinking = /^claude-(3-7|opus-4|sonnet-4|haiku-4-5|opus-4-5|opus-4-6|opus-4-7|sonnet-4-6)/.test(model)
+        || /claude-fable/.test(model) && enableAdaptiveThinking || /^claude-(?:sonnet|opus)-5/.test(model);
+    if (!thinking || !['claude', 'linkapi'].includes(body.chat_completion_source)) return false;
+    const adaptive = (enableAdaptiveThinking && (/^claude-(opus-4-6|opus-4-7|opus-4-8|sonnet-4-6)/.test(model) || /claude-fable/.test(model)))
+        || /^claude-(?:sonnet|opus)-5/.test(model);
+    return calculateClaudeBudgetTokens(body.max_tokens, body.reasoning_effort, body.stream, adaptive) !== null;
+}
+
+/**
+ * Neconyan: non-streamed replies report the skipped prefill as a field on the reply body, however
+ * the handler sends it.
+ * @param {express.Response} response Express response
+ */
+function announceAssistantPrefillSkip(response) {
+    if (!response || response.assistantPrefillSkipAnnounced) return;
+    response.assistantPrefillSkipAnnounced = true;
+    if (typeof response.send === 'function') {
+        const send = response.send.bind(response);
+        response.send = payload => send(withAssistantPrefillSkipped(payload));
+    }
+    if (typeof response.json === 'function') {
+        const json = response.json.bind(response);
+        response.json = payload => json(withAssistantPrefillSkipped(payload));
+    }
+}
+
+async function handleChatCompletionsGenerateOnce(request, response) {
     const controller = new AbortController();
     try {
         if (!request.body) return response.status(400).send({ error: true });

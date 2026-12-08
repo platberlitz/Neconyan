@@ -65,6 +65,7 @@ import { reasoningOnlyResult } from './reasoning-only-result.js';
 import { groupViewerMissedLines, roleplayGroupViewer } from './roleplay-group-scene.js';
 import { sameGroupViewers } from '../../public/scripts/group-chat-visibility.js';
 import { lastPromptRecorder, roleplayPromptKeys } from '../scratchpad/last-prompts.js';
+import { assistantPrefillWasSkipped } from '../../public/scripts/assistant-prefill.js';
 
 const MAX_REPLY_BYTES = 256 * 1024;
 const REQUEST_OVERRIDES = new Set(['temperature', 'top_p', 'top_k', 'min_p', 'seed', 'frequency_penalty',
@@ -124,6 +125,7 @@ function replyOutput(result, effect, name, material) {
     }
     const extra = { ...(typeof reasoning === 'string' && reasoning ? { reasoning } : {}), ...(signature ? { reasoning_signature: signature } : {}),
         ...(response?.choices?.[0]?.structured_prefill && effect !== 'continue' ? { structured_prefill: response.choices[0].structured_prefill } : {}),
+        ...(assistantPrefillWasSkipped(response) ? { assistant_prefill_skipped: true } : {}),
         ...(material?.model ? { model: material.model } : {}), ...(material?.source ? { api: material.source } : {}),
         ...(material?.reasoning_effort ? { reasoning_effort: material.reasoning_effort } : {}) };
     const timing = material?.gen_started && material?.gen_finished

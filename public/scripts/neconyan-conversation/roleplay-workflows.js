@@ -1000,7 +1000,21 @@ async function readbackReceipt(key, name, shared, id) {
 
 const KEEP_AS_CONTINUATION = new Set(['roleplay.continue', 'story.passage']);
 
+// Neconyan: the server left out the prefill because the model cannot accept one.
+const announcedPrefillSkips = new Set();
+
+/** Say once that a server reply was written without its prefill. The saved message carries the fact. */
+function announceSkippedAssistantPrefill(message) {
+    if (!message?.extra?.assistant_prefill_skipped) return;
+    const key = String(message.gen_started || message.send_date || '');
+    if (announcedPrefillSkips.has(key)) return;
+    if (key) announcedPrefillSkips.add(key);
+    if (announcedPrefillSkips.size > 200) announcedPrefillSkips.delete(announcedPrefillSkips.values().next().value);
+    void import('../openai.js').then(({ showAssistantPrefillSkippedToast }) => showAssistantPrefillSkippedToast()).catch(() => {});
+}
+
 function keptReplyMessage(reply, mes, group) {
+    announceSkippedAssistantPrefill(reply);
     return { name: reply.name, is_user: false, is_system: false, mes, send_date: reply.send_date,
         gen_started: reply.gen_started, gen_finished: reply.gen_finished, extra: structuredClone(reply.extra ?? {}),
         ...(group && reply.avatar ? { original_avatar: reply.avatar, force_avatar: getThumbnailUrl('avatar', reply.avatar) } : {}) };
@@ -1264,6 +1278,8 @@ export function observeRoleplayWorkflowJob(jobId, { key, name, locator, messageI
             stopPreview.freeze?.();
             try {
                 await readback(key, name, { locator, account });
+                // The saved reply is the record of a skipped prefill; only the chat being shown says so.
+                if (account === getCurrentUserHandle()) announceSkippedAssistantPrefill([...chat].reverse().find(message => message && !message.is_user && !message.is_system));
             } catch {
                 // The receipt is permanent; the next resume reads it back.
                 settleFinished(key, null);

@@ -22,7 +22,12 @@ test('scoped and raw prompts preserve their distinct recorded browser formats', 
     assert.equal(constructScopedTextPrompt(structuredClone(promptMessages), instructSettings, options), expectedPrompts.scoped);
     assert.equal(createRawPrompt(structuredClone(promptMessages), 'textgenerationwebui', false, true, ' Story {{char}} ', ' {{user}} ', options), expectedPrompts.raw);
     assert.equal(createRawPrompt(structuredClone(promptMessages), 'textgenerationwebui', true, false, ' Story {{char}} ', ' {{user}} ', options), expectedPrompts.plain);
-    assert.deepEqual(createRawPrompt(structuredClone(promptMessages), 'openai', false, false, ' Story {{char}} ', ' {{user}} ', options), expectedPrompts.chat);
+    // createRawPrompt marks the appended prefill locally so the backend can drop it for models
+    // that refuse prefills; the wire format in expectedPrompts.chat still omits the internal flag.
+    assert.deepEqual(
+        createRawPrompt(structuredClone(promptMessages), 'openai', false, false, ' Story {{char}} ', ' {{user}} ', options),
+        expectedPrompts.chat.map((message, index) => index === expectedPrompts.chat.length - 1 ? { ...message, prefill: true } : message),
+    );
     assert.equal(constructScopedTextPrompt([{ role: 'assistant', content: 'untouched', ignoreInstruct: true }], instructSettings, options), 'untouched');
     assert.equal(cleanScopedTextResponse('<last>Answer   \nnext<sto', ['<stop>'], instructSettings), 'Answer\nnext');
     assert.equal(cleanScopedTextResponse('Answer<stop>leaked text', [], instructSettings), 'Answer');

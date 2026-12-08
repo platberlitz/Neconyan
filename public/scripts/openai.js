@@ -131,6 +131,7 @@ import { LINKAPI_ENDPOINT, getLinkApiRequestFormat } from './linkapi-utils.js';
 import { IN_CHAT_AGENT_PROMPT_KEY_PREFIX, RUNTIME_AGENTS_IDENTIFIER, collectInChatAgentInspectionRecords, getInChatAgentContributionKind, isInChatAgentPromptIdentifier, trimOldestRetainedContribution } from './in-chat-agent-inspection.js';
 import { recordRequestFailure, requestText } from './text-backend-failures.js';
 import { providerFailureText } from './provider-failure-wording.js';
+import { PREFILL_SKIPPED_EVENT, PREFILL_SKIPPED_FIELD, isPrefillPrompt } from './assistant-prefill.js';
 
 export {
     openai_messages_count,
@@ -4045,6 +4046,13 @@ export function splitKimiK3Prefill(prefill) {
 }
 
 /**
+ * Says that the reply was written without the prefill because the model cannot accept one.
+ */
+export function showAssistantPrefillSkippedToast() {
+    toastr.info(t`This model does not accept assistant prefills, so the prefill was skipped and the reply was written without it.`, undefined, { timeOut: 5000 });
+}
+
+/**
  * Gets the part of a substituted prefill that the reply text starts with.
  * @param {string} prefill Substituted prefill in effect
  * @returns {string} Text to prepend to the reply
@@ -5609,6 +5617,11 @@ async function sendOpenAIRequest(type, messages, signal, { jsonSchema = null, ca
         return readChatCompletionStream(response, { canMultiSwipe, expectedPrefill: Boolean(generate_data.structured_prefill), overrideShowThoughts: type === 'quiet' && streamOverride === true ? true : null, failure: failureSource, quiet: type === 'quiet' });
     } else {
         const data = await response.json();
+        // Neconyan: the server left out the prefill because the model cannot accept it.
+        if (data?.[PREFILL_SKIPPED_FIELD] === true || data?.choices?.[0]?.[PREFILL_SKIPPED_FIELD] === true) {
+            data[PREFILL_SKIPPED_FIELD] = true;
+            if (type !== 'quiet') showAssistantPrefillSkippedToast();
+        }
         if (generate_data.structured_prefill) (await import('./structured-prefill.js')).reportStructuredPrefillStatus(data.choices?.[0]?.structured_prefill ?? { verification: data.error ? 'failed' : 'skipped' });
         if (classifyGenerationOutcome(data)) return data;
 
@@ -5691,6 +5704,13 @@ export function readChatCompletionStream(response, { canMultiSwipe = false, expe
                 void reader.cancel().catch(() => {});
                 yield { text, swipes, logprobs: null, toolCalls, state };
                 return;
+            }
+            // Neconyan: the server left out the prefill because the model cannot accept it.
+            if (value.type === PREFILL_SKIPPED_EVENT || parsed?.[PREFILL_SKIPPED_FIELD] === true) {
+                state.assistantPrefillSkipped = true;
+                if (!quiet) showAssistantPrefillSkippedToast();
+                yield { text, swipes, logprobs: null, toolCalls, state };
+                continue;
             }
             completed ||= streamCompletionSignal(parsed);
             state.outcomes ??= {};
@@ -6719,23 +6739,32 @@ export class ChatCompletion {
      */
     getChat() {
         const chat = [];
-        for (let item of this.messages.collection) {
-            if (item instanceof MessageCollection) {
-                chat.push(...item.getChat());
-            } else if (item instanceof Message && (item.content || item.tool_calls)) {
-                const message = {
-                    role: item.role,
-                    content: item.content,
-                    ...(item.name ? { name: item.name } : {}),
-                    ...(item.tool_calls ? { tool_calls: item.tool_calls } : {}),
-                    ...(item.role === 'tool' ? { tool_call_id: item.identifier } : {}),
-                    ...(item.signature ? { signature: item.signature } : {}),
-                    ...(item.reasoning ? { reasoning: item.reasoning } : {}),
-                };
-                chat.push(message);
-            } else {
+        // Neconyan: the trailing assistant messages after the chat history are a prefill (Start Reply With, or a
+        // Prompt Manager entry after history). Saved replies always carry a chatHistory identifier and stay history.
+        const messages = [];
+        const collect = item => {
+            if (item instanceof MessageCollection) item.collection.forEach(collect);
+            else if (item instanceof Message) messages.push(item);
+        };
+        this.messages.collection.forEach(collect);
+        const lastHistory = messages.findLastIndex(message => message.identifier?.startsWith('chatHistory-'));
+        const lastNonAssistant = messages.findLastIndex(message => message.role !== 'assistant');
+        for (const [index, item] of messages.entries()) {
+            if (!(item.content || item.tool_calls)) {
                 this.log(`Skipping invalid or empty message in collection: ${JSON.stringify(item)}`);
+                continue;
             }
+            chat.push({
+                role: item.role,
+                content: item.content,
+                ...(item.name ? { name: item.name } : {}),
+                ...(item.tool_calls ? { tool_calls: item.tool_calls } : {}),
+                ...(item.role === 'tool' ? { tool_call_id: item.identifier } : {}),
+                ...(item.signature ? { signature: item.signature } : {}),
+                ...(item.reasoning ? { reasoning: item.reasoning } : {}),
+                // Neconyan: a marked message is a prefill the model may be unable to accept, never saved history.
+                ...(isPrefillPrompt(item, index > lastHistory, index > lastNonAssistant) ? { prefill: true } : {}),
+            });
         }
         return chat;
     }
