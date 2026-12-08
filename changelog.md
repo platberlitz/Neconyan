@@ -55,6 +55,7 @@
 - In **Agents**, the lines under **What the chat model sees** now carry a small **?** button that explains the line in a tooltip when you hover, tap or focus it, instead of notes that stayed on screen.
 - Scratchpad has a **Full screen** button beside the **Sessions** tab that hides the header and gives the conversation the whole screen on phones and desktop.
 - Buttons in **Notebooks** now come in even pairs that take less room: the phone formatting toolbar fits on two rows, **Graph** puts **Diagram** and **List** beside its title, and the **Property table** sorts from one **Sort by** menu.
+- **Proofreader** now swaps stock flustered lines such as 'don't make it weird' for wording that fits the character, and fixes demihuman and anthro tails and other animal traits that move in ways the species or the characters' positions can't allow, such as a cat wagging its tail happily, checking the species on the character and persona cards.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -119,6 +120,7 @@
 - PR #1172 (2026-12-08) `fix(agents): remove empty gap above Edit site prompts on phones`
 - PR #1173 (2026-12-08) `feat(scratchpad): add a full screen button beside the Sessions tab`
 - PR #1174 (2026-12-08) `feat(agents): add tooltip explanations for what the chat model sees`
+- PR #1175 (2026-12-08) `feat(agents): catch stock flustered lines and impossible animal traits`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
