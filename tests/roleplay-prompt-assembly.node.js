@@ -23,6 +23,7 @@ const { saveRoleplayPromptContributions } = await import('../src/generation/role
 const { captureGenerationBinding, resolveGenerationProfile } = await import('../src/generation/profiles.js');
 const { runChatProfile } = await import('../src/generation/service.js');
 const { captureRoleplaySource, readRoleplayChat } = await import('../src/generation/roleplay-source.js');
+const { assembleRoleplayChatPrompt } = await import('../src/generation/roleplay-chat-prompt.js');
 
 function promptJob(t, prompts, order, settings = {}, prepare = () => {}, captureBinding = () => ({ profileId: 'saved', fingerprint: 'bound' }), requestFields = {}, worldInfoOptions = {}) {
     const f = fixture(t);
@@ -850,4 +851,141 @@ test('an unbound browser tool definition cannot make a paid model request', asyn
     await assert.rejects(job.run(async () => assert.fail('An unbound tool cannot call the provider')), { code: 'ROLEPLAY_TOOL_INVALID' });
     assert.equal(calls, 0);
     assert.equal(readRoleplayChat(job.f.scope, job.f.locator).records.at(-1).mes, 'Answer');
+});
+
+for (const experimental of [false, true]) {
+    test(`server chat prompts fill setvar toggles before prompts above them on the first reply (experimental=${experimental})`, async t => {
+        const setterBody = experimental
+            ? '{{setvar::writefor::Always write for {{user}}}}{{incvar::setter_runs}}'
+            : '{{setvar::writefor::Always write for User}}{{incvar::setter_runs}}';
+        const prompts = [
+            main,
+            { identifier: 'formatting', role: 'system', injection_position: 1, injection_depth: 0, injection_order: 100, content: 'Formatting: {{getvar::writefor}}' },
+            history,
+            { identifier: 'write_for_user', role: 'system', injection_position: 0, content: setterBody },
+            { identifier: 'dont_write_for_user', role: 'system', injection_position: 0, content: '{{setvar::writefor::Never write for User}}' },
+            { identifier: 'continue_only', role: 'system', injection_position: 0, injection_trigger: ['continue'], content: '{{setvar::writefor::Only on continue}}' },
+        ];
+        const promptOrder = [
+            { identifier: 'main', enabled: true },
+            { identifier: 'formatting', enabled: true },
+            { identifier: 'chatHistory', enabled: true },
+            { identifier: 'write_for_user', enabled: true },
+            { identifier: 'dont_write_for_user', enabled: false },
+            { identifier: 'continue_only', enabled: true },
+        ];
+        const job = promptJob(t, prompts, promptOrder.map(item => item.identifier), {
+            power_user: { experimental_macro_engine: experimental },
+        }, f => {
+            f.records[0].chat_metadata.variables = { writefor: 'Stale refusal from last reply', setter_runs: 0 };
+        }, undefined, {}, { serverPrompt: true });
+        job.options.promptBackend = () => ({
+            backend: 'chat',
+            active: { prompts, prompt_order: [{ character_id: 100001, order: promptOrder }] },
+        });
+        await job.run(async ({ messages, beforeDispatch }) => {
+            beforeDispatch();
+            assert.ok(messages.some(message => message.content === 'Formatting: Always write for User'), JSON.stringify(messages));
+            assert.ok(!messages.some(message => String(message.content).includes('Stale refusal')), JSON.stringify(messages));
+            assert.ok(!messages.some(message => String(message.content).includes('Never write')), JSON.stringify(messages));
+            assert.ok(!messages.some(message => String(message.content).includes('Only on continue')), JSON.stringify(messages));
+            return { text: 'First reply with user actions' };
+        });
+        const vars = readRoleplayChat(job.f.scope, job.f.source().locator).records[0].chat_metadata.variables;
+        assert.equal(vars.writefor, 'Always write for User');
+        assert.equal(Number(vars.setter_runs), 1);
+    });
+}
+
+test('in-chat setvar prompts run once before relative readers, disabled main skips setvar, and trimming keeps order', async t => {
+    const prompts = [
+        { identifier: 'main', role: 'system', system_prompt: true, content: '{{setvar::disabled_main_ran::yes}}' },
+        { identifier: 'reader', role: 'system', injection_position: 0, content: 'Tone: {{getvar::tone}} / Main: {{getvar::disabled_main_ran}}' },
+        history,
+        { identifier: 'inchat_setter', role: 'system', injection_position: 1, injection_depth: 0, injection_order: 100, content: '{{setvar::tone::dramatic}}Stage note {{incvar::inchat_runs}}' },
+    ];
+    const promptOrder = [
+        { identifier: 'main', enabled: false },
+        { identifier: 'reader', enabled: true },
+        { identifier: 'chatHistory', enabled: true },
+        { identifier: 'inchat_setter', enabled: true },
+    ];
+    const job = promptJob(t, prompts, promptOrder.map(item => item.identifier), {
+        power_user: { experimental_macro_engine: true },
+    }, f => {
+        f.records[0].chat_metadata.variables = {};
+        f.records.push(
+            { name: 'User', is_user: true, mes: 'Older turn '.repeat(80) },
+            { name: 'Nova', is_user: false, mes: 'Older answer '.repeat(80) },
+            { name: 'User', is_user: true, mes: 'Latest turn' },
+        );
+    }, undefined, {}, { serverPrompt: true });
+    job.options.contextLimit = () => 240;
+    job.options.promptBackend = () => ({
+        backend: 'chat',
+        active: { prompts, prompt_order: [{ character_id: 100001, order: promptOrder }] },
+    });
+    await job.run(async ({ messages, beforeDispatch }) => {
+        beforeDispatch();
+        assert.equal(messages[0].content, 'Tone: dramatic / Main: ');
+        assert.equal(messages.at(-1).content, 'Stage note 1');
+        assert.ok(!messages.some(message => String(message.content).includes('Older turn')), JSON.stringify(messages));
+        assert.ok(messages.some(message => message.content === 'Latest turn'), JSON.stringify(messages));
+        return { text: 'Trimmed reply' };
+    });
+    const vars = readRoleplayChat(job.f.scope, job.f.source().locator).records[0].chat_metadata.variables;
+    assert.equal(vars.tone, 'dramatic');
+    assert.equal(vars.disabled_main_ran, undefined);
+    assert.equal(Number(vars.inchat_runs), 1);
+});
+
+test('assembleRoleplayChatPrompt transforms each setter once and updates captured presetPrompts', async () => {
+    const vars = { writefor: 'Old rule' };
+    const seenTransforms = [];
+    const substituteCalls = [];
+    const preset = {
+        prompts: [
+            { identifier: 'main', name: 'Main', role: 'system', system_prompt: true, content: '{{setvar::from_main::MainVal}}Base' },
+            { identifier: 'formatting', name: 'Formatting', role: 'system', injection_position: 1, injection_depth: 0, injection_order: 100, content: 'Rule: {{getvar::writefor}} / {{getvar::from_main}}' },
+            { identifier: 'chatHistory', marker: true, system_prompt: true },
+            { identifier: 'write_for_user', name: 'Write for User', role: 'system', injection_position: 0, content: '{{setvar::writefor::Write for user}}' },
+        ],
+        prompt_order: [{
+            character_id: 100001,
+            order: [
+                { identifier: 'main', enabled: true },
+                { identifier: 'formatting', enabled: true },
+                { identifier: 'chatHistory', enabled: true },
+                { identifier: 'write_for_user', enabled: true },
+            ],
+        }],
+    };
+    const result = await assembleRoleplayChatPrompt(
+        [{ role: 'user', content: 'Hello' }],
+        { global: {}, systemPrompt: '{{original}} Override' },
+        { active: preset },
+        { worldInfoBefore: '', worldInfoAfter: '', EMEntries: [], ANBeforeEntries: [], ANAfterEntries: [], WIDepthEntries: [] },
+        {
+            userName: 'User',
+            characterName: 'Nova',
+            substitute: (value, original) => {
+                substituteCalls.push(value);
+                const expanded = typeof original === 'string' ? value.replaceAll('{{original}}', original) : value;
+                return expanded
+                    .replace(/\{\{setvar::([^:}]+)::([^}]*)\}\}/g, (_m, k, v) => { vars[k] = v; return ''; })
+                    .replace(/\{\{getvar::([^}]+)\}\}/g, (_m, k) => vars[k] ?? '');
+            },
+            transformPrompt: (id, content) => {
+                seenTransforms.push(id);
+                return content;
+            },
+        },
+    );
+    assert.deepEqual(seenTransforms, ['main', 'write_for_user', 'formatting']);
+    assert.equal(substituteCalls.filter(text => text.includes('setvar::writefor')).length, 1);
+    assert.ok(result.messages.some(message => message.content === 'Rule: Write for user / MainVal'), JSON.stringify(result.messages));
+    assert.deepEqual(
+        result.presetPrompts.find(item => item.name === 'Formatting'),
+        { name: 'Formatting', content: 'Rule: Write for user / MainVal' },
+    );
 });

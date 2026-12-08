@@ -5,6 +5,7 @@ import { roleplayError } from '../roleplay-store.js';
 import { buildRoleplayPromptExtensions, insertWorldInfoExamples, roleplayEffectTrigger } from './roleplay-prompt.js';
 import { mergeChatPresetSettings } from '../../public/scripts/chat-preset-request.js';
 import { capturePresetPrompts } from '../../public/scripts/extensions/in-chat-agents/agent-context-macros.js';
+import { promptSetsVariables } from '../../public/scripts/prompt-variable-names.js';
 
 const roles = ['system', 'user', 'assistant'];
 const fail = message => { throw roleplayError('ROLEPLAY_INVALID', message, 409); };
@@ -37,7 +38,7 @@ export async function assembleRoleplayChatPrompt(history, snapshot, material, wo
         charDescription: snapshot.global.characterDescription, charPersonality: snapshot.global.characterPersonality,
         scenario: snapshot.global.scenario,
     };
-    const prompts = order.flatMap(item => {
+    const entries = order.flatMap(item => {
         const saved = controls.prompts.find(prompt => prompt.identifier === item.identifier);
         if (!saved) {
             if (item.enabled) fail('An enabled saved prompt is missing.');
@@ -47,7 +48,7 @@ export async function assembleRoleplayChatPrompt(history, snapshot, material, wo
         if (!active && item.identifier !== 'main') return [];
         if (['chatHistory', 'dialogueExamples'].includes(item.identifier)) {
             if (!saved.marker || saved.injection_position === 1) fail('A saved history or example marker is invalid.');
-            return [{ ...saved }];
+            return [{ passthrough: true, prompt: { ...saved } }];
         }
         // Main uses saved text or a character override, even when imported as a marker.
         if (saved.marker && item.identifier !== 'main' && !Object.hasOwn(values, item.identifier)) fail('This saved prompt marker has no server content.');
@@ -69,12 +70,38 @@ export async function assembleRoleplayChatPrompt(history, snapshot, material, wo
         if (content && ['worldInfoBefore', 'worldInfoAfter'].includes(item.identifier) && controls.wi_format?.trim()) {
             content = controls.wi_format.replaceAll('{0}', content);
         }
-        const prompt = { ...saved, role, content: transformPrompt(item.identifier, render(content ?? '', original)), injection_depth: saved.injection_depth ?? 4,
-            injection_order: saved.injection_order ?? 100 };
-        if (!Number.isSafeInteger(prompt.injection_depth) || prompt.injection_depth < 0 || prompt.injection_depth > 10000
-            || !Number.isSafeInteger(prompt.injection_order)) fail('A saved depth prompt is invalid.');
-        return [prompt];
+        const resolvedContent = content ?? '';
+        if (typeof resolvedContent !== 'string') fail('A saved Chat Completion prompt has invalid content.');
+        const injection_depth = saved.injection_depth ?? 4;
+        const injection_order = saved.injection_order ?? 100;
+        if (!Number.isSafeInteger(injection_depth) || injection_depth < 0 || injection_depth > 10000
+            || !Number.isSafeInteger(injection_order)) fail('A saved depth prompt is invalid.');
+        return [{
+            passthrough: false,
+            identifier: item.identifier,
+            saved,
+            role,
+            content: resolvedContent,
+            original,
+            injection_depth,
+            injection_order,
+        }];
     });
+    const renderEntry = entry => ({
+        ...entry.saved,
+        role: entry.role,
+        content: transformPrompt(entry.identifier, render(entry.content, entry.original)),
+        injection_depth: entry.injection_depth,
+        injection_order: entry.injection_order,
+    });
+    const setsVariables = entry => !entry.passthrough && (
+        promptSetsVariables(entry.content)
+        || (typeof entry.original === 'string' && /{{\s*original\s*}}/i.test(entry.content) && promptSetsVariables(entry.original))
+    );
+    // Prompts that set variables are filled in first, so a prompt higher in the list
+    // reads this reply's {{getvar}} values instead of the ones saved by the last reply.
+    const prepared = entries.map(entry => setsVariables(entry) ? renderEntry(entry) : null);
+    const prompts = entries.map((entry, index) => entry.passthrough ? entry.prompt : prepared[index] ?? renderEntry(entry));
     const extensions = buildRoleplayPromptExtensions(snapshot, worldInfo, render, contributions);
     for (const prompt of extensions) prompt.content = transformPrompt(prompt.key, prompt.content);
     if (memory?.enabled && !prompts.some(prompt => prompt.identifier === 'chatHistory')) {
