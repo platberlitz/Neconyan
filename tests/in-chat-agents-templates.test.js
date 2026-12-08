@@ -1438,6 +1438,9 @@ describe('in-chat agent bundled templates', () => {
         expect(actionAndBody).toContain('a cat wagging its tail happily');
         expect(actionAndBody).toContain('a bunny\'s short tail wrapping a wrist');
         expect(actionAndBody).toContain('the characters\' current positions');
+        expect(actionAndBody).toContain('never another species\' motion or a longer tail');
+        expect(actionAndBody).toContain('never wagging, swinging or thumping');
+        expect(actionAndBody).toContain('a bunny\'s short tail only twitches or flicks, never curling or lying along a surface');
         expect(proofreader.prompt).toContain('17. Generic atmosphere');
     });
 
