@@ -46,6 +46,7 @@ import { applyImportedCharacterPurrks } from '../purrks.js';
 import { decodeServerImage } from '../media-codecs.js';
 import { getCharacterChatName, getCharacterNickname, normalizeCharacterNickname } from '../character-names.js';
 import { defaultSpriteFolderName } from '../../public/scripts/extensions/expressions/sprite-folder.js';
+import { CHARACTER_CAST_EXTENSION_KEY, isUnknownCastVersion, normalizeCharacterCast } from '../../public/scripts/character-cast.js';
 import { createEntityDateAdded, ensureEntityDateAdded, prepareEntityDateAddedMove, reconcileEntityDateAdded, removeEntityDateAdded, ENTITY_DATE_ADDED_FILE } from '../entity-date-added.js';
 import { getEntityLastChat, prepareEntityLastChatMove, readEntityLastChats, removeEntityLastChat, setEntityLastChat } from '../entity-last-chat.js';
 import {
@@ -1174,6 +1175,31 @@ function applyUnsetSentinels(target, update, prefix = '') {
     }
 }
 
+/**
+ * Cleans a cast sent to merge-attributes in place. A cast with no usable member becomes the
+ * unset sentinel so the key is removed; a cast from a newer format is kept as sent.
+ * @param {object} update Merge update, already cloned.
+ * @param {string} selfAvatar File name of the card being updated.
+ * @returns {object|null} Cast value that replaces the stored one, or null when the update
+ *   does not set a cast.
+ */
+function prepareCastUpdate(update, selfAvatar) {
+    const extensions = update?.data?.extensions;
+    if (!extensions || typeof extensions !== 'object' || !Object.hasOwn(extensions, CHARACTER_CAST_EXTENSION_KEY)) {
+        return null;
+    }
+    const value = extensions[CHARACTER_CAST_EXTENSION_KEY];
+    if (value === EXTENSION_UNSET_VALUE) {
+        return null;
+    }
+    if (isUnknownCastVersion(value)) {
+        return structuredClone(value);
+    }
+    const cast = normalizeCharacterCast(value, { selfAvatar });
+    extensions[CHARACTER_CAST_EXTENSION_KEY] = cast ?? EXTENSION_UNSET_VALUE;
+    return cast;
+}
+
 export async function mergeCharacterUpdate(avatarPath, avatar, updateData, request, shouldSkip = () => false) {
     const pngStringData = await readCharacterData(avatarPath);
 
@@ -1206,11 +1232,16 @@ export async function mergeCharacterUpdate(avatarPath, avatar, updateData, reque
         _.unset(update, 'nickname');
     }
     _.unset(character, 'json_data');
+    const castUpdate = prepareCastUpdate(update, avatar);
 
     const beforeMerge = structuredClone(character);
     character = deepMerge(character, update);
     applyUnsetSentinels(character, update);
     deleteUnsetSentinels(character);
+    if (castUpdate) {
+        // A cast replaces the stored one whole, so dropped members and aliases stay dropped.
+        _.set(character, ['data', 'extensions', CHARACTER_CAST_EXTENSION_KEY], castUpdate);
+    }
     if (character.data && Object.hasOwn(character.data, 'nickname')) {
         const trimmedNickname = normalizeCharacterNickname(character.data.nickname);
         if (trimmedNickname) {
@@ -1375,6 +1406,7 @@ const calculateDataSize = (data) => {
 export const toShallow = (character) => {
     const nickname = getCharacterNickname(character);
     const homeCharacterMetadata = homeCharacterMetadataFromCard(character);
+    const cast = normalizeCharacterCast(character.data?.extensions?.[CHARACTER_CAST_EXTENSION_KEY], { selfAvatar: character.avatar ?? null });
     return {
         shallow: true,
         name: character.name,
@@ -1404,6 +1436,7 @@ export const toShallow = (character) => {
                 ...(homeCharacterMetadata ? {
                     neconyan_home_character: { id: homeCharacterMetadata.id },
                 } : {}),
+                ...(cast ? { [CHARACTER_CAST_EXTENSION_KEY]: cast } : {}),
             },
         },
     };
@@ -1619,9 +1652,10 @@ function defaultCharacterChatName(name) {
  * Format character data to Spec V2 format.
  * @param {object} data Character data
  * @param {import('../users.js').UserDirectoryList} directories User directories
+ * @param {string|null} [selfAvatar] File name of the card, so its cast cannot link to itself
  * @returns
  */
-export function charaFormatData(data, directories) {
+export function charaFormatData(data, directories, selfAvatar = data?.avatar_url ?? null) {
     // This is supposed to save all the foreign keys that ST doesn't care about
     const char = tryParse(data.json_data) || {};
 
@@ -1725,12 +1759,40 @@ export function charaFormatData(data, directories) {
             const extensions = JSON.parse(data.extensions);
             // Deep merge the extensions object
             _.set(char, 'data.extensions', deepMerge(char.data.extensions, extensions));
+            if (extensions && typeof extensions === 'object' && Object.hasOwn(extensions, CHARACTER_CAST_EXTENSION_KEY)) {
+                // A submitted cast replaces the stored one whole, so removed members stay removed.
+                char.data.extensions[CHARACTER_CAST_EXTENSION_KEY] = structuredClone(extensions[CHARACTER_CAST_EXTENSION_KEY]);
+            }
         } catch {
             console.warn(`Failed to parse extensions JSON: ${data.extensions}`);
         }
     }
 
+    normalizeCardCast(char, selfAvatar);
     return char;
+}
+
+/**
+ * Cleans the card's cast in place, removing it when no member survives. A cast from a newer
+ * format is left untouched.
+ * @param {object} char Character card
+ * @param {string|null|undefined} selfAvatar File name of the card itself
+ */
+function normalizeCardCast(char, selfAvatar) {
+    const extensions = char?.data?.extensions;
+    if (!extensions || typeof extensions !== 'object' || !Object.hasOwn(extensions, CHARACTER_CAST_EXTENSION_KEY)) {
+        return;
+    }
+    const value = extensions[CHARACTER_CAST_EXTENSION_KEY];
+    if (isUnknownCastVersion(value)) {
+        return;
+    }
+    const cast = normalizeCharacterCast(value, { selfAvatar: typeof selfAvatar === 'string' ? selfAvatar : null });
+    if (cast) {
+        extensions[CHARACTER_CAST_EXTENSION_KEY] = cast;
+    } else {
+        delete extensions[CHARACTER_CAST_EXTENSION_KEY];
+    }
 }
 
 /**
@@ -2312,7 +2374,6 @@ router.post('/create', getFileNameValidationFunction('file_name'), async functio
         const sanitizedName = sanitize(rawName);
         request.body.ch_name = rawName;
 
-        const char = JSON.stringify(charaFormatData(request.body, request.user.directories));
         const requestedInternalName = typeof request.body.file_name === 'string' ? sanitize(request.body.file_name) : '';
         if (request.body.file_name && !requestedInternalName) {
             return response.sendStatus(400);
@@ -2322,6 +2383,7 @@ router.post('/create', getFileNameValidationFunction('file_name'), async functio
             return response.sendStatus(400);
         }
         const avatarName = `${internalName}.png`;
+        const char = JSON.stringify(charaFormatData(request.body, request.user.directories, avatarName));
         const chatsPath = path.join(request.user.directories.chats, internalName);
 
         if (!fs.existsSync(chatsPath)) fs.mkdirSync(chatsPath);

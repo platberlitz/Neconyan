@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, test } from '@jest/globals';
+import archiver from 'archiver';
 import express from 'express';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -15,6 +16,7 @@ import '../src/fetch-patch.js';
 import { AVATAR_HEIGHT, AVATAR_WIDTH } from '../src/constants.js';
 import { Jimp } from '../src/jimp.js';
 import { setConfigFilePath } from '../src/util.js';
+import { write as writeCard } from '../src/character-card-parser.js';
 import encode from '../src/png/encode.js';
 import { convertCharacterBookEntry } from '../public/scripts/world-info-character-book-entry.js';
 
@@ -55,6 +57,9 @@ describe('character card metadata preservation', () => {
                 profile: { handle: 'card-metadata-test-user' },
                 directories,
             };
+            if (typeof request.body?.upload === 'string') {
+                request.file = { destination: tempRoot, filename: request.body.upload, originalname: request.body.upload };
+            }
             next();
         });
         app.use('/api/characters', charactersRouter);
@@ -262,6 +267,56 @@ describe('character card metadata preservation', () => {
             expect(fs.readFileSync(worldPath, 'utf8')).toBe(worldBefore);
         });
     }
+
+    test('keeps a cast with aliases through PNG, JSON and CharX import and export', async () => {
+        for (const method of ['error', 'info', 'log', 'warn']) jest.spyOn(console, method).mockImplementation(() => {});
+        const cast = {
+            version: 1,
+            members: [
+                { name: 'Mira', avatar: 'Mira.png', aliases: ['Captain', 'Mi'] },
+                { name: 'Jun', avatar: null },
+            ],
+        };
+        const data = { name: 'Crew', description: 'Two cats.', extensions: { foreign: { kept: true }, neconyan_cast: cast } };
+        const cardJson = JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', name: 'Crew', description: 'Two cats.', data });
+        await createAlice();
+        const image = fs.readFileSync(path.join(directories.characters, 'Alice.png'));
+        const charx = await zip({ 'card.json': JSON.stringify({ spec: 'chara_card_v3', spec_version: '3.0', data }) });
+
+        const imported = [];
+        for (const [fileType, bytes] of [['png', writeCard(image, cardJson)], ['json', cardJson], ['charx', charx]]) {
+            imported.push(await importCard(fileType, bytes));
+        }
+        expect(new Set(imported).size).toBe(3);
+
+        for (const fileName of imported) {
+            const saved = decodeCardChunks(fs.readFileSync(path.join(directories.characters, `${fileName}.png`)));
+            expect(saved.map(chunk => chunk.keyword)).toEqual(['chara', 'ccv3']);
+            for (const { card } of saved) {
+                expect(card.data.extensions.neconyan_cast).toEqual(cast);
+                expect(card.data.extensions.foreign).toEqual({ kept: true });
+            }
+
+            const exportedJson = await postJson('/api/characters/export', { avatar_url: `${fileName}.png`, format: 'json' });
+            expect(exportedJson.status).toBe(200);
+            const jsonText = await exportedJson.text();
+            expect(JSON.parse(jsonText).data.extensions.neconyan_cast).toEqual(cast);
+
+            const exportedPng = await postJson('/api/characters/export', { avatar_url: `${fileName}.png`, format: 'png' });
+            expect(exportedPng.status).toBe(200);
+            const pngBytes = Buffer.from(await exportedPng.arrayBuffer());
+            for (const { card } of decodeCardChunks(pngBytes)) {
+                expect(card.data.extensions.neconyan_cast).toEqual(cast);
+            }
+
+            for (const [fileType, bytes] of [['png', pngBytes], ['json', jsonText]]) {
+                const reimported = await importCard(fileType, bytes);
+                for (const { card } of decodeCardChunks(fs.readFileSync(path.join(directories.characters, `${reimported}.png`)))) {
+                    expect(card.data.extensions.neconyan_cast).toEqual(cast);
+                }
+            }
+        }
+    }, 60_000);
 
     test('updates the original card when its filename stem contains .png', async () => {
         jest.spyOn(console, 'error').mockImplementation(() => {});
@@ -497,6 +552,26 @@ describe('character card metadata preservation', () => {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body),
         });
+    }
+
+    let uploadSequence = 0;
+    async function importCard(fileType, bytes) {
+        const upload = `upload-${uploadSequence++}`;
+        fs.writeFileSync(path.join(tempRoot, upload), bytes);
+        const response = await postJson('/api/characters/import', { upload, file_type: fileType });
+        expect(response.status).toBe(200);
+        const result = await response.json();
+        expect(result.error).toBeUndefined();
+        return result.file_name;
+    }
+
+    async function zip(entries) {
+        const archive = archiver('zip');
+        const chunks = [];
+        archive.on('data', chunk => chunks.push(chunk));
+        for (const [name, bytes] of Object.entries(entries)) archive.append(bytes, { name });
+        await archive.finalize();
+        return Buffer.concat(chunks);
     }
 
     async function getCharacter(avatarUrl) {

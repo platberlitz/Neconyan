@@ -167,7 +167,7 @@ function setup() {
         callGenericPopup: async () => '', POPUP_TYPE: {}, Popup: { show: { text: jest.fn(async () => {}) } }, POPUP_RESULT: {},
         getCharaFilename: (_, { manualAvatarKey }) => manualAvatarKey, renameTagKey() {},
         world_info: {}, extension_settings: { note: {} }, active_character: 'cat.png',
-        delay: async () => {}, getCharacterNickname: () => '', renameGroupMember: async () => {},
+        delay: async () => {}, getCharacterNickname: () => '', renameGroupMember: async () => {}, relinkCastMembers: async () => {},
         renamePastChats: async () => {}, location: { reload: jest.fn() },
         reloadCurrentChat: async () => {
             generation++;
