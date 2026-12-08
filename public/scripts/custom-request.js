@@ -1,4 +1,5 @@
 import { classifyGenerationOutcome, providerBlockedError, streamCompletionSignal } from './generation-outcome.js';
+import { PREFILL_SKIPPED_EVENT, PREFILL_SKIPPED_FIELD, assistantPrefillWasSkipped } from './assistant-prefill.js';
 import { getPresetManager } from './preset-manager.js';
 import { extractJsonFromData, extractMessageFromData, getGenerateUrl, getRequestHeaders, name1, name2, normalizeContentText, substituteParams } from '../script.js';
 import { getTextGenServer, createTextGenGenerationData, textgenerationwebui_settings } from './textgen-settings.js';
@@ -440,6 +441,7 @@ export class ChatCompletionService {
                 }),
                 lengthLimited: isGenerationLengthFinish(json),
             };
+            if (assistantPrefillWasSkipped(json)) result.assistant_prefill_skipped = true;
             // Try parse JSON
             if (data.json_schema) {
                 result.content = JSON.parse(extractJsonFromData(json, { mainApi: this.TYPE, chatCompletionSource: data.chat_completion_source }));
@@ -478,6 +480,7 @@ export class ChatCompletionService {
                 if (chatFailure.request) chatFailure.request.received = text;
                 tryParseStreamingError(response, rawData, { quiet: true, failure: chatFailure });
                 const parsed = JSON.parse(rawData);
+                if (value.type === PREFILL_SKIPPED_EVENT || parsed?.[PREFILL_SKIPPED_FIELD] === true) state.assistantPrefillSkipped = true;
                 completed ||= streamCompletionSignal(parsed);
                 if (isGenerationLengthFinish(parsed)) state.finishReason = 'length';
                 const blocked = classifyGenerationOutcome(parsed);

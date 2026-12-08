@@ -553,7 +553,7 @@ test('a round table searches once, cites numbered sources and saves compact meta
         assert.match(options.messages[searchIndex].content, /\[2\] Two/);
         assert.match(options.messages[searchIndex + 1].content, /untrusted evidence/);
         assert.equal(options.messages.at(-2).content, '  What   is\nNova hiding?  ');
-        assert.deepEqual(options.messages.at(-1), { role: 'assistant', content: `${options.characterName}: ` });
+        assert.deepEqual(options.messages.at(-1), { role: 'assistant', content: `${options.characterName}: `, prefill: true });
         assert.match(options.macroEnvironment.evaluate(options.messages[searchIndex].content), /\[1\] One/);
     }
     const reply = a.read(SOURCE).sessions[0].messages.at(-1);

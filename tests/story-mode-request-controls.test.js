@@ -167,6 +167,8 @@ function makeRuntime({ api = 'openai', model = 'gpt-4o', stream = false, buffer 
         filterGroupPromptMessages: messages => messages, getGroupMessageAudience: () => null, isGroupNarratorActive: () => false,
         substituteParams: value => value, baseChatReplace: value => value,
         extractMessageBias: () => '', getEffectivePromptBias: () => '',
+        PREFILL_SKIPPED_FIELD: 'assistant_prefill_skipped', PREFILL_SKIPPED_EVENT: 'neconyan_assistant_prefill_skipped',
+        showAssistantPrefillSkippedToast: jest.fn(),
         shiftDownByOne: value => value - 1, shiftUpByOne: value => value + 1,
         adjustNovelInstructionPrompt: value => value,
         getAllExtensionPrompts: async () => '', getFriendlyTokenizerName: () => ({ tokenizerName: 'test' }),
@@ -197,7 +199,7 @@ function makeRuntime({ api = 'openai', model = 'gpt-4o', stream = false, buffer 
         Stopwatch: class { async tick(callback) { await callback(); } },
         getStreamingUpdateInterval: value => value,
         delay: async () => {},
-        toastr: { error: jest.fn(), warning: jest.fn() }, t: strings => strings.join(''),
+        toastr: { error: jest.fn(), warning: jest.fn(), info: jest.fn() }, t: strings => strings.join(''),
         REVERSE_PROXY_SUPPORTED_SOURCES: [], openai_max_stop_strings: 4,
         ToolManager: {
             RECURSE_LIMIT: 5, isToolCallingSupported: () => false, canPerformToolCalls: () => false,

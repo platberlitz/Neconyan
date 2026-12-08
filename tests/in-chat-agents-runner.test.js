@@ -13195,7 +13195,7 @@ describe('in-chat agent post-processing runner', () => {
         generateRaw.mockResolvedValue('Visible answer');
         const { requestPromptTransform } = await import('../public/scripts/extensions/in-chat-agents/agent-runner.js');
         const result = await requestPromptTransform({ id: 'helper' }, [{ role: 'user', content: 'Task' }], 100);
-        expect(generateRaw.mock.calls[0][0].prompt.at(-1)).toEqual({ role: 'assistant', content: globalSettings.kimiPartialPrefill, partial: true });
+        expect(generateRaw.mock.calls[0][0].prompt.at(-1)).toEqual({ role: 'assistant', content: globalSettings.kimiPartialPrefill, partial: true, prefill: true });
         expect(result.output).toBe('Visible answer');
     });
 
@@ -13211,7 +13211,7 @@ describe('in-chat agent post-processing runner', () => {
         const messages = [{ role: 'user', content: 'Task' }];
         const result = await requestPromptTransform({ id: 'helper', connectionProfile: 'primary' }, messages, 100);
         expect(connectionManagerRequestService.sendRequest.mock.calls[0][1]).toEqual(messages);
-        expect(connectionManagerRequestService.sendRequest.mock.calls[1][1].at(-1)).toEqual({ role: 'assistant', content: 'Answer: ', partial: true });
+        expect(connectionManagerRequestService.sendRequest.mock.calls[1][1].at(-1)).toEqual({ role: 'assistant', content: 'Answer: ', partial: true, prefill: true });
         expect(result.output).toBe('Answer: Done');
     });
 
@@ -13226,11 +13226,23 @@ describe('in-chat agent post-processing runner', () => {
         const messages = [{ role: 'user', content: 'Task' }];
         const result = await requestPromptTransform({ id: 'helper', connectionProfile: 'kimi' }, messages, 100);
         expect(connectionManagerRequestService.sendRequest.mock.calls[0][1].at(-1)).toEqual({
-            role: 'assistant', content: globalSettings.kimiPartialPrefill, partial: true,
+            role: 'assistant', content: globalSettings.kimiPartialPrefill, partial: true, prefill: true,
         });
         expect(result.output).toBe('Answer: Done');
         await requestPromptTransform({ id: 'helper', connectionProfile: 'kimi', modelOverride: 'other-model' }, messages, 100);
         expect(connectionManagerRequestService.sendRequest.mock.calls[1][1]).toEqual(messages);
+    });
+
+    test('does not join a skipped Kimi partial prefill back onto an Agent reply', async () => {
+        usePromptTransformPostAgent();
+        globalSettings.kimiPartialPrefill = '<think>Check the instructions.</think>Answer: ';
+        connectionManagerRequestService = {
+            getProfile: jest.fn(() => ({ name: 'Kimi', model: 'kimi-k3.1-pro' })),
+            sendRequest: jest.fn(async () => ({ content: 'Fresh answer', assistant_prefill_skipped: true })),
+        };
+        const { requestPromptTransform } = await import('../public/scripts/extensions/in-chat-agents/agent-runner.js');
+        const result = await requestPromptTransform({ id: 'helper', connectionProfile: 'kimi' }, [{ role: 'user', content: 'Task' }], 100);
+        expect(result.output).toBe('Fresh answer');
     });
 
     test('appends global helper prefill messages to profile prompt-transform requests', async () => {
@@ -13287,7 +13299,7 @@ Helper context.`;
         await eventSource.emit(eventTypes.MESSAGE_RECEIVED, 0, 'normal');
 
         const sentPrompt = generateRaw.mock.calls[0][0].prompt;
-        expect(sentPrompt.at(-1)).toEqual({ role: 'assistant', content: 'Begin here' });
+        expect(sentPrompt.at(-1)).toEqual({ role: 'assistant', content: 'Begin here', prefill: true });
         expect(sentPrompt).not.toEqual(expect.arrayContaining([
             expect.objectContaining({ content: 'Return only the requested transformed text.' }),
         ]));
@@ -13307,7 +13319,7 @@ Helper context.`;
 
         await eventSource.emit(eventTypes.MESSAGE_RECEIVED, 0, 'normal');
 
-        expect(generateRaw.mock.calls[0][0].prompt.at(-1)).toEqual({ role: 'assistant', content: '<think>\nI am going to plan now' });
+        expect(generateRaw.mock.calls[0][0].prompt.at(-1)).toEqual({ role: 'assistant', content: '<think>\nI am going to plan now', prefill: true });
         expect(chat[0].mes).toBe('Direct rewrite');
     });
 

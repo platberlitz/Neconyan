@@ -13,7 +13,8 @@ describe('helper prefill role blocks', () => {
     test.each(['kimi-k3', 'moonshot/kimi-k3.1', 'kimi-k3.1-pro', '[kimi]kimi-k3', '[kimi] kimi-k3.1-pro'])('keeps the partial continuation last for %s', model => {
         const messages = [{ role: 'system', content: 'Rules' }, { role: 'user', content: 'Task' }];
         const result = prepareHelperPartialPrefill(messages, '<think>Check carefully.</think>Answer: ', model);
-        expect(result.messages.at(-1)).toEqual({ role: 'assistant', content: '<think>Check carefully.</think>Answer: ', partial: true });
+        // The partial continuation is a prefill, so it is marked for the server like every other one.
+        expect(result.messages.at(-1)).toEqual({ role: 'assistant', content: '<think>Check carefully.</think>Answer: ', partial: true, prefill: true });
         expect(result.reply).toBe('Answer: ');
         expect(messages).toHaveLength(2);
         expect(joinHelperPartialPrefill('Yes', result.reply)).toBe('Answer: Yes');
@@ -94,11 +95,20 @@ Keep this context.
         const baseMessages = [{ role: 'system', content: 'Base prompt.' }];
         const result = appendHelperPrefillMessages(baseMessages, '[assistant]\nStart');
 
+        // An assistant helper message is a prefill and carries the marker the server checks.
         expect(result).toEqual([
             { role: 'system', content: 'Base prompt.' },
-            { role: 'assistant', content: 'Start' },
+            { role: 'assistant', content: 'Start', prefill: true },
         ]);
         expect(baseMessages).toEqual([{ role: 'system', content: 'Base prompt.' }]);
+    });
+
+    test('marks only the assistant blocks the model is asked to continue', () => {
+        const result = appendHelperPrefillMessages([], '[assistant]\nAlice starts\n\n[user]\nBob answers\n\n[assistant]\nAlice continues\n\n[assistant]\nand so on');
+
+        // An assistant block followed by another role is context, not a prefill.
+        expect(result.map(message => message.prefill === true)).toEqual([false, false, true, true]);
+        expect(appendHelperPrefillMessages([], '[assistant]\nStart\n\n[user]\nGo on').some(message => message.prefill)).toBe(false);
     });
 
     test('serializes role blocks for prompt-only helpers', () => {

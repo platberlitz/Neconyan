@@ -1,3 +1,4 @@
+import { markAssistantPrefill } from '../assistant-prefill.js';
 import { isKimiK3Model } from '../openai-model-capabilities.js';
 
 const ROLE_HEADER_RE = /^\s*\[(system|user|assistant)\]\s*$/i;
@@ -64,7 +65,12 @@ export function appendHelperPrefillMessages(messages, prefillText = '') {
         return baseMessages;
     }
 
-    return [...baseMessages, ...prefillMessages];
+    // Only the assistant messages at the very end are a prefill the model is asked to continue, so
+    // the server leaves them out when the model cannot. An assistant message followed by a user or
+    // system block is ordinary context and stays.
+    let trailing = prefillMessages.length;
+    while (trailing > 0 && prefillMessages[trailing - 1].role === 'assistant') trailing--;
+    return [...baseMessages, ...prefillMessages.map((message, index) => message.role === 'assistant' && index >= trailing ? markAssistantPrefill(message) : message)];
 }
 
 /**
@@ -93,7 +99,7 @@ export function prepareHelperPartialPrefill(messages, value, model) {
     if (!text.trim() || !isKimiK3Model(model)) return { messages, reply: '', active: false };
     const thinking = text.match(/^\s*<think>[\s\S]*?(?:<\/think>|$)/i);
     const reply = thinking ? text.slice(thinking[0].length).trimStart() : text;
-    return { messages: [...messages, { role: 'assistant', content: text, partial: true }], reply, active: true };
+    return { messages: [...messages, markAssistantPrefill({ role: 'assistant', content: text, partial: true })], reply, active: true };
 }
 
 const REASONING_TAG_RE = /<(\/?)(think|thinking|thought|reasoning)>/gi;

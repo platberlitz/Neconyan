@@ -18,6 +18,7 @@ import { parse as parseCharacterCard } from '../character-card-parser.js';
 import { getCharacterDisplayName, getCharacterNickname } from '../character-names.js';
 import { recoverFileWriteSync } from '../util.js';
 import { handleChatCompletionsGenerate } from './backends/chat-completions.js';
+import { PREFILL_SKIPPED_FIELD, withAssistantPrefillSkipped } from '../../public/scripts/assistant-prefill.js';
 import { handleTextCompletionsGenerate } from './backends/text-completions.js';
 import {
     DEFAULT_SETTINGS,
@@ -709,6 +710,8 @@ export async function runBackendRequest(request, handler, payload, { signal, fet
 
     const body = payload.stream === true ? parseUnstreamedReply(capture.body) : capture.body;
     if (classifyGenerationOutcome(body)) return body;
+    // Neconyan: a reply the handler produced without the assistant prefill carries the notice, so the caller does not join it back.
+    if (generationRequest.assistantPrefillSkipped && body && typeof body === 'object' && !body[PREFILL_SKIPPED_FIELD]) Object.assign(body, withAssistantPrefillSkipped(body));
     if (capture.statusCode >= 400 || body?.error) {
         const reportedStatus = capture.statusCode >= 400 ? capture.statusCode : body?.status;
         const status = getSafeConversationGenerationStatus(reportedStatus);

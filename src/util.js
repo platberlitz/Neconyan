@@ -23,6 +23,10 @@ import { getResumableGeneration } from './resumable-generations.js';
 import { isBunRuntime } from './runtime.js';
 import { isClientResponse, isEventStreamContentType, setEventStreamHeaders, startSseKeepAlive } from './sse-keep-alive.js';
 
+// Kept in step with assistantPrefillSkippedFrame() in public/scripts/assistant-prefill.js (pinned by tests/assistant-prefill.node.js):
+// server start-up loads this file from a copy of src/ alone, so it cannot import from public/.
+const ASSISTANT_PREFILL_SKIPPED_FRAME = 'event: neconyan_assistant_prefill_skipped\ndata: {"assistant_prefill_skipped":true}\n\n';
+
 const DEFAULT_STREAMING_CONNECTION_POLLING_INTERVAL_MS = 150;
 
 /**
@@ -1467,6 +1471,12 @@ export async function forwardFetchResponse(from, to, request = null, onDisconnec
     if (eventStream) {
         // Set before the first write so a resumable reply records and replays it as an event stream.
         setEventStreamHeaders(to, String(providerContentType).trim());
+    }
+
+    // Neconyan: a reply generated without the assistant prefill says so first, so the browser never prepends it.
+    if (request?.assistantPrefillSkipped && !request.assistantPrefillSkipAnnounced) {
+        request.assistantPrefillSkipAnnounced = true;
+        to.write(ASSISTANT_PREFILL_SKIPPED_FRAME);
     }
 
     const resumableGeneration = getResumableGeneration(request);

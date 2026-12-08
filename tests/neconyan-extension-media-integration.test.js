@@ -11,6 +11,7 @@ import { buildTextAIRequestMessages } from '../public/scripts/extensions/quick-i
 import { MAX_IMAGE_BYTES } from '../public/scripts/extensions/quick-image-gen/lib/security.js';
 import { coerceSettingsFieldValue } from '../public/scripts/extensions/quick-image-gen/lib/settings-transfer.js';
 import { getCharacterChatName, getCharacterDisplayName } from '../public/scripts/character-names.js';
+import { assistantPrefillWasSkipped } from '../public/scripts/assistant-prefill.js';
 
 const capabilityRegistryKey = Symbol.for('neconyan.extensionCapabilities');
 const qigSource = readFileSync(fileURLToPath(new URL('../public/scripts/extensions/quick-image-gen/index.js', import.meta.url)), 'utf8');
@@ -60,6 +61,7 @@ function createQigContext(values = {}) {
         clearTimeout,
         getCharacterChatName,
         getCharacterDisplayName,
+        assistantPrefillWasSkipped,
         setTimeout,
         ...values,
     });
@@ -362,7 +364,7 @@ describe('Conversation extension media integration', () => {
                 { role: 'system', content: 'system context' },
                 { role: 'system', content: 'instruction' },
                 ...history,
-                { role: 'assistant', content: 'prefix' },
+                { role: 'assistant', content: 'prefix', prefill: true },
             ],
         }));
         expect(context.getContext).not.toHaveBeenCalled();

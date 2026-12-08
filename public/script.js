@@ -9181,7 +9181,7 @@ class StreamingProcessor {
                     isContinue: false,
                     displayIncompleteSentences: true,
                     stoppingStrings: this.stoppingStrings,
-                    includeUserPromptBias: !this.structuredPrefills?.[i + 1],
+                    includeUserPromptBias: !this.structuredPrefills?.[i + 1] && !this.assistantPrefillSkipped,
                 });
             }
         }
@@ -9192,7 +9192,7 @@ class StreamingProcessor {
             isContinue: isContinue,
             displayIncompleteSentences: allowStopped || !isFinal || this.finishReason === 'length' || Boolean(this.outcome),
             stoppingStrings: this.stoppingStrings,
-            includeUserPromptBias: !this.structuredPrefill,
+            includeUserPromptBias: !this.structuredPrefill && !this.assistantPrefillSkipped,
         });
 
         if (isImpersonate) {
@@ -9518,7 +9518,7 @@ class StreamingProcessor {
             await saveReply({
                 type: this.type === 'continue' ? 'appendFinal' : this.type,
                 getMessage: cleanUpMessage({ getMessage: text, isContinue: this.type === 'continue', displayIncompleteSentences: true,
-                    includeUserPromptBias: !this.structuredPrefill }),
+                    includeUserPromptBias: !this.structuredPrefill && !this.assistantPrefillSkipped }),
                 fromStreaming: true,
                 reasoning: this.reasoningHandler.reasoning,
                 imageUrls: this.images,
@@ -9606,6 +9606,7 @@ class StreamingProcessor {
                 this.reasoningSignature = state?.signature ?? null;
                 this.reasoningTokens = state?.reasoning_tokens ?? 0;
                 this.structuredPrefill = state?.structuredPrefill ?? this.structuredPrefill;
+                this.assistantPrefillSkipped = state?.assistantPrefillSkipped ?? this.assistantPrefillSkipped;
                 this.structuredPrefills = state?.structuredPrefills ?? this.structuredPrefills;
                 if (this.swipes) this.swipes.structuredPrefills = this.structuredPrefills;
                 if (reachedLimit) {
@@ -9691,6 +9692,7 @@ class StreamingProcessor {
                 this.reasoningSignature = state?.signature ?? null;
                 this.reasoningTokens = state?.reasoning_tokens ?? 0;
                 this.structuredPrefill = state?.structuredPrefill ?? this.structuredPrefill;
+                this.assistantPrefillSkipped = state?.assistantPrefillSkipped ?? this.assistantPrefillSkipped;
                 this.structuredPrefills = state?.structuredPrefills ?? this.structuredPrefills;
                 if (this.swipes) this.swipes.structuredPrefills = this.structuredPrefills;
                 await eventSource.emit(event_types.STREAM_TOKEN_RECEIVED, this.result);
@@ -11969,7 +11971,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                         else if (shouldBufferOutput) {
                             await saveReply({ type: isContinue ? 'appendFinal' : type,
                                 getMessage: cleanUpMessage({ getMessage: (isContinue ? continue_mag : '') + partial, isContinue, displayIncompleteSentences: true,
-                                    includeUserPromptBias: !activeStreamingProcessor.structuredPrefill }),
+                                    includeUserPromptBias: !activeStreamingProcessor.structuredPrefill && !activeStreamingProcessor.assistantPrefillSkipped }),
                                 structuredPrefill: activeStreamingProcessor.structuredPrefill,
                                 reasoning: activeStreamingProcessor.reasoningHandler.reasoning,
                                 reasoningUnclosed: activeStreamingProcessor.reasoningHandler.hasUnclosedInlineReasoning,
@@ -11995,7 +11997,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                         isImpersonate: isImpersonate,
                         isContinue: isContinue,
                         displayIncompleteSentences: activeStreamingProcessor.finishReason === 'length',
-                        includeUserPromptBias: !activeStreamingProcessor.structuredPrefill,
+                        includeUserPromptBias: !activeStreamingProcessor.structuredPrefill && !activeStreamingProcessor.assistantPrefillSkipped,
                     });
 
                     const isReasoningOnlyStream = !getMessage.trim() && !!(activeStreamingProcessor.reasoningHandler.reasoning || activeStreamingProcessor.pendingReasoning);
@@ -12072,7 +12074,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                                 isImpersonate: isImpersonate,
                                 isContinue: isContinue,
                                 displayIncompleteSentences: activeStreamingProcessor.finishReason === 'length',
-                                includeUserPromptBias: !activeStreamingProcessor.structuredPrefill,
+                                includeUserPromptBias: !activeStreamingProcessor.structuredPrefill && !activeStreamingProcessor.assistantPrefillSkipped,
                             });
 
                             const saveReplyType = originalType !== 'continue' ? type : 'appendFinal';
@@ -12205,6 +12207,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             //const getData = await response.json();
             let getMessage = extractMessageFromData(data);
             const structuredPrefill = data.choices?.[0]?.structured_prefill;
+            const assistantPrefillSkipped = Boolean(data.assistant_prefill_skipped);
             let title = extractTitleFromData(data);
             let reasoning = extractReasoningFromData(data);
             let imageUrls = extractImagesFromData(data);
@@ -12215,7 +12218,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                 if (!getMessage.trim()) await restoreBlockedAttempt();
                 else if (type !== 'quiet' && !isImpersonate) {
                     await saveReply({ type: originalType === 'continue' ? 'appendFinal' : type,
-                        getMessage: cleanUpMessage({ getMessage: (isContinue ? continue_mag : '') + getMessage, isContinue, displayIncompleteSentences: true, includeUserPromptBias: !structuredPrefill }),
+                        getMessage: cleanUpMessage({ getMessage: (isContinue ? continue_mag : '') + getMessage, isContinue, displayIncompleteSentences: true, includeUserPromptBias: !structuredPrefill && !assistantPrefillSkipped }),
                         structuredPrefill,
                         title, reasoning, generationContext: agentGenerationContext, generationOutcome, isCurrent,
                         swipes: extractMultiSwipes(data, type), choiceOutcomes: Object.fromEntries((data.choices ?? []).map((choice, index) => [choice.index ?? index, classifyGenerationOutcome(data, choice.index ?? index)])) });
@@ -12250,7 +12253,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                 isImpersonate: isImpersonate,
                 isContinue: isContinue,
                 displayIncompleteSentences: limitedOutput.limited,
-                includeUserPromptBias: !structuredPrefill,
+                includeUserPromptBias: !structuredPrefill && !assistantPrefillSkipped,
             });
 
 
@@ -12281,7 +12284,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                 isImpersonate: isImpersonate,
                 isContinue: isContinue,
                 displayIncompleteSentences: displayIncomplete || limitedOutput.limited,
-                includeUserPromptBias: !structuredPrefill,
+                includeUserPromptBias: !structuredPrefill && !assistantPrefillSkipped,
             });
 
             const interceptResult = await applyMainGenerationOutputInterceptors({
@@ -12305,7 +12308,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                 isImpersonate: isImpersonate,
                 isContinue: isContinue,
                 displayIncompleteSentences: limitedOutput.limited,
-                includeUserPromptBias: !structuredPrefill,
+                includeUserPromptBias: !structuredPrefill && !assistantPrefillSkipped,
             });
 
             if (isImpersonate) {
@@ -13321,6 +13324,7 @@ async function applyHeldGeneration(job, headers, isCurrent) {
     let choiceOutcomes = {};
     let providerLengthStop = false;
     let structuredPrefill = null;
+    let assistantPrefillSkipped = false;
     if (ctx.streaming) {
         let last = null;
         const read = {
@@ -13343,6 +13347,7 @@ async function applyHeldGeneration(job, headers, isCurrent) {
         choiceOutcomes = last?.state?.outcomes ?? {};
         providerLengthStop = last?.state?.finishReason === 'length';
         structuredPrefill = last?.state?.structuredPrefill;
+        assistantPrefillSkipped = Boolean(last?.state?.assistantPrefillSkipped);
     } else {
         let data = await response.json();
         if (ctx.api === 'koboldhorde' && data.id) {
@@ -13355,6 +13360,7 @@ async function applyHeldGeneration(job, headers, isCurrent) {
         if (data?.error && !generationOutcome) return dropFailed();
         getMessage = extractMessageFromData(data, ctx.api);
         structuredPrefill = data.choices?.[0]?.structured_prefill;
+        assistantPrefillSkipped = Boolean(data.assistant_prefill_skipped);
         title = ctx.api === 'koboldhorde' ? data.workerName : '';
         const extractionOptions = { mainApi: ctx.api, chatCompletionSource: ctx.source, textGenType: ctx.textGenType };
         reasoning = extractReasoningFromData(data, extractionOptions);
@@ -13372,7 +13378,7 @@ async function applyHeldGeneration(job, headers, isCurrent) {
         if (hasText || !job.failureShown) toastr.warning(generationBlockedNotice(hasText, generationOutcome));
         if (!hasText) return discard();
     }
-    getMessage = cleanUpMessage({ getMessage, isImpersonate: false, isContinue, includeUserPromptBias: !structuredPrefill, displayIncompleteSentences: providerLengthStop || Boolean(generationOutcome) });
+    getMessage = cleanUpMessage({ getMessage, isImpersonate: false, isContinue, includeUserPromptBias: !structuredPrefill && !assistantPrefillSkipped, displayIncompleteSentences: providerLengthStop || Boolean(generationOutcome) });
     reasoning = getRegexedString(reasoning, regex_placement.REASONING);
     if (!getMessage.trim() && !reasoning.trim() && !imageUrls.length) {
         if (!job.failureShown) toastr.warning(t`A reply that finished in the background had no text to restore.`);
@@ -13616,7 +13622,7 @@ function extractMultiSwipes(data, type, { mainApi = main_api, textGenType = text
 
     const cleanedSwipes = swipes.map((text, index) => cleanUpMessage({
         getMessage: text,
-        includeUserPromptBias: !data.choices?.[index + 1]?.structured_prefill,
+        includeUserPromptBias: !data.choices?.[index + 1]?.structured_prefill && !data.assistant_prefill_skipped,
         isImpersonate: false,
         isContinue: false,
         displayIncompleteSentences: false,

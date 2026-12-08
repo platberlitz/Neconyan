@@ -3,11 +3,13 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
 import * as outcomes from '../public/scripts/generation-outcome.js';
+import * as assistantPrefill from '../public/scripts/assistant-prefill.js';
 const source = fs.readFileSync(new URL('../public/scripts/openai.js', import.meta.url), 'utf8');
 const extract = name => source.slice(source.indexOf(`export function ${name}`), source.indexOf('\n/**', source.indexOf(`export function ${name}`))).replace('export function', 'function');
 const eventSource = fs.readFileSync(new URL('../public/scripts/sse-stream.js', import.meta.url), 'utf8');
 const EventSourceStream = vm.runInNewContext(eventSource.slice(eventSource.indexOf('class EventSourceStream'), eventSource.indexOf('/**\n * Gets a delay')) + '\nEventSourceStream;', { TextDecoderStream, TransformStream, MessageEvent });
-const sandbox = { ...outcomes,
+const sandbox = { ...outcomes, PREFILL_SKIPPED_EVENT: assistantPrefill.PREFILL_SKIPPED_EVENT, PREFILL_SKIPPED_FIELD: assistantPrefill.PREFILL_SKIPPED_FIELD,
+    showAssistantPrefillSkippedToast() {},
     getEventSourceStream: () => new EventSourceStream(),
     ToolManager: { parseToolCalls: (calls, parsed) => calls.push(...(parsed.choices?.[0]?.delta?.tool_calls ?? [])) },
     getStreamingReply: (parsed, state) => { state.reasoning += parsed.choices?.[0]?.delta?.reasoning ?? ''; return parsed.choices?.[0]?.delta?.content ?? parsed.delta?.text ?? ''; },

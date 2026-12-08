@@ -12,6 +12,7 @@ import { CHAT_COMPLETION_SOURCES, OPENAI_REASONING_EFFORT_MODELS, OPENAI_VERBOSI
 import { assertSameOriginHttpUrl, parseHttpBaseUrl, validateSafePathSegment } from '../src/endpoints/provider-url-validation.js';
 import { applyReasoningEffortNormalization, toWireReasoningEffort } from '../src/reasoning-effort.js';
 import { trimTrailingSlash } from '../src/util.js';
+import { planAssistantPrefill } from '../public/scripts/assistant-prefill.js';
 
 const files = ['endpoints/backends/chat-completions.js', 'util.js'];
 const sources = Object.fromEntries(files.map(file => {
@@ -37,6 +38,7 @@ async function sendCustom(body) {
         applyReasoningEffortNormalization, toWireReasoningEffort, filterChatCompletionSamplingParameters,
         checkChatReasoningEffort, getNativeReasoningRoute, resolveKnownInvalidNoneEffort, stripModelBracketTags, coerceRequestBoolean,
         assertSameOriginHttpUrl, parseHttpBaseUrl, validateSafePathSegment, trimTrailingSlash,
+        planAssistantPrefill,
         TEXT_COMPLETION_MODELS: [], SECRET_KEYS: { CUSTOM: 'custom' },
         readSecret: () => 'test-secret',
         secretIdExists: () => true,
@@ -46,7 +48,7 @@ async function sendCustom(body) {
         fetch: jest.fn(async () => ({ ok: true, json: async () => ({ choices: [] }) })),
     });
     load(context, 'util.js', ['mergeObjectWithYaml', 'excludeKeysByYaml']);
-    load(context, files[0], ['hasCustomReasoningParamConfig', 'resolveCustomOpenAiReasoningEffort', 'shouldEnableCustomReasoning', 'applyCustomReasoningParameters', 'getCustomSecretIdError', 'getSafeCompletionErrorStatus', 'handleChatCompletionsGenerate']);
+    load(context, files[0], ['hasCustomReasoningParamConfig', 'resolveCustomOpenAiReasoningEffort', 'shouldEnableCustomReasoning', 'applyCustomReasoningParameters', 'getCustomSecretIdError', 'getSafeCompletionErrorStatus', 'handleChatCompletionsGenerateOnce', 'handleChatCompletionsGenerate']);
     const request = {
         body: {
             chat_completion_source: CHAT_COMPLETION_SOURCES.CUSTOM,

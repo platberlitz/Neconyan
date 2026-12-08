@@ -3,6 +3,7 @@ import { normaliseAttachments } from '../../public/scripts/scratchpad/attachment
 import { normalisePresetTargets } from '../../public/scripts/scratchpad/preset-fields.js';
 import { appendReplySwipe, MAX_REPLY_SWIPES, replySwipes } from '../../public/scripts/scratchpad/swipes.js';
 import { scratchpadPrefill, joinScratchpadPrefill } from '../../public/scripts/scratchpad/prefill.js';
+import { markAssistantPrefill, assistantPrefillWasSkipped } from '../../public/scripts/assistant-prefill.js';
 import { roundToDiscuss } from '../../public/scripts/scratchpad/discuss.js';
 import { canRehearse, normaliseRehearsalLabel, REHEARSAL_INSTRUCTIONS, REHEARSAL_REQUEST } from '../../public/scripts/scratchpad/rehearsal.js';
 import { assistantFeedbackTone } from '../../public/scripts/scratchpad/feedback-tone.js';
@@ -402,7 +403,8 @@ export async function acceptScratchpadReply(request, body = {}) {
         const selectedPrefill = scratchpadPrefill(planned, material.profile?.model || material.active?.model_novel);
         const prefill = scratchpadPrefill({ prefill: environment.evaluate(selectedPrefill.text) }, selectedPrefill.partial ? 'kimi-k3' : '');
         if (prefill.text) {
-            if (preparedMessages || binding.kind !== 'active') messages.push({ role: 'assistant', content: prefill.text, ...(prefill.partial ? { partial: true } : {}) });
+            // Neconyan: a marked assistant message is a prefill; the server drops it when the model cannot accept one.
+            if (preparedMessages || binding.kind !== 'active') messages.push(markAssistantPrefill({ role: 'assistant', content: prefill.text, ...(prefill.partial ? { partial: true } : {}) }));
             else rawOptions.prefill = prefill.text;
         }
         await validateActiveGenerationContext(material, environment,
@@ -832,6 +834,7 @@ async function runParticipant(context, request, { generate, grouped = false, web
     }
     const counter = await createMessageTokenCounter(publish, { signal });
     let streamedReasoning = '';
+    let prefillSkipped = false;
     const stopped = () => signal?.aborted || getJob(directories, job.id)?.cancellation?.requested;
     const requireRunning = () => {
         if (stopped()) throw fail('SCRATCHPAD_STOPPED', 'Stopped before it finished.', 409);
@@ -882,7 +885,8 @@ async function runParticipant(context, request, { generate, grouped = false, web
                 onStream: value => {
                     if (typeof value?.reasoning === 'string' && value.reasoning) streamedReasoning = value.reasoning;
                     if (request.stream !== false) {
-                        const preview = { stage: 'generating', text: joinScratchpadPrefill(value?.text ?? '', request.prefillReply), reasoning: streamedReasoning };
+                        prefillSkipped ||= Boolean(value?.assistant_prefill_skipped);
+                        const preview = { stage: 'generating', text: prefillSkipped ? value?.text ?? '' : joinScratchpadPrefill(value?.text ?? '', request.prefillReply), reasoning: streamedReasoning };
                         publish(preview);
                         counter.publish(preview);
                     }
@@ -904,7 +908,8 @@ async function runParticipant(context, request, { generate, grouped = false, web
             const { text, hasTools } = characterToolReply(response, functionTools);
             if (!text) throw fail('SCRATCHPAD_EMPTY_REPLY', 'The model returned no text. Try again or pick another connection.', 502);
             if (hasTools && bytes(text) > MAX_MESSAGE_BYTES) throw fail('SCRATCHPAD_TEXT_TOO_LARGE', 'The character drafts are too long. Ask for fewer or shorter cards.', 413);
-            reply = { text: clipBytes(joinScratchpadPrefill(text, request.prefillReply), MAX_MESSAGE_BYTES), reasoning: reasoningFrom(response, streamedReasoning) };
+            prefillSkipped ||= assistantPrefillWasSkipped(response.response);
+            reply = { text: clipBytes(prefillSkipped ? text : joinScratchpadPrefill(text, request.prefillReply), MAX_MESSAGE_BYTES), reasoning: reasoningFrom(response, streamedReasoning) };
             writeArtifact(directories, job.id, artifact, reply);
         }
         requireRunning();

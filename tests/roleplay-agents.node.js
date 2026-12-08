@@ -490,7 +490,7 @@ test('partial prefills follow each saved Agent model and survive replay without 
         }) };
     const result = await runAgentModelStep(f.context, options);
     assert.equal(result.text, 'Backup note');
-    assert.deepEqual(seen[0].at(-1), { role: 'assistant', content: '<think>Check</think>Answer: ', partial: true });
+    assert.deepEqual(seen[0].at(-1), { role: 'assistant', content: '<think>Check</think>Answer: ', partial: true, prefill: true });
     assert.deepEqual(seen[1], [{ role: 'user', content: 'Write' }]);
     const success = { ...options, name: 'partial-success', generate: modelResponse(() => ({ text: 'Done' })) };
     assert.equal((await runAgentModelStep(f.context, success)).text, 'Answer: Done');

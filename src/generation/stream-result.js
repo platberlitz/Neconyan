@@ -1,4 +1,5 @@
 import { classifyGenerationOutcome, generationErrorEnvelope } from '../../public/scripts/generation-outcome.js';
+import { PREFILL_SKIPPED_EVENT, PREFILL_SKIPPED_FIELD } from '../../public/scripts/assistant-prefill.js';
 import { normalizeContentText } from '../../public/scripts/generation-format.js';
 import { createStreamTools } from './stream-tools.js';
 import { MAX_GENERATION_STREAM_BYTES, MAX_GENERATION_TEXT_BYTES } from './stream-limits.js';
@@ -27,10 +28,16 @@ export function createGenerationStream(onUpdate, { allowTools = false } = {}) {
     let textBytes = 0;
     let reasoningBytes = 0;
     let structuredPrefill;
+    let assistantPrefillSkipped = false;
     const accept = event => {
         const eventType = event.split('\n').find(line => line.startsWith('event:'))?.slice(6).trim();
         const data = event.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n');
         if (!data) return;
+        // Neconyan: the server announces a prefill it left out before the provider's first event.
+        if (eventType === PREFILL_SKIPPED_EVENT) {
+            try { assistantPrefillSkipped ||= JSON.parse(data)?.[PREFILL_SKIPPED_FIELD] === true; } catch { /* Not a notice we can read. */ }
+            return;
+        }
         if (data === '[DONE]') {
             complete = true;
             terminated = true;
@@ -87,7 +94,8 @@ export function createGenerationStream(onUpdate, { allowTools = false } = {}) {
         reasoning += nextReasoning;
         if (chunk.type === 'message_stop' || chunk.type === 'message-end' || chunk.type === 'response.completed' || chunk.done === true || chunk.stop === true || choice?.finish_reason != null
             || candidate?.finishReason || chunk.event === 'done') complete = true;
-        if (nextText || nextReasoning || choice?.structured_prefill) onUpdate?.({ text, reasoning, ...(structuredPrefill ? { structured_prefill: structuredPrefill } : {}) });
+        if (nextText || nextReasoning || choice?.structured_prefill) onUpdate?.({ text, reasoning, ...(structuredPrefill ? { structured_prefill: structuredPrefill } : {}),
+            ...(assistantPrefillSkipped ? { [PREFILL_SKIPPED_FIELD]: true } : {}) });
     };
     return {
         push(chunk) {
@@ -105,12 +113,33 @@ export function createGenerationStream(onUpdate, { allowTools = false } = {}) {
             if (unsupportedOutput && !outcome) throw new Error('The AI service sent a kind of output that a Roleplay reply cannot save.');
             const toolCalls = outcome ? [] : tools?.finish() ?? [];
             if (!complete || !outcome && !text.trim() && !reasoning.trim() && !toolCalls.length) throw new Error('The AI service ended the reply before it was finished.');
-            return { ...(structuredPrefill ? { structured_prefill_wire: true } : {}), ...(usage ? { usage } : {}), choices: [{ ...(structuredPrefill ? { structured_prefill: structuredPrefill } : {}), ...(outcome || finishReason != null ? { finish_reason: outcome?.reason ?? finishReason } : {}), text, reasoning, message: { content: text, reasoning_content: reasoning, reasoning,
-                ...(toolCalls.length ? { tool_calls: toolCalls } : {}),
-                ...(signature ? { reasoning_details: [{ id: 'thought', type: 'reasoning.encrypted', data: signature }] } : {}) } }],
-            content: [{ type: 'thinking', thinking: reasoning }, { type: 'text', text }], thinking: reasoning,
-            responseContent: { parts: [...(reasoning ? [{ thought: true, text: reasoning }] : []),
-                { text, ...(signature ? { thoughtSignature: signature } : {}) }] } };
+            return {
+                ...(structuredPrefill ? { structured_prefill_wire: true } : {}),
+                ...(assistantPrefillSkipped ? { [PREFILL_SKIPPED_FIELD]: true } : {}),
+                ...(usage ? { usage } : {}),
+                choices: [{
+                    ...(assistantPrefillSkipped ? { [PREFILL_SKIPPED_FIELD]: true } : {}),
+                    ...(structuredPrefill ? { structured_prefill: structuredPrefill } : {}),
+                    ...(outcome || finishReason != null ? { finish_reason: outcome?.reason ?? finishReason } : {}),
+                    text,
+                    reasoning,
+                    message: {
+                        content: text,
+                        reasoning_content: reasoning,
+                        reasoning,
+                        ...(toolCalls.length ? { tool_calls: toolCalls } : {}),
+                        ...(signature ? { reasoning_details: [{ id: 'thought', type: 'reasoning.encrypted', data: signature }] } : {}),
+                    },
+                }],
+                content: [{ type: 'thinking', thinking: reasoning }, { type: 'text', text }],
+                thinking: reasoning,
+                responseContent: {
+                    parts: [
+                        ...(reasoning ? [{ thought: true, text: reasoning }] : []),
+                        { text, ...(signature ? { thoughtSignature: signature } : {}) },
+                    ],
+                },
+            };
         },
     };
 }

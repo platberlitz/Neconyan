@@ -1,3 +1,4 @@
+import { markAssistantPrefill } from './assistant-prefill.js';
 import { formatInstructModeChat, formatInstructModePrompt, formatInstructModeStoryString } from './instruct-format.js';
 
 export function stringifyUnknown(value) {
@@ -175,7 +176,7 @@ export function createRawPrompt(prompt, api, instructOverride, quietToLoud, syst
         if (isInstruct && systemPrompt.length > 0 && !systemPrompt.endsWith('\n') && instruct.wrap && !instruct.story_string_suffix) systemPrompt += '\n';
         prompt.unshift({ role: 'system', content: systemPrompt });
     }
-    if (api === 'openai' && prefill) prompt.push({ role: 'assistant', content: prefill });
+    if (api === 'openai' && prefill) prompt.push(markAssistantPrefill({ role: 'assistant', content: prefill }));
     if (api !== 'openai') {
         prompt = prompt.map(message => message.content).join(isInstruct ? '' : '\n');
         if (api === 'novel') prompt = adjustNovelPrompt(prompt);
