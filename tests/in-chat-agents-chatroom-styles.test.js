@@ -337,4 +337,19 @@ describe('Chatroom authentic per-site prompts and separated prompt architecture'
         expect(mobileCss).toContain('.ica--chatroom-site-editor-actions');
         expect(mobileCss).toContain('min-height: 44px');
     });
+
+    test('sizes the base prompt note text from its content when the phone sheet stacks the note', () => {
+        const styleCss = readRepoFile('public/scripts/extensions/in-chat-agents/style.css');
+        const mobileCss = readRepoFile('public/css/neconyan-mobile-shell.css');
+
+        expect(mobileCss).toMatch(/\.popup:has\(#ica--editor\) \.ica--chatroom-base-prompt-note,[^{]*\{[^}]*flex-direction: column;/);
+
+        const rule = styleCss.match(/#ica--editor \.ica--chatroom-base-prompt-note > span \{([^}]*)\}/);
+        expect(rule).not.toBeNull();
+        const body = rule[1];
+        expect(body).toMatch(/flex:\s*1 1 0;/);
+        expect(body).toContain('min-width: min(220px, 100%);');
+        expect(body).not.toMatch(/flex(-basis)?:[^;]*\d+px/);
+        expect(body).not.toContain('!important');
+    });
 });
