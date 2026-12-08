@@ -145,6 +145,99 @@ test('manual thinking recovery runs enabled after-reply Agents and automatic Com
     assert.equal(message.extra.inChatAgentCompanionResults.companion.content, 'Companion observation.');
 });
 
+const tropeGuardRecoveryAgents = [
+    { id: 'recover', sourceTemplateId: 'tpl-thinking-reply-recovery', name: 'Thinking Reply Recovery', enabled: false,
+        phase: 'post', prompt: 'RECOVER', postProcess: { promptTransformEnabled: true } },
+    { id: 'guard', name: 'Trope Guard', sourceTemplateId: 'tpl-trope-guard-companion', enabled: true, category: 'companion', phase: 'post',
+        prompt: 'GUARD NOTE', companion: { executionMode: 'auto' }, settings: { tropeGuardTropes: 'Possessive growling' } },
+];
+const tropeGuardSlippedNote = '**Verdict:** Slipped\n**Caught:** Possessive growling\n**At risk:** None\n**Fresh pivots:** Let Nova laugh it off.';
+
+function emptyThinkingReply(records) {
+    records[2].mes = '';
+    records[2].swipes[0] = '';
+    records[2].extra = { reasoning: 'Completed plan.', generation_outcome: { version: 1, status: 'error', reason: 'reasoning_only' } };
+    records[2].swipe_info[0].extra = structuredClone(records[2].extra);
+}
+
+test('manual thinking recovery runs one Trope Guard rewrite on a slipped recovered reply and replays it on restart', async t => {
+    const f = prepared(t, tropeGuardRecoveryAgents, emptyThinkingReply);
+    const operation = f.action('run', ['recover']);
+    const seen = [];
+    await assert.rejects(operation.run({ generate: paid(options => {
+        const joined = options.messages.map(item => String(item.content)).join('\n');
+        if (joined.includes('You revise one roleplay reply')) {
+            seen.push('rewrite');
+            assert.match(joined, /Nova growls possessively\./);
+            assert.match(joined, /Possessive growling/);
+            return { text: 'Nova laughs and steps aside.' };
+        }
+        if (joined.includes('RECOVER')) { seen.push('recover'); return { text: 'Nova growls possessively.' }; }
+        if (joined.includes('GUARD NOTE')) {
+            seen.push('note');
+            assert.match(joined, /\[Trope Guard List\][\s\S]*Possessive growling/);
+            return { text: tropeGuardSlippedNote };
+        }
+        return assert.fail(`unexpected prompt: ${joined}`);
+    }), beforeCompletion: () => { throw new Error('pause before saving'); } }), /pause before saving/);
+    assert.deepEqual(seen, ['recover', 'note', 'rewrite']);
+    assert.equal(f.saved()[2].mes, '');
+    await operation.run({ generate: () => assert.fail('the saved rewrite must not repeat paid work') });
+    const message = f.saved()[2];
+    assert.equal(message.mes, 'Nova laughs and steps aside.');
+    assert.equal(message.swipes[0], 'Nova laughs and steps aside.');
+    assert.equal(message.extra.generation_outcome, undefined);
+    const note = message.extra.inChatAgentCompanionResults.guard;
+    assert.equal(note.content, tropeGuardSlippedNote);
+    assert.equal(note.tropeGuardRewrite.status, 'rewritten');
+    assert.deepEqual(note.tropeGuardRewrite.tropes, ['Possessive growling']);
+    assert.deepEqual(message.swipe_info[0].extra.inChatAgentCompanionResults, message.extra.inChatAgentCompanionResults);
+    assert.deepEqual(message.extra.inChatAgentTransformHistory.map(entry => [entry.beforeText, entry.afterText]), [
+        ['', 'Nova growls possessively.'],
+        ['Nova growls possessively.', 'Nova laughs and steps aside.'],
+    ]);
+    assert.deepEqual(message.swipe_info[1], f.records[2].swipe_info[1]);
+    const proof = readArtifact(f.directories, operation.jobId, 'roleplay-trope-guard');
+    assert.equal(proof.baseline, 'Nova growls possessively.');
+    assert.equal(readArtifact(f.directories, operation.jobId, 'agent-manual-output').proofs['roleplay-trope-guard'], proof.hash);
+});
+
+test('a failed Trope Guard rewrite after manual thinking recovery keeps the recovered reply and explains why', async t => {
+    const f = prepared(t, tropeGuardRecoveryAgents, emptyThinkingReply);
+    let rewrites = 0;
+    await f.action('run', ['recover']).run({ generate: paid(options => {
+        const joined = options.messages.map(item => String(item.content)).join('\n');
+        if (joined.includes('You revise one roleplay reply')) { rewrites++; throw new Error('Provider offline'); }
+        if (joined.includes('RECOVER')) return { text: 'Nova growls possessively.' };
+        return { text: tropeGuardSlippedNote };
+    }) });
+    const message = f.saved()[2];
+    assert.equal(rewrites, 1);
+    assert.equal(message.mes, 'Nova growls possessively.');
+    assert.equal(message.extra.inChatAgentCompanionResults.guard.tropeGuardRewrite.status, 'failed');
+    assert.equal(message.extra.inChatAgentCompanionResults.guard.tropeGuardRewrite.error, 'Provider offline');
+    assert.equal(message.extra.inChatAgentTransformHistory.at(-1).afterText, 'Nova growls possessively.');
+});
+
+test('a tampered Trope Guard rewrite proof after manual thinking recovery cannot change the message', async t => {
+    const f = prepared(t, tropeGuardRecoveryAgents, emptyThinkingReply);
+    const operation = f.action('run', ['recover']);
+    await assert.rejects(operation.run({ generate: paid(options => {
+        const joined = options.messages.map(item => String(item.content)).join('\n');
+        if (joined.includes('You revise one roleplay reply')) return { text: 'Nova laughs and steps aside.' };
+        if (joined.includes('RECOVER')) return { text: 'Nova growls possessively.' };
+        return { text: tropeGuardSlippedNote };
+    }), beforeCompletion: () => {
+        const saved = readArtifact(f.directories, operation.jobId, 'agent-manual-output');
+        const value = { ...saved, text: 'Tampered rewrite' };
+        delete value.hash;
+        writeArtifact(f.directories, operation.jobId, 'agent-manual-output', { ...value, hash: roleplayHash(value) });
+        throw new Error('simulated stop');
+    } }), /simulated stop/);
+    await assert.rejects(operation.run({ generate: () => assert.fail('damaged proof must not invoke a model') }), { status: 409 });
+    assert.equal(f.saved()[2].mes, '');
+});
+
 for (const extra of [
     { generation_outcome: { version: 1, status: 'error', reason: 'reasoning_only_length' } },
     { generation_outcome: { version: 1, status: 'truncated', reason: 'connection_lost' } },

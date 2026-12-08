@@ -11,6 +11,7 @@
 export const CHATROOM_TEMPLATE_ID = 'tpl-chatroom-companion';
 export const DIRECTORS_COMMENTARY_TEMPLATE_ID = 'tpl-directors-commentary-companion';
 export const PLOT_COMPASS_TEMPLATE_ID = 'tpl-plot-compass-companion';
+export const TROPE_GUARD_TEMPLATE_ID = 'tpl-trope-guard-companion';
 export const CHAT_ONLY_TEMPLATE_ID = 'tpl-chat-only-companion';
 export const MESSAGE_INBOX_TEMPLATE_ID = 'tpl-message-inbox-companion';
 export const MEMORY_SHARD_TEMPLATE_ID = 'tpl-memory-shard-companion';
@@ -124,6 +125,15 @@ export function isPlotCompassAgent(agent = null) {
     return getAgentTemplateId(agent) === PLOT_COMPASS_TEMPLATE_ID;
 }
 
+export function isTropeGuardAgent(agent = null) {
+    return getAgentTemplateId(agent) === TROPE_GUARD_TEMPLATE_ID;
+}
+
+/** Companions that may write a note before the first reply and whose newest note always reaches the main prompt. */
+export function isOpeningNoteCompanionAgent(agent = null) {
+    return isPlotCompassAgent(agent) || isTropeGuardAgent(agent);
+}
+
 export function isExpressionsAgent(agent = null) {
     return getAgentTemplateId(agent) === EXPRESSIONS_AGENT_TEMPLATE_ID;
 }
@@ -235,6 +245,265 @@ export function getPlotCompassPrompt(settings = {}, identity = {}, resolve = val
 
 // Added at run time rather than in the template, so existing installs of the template get it too.
 export const PLOT_COMPASS_CHOICES_INSTRUCTION = '[Plot Compass Choices]\nWrite **Possible developments:** as a numbered list (1., 2., 3.) of two to four distinct directions, one short line each, so the user can pick one. Start **Next move:** with the number of the direction you recommend, such as \'2.\', then give the concrete suggestion. When a previous note ends with [User\'s chosen direction], treat that direction as the user\'s pick and build from it.';
+
+export const TROPE_GUARD_LIST_MAX_CHARS = 2000;
+export const TROPE_GUARD_TAG_MAX_CHARS = 160;
+export const TROPE_GUARD_SCOPES = PLOT_COMPASS_SCOPES;
+
+/** One-tap starters for the quick-add row. Macros resolve per chat, like typed tropes. */
+export const TROPE_GUARD_PRESETS = Object.freeze([
+    'Possessive smirking or growling',
+    'Pinning someone against a wall',
+    'Miscommunication one honest talk would fix',
+    'Sudden convenient amnesia',
+    'Speaking or acting for {{user}}',
+    'Instant forgiveness after real harm',
+    'Deus ex machina rescue',
+    'Overused pet names like "little one"',
+    'A breath they did not know they were holding',
+    'Eyes darkening with desire',
+    'A jealous rival out of nowhere',
+    'Villain explains the whole plan',
+    'Ending every reply on a question to {{user}}',
+    'A shiver running down the spine',
+]);
+
+export function normalizeTropeGuardList(value = '') {
+    return String(value ?? '').replaceAll(/\r\n?/g, '\n').trim().slice(0, TROPE_GUARD_LIST_MAX_CHARS);
+}
+
+function normalizeTropeGuardTag(value = '') {
+    return String(value ?? '')
+        .replace(/^\s*(?:[-*+\u2022]|\d{1,3}[.)])\s+/, '')
+        .replaceAll(/\s+/g, ' ')
+        .trim()
+        .slice(0, TROPE_GUARD_TAG_MAX_CHARS)
+        .trim();
+}
+
+function tropeGuardTagKey(value = '') {
+    return normalizeTropeGuardTag(value).toLocaleLowerCase();
+}
+
+/**
+ * Split a free-form trope list into tags: one per line or semicolon, bullets dropped,
+ * duplicates folded case-insensitively. Commas stay inside a tag ('smirks, growls').
+ * @param {string} value
+ * @returns {string[]}
+ */
+export function parseTropeGuardTags(value = '') {
+    const seen = new Set();
+    const tags = [];
+    for (const part of String(value ?? '').split(/\r\n?|\n|;/)) {
+        const tag = normalizeTropeGuardTag(part);
+        const key = tag.toLocaleLowerCase();
+        if (!tag || seen.has(key)) continue;
+        seen.add(key);
+        tags.push(tag);
+    }
+    return tags;
+}
+
+export function formatTropeGuardTags(tags = []) {
+    return normalizeTropeGuardList(parseTropeGuardTags(tags.join('\n')).join('\n'));
+}
+
+export function hasTropeGuardTag(value = '', tag = '') {
+    const key = tropeGuardTagKey(tag);
+    return Boolean(key) && parseTropeGuardTags(value).some(item => item.toLocaleLowerCase() === key);
+}
+
+export function removeTropeGuardTag(value = '', tag = '') {
+    const key = tropeGuardTagKey(tag);
+    return formatTropeGuardTags(parseTropeGuardTags(value).filter(item => item.toLocaleLowerCase() !== key));
+}
+
+/**
+ * Add a tag, or remove it when it is already listed. A tag that would push the list past
+ * its character limit is left out, so the caller can tell the user the list is full.
+ * @returns {{ value: string, added: boolean, removed: boolean, full: boolean }}
+ */
+export function toggleTropeGuardTag(value = '', tag = '') {
+    const clean = normalizeTropeGuardTag(tag);
+    if (!clean) return { value: formatTropeGuardTags(parseTropeGuardTags(value)), added: false, removed: false, full: false };
+    if (hasTropeGuardTag(value, clean)) return { value: removeTropeGuardTag(value, clean), added: false, removed: true, full: false };
+    const tags = parseTropeGuardTags(value);
+    const joined = [...tags, clean].join('\n');
+    if (joined.length > TROPE_GUARD_LIST_MAX_CHARS) return { value: tags.join('\n'), added: false, removed: false, full: true };
+    return { value: joined, added: true, removed: false, full: false };
+}
+
+export function getTropeGuardList(settings = {}, identity = {}, scope = 'global') {
+    const key = getPlotCompassScopeKey(scope, identity);
+    if (!key) return '';
+    if (key === 'global') return normalizeTropeGuardList(settings?.tropeGuardTropes);
+    return normalizeTropeGuardList(settings?.tropeGuardScopedTropes?.[key]);
+}
+
+export function setTropeGuardList(settings = {}, identity = {}, scope, tropes) {
+    scope = normalizePlotCompassScope(scope);
+    const key = getPlotCompassScopeKey(scope, identity);
+    if (!key) throw new Error('Choose an active chat before using this trope scope.');
+    const next = { ...settings };
+    const value = normalizeTropeGuardList(tropes);
+    if (key === 'global') next.tropeGuardTropes = value;
+    else {
+        next.tropeGuardScopedTropes = { ...settings.tropeGuardScopedTropes };
+        if (value) next.tropeGuardScopedTropes[key] = value;
+        else delete next.tropeGuardScopedTropes[key];
+    }
+    return next;
+}
+
+export function isTropeGuardListEnabled(settings = {}, identity = {}, scope) {
+    const key = getPlotCompassScopeKey(scope, identity);
+    return Boolean(key) && settings?.tropeGuardEnabled?.[key] !== false;
+}
+
+export function isTropeGuardAutoRewriteEnabled(settings = {}) {
+    return settings?.tropeGuardAutoRewrite !== false;
+}
+
+/**
+ * Save every layer the controls showed, plus the automatic rewrite switch when given.
+ * @param {object} settings
+ * @param {object} identity
+ * @param {{ scope: string, tropes: string, enabled: boolean }[]} lists
+ * @param {{ autoRewrite?: boolean }} [options]
+ */
+export function setTropeGuardLists(settings = {}, identity = {}, lists = [], { autoRewrite } = {}) {
+    let next = { ...settings };
+    for (const { scope, tropes, enabled } of lists) {
+        next = setTropeGuardList(next, identity, scope, tropes);
+        const key = getPlotCompassScopeKey(scope, identity);
+        next.tropeGuardEnabled = { ...next.tropeGuardEnabled, [key]: Boolean(enabled) };
+    }
+    if (typeof autoRewrite === 'boolean') next.tropeGuardAutoRewrite = autoRewrite;
+    return next;
+}
+
+function getTropeGuardLayerLabels(identity = {}) {
+    return { global: 'Global', character: identity.groupId ? 'This group' : 'This character card', chat: 'This chat only' };
+}
+
+/**
+ * Every enabled, non-empty layer with macros resolved per layer, so each keeps its own budget.
+ * @returns {{ scope: string, label: string, tags: string[] }[]}
+ */
+export function getTropeGuardLayers(settings = {}, identity = {}, resolve = value => value) {
+    const labels = getTropeGuardLayerLabels(identity);
+    return TROPE_GUARD_SCOPES.flatMap(scope => {
+        if (!isTropeGuardListEnabled(settings, identity, scope)) return [];
+        const saved = getTropeGuardList(settings, identity, scope);
+        if (!saved) return [];
+        const tags = parseTropeGuardTags(normalizeTropeGuardList(resolve(saved)));
+        return tags.length ? [{ scope, label: labels[scope], tags }] : [];
+    });
+}
+
+/** Every active trope across the layers, duplicates folded. */
+export function getTropeGuardBanList(settings = {}, identity = {}, resolve = value => value) {
+    return parseTropeGuardTags(getTropeGuardLayers(settings, identity, resolve).flatMap(layer => layer.tags).join('\n'));
+}
+
+export const TROPE_GUARD_NOTE_INSTRUCTION = '[Trope Guard Note]\nWrite **Verdict:** as one word: Slipped when the latest reply used a listed trope, Close when the scene is drifting toward one, Clear otherwise. Write **Caught:** with the listed trope names the latest reply used, separated by semicolons, or None. Write **At risk:** with the listed tropes this scene invites next. Write **Fresh pivots:** with two or three concrete alternatives for the next turn that fit these characters.';
+
+/** The companion-side view of the list, sent with each Trope Guard run. */
+export function getTropeGuardPrompt(settings = {}, identity = {}, resolve = value => value) {
+    const layers = getTropeGuardLayers(settings, identity, resolve);
+    const body = layers.length
+        ? layers.map(layer => `[${layer.label}]\n${layer.tags.map(tag => `- ${tag}`).join('\n')}`).join('\n\n')
+        : 'none set';
+    return `[Trope Guard List]\n${body}\n\n${TROPE_GUARD_NOTE_INSTRUCTION}`;
+}
+
+/**
+ * The block placed in the main model's prompt on every turn, including the first.
+ * Empty when no trope is active, so an empty list adds nothing.
+ */
+export function getTropeGuardBanPrompt(settings = {}, identity = {}, resolve = value => value) {
+    const tags = getTropeGuardBanList(settings, identity, resolve);
+    if (!tags.length) return '';
+    return `[Trope Guard - tropes to avoid]\nThe user has asked for replies free of these tropes. Keep each one out of the reply and choose a fresh, specific alternative that fits the characters and scene:\n${tags.map(tag => `- ${tag}`).join('\n')}`;
+}
+
+const TROPE_GUARD_LABEL_RE = String.raw`^[ \t]*(?:#{1,6}[ \t]+)?(?:[-*+][ \t]+)?(?:\*\*|__)?[ \t]*(LABEL)[ \t]*(?::[ \t]*(?:\*\*|__)|(?:\*\*|__)[ \t]*:|:)[ \t]*(.*)$`;
+const TROPE_GUARD_ANY_LABEL_RE = new RegExp(TROPE_GUARD_LABEL_RE.replace('LABEL', 'verdict|caught|at risk|fresh pivots'), 'i');
+const TROPE_GUARD_EMPTY_CAUGHT_RE = /^(?:none|nothing|n\/a|na|no|-+|clear|none caught|no tropes?)\.?$/i;
+
+/**
+ * Read the verdict and caught tropes from a Trope Guard note.
+ * @param {string} content
+ * @returns {{ verdict: ''|'slipped'|'close'|'clear', caught: string[] }}
+ */
+export function parseTropeGuardVerdict(content = '') {
+    const lines = String(content ?? '').replaceAll(/\r\n?/g, '\n').split('\n');
+    let verdict = '';
+    const caughtParts = [];
+    let section = '';
+    for (const line of lines) {
+        const match = line.match(TROPE_GUARD_ANY_LABEL_RE);
+        if (match) {
+            section = match[1].toLowerCase();
+            const rest = match[2].replaceAll(/[*_`]/g, '').trim();
+            if (section === 'verdict' && !verdict) {
+                const word = rest.match(/\b(slipped|slip|close|clear)\b/i)?.[1]?.toLowerCase() ?? '';
+                verdict = word === 'slip' ? 'slipped' : word;
+            } else if (section === 'caught' && rest) {
+                caughtParts.push(rest);
+            }
+            continue;
+        }
+        if (section === 'caught' && line.trim()) caughtParts.push(line.replaceAll(/[*_`]/g, ''));
+    }
+    const caught = parseTropeGuardTags(caughtParts.join('\n'))
+        .map(tag => tag.replace(/[.\s]+$/, '').trim())
+        .filter(tag => tag && !TROPE_GUARD_EMPTY_CAUGHT_RE.test(tag));
+    return { verdict, caught };
+}
+
+/**
+ * Whether a finished Trope Guard result asks for the one automatic rewrite this reply allows.
+ * @param {object} result The Trope Guard companion result on the reply.
+ * @param {object} settings The Trope Guard agent settings.
+ */
+export function shouldRunTropeGuardRewrite(result, settings = {}) {
+    if (!isTropeGuardAutoRewriteEnabled(settings)) return false;
+    if (!result || result.status !== 'done' || result.tropeGuardRewrite) return false;
+    return parseTropeGuardVerdict(result.content).verdict === 'slipped';
+}
+
+/**
+ * The single rewrite pass. The model gets the caught tropes, the full list and the note,
+ * and returns the whole reply with only the slipped moments replaced.
+ */
+export function buildTropeGuardRewriteMessages({ text = '', caught = [], banList = [], note = '', assistantName = '' } = {}) {
+    const targets = caught.length ? caught : banList;
+    const system = [
+        'You revise one roleplay reply so it stays free of tropes the user has asked to avoid.',
+        `[Tropes to remove from this reply]\n${targets.map(tag => `- ${tag}`).join('\n') || '- every listed trope'}`,
+        banList.length ? `[Full list to keep out]\n${banList.map(tag => `- ${tag}`).join('\n')}` : '',
+        'Rewrite only the moments that use those tropes, replacing each with a fresh, specific alternative that fits the characters. Keep the plot events, facts, character voice, point of view, tense, formatting and approximate length. Keep every other sentence as written. Reply with the complete rewritten reply alone, with no commentary, headings or code fences.',
+    ].filter(Boolean).join('\n\n');
+    const user = [
+        assistantName ? `Character speaking: ${assistantName}` : '',
+        note ? `Trope Guard note:\n${note}` : '',
+        `Reply to rewrite:\n<assistant_response>\n${text}\n</assistant_response>`,
+    ].filter(Boolean).join('\n\n');
+    return [{ role: 'system', content: system }, { role: 'user', content: user }];
+}
+
+/** Clean a rewrite reply: drop a wrapping code fence or response tag. Empty means unusable. */
+export function normalizeTropeGuardRewriteOutput(output = '') {
+    let text = String(output ?? '').replaceAll(/\r\n?/g, '\n').trim();
+    const fence = text.match(/^```[^\n]*\n([\s\S]*?)\n```$/);
+    if (fence) text = fence[1].trim();
+    const wrapped = text.match(/^<assistant_response>\s*([\s\S]*?)\s*<\/assistant_response>$/i);
+    if (wrapped) text = wrapped[1].trim();
+    return text;
+}
+
+export const TROPE_GUARD_REWRITE_FAILED_MESSAGE = 'Trope Guard spotted a slip but could not rewrite the reply, so the original is kept.';
 
 const PLOT_COMPASS_MAX_CHOICES = 6;
 const PLOT_COMPASS_SECTION_RE = /^\s*(?:#{1,6}\s+)?(?:\*\*|__)?\s*(direction|where we are|possible developments|next move)\s*(?::\s*(?:\*\*|__)|(?:\*\*|__)\s*:|:)\s*(.*)$/i;

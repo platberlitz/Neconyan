@@ -34,10 +34,12 @@ function syncBusyControl(previous, fresh) {
     if ('disabled' in previous) previous.disabled = disabled;
 }
 
-// Keep edits through a redraw, but refresh an untouched objective when the agent editor saves it.
+// Keep edits through a redraw, but refresh an untouched objective or trope list when the agent editor saves it.
 function reconcilePlotObjective(previous, fresh) {
-    if (!['plot-compass-objective', 'plot-compass-enabled'].includes(previous.dataset.role)) return;
-    const property = previous.dataset.role === 'plot-compass-enabled' ? 'checked' : 'value';
+    const savedValueRoles = ['plot-compass-objective', 'plot-compass-enabled', 'trope-guard-tropes', 'trope-guard-enabled', 'trope-guard-auto-rewrite'];
+    const savedCheckRoles = ['plot-compass-enabled', 'trope-guard-enabled', 'trope-guard-auto-rewrite'];
+    if (!savedValueRoles.includes(previous.dataset.role)) return;
+    const property = savedCheckRoles.includes(previous.dataset.role) ? 'checked' : 'value';
     const sameAsSaved = previous[property] === fresh[property];
     const untouched = String(previous[property]) === previous.dataset.plotSavedValue;
     if (untouched && !sameAsSaved) previous[property] = fresh[property];
@@ -89,6 +91,10 @@ function restoreViewState(nodes, state) {
     for (const details of findWithin(nodes, 'details')) {
         const open = state.expanded.get(controlKey(details));
         if (open !== undefined && !details.closest(contentSelector)) details.open = open;
+    }
+    // Kept trope lists may hold unsaved edits, so their tags redraw from the lists themselves.
+    for (const composer of findWithin(nodes, '.ica--trope-guard-composer')) {
+        if (typeof globalThis.Event === 'function') composer.dispatchEvent(new globalThis.Event('ica:trope-guard-sync', { bubbles: true }));
     }
     if (state.focusKey) {
         const next = findWithin(nodes, focusableSelector).find(control => controlKey(control) === state.focusKey);

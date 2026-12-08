@@ -65,18 +65,28 @@ import {
     MEMORY_SHARD_TEMPLATE_ID,
     PLOT_COMPASS_TEMPLATE_ID,
     PLOT_COMPASS_OPENING_NOTES_KEY,
+    TROPE_GUARD_TEMPLATE_ID,
     classifyCompanionFailureMessage,
     getCompanionReferenceIds,
     getExcludedCompanionPromptIds,
     getPlotCompassPrompt,
     getPlotCompassOpeningNote,
+    buildTropeGuardRewriteMessages,
+    getTropeGuardBanList,
+    getTropeGuardBanPrompt,
+    getTropeGuardPrompt,
+    normalizeTropeGuardRewriteOutput,
+    parseTropeGuardVerdict,
+    shouldRunTropeGuardRewrite,
     holdsReadableCompanionResults,
     isAssistantMessage,
     isEmptyOutputSentinel,
     isDiceRollerAgent,
     isExpressionsAgent,
     isLocalCompanionAgent,
+    isOpeningNoteCompanionAgent,
     isPlotCompassAgent,
+    isTropeGuardAgent,
     getPlotCompassChoiceDirective,
     getPlotCompassContentWithChoice,
     isRetryableCompanionFailure,
@@ -94,7 +104,7 @@ import { buildDiceDirective, findDiceRollsForGeneration } from './dice.js';
 import { runDiceCompanionLocally } from './dice-companion-local.js';
 import { getExpressionsAgentCastPrompt } from '../../expressions/expression-sets.js';
 import { markTrackerRepairRunAgent } from '../tracker-repair-run.js';
-import { isLikelyCompanionNoteRefusal } from '../prompt-transform-refusal.js';
+import { isLikelyCompanionNoteRefusal, isLikelyPromptTransformRefusal } from '../prompt-transform-refusal.js';
 import { mapWithConcurrency, PARALLEL_AGENT_REQUEST_LIMIT } from '../request-concurrency.js';
 import { findTrackerBlocks, getCompanionTrackerAutoRepairPayload, inspectCompanionTrackerOutput, inspectTrackerState, normalizeCompanionTrackerRepairPayload, TRACKER_REPAIR_INSTRUCTION } from '../tracker-state.js';
 import { buildTrackerEchoGuard, getActiveCompanionTrackerLineKeys, getActiveInlineTrackerLineKeys, getOwnedCompanionTrackerLineKeys, getVisibleCompanionTrackerLineKeys, stripTrackerLineEchoes } from './companion-tracker-context.js';
@@ -412,6 +422,9 @@ function getTemplateSettingsPromptBlock(agent = {}, message = null) {
 
     if (sourceTemplateId === PLOT_COMPASS_TEMPLATE_ID) {
         return getPlotCompassPrompt(agent.settings, getPlotCompassIdentity(), value => resolveCompanionContentMacros(value, message));
+    }
+    if (sourceTemplateId === TROPE_GUARD_TEMPLATE_ID) {
+        return getTropeGuardPrompt(agent.settings, getPlotCompassIdentity(), value => resolveCompanionContentMacros(value, message));
     }
 
     return '';
@@ -1036,7 +1049,7 @@ export function collectRecentCompanionResults(agentId, { beforeMessageIndex = ch
         // Hidden hosts still count: "hide story above this shard" turns every earlier shard's
         // message into a system note, and dropping those here left the shard with no prior
         // shards to consolidate and trackers with no last known state.
-        if (!holdsReadableCompanionResults(message, { allowUserMessage: isPlotCompassAgent(getAgentById(agentId)) }) || !canGroupTargetSee(message, chat[beforeMessageIndex], rules)) {
+        if (!holdsReadableCompanionResults(message, { allowUserMessage: isOpeningNoteCompanionAgent(getAgentById(agentId)) }) || !canGroupTargetSee(message, chat[beforeMessageIndex], rules)) {
             continue;
         }
 
@@ -1054,7 +1067,7 @@ export function collectRecentCompanionResults(agentId, { beforeMessageIndex = ch
         }
     }
 
-    const opening = isPlotCompassAgent(getAgentById(agentId)) && getPlotCompassOpeningNote(chat_metadata, agentId);
+    const opening = isOpeningNoteCompanionAgent(getAgentById(agentId)) && getPlotCompassOpeningNote(chat_metadata, agentId);
     // Opening notes have no message host, so they cannot be inserted as chat history.
     if (opening && results.length < maxDepth) {
         results.push({ messageIndex: -1, ...opening });
@@ -2756,12 +2769,14 @@ export function injectCompanionFeedbackPrompts(activeAgents = [], {
 
         const companion = getCompanionConfig(agent);
         const plotCompass = isPlotCompassAgent(agent);
-        if (!companion.feedback?.enabled && !plotCompass) {
+        const tropeGuard = isTropeGuardAgent(agent);
+        // Plot Compass and Trope Guard steer the next reply, so they reach the prompt even with feedback notes off.
+        if (!companion.feedback?.enabled && !plotCompass && !tropeGuard) {
             continue;
         }
 
         // Find the newest note before excluding kept notes, or an older pick can become current.
-        const latest = plotCompass ? collectRecentCompanionResults(agent.id, { beforeMessageIndex, depth: 1 })[0] : null;
+        const latest = plotCompass || tropeGuard ? collectRecentCompanionResults(agent.id, { beforeMessageIndex, depth: 1 })[0] : null;
         const notes = companion.feedback?.enabled ? collectRecentCompanionResults(agent.id, {
             beforeMessageIndex,
             depth: companion.feedback.depth,
@@ -2775,9 +2790,17 @@ export function injectCompanionFeedbackPrompts(activeAgents = [], {
             const current = plotCompass && result.messageIndex === latest?.messageIndex;
             return getResolvedCompanionResultContent(result, result.messageIndex, { plotCompass, instruction: current, historical: plotCompass && !current });
         });
-        if (!excluded && latest && !notes.some(result => result.messageIndex === latest.messageIndex)) {
+        if (!excluded && plotCompass && latest && !notes.some(result => result.messageIndex === latest.messageIndex)) {
             const directive = getPlotCompassChoiceDirective(latest);
             if (directive) parts.push(normalizeText(resolveCompanionContentMacros(directive, chat[latest.messageIndex])));
+        }
+        if (!excluded && tropeGuard) {
+            // The ban list applies from the first reply, before Trope Guard has written any note.
+            if (latest && !notes.some(result => result.messageIndex === latest.messageIndex)) {
+                parts.push(getResolvedCompanionResultContent(latest, latest.messageIndex));
+            }
+            const host = chat[beforeMessageIndex - 1] ?? null;
+            parts.unshift(getTropeGuardBanPrompt(agent.settings, getPlotCompassIdentity(), value => normalizeText(resolveCompanionContentMacros(value, host))));
         }
         const body = parts.filter(Boolean).join('\n\n');
         if (!body) {
@@ -2853,6 +2876,103 @@ export function injectCompanionFeedbackPrompts(activeAgents = [], {
  * notes are read back from the saved chat, so the message object is looked up again.
  * @returns {Promise<object[]|null>} null when the page should run them itself
  */
+// One rewrite claim per message swipe, kept beside the saved marker so a rerun in the same
+// session cannot start a second pass before the first one has written its marker.
+const tropeGuardRewriteClaims = new WeakMap();
+
+function claimTropeGuardRewrite(message) {
+    const swipeKey = String(message.swipe_id ?? 0);
+    let claims = tropeGuardRewriteClaims.get(message);
+    if (!claims) {
+        claims = new Set();
+        tropeGuardRewriteClaims.set(message, claims);
+    }
+    if (claims.has(swipeKey)) return false;
+    claims.add(swipeKey);
+    return true;
+}
+
+// A stopped or outdated pass applied nothing, so the swipe may be checked again; finished
+// passes keep their claim and the saved marker keeps the cap at one.
+function releaseTropeGuardRewrite(message, swipeKey) {
+    tropeGuardRewriteClaims.get(message)?.delete(swipeKey);
+}
+
+/**
+ * Rewrites the latest reply once when Trope Guard's note says a listed trope slipped in.
+ * Runs after the post-generation passes and the companion stage have both finished, so it
+ * always starts from the committed text and never races a concurrent pass.
+ * @param {object} options
+ * @param {object} options.message Assistant message the note belongs to.
+ * @param {number} options.messageIndex
+ * @param {object[]} [options.activeAgents]
+ * @param {() => boolean} [options.isCurrent]
+ * @param {number} [options.cancelRevision]
+ * @param {(text: string, details: { model?: string, tropes: string[] }) => Promise<boolean>|boolean} options.commitText
+ * @returns {Promise<'rewritten'|'failed'|null>}
+ */
+export async function runTropeGuardRewrite({ message, messageIndex, activeAgents = [], generationType = 'normal', isCurrent = () => true, cancelRevision, commitText } = {}) {
+    // A continuation or impersonation is not a fresh reply, so it is left as written (the server does the same).
+    if (['continue', 'impersonate', 'quiet'].includes(generationType)) return null;
+    if (!message || message.is_user || message.is_system || typeof message.mes !== 'string' || !message.mes.trim()) return null;
+    if (typeof commitText !== 'function' || !isCurrent()) return null;
+    const agent = activeAgents.find(item => isTropeGuardAgent(item) && isCompanionAgent(item));
+    if (!agent || isAgentHidden(agent.id)) return null;
+    const result = getCompanionResults(message)[agent.id];
+    if (!shouldRunTropeGuardRewrite(result, agent.settings) || !claimTropeGuardRewrite(message)) return null;
+
+    const original = message.mes;
+    const swipeId = Number(message.swipe_id ?? 0);
+    const swipeKey = String(message.swipe_id ?? 0);
+    let settled = false;
+    const { caught } = parseTropeGuardVerdict(result.content);
+    const resolve = value => normalizeText(resolveCompanionContentMacros(value, message));
+    const banList = getTropeGuardBanList(agent.settings, getPlotCompassIdentity(), resolve);
+    const stillCurrent = () => isCurrent() && message.mes === original;
+    const mark = (status, error = '') => {
+        settled = true;
+        if (!getCompanionResults(message)[agent.id]) return;
+        updateCompanionResult(message, agent.id, {
+            tropeGuardRewrite: { status, tropes: caught, swipeId, ...(error ? { error } : {}), at: new Date().toISOString() },
+        });
+        saveChatDebounced({ deferBackup: false });
+        emitCompanionResultsUpdated(messageIndex, agent.id);
+    };
+
+    try {
+        const promptMessages = buildTropeGuardRewriteMessages({
+            text: original,
+            caught,
+            banList,
+            note: result.content,
+            assistantName: message.name,
+        });
+        const response = await requestPromptTransform(agent, promptMessages, getCompanionConfig(agent).maxTokens, {
+            cancelRevision,
+            isCurrent: stillCurrent,
+            isEmptyOutput: output => !normalizeTropeGuardRewriteOutput(output),
+        });
+        if (!stillCurrent()) return null;
+        const text = normalizeTropeGuardRewriteOutput(response?.output);
+        if (!text) throw new Error('The rewrite came back empty.');
+        if (response?.lengthLimited) throw new Error('The rewrite was cut off by the token limit.');
+        if (getGlobalSettings()?.promptTransformRefusalGuard !== false && isLikelyPromptTransformRefusal(text, original)) {
+            throw new Error('The model declined to rewrite the reply.');
+        }
+        if (text === original.trim()) throw new Error('The rewrite came back unchanged.');
+        if (!await commitText(text, { model: response?.model, tropes: caught })) return null;
+        mark('rewritten');
+        return 'rewritten';
+    } catch (error) {
+        if (error?.name === 'AbortError' || !stillCurrent()) return null;
+        console.warn('[InChatAgents] Trope Guard rewrite failed:', error);
+        mark('failed', String(error?.message || error || '').trim().slice(0, 300));
+        return 'failed';
+    } finally {
+        if (!settled) releaseTropeGuardRewrite(message, swipeKey);
+    }
+}
+
 async function runCompanionsOnServer(agents, messageIndex, { repair = false } = {}) {
     const agentIds = agents.map(agent => agent.id);
     let tracked = null;
@@ -2904,21 +3024,22 @@ async function runPlotCompassBeforeConversationInternal(agentId) {
         && JSON.stringify(chat.map(message => [message?.is_user, message?.is_system, message?.mes])) === snapshot
         && areAgentsGloballyEnabled() && JSON.stringify(getAgentById(agentId)) === agentSnapshot
         && isAgentRuntimeAllowed(getAgentById(agentId));
-    if (!agent || !isPlotCompassAgent(agent) || chat.some(isValidCompanionMessage) || !isCurrent()) return null;
+    if (!agent || !isOpeningNoteCompanionAgent(agent) || chat.some(isValidCompanionMessage) || !isCurrent()) return null;
 
     const promptMessages = await buildCompanionPromptMessages(agent, chat.length, 'normal');
-    if (!isCurrent()) throw new Error('The chat changed before Plot Compass could run.');
+    const label = String(agent.name ?? '').trim() || 'The companion';
+    if (!isCurrent()) throw new Error(`The chat changed before ${label} could run.`);
     const response = await requestPromptTransform(agent, promptMessages, getCompanionConfig(agent).maxTokens, {
         acceptOutput: output => !isCompanionRefusal(output),
         isEmptyOutput: isEmptyCompanionOutput, cancelRevision, isCurrent,
     });
-    if (!isCurrent()) throw new Error('The chat changed while Plot Compass was running.');
+    if (!isCurrent()) throw new Error(`The chat changed while ${label} was running.`);
     if (response.lengthLimited) throw new Error('The reply reached its output limit. Increase the limit and try again.');
     const content = capResultContent(response.output);
     if (isCompanionRefusal(content)) throw companionRefusalError();
-    if (!content) throw new Error('Plot Compass returned no output.');
+    if (!content) throw new Error(`${label} returned no output.`);
     const tokenUsage = await buildCompanionTokenUsage(promptMessages, content);
-    if (!isCurrent()) throw new Error('The chat changed while Plot Compass was running.');
+    if (!isCurrent()) throw new Error(`The chat changed while ${label} was running.`);
     const holder = {};
     const result = setCompanionResult(holder, agent, { status: 'done', content, error: '', tokenUsage,
         profileId: response.profileId, profileLabel: getProfileLabel(agent, response.profileId),
@@ -3523,6 +3644,7 @@ export function initCompanionRunner() {
         runCompanionAgentOnMessage,
         applyAgentPostPassesToCompanionResult,
         captureCompanionResultTarget,
+        runTropeGuardRewrite,
     });
 
     if (event_types.MESSAGE_SWIPED) {

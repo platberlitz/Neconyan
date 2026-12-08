@@ -243,6 +243,23 @@ describe('companion card ui', () => {
         expect(sanitize).toHaveBeenCalled();
     });
 
+    test('Trope Guard notes say when a reply was caught and rewritten, or why the rewrite failed', async () => {
+        const { buildTropeGuardRewriteNotice } = await importCompanionUi();
+
+        const rewritten = buildTropeGuardRewriteNotice({ tropeGuardRewrite: { status: 'rewritten', tropes: ['Possessive <growling>', 'Amnesia'] } });
+        expect(rewritten).toContain('data-status="rewritten"');
+        expect(rewritten).toContain('Caught and rewritten:');
+        expect(rewritten).toContain('Possessive &lt;growling&gt;; Amnesia');
+
+        const failed = buildTropeGuardRewriteNotice({ tropeGuardRewrite: { status: 'failed', tropes: ['Amnesia'], error: 'Provider offline' } });
+        expect(failed).toContain('data-status="failed"');
+        expect(failed).toContain('could not rewrite the reply, so the original is kept.');
+        expect(failed).toContain('Provider offline');
+
+        expect(buildTropeGuardRewriteNotice({ tropeGuardRewrite: { status: 'rewritten', tropes: [] } })).toContain('Caught a trope and rewrote the reply.');
+        expect(buildTropeGuardRewriteNotice({ status: 'done' })).toBe('');
+    });
+
     // Inline companion cards keep regenerate, repair, edit, copy and delete; tagged agents may add one purpose-built action.
     // Hiding an agent lives in the companion panel; agent settings live behind Workspace.
     test('keeps inline card actions within the documented vocabulary', () => {

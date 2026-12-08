@@ -86,6 +86,7 @@ const sourceFilenames = [
     'thinking-reply-recovery.json',
     'thought-cabinet.json',
     'time-tracker.json',
+    'trope-guard-companion.json',
     'user-agency-guard.json',
     'visual-map-companion.json',
     'vitals-companion.json',
@@ -930,6 +931,46 @@ describe('in-chat agent bundled templates', () => {
         expect(plotCompass.regexScripts).toHaveLength(10);
         expect(readIndexSetBody('BUNDLED_REGEX_POST_DEFAULT_EXCLUDED_TEMPLATE_IDS')).toContain('PLOT_COMPASS_TEMPLATE_ID');
 
+        const tropeGuard = findCatalogTemplate(catalog, 'tpl-trope-guard-companion');
+        expect(tropeGuard).toEqual(readTemplate('trope-guard-companion.json'));
+        expect(tropeGuard).toEqual(expect.objectContaining({
+            name: 'Trope Guard',
+            version: 1,
+            category: 'companion',
+            execution: 'companion',
+            phase: 'post',
+            enabled: false,
+            icon: 'fa-shield-halved',
+        }));
+        expect(tropeGuard.companion).toEqual(expect.objectContaining({
+            trigger: 'auto',
+            displayMode: 'panel',
+            format: 'markdown',
+            rawPrompt: true,
+            feedback: { enabled: true, depth: 1 },
+        }));
+        for (const label of ['[Trope Guard List]', '**Verdict:**', '**Caught:**', '**At risk:**', '**Fresh pivots:**']) {
+            expect(tropeGuard.prompt).toContain(label);
+        }
+        expect(tropeGuard.regexScripts.map(script => script.id)).toEqual([
+            'trope-guard-card',
+            'trope-guard-verdict',
+            'trope-guard-verdict-other',
+            'trope-guard-caught',
+            'trope-guard-at-risk',
+            'trope-guard-pivots',
+            'trope-guard-bold',
+            'trope-guard-italic',
+            'trope-guard-tag-breaks',
+            'trope-guard-line-breaks',
+        ]);
+        expect(tropeGuard.regexScripts[0].replaceString).toContain('var(--neco-ginger');
+        expect(tropeGuard.regexScripts[0].replaceString).toContain('var(--neco-on-accent');
+        expect(tropeGuard.regexScripts[0].replaceString).toContain('prefers-reduced-motion');
+        expect(tropeGuard.regexScripts[0].replaceString).not.toMatch(/\$<|\{\{/);
+        expect(readIndexSetBody('BUNDLED_REGEX_POST_DEFAULT_EXCLUDED_TEMPLATE_IDS')).toContain('TROPE_GUARD_TEMPLATE_ID');
+        expect(companionGroup.agentTemplateIds).toContain('tpl-trope-guard-companion');
+
         const { isCompanionAgent, normalizeAgent } = await importAgentStore();
         const saved = normalizeAgent({
             ...continuity,
@@ -1098,6 +1139,44 @@ describe('in-chat agent bundled templates', () => {
         expect(partial).toContain('class="pc-sec pc-dir"');
         expect(partial).toContain('class="pc-sec pc-foot"');
         expect(partial.match(/<div\b/g).length).toBe(partial.match(/<\/div>/g).length);
+    });
+
+    test('renders Trope Guard notes as an accent-aware scene watch card with a verdict pill', () => {
+        const render = source => applyRegexScriptList(source, readTemplate('trope-guard-companion.json').regexScripts, AGENT_REGEX_PLACEMENT.AI_OUTPUT, {
+            isMarkdown: true,
+        });
+        const slipped = render([
+            '**Verdict:** Slipped',
+            '**Caught:** Possessive smirking or growling; Pinning someone against a wall',
+            '**At risk:** A jealous rival out of nowhere, as the ball fills with strangers.',
+            '**Fresh pivots:**',
+            '- Let Mira laugh at the wrong moment and own it.',
+            '- Give the stranger a *practical* reason to interrupt.',
+        ].join('\n'));
+
+        expect(slipped).toContain('data-tg-card="1"');
+        expect(slipped).toContain('<svg ');
+        expect(slipped).toContain('data-tg-v="Slipped"');
+        expect(slipped).toContain('class="tg-sec tg-caught"');
+        expect(slipped).toContain('class="tg-sec tg-risk"');
+        expect(slipped).toContain('class="tg-sec tg-pivot"');
+        expect(slipped).toContain('<em>practical</em>');
+        expect(slipped).not.toContain('\n');
+        expect(slipped.match(/<div\b/g).length).toBe(slipped.match(/<\/div>/g).length);
+
+        const styleMatch = slipped.match(/<style>([\s\S]*?)<\/style>/);
+        expect(styleMatch).not.toBeNull();
+        expect(styleMatch[1]).not.toMatch(/:\/\/|\/\/|\$\d|\$<|\{\{|!important/);
+        expect(styleMatch[1]).toContain('prefers-reduced-motion');
+        expect(() => css.parse(styleMatch[1])).not.toThrow();
+
+        const clear = render('### Verdict: Clear\n**At risk:** None in this quiet scene.\n**Fresh pivots:** Let the tea go cold.');
+        expect(clear).toContain('data-tg-v="Clear"');
+        expect(clear.match(/<div\b/g).length).toBe(clear.match(/<\/div>/g).length);
+
+        for (const fallback of ['Keep it fresh.', 'Verdict: Clear']) {
+            expect(render(fallback)).toBe(fallback);
+        }
     });
 
     test('leaves plain or unstructured Plot Compass replies untouched', () => {
@@ -1491,12 +1570,13 @@ describe('in-chat agent bundled templates', () => {
         }
     });
 
-    test('seeds the light 7-agent starter set for brand-new accounts, all disabled, while keeping the full catalogue in the library', () => {
+    test('seeds the light 8-agent starter set for brand-new accounts, all disabled, while keeping the full catalogue in the library', () => {
         const catalog = readTemplate('index.json');
         const defaultsBody = readIndexSetBody('DEFAULT_BUNDLED_TEMPLATE_IDS');
         const defaultIds = [...defaultsBody.matchAll(/'([^']+)'/g)].map(match => match[1]);
         expect(defaultIds).toEqual([
             'tpl-plot-compass-companion',
+            'tpl-trope-guard-companion',
             'tpl-position-tracker-companion',
             'tpl-proofreader',
             'tpl-beat-planner',

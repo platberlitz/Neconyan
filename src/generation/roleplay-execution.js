@@ -49,6 +49,7 @@ import { formatToolResults, THINKING_RECOVERY_RUN_EXTRA_KEY } from '../../public
 import { readRoleplayPromptContributions } from './roleplay-contributions.js';
 import { readWorkflowContinuationPrefix, readWorkflowContinuedText } from './roleplay-kept-reply.js';
 import { runRoleplayCompanions, planRoleplayCompanionStart, roleplayCompanionPlaceholders } from './roleplay-companions.js';
+import { runRoleplayTropeGuardRewrite } from './roleplay-trope-guard.js';
 import { readRoleplayAgents } from './roleplay-agents-source.js';
 import { createFreshnessGate } from './roleplay-freshness-gate.js';
 import { createProviderScope } from '../jobs/artifacts.js';
@@ -505,13 +506,19 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
                     companions = await runRoleplayCompanions(context, { ...options, effect, value: post.text, continuityRuns: post.runs, onProgress });
                 }
                 if (post.runs?.some(run => run?.mode === 'append' && run.status === 'error')) markRoleplayAgentsPartlyFailed(context);
-                if (effect === 'continue') output.continuedText = post.text;
-                else if (message.mes !== undefined) message.mes = post.text;
-                else output.text = post.text;
-                message.extra = { ...message.extra, ...post.extra };
-                if (Object.keys(companions.results).length) message.extra.inChatAgentCompanionResults = companions.results;
+                // Trope Guard waits for the post-reply Agents and every Companion, so its single rewrite never races them.
+                const tropeGuard = roleplayAgentsStopped(context) ? null
+                    : await runRoleplayTropeGuardRewrite(context, { ...options, effect, records, post, companions });
+                const finalText = tropeGuard?.text ?? post.text;
+                if (effect === 'continue') output.continuedText = finalText;
+                else if (message.mes !== undefined) message.mes = finalText;
+                else output.text = finalText;
+                message.extra = { ...message.extra, ...post.extra, ...tropeGuard?.extra };
+                const companionResults = tropeGuard?.results ?? companions.results;
+                if (Object.keys(companionResults).length) message.extra.inChatAgentCompanionResults = companionResults;
                 if (interceptHistory.length) message.extra.inChatAgentPreGenerationInterceptHistory = interceptHistory;
-                output.agentProof = { pre: pre.hash, base: baseProof.hash, intercepts: intercepted.hash, post: post.hash, companions: companions.hash };
+                output.agentProof = { pre: pre.hash, base: baseProof.hash, intercepts: intercepted.hash, post: post.hash, companions: companions.hash,
+                    ...(tropeGuard ? { tropeGuard: tropeGuard.hash } : {}) };
             };
             let agentResult;
             try {

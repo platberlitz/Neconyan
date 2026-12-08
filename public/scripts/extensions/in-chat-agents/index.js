@@ -8,7 +8,8 @@ import { foldSearchText } from '../../util/fuzzy-search.js';
 import { debounce_timeout } from '../../constants.js';
 import { getStringHash } from '../../macro-primitives.js';
 import { getPlotCompassIdentity } from './companion/plot-compass-context.js';
-import { setPlotCompassObjectives } from './companion/companion-shared.js';
+import { setPlotCompassObjectives, setTropeGuardLists } from './companion/companion-shared.js';
+import { buildTropeGuardControls, readTropeGuardControls } from './companion/trope-guard-controls.js';
 import {
     CHATROOM_BUILTIN_STYLES,
     CHATROOM_CUSTOM_STYLE_VALUE,
@@ -851,6 +852,7 @@ let autoSeededTemplateIds = new Set();
 // Existing accounts keep their already-installed agents; all bundled templates remain in the Library tab.
 const DEFAULT_BUNDLED_TEMPLATE_IDS = new Set([
     'tpl-plot-compass-companion',
+    'tpl-trope-guard-companion',
     'tpl-position-tracker-companion',
     'tpl-proofreader',
     'tpl-beat-planner',
@@ -906,6 +908,7 @@ const VITALS_TEMPLATE_ID = 'tpl-vitals-companion';
 const DICE_ROLLER_TEMPLATE_ID = 'tpl-dice-roller-companion';
 const DIRECTORS_COMMENTARY_TEMPLATE_ID = 'tpl-directors-commentary-companion';
 const PLOT_COMPASS_TEMPLATE_ID = 'tpl-plot-compass-companion';
+const TROPE_GUARD_TEMPLATE_ID = 'tpl-trope-guard-companion';
 const LEVEL_UP_COMPANION_TEMPLATE_ID = 'tpl-level-up-companion';
 const USER_BASED_STATS_TEMPLATE_ID = 'tpl-user-based-stats-generator';
 const CHATROOM_EXTRA_CHARACTER_LIMIT = 12;
@@ -938,6 +941,7 @@ const BUNDLED_REGEX_POST_DEFAULT_EXCLUDED_TEMPLATE_IDS = new Set([
     VITALS_TEMPLATE_ID,
     DICE_ROLLER_TEMPLATE_ID,
     PLOT_COMPASS_TEMPLATE_ID,
+    TROPE_GUARD_TEMPLATE_ID,
 ]);
 const BUNDLED_PROMPT_TRANSFORM_IMPERSONATE_TEMPLATE_IDS = new Set([
     'tpl-prose-polisher',
@@ -4395,6 +4399,9 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
     editorEl.find('#ica--editor-director-custom-voices').val(getDirectorCustomVoicesSetting(agent.settings));
     const plotCompassIdentity = getPlotCompassIdentity();
     editorEl.find('#ica--plot-compass-objective-row').html(buildPlotCompassControls(agent, { editor: true, identity: plotCompassIdentity }));
+    editorEl.find('#ica--trope-guard-row').html(String(agent.sourceTemplateId ?? '').trim() === TROPE_GUARD_TEMPLATE_ID
+        ? buildTropeGuardControls(agent, { editor: true, identity: plotCompassIdentity })
+        : '');
     editorEl.find('#ica--editor-length-target').val(typeof agent.settings?.lengthTarget === 'string'
         ? agent.settings.lengthTarget
         : DEFAULT_LENGTH_TARGET);
@@ -4902,6 +4909,7 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         editorEl.find('#ica--director-voice-row').toggle(showDirectorSettings);
         editorEl.find('#ica--director-custom-voice-row').toggle(showCustomDirectorVoice);
         editorEl.find('#ica--plot-compass-objective-row').toggle(companionExecution && sourceTemplateId === PLOT_COMPASS_TEMPLATE_ID);
+        editorEl.find('#ica--trope-guard-row').toggle(companionExecution && sourceTemplateId === TROPE_GUARD_TEMPLATE_ID);
     }
 
     function syncCompanionOrderInput() {
@@ -5635,6 +5643,10 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         }
         if (sourceTemplateId === PLOT_COMPASS_TEMPLATE_ID) {
             agent.settings = setPlotCompassObjectives(agent.settings, plotCompassIdentity, readPlotCompassControls(editorEl[0]));
+        }
+        if (sourceTemplateId === TROPE_GUARD_TEMPLATE_ID) {
+            const tropeGuard = readTropeGuardControls(editorEl.find('#ica--trope-guard-row')[0]);
+            agent.settings = setTropeGuardLists(agent.settings, plotCompassIdentity, tropeGuard.lists, { autoRewrite: tropeGuard.autoRewrite });
         }
         if (sourceTemplateId === LENGTH_TRIMMER_TEMPLATE_ID) {
             agent.settings.lengthTarget = editorEl.find('#ica--editor-length-target').val()?.toString().trim() || DEFAULT_LENGTH_TARGET;

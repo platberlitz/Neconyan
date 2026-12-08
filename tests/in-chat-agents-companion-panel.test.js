@@ -185,6 +185,7 @@ describe('companion tracker panel', () => {
 
         await jest.unstable_mockModule('../public/scripts/extensions/in-chat-agents/companion/companion-ui.js', () => ({
             buildLastRunErrorNotice: jest.fn(() => ''),
+            buildTropeGuardRewriteNotice: jest.fn(() => ''),
             cleanCompanionAgentName: jest.fn((name, fallback = 'Companion') => String(name ?? '').trim() || fallback),
             editCompanionResult: jest.fn(async () => {}),
             formatCompanionContent: formatCompanionContentMock,

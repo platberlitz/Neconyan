@@ -1,6 +1,7 @@
 import { readArtifact } from '../jobs/artifacts.js';
 import { roleplayError, roleplayHash } from '../roleplay-store.js';
 import { applyAutomaticCompanionNoteCleanup } from './companion-note-cleanup.js';
+import { ROLEPLAY_TROPE_GUARD_KEY, roleplayTropeGuardIdentity, withoutTropeGuardRewriteMarkers } from './trope-guard-proof.js';
 
 const fail = () => roleplayError('ROLEPLAY_AGENT_RECOVERY', 'The saved manual Agent result no longer matches its accepted message.');
 const EXTRA_KEYS = new Set(['inChatAgents', 'inChatAgentPromptRuns', 'inChatAgentTransformHistory', 'inChatAgentTransformRedo', 'inChatAgentCompanionResults', 'inChatAgentThinkingRecovery', 'token_count']);
@@ -16,18 +17,36 @@ export function applyManualAgentRecords(directories, job, records, output) {
         || data.recordsHash !== roleplayHash(records) || typeof data.text !== 'string' || Buffer.byteLength(data.text) > 256 * 1024
         || !data.extra || typeof data.extra !== 'object' || Array.isArray(data.extra)) throw fail();
     let completedCompanions = {}, recovered = false;
+    const proofs = {};
     for (const [name, expected] of Object.entries(data.proofs ?? {})) {
-        if (!name.startsWith('roleplay-agent-post:manual') && name !== 'roleplay-companions' && name !== 'roleplay-thinking-recovery') throw fail();
+        if (!name.startsWith('roleplay-agent-post:manual') && name !== 'roleplay-companions' && name !== 'roleplay-thinking-recovery' && name !== ROLEPLAY_TROPE_GUARD_KEY) throw fail();
         const value = readArtifact(directories, job.id, name);
         const { hash: proofHash, ...proof } = value ?? {};
         if (proofHash !== expected || proofHash !== roleplayHash(proof)) throw fail();
+        proofs[name] = proof;
         if (name === 'roleplay-thinking-recovery') {
             if (proof.intentHash !== roleplayHash(job.intent) || !request.agent.ids.includes(proof.agentId)) throw fail();
             recovered = Boolean(proof.text);
         }
-        if (name === 'roleplay-companions') completedCompanions = Object.fromEntries((proof.completed ?? [])
-            .map(id => [id, proof.results?.[id]]));
     }
+    const companions = proofs['roleplay-companions'];
+    let companionResults = companions?.results;
+    // A Trope Guard rewrite after Thinking Reply Recovery replaces the recovered text once and marks only its own note.
+    const guard = proofs[ROLEPLAY_TROPE_GUARD_KEY];
+    if (guard) {
+        const post = proofs['roleplay-agent-post:manual'];
+        if (request.agent.mode !== 'run' || !recovered || !post || !companions
+            || guard.identity !== roleplayTropeGuardIdentity(job.intent, data.proofs['roleplay-agent-post:manual'], data.proofs['roleplay-companions'])
+            || guard.baseline !== post.text || typeof guard.text !== 'string' || data.text !== guard.text
+            || !guard.results || typeof guard.results !== 'object' || Array.isArray(guard.results)
+            || roleplayHash(withoutTropeGuardRewriteMarkers(guard.results)) !== roleplayHash(withoutTropeGuardRewriteMarkers(companions.results))
+            || roleplayHash(data.extra.inChatAgentCompanionResults ?? null) !== roleplayHash(guard.results)
+            || !guard.extra || typeof guard.extra !== 'object' || Array.isArray(guard.extra)
+            || Object.entries(guard.extra).some(([key, value]) => !['inChatAgentTransformHistory', 'inChatAgentTransformRedo'].includes(key)
+                || roleplayHash(data.extra[key] ?? null) !== roleplayHash(value))) throw fail();
+        companionResults = guard.results;
+    }
+    if (companions) completedCompanions = Object.fromEntries((companions.completed ?? []).map(id => [id, companionResults?.[id]]));
     if (Object.keys(data.extra).some(key => !EXTRA_KEYS.has(key))) throw fail();
     const next = structuredClone(records);
     const message = next[index + 1];

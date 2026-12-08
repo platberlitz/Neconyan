@@ -1262,3 +1262,92 @@ test('server Companions receive composed character, persona and chat Author\'s N
     assert.equal(seenDisabled.length, 1);
     assert.doesNotMatch(seenDisabled[0][1].content, /\[Author's Note\]/);
 });
+
+const tropeGuard = (settings = {}) => ({ ...companion('guard', { feedback: { enabled: true, depth: 1 } }), name: 'Trope Guard',
+    sourceTemplateId: 'tpl-trope-guard-companion', prompt: 'TROPE_GUARD_WATCH',
+    settings: { tropeGuardTropes: 'Possessive growling', ...settings } });
+const slippedNote = '**Verdict:** Slipped\n**Caught:** Possessive growling\n**At risk:** None\n**Fresh pivots:** Let her laugh it off.';
+const isRewrite = messages => JSON.stringify(messages).includes('You revise one roleplay reply');
+
+test('Trope Guard puts the ban list in the main prompt and rewrites a slipped reply once', async t => {
+    const f = prepared(t, [tropeGuard()]);
+    let mainPrompt = '', rewrites = 0, rewriteInput = '';
+    await f.run({ generate: async options => {
+        mainPrompt = JSON.stringify(options.messages);
+        return paid('main', 'He growled possessively.')(options);
+    }, generateAgent: paid('agent', ({ messages }) => {
+        if (!isRewrite(messages)) return { text: slippedNote };
+        rewrites++;
+        rewriteInput = JSON.stringify(messages);
+        return { text: 'He laughed and stepped aside.' };
+    }) });
+    assert.match(mainPrompt, /\[Trope Guard - tropes to avoid\]/);
+    assert.match(mainPrompt, /- Possessive growling/);
+    assert.equal(rewrites, 1);
+    assert.match(rewriteInput, /He growled possessively\./);
+    const row = f.rows().at(-1);
+    assert.equal(row.mes, 'He laughed and stepped aside.');
+    const result = row.extra.inChatAgentCompanionResults.guard;
+    assert.equal(result.content, slippedNote);
+    assert.equal(result.tropeGuardRewrite.status, 'rewritten');
+    assert.deepEqual(result.tropeGuardRewrite.tropes, ['Possessive growling']);
+    const last = row.extra.inChatAgentTransformHistory.at(-1);
+    assert.equal(last.beforeText, 'He growled possessively.');
+    assert.equal(last.afterText, 'He laughed and stepped aside.');
+    assert.equal(readArtifact(f.directories, f.jobId, 'roleplay-trope-guard').text, 'He laughed and stepped aside.');
+
+    await f.run({ generate: () => assert.fail('completed main repeated'), generateAgent: () => assert.fail('completed rewrite repeated') });
+    assert.equal(f.rows().at(-1).mes, 'He laughed and stepped aside.');
+});
+
+test('a failed Trope Guard rewrite keeps the original reply and says why on the note', async t => {
+    const f = prepared(t, [tropeGuard()]);
+    await f.run({ generate: paid('main', 'He growled possessively.'), generateAgent: paid('agent', ({ messages }) => {
+        if (isRewrite(messages)) throw new Error('Provider offline');
+        return { text: slippedNote };
+    }) });
+    const row = f.rows().at(-1);
+    assert.equal(row.mes, 'He growled possessively.');
+    const marker = row.extra.inChatAgentCompanionResults.guard.tropeGuardRewrite;
+    assert.equal(marker.status, 'failed');
+    assert.match(marker.error, /Provider offline/);
+    assert.equal(row.extra.inChatAgentTransformHistory, undefined);
+});
+
+test('Trope Guard waits for concurrent post passes and rewrites their finished text', { timeout: 10000 }, async t => {
+    const f = prepared(t, [tropeGuard(), { id: 'edit', name: 'Edit', enabled: true, phase: 'post', prompt: 'EDIT_REPLY',
+        postProcess: { enabled: true, promptTransformEnabled: true } }], { global: { companionConcurrentWithPostGen: true } });
+    const order = [];
+    let rewriteInput = '';
+    await f.run({ generate: paid('main', 'He growled.'), generateAgent: paid('agent', ({ messages }) => {
+        const text = JSON.stringify(messages);
+        if (isRewrite(messages)) {
+            order.push('rewrite');
+            rewriteInput = text;
+            return { text: 'He laughed, polished.' };
+        }
+        if (text.includes('EDIT_REPLY')) { order.push('edit'); return { text: 'He growled, polished.' }; }
+        order.push('note');
+        return { text: slippedNote };
+    }) });
+    assert.equal(order.filter(step => step === 'rewrite').length, 1);
+    assert.equal(order.at(-1), 'rewrite');
+    assert.match(rewriteInput, /He growled, polished\./);
+    assert.equal(f.rows().at(-1).mes, 'He laughed, polished.');
+    assert.equal(f.rows().at(-1).extra.inChatAgentCompanionResults.guard.tropeGuardRewrite.status, 'rewritten');
+});
+
+for (const [label, settings, note] of [
+    ['a clear verdict', {}, '**Verdict:** Clear\n**Caught:** None'],
+    ['automatic rewrite switched off', { tropeGuardAutoRewrite: false }, slippedNote],
+]) test(`Trope Guard leaves the reply alone after ${label}`, async t => {
+    const f = prepared(t, [tropeGuard(settings)]);
+    await f.run({ generate: paid('main', 'He growled possessively.'), generateAgent: paid('agent', ({ messages }) => {
+        if (isRewrite(messages)) assert.fail('rewrite ran');
+        return { text: note };
+    }) });
+    const row = f.rows().at(-1);
+    assert.equal(row.mes, 'He growled possessively.');
+    assert.equal(row.extra.inChatAgentCompanionResults.guard.tropeGuardRewrite, undefined);
+    assert.equal(readArtifact(f.directories, f.jobId, 'roleplay-trope-guard'), undefined);
+});
