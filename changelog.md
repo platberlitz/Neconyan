@@ -95,6 +95,7 @@
 - PR #1158 (2026-12-08) `feat(characters): add cast to character cards`
 - PR #1159 (2026-12-08) `feat(macros): add char1 to char8, cast and castCount`
 - PR #1160 (2026-12-08) `feat(portraits): resolve cast members to linked solo cards`
+- PR #1161 (2026-12-08) `feat(dialogue-colors): recognise cast members and seed colours from solo cards`
 - PR #1162 (2026-12-08) `feat(agents): split Chatroom site prompts and overhaul platform voices`
 - PR #1163 (2026-12-08) `docs(design): require symmetrical button pairs across layouts`
 - PR #1165 (2026-12-08) `fix(roleplay): evaluate setvar prompts first on server replies`
