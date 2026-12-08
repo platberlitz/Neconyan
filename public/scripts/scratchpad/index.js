@@ -733,6 +733,7 @@ function applyLayout() {
     app.el.fullscreenButton.title = fullscreenLabel;
     app.el.fullscreenButton.setAttribute('aria-label', fullscreenLabel);
     app.el.fullscreenButton.setAttribute('aria-pressed', String(fullscreen));
+    app.el.fullscreenButton.classList.toggle('menu_button_primary', fullscreen);
     document.body.classList.toggle('neconyan-scratchpad-open', app.open);
     // Full screen covers the chat instead of sitting beside it, so the chat keeps its place.
     document.body.classList.toggle('neconyan-scratchpad-beside', app.open && layout === 'beside' && !fullscreen);

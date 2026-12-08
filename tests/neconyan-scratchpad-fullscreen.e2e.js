@@ -39,6 +39,17 @@ function measureScratchpad() {
     };
 }
 
+function measureAccentFill() {
+    const toggle = document.querySelector('.scratchpad-fullscreen-toggle');
+    const tab = document.querySelector('.scratchpad-tab[aria-selected="true"]');
+    const toggleStyle = getComputedStyle(toggle);
+    const tabStyle = getComputedStyle(tab);
+    return {
+        matchesTab: toggleStyle.backgroundColor === tabStyle.backgroundColor && toggleStyle.backgroundColor !== 'rgba(0, 0, 0, 0)',
+        inkMatchesTab: getComputedStyle(toggle.querySelector('i')).color === tabStyle.color,
+    };
+}
+
 async function openScratchpad(page) {
     await page.evaluate(async () => (await import('/scripts/scratchpad/index.js')).openScratchpad({ tab: 'chat' }));
     await expect(page.locator('.scratchpad-composer')).toBeEnabled();
@@ -70,6 +81,9 @@ for (const phone of [false, true]) {
         await expect(toggle).toHaveAttribute('aria-pressed', 'true');
         await expect(toggle).toHaveAttribute('aria-label', phone ? 'Exit full screen' : 'Exit full screen (Escape)');
         const fullscreen = await page.evaluate(measureScratchpad);
+        // The pressed button is a solid accent button, like the selected tab.
+        await expect(toggle).toHaveClass(/menu_button_primary/);
+        expect(await page.evaluate(measureAccentFill)).toEqual({ matchesTab: true, inkMatchesTab: true });
         // Edge to edge, header gone, and the messages take the header's room.
         expect(fullscreen.root).toEqual({ x: 0, y: 0, width: viewport.width, height: viewport.height });
         expect(fullscreen.header.height).toBe(0);
@@ -130,3 +144,25 @@ for (const phone of [false, true]) {
         expect((await page.evaluate(measureScratchpad)).root).toEqual(before.root);
     });
 }
+
+const SHELL_STYLES = ['windows-aero', 'windows-xp', 'windows-98', 'clean-minimal', 'macos-minimal', 'cozy-warm', 'hypr-glow', 'slate-flat', 'starlight-conservatory', 'sunken-reef'];
+
+test('The pressed Scratchpad full screen button keeps the accent fill in every non-Calico Shell Style', async ({ app }) => {
+    test.setTimeout(300000);
+    const account = await app.account({ phone: false });
+    const page = await account.open();
+    await openScratchpad(page);
+    const toggle = page.locator(TOGGLE);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    try {
+        for (const style of SHELL_STYLES) {
+            await page.evaluate(id => document.querySelector(`[data-sb-theme-option="${id}"]`).click(), style);
+            await expect(page.locator('html')).toHaveAttribute('data-sb-theme', style);
+            await expect.poll(() => page.evaluate(measureAccentFill), { message: style }).toEqual({ matchesTab: true, inkMatchesTab: true });
+        }
+    } finally {
+        await page.evaluate(() => document.querySelector('[data-sb-theme-option="calico"]').click());
+        await page.waitForTimeout(2500);
+    }
+});
