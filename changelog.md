@@ -47,6 +47,8 @@
 - Notebooks can now be deleted for good from **Delete notebook** beside **Rename notebook**, after one confirmation that names the notebook and its note count.
 - The new **Trope Guard** Companion lets you list the tropes you are tired of, for every chat, one character card or group, or just this chat, with one-tap **Quick add** picks for common clichés; the reply model is told to keep them out from the very first message, Trope Guard checks each reply for slips and fresh alternatives, and when one slips in anyway it rewrites that reply once (you can switch this off) and says what it caught on its note.
 - Cards that play more than one character now have a **Cast** section in the Classic Editor's **Basics** tab and in **Catelier**'s **Identity**, where you can **Add character** or **Set up cast** from a name like 'Kaveh & Alhaitham', give each character aliases, link their solo card with **Link solo card**, reorder them, and see **Solo card not found** or **Matched by name** when a link needs a look; each name fills {{char1}} to {{char8}}, {{cast}} and {{castCount}}, the **Relationship Tracker** shows each character's solo portrait, and **Dialogue Colors** borrows solo colours with **Refresh cast colours** to copy them again.
+- **Trope Guard** now shows up in **Agents** > **My agents** on existing accounts too, installed and switched off, so you don't have to dig it out of the **Library**; delete it and it stays deleted.
+- The built-in **Chatroom** sites now write fresh, scene-specific posts from a mix of poster types instead of repeating the same stock lines, and custom styles follow the same rule.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -104,6 +106,12 @@
 - PR #1165 (2026-12-08) `fix(roleplay): evaluate setvar prompts first on server replies`
 - PR #1166 (2026-12-08) `feat(notebooks): allow deleting notebooks`
 - PR #1167 (2026-12-08) `feat(agents): add Trope Guard anti-trope companion`
+
+### Local Commits
+- `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
+- `9319c0a docs(design): require accented button checks across all shell styles`
+- `dee5be5 feat(agents): seed Trope Guard by default for existing accounts`
+- `f1f6a56 feat(chatroom): vary site voices instead of echoing stock phrases`
 
 ## v1.6.2
 
