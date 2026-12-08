@@ -45,6 +45,7 @@
 - The **Chatroom** companion now separates its shared base prompt from individual **Site Prompts** in **Companion notes**, gives each built-in site (including **4chan**, **Reddit**, **Twitter / X**, **Discord / Twitch**, **AO3 / Wattpad**, **Newsroom**, **Infomercial**, **In-World** and **Mixed**) its own platform-native voice that is sent only when active, and replaces the raw **Custom Style Library** text box with per-style **Style name** and **Style prompt** controls.
 - Toggling **Write for User** or other variable-setting prompts now takes effect on the very first server-side **Roleplay** reply instead of waiting until a reswipe or regenerate.
 - Notebooks can now be deleted for good from **Delete notebook** beside **Rename notebook**, after one confirmation that names the notebook and its note count.
+- The new **Trope Guard** Companion lets you list the tropes you are tired of, for every chat, one character card or group, or just this chat, with one-tap **Quick add** picks for common clichés; the reply model is told to keep them out from the very first message, Trope Guard checks each reply for slips and fresh alternatives, and when one slips in anyway it rewrites that reply once (you can switch this off) and says what it caught on its note.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -100,6 +101,7 @@
 - PR #1163 (2026-12-08) `docs(design): require symmetrical button pairs across layouts`
 - PR #1165 (2026-12-08) `fix(roleplay): evaluate setvar prompts first on server replies`
 - PR #1166 (2026-12-08) `feat(notebooks): allow deleting notebooks`
+- PR #1167 (2026-12-08) `feat(agents): add Trope Guard anti-trope companion`
 
 ## v1.6.2
 
