@@ -190,7 +190,11 @@ body.neconyan #neconyan-home-host .neconyan-assistant-copy h3 { margin: 0 0 2px;
 .neconyan-assistant-variants input { margin: 0 5px 0 0; accent-color: var(--neco-ginger); }
 .neconyan-assistant-update { min-height: 44px; padding: 4px 9px; border: 1px solid var(--neco-ginger); border-radius: 999px; color: var(--neco-ink); font-size: 12px; }
 .neconyan-assistant-update:disabled { cursor: not-allowed; opacity: .48; }
-body.neconyan #neconyan-home-host .neconyan-assistant-open { grid-area: action; justify-self: end; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; min-width: 0; width: min(100%, 280px); background: var(--neco-action-gradient); color: var(--neco-charcoal); font-weight: 700; white-space: normal; }
+.neconyan-assistant-actions { grid-area: action; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px 24px; min-width: 0; }
+body.neconyan #neconyan-home-host .neconyan-assistant-actions > button { display: inline-flex; flex: 0 1 240px; align-items: center; justify-content: center; gap: 8px; min-height: 44px; min-width: 0; margin: 0; font-weight: 700; white-space: normal; }
+body.neconyan #neconyan-home-host .neconyan-assistant-open { background: var(--neco-action-gradient); color: var(--neco-charcoal); }
+body.neconyan #neconyan-home-host .neconyan-assistant-scratchpad { border: 1px solid var(--neco-ginger); background: var(--neco-raised); color: var(--neco-ink); }
+body.neconyan #neconyan-home-host .neconyan-assistant-scratchpad:is(:hover, :focus-visible) { border-color: var(--neco-ginger-hover); background: color-mix(in oklch, var(--neco-ginger) 18%, var(--neco-raised)); }
 .neconyan-assistant-open [data-assistant-action-label] { min-width: 0; }
 .neconyan-assistant-open:disabled { cursor: not-allowed; opacity: .48; }
 .neconyan-assistant-picker-status { min-height: 20px; margin: 14px 0 0; color: var(--neco-muted); font-size: 12px; }
@@ -286,7 +290,7 @@ body.neconyan .neconyan-home.welcomePanel--listOnly > :is(.neconyan-assistant-pi
     .neconyan-assistant-row { grid-template-columns: 72px minmax(0, 1fr); grid-template-areas: 'portrait copy' 'variants variants' 'action action'; gap: 12px; }
     .neconyan-assistant-portrait-wrap { width: 72px; height: 98px; align-self: start; }
     .neconyan-assistant-variants { justify-content: flex-start; min-width: 0; }
-    .neconyan-assistant-open { width: 100%; }
+    body.neconyan #neconyan-home-host .neconyan-assistant-actions > button { flex: 1 1 200px; }
     .neconyan-home-character-card { grid-template-columns: 72px minmax(0, 1fr); grid-template-areas: 'portrait copy' 'action action'; gap: 12px; }
     .neconyan-home-character-portrait-wrap { width: 72px; height: 98px; align-self: start; }
 }

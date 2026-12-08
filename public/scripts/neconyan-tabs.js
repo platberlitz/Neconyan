@@ -178,10 +178,10 @@ const NN_SHORTCUT_LABELS = Object.freeze({
     slot5: 'Slot 5 (Desktop)',
     slot6: 'Slot 6 (Desktop)',
 });
-const NN_SHELL_STYLE_STYLESHEET_VERSION = '20261208-card-cast-editor';
+const NN_SHELL_STYLE_STYLESHEET_VERSION = '20261208-scratchpad-discovery';
 const NN_PANEL_STYLESHEETS = Object.freeze({
     'characters:world-info': [
-        { href: 'css/world-info.css?v=20261208-card-cast-editor', id: 'deferred-world-info-css' },
+        { href: 'css/world-info.css?v=20261208-scratchpad-discovery', id: 'deferred-world-info-css' },
     ],
     'characters:persona': [
         { href: 'css/personas.css?v=20261117-persona-label-wrap', id: 'deferred-personas-css' },
@@ -1373,7 +1373,7 @@ const NN_UNIVERSAL_SEARCH_PAGE_LIMIT = 3;
 const NN_SEARCH_PAGES = Object.freeze([
     { route: 'home', label: 'Home', description: 'Recent chats, characters and quick starts.', keywords: ['start', 'dashboard', 'welcome'] },
     { route: 'notes', label: 'Notebooks', description: 'Your notes, folders, properties and linked pages.', keywords: ['notes', 'notebook', 'markdown', 'writing', 'knowledge base'] },
-    { route: 'scratchpad', label: 'Scratchpad', description: 'Discuss ideas with an assistant, with or without a chat.', keywords: ['scratch pad', 'drafts', 'sessions', 'writing'] },
+    { route: 'scratchpad', label: 'Scratchpad', description: 'Ask Miso, Taro or Nori about Neconyan or any everyday question, with or without a chat.', keywords: ['scratch pad', 'drafts', 'sessions', 'writing', 'ask', 'question', 'questions', 'help', 'how do i', 'how to', 'assistant', 'assistants', 'general', 'everyday', 'miso', 'taro', 'nori'] },
     { route: 'new-chat', label: 'New chat', description: 'Start a fresh chat.', keywords: ['temporary chat', 'start chat'] },
     { route: 'characters', label: 'Characters', description: 'Browse, create and import characters.', keywords: ['bots', 'character cards', 'groups'], covers: ['characters::characters::characters'] },
     { route: 'model', label: 'Connections', description: 'Choose the service, API key and model that write the replies.', keywords: ['api', 'api key', 'provider', 'model', 'backend', 'connect', 'proxy', 'endpoint', 'connection profiles'] },

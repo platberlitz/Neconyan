@@ -6378,6 +6378,17 @@ $(document).on('click', '[data-neconyan-help-action="workbench"]', async functio
     }
 });
 
+$(document).on('click', '[data-neconyan-help-action="scratchpad"]', async function (e) {
+    e.preventDefault();
+    try {
+        const { openScratchpad } = await import('./scratchpad/index.js');
+        await openScratchpad();
+    } catch (error) {
+        console.error('Could not open Scratchpad', error);
+        toastr.error(t`Scratchpad could not open. Try reloading the page.`);
+    }
+});
+
 function setBackgroundCallback(_, bg) {
     if (!bg) {
         // allow reporting of the background name if called without args

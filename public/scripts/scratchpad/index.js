@@ -89,7 +89,7 @@ import {
 
 const { t, translate } = i18n;
 
-const STYLESHEET = 'css/neconyan-scratchpad.css?v=20261207-story-studio-j';
+const STYLESHEET = 'css/neconyan-scratchpad.css?v=20261208-scratchpad-discovery';
 const PHONE_QUERY = '(max-width: 768px)';
 const PREFS_KEY = 'neconyanScratchpad';
 const DEFAULT_WIDTH = 420;
@@ -107,15 +107,17 @@ const ASSISTANTS = Object.freeze([
 
 function assistantRole(id) {
     if (!ASSISTANTS.some(item => item.id === id)) return assistantInfo(id).sourceCard ? t`From a character card` : t`Your assistant`;
-    if (id === 'taro') return t`Careful troubleshooter`;
-    if (id === 'nori') return t`Playful writing partner`;
-    return t`Cheerful guide`;
+    if (id === 'taro') return t`Practical troubleshooter`;
+    if (id === 'nori') return t`Creative writing partner`;
+    return t`Welcoming guide`;
 }
 
 function quickPrompts() {
     const image = app.imageAvailability?.image ? [{ label: t`Image idea`, text: t`Suggest an image based on my idea, using my Quick Image Gen settings. Ask what I want to depict first.` }] : [];
     const checks = checkPrompts();
     if (app.source?.kind === 'general') return [
+        { label: t`How do I…`, text: t`I want to do something in Neconyan. Ask what I am trying to do, then walk me through the steps.` },
+        { label: t`Everyday question`, text: t`I have an everyday question. Ask what it is, then give me a clear, practical answer.` },
         { label: t`Brainstorm`, text: t`Help me brainstorm some ideas. Ask what I am working on first.` },
         { label: t`Help me decide`, text: t`Help me think through a decision. Ask me about the options and what matters to me.` },
         { label: t`Create a character`, text: t`Help me create a character. Ask about the idea, then propose a new character card for me to review.` },
@@ -775,6 +777,7 @@ function build() {
 
     el.portrait = h('img', { class: 'scratchpad-portrait', alt: '', width: 36, height: 36 });
     el.sourceLabel = h('p', { class: 'scratchpad-source' });
+    el.sourceHint = h('p', { class: 'scratchpad-source-hint', hidden: true, text: t`Ask about Neconyan or any everyday question.` });
     el.layoutButton = iconButton(t`Full width`, () => {
         app.layout = app.layout === 'full' ? 'beside' : 'full';
         writePrefs();
@@ -821,7 +824,8 @@ function build() {
             el.portrait,
             h('div', { class: 'scratchpad-title' },
                 el.heading,
-                el.sourceLabel),
+                el.sourceLabel,
+                el.sourceHint),
             h('div', { class: 'scratchpad-header-actions' }, el.newSession, el.layoutButton, el.close)),
         tabList,
         h('div', { class: 'scratchpad-body' }, el.panels.chat, el.panels.context, el.panels.sessions));
@@ -1947,6 +1951,7 @@ function renderHeader() {
     const assistant = session?.assistant ?? app.assistant;
     app.el.portrait.src = assistantPortrait(assistant);
     app.el.sourceLabel.textContent = app.source ? app.source.label : t`No chat open`;
+    app.el.sourceHint.hidden = app.source?.kind !== 'general';
     app.el.newSession.disabled = !app.source;
     const closeLabel = app.source?.kind === 'notebook' ? t`Back to note` : app.source?.kind === 'general' ? t`Close` : t`Back to chat`;
     app.el.close.querySelector('span').textContent = closeLabel;
@@ -2271,7 +2276,7 @@ function renderMessages() {
             h('p', { text: t`Ask ${names} anything. Nothing you write here goes into the story.` }),
             h('p', { text: app.source?.kind === 'notebook'
                 ? t`Suggested note changes appear as cards you can review before anything is saved.`
-                : app.source?.kind === 'general' ? t`Discuss ideas or create a character. Suggested note and character changes need your review before saving.`
+                : app.source?.kind === 'general' ? t`Ask how to do something in Neconyan, get help with an everyday question, talk through ideas or create a character. Suggested note and character changes need your review before saving.`
                     : t`Suggested changes to notes, lorebooks, characters or messages appear as cards you can review before anything is saved.` })));
         return;
     }
@@ -5239,7 +5244,7 @@ function renderSessions() {
 
 /* Opening and closing */
 
-export async function openScratchpad({ tab = '', note = null, canOpen = () => true } = {}) {
+export async function openScratchpad({ tab = '', note = null, assistant = '', canOpen = () => true } = {}) {
     const opening = ++app.opening;
     const owner = getCurrentUserHandle();
     const opener = document.activeElement;
@@ -5300,6 +5305,11 @@ export async function openScratchpad({ tab = '', note = null, canOpen = () => tr
     if (!isLatest()) return false;
     clearInterval(app.timer);
     app.timer = setInterval(checkSource, SOURCE_POLL_MS);
+    // Home's 'Ask in Scratchpad' shortcut asks for one assistant; a round table keeps its own picks.
+    if (assistant && assistant !== app.assistant && ASSISTANTS.some(item => item.id === assistant) && !activeSession()?.settings.roundTable) {
+        await chooseAssistant(assistant);
+        if (!isLatest()) return false;
+    }
     if (note) {
         if (!sameSourceBucket(app.source, next)) return false;
         const ref = { notebookId: note.notebookId, noteId: note.noteId, ...(note.grantId ? { grantId: note.grantId } : {}) };
