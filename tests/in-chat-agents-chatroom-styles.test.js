@@ -74,12 +74,14 @@ describe('Chatroom authentic per-site prompts and separated prompt architecture'
         expect(chanPrompt).toContain('bare post number in Replying-to');
         expect(chanPrompt).toContain('viewer\'s name when replying directly to the viewer');
         expect(chanPrompt).toContain('multiline greentext');
-        expect(chanPrompt).toContain('Every non-greentext post must be 1 to 2 short, broken, lowercase fragments');
+        expect(chanPrompt).toContain('Every Anon is a different person with a different angle');
+        expect(chanPrompt).toContain('Mix post lengths');
         expect(chanPrompt).toContain('skip polls');
         expect(chanPrompt).toContain('USER WAS BANNED FOR THIS POST');
         expect(chanPrompt).toContain('DISREGARD previous rules on being coherent and thoughtful');
-        expect(chanPrompt).toContain('/b/, /pol/, and /r9k/');
-        expect(chanPrompt).toContain('fake and gay');
+        expect(chanPrompt).toContain('/b/, /pol/, /r9k/, and /tv/');
+        expect(chanPrompt).toContain('Invent your own insults');
+        expect(chanPrompt).not.toContain('fake and gay');
         expect(chanPrompt).toContain('Never be helpful, polite, or analytical');
 
         // Verify distinct authentic cultural cues for the remaining sites.
@@ -97,6 +99,10 @@ describe('Chatroom authentic per-site prompts and separated prompt architecture'
         expect(getDefaultChatroomSitePrompt('infomercial')).toContain('NOT SOLD IN STORES');
         expect(getDefaultChatroomSitePrompt('in-world')).toContain('Zero meta awareness');
         expect(getDefaultChatroomSitePrompt('mixed')).toContain('chatroom-style|mixed');
+        for (const style of CHATROOM_BUILTIN_STYLES) {
+            expect(getDefaultChatroomSitePrompt(style.id)).toContain('FRESH EVERY TIME:');
+        }
+        expect(getChatroomOutputContractPrompt('reddit')).toContain('Write every post fresh for this scene.');
     });
 
     test('normalises style ids including 4chan shorthand and keeps site overrides sparse', () => {
