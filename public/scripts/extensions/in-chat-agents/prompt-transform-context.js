@@ -147,7 +147,7 @@ export function buildPromptTransformCharacterContext(sources, { resolve = value 
 export function formatPromptTransformCharacterContext(context) {
     const text = String(context ?? '').replace(WRAPPER_TAG_RE, ' ').trim();
     return text
-        ? `Species and body notes from the character cards. Read-only reference for animal traits, anatomy and reach: do not rewrite, repeat, or return it.\n<${CHARACTER_CONTEXT_TAG}>\n${text}\n</${CHARACTER_CONTEXT_TAG}>\n\n`
+        ? `Species and body notes from the character cards. Read-only reference to check whether an action fits the species, anatomy and reach: never echo this block or copy unmentioned details (colours, markings, ear shapes, tail descriptions, species labels) into the reply.\n<${CHARACTER_CONTEXT_TAG}>\n${text}\n</${CHARACTER_CONTEXT_TAG}>\n\n`
         : '';
 }
 

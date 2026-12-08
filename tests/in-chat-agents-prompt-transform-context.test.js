@@ -92,6 +92,6 @@ describe('buildPromptTransformCharacterContext', () => {
     test('formats the read-only block or nothing', () => {
         expect(formatPromptTransformCharacterContext('')).toBe('');
         expect(formatPromptTransformCharacterContext('Mira:\n- Species: cat'))
-            .toBe('Species and body notes from the character cards. Read-only reference for animal traits, anatomy and reach: do not rewrite, repeat, or return it.\n<character_context>\nMira:\n- Species: cat\n</character_context>\n\n');
+            .toBe('Species and body notes from the character cards. Read-only reference to check whether an action fits the species, anatomy and reach: never echo this block or copy unmentioned details (colours, markings, ear shapes, tail descriptions, species labels) into the reply.\n<character_context>\nMira:\n- Species: cat\n</character_context>\n\n');
     });
 });
