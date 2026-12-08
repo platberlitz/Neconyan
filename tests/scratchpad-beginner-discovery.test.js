@@ -46,7 +46,7 @@ describe('Scratchpad is easy to find for a beginner question', () => {
         execFileSync(process.execPath, ['scripts/build-startup-templates.js', '--check'], { cwd: repoRoot });
         expect(startupTemplatesSource).toContain('data-assistant-scratchpad');
         expect(startupTemplatesSource).toContain('data-neconyan-help-action');
-        expect(welcomeSource).toContain('welcomePanelOnboarding.html?v=20261208-scratchpad-discovery');
+        expect(welcomeSource).toContain('welcomePanelOnboarding.html?v=20261208-model-sees-tooltips');
     });
 
     test('Home actions and the assistant shortcut open General Scratchpad with the right assistant', async () => {

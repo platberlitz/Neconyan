@@ -1,5 +1,6 @@
 import { Popup, POPUP_TYPE, POPUP_RESULT } from '../../popup.js';
 import { escapeHtml } from '../../utils.js';
+import { translate } from '../../i18n.js';
 import { foldSearchText } from '../../util/fuzzy-search.js';
 import {
     captureAgentSaveGuard,
@@ -20,7 +21,8 @@ import {
     TRANSLATOR_TEMPLATE_ID,
 } from './agent-store.js';
 import { getCompanionReferenceIds } from './companion/companion-shared.js';
-import { getCompanionHistoryPromptLabel, getCompanionPromptExclusionHelp, prepareCompanionHistoryCount } from './companion/companion-quick-controls.js';
+import { getCompanionHistoryPromptLabel, prepareCompanionHistoryCount } from './companion/companion-quick-controls.js';
+import { bindPromptHelp, buildPromptHelpHtml, getPromptHelpText, labelPromptHelpButtons, setPromptHelpText } from './companion/prompt-help.js';
 import { populateConnectionProfileSelect } from './profile-utils.js';
 
 const KEEP = '__ica_keep__';
@@ -156,26 +158,41 @@ export async function openAgentQuickSettings(ids, { view = 'settings', lockAgent
     const addToggle = (section, key, label, value, companion = false) => (bulk
         ? addSelect(section, key, label, yesNo, value, companion)
         : addCheckbox(section, key, label, value, companion));
+    /** Puts a field and the button that explains it on one line. */
+    const withPromptHelp = (row, label, key, text, { stacked = false, agent = first } = {}) => {
+        const line = $(`<div class="ica--prompt-line${stacked ? ' ica--prompt-line--stack' : ''}"></div>`);
+        row.after(line);
+        line.append(row, buildPromptHelpHtml({ label: translate(label), text: text ?? getPromptHelpText(key, agent) }));
+        return line;
+    };
     let exclusion;
     const initiallyExcluded = !bulk && companions.length > 0 && isCompanionPromptExcluded(first.id);
     if (view === 'settings' && companions.length) {
         const history = addSection('What the chat model sees');
         let paused;
+        let pausedLine;
         if (!bulk) {
-            exclusion = $('<input type="checkbox" name="companionExcludePrompt" aria-describedby="ica--quick-prompt-help">').prop('checked', initiallyExcluded);
-            history.append($('<label class="checkbox_label ica--quick-checkbox">').append(exclusion, $('<span>').text('Keep this companion out of the chat prompt')));
-            history.append($('<p id="ica--quick-prompt-help" class="ica--profile-help" data-i18n-ignore>').text(getCompanionPromptExclusionHelp(first)));
-            paused = $('<p class="ica--profile-help" hidden>Kept out of the chat prompt</p>').appendTo(history);
+            exclusion = $('<input type="checkbox" name="companionExcludePrompt">').prop('checked', initiallyExcluded);
+            const exclusionLabel = 'Keep this companion out of the chat prompt';
+            const exclusionHelp = withPromptHelp(
+                $('<label class="checkbox_label ica--quick-checkbox">').append(exclusion, $('<span>').text(exclusionLabel)).appendTo(history),
+                exclusionLabel, 'exclude');
+            exclusion.attr('aria-describedby', exclusionHelp.find('.ica--prompt-help-tip').attr('id'));
+            paused = $('<p class="ica--profile-help">Kept out of the chat prompt</p>').appendTo(history);
+            pausedLine = withPromptHelp(paused, 'Kept out of the chat prompt', 'paused');
         }
         const firstHistoryField = fields.length;
-        addToggle(history, 'includeInChatHistory', bulk ? 'Include note history in the prompt' : getCompanionHistoryPromptLabel(first.category), config.includeInChatHistory, true);
+        const historyLabel = bulk ? 'Include note history in the prompt' : getCompanionHistoryPromptLabel(first.category);
+        addToggle(history, 'includeInChatHistory', historyLabel, config.includeInChatHistory, true);
+        withPromptHelp($(fields.at(-1).input).parent(), historyLabel, 'history');
         if (!bulk) {
             addToggle(history, 'enabled', 'Include current notes in the prompt', config.feedback.enabled, 'feedback');
+            withPromptHelp($(fields.at(-1).input).parent(), 'Include current notes in the prompt', 'feedback');
             addNumber(history, 'depth', 'Recent notes to include', config.feedback.depth, 1, 10, 'feedback');
-            history.append('<p class="ica--profile-help">Adds the most recent notes in a separate block. The default is 1. A note already included in history is sent once.</p>');
-            if (first.category === 'tracker') history.append('<p class="ica--profile-help">Converting a tracker to a companion turns this on.</p>');
+            withPromptHelp($(fields.at(-1).input).parent(), 'Recent notes to include', 'feedbackDepth', null, { stacked: true });
         }
         const all = addToggle(history, 'includeAllChatHistory', 'Include all completed notes', config.includeAllChatHistory, true);
+        withPromptHelp(all.parent(), 'Include all completed notes', 'all');
         addNumber(history, 'chatHistoryDepth', 'History count', config.chatHistoryDepth, 1, null, true);
         const countField = fields.at(-1);
         let historyCount;
@@ -185,17 +202,26 @@ export async function openAgentQuickSettings(ids, { view = 'settings', lockAgent
             historyCount = prepareCompanionHistoryCount(count[0], all[0], latest[0]);
             countField.read = historyCount.read;
         }
-        history.append('<p class="ica--profile-help">Choose all completed notes or set how many recent notes to include.</p>');
-        addSelect(history, 'chatHistoryPlacement', 'Where kept notes go', [['latest', 'Newest reply'], ['source', 'Each note\'s own reply'], ['block', 'One labelled block']], config.chatHistoryPlacement, true);
+        withPromptHelp($(countField.input).parent(), 'History count', 'historyCount', null, { stacked: true });
+        const placement = addSelect(history, 'chatHistoryPlacement', 'Where kept notes go', [['latest', 'Newest reply'], ['source', 'Each note\'s own reply'], ['block', 'One labelled block']], config.chatHistoryPlacement, true);
+        const placementOptions = { block: config.chatHistoryPlacement === 'block' };
+        const placementHelp = withPromptHelp(placement.parent(), 'Where kept notes go', 'placement', getPromptHelpText('placement', first, placementOptions), { stacked: true });
+        const placementTip = placementHelp.find('.ica--prompt-help-tip')[0];
+        placement.on('change', () => {
+            placementOptions.block = placement.val() === 'block';
+            setPromptHelpText(placementTip, getPromptHelpText('placement', first, placementOptions));
+        });
         addNumber(history, 'chatHistoryInsertDepth', 'Block depth', config.chatHistoryInsertDepth ?? '', 0, 99, true);
         fields.at(-1).nullable = true;
-        history.append('<p class="ica--profile-help">For one labelled block, depth counts messages back from the newest reply. Leave it blank to use the agent’s Position and Depth.</p>');
+        withPromptHelp($(fields.at(-1).input).parent(), 'Block depth', 'insertDepth', null, { stacked: true });
         addToggle(history, 'keepInChatHistoryWhenHostHidden', 'Keep notes when the reply is hidden', config.keepInChatHistoryWhenHostHidden, true);
+        withPromptHelp($(fields.at(-1).input).parent(), 'Keep notes when the reply is hidden', 'hiddenHost');
         if (!bulk) {
             const promptFields = fields.slice(firstHistoryField);
             const updatePromptControls = () => {
                 const excluded = exclusion.prop('checked');
-                paused.prop('hidden', !excluded);
+                // The whole line goes, so the button that explains it leaves with the text.
+                pausedLine.prop('hidden', !excluded);
                 for (const { input } of promptFields) input.disabled = excluded;
                 countField.input.disabled ||= all.prop('checked');
                 historyCount.sync();
@@ -203,6 +229,8 @@ export async function openAgentQuickSettings(ids, { view = 'settings', lockAgent
             history.on('change', updatePromptControls);
             updatePromptControls();
         }
+        labelPromptHelpButtons(root[0]);
+        bindPromptHelp(root[0]);
     }
     let outputTargets;
     if (companionOutputs) {

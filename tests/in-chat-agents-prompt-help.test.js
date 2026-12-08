@@ -1,0 +1,211 @@
+import { describe, test, expect, jest, beforeAll } from '@jest/globals';
+import fs from 'node:fs';
+
+let translations = {};
+let help;
+let quick;
+
+beforeAll(async () => {
+    await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({
+        getCurrentLocale: () => 'en',
+        translate: (text, key = null) => translations[key || text] ?? text,
+    }));
+    await jest.unstable_mockModule('../public/scripts/utils.js', () => ({
+        escapeHtml: value => String(value ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;'),
+    }));
+    await jest.unstable_mockModule('../public/scripts/extensions/in-chat-agents/agent-store.js', () => ({
+        getAgents: () => [],
+        getCompanionConfig: () => ({}),
+        isCompanionAgent: agent => agent?.execution === 'companion',
+        isCompanionPromptExcluded: () => false,
+        setCompanionPromptExcluded: jest.fn(),
+    }));
+    help = await import('../public/scripts/extensions/in-chat-agents/companion/prompt-help.js');
+    quick = await import('../public/scripts/extensions/in-chat-agents/companion/companion-quick-controls.js');
+});
+
+const KEYS = ['exclude', 'paused', 'history', 'historyCount', 'all', 'feedback', 'feedbackDepth', 'placement', 'insertDepth', 'hiddenHost'];
+
+describe('prompt help text', () => {
+    test('every setting under "What the chat model sees" has an explanation, and unknown keys have none', () => {
+        for (const key of KEYS) {
+            expect(String(help.getPromptHelpText(key, { category: 'companion' })).trim()).not.toBe('');
+        }
+        expect(help.getPromptHelpText('nope')).toBe('');
+        expect(help.getPromptHelpText('history')).not.toBe('');
+    });
+
+    test('excluding a companion says what still works, and Dice Roller has no notes to keep', () => {
+        expect(help.getPromptHelpText('exclude', { category: 'companion' })).toBe(
+            'The chat model gets none of this companion’s notes while this is on. '
+            + 'This companion can still run, remember its notes and show them where you chose. '
+            + 'Untick this to send them again.',
+        );
+        expect(help.getPromptHelpText('exclude', { id: 'tpl-dice-roller-companion', category: 'companion' })).toContain('You can still roll and see the results.');
+        expect(help.getPromptExclusionFollowUp({ category: 'companion' })).toBe('This companion can still run, remember its notes and show them where you chose.');
+        expect(quick.getCompanionPromptExclusionHelp({ category: 'companion' })).toBe(help.getPromptExclusionFollowUp({ category: 'companion' }));
+    });
+
+    test('the paused line, the tracker note and the block note follow the state they describe', () => {
+        expect(help.getPromptHelpText('paused')).toMatch(/^This companion is kept out of the chat prompt/);
+        expect(help.getPromptHelpText('paused', {}, { draft: true })).toMatch(/^Saved like this, the chat model gets none/);
+        expect(help.getPromptHelpText('feedback', { category: 'companion' })).not.toContain('Converting a tracker to a companion turns this on.');
+        expect(help.getPromptHelpText('feedback', { category: 'tracker' })).toContain('Converting a tracker to a companion turns this on.');
+        expect(help.getPromptHelpText('placement')).not.toContain('One labelled block uses');
+        expect(help.getPromptHelpText('placement', {}, { block: true })).toContain('A labelled block uses the agent\'s Position, Depth, Role, and World Info scan fields under What it changes.');
+        expect(help.getPromptHelpText('insertDepth')).toContain('Leave it blank to use the agent’s Position and Depth.');
+    });
+
+    test('a blank History count is offered as all only on the companion card and panel', () => {
+        const opening = 'Choose all completed notes or set how many recent notes to include.';
+        const later = 'A new count applies once the companion has kept its next note.';
+        // Quick settings and the editor keep the saved number when the field is cleared.
+        expect(help.getPromptHelpText('historyCount')).toBe(`${opening} ${later}`);
+        expect(help.getPromptHelpText('historyCount', {}, { draft: true })).toBe(`${opening} ${later}`);
+        expect(help.getPromptHelpText('historyCount')).not.toContain('Leave the count blank');
+        // There, clearing the field turns it into all notes.
+        expect(help.getPromptHelpText('historyCount', {}, { compact: true })).toBe(`${opening} Leave the count blank for all of them. ${later}`);
+        const card = quick.buildCompanionQuickControlsHtml(
+            { id: 'a', name: 'Alpha', execution: 'companion', companion: { includeInChatHistory: true } },
+            { scope: 'card' },
+        );
+        expect(card).toContain('Leave the count blank for all of them.');
+    });
+
+    test('explanations go through the translator', () => {
+        translations = { 'Include current notes in the prompt': 'Aktuelle Notizen einbeziehen' };
+        try {
+            expect(help.getPromptHelpLabel('Include current notes in the prompt')).toBe('Aktuelle Notizen einbeziehen: more information');
+        } finally {
+            translations = {};
+        }
+    });
+});
+
+describe('prompt help markup', () => {
+    test('one button and one tooltip, named after the setting, starting closed', () => {
+        const html = help.buildPromptHelpHtml({ label: 'History count', text: 'Choose all <completed> notes.' });
+        expect(html).toContain('<button type="button" class="ica--prompt-help-btn" aria-label="History count: more information"');
+        expect(html).toMatch(/aria-describedby="(ica--prompt-help-\d+)" aria-controls="\1" aria-expanded="false" data-prompt-help><\/button>/);
+        expect(html).toContain('<span class="ica--prompt-help-tip" id="ica--prompt-help-');
+        // The text sits in a body of its own, so the body can scroll without cutting off the box's arrow.
+        expect(html).toContain('role="tooltip" popover="manual" hidden data-i18n-ignore><span class="ica--prompt-help-tip-body">Choose all &lt;completed&gt; notes.</span></span>');
+        expect(help.buildPromptHelpHtml({ label: 'A', text: 'a', id: 'tip-a' })).toContain('id="tip-a" role="tooltip"');
+        expect(help.buildPromptHelpHtml({ label: 'A', text: ['one', '', 'two'] })).toContain('class="ica--prompt-help-tip-body">one two</span>');
+    });
+
+    test('every help button in a string is usable by assistive technology', () => {
+        const html = quick.buildCompanionQuickControlsHtml(
+            { id: 'a', name: 'Alpha', execution: 'companion', companion: { includeInChatHistory: true, includeAllChatHistory: false, chatHistoryPlacement: 'block', feedback: { enabled: true, depth: 2 } } },
+            { scope: 'card' },
+        );
+        const buttons = [...html.matchAll(/<button[^>]*class="ica--prompt-help-btn"[^>]*>/g)].map(match => match[0]);
+        expect(buttons.length).toBeGreaterThanOrEqual(5);
+        expect(html).toContain('data-prompt-help></button>');
+        for (const button of buttons) {
+            expect(button).toMatch(/aria-label="[^"]+: more information"/);
+            expect(button).toMatch(/aria-describedby="ica--prompt-help-\d+"/);
+            // The button says which tooltip it opens, and that is the tooltip that describes it.
+            expect(button).toMatch(/aria-describedby="(ica--prompt-help-\d+)" aria-controls="\1"/);
+            expect(button).toContain('type="button"');
+        }
+        // Every tooltip has its own id, so a control never points at another line's explanation.
+        const ids = [...html.matchAll(/id="(ica--prompt-help-\d+)"/g)].map(match => match[1]);
+        expect(new Set(ids).size).toBe(ids.length);
+        for (const button of buttons) {
+            expect(ids).toContain(button.match(/aria-controls="([^"]+)"/)[1]);
+        }
+        expect(html).not.toContain(' title="');
+    });
+
+    test('every card label shares one line with its own button, so the button never drops below it', () => {
+        const agent = { id: 'a', name: 'Alpha', execution: 'companion', companion: { includeInChatHistory: true, includeAllChatHistory: false, chatHistoryPlacement: 'block', chatHistoryInsertDepth: 4, feedback: { enabled: true, depth: 2 } } };
+        const html = quick.buildCompanionQuickControlsHtml(agent, { scope: 'card' });
+        const panel = quick.buildCompanionQuickControlsHtml(agent, { scope: 'panel' });
+        for (const built of [html, panel]) {
+            // Each line opens with its label or note, and holds one button after it.
+            const marker = '<span class="ica--prompt-line">';
+            const lines = [];
+            for (let at = built.indexOf(marker); at !== -1; at = built.indexOf(marker, at + marker.length)) {
+                let depth = 0;
+                const spans = /<span\b|<\/span>/g;
+                spans.lastIndex = at;
+                for (let match = spans.exec(built); match; match = spans.exec(built)) {
+                    depth += match[0] === '</span>' ? -1 : 1;
+                    if (depth === 0) {
+                        lines.push(built.slice(at, match.index + match[0].length));
+                        break;
+                    }
+                }
+            }
+            // History is off in this setup, so the block depth pair is not built; the other five are.
+            const buttons = [...built.matchAll(/class="ica--prompt-help-btn"/g)].length;
+            expect(buttons).toBeGreaterThanOrEqual(5);
+            expect(lines).toHaveLength(buttons);
+            for (const line of lines) {
+                expect(line.match(/class="ica--prompt-help-btn"/g)).toHaveLength(1);
+                const labelAt = line.search(/<(label|small)\b/);
+                expect(line.slice(marker.length, labelAt)).toMatch(/^\s*$/);
+                expect(line.indexOf('<span class="ica--prompt-help">')).toBeGreaterThan(labelAt);
+            }
+        }
+        // The paused note takes a line of its own, under the switch it explains.
+        const source = fs.readFileSync(new URL('../public/scripts/extensions/in-chat-agents/companion/companion-quick-controls.js', import.meta.url), 'utf8');
+        expect(source).toContain('<span class="ica--prompt-line"><small>Kept out of the chat prompt</small>${promptHelp(agent, \'paused\', \'Kept out of the chat prompt\')}</span>');
+    });
+
+    test('the phone rules keep each button a disc at the end of its line', () => {
+        const css = fs.readFileSync(new URL('../public/scripts/extensions/in-chat-agents/style.css', import.meta.url), 'utf8');
+        /** The declarations of the rule that starts with `selector`. */
+        const declarations = selector => css.slice(css.indexOf(selector)).match(/\{([^}]*)\}/)[1];
+        const line = declarations('.ica--prompt-line {');
+        expect(line).toContain('flex-wrap: nowrap');
+        expect(declarations('.ica--prompt-line > :first-child {')).toMatch(/flex: 1 1 auto;\s+min-width: 0;/);
+        // The phone theme rounds buttons through this variable, and gives every button in the settings
+        // drawer, the editor and the dashboard a 44px box; the disc answers both without `!important`.
+        expect(declarations('.ica--prompt-help-btn {')).toContain('--neconyan-control-radius: 999px;');
+        const disc = declarations(':is(#ica--settings, #ica--editor, .ica--cdash) .ica--prompt-help .ica--prompt-help-btn {');
+        expect(disc).toMatch(/width: 22px;\s+height: 22px;\s+min-width: 22px;\s+min-height: 22px;\s+padding: 0;/);
+        expect(disc).not.toContain('!important');
+        // A button's hit area reaches 5px around it on desktop and 11px on a phone: a line is at least as tall
+        // as that, and a line of the editor that stacks its field keeps its button clear of the line above.
+        expect(line).toContain('min-height: 32px');
+        expect(declarations('.ica--prompt-line {\n        min-height')).toContain('min-height: 44px');
+        expect(declarations('#ica--editor .ica--prompt-line--stack {')).toContain('padding-top: 5px');
+        expect(declarations('    #ica--editor .ica--prompt-line--stack {')).toContain('padding-top: 11px');
+    });
+
+    test('the editor\'s own help buttons are wired the same way', () => {
+        const editor = fs.readFileSync(new URL('../public/scripts/extensions/in-chat-agents/editor.html', import.meta.url), 'utf8');
+        // One wrapper: the button, then its tip, whose text sits in a body of its own.
+        // The outer match takes the tip's and the wrapper's closing tags, so each part ends with the body's own.
+        const wraps = [...editor.matchAll(/<span class="ica--prompt-help">(.*)<\/span><\/span>/g)].map(match => match[1]);
+        expect(wraps.length).toBe(10);
+        for (const wrap of wraps) {
+            const describedBy = wrap.match(/<button[^>]*aria-describedby="([^"]+)"[^>]*>/)?.[1];
+            expect(describedBy).toMatch(/^ica--companion-[a-z-]+-help$/);
+            expect(wrap).toContain(`aria-describedby="${describedBy}" aria-controls="${describedBy}" aria-expanded="false"`);
+            expect(wrap).toContain('data-prompt-help-label="');
+            expect(wrap).toMatch(/^<button type="button" [^>]*><\/button><span class="ica--prompt-help-tip" [^>]*><span class="ica--prompt-help-tip-body">[^<]+<\/span>$/);
+            // Each tip starts closed and carries the key its text is refreshed from.
+            expect(wrap).toContain(`<span class="ica--prompt-help-tip" id="${describedBy}" role="tooltip" popover="manual" hidden data-i18n-ignore data-prompt-help-key="`);
+        }
+        // A cleared History count keeps the saved number here, so it is never offered as all.
+        expect(wraps.find(wrap => wrap.includes('id="ica--companion-history-count-help"'))).not.toContain('Leave the count blank');
+    });
+
+    test('Escape focuses the button before it closes the tooltip, so a tooltip opened by a hover stays closed', () => {
+        const source = fs.readFileSync(new URL('../public/scripts/extensions/in-chat-agents/companion/prompt-help.js', import.meta.url), 'utf8');
+        const handlers = [...source.matchAll(/function on(?:Document)?Keydown\(event\) \{([\s\S]*?)\n\}/g)].map(match => match[1]);
+        expect(handlers.length).toBe(2);
+        for (const body of handlers) {
+            const focus = body.indexOf('btn.focus({ preventScroll: true });');
+            // Focusing a button that was only hovered opens its tooltip, so the close has to come last.
+            expect(focus).toBeGreaterThan(body.indexOf('event.stopPropagation();'));
+            expect(body.lastIndexOf('closePromptHelp();')).toBeGreaterThan(focus);
+        }
+    });
+});
