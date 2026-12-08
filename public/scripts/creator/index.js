@@ -21,6 +21,7 @@ import { creatorTargetsSignature } from './formats.js';
 import { renderCreatorLiveReply } from './live-reply.js';
 import { creatorProposalDiff } from './proposal-diff.js';
 import { renderCreatorPurrks } from './purrks.js';
+import { renderCreatorCast } from './cast.js';
 import { creatorUsesServer, continueCreatorServerWriting, renderCreatorServerRequests } from './server-generation.js';
 import { foldSearchText } from '../util/fuzzy-search.js';
 import { getCharacterNickname } from '../character-names.js';
@@ -482,7 +483,10 @@ class CreatorWorkspace {
         if (tool && height) main.style.minHeight = `${height}px`;
         if (section === 'identity') {
             renderCreatorFormat(this, main);
-            main.append(element('div', 'creator-section-intro', 'Core character profile sent to the model in chat.'), this.field('name'), this.field('nickname'), this.field('description'), this.field('personality'), this.field('scenario'));
+            const name = this.field('name');
+            main.append(element('div', 'creator-section-intro', 'Core character profile sent to the model in chat.'), name, this.field('nickname'));
+            renderCreatorCast(this, main, name.querySelector('input, textarea'));
+            main.append(this.field('description'), this.field('personality'), this.field('scenario'));
         } else if (section === 'dossier') this.dossier(main);
         else if (section === 'facts') this.facts(main);
         else if (section === 'greetings') {

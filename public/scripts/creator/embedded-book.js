@@ -1,3 +1,4 @@
+import { CHARACTER_CAST_EXTENSION_KEY, isUnknownCastVersion, normalizeCharacterCast } from '../character-cast.js';
 import { serializeWorldInfoEntry } from '../world-info-character-book.js';
 import { creatorCardV3, normalizeCreatorNickname } from './model.js';
 
@@ -30,6 +31,14 @@ export function creatorPublicationCard(draft, { ccv3 = false } = {}) {
     if (embedded.length) card.data.character_book = creatorEmbeddedBook(embedded[0]);
     else if (draft.books.some(book => book.mode === 'embedded' && book.detached)) delete card.data.character_book;
     normalizeCreatorNickname(card);
+    const extensions = card.data?.extensions;
+    const cast = extensions?.[CHARACTER_CAST_EXTENSION_KEY];
+    // Blank rows from the Cast editor are not published; a cast from a newer version is kept as it is.
+    if (cast !== undefined && !isUnknownCastVersion(cast)) {
+        const normalized = normalizeCharacterCast(cast, { selfAvatar: draft.source?.avatar });
+        if (normalized) extensions[CHARACTER_CAST_EXTENSION_KEY] = normalized;
+        else delete extensions[CHARACTER_CAST_EXTENSION_KEY];
+    }
     // Comparison must use the untouched imported shape, not format-only additions.
     if (!ccv3) return card;
     const result = creatorCardV3(card);
