@@ -127,4 +127,63 @@ for (const phone of [false, true]) {
         expect(library.params).toMatchObject({ name: 'Mira', char: 'The Songbird', nickname: 'Mira', avatar: avatars.songbird });
         expect(library.file).toBe(avatars.songbird);
     });
+
+    test(`relationship portraits show each cast member's own card on ${phone ? 'phone' : 'desktop'}`, async ({ app }) => {
+        test.setTimeout(120000);
+        // One card plays Kaveh and Alhaitham, and each has a solo card of his own.
+        const { account, page, avatars } = await trackerAccount(app, phone, {
+            kaveh: { ch_name: 'Kaveh', description: 'Solo card.', first_mes: 'Hello.' },
+            alhaitham: { ch_name: 'Alhaitham', description: 'Solo card.', first_mes: 'Hello.' },
+            tighnari: { ch_name: 'Tighnari', description: 'A friend outside the cast.', first_mes: 'Hello.' },
+            cyno: { ch_name: 'Cyno', description: 'A solo card that is deleted later.', first_mes: 'Hello.' },
+        });
+        const written = ['Kaveh', 'Haitham', 'Tighnari', 'Cyno', 'Nahida', 'Dehya'];
+        avatars.dual = await createCard(account, {
+            ch_name: 'Kaveh & Alhaitham',
+            description: 'A card with two characters.',
+            first_mes: written.map(name => SAMPLES['relationship-bond'].full.replace('METER|Mira|', `METER|${name}|`)).join('\n\n'),
+            extensions: JSON.stringify({ neconyan_cast: { version: 1, members: [
+                { name: 'Kaveh', avatar: avatars.kaveh },
+                { name: 'Alhaitham', avatar: avatars.alhaitham, aliases: ['Haitham'] },
+                { name: 'Cyno', avatar: avatars.cyno },
+                { name: 'Nahida' },
+            ] } }),
+        });
+        const deleted = await account.context.request.post('/api/characters/delete', { headers: account.headers, data: { avatar_url: avatars.cyno } });
+        expect(deleted.ok()).toBe(true);
+        await selectCard(page, avatars.dual);
+
+        const portraits = page.locator('#chat .mes_text summary [style*="/thumbnail/portrait?"]');
+        await expect(portraits).toHaveCount(written.length);
+        const rendered = await portraits.evaluateAll(elements => elements.map(element => ({
+            url: getComputedStyle(element).backgroundImage.match(/url\("?([^")]+)"?\)/)[1],
+            initial: element.parentElement.firstChild.textContent,
+        })));
+        const results = {};
+        for (const { url, initial } of rendered) {
+            const params = Object.fromEntries(new URL(url).searchParams);
+            const resolved = await account.context.request.get(url, { maxRedirects: 0 });
+            const file = new URL(String(resolved.headers().location), app.url).searchParams.get('file');
+            const loads = await page.evaluate(src => new Promise(resolve => {
+                const image = new Image();
+                image.onload = () => resolve(image.naturalWidth > 0);
+                image.onerror = () => resolve(false);
+                image.src = src;
+            }), url);
+            results[params.name] = { params, status: resolved.status(), file, loads, initial };
+        }
+
+        expect(results.Kaveh).toMatchObject({ params: { char: 'Kaveh', avatar: avatars.kaveh, cast: '1' }, status: 302, file: avatars.kaveh, loads: true });
+        expect(results.Haitham).toMatchObject({ params: { char: 'Alhaitham', avatar: avatars.alhaitham, cast: '1' }, status: 302, file: avatars.alhaitham, loads: true });
+        expect(results.Tighnari).toMatchObject({ params: { char: 'Tighnari', avatar: avatars.tighnari }, status: 302, file: avatars.tighnari, loads: true });
+        expect(results.Tighnari.params.cast).toBeUndefined();
+        // A deleted link, an unlinked member and a stranger keep the initial badge rather than the shared card's portrait.
+        expect(results.Cyno).toMatchObject({ params: { char: 'Cyno', cast: '1' }, status: 404, file: null, loads: false, initial: 'C' });
+        expect(results.Cyno.params.avatar).toBeUndefined();
+        expect(results.Nahida).toMatchObject({ params: { char: 'Nahida', cast: '1' }, status: 404, file: null, loads: false, initial: 'N' });
+        expect(results.Nahida.params.avatar).toBeUndefined();
+        expect(results.Dehya).toMatchObject({ status: 404, file: null, loads: false, initial: 'D' });
+        for (const result of Object.values(results)) expect(result.file).not.toBe(avatars.dual);
+        await expect(page.locator('#chat .mes_text b', { hasText: 'Cyno' })).toBeVisible();
+    });
 }

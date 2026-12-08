@@ -464,7 +464,7 @@ import {
     forgetCardScript,
 } from './scripts/card-script-detection.js';
 import { configureCardScriptRuntime, initCardScriptRuntime, resetCardScriptSession, scheduleCardScriptReconcile, setCardScriptMessageStreaming, destroySandbox, getCardScriptChatScope } from './scripts/card-script-runtime.js';
-import { bindPortraitUrls } from './scripts/portrait-urls.js';
+import { bindPortraitUrls, findCastSpeaker } from './scripts/portrait-urls.js';
 import { installToastMinimumDuration } from './scripts/toast-duration.js';
 import { appendComposerSendAdditions, discardComposerSend, prepareComposerSend } from './scripts/composer-send-hooks.js';
 import { registerBackgroundMemoryHandler } from './scripts/background-memory-saver.js';
@@ -6296,7 +6296,10 @@ export function messageFormatting(mes, ch_name, isSystem, isUser, messageId, san
         mes = protectedScripts.restore(mes);
         mes = markCardScriptHtml(mes, messageId, { scopeKey: getCardScriptChatScope(), fencedPages: protectedScripts.fencedPages });
     }
-    return sanitizeMessageHtml(mes, sanitizerOverrides);
+    const castSpeaker = selected_group && !isUser && !isSystem && !isReasoning
+        ? findCastSpeaker(messageContext ?? chat[Number(messageId)], characters)
+        : null;
+    return castSpeaker ? sanitizeMessageHtml(mes, sanitizerOverrides, castSpeaker) : sanitizeMessageHtml(mes, sanitizerOverrides);
 }
 
 function notifyCardScriptStripped(messageElement, messageId) {
