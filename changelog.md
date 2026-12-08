@@ -54,6 +54,7 @@
 - On phones, the **Edit site prompts** box in the Chatroom prompt editor no longer leaves a big empty gap above its button - the note now takes only the space its text needs.
 - In **Agents**, the lines under **What the chat model sees** now carry a small **?** button that explains the line in a tooltip when you hover, tap or focus it, instead of notes that stayed on screen.
 - Scratchpad has a **Full screen** button beside the **Sessions** tab that hides the header and gives the conversation the whole screen on phones and desktop.
+- Buttons in **Notebooks** now come in even pairs that take less room: the phone formatting toolbar fits on two rows, **Graph** puts **Diagram** and **List** beside its title, and the **Property table** sorts from one **Sort by** menu.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -114,6 +115,7 @@
 - PR #1168 (2026-12-08) `docs(changelog): record direct staging commits`
 - PR #1169 (2026-12-08) `feat(scratchpad): help beginners find Scratchpad for questions`
 - PR #1170 (2026-12-08) `fix(chatroom): show reactor avatars and keep site button accent`
+- PR #1171 (2026-12-08) `fix(notebooks): make button pairs symmetrical`
 - PR #1172 (2026-12-08) `fix(agents): remove empty gap above Edit site prompts on phones`
 - PR #1173 (2026-12-08) `feat(scratchpad): add a full screen button beside the Sessions tab`
 - PR #1174 (2026-12-08) `feat(agents): add tooltip explanations for what the chat model sees`
