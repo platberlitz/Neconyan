@@ -1,1 +1,0 @@
-When a model cannot accept an assistant prefill, Neconyan now leaves it out, writes the reply without it and shows a short notice, instead of failing the reply. This covers **Start Reply With**, the **Assistant Prefill** field and partial prefills.
