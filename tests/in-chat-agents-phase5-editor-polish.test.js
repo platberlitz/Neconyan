@@ -247,6 +247,95 @@ describe('Phase 5: Full Editor rebalance, multi-pickers, Cancel guard and Quick 
         }
     });
 
+    test('multi-picker rows with a picture show it between the checkbox and the label and drop it when it fails to load', () => {
+        const origEvent = global.Event;
+        const { doc, root, MiniEvent } = createMiniDom();
+        global.Event = MiniEvent;
+
+        try {
+            const select = doc.createElement('select');
+            select.setAttribute('id', 'ica--editor-chatroom-extra-character-avatars');
+            const picker = doc.createElement('div');
+            picker.className = 'ica--multi-picker';
+            picker.setAttribute('data-ica-picker-for', 'ica--editor-chatroom-extra-character-avatars');
+            root.append(select, picker);
+
+            const withPicture = doc.createElement('option');
+            withPicture.value = 'Zoë & the Cat (100%).png';
+            withPicture.textContent = 'Zoë (Zoë & the Cat (100%).png)';
+            withPicture.dataset.icaOptionAvatarSrc = '/thumbnail?type=avatar&file=Zo%C3%AB%20%26%20the%20Cat%20(100%25).png';
+            const withoutPicture = doc.createElement('option');
+            withoutPicture.value = 'missing.png';
+            withoutPicture.textContent = 'Missing or active: missing.png';
+            const emptyPicture = doc.createElement('option');
+            emptyPicture.value = 'blank.png';
+            emptyPicture.textContent = 'Blank (blank.png)';
+            emptyPicture.dataset.icaOptionAvatarSrc = '   ';
+            select.append(withPicture, withoutPicture, emptyPicture);
+
+            syncEditorMultiPicker(select);
+
+            const [pictureRow, plainRow, blankRow] = picker.querySelectorAll('label');
+            expect(pictureRow.children.map(el => el.tagName)).toEqual(['INPUT', 'IMG', 'SPAN']);
+            expect(pictureRow.classList.contains('has-avatar')).toBe(true);
+            const picture = pictureRow.children[1];
+            expect(picture.src).toBe('/thumbnail?type=avatar&file=Zo%C3%AB%20%26%20the%20Cat%20(100%25).png');
+            expect(picture.alt).toBe('');
+            expect(picture.className).toBe('ica--multi-picker-option-avatar');
+            expect(pictureRow.children[2].className).toBe('ica--multi-picker-option-label');
+            expect(pictureRow.children[2].textContent).toBe('Zoë (Zoë & the Cat (100%).png)');
+
+            expect(plainRow.children.map(el => el.tagName)).toEqual(['INPUT', 'SPAN']);
+            expect(plainRow.classList.contains('has-avatar')).toBe(false);
+            expect(blankRow.children.map(el => el.tagName)).toEqual(['INPUT', 'SPAN']);
+
+            picture.dispatchEvent(new MiniEvent('error'));
+            expect(picture.classList.contains('is-broken')).toBe(true);
+            expect(pictureRow.classList.contains('has-avatar')).toBe(false);
+            expect(pictureRow.children.map(el => el.tagName)).toEqual(['INPUT', 'IMG', 'SPAN']);
+        } finally {
+            global.Event = origEvent;
+        }
+    });
+
+    test('multi-picker row rules outrank the stacked editor label rule and size the picture like Meower', () => {
+        const css = styleCss;
+
+        // Both selectors rank (0, 1, 1), so the row rule wins by coming later in the sheet.
+        const stackedIndex = css.indexOf('.ica--editor-row label {');
+        const rowSelectorIndex = css.indexOf('label.ica--multi-picker-option {');
+        expect(stackedIndex).toBeGreaterThan(-1);
+        expect(rowSelectorIndex).toBeGreaterThan(stackedIndex);
+
+        const ruleBody = selector => {
+            const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`));
+            return match ? match[1] : '';
+        };
+        const row = ruleBody('label.ica--multi-picker-option');
+        expect(row).toContain('flex-direction: row');
+        expect(row).toContain('align-items: center');
+        expect(ruleBody('label.ica--multi-picker-option.has-avatar')).toContain('flex: 1 1 100%');
+        const avatar = ruleBody('.ica--multi-picker-option-avatar');
+        expect(avatar).toContain('flex: 0 0 auto');
+        expect(avatar).toMatch(/width: 2rem/);
+        expect(avatar).toMatch(/height: 2rem/);
+        expect(avatar).toContain('border-radius: 50%');
+        expect(avatar).toContain('object-fit: cover');
+        expect(css).not.toMatch(/^\s*\.ica--multi-picker-option\s*\{/m);
+
+        for (const guard of ['@media (prefers-reduced-motion: reduce) {\n    label.ica--multi-picker-option {', 'body.reduced-motion label.ica--multi-picker-option {']) {
+            expect(css).toContain(guard);
+        }
+
+        // The address is read from the running context; a named import from script.js breaks partial mocks.
+        expect(indexJs).toMatch(/\.attr\('data-ica-option-avatar-src', getChatroomOptionAvatarSrc\(character\.avatar\)\)/);
+        expect(indexJs).toContain('context?.getThumbnailUrlForViewport');
+        const scriptImport = indexJs.match(/import \{([^}]*)\} from '\.\.\/\.\.\/\.\.\/script\.js';/);
+        expect(scriptImport).not.toBeNull();
+        expect(scriptImport[1]).not.toMatch(/\bgetThumbnailUrl(ForViewport)?\b/);
+    });
+
     test('all 5 editor multi-selects are backed by touch-friendly pickers and prompt toolbar labels stay visible', () => {
         const expectedPickerIds = [
             'ica--editor-chatroom-extra-character-avatars',

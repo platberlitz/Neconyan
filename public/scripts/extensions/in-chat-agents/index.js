@@ -4796,6 +4796,24 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         }
     }
 
+    // Thumbnail address for a Chatroom picker row, or an empty string when the
+    // running context cannot build one. Read through getContext() so the picker
+    // never needs a direct import from script.js.
+    function getChatroomOptionAvatarSrc(avatar) {
+        if (!avatar) return '';
+        const context = getContext();
+        const buildUrl = typeof context?.getThumbnailUrlForViewport === 'function'
+            ? context.getThumbnailUrlForViewport
+            : context?.getThumbnailUrl;
+        if (typeof buildUrl !== 'function') return '';
+        try {
+            const url = buildUrl.call(context, 'avatar', avatar);
+            return url ? String(url) : '';
+        } catch {
+            return '';
+        }
+    }
+
     function updateChatroomExtraCharacterOptions() {
         const select = editorEl.find('#ica--editor-chatroom-extra-character-avatars');
         const currentAvatars = normalizeChatroomExtraCharacterAvatars(select.val());
@@ -4819,6 +4837,7 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
                     .text(character.label)
                     // The label is a character's name and file name, with no caption in it.
                     .attr('data-i18n-ignore', '')
+                    .attr('data-ica-option-avatar-src', getChatroomOptionAvatarSrc(character.avatar))
                     .prop('selected', selectedKeys.has(character.avatar.toLowerCase())),
             );
         }

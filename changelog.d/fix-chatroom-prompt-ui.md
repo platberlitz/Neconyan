@@ -1,0 +1,1 @@
+The **Extra Character Reactors** list in the Chatroom agent editor now shows each character's small round avatar beside their name, the way Meower does, and **Edit site prompts** keeps its accent colour in every Shell Style instead of turning into a grey button with dark text.

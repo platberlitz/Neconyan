@@ -6585,8 +6585,10 @@ body.reduced-motion .ica--card-toggle::after {
     padding: 2px 0;
 }
 
-.ica--multi-picker-option {
+/* `label.` keeps the row above `.ica--editor-row label`, which stacks its children. */
+label.ica--multi-picker-option {
     display: inline-flex;
+    flex-direction: row;
     align-items: center;
     gap: 8px;
     min-height: 36px;
@@ -6599,20 +6601,40 @@ body.reduced-motion .ica--card-toggle::after {
     cursor: pointer;
     user-select: none;
     max-width: 100%;
+    min-width: 0;
     transition: border-color 140ms ease, background-color 140ms ease;
 }
 
-.ica--multi-picker-option.is-selected {
+/* A row with a picture is a list row, not a chip. */
+label.ica--multi-picker-option.has-avatar {
+    flex: 1 1 100%;
+}
+
+label.ica--multi-picker-option.is-selected {
     border-color: var(--neco-ginger, var(--SmartThemeQuoteColor));
     background: color-mix(in srgb, var(--neco-ginger, var(--SmartThemeQuoteColor)) 14%, var(--neco-surface, var(--SmartThemeBlurTintColor)));
 }
 
-.ica--multi-picker-option input[type='checkbox'] {
+label.ica--multi-picker-option input[type='checkbox'] {
     flex: 0 0 auto;
     margin: 0;
 }
 
+.ica--multi-picker-option-avatar {
+    flex: 0 0 auto;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 50%;
+    object-fit: cover;
+    background: var(--neco-raised, transparent);
+}
+
+.ica--multi-picker-option-avatar.is-broken {
+    display: none;
+}
+
 .ica--multi-picker-option-label {
+    min-width: 0;
     overflow-wrap: anywhere;
     line-height: 1.3;
 }
@@ -6675,7 +6697,7 @@ body.reduced-motion .ica--card-toggle::after {
         grid-column: 1 / -1;
     }
 
-    .ica--multi-picker-option {
+    label.ica--multi-picker-option {
         min-height: 44px;
         padding: 8px 12px;
         flex: 1 1 100%;
@@ -6693,12 +6715,12 @@ body.reduced-motion .ica--card-toggle::after {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .ica--multi-picker-option {
+    label.ica--multi-picker-option {
         transition: none;
     }
 }
 
-body.reduced-motion .ica--multi-picker-option {
+body.reduced-motion label.ica--multi-picker-option {
     transition: none;
 }
 
