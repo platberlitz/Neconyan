@@ -621,6 +621,7 @@ describe('assistant shortcuts without shipped characters', () => {
             openRoleplayWorkspaceFromWelcome: async () => calls.push('roleplay'),
             activateNeconyanModeFromWelcome: async mode => calls.push(mode),
             NeconyanShell: { openCharacters: () => calls.push('characters'), openGlobalSearch: () => calls.push('search') },
+            openScratchpadFromWelcome: async assistant => calls.push(`scratchpad:${assistant || ''}`),
         });
         const source = read('scripts/welcome-screen.js');
         vm.runInContext(source.match(/const WELCOME_TUTORIAL_STEPS = Object.freeze\(\[[\s\S]*?\n\]\);/)[0] + '\n' + extract('handleWelcomeAction'), context);
@@ -628,7 +629,7 @@ describe('assistant shortcuts without shipped characters', () => {
         for (const action of actions) {
             await context.handleWelcomeAction({ dataset: { action: action.type, actionValue: action.value } });
         }
-        expect(calls).toEqual(['left:api', 'characters', 'temporary', 'roleplay', 'conversation', 'meower', 'story', 'characters:world-info', 'left:agents', 'left:presets', 'right:extensions', 'right:settings', 'search', 'left:sampling']);
+        expect(calls).toEqual(['left:api', 'characters', 'temporary', 'roleplay', 'conversation', 'meower', 'story', 'characters:world-info', 'left:agents', 'left:presets', 'right:extensions', 'right:settings', 'search', 'left:sampling', 'scratchpad:']);
     });
 
     test('an unacknowledged assistant shortcut is restored durably before reporting failure', async () => {

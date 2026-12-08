@@ -58,14 +58,14 @@ const WELCOME_TUTORIAL_STEPS = Object.freeze([
     { speaker: 'Nori', image: 'img/neconyan/tour/tour-06-nori-extensions.webp?v=20260916-assistants', title: 'Find your extra tools', body: 'Neconyan has its own included tools and extensions. You can see ‘em in the sidebar, no problem. The third-party extensions you install are in Extensions. Wow, who’da thunk?', hint: 'Make sure to check first if any of the bundled tools fit your purpose before scouring around for others. I’m territorial, you know… hehe, kidding!', actions: [{ label: 'Open extensions', type: 'open-tab', value: 'right:extensions' }] },
     { speaker: 'Miso', image: 'img/neconyan/tour/tour-07-miso-home.webp?v=20260916-assistants', title: 'Make yourself at home', body: 'Come in properly and put your cup down!\nCheck the Appearance for ways to, well, you guessed it, change the look of Neconyan. Don’t worry, you can change it any time!\nIf you want the kitty and the ears to stop moving, make sure to check Reduced Motion.', hint: 'What’s your favourite colour? Mine’s orange! Maybe we can match~?', actions: [{ label: 'Open appearance', type: 'open-tab', value: 'right:settings' }] },
     { speaker: 'Taro', image: 'img/neconyan/tour/tour-08-taro-sampling.webp?v=20260916-assistants', title: 'Find it, then fine-tune it', body: 'Change one setting, then look at what happened before you change the next. Search finds a control by name, and Sampling shows which settings your provider and model will actually accept.', hint: 'Turning every slider at once is a poor experiment, however satisfying, because you learn nothing about which one helped. Your saved sampler values stay put when you switch models.', actions: [{ label: 'Search settings', type: 'open-global-search' }, { label: 'Open sampling', type: 'open-tab', value: 'left:sampling' }] },
-    { speaker: 'Miso, Taro and Nori', title: 'We’re here to help!', body: 'You can replay the tour any time from Home → Home layout, and if you have any questions, come chat with any of us. We’re purr-eaty much available 24/7!', ending: true, actions: [] },
+    { speaker: 'Miso, Taro and Nori', title: 'We’re here to help!', body: 'Got a question about Neconyan or anything else? Ask us in **Scratchpad**. You can replay this tour any time from Home → Home layout.', ending: true, actions: [{ label: 'Ask in Scratchpad', type: 'open-scratchpad' }] },
 ]);
 
 // Simple Mode is three steps: connect, meet a character, say hello.
 const SIMPLE_TUTORIAL_STEPS = Object.freeze([
     { speaker: 'Miso', image: 'img/neconyan/tour/tour-01-miso-connect.webp?v=20260916-assistants', title: 'First paws: connect a model', body: 'Meowlcome~! A character needs an AI model to talk with, so that comes first. Open **Connections**, pick your provider, paste your key, choose a model, then press Connect.', hint: 'No key yet? OpenRouter can sign you in from that page. Press Test when you are done and tell me if it worked, I wanna cheer!', actions: [{ label: 'Open connections', type: 'open-tab', value: 'left:api' }] },
     { speaker: 'Miso', image: 'img/neconyan/tour/tour-02-miso-characters.webp?v=20260916-assistants', title: 'Meet your chat pal', body: 'Open **Characters** to see who is home; on a new account Taro, Nori and I are already there. Want somebody new? **Find characters** searches card sites and adds one in a tap.', hint: 'Got a card file or a link from somewhere else? Home → Import a character takes those.', actions: [{ label: 'Open characters', type: 'open-characters-menu' }, { label: 'Find characters', type: 'find-characters' }] },
-    { speaker: 'Miso, Taro and Nori', title: 'Say hello!', body: 'Pick a character, press Open chat and send a message. That’s the whole recipe! When a chat gets long, the LLM writes down what happened; **Memory** in the sidebar shows it.\nWant more? **Show all features** in the sidebar brings everything back.', ending: true, actions: [] },
+    { speaker: 'Miso, Taro and Nori', title: 'Say hello!', body: 'Pick a character, press Open chat and send a message. That’s the whole recipe! When a chat gets long, the LLM writes down what happened; **Memory** in the sidebar shows it.\nWant more? **Show all features** in the sidebar brings everything back.\nGot a question about Neconyan or anything else? Ask us in **Scratchpad**.', ending: true, actions: [{ label: 'Ask in Scratchpad', type: 'open-scratchpad' }] },
 ]);
 
 const SIMPLE_MODE_QUESTION_STEP = Object.freeze({
@@ -1258,6 +1258,9 @@ async function handleWelcomeAction(button) {
         case 'open-global-search':
             globalThis.NeconyanShell?.openGlobalSearch?.({ focusInput: true });
             break;
+        case 'open-scratchpad':
+            await openScratchpadFromWelcome(value);
+            break;
         case 'open-chat-archive':
             openNeconyanChatArchive();
             break;
@@ -1603,6 +1606,7 @@ function initializeAssistantPicker(root) {
             setAssistantPickerStatus(picker, `${row.dataset.assistantName || 'Assistant'} is ready to open.`);
         }));
         row.querySelector('[data-assistant-open]')?.addEventListener('click', () => void openSelectedAssistant(picker, row));
+        row.querySelector('[data-assistant-scratchpad]')?.addEventListener('click', () => void openScratchpadFromWelcome(row.dataset.assistantPersonality));
         row.querySelectorAll('[data-assistant-update]').forEach(button => button.addEventListener('click', () => void updateSelectedAssistant(picker, button)));
         updateAssistantPickerRow(row);
     });
@@ -1812,7 +1816,7 @@ async function sendWelcomePanel(chats, expand, requestId, assistantPersonalities
             return;
         }
         const templateData = buildWelcomeTemplateData(chats, assistantPersonalities, homeCharacters);
-        const template = await renderTemplateAsync('/scripts/templates/welcomePanelOnboarding.html?v=20261207-home-mecha-kris', templateData, true, true, true);
+        const template = await renderTemplateAsync('/scripts/templates/welcomePanelOnboarding.html?v=20261208-scratchpad-discovery', templateData, true, true, true);
         if (requestId !== welcomeRequestId) {
             return;
         }
@@ -2709,6 +2713,21 @@ async function openNeconyanRecentChat(recentChat) {
 
 let railRouteRequest = 0;
 
+/**
+ * Opens General Scratchpad from Home, the tour or an assistant row.
+ * @param {string} [assistant] Assistant id to talk to, such as 'taro'
+ */
+async function openScratchpadFromWelcome(assistant = '') {
+    railRouteRequest += 1;
+    try {
+        const { openScratchpad } = await import('./scratchpad/index.js');
+        await openScratchpad({ assistant });
+    } catch (error) {
+        console.error('[Neconyan] Scratchpad could not open', error);
+        globalThis.toastr?.error?.(t`Scratchpad could not open. Try reloading the page.`);
+    }
+}
+
 function activateNeconyanRailRoute(route) {
     const shell = globalThis.NeconyanShell;
     if (route === 'gallery') {
@@ -2979,6 +2998,10 @@ function ensureNeconyanRail() {
         ['chat-archive', 'Chat Archive', 'fa-box-archive'],
         ['extensions', 'Extensions', 'fa-cubes'],
     ]);
+    const scratchpadRailButton = rail.querySelector('[data-neconyan-primary-nav] [data-neconyan-route="scratchpad"]');
+    if (scratchpadRailButton instanceof HTMLElement) {
+        scratchpadRailButton.title = t`Scratchpad: ask Miso, Taro or Nori about Neconyan or any everyday question.`;
+    }
 
     const simpleExit = createNeconyanRailButton({
         label: 'Show all features',

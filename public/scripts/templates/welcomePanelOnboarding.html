@@ -14,6 +14,7 @@
             <button type="button" class="menu_button welcomeActionButton" data-action="find-characters"><i class="fa-solid fa-binoculars" aria-hidden="true"></i><span>Find characters online<small>Search Chub, JannyAI and other card sites, then add one in a tap.</small></span><i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
             <button type="button" class="menu_button welcomeActionButton" data-action="open-tab" data-action-value="characters:import"><i class="fa-solid fa-file-import" aria-hidden="true"></i><span>Import a character<small>From a file or a link. JanitorAI has no search here, but its links work.</small></span><i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
             <button type="button" class="menu_button openTemporaryChat"><i class="fa-solid fa-pen" aria-hidden="true"></i><span>Start a temporary chat<small>Messages are not saved.</small></span><i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
+            <button type="button" class="menu_button welcomeActionButton" data-action="open-scratchpad"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i><span>Ask in Scratchpad<small>Ask about Neconyan or any everyday question. No character or story needed.</small></span><i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
             <button type="button" class="menu_button welcomeActionButton" data-action="open-tab" data-action-value="left:api"><i class="fa-solid fa-plug" aria-hidden="true"></i><span>Connect a model</span><i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
         </div>
     </section>
@@ -24,7 +25,7 @@
     {{#if assistantPersonalities}}
     <section class="neconyan-assistant-picker neconyan-cat-panel{{#if assistantsCollapsed}} is-collapsed{{/if}}" data-assistant-picker aria-labelledby="neconyan-assistant-picker-title">
         <div class="neconyan-assistant-picker-heading">
-            <div><h2 id="neconyan-assistant-picker-title">Choose an assistant</h2><p>Miso the tiger and Taro and Nori the cats! They know all about Neconyan, so don't be afraid to ask them anything. Do be mindful of hallucinations, though; double check everything!</p></div>
+            <div><h2 id="neconyan-assistant-picker-title">Choose an assistant</h2><p>Miso the tiger and Taro and Nori the cats! Scratchpad is the quickest place to ask them any Neconyan or everyday question. Do be mindful of hallucinations, though; double check everything!</p></div>
             <button type="button" class="menu_button welcomeActionButton neconyan-assistant-collapse" data-action="collapse-assistants" aria-expanded="{{#if assistantsCollapsed}}false{{else}}true{{/if}}" aria-controls="neconyan-assistant-choices"><i class="fa-solid {{#if assistantsCollapsed}}fa-chevron-down{{else}}fa-chevron-up{{/if}}" aria-hidden="true"></i><span>{{#if assistantsCollapsed}}Expand{{else}}Collapse{{/if}}</span></button>
         </div>
         <button type="button" class="menu_button welcomeActionButton neconyan-assistant-disclosure" data-action="toggle-assistants" aria-expanded="false" aria-controls="neconyan-assistant-choices">Show assistants</button>
@@ -37,7 +38,10 @@
                     <fieldset class="neconyan-assistant-variants"><legend>{{genderLegend}}</legend>
                         {{#each variants}}<label for="neconyan-assistant-{{id}}"><input id="neconyan-assistant-{{id}}" type="radio" name="assistant-{{../id}}" value="{{id}}" data-assistant-variant data-gender="{{gender}}" data-portrait="{{portrait}}"{{#if selected}} checked{{/if}}><span>{{label}}</span></label>{{#if updateAvailable}}<button type="button" class="menu_button neconyan-assistant-update" data-assistant-update data-assistant-id="{{id}}" data-assistant-label="{{../name}} ({{label}})" data-assistant-update-avatar="{{installedAvatar}}" aria-label="Install updated {{../name}} ({{label}}) copy">Install updated copy</button>{{/if}}{{/each}}
                     </fieldset>
-                    <button type="button" class="menu_button neconyan-assistant-open" data-assistant-open disabled><span data-assistant-action-label>Choose a gender</span><i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
+                    <div class="neconyan-assistant-actions">
+                        <button type="button" class="menu_button neconyan-assistant-scratchpad" data-assistant-scratchpad aria-label="Ask {{name}} in Scratchpad"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i><span>Ask in Scratchpad</span></button>
+                        <button type="button" class="menu_button neconyan-assistant-open" data-assistant-open disabled><span data-assistant-action-label>Choose a gender</span><i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button>
+                    </div>
                 </article>
                 {{/each}}
             </div>
