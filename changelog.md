@@ -42,6 +42,7 @@
 - The filter bar behind the search box and category buttons in **Agents** > **Library** no longer shows as a darker rectangle; it blends into the panel in every theme.
 - In **Dialogue Colors**, **Add current card** now lists the card under its character name (the optional **{{char}}** name) when the card has one, so the row matches the name on its messages.
 - In **Agents** > **Library**, the search box and filter pills now stay below the **My agents**, **Library** and **Connections & defaults** tabs when you scroll the template list on a wide screen.
+- The **Chatroom** companion now separates its shared base prompt from individual **Site Prompts** in **Companion notes**, gives each built-in site (including **4chan**, **Reddit**, **Twitter / X**, **Discord / Twitch**, **AO3 / Wattpad**, **Newsroom**, **Infomercial**, **In-World** and **Mixed**) its own platform-native voice that is sent only when active, and replaces the raw **Custom Style Library** text box with per-style **Style name** and **Style prompt** controls.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -89,6 +90,7 @@
 - PR #1155 (2026-12-07) `fix(chat): keep quotes readable on light html cards`
 - PR #1156 (2026-12-07) `fix(dialogue-colors): add current card under its {{char}} name`
 - PR #1157 (2026-12-07) `fix(agents): keep the library filter bar below the sticky tabs`
+- PR #1162 (2026-12-08) `feat(agents): split Chatroom site prompts and overhaul platform voices`
 - PR #1163 (2026-12-08) `docs(design): require symmetrical button pairs across layouts`
 
 ## v1.6.2
