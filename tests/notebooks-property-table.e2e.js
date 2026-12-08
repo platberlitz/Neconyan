@@ -90,7 +90,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 393, height: 852 
         await table.getByRole('button', { name: '25 rows per page', exact: true }).click();
         await expect(table.locator('tbody tr')).toHaveCount(25);
         await table.getByLabel('Sort property', { exact: true }).fill('score');
-        await table.getByRole('button', { name: 'Sort by property', exact: true }).click();
+        await table.getByLabel('Sort by', { exact: true }).selectOption('property');
         await table.getByRole('button', { name: 'Descending', exact: true }).click();
         await expect(table.locator('tbody tr').first()).toContainText('Table note 029');
         await table.getByRole('button', { name: 'Next page', exact: true }).click();

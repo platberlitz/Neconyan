@@ -44,7 +44,7 @@ export async function manageTemplates(app) {
         selected = items[0]?.id ?? 'blank'; render();
     }, { icon: 'fa-trash-can', className: 'notes-danger' });
     const restore = button('Restore default templates', async () => {
-        const answer = await callGenericPopup(h('p', { text: 'Replace this template list with the supplied defaults? Notes already created from templates are kept.' }), POPUP_TYPE.CONFIRM, '', { okButton: 'Restore defaults', cancelButton: 'Keep my templates' });
+        const answer = await callGenericPopup(h('p', { class: 'notes-dialog', text: 'Replace this template list with the supplied defaults? Notes already created from templates are kept.' }), POPUP_TYPE.CONFIRM, '', { okButton: 'Restore defaults', cancelButton: 'Keep my templates' });
         if (answer !== POPUP_RESULT.AFFIRMATIVE || app.state.account !== account) return;
         items = NOTE_TEMPLATES.filter(item => item.id !== 'blank').map(item => ({ ...item }));
         selected = items[0].id; unreadable = false; error.hidden = true; render();

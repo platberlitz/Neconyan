@@ -319,12 +319,18 @@ body.neconyan.neconyan-notes-beside #sheld {
 }
 
 .notes-create-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 110px), 1fr));
+    grid-auto-rows: 1fr;
     margin-bottom: 10px;
 }
 
-.notes-create-row .notes-primary {
-    flex: 1 1 auto;
+.notes-app .notes-create-row .notes-button {
+    width: 100%;
+    height: 100%;
     justify-content: center;
+    padding-inline: 10px;
+    text-align: center;
 }
 
 .notes-search {
@@ -347,20 +353,76 @@ body.neconyan.neconyan-notes-beside #sheld {
     border-radius: 999px;
 }
 
-.notes-notebook-tools {
+@media (min-width: 769px) {
+    .notes-notebook-tools {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+    }
+
+    .notes-app .notes-notebook-tools .notes-button {
+        width: 100%;
+        min-height: 40px;
+        padding-block: 4px;
+        border-color: transparent;
+        background: transparent;
+        justify-content: flex-start;
+        text-align: left;
+    }
+
+    .notes-app .notes-notebook-tools .notes-button:hover {
+        border-color: var(--neco-border);
+        background: var(--neco-raised);
+    }
+}
+
+.notes-choice-row > .notes-choice,
+.notes-app :is(.notes-pane-nav [data-section="list"], .notes-banner, .notes-graph-filters, .notes-pane-details, .notes-canvas-connection, .notes-canvas-recovery, .notes-canvas-draft-conflict, .notes-canvas-save-conflict) .notes-nav-actions > .notes-button,
+:is(.notes-export-notes, .notes-obsidian-dialog, .notes-entry-page, .notes-template-manager) .notes-nav-actions > .notes-button,
+.notes-app :is(.notes-head-actions, .notes-filter-actions, .notes-table-pages, .notes-fold-controls, .notes-canvas-actions, .notes-canvas-views, .notes-canvas-card-controls) > .notes-button,
+:is(.notes-property-dialog .notes-wrap, .notes-trash-item .notes-wrap, .notes-list-item-actions) > .notes-button {
+    flex: 1 1 0;
+    min-width: max-content;
+    justify-content: center;
+    text-align: center;
+}
+
+.notes-pane-details .notes-choice-row > .notes-choice {
+    flex: 0 1 auto;
+}
+
+/* Details pairs share a row as equal halves, or stack full width when one label needs more than half. */
+.notes-app .notes-pane-details .notes-nav-actions > .notes-button:not(.notes-choice) {
+    flex-basis: calc(50% - 3px);
+}
+
+.notes-graph-controls {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 8px;
 }
 
-.notes-app .notes-notebook-tools .notes-button {
-    min-height: 40px;
+:is(.notes-graph-controls, .notes-table-controls) .notes-choice-row {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    flex: 1 1 auto;
+    gap: 4px;
+    padding: 4px;
     border: 1px solid var(--neco-border);
-    background: var(--neco-raised);
+    border-radius: 12px;
+    background: var(--neco-surface);
 }
 
-.notes-app .notes-notebook-tools .notes-button:hover {
-    border-color: var(--neco-ginger);
+.notes-app :is(.notes-graph-controls, .notes-table-controls) .notes-choice {
+    width: auto;
+    min-height: 44px;
+    border-radius: 10px;
+}
+
+.notes-app :is(.notes-graph-controls, .notes-table-controls) .notes-choice:not(.menu_button_primary) {
+    border-color: transparent;
+    background: transparent;
 }
 
 .notes-choice-group {
@@ -511,7 +573,23 @@ body.neconyan.neconyan-notes-beside #sheld {
 }
 
 .notes-empty-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: 1fr;
+    gap: 6px;
+    width: min(100%, 420px);
+    margin-inline: auto;
+}
+
+.notes-empty-actions > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+}
+
+.notes-empty-actions .notes-button {
+    width: 100%;
+    height: 100%;
     justify-content: center;
+    text-align: center;
 }
 
 .notes-editor {
@@ -601,7 +679,8 @@ body.neconyan.neconyan-notes-beside #sheld {
 }
 
 .notes-view-tabs {
-    display: inline-flex;
+    display: inline-grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     align-self: flex-start;
     gap: 4px;
     margin: 0;
@@ -613,13 +692,18 @@ body.neconyan.neconyan-notes-beside #sheld {
 
 .notes-app .notes-view-tabs .notes-choice {
     min-height: 36px;
+    width: 100%;
+    justify-content: center;
     border-radius: 10px;
 }
 
-.notes-toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px;
+/* The 17 formatting tools sit on two rows of nine, or one row of 17 once each gets 40px. */
+.notes-app .notes-toolbar {
+    --sb-control-icon-physical-size: 0px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(calc(100% / 9), max(calc(100% / 17), (680px - 100%) * 1000)), 1fr));
+    grid-auto-rows: 40px;
+    gap: 2px 0;
     padding: 4px;
     border: 1px solid var(--neco-border);
     border-radius: 10px;
@@ -633,6 +717,11 @@ body.neconyan.neconyan-notes-beside #sheld {
     border-color: transparent;
     border-radius: 6px;
     background: transparent;
+}
+
+.notes-app .notes-toolbar > .notes-tool {
+    min-width: 0;
+    min-height: 0;
 }
 
 .notes-app .notes-tool:hover {
@@ -653,6 +742,32 @@ body.neconyan.neconyan-notes-beside #sheld {
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+}
+
+:is(.notes-writing-actions, #notes-mobile-note-tools) .notes-nav-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: 1fr;
+    gap: 6px;
+    width: 100%;
+}
+
+:is(.notes-writing-actions, #notes-mobile-note-tools) .notes-nav-actions > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+}
+
+:is(.notes-writing-actions, #notes-mobile-note-tools) .notes-nav-actions .notes-button {
+    width: 100%;
+    height: 100%;
+    justify-content: center;
+    padding-inline: 10px;
+    text-align: center;
+}
+
+@media (min-width: 769px) {
+    .notes-app[data-writing-fullscreen='true'] .notes-writing-actions .notes-nav-actions {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
 }
 
 .notes-editor-tools {
@@ -927,24 +1042,83 @@ body.neconyan.neconyan-notes-beside #sheld {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+    justify-content: space-between;
     gap: 8px;
 }
 
 .notes-graph-head .notes-heading {
-    flex: 1 1 180px;
+    flex: 1 1 auto;
     margin: 0;
 }
 
-.notes-graph-filters {
+.notes-graph-head .notes-graph-views {
+    flex: 0 0 auto;
+}
+
+.notes-head-actions,
+.notes-filter-actions,
+.notes-table-pages {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+:is(.notes-graph-head, .notes-table-head) .notes-head-actions {
+    flex: 1 1 auto;
+}
+
+.notes-table-controls,
+.notes-table-control {
     display: flex;
     flex-wrap: wrap;
     align-items: end;
-    gap: 12px;
+    gap: 8px 12px;
+}
+
+.notes-table-control {
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 4px 8px;
+}
+
+.notes-table-control > .notes-choice-label {
+    margin: 0;
+}
+
+.notes-table-controls .notes-choice-row {
+    flex: 1 1 auto;
+}
+
+.notes-table-control > .notes-table-sort {
+    flex: 1 1 8rem;
+    width: auto;
+    min-height: 44px;
+    margin: 0;
+}
+
+.notes-table-filters .notes-filter-actions {
+    flex: 1 1 100%;
+}
+
+.notes-graph-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 8px 12px;
 }
 
 .notes-graph-filters .notes-field {
-    flex: 1 1 180px;
     min-width: 0;
+    margin: 0;
+}
+
+:is(.notes-graph, .notes-table-view) > .notes-hint,
+.notes-graph-filters .notes-hint {
+    margin: 0;
+}
+
+.notes-graph-filters .notes-nav-actions {
+    grid-column: 1 / -1;
 }
 
 .notes-graph .notes-button,
@@ -1022,9 +1196,19 @@ body.neconyan.neconyan-notes-beside #sheld {
     margin: 0;
 }
 
+.notes-table-filters {
+    align-items: start;
+    row-gap: 8px;
+}
+
 .notes-table-filters .notes-field {
     flex: 1 1 170px;
     min-width: 0;
+    margin: 0;
+}
+
+:is(.notes-table-filters, .notes-graph-filters) .notes-field > :is(input, select) {
+    margin: 0;
 }
 
 .notes-table-view .notes-button,
@@ -1160,7 +1344,30 @@ body.neconyan.neconyan-notes-beside #sheld {
 .notes-canvas-header,
 .notes-canvas-actions,
 .notes-canvas-views,
+.notes-canvas-card-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.notes-app .notes-canvas-actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 10.5rem), 1fr));
+}
+
+.notes-app .notes-canvas-actions > .notes-button {
+    width: 100%;
+    min-width: 0;
+}
+
+.notes-canvas-header .notes-head-actions,
 .notes-canvas-card-controls,
+:is(.notes-canvas-draft-conflict, .notes-canvas-save-conflict) .notes-nav-actions {
+    flex: 1 1 auto;
+}
+
 .notes-canvas-connection,
 .notes-canvas-save-conflict,
 .notes-canvas-draft-conflict,
@@ -1168,6 +1375,7 @@ body.neconyan.neconyan-notes-beside #sheld {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+    justify-content: space-between;
     gap: 6px;
 }
 
@@ -1572,7 +1780,7 @@ body.neconyan.neconyan-notes-beside #sheld {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    margin: 2px;
+    margin: 0;
 }
 
 /* The deletion question is a few short paragraphs; the shell spaces paragraphs differently per viewport. */
@@ -1584,10 +1792,19 @@ body.neconyan.neconyan-notes-beside #sheld {
     margin-top: 0.75em;
 }
 
-/* Keep notebook and Delete notebook are a pair across the footer, so they take equal halves: the row otherwise
-   sizes each button from its own label, and the longer one bulges past its partner. */
-body.neconyan dialog.popup:has(.notes-delete-notebook) .popup-controls .menu_button {
-    flex: 1 1 0;
+/* Notebooks dialog footers are one compact group: every button as wide as the longest label. */
+dialog.popup:has(.notes-dialog, .notes-obsidian-dialog, .notes-canvas-history, .neconyan-note-proposal-review) .popup-controls {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    align-self: flex-end;
+    width: max-content;
+}
+
+dialog.popup:has(.notes-dialog, .notes-obsidian-dialog, .notes-canvas-history, .neconyan-note-proposal-review) .popup-controls > .menu_button {
+    justify-content: center;
+    text-align: center;
+    white-space: nowrap;
 }
 
 /* The confirmation that deletes a whole notebook wears the warning colour while it asks. The selector carries its
@@ -1660,6 +1877,32 @@ body.neconyan dialog.popup:has(.notes-delete-notebook) .popup-controls .menu_but
     overflow: auto;
 }
 
+/* Desktop groups hug their labels, every button as wide as the widest. */
+@media (min-width: 769px) {
+    .notes-app :is(.notes-head-actions, .notes-filter-actions, .notes-table-pages, .notes-canvas-views, .notes-fold-controls) {
+        display: inline-grid;
+        grid-auto-flow: column;
+        grid-auto-columns: 1fr;
+        flex: 0 0 auto;
+        max-width: 100%;
+    }
+
+    .notes-app :is(.notes-head-actions, .notes-filter-actions, .notes-table-pages, .notes-canvas-views, .notes-fold-controls, .notes-graph-filters .notes-nav-actions) > .notes-button {
+        width: auto;
+    }
+
+    .notes-app .notes-table-filters .notes-filter-actions {
+        align-self: end;
+    }
+
+    .notes-app .notes-graph-filters .notes-nav-actions {
+        display: inline-grid;
+        grid-auto-flow: column;
+        grid-auto-columns: 1fr;
+        justify-self: start;
+    }
+}
+
 @media (max-width: 768px) {
     .notes-app .notes-button,
     .notes-app .notes-tool,
@@ -1674,8 +1917,8 @@ body.neconyan dialog.popup:has(.notes-delete-notebook) .popup-controls .menu_but
         min-height: 44px;
     }
 
-    .notes-app .notes-tool {
-        min-width: 44px;
+    .notes-app .notes-toolbar {
+        grid-auto-rows: 44px;
     }
 
     .notes-app .notes-pane-tabs .notes-button,
@@ -1712,6 +1955,77 @@ body.neconyan dialog.popup:has(.notes-delete-notebook) .popup-controls .menu_but
 
     .notes-empty {
         padding: 16px;
+    }
+
+    .notes-app .notes-empty-actions {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .notes-notebook-tools {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    [data-section="tools"] > .notes-notebook-tools {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    [data-section="tools"] > .notes-notebook-tools > :last-child:nth-child(odd) {
+        grid-column: 1 / -1;
+    }
+
+    .notes-app [data-section="tools"] .notes-notebook-tools .notes-button {
+        width: 100%;
+        padding-inline: 10px;
+    }
+
+    .notes-app [data-section="views"] .notes-notebook-tools .notes-button,
+    .notes-app .notes-notebook-actions .notes-button,
+    .notes-app :is(.notes-graph-controls, .notes-table-controls) .notes-choice {
+        flex: 1 1 0;
+        min-width: max-content;
+        justify-content: center;
+        padding-inline: 10px;
+        text-align: center;
+    }
+
+    .notes-writing-actions {
+        align-items: stretch;
+    }
+
+    .notes-writing-actions > .notes-view-tabs {
+        align-self: stretch;
+    }
+
+    .notes-writing-actions > :is(.notes-mobile-disclosure, .notes-fullscreen) {
+        flex: 1 1 0;
+        justify-content: center;
+    }
+
+    #notes-mobile-note-tools .notes-nav-actions .notes-button {
+        white-space: normal;
+    }
+
+    .notes-head-actions,
+    .notes-filter-actions {
+        width: 100%;
+    }
+
+    dialog.popup:has(.notes-dialog, .notes-obsidian-dialog, .notes-canvas-history, .neconyan-note-proposal-review) .popup-controls {
+        display: flex;
+        flex-wrap: wrap;
+        width: auto;
+        align-self: stretch;
+        gap: 8px;
+    }
+
+    dialog.popup:has(.notes-dialog, .notes-obsidian-dialog, .notes-canvas-history, .neconyan-note-proposal-review) .popup-controls > .menu_button {
+        flex: 1 1 calc(50% - 4px);
+        min-width: max-content;
+        min-height: 44px;
+        padding-inline: 10px;
     }
 }
 

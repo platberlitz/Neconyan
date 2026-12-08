@@ -17,7 +17,7 @@ import { formatList, indentLines } from './list-editing.js';
 import { renderHeadingOutline } from './outline.js';
 
 const PREFS_KEY = 'neconyan_notes_prefs';
-const NOTES_STYLESHEET = 'css/neconyan-notes.css?v=23';
+const NOTES_STYLESHEET = 'css/neconyan-notes.css?v=24';
 const TOOL_PAGES_STYLESHEET = 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan';
 const TOUR_PAGE_KEY = 'notes';
 const SAVE_DELAY_MS = 1200;
@@ -723,7 +723,9 @@ function renderNav() {
             title: notebook.origin === 'import' ? t`${notebook.name} (${notebook.noteCount} notes, imported)` : t`${notebook.name} (${notebook.noteCount} notes)`,
         }));
     }
-    notebookRow.append(button('New notebook', () => void app.dialogs.newNotebook(app), { icon: 'fa-plus', className: 'notes-quiet' }));
+    const pairNewNotebook = phone && Boolean(state.notebookId);
+    const newNotebook = button('New notebook', () => void app.dialogs.newNotebook(app), { icon: 'fa-plus', className: pairNewNotebook ? '' : 'notes-quiet' });
+    if (!pairNewNotebook) notebookRow.append(newNotebook);
     const notebooks = keyed('notebooks', section('Notebooks', notebookRow));
     if (!state.notebookId) {
         searchRow.remove();
@@ -739,7 +741,7 @@ function renderNav() {
         const name = state.notebooks.find(notebook => notebook.id === state.notebookId)?.name;
         const heading = h('h3', { class: 'notes-current-notebook', text: name || 'Notebook', 'data-i18n-ignore': name ? '' : null });
         notebookOptions.hidden = false;
-        notebookOptionsPanel.replaceChildren(notebooks, h('div', { class: 'notes-nav-actions' }, quickNote));
+        notebookOptionsPanel.replaceChildren(notebooks, h('div', { class: 'notes-nav-actions notes-notebook-actions' }, newNotebook, quickNote));
         searchRow.before(heading, create);
         searchRow.after(notebookOptionsPanel);
         if (restoreOptionsFocus) notebookOptions.focus({ preventScroll: true });
@@ -798,12 +800,12 @@ function renderNav() {
         tool('Obsidian sync', () => void app.dialogs.obsidianSync(app), 'fa-arrows-rotate', 'notes-quiet'),
         tool(`Trash (${tree?.trashCount ?? 0})`, () => void app.dialogs.trash(app), 'fa-trash-can', 'notes-quiet'),
         tool('Assistant changes', () => void app.dialogs.proposals(app), 'fa-wand-magic-sparkles', 'notes-quiet'),
+        tool('Check notebook', () => void app.dialogs.diagnostics(app), 'fa-stethoscope', 'notes-quiet'),
         tool('Import', () => void app.dialogs.importNotes(app), 'fa-file-import', 'notes-quiet'),
-        state.importStages.length ? tool('Unfinished imports', () => void app.dialogs.unfinishedImports(app), 'fa-arrow-rotate-right', 'notes-quiet') : null,
         tool('Export', () => void app.dialogs.exportNotebook(app), 'fa-file-export', 'notes-quiet'),
         tool('Rename notebook', () => void app.dialogs.renameNotebook(app), 'fa-pen', 'notes-quiet'),
         tool('Delete notebook', () => void app.dialogs.deleteNotebook(app), 'fa-trash', 'notes-quiet'),
-        tool('Check notebook', () => void app.dialogs.diagnostics(app), 'fa-stethoscope', 'notes-quiet')))));
+        state.importStages.length ? tool('Unfinished imports', () => void app.dialogs.unfinishedImports(app), 'fa-arrow-rotate-right', 'notes-quiet') : null))));
     if (phone) browse.append(...shortcuts);
     if (tree?.skipped?.length) {
         nav.append(h('p', { class: 'notes-notice', text: `${tree.skipped.length} file(s) in this notebook folder were left alone because Notes cannot read them safely.` }));
@@ -1821,7 +1823,7 @@ async function followLink({ target, kind, fragment, fromNoteId }) {
     }
     if (result.resolution === 'missing') {
         const name = target.replace(/\.md$/i, '');
-        const ok = await callGenericPopup(h('span', {}, userPhrase`There is no note called '${name}' yet. Create it?`), POPUP_TYPE.CONFIRM, '', { okButton: 'Create note', cancelButton: 'Not now' });
+        const ok = await callGenericPopup(h('span', { class: 'notes-dialog' }, userPhrase`There is no note called '${name}' yet. Create it?`), POPUP_TYPE.CONFIRM, '', { okButton: 'Create note', cancelButton: 'Not now' });
         if (ok !== POPUP_RESULT.AFFIRMATIVE || !current()) return;
         const slash = name.lastIndexOf('/');
         const created = await createNote({ folder: slash >= 0 ? name.slice(0, slash) : state.note?.folder ?? 'Inbox', title: slash >= 0 ? name.slice(slash + 1) : name, text: '' });

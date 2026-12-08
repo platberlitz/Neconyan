@@ -55,7 +55,7 @@ export function createPropertyTableView(app, container) {
     let sort = { by: 'title', direction: 'asc', key: '' };
     let limit = 50;
     const fields = {};
-    const sortButtons = new Map();
+    let sortField = null;
     const directionButtons = new Map();
     const sizeButtons = new Map();
     const columnButtons = new Map();
@@ -68,8 +68,9 @@ export function createPropertyTableView(app, container) {
         const usable = () => current(controlScope);
         clear(container);
         const header = h('div', { class: 'notes-table-head' }, h('h3', { class: 'notes-heading', text: 'Property table' }),
-            button('Back to note', () => { if (usable()) app.closeNotebookView(); }),
-            button('Refresh table', () => { if (usable()) void refresh(); }));
+            h('div', { class: 'notes-nav-actions notes-head-actions' },
+                button('Back to note', () => { if (usable()) app.closeNotebookView(); }),
+                button('Refresh table', () => { if (usable()) void refresh(); })));
         const form = h('form', { class: 'notes-table-filters', onsubmit: event => {
             event.preventDefault();
             if (!usable()) return;
@@ -90,63 +91,69 @@ export function createPropertyTableView(app, container) {
         fields.kind = h('select', { class: 'text_pole' }, ...[['text', 'Text'], ['number', 'Number'], ['boolean', 'True / false'], ['list', 'List'], ['null', 'Null']]
             .map(([value, text]) => h('option', { value, text, selected: value === filters.kind })));
         form.append(field('Comparison', fields.op), field('Filter value type', fields.kind),
-            h('button', { class: 'menu_button notes-button', type: 'submit', text: 'Apply filters' }),
-            button('Clear filters', () => {
-                if (!usable()) return;
-                filters = { folder: '', tag: '', query: '', key: '', op: 'contains', value: '', kind: 'text' };
-                for (const key of ['folder', 'tag', 'query', 'key', 'value']) fields[key].value = '';
-                fields.op.value = 'contains';
-                fields.kind.value = 'text';
-                offset = 0;
-                previousOffsets = [];
-                void refresh();
-            }));
-        const sorting = h('div', { class: 'notes-wrap', 'aria-label': 'Sort notes' });
-        sortButtons.clear();
-        for (const [by, label] of [['title', 'Title'], ['path', 'Path'], ['createdAt', 'Created'], ['updatedAt', 'Updated'], ['property', 'Property']]) {
-            const control = button(`Sort by ${label.toLowerCase()}`, () => {
-                if (!usable()) return;
-                sort.by = by;
-                sort.key = fields.sortKey.value;
-                offset = 0;
-                previousOffsets = [];
-                void refresh();
-            });
-            sortButtons.set(by, control);
-            sorting.append(control);
-        }
-        directionButtons.clear();
-        for (const [direction, label] of [['asc', 'Ascending'], ['desc', 'Descending']]) {
+            h('div', { class: 'notes-nav-actions notes-filter-actions' },
+                h('button', { class: 'menu_button notes-button', type: 'submit', text: 'Apply filters' }),
+                button('Clear filters', () => {
+                    if (!usable()) return;
+                    filters = { folder: '', tag: '', query: '', key: '', op: 'contains', value: '', kind: 'text' };
+                    for (const key of ['folder', 'tag', 'query', 'key', 'value']) fields[key].value = '';
+                    fields.op.value = 'contains';
+                    fields.kind.value = 'text';
+                    offset = 0;
+                    previousOffsets = [];
+                    void refresh();
+                })));
+        const segmented = (label, className) => h('div', { class: `notes-choice-row ${className}`, role: 'group', 'aria-label': label });
+        const reload = () => {
+            offset = 0;
+            previousOffsets = [];
+            void refresh();
+        };
+        const choice = (label, name, onChoose) => {
             const control = button(label, () => {
                 if (!usable()) return;
-                sort.direction = direction;
-                offset = 0;
-                previousOffsets = [];
-                void refresh();
-            });
+                onChoose();
+                reload();
+            }, { className: 'notes-choice' });
+            if (name) control.setAttribute('aria-label', name);
+            return control;
+        };
+        const chooseSort = () => {
+            if (!usable()) {
+                sortField.value = sort.by;
+                return;
+            }
+            sort.by = sortField.value;
+            sort.key = fields.sortKey.value;
+            reload();
+        };
+        sortField = h('select', { class: 'text_pole notes-table-sort', 'aria-label': 'Sort by', onchange: chooseSort }, ...[['title', 'Title'], ['path', 'Path'], ['createdAt', 'Created'], ['updatedAt', 'Updated'], ['property', 'Property']]
+            .map(([value, text]) => h('option', { value, text, selected: value === sort.by })));
+        const directions = segmented('Sort direction', 'notes-table-direction');
+        directionButtons.clear();
+        for (const [direction, label] of [['asc', 'Ascending'], ['desc', 'Descending']]) {
+            const control = choice(label, '', () => { sort.direction = direction; });
             directionButtons.set(direction, control);
-            sorting.append(control);
+            directions.append(control);
         }
-        const sizes = h('div', { class: 'notes-wrap', 'aria-label': 'Rows per page' });
+        const sizes = segmented('Rows per page', 'notes-table-sizes');
         sizeButtons.clear();
         for (const size of [25, 50, 100]) {
-            const control = button(`${size} rows per page`, () => {
-                if (!usable()) return;
-                limit = size;
-                offset = 0;
-                previousOffsets = [];
-                void refresh();
-            });
+            const control = choice(String(size), `${size} rows per page`, () => { limit = size; });
             sizeButtons.set(size, control);
             sizes.append(control);
         }
+        const controls = h('div', { class: 'notes-table-controls' },
+            h('label', { class: 'notes-table-control' }, h('span', { class: 'notes-choice-label', text: 'Sort by' }), sortField),
+            directions,
+            h('div', { class: 'notes-table-control' }, h('span', { class: 'notes-choice-label', text: 'Rows per page', 'aria-hidden': 'true' }), sizes));
         columnsHost = h('div', { class: 'notes-table-columns' });
         columnCatalog = null;
         shownColumns = [];
         columnButtons.clear();
         output = h('div', { class: 'notes-table-results' });
         container.append(header, h('p', { class: 'notes-hint', text: 'Saved properties only. Folder and tag filters include their children. Nested, null and identity values stay source-only.' }),
-            form, sorting, sizes, columnsHost, output);
+            form, controls, columnsHost, output);
     }
 
     function renderColumns() {
@@ -184,7 +191,7 @@ export function createPropertyTableView(app, container) {
     function render() {
         if (!scope || !current(scope)) return;
         buildControls();
-        for (const [value, control] of sortButtons) setButtonPressed(control, sort.by === value);
+        if (sortField) sortField.value = sort.by;
         for (const [value, control] of directionButtons) setButtonPressed(control, sort.direction === value);
         for (const [value, control] of sizeButtons) setButtonPressed(control, limit === value);
         clear(output);
@@ -226,7 +233,7 @@ export function createPropertyTableView(app, container) {
         const rail = h('div', { class: 'notes-property-table-scroll', tabindex: '0', role: 'region', 'aria-label': 'Note properties; scroll sideways for more columns' }, table);
         bindPropertyTableTouchScroll(rail);
         output.append(rail);
-        const pages = h('div', { class: 'notes-wrap' });
+        const pages = h('div', { class: 'notes-wrap notes-table-pages' });
         pages.append(button('Previous page', () => { if (usable() && previousOffsets.length) { offset = previousOffsets.pop(); void refresh(); } }, { disabled: !previousOffsets.length }),
             button('Next page', () => { if (usable() && result.nextOffset !== null) { previousOffsets.push(offset); offset = result.nextOffset; void refresh(); } }, { disabled: result.nextOffset === null }));
         output.append(pages);

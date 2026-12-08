@@ -515,8 +515,9 @@ export async function unfinishedImports(app) {
     for (const stage of stages) {
         list.append(h('li', { class: 'notes-list-item' }, h('span', { class: 'notes-note-title', text: stage.name, 'data-i18n-ignore': '' }),
             h('span', { class: 'notes-note-meta', text: `${stage.totals.notes} notes - ${stage.recovery ? 'partly imported' : 'preview ready'}` }),
-            button('Continue', async () => { popup?.completeCancelled(); await previewImport(app, stage); }, { icon: 'fa-arrow-rotate-right' }),
-            stage.recovery ? null : button('Remove preview', async () => { await app.request('/import/cancel', { stageId: stage.stageId }); popup?.completeCancelled(); await refreshImportStages(app); }, { icon: 'fa-trash' })));
+            h('div', { class: 'notes-nav-actions notes-list-item-actions' },
+                button('Continue', async () => { popup?.completeCancelled(); await previewImport(app, stage); }, { icon: 'fa-arrow-rotate-right' }),
+                stage.recovery ? null : button('Remove preview', async () => { await app.request('/import/cancel', { stageId: stage.stageId }); popup?.completeCancelled(); await refreshImportStages(app); }, { icon: 'fa-trash' }))));
     }
     if (!stages.length) list.append(h('li', { class: 'notes-hint', text: 'No unfinished imports.' }));
     const shown = listPopup(h('div', { class: 'notes-dialog' }, h('h3', { text: 'Unfinished imports' }),
