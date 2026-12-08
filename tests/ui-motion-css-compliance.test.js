@@ -56,6 +56,10 @@ const stylesheets = [
         url: new URL('../public/css/neconyan-purrks.css', import.meta.url),
     },
     {
+        name: 'character cast editor',
+        url: new URL('../public/css/neconyan-character-cast.css', import.meta.url),
+    },
+    {
         name: 'input history',
         url: new URL('../public/scripts/extensions/input-history/style.css', import.meta.url),
     },

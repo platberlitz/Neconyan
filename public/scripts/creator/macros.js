@@ -16,7 +16,9 @@ export function renderMacroTools(workspace, main) {
         workspace.edit(next => { next.macroVariables = value; });
     });
     main.append(input, row);
-    for (const [title, snippets] of [['Built-in macros', CORE], ['Macro Enhanced', ENHANCED]]) {
+    const castCount = getCastNames(draft.card).length;
+    const CAST = [...Array.from({ length: Math.max(2, castCount) }, (_, index) => `{{char${index + 1}}}`), '{{cast}}', '{{castCount}}'];
+    for (const [title, snippets] of [['Built-in macros', CORE], ['Cast macros', CAST], ['Macro Enhanced', ENHANCED]]) {
         main.append(element('h4', '', title));
         const palette = element('div', 'creator-actions creator-chip-strip');
         for (const snippet of snippets) palette.append(button(snippet, () => {
@@ -25,6 +27,7 @@ export function renderMacroTools(workspace, main) {
             field.dispatchEvent(new Event('input', { bubbles: true })); field.focus({ preventScroll: true });
         }, false, 'creator-chip-btn'));
         main.append(palette);
+        if (snippets === CAST) main.append(element('p', 'creator-muted', castCount ? 'Each {{charN}} is a name from Cast in Identity, in order.' : 'Add characters to Cast in Identity to give {{char1}}, {{char2}} and the rest their own names.'));
     }
     main.append(element('p', 'creator-muted', 'Macro Enhanced snippets need that extension and experimental macros enabled. Set persona and character pronouns there; unset pronouns use they/them. This core preview does not load extensions, custom macros or lore. Use the extension’s Playground to check those dependencies.'));
     const output = element('pre', 'creator-preview');

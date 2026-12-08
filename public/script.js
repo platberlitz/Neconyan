@@ -277,7 +277,8 @@ import {
 } from './scripts/tooling-ui-hydration/index.js';
 import { debounce_timeout, GENERATION_TYPE_TRIGGERS, IGNORE_SYMBOL, inject_ids, MEDIA_DISPLAY, MEDIA_SOURCE, MEDIA_TYPE, OVERSWIPE_BEHAVIOR, SCROLL_BEHAVIOR, SWIPE_DIRECTION, SWIPE_SOURCE, SWIPE_STATE } from './scripts/constants.js';
 
-import { areExtensionIdsEqual, cancelDebouncedMetadataSave, doDailyExtensionUpdatesCheck, extension_settings, extensionNames, initExtensions, loadExtensionSettings, runGenerationInterceptors, writeExtensionField } from './scripts/extensions.js';
+import { areExtensionIdsEqual, cancelDebouncedMetadataSave, doDailyExtensionUpdatesCheck, extension_settings, extensionNames, initExtensions, loadExtensionSettings, runGenerationInterceptors, UNSET_VALUE, writeExtensionField } from './scripts/extensions.js';
+import { createClassicCastEditor } from './scripts/character-cast-classic.js';
 import { initialiseCrashActivity } from './scripts/crash-diagnostics-context.js';
 import { CONVERSATION_STORE_KEY } from './scripts/neconyan-conversation/constants.js';
 import { releaseRoleplayReplacementReserve, syncRoleplayReplacementReserve, transferRoleplayReplacementReserve } from './scripts/neconyan-conversation/roleplay-replacement.js';
@@ -19225,6 +19226,7 @@ export function select_selected_character(chid, { switchMenu = true } = {}) {
 
     $('#character_name_pole').val(characterSourceNames.get(characters[chid]) ?? characters[chid].name);
     $('#character_nickname_pole').val(getCharacterNickname(characters[chid]));
+    getClassicCastEditor()?.showCard(Number(chid));
     $('#description_textarea').val(characters[chid].description);
     $('#character_world').val(characters[chid].data?.extensions?.world || '');
     $('#creator_notes_textarea').val(characters[chid].data?.creator_notes || characters[chid].creatorcomment);
@@ -19327,6 +19329,7 @@ function select_rm_create({ switchMenu = true, resetForm = true } = {}) {
     $('#character_import_button').css('display', '');
     $('#character_name_pole').val(create_save.name);
     $('#character_nickname_pole').val(create_save.nickname);
+    getClassicCastEditor()?.showCreate();
     $('#description_textarea').val(create_save.description);
     $('#character_world').val(create_save.world);
     $('#creator_notes_textarea').val(create_save.creator_notes);
@@ -20503,6 +20506,26 @@ function openAlternateGreetings() {
     });
 }
 
+let classicCastEditor = null;
+
+/** The Cast section of the Classic Character Editor, created the first time the editor shows a card. */
+function getClassicCastEditor() {
+    if (classicCastEditor) return classicCastEditor;
+    const root = document.getElementById('character_cast_div');
+    if (!root) return null;
+    classicCastEditor = createClassicCastEditor({
+        root,
+        getCharacters: () => characters,
+        getCreateSave: () => create_save,
+        getCardName: () => String($('#character_name_pole').val() ?? ''),
+        thumbnail: avatar => getThumbnailUrl('avatar', avatar),
+        writeField: (chid, key, value) => writeExtensionField(chid, key, value),
+        unsetValue: UNSET_VALUE,
+        translate: text => translate(text),
+    });
+    return classicCastEditor;
+}
+
 /**
  * Creates or edits a character based on the form data.
  * @param {Event} [e] Event that triggered the function call.
@@ -20650,6 +20673,12 @@ export async function createOrEditCharacter(e, { revision = characterSaveRevisio
             formData.delete('alternate_greetings');
             for (const value of getSubmittedAlternateGreetings()) {
                 formData.append('alternate_greetings', value);
+            }
+
+            // A cast change still waiting for its save goes into this save's card data.
+            if (classicCastEditor) {
+                await classicCastEditor.flush();
+                formData.set('json_data', String($('#character_json_data').val() ?? ''));
             }
 
             const editedAvatar = String(formData.get('avatar_url') ?? '');
@@ -22747,6 +22776,7 @@ jQuery(async function () {
         if (menu_type == 'create') {
             create_save.name = String($('#character_name_pole').val());
         }
+        classicCastEditor?.refresh();
     });
 
     const elementsToUpdate = {

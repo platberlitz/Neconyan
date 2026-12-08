@@ -898,4 +898,12 @@ export const refreshedKnowledgeCases = [
     ['Why is there no Advanced tab in Settings?', 'settings.advanced', 'hidden while Simple Mode is on'],
     ['Where is Name chats automatically?', 'chat.auto-naming', 'Settings → Chat → Chat & messages → Chat window'],
     ['Where is the Scroll long labels switch for the Top Bar Label?', 'appearance.topbar-marquee', 'Settings → Layout → Top Bar Label'],
+    ['How do I set up a card with more than one character?', 'characters.cast', 'in the Classic Editor it is in Basics under Character name'],
+    ['What do {{char1}} and {{castCount}} do?', 'characters.cast', '{{char1}} to {{char8}} give member names in order'],
+    ['Why does my cast member say Solo card not found?', 'characters.cast', 'choose Relink or Unlink'],
+    ['What does Matched by name mean in Cast?', 'characters.cast', 'exactly one library card has that name'],
+    ['Where is the Cast section in Catelier?', 'characters.cast', 'in Catelier it is in Identity'],
+    ['How do I add aliases to a duo card member?', 'characters.cast', 'up to four comma-separated aliases'],
+    ['What does Refresh cast colours do?', 'characters.cast', 'Refresh cast colours copies them again'],
+    ['Where do Relationship Tracker portraits come from on a duo card?', 'characters.cast', 'come from its solo card, never from the cast card'],
 ];
