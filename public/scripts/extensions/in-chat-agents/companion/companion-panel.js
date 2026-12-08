@@ -51,8 +51,10 @@ import { isLorebookAgent, sendCompanionResultToLorebook } from './lorebook-sende
 import { bindCompanionQuickControls, buildCompanionQuickControlsHtml } from './companion-quick-controls.js';
 import { buildPlotCompassControls, markPlotCompassControlsSaved, readPlotCompassControls, submitPlotCompassOnEnter } from './plot-compass-controls.js';
 import { getPlotCompassIdentity } from './plot-compass-context.js';
+import { buildTropeGuardControls, getTropeGuardControlFields, markTropeGuardControlsSaved, readTropeGuardControls } from './trope-guard-controls.js';
 import {
     buildLastRunErrorNotice,
+    buildTropeGuardRewriteNotice,
     cleanCompanionAgentName,
     editCompanionResult,
     formatCompanionContent,
@@ -72,11 +74,14 @@ import {
     isChatOnlyAgent,
     isChatroomAgent,
     isDiceRollerAgent,
+    isOpeningNoteCompanionAgent,
     isPlotCompassAgent,
+    isTropeGuardAgent,
     getPlotCompassOpeningNote,
     normalizeChatOnlyInput,
     normalizeChatroomReply,
     setPlotCompassObjectives,
+    setTropeGuardLists,
 } from './companion-shared.js';
 import {
     buildDiceCompanionHostHtml,
@@ -895,6 +900,18 @@ async function savePlotCompassObjective(agent, objectives, identity) {
     } });
 }
 
+async function saveTropeGuardLists(agent, { lists, autoRewrite }, identity) {
+    if (!agent || !isTropeGuardAgent(agent)) {
+        return;
+    }
+
+    await saveAgent(agent.id, { update: draft => {
+        if (!draft) return null;
+        draft.settings = setTropeGuardLists(draft.settings, identity, lists, { autoRewrite });
+        return draft;
+    } });
+}
+
 /**
  * Collects the latest stored result and every earlier one per companion agent by walking
  * the chat backwards. Enabled agents without any stored state are included so the panel
@@ -954,7 +971,7 @@ export function collectPanelAgentStates() {
     }
 
     for (const state of byAgentId.values()) {
-        if (!isPlotCompassAgent(state.agent)) continue;
+        if (!isOpeningNoteCompanionAgent(state.agent)) continue;
         const result = getPlotCompassOpeningNote(chat_metadata, state.agentId);
         if (!result || isSuppressedCompanionResult(state.agentId, result)) continue;
         const entry = { messageIndex: -1, result, opening: true };
@@ -1036,7 +1053,7 @@ function buildCompanionEntryBody(agentId, entry, stylePrefix) {
         return `<div class="ica--companion-error">${escapeHtml(entry.result.error || 'Companion run failed.')}</div>`;
     }
 
-    return buildLastRunErrorNotice(entry.result) + formatCompanionContent(agentId, entry.result, entry.preview ?? chat[entry.messageIndex], stylePrefix);
+    return buildLastRunErrorNotice(entry.result) + buildTropeGuardRewriteNotice(entry.result) + formatCompanionContent(agentId, entry.result, entry.preview ?? chat[entry.messageIndex], stylePrefix);
 }
 
 function buildPanelEntryBody(agentId, entry) {
@@ -1069,6 +1086,14 @@ function buildPlotCompassObjectiveComposer(state) {
     return buildPlotCompassControls(state.agent, { panel: true });
 }
 
+function buildTropeGuardComposer(state) {
+    if (!isTropeGuardAgent(state.agent)) {
+        return '';
+    }
+
+    return buildTropeGuardControls(state.agent, { panel: true });
+}
+
 function buildChatroomReplyComposer(state) {
     if (!isChatroomAgent(state.agent)) {
         return '';
@@ -1089,6 +1114,7 @@ function buildChatroomReplyComposer(state) {
 function buildPanelEntryControls(state) {
     return [
         buildPlotCompassObjectiveComposer(state),
+        buildTropeGuardComposer(state),
         buildChatOnlyComposer(state),
         buildChatroomReplyComposer(state),
     ].filter(Boolean).join('');
@@ -1192,9 +1218,11 @@ function buildPanelAgentSection(state) {
     if (!latest) {
         const emptyLabel = isPlotCompassAgent(state.agent)
             ? translate('Press Save and run to start planning.')
-            : getCompanionConfig(state.agent).trigger === 'manual'
-                ? translate('No state yet. It will appear after the next reply you run it on.', 'scoped.ica.panel_empty_manual')
-                : getAutomaticEmptyLabel();
+            : isTropeGuardAgent(state.agent)
+                ? translate('List the tropes to avoid, then press Save and run.')
+                : getCompanionConfig(state.agent).trigger === 'manual'
+                    ? translate('No state yet. It will appear after the next reply you run it on.', 'scoped.ica.panel_empty_manual')
+                    : getAutomaticEmptyLabel();
         return `
             <section class="ica--tpanel-agent" data-agent-id="${escapeHtml(agentId)}" data-hidden="${isHidden}" data-search-text="${searchText}">
                 <div class="ica--tpanel-agent-head">
@@ -3473,6 +3501,51 @@ async function handlePanelAction(event) {
                 getChatroomReplyRunOptions(agentId, lastAssistantIndex, userInput),
             );
             if (result?.status === 'done' && !result.lastRunError) inputField.val('');
+        } finally {
+            button.prop('disabled', false);
+            inputField.prop('disabled', false);
+            if (panelOpen) {
+                renderPanel();
+            }
+        }
+        return;
+    }
+
+    if (action === 'panel-trope-guard-save') {
+        const agent = getPanelAgents().find(candidate => candidate.id === agentId);
+        if (!agent || !isTropeGuardAgent(agent)) {
+            toastr.warning('Trope Guard is not available.');
+            return;
+        }
+
+        const values = readTropeGuardControls(section[0]);
+        const inputField = $(getTropeGuardControlFields(section[0]));
+        const identity = getPlotCompassIdentity();
+        const runIndex = getLatestValidCompanionIndex();
+
+        const runTarget = chat[runIndex];
+        const target = runTarget ? captureMessageTargetState(runTarget) : null;
+        button.prop('disabled', true);
+        inputField.prop('disabled', true);
+        try {
+            await saveTropeGuardLists(agent, values, identity);
+            markTropeGuardControlsSaved(inputField);
+            if (!runTarget) {
+                if (JSON.stringify(identity) !== JSON.stringify(getPlotCompassIdentity()) || getLatestValidCompanionIndex() >= 0) {
+                    toastr.warning('The chat changed while saving, so the tropes were saved but Trope Guard did not run.');
+                    return;
+                }
+                const result = await runPlotCompassBeforeConversation(agentId);
+                if (!result) toastr.warning('Tropes saved, but Trope Guard could not run in this chat.');
+                else toastr.success('Trope lists saved.');
+                return;
+            }
+            if (!isMessageTargetCurrent(runTarget, target, runIndex)) {
+                toastr.warning('The chat changed while saving, so the tropes were saved but Trope Guard did not run.');
+                return;
+            }
+            await runCompanionAgentOnMessage(agentId, runIndex);
+            toastr.success('Trope lists saved.');
         } finally {
             button.prop('disabled', false);
             inputField.prop('disabled', false);

@@ -3651,6 +3651,244 @@
         ]
     },
     {
+        "id": "tpl-trope-guard-companion",
+        "name": "Trope Guard",
+        "description": "List the tropes you are tired of, globally, per character card or per chat, and keep the story free of them, with a rewrite when one slips in",
+        "icon": "fa-shield-halved",
+        "category": "companion",
+        "subcategory": "story-notes",
+        "tags": [
+            "tropes",
+            "clichés",
+            "editing"
+        ],
+        "version": 1,
+        "author": "Neconyan",
+        "prompt": "You are the user's trope guard, a sharp story editor who keeps this roleplay free of the clichés the user has listed. [Trope Guard List] holds every trope the user wants kept out of the story, grouped by where it applies. Treat each entry as a firm preference about the writing, and read it generously: a listed trope counts when the reply delivers the same cliché in different words.\n\nRead the latest assistant reply against the list first, then the recent scene, character motivations and established facts. Judge only the listed tropes and leave other stylistic choices alone. Name the exact moment when a trope appears so the reason is clear.\n\nGive a compact scene-watch note in these sections:\n\n**Verdict:** one word. Slipped when the latest reply used a listed trope, Close when the scene is drifting toward one, Clear otherwise.\n**Caught:** the listed trope names the latest reply used, separated by semicolons, each with a short quote or description of the moment, or None.\n**At risk:** the listed tropes this scene invites next, with the setup that invites each one.\n**Fresh pivots:** two or three concrete, specific alternatives for the next turn that fit these characters and keep the story moving without any listed trope.\n\nProtect the user's agency: leave their character's thoughts, feelings, actions and dialogue to them, and give editorial notes rather than writing the next reply. Before the first reply, give a Clear verdict and focus on the tropes the opening scene invites. When the list says none set, give a Clear verdict and suggest a few overused tropes this scene could invite. Keep the note brief, specific and free of padding or repeats from earlier notes.",
+        "phase": "post",
+        "execution": "companion",
+        "companion": {
+            "trigger": "auto",
+            "displayMode": "panel",
+            "format": "markdown",
+            "rawPrompt": true,
+            "inlinePhase": "",
+            "contextMessages": 10,
+            "includeCharacterCard": true,
+            "includePersona": true,
+            "includeWorldInfo": true,
+            "includeAuthorsNote": true,
+            "includeSystemPrompt": true,
+            "includeHistory": true,
+            "historyDepth": 1,
+            "feedback": {
+                "enabled": true,
+                "depth": 1
+            },
+            "batch": false,
+            "maxTokens": 64000,
+            "chatHistoryPlacement": "block"
+        },
+        "injection": {
+            "position": 0,
+            "depth": 4,
+            "role": 0,
+            "order": 100,
+            "scan": false
+        },
+        "postProcess": {
+            "enabled": false,
+            "type": "regex",
+            "regexFind": "",
+            "regexReplace": "",
+            "regexFlags": "g",
+            "appendText": "",
+            "extractPattern": "",
+            "extractVariable": ""
+        },
+        "enabled": false,
+        "conditions": {
+            "triggerKeywords": [],
+            "triggerProbability": 100,
+            "generationTypes": [
+                "normal",
+                "continue"
+            ]
+        },
+        "regexScripts": [
+            {
+                "id": "trope-guard-card",
+                "scriptName": "Trope Guard: Card",
+                "findRegex": "/(?:^|\\n)[ \\t]*(?:```[^\\r\\n]*\\r?\\n)?(?=(?:[\\s\\S]*?(?:^|\\n)[ \\t]*(?:#{1,6}[ \\t]+)?(?:\\*\\*|__)?[ \\t]*(?:Verdict|Caught|At risk|Fresh pivots)[ \\t]*(?::[ \\t]*(?:\\*\\*|__)|(?:\\*\\*|__)[ \\t]*:|:)){2})([\\s\\S]+?)(?:\\r?\\n[ \\t]*```)?\\s*$/i",
+                "replaceString": "<style>.tg{--tg-accent:var(--neco-ginger,var(--SmartThemeQuoteColor,#d9822b));--tg-on-accent:var(--neco-on-accent,#ffffff);--tg-ink:var(--neco-ink,var(--SmartThemeBodyColor,#e8e6e3));--tg-muted:var(--neco-muted,color-mix(in oklch,var(--tg-ink) 72%,transparent));--tg-paper:color-mix(in oklch,var(--neco-surface,var(--SmartThemeBlurTintColor,#1c1d22)) 95%,var(--tg-accent) 5%);--tg-raised:var(--neco-raised,color-mix(in oklch,var(--tg-paper) 90%,var(--tg-ink) 10%));--tg-line:var(--neco-border,color-mix(in oklch,var(--tg-ink) 16%,transparent));--tg-label:color-mix(in oklch,var(--tg-ink) 76%,var(--tg-accent) 24%);--tg-accent-line:color-mix(in oklch,var(--tg-accent) 82%,var(--tg-ink) 18%);--tg-head-from:color-mix(in oklch,var(--tg-accent) 12%,var(--tg-raised));--tg-head-to:color-mix(in oklch,var(--tg-accent) 4%,var(--tg-paper));--tg-radius:14px;--tg-head-font:var(--sb-font-display,var(--mainFontFamily,system-ui,sans-serif));--tg-body-font:var(--mainFontFamily,system-ui,sans-serif);--messageTextFontSize:13px;--messageLineHeight:1.5;--mesParagraphSpacingTop:0px;--mesParagraphSpacingBottom:0px;position:relative;display:block;width:100%;container-type:inline-size;max-width:100%;box-sizing:border-box;margin:2px 0;border-radius:var(--tg-radius);border:1px solid color-mix(in oklch,var(--tg-accent-line) 24%,var(--tg-line));border-top:2px solid color-mix(in oklch,var(--tg-accent-line) 68%,var(--tg-line));background:var(--tg-paper);color:var(--tg-ink);font-family:var(--tg-body-font);font-size:13.5px;line-height:1.5;overflow:hidden;box-shadow:0 2px 10px color-mix(in srgb,var(--SmartThemeShadowColor,#000) 14%,transparent);}.tg *{box-sizing:border-box;}.tg strong{font-weight:700;color:var(--tg-ink);}.tg em,.tg i{color:inherit;}.tg .tg-hd{display:flex;align-items:center;gap:10px;padding:10px 12px;background:linear-gradient(135deg,var(--tg-head-from) 0%,var(--tg-head-to) 100%);border-bottom:1px solid var(--tg-line);}.tg .tg-crest{flex:0 0 30px;width:30px;height:30px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:var(--tg-accent);color:var(--tg-on-accent);box-shadow:0 0 0 3px color-mix(in oklch,var(--tg-accent-line) 24%,transparent),inset 0 0 0 1px color-mix(in oklch,var(--tg-on-accent) 22%,transparent);}.tg .tg-ht{min-width:0;flex:1 1 auto;display:flex;flex-direction:column;gap:1px;}.tg .tg-ttl{font-family:var(--tg-head-font);font-size:14px;letter-spacing:.02em;line-height:1.2;color:var(--tg-ink);}.tg .tg-sub{font-size:10px;font-weight:700;letter-spacing:.11em;text-transform:uppercase;line-height:1.25;color:var(--tg-muted);}.tg .tg-body{display:flex;flex-direction:column;gap:8px;padding:10px 10px 12px;}.tg .tg-sec{min-width:0;overflow-wrap:anywhere;}.tg .tg-k{display:flex;align-items:center;gap:6px;margin-bottom:4px;font-size:10.5px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;line-height:1.2;color:var(--tg-label);}.tg .tg-pip{width:6px;height:6px;flex:0 0 6px;border-radius:50%;background:var(--tg-accent-line);}.tg .tg-ver{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:8px 11px;border-radius:10px;background:color-mix(in oklch,var(--tg-raised) 74%,var(--tg-paper));border:1px solid var(--tg-line);}.tg .tg-ver .tg-k{margin:0;}.tg .tg-pill{display:inline-flex;align-items:center;padding:2px 10px;border-radius:999px;font-size:11.5px;font-weight:800;letter-spacing:.04em;line-height:1.5;background:color-mix(in oklch,var(--tg-accent) 13%,var(--tg-paper));color:var(--tg-ink);box-shadow:inset 0 0 0 1px color-mix(in oklch,var(--tg-accent-line) 46%,var(--tg-line));transition:background .14s ease,color .14s ease;}.tg .tg-ver[data-tg-v=\"slipped\" i] .tg-pill{background:var(--tg-accent);color:var(--tg-on-accent);box-shadow:inset 0 0 0 1px color-mix(in oklch,var(--tg-on-accent) 24%,transparent);}.tg .tg-ver[data-tg-v=\"slipped\" i]{border-left:3px solid var(--tg-accent-line);background:color-mix(in oklch,var(--tg-accent) 10%,var(--tg-raised));}.tg .tg-ver[data-tg-v=\"close\" i]{border-left:3px solid color-mix(in oklch,var(--tg-accent-line) 55%,var(--tg-line));}.tg .tg-caught{padding:9px 11px;border-radius:10px;background:color-mix(in oklch,var(--tg-accent) 9%,var(--tg-raised));border:1px solid color-mix(in oklch,var(--tg-accent-line) 28%,var(--tg-line));border-left:3px solid var(--tg-accent-line);}.tg .tg-risk{padding:8px 11px;border-radius:10px;background:color-mix(in oklch,var(--tg-raised) 74%,var(--tg-paper));border:1px solid var(--tg-line);}.tg .tg-risk .tg-pip{background:transparent;border:1.5px solid var(--tg-label);}.tg .tg-pivot{padding:9px 11px;border-radius:10px;background:linear-gradient(135deg,color-mix(in oklch,var(--tg-accent) 13%,var(--tg-raised)) 0%,color-mix(in oklch,var(--tg-accent) 5%,var(--tg-paper)) 100%);border:1px solid color-mix(in oklch,var(--tg-accent-line) 38%,var(--tg-line));}@media (prefers-reduced-motion:reduce){.tg .tg-pill{transition:none;}}@container (max-width:280px){.tg .tg-hd{gap:8px;padding:9px 10px;}}</style><div class=\"tg\" data-tg-card=\"1\"><div class=\"tg-hd\"><span class=\"tg-crest\" aria-hidden=\"true\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\"><path d=\"M12 2.8 4.6 5.6v5.8c0 4.6 3.1 8.5 7.4 9.8 4.3-1.3 7.4-5.2 7.4-9.8V5.6L12 2.8Z\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"M8.6 9.4 15.4 15M15.4 9.4 8.6 15\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\"/></svg></span><span class=\"tg-ht\"><span class=\"tg-ttl\">Trope Guard</span><span class=\"tg-sub\">Scene Watch</span></span></div><div class=\"tg-body\">\n$1\n</div></div>",
+                "trimStrings": [],
+                "placement": [
+                    2
+                ],
+                "disabled": false,
+                "markdownOnly": true,
+                "promptOnly": false,
+                "runOnEdit": true,
+                "substituteRegex": 0,
+                "minDepth": null,
+                "maxDepth": null
+            },
+            {
+                "id": "trope-guard-verdict",
+                "scriptName": "Trope Guard: Verdict",
+                "findRegex": "/(?<=data-tg-card=\"1\"[\\s\\S]*)(?:^|\\n)[ \\t]*(?:#{1,6}[ \\t]+)?(?:\\*\\*|__)?[ \\t]*Verdict[ \\t]*(?::[ \\t]*(?:\\*\\*|__)|(?:\\*\\*|__)[ \\t]*:|:)[ \\t]*(?:\\*\\*|__)?[ \\t]*(Slipped|Close|Clear)\\b(?:\\*\\*|__)?[ \\t]*[.!:,-]?[ \\t]*([^\\r\\n<]*)/gi",
+                "replaceString": "\n<div class=\"tg-sec tg-ver\" data-tg-v=\"$1\"><div class=\"tg-k\"><span class=\"tg-pip\" aria-hidden=\"true\"></span>Verdict</div><span class=\"tg-pill\">$1</span>$2</div>",
+                "trimStrings": [],
+                "placement": [
+                    2
+                ],
+                "disabled": false,
+                "markdownOnly": true,
+                "promptOnly": false,
+                "runOnEdit": true,
+                "substituteRegex": 0,
+                "minDepth": null,
+                "maxDepth": null
+            },
+            {
+                "id": "trope-guard-verdict-other",
+                "scriptName": "Trope Guard: Verdict",
+                "findRegex": "/(?<=data-tg-card=\"1\"[\\s\\S]*)(?:^|\\n)[ \\t]*(?:#{1,6}[ \\t]+)?(?:\\*\\*|__)?[ \\t]*Verdict[ \\t]*(?::[ \\t]*(?:\\*\\*|__)|(?:\\*\\*|__)[ \\t]*:|:)[ \\t]*\\r?\\n?([\\s\\S]+?)(?=\\r?\\n[ \\t]*(?:#{1,6}[ \\t]+)?(?:\\*\\*|__)?[ \\t]*(?:Verdict|Caught|At risk|Fresh pivots)[ \\t]*(?::[ \\t]*(?:\\*\\*|__)|(?:\\*\\*|__)[ \\t]*:|:)|\\r?\\n?<\\/?div\\b|(?![\\s\\S]))/gi",
+                "replaceString": "\n<div class=\"tg-sec tg-ver\"><div class=\"tg-k\"><span class=\"tg-pip\" aria-hidden=\"true\"></span>Verdict</div>$1</div>",
+                "trimStrings": [],
+                "placement": [
+                    2
+                ],
+                "disabled": false,
+                "markdownOnly": true,
+                "promptOnly": false,
+                "runOnEdit": true,
+                "substituteRegex": 0,
+                "minDepth": null,
+                "maxDepth": null
+            },
+            {
+                "id": "trope-guard-caught",
+                "scriptName": "Trope Guard: Caught",
+                "findRegex": "/(?<=data-tg-card=\"1\"[\\s\\S]*)(?:^|\\n)[ \\t]*(?:#{1,6}[ \\t]+)?(?:\\*\\*|__)?[ \\t]*Caught[ \\t]*(?::[ \\t]*(?:\\*\\*|__)|(?:\\*\\*|__)[ \\t]*:|:)[ \\t]*\\r?\\n?([\\s\\S]+?)(?=\\r?\\n[ \\t]*(?:#{1,6}[ \\t]+)?(?:\\*\\*|__)?[ \\t]*(?:Verdict|Caught|At risk|Fresh pivots)[ \\t]*(?::[ \\t]*(?:\\*\\*|__)|(?:\\*\\*|__)[ \\t]*:|:)|\\r?\\n?<\\/?div\\b|(?![\\s\\S]))/gi",
+                "replaceString": "\n<div class=\"tg-sec tg-caught\"><div class=\"tg-k\"><span class=\"tg-pip\" aria-hidden=\"true\"></span>Caught</div>$1</div>",
+                "trimStrings": [],
+                "placement": [
+                    2
+                ],
+                "disabled": false,
+                "markdownOnly": true,
+                "promptOnly": false,
+                "runOnEdit": true,
+                "substituteRegex": 0,
+                "minDepth": null,
+                "maxDepth": null
+            },
+            {
+                "id": "trope-guard-at-risk",
+                "scriptName": "Trope Guard: At risk",
+                "findRegex": "/(?<=data-tg-card=\"1\"[\\s\\S]*)(?:^|\\n)[ \\t]*(?:#{1,6}[ \\t]+)?(?:\\*\\*|__)?[ \\t]*At risk[ \\t]*(?::[ \\t]*(?:\\*\\*|__)|(?:\\*\\*|__)[ \\t]*:|:)[ \\t]*\\r?\\n?([\\s\\S]+?)(?=\\r?\\n[ \\t]*(?:#{1,6}[ \\t]+)?(?:\\*\\*|__)?[ \\t]*(?:Verdict|Caught|At risk|Fresh pivots)[ \\t]*(?::[ \\t]*(?:\\*\\*|__)|(?:\\*\\*|__)[ \\t]*:|:)|\\r?\\n?<\\/?div\\b|(?![\\s\\S]))/gi",
+                "replaceString": "\n<div class=\"tg-sec tg-risk\"><div class=\"tg-k\"><span class=\"tg-pip\" aria-hidden=\"true\"></span>At risk</div>$1</div>",
+                "trimStrings": [],
+                "placement": [
+                    2
+                ],
+                "disabled": false,
+                "markdownOnly": true,
+                "promptOnly": false,
+                "runOnEdit": true,
+                "substituteRegex": 0,
+                "minDepth": null,
+                "maxDepth": null
+            },
+            {
+                "id": "trope-guard-pivots",
+                "scriptName": "Trope Guard: Fresh pivots",
+                "findRegex": "/(?<=data-tg-card=\"1\"[\\s\\S]*)(?:^|\\n)[ \\t]*(?:#{1,6}[ \\t]+)?(?:\\*\\*|__)?[ \\t]*Fresh pivots[ \\t]*(?::[ \\t]*(?:\\*\\*|__)|(?:\\*\\*|__)[ \\t]*:|:)[ \\t]*\\r?\\n?([\\s\\S]+?)(?=\\r?\\n[ \\t]*(?:#{1,6}[ \\t]+)?(?:\\*\\*|__)?[ \\t]*(?:Verdict|Caught|At risk|Fresh pivots)[ \\t]*(?::[ \\t]*(?:\\*\\*|__)|(?:\\*\\*|__)[ \\t]*:|:)|\\r?\\n?<\\/?div\\b|(?![\\s\\S]))/gi",
+                "replaceString": "\n<div class=\"tg-sec tg-pivot\"><div class=\"tg-k\"><span class=\"tg-pip\" aria-hidden=\"true\"></span>Fresh pivots</div>$1</div>",
+                "trimStrings": [],
+                "placement": [
+                    2
+                ],
+                "disabled": false,
+                "markdownOnly": true,
+                "promptOnly": false,
+                "runOnEdit": true,
+                "substituteRegex": 0,
+                "minDepth": null,
+                "maxDepth": null
+            },
+            {
+                "id": "trope-guard-bold",
+                "scriptName": "Trope Guard: Bold",
+                "findRegex": "/(?<=data-tg-card=\"1\"[\\s\\S]*)\\*\\*([^\\n\\r*<>][^\\n\\r<>]*?)\\*\\*/g",
+                "replaceString": "<strong>$1</strong>",
+                "trimStrings": [],
+                "placement": [
+                    2
+                ],
+                "disabled": false,
+                "markdownOnly": true,
+                "promptOnly": false,
+                "runOnEdit": true,
+                "substituteRegex": 0,
+                "minDepth": null,
+                "maxDepth": null
+            },
+            {
+                "id": "trope-guard-italic",
+                "scriptName": "Trope Guard: Italic",
+                "findRegex": "/(?<=data-tg-card=\"1\"[\\s\\S]*)(?<!\\*)\\*([^\\n\\r*<>][^\\n\\r*<>]*?)\\*(?!\\*)/g",
+                "replaceString": "<em>$1</em>",
+                "trimStrings": [],
+                "placement": [
+                    2
+                ],
+                "disabled": false,
+                "markdownOnly": true,
+                "promptOnly": false,
+                "runOnEdit": true,
+                "substituteRegex": 0,
+                "minDepth": null,
+                "maxDepth": null
+            },
+            {
+                "id": "trope-guard-tag-breaks",
+                "scriptName": "Trope Guard: Tag Breaks",
+                "findRegex": "/(?<=data-tg-card=\"1\"[\\s\\S]*)(?:(?<=>)[ \\t\\r\\n]*\\r?\\n[ \\t\\r\\n]*|[ \\t\\r\\n]*\\r?\\n[ \\t\\r\\n]*(?=<))/g",
+                "replaceString": "",
+                "trimStrings": [],
+                "placement": [
+                    2
+                ],
+                "disabled": false,
+                "markdownOnly": true,
+                "promptOnly": false,
+                "runOnEdit": true,
+                "substituteRegex": 0,
+                "minDepth": null,
+                "maxDepth": null
+            },
+            {
+                "id": "trope-guard-line-breaks",
+                "scriptName": "Trope Guard: Line Breaks",
+                "findRegex": "/(?<=data-tg-card=\"1\"[\\s\\S]*)\\r?\\n+/g",
+                "replaceString": "<br>",
+                "trimStrings": [],
+                "placement": [
+                    2
+                ],
+                "disabled": false,
+                "markdownOnly": true,
+                "promptOnly": false,
+                "runOnEdit": true,
+                "substituteRegex": 0,
+                "minDepth": null,
+                "maxDepth": null
+            }
+        ]
+    },
+    {
         "id": "tpl-chatroom-companion",
         "name": "Chatroom",
         "description": "EchoChamber-style live audience reactions for the latest reply, rendered as a styled companion chat feed with selectable chat styles",

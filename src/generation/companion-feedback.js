@@ -1,4 +1,4 @@
-import { getActiveCompanionResults, getPlotCompassChoiceDirective, getPlotCompassContentWithChoice, getPlotCompassOpeningNote, isDiceRollerAgent, isEmptyOutputSentinel, isPlotCompassAgent, normalizeCompanionMacroSyntax, selectCompanionChatHistory } from '../../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
+import { getActiveCompanionResults, getPlotCompassChoiceDirective, getPlotCompassContentWithChoice, getPlotCompassOpeningNote, getTropeGuardBanPrompt, isDiceRollerAgent, isEmptyOutputSentinel, isPlotCompassAgent, isTropeGuardAgent, normalizeCompanionMacroSyntax, selectCompanionChatHistory } from '../../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
 import { buildDiceDirective, findDiceRollsForGeneration } from '../../public/scripts/extensions/in-chat-agents/companion/dice.js';
 import { buildTrackerEchoGuard, getActiveCompanionTrackerLineKeys, getActiveInlineTrackerLineKeys, getActiveInlineTrackerTags, getOwnedCompanionTrackerLineKeys, getOwnedCompanionTrackerShape, getVisibleCompanionTrackerLineKeys } from '../../public/scripts/extensions/in-chat-agents/companion/companion-tracker-context.js';
 import { isNativeCompanion } from './agent-definition.js';
@@ -68,11 +68,13 @@ export function prepareCompanionFeedback(active, historyAgents, records, snapsho
     }
     for (const agent of active) {
         if (!isNativeCompanion(agent) || hidden.has(agent.id)) continue;
-        const plotCompass = isPlotCompassAgent(agent), enabled = agent.companion.feedback.enabled;
-        if (!enabled && !plotCompass) continue;
-        const opening = plotCompass && getPlotCompassOpeningNote(records[0]?.chat_metadata, agent.id);
+        const plotCompass = isPlotCompassAgent(agent), tropeGuard = isTropeGuardAgent(agent), enabled = agent.companion.feedback.enabled;
+        // Plot Compass and Trope Guard steer every reply, so their latest note and lists bypass the feedback toggle.
+        const priority = plotCompass || tropeGuard;
+        if (!enabled && !priority) continue;
+        const opening = priority && getPlotCompassOpeningNote(records[0]?.chat_metadata, agent.id);
         let latest = null;
-        if (plotCompass) {
+        if (priority) {
             for (let index = messages.length - 1; index >= 0; index--) {
                 const host = messages[index], result = getActiveCompanionResults(host)[agent.id];
                 if (result?.status !== 'done' || !result.content?.trim() || isEmptyOutputSentinel(result.content)) continue;
@@ -84,7 +86,7 @@ export function prepareCompanionFeedback(active, historyAgents, records, snapsho
         const selected = [];
         for (let index = messages.length - 1; enabled && index >= 0 && selected.length < agent.companion.feedback.depth; index--) {
             const host = messages[index], result = getActiveCompanionResults(host)[agent.id];
-            if ((host.is_user && !plotCompass) || result?.status !== 'done' || (result.includeInChatHistory === true && !host.is_user) || !result.content?.trim() || isEmptyOutputSentinel(result.content)) continue;
+            if ((host.is_user && !priority) || result?.status !== 'done' || (result.includeInChatHistory === true && !host.is_user) || !result.content?.trim() || isEmptyOutputSentinel(result.content)) continue;
             selected.unshift({ host, result });
         }
         if (enabled && opening && selected.length < agent.companion.feedback.depth && !isEmptyOutputSentinel(opening.content)) {
@@ -98,8 +100,17 @@ export function prepareCompanionFeedback(active, historyAgents, records, snapsho
             return resolveSavedCompanionText(content, host ?? { is_system: true }, snapshot, environment);
         });
         if (!excluded && latest && !selected.some(({ host, result }) => host === latest.host && result === latest.result)) {
-            const directive = getPlotCompassChoiceDirective(latest.result);
-            if (directive) parts.push(resolveSavedCompanionText(directive, latest.host ?? { is_system: true }, snapshot, environment));
+            if (plotCompass) {
+                const directive = getPlotCompassChoiceDirective(latest.result);
+                if (directive) parts.push(resolveSavedCompanionText(directive, latest.host ?? { is_system: true }, snapshot, environment));
+            } else {
+                parts.push(resolveSavedCompanionText(latest.result.content, latest.host ?? { is_system: true }, snapshot, environment));
+            }
+        }
+        if (!excluded && tropeGuard) {
+            const source = snapshot.source, identity = { avatar: source?.locator?.avatar, groupId: source?.groupId, chatId: source?.locator?.chat };
+            const host = messages.at(-1) ?? { is_system: true };
+            parts.unshift(getTropeGuardBanPrompt(agent.settings, identity, value => resolveSavedCompanionText(value, host, snapshot, environment)));
         }
         const body = parts.filter(Boolean).join('\n\n');
         if (body) {

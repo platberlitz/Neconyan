@@ -1,4 +1,4 @@
-import { CHATROOM_TEMPLATE_ID, DIRECTORS_COMMENTARY_TEMPLATE_ID, PLOT_COMPASS_TEMPLATE_ID, getPlotCompassPrompt } from './companion-shared.js';
+import { CHATROOM_TEMPLATE_ID, DIRECTORS_COMMENTARY_TEMPLATE_ID, PLOT_COMPASS_TEMPLATE_ID, TROPE_GUARD_TEMPLATE_ID, getPlotCompassPrompt, getTropeGuardPrompt } from './companion-shared.js';
 import { buildChatroomTemplateSettingsBlock, getChatroomOutputContractPrompt } from './chatroom-styles.js';
 import { getCharacterChatName } from '../../../character-names.js';
 
@@ -81,5 +81,6 @@ export function getCompanionTemplateSettings(agent, { resolve = value => value, 
         return `[Selected Director Commentary Voice]\n${voice}\n\n[Director Commentary Voice]\n${instruction}`;
     }
     if (template === PLOT_COMPASS_TEMPLATE_ID) return getPlotCompassPrompt(settings, plotCompassIdentity, resolve);
+    if (template === TROPE_GUARD_TEMPLATE_ID) return getTropeGuardPrompt(settings, plotCompassIdentity, resolve);
     return '';
 }

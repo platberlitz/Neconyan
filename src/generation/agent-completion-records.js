@@ -5,6 +5,7 @@ import { selectRoleplayPromptRecords } from './roleplay-prompt.js';
 import { roleplayGroupViewer } from './roleplay-group-scene.js';
 import { applyAutomaticCompanionNoteCleanup } from './companion-note-cleanup.js';
 import { roleplayFollowRecords } from './roleplay-chat-follow.js';
+import { ROLEPLAY_TROPE_GUARD_KEY, roleplayTropeGuardIdentity, withoutTropeGuardRewriteMarkers } from './trope-guard-proof.js';
 
 const failure = () => roleplayError('ROLEPLAY_AGENT_RECOVERY', 'The saved Agent completion does not match this reply.', 409);
 
@@ -58,11 +59,23 @@ export function applyAgentCompletionRecords(directories, job, records, output, b
         const saved = proof(directories, job, `roleplay-companion:${id}`, companions.resultHashes[id]);
         if (saved.agentId !== id || roleplayHash(saved.record) !== roleplayHash(companions.results[id])) throw failure();
     }
+    // A Trope Guard rewrite may replace the post-pass text once and mark its own note; everything else stays bound to the stages above.
+    let expectedText = post.text, expectedResults = companions.results, expectedExtra = post.extra ?? {};
+    if (admitted.tropeGuard !== undefined) {
+        const guard = proof(directories, job, ROLEPLAY_TROPE_GUARD_KEY, admitted.tropeGuard);
+        if (guard.identity !== roleplayTropeGuardIdentity(job.intent, admitted.post, admitted.companions) || guard.baseline !== post.text
+            || typeof guard.text !== 'string' || !guard.results || typeof guard.results !== 'object' || Array.isArray(guard.results)
+            || roleplayHash(withoutTropeGuardRewriteMarkers(guard.results)) !== roleplayHash(withoutTropeGuardRewriteMarkers(companions.results))
+            || !guard.extra || typeof guard.extra !== 'object' || Object.keys(guard.extra).some(key => !['inChatAgentTransformHistory', 'inChatAgentTransformRedo'].includes(key))) throw failure();
+        expectedText = guard.text;
+        expectedResults = guard.results;
+        expectedExtra = { ...expectedExtra, ...guard.extra };
+    }
     const message = output.message ?? output.messages?.[0] ?? output;
-    if (roleplayHash(message.extra?.inChatAgentCompanionResults ?? {}) !== roleplayHash(companions.results)) throw failure();
+    if (roleplayHash(message.extra?.inChatAgentCompanionResults ?? {}) !== roleplayHash(expectedResults)) throw failure();
     const text = effect === 'continue' ? output.continuedText : message.mes ?? output.text;
-    if (typeof text !== 'string' || text !== post.text || Buffer.byteLength(text) > 256 * 1024) throw failure();
-    for (const [key, value] of Object.entries(post.extra ?? {})) {
+    if (typeof text !== 'string' || text !== expectedText || Buffer.byteLength(text) > 256 * 1024) throw failure();
+    for (const [key, value] of Object.entries(expectedExtra)) {
         if (roleplayHash(message.extra?.[key] ?? null) !== roleplayHash(value)) throw failure();
     }
     const metadata = records[0].chat_metadata ??= {};
@@ -88,7 +101,7 @@ export function applyAgentCompletionRecords(directories, job, records, output, b
         if (effect === 'replace') messages.splice(index, source.range.count, ...output.messages);
         messages[index] = { ...messages[index], ...message,
             extra: { ...messages[index]?.extra, ...message.extra }, swipe_info: undefined };
-        const completed = Object.fromEntries(companions.completed.map(id => [id, companions.results[id]]));
+        const completed = Object.fromEntries(companions.completed.map(id => [id, expectedResults[id]]));
         applyAutomaticCompanionNoteCleanup(messages, request.worldInfo.agents.companionAutoCleanup, completed, index);
     }
 }

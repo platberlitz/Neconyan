@@ -2831,6 +2831,95 @@ describe('in-chat agent post-processing runner', () => {
             expect(runtime.getCompanionResults(message)[companion.id]).toEqual(expect.objectContaining({ status: 'done' }));
         }, 20000);
 
+        test.each([false, true])('Trope Guard rewrites a slip once after post-generation passes settle (concurrent: %s)', async concurrent => {
+            const guard = createCompanionAgent({
+                id: 'trope', name: 'Trope Guard', sourceTemplateId: 'tpl-trope-guard-companion',
+                prompt: 'Watch the scene.', settings: { tropeGuardTropes: 'Possessive growling' },
+                companion: { rawPrompt: true, trigger: 'auto', feedback: { enabled: true, depth: 1 } },
+            });
+            const rewrite = {
+                id: 'agent-polish', name: 'Polish', category: 'rewrite', phase: 'post', prompt: 'Polish the reply.',
+                injection: { order: 90 },
+                postProcess: { enabled: false, promptTransformEnabled: true, promptTransformMode: 'rewrite', promptTransformMaxTokens: 8192 },
+                conditions: { triggerKeywords: [], triggerProbability: 100, generationTypes: ['normal'] },
+            };
+            const runtime = await setup([rewrite, guard]);
+            globalSettings.companionConcurrentWithPostGen = concurrent;
+            const runner = await import('../public/scripts/extensions/in-chat-agents/agent-runner.js');
+            runner.registerCompanionRuntime({
+                runCompanionStage: runtime.runCompanionStage,
+                injectCompanionFeedbackPrompts: runtime.injectCompanionFeedbackPrompts,
+                stripAuxiliaryTrackerEchoes: runtime.stripAuxiliaryTrackerEchoes,
+                runCompanionAgentOnMessage: runtime.runCompanionAgentOnMessage,
+                applyAgentPostPassesToCompanionResult: runtime.applyAgentPostPassesToCompanionResult,
+                runTropeGuardRewrite: runtime.runTropeGuardRewrite,
+            });
+            runner.initAgentRunner();
+
+            const order = [];
+            generateQuietPrompt.mockImplementation(async request => {
+                const text = JSON.stringify(request);
+                if (text.includes('Reply to rewrite:')) {
+                    order.push(text.includes('He growled, polished.') ? 'guard-rewrite-of-polished' : 'guard-rewrite-of-raw');
+                    return 'She laughed and stepped aside.';
+                }
+                if (text.includes('[Trope Guard List]')) {
+                    order.push('note');
+                    return '**Verdict:** Slipped\n**Caught:** Possessive growling\n**Fresh pivots:** Let her laugh.';
+                }
+                await new Promise(resolve => setTimeout(resolve, 30));
+                order.push('polish');
+                return 'He growled, polished.';
+            });
+
+            await eventSource.emit(eventTypes.GENERATION_STARTED, 'normal', {}, false);
+            chat.push({ name: 'You', mes: 'Hello.', is_user: true, extra: {} });
+            await eventSource.emit(eventTypes.GENERATION_AFTER_COMMANDS, 'normal', {}, false);
+            chat.push({ name: 'Assistant', mes: 'He growled.', is_user: false, extra: {} });
+            const generationContext = runner.getAgentGenerationContext();
+            await eventSource.emit(eventTypes.GENERATION_ENDED, chat.length, generationContext);
+            await eventSource.emit(eventTypes.MESSAGE_RECEIVED, chat.length - 1, 'normal', generationContext);
+            await new Promise(resolve => setTimeout(resolve, 15));
+
+            const message = chat[chat.length - 1];
+            expect(order.filter(step => step.startsWith('guard-rewrite'))).toEqual(['guard-rewrite-of-polished']);
+            expect(order.indexOf('guard-rewrite-of-polished')).toBeGreaterThan(order.indexOf('polish'));
+            expect(message.mes).toBe('She laughed and stepped aside.');
+            expect(runtime.getCompanionResults(message).trope.tropeGuardRewrite).toEqual(expect.objectContaining({ status: 'rewritten', tropes: ['Possessive growling'] }));
+            const history = message.extra?.inChatAgentTransformHistory ?? [];
+            expect(history.at(-1)).toEqual(expect.objectContaining({ beforeText: 'He growled, polished.', afterText: 'She laughed and stepped aside.' }));
+            delete globalSettings.companionConcurrentWithPostGen;
+        }, 20000);
+
+        test('Trope Guard leaves a refused reply alone', async () => {
+            const guard = createCompanionAgent({
+                id: 'trope', name: 'Trope Guard', sourceTemplateId: 'tpl-trope-guard-companion',
+                prompt: 'Watch the scene.', settings: { tropeGuardTropes: 'Possessive growling' },
+                companion: { rawPrompt: true, trigger: 'auto', feedback: { enabled: true, depth: 1 } },
+            });
+            const runtime = await setup([guard]);
+            const runner = await import('../public/scripts/extensions/in-chat-agents/agent-runner.js');
+            const runTropeGuardRewrite = jest.fn(runtime.runTropeGuardRewrite);
+            runner.registerCompanionRuntime({
+                runCompanionStage: runtime.runCompanionStage,
+                injectCompanionFeedbackPrompts: runtime.injectCompanionFeedbackPrompts,
+                stripAuxiliaryTrackerEchoes: runtime.stripAuxiliaryTrackerEchoes,
+                runCompanionAgentOnMessage: runtime.runCompanionAgentOnMessage,
+                applyAgentPostPassesToCompanionResult: runtime.applyAgentPostPassesToCompanionResult,
+                runTropeGuardRewrite,
+            });
+            runner.initAgentRunner();
+            await eventSource.emit(eventTypes.GENERATION_STARTED, 'normal', {}, false);
+            chat.push({ name: 'You', mes: 'Hello.', is_user: true, extra: {} });
+            await eventSource.emit(eventTypes.GENERATION_AFTER_COMMANDS, 'normal', {}, false);
+            chat.push({ name: 'Assistant', mes: 'I\'m sorry, but I can\'t help with that request.', is_user: false, extra: {} });
+            const generationContext = runner.getAgentGenerationContext();
+            await eventSource.emit(eventTypes.GENERATION_ENDED, chat.length, generationContext);
+            await eventSource.emit(eventTypes.MESSAGE_RECEIVED, chat.length - 1, 'normal', generationContext);
+            expect(runTropeGuardRewrite).not.toHaveBeenCalled();
+            expect(chat.at(-1).mes).toBe('I\'m sorry, but I can\'t help with that request.');
+        }, 20000);
+
         test('an inline tracker reply that is only a sentinel is stripped from the message', async () => {
             const tracker = {
                 id: 'agent-inline-scene-tracker',
@@ -3480,6 +3569,178 @@ describe('in-chat agent post-processing runner', () => {
         expect(extensionPrompts.inchat_agent_companion_plot.value).toContain('[User\'s chosen direction]\n1. A storm arrives.');
         runner.injectCompanionFeedbackPrompts([agent]);
         expect(extensionPrompts.inchat_agent_companion_plot.value).toContain('[User\'s chosen direction]\n2. The host confesses.');
+    });
+
+    describe('Trope Guard', () => {
+        const slipped = '**Verdict:** Slipped\n**Caught:** Possessive growling; Instant forgiveness\n**At risk:** Pet names\n**Fresh pivots:** Let her laugh it off.';
+        const tropeGuard = (overrides = {}) => createCompanionAgent({
+            id: 'trope',
+            name: 'Trope Guard',
+            sourceTemplateId: 'tpl-trope-guard-companion',
+            prompt: 'Watch the scene.',
+            settings: { tropeGuardTropes: 'Possessive growling\n{{char}} calling {{user}} little one' },
+            ...overrides,
+            companion: { rawPrompt: true, feedback: { enabled: true, depth: 1 }, ...overrides.companion },
+        });
+
+        test('adds the trope lists and the note format to its own prompt', async () => {
+            const agent = tropeGuard();
+            enabledAgents = [agent];
+            const runner = await import('../public/scripts/extensions/in-chat-agents/companion/companion-runner.js');
+            chat.push({ mes: 'Hello.', name: 'Traveler', is_user: true, is_system: false, extra: {} },
+                { mes: 'A reply.', name: 'Mira', is_user: false, is_system: false, extra: {} });
+            const messages = await runner.buildCompanionPromptMessages(agent, 1);
+            expect(messages[0].content).toContain('[Trope Guard List]\n[Global]\n- Possessive growling\n- Mira calling Traveler little one');
+            expect(messages[0].content).toContain('**Verdict:**');
+        });
+
+        test('sends the ban list on turn 1 before it has run, even with notes switched off', async () => {
+            const agent = tropeGuard({ companion: { feedback: { enabled: false, depth: 1 } } });
+            enabledAgents = [agent];
+            const runner = await import('../public/scripts/extensions/in-chat-agents/companion/companion-runner.js');
+            chat.push({ mes: 'I enter.', name: 'Traveler', is_user: true, is_system: false, extra: {} });
+            runner.injectCompanionFeedbackPrompts([agent]);
+            const injected = extensionPrompts.inchat_agent_companion_trope.value;
+            expect(injected).toContain('[Trope Guard - auxiliary notes]');
+            expect(injected).toContain('[Trope Guard - tropes to avoid]');
+            expect(injected).toContain('- Possessive growling\n- Assistant calling Traveler little one');
+        });
+
+        test('feeds its latest scene watch note after the ban list', async () => {
+            const agent = tropeGuard({ companion: { feedback: { enabled: false, depth: 1 } } });
+            enabledAgents = [agent];
+            const runner = await import('../public/scripts/extensions/in-chat-agents/companion/companion-runner.js');
+            const reply = { mes: 'He growled.', name: 'Mira', is_user: false, is_system: false, extra: {} };
+            chat.push(reply, { mes: 'Go on.', name: 'Traveler', is_user: true, is_system: false, extra: {} });
+            runner.setCompanionResult(reply, agent, { status: 'done', content: slipped });
+            runner.injectCompanionFeedbackPrompts([agent]);
+            const injected = extensionPrompts.inchat_agent_companion_trope.value;
+            expect(injected.indexOf('[Trope Guard - tropes to avoid]')).toBeLessThan(injected.indexOf('Let her laugh it off.'));
+        });
+
+        test('sends nothing when hidden or excluded from the prompt', async () => {
+            const agent = tropeGuard();
+            enabledAgents = [agent];
+            const runner = await import('../public/scripts/extensions/in-chat-agents/companion/companion-runner.js');
+            chat.push({ mes: 'I enter.', name: 'Traveler', is_user: true, is_system: false, extra: {} });
+            runner.injectCompanionFeedbackPrompts([agent], { excludedPromptIds: new Set(['trope']) });
+            expect(extensionPrompts.inchat_agent_companion_trope?.value ?? '').toBe('');
+            globalSettings.hiddenCompanionAgentIds = ['trope'];
+            runner.injectCompanionFeedbackPrompts([agent]);
+            expect(extensionPrompts.inchat_agent_companion_trope?.value ?? '').toBe('');
+            delete globalSettings.hiddenCompanionAgentIds;
+        });
+
+        test('runs before turn 1 and feeds the opening note into the first reply', async () => {
+            const agent = tropeGuard();
+            enabledAgents = [agent];
+            generateQuietPrompt.mockResolvedValue('**Verdict:** Clear\n**At risk:** None yet.');
+            const runner = await import('../public/scripts/extensions/in-chat-agents/companion/companion-runner.js');
+            const result = await runner.runPlotCompassBeforeConversation(agent.id);
+            expect(result.content).toContain('Clear');
+            expect(chat).toHaveLength(0);
+            chat.push({ mes: 'I enter.', name: 'Traveler', is_user: true, extra: {} });
+            runner.injectCompanionFeedbackPrompts([agent]);
+            expect(extensionPrompts.inchat_agent_companion_trope.value).toContain('**At risk:** None yet.');
+        });
+
+        const rewriteSetup = async (overrides = {}) => {
+            const agent = tropeGuard(overrides);
+            enabledAgents = [agent];
+            const runner = await import('../public/scripts/extensions/in-chat-agents/companion/companion-runner.js');
+            const reply = { mes: 'He growled possessively.', name: 'Mira', is_user: false, is_system: false, swipe_id: 0, extra: {} };
+            chat.push({ mes: 'Hi.', name: 'Traveler', is_user: true, is_system: false, extra: {} }, reply);
+            runner.setCompanionResult(reply, agent, { status: 'done', content: slipped });
+            const commitText = jest.fn(async text => { reply.mes = text; return true; });
+            const run = (options = {}) => runner.runTropeGuardRewrite({ message: reply, messageIndex: 1, activeAgents: [agent], commitText, ...options });
+            return { agent, runner, reply, commitText, run };
+        };
+
+        test('rewrites a slipped reply once and records what triggered it', async () => {
+            const { agent, runner, reply, commitText, run } = await rewriteSetup();
+            generateQuietPrompt.mockResolvedValue('She laughed and stepped aside.');
+            await expect(run()).resolves.toBe('rewritten');
+            expect(commitText).toHaveBeenCalledTimes(1);
+            expect(reply.mes).toBe('She laughed and stepped aside.');
+            const marker = runner.getCompanionResults(reply)[agent.id].tropeGuardRewrite;
+            expect(marker).toEqual(expect.objectContaining({ status: 'rewritten', tropes: ['Possessive growling', 'Instant forgiveness'] }));
+            const prompt = generateQuietPrompt.mock.calls[0][0];
+            expect(JSON.stringify(prompt)).toContain('He growled possessively.');
+            generateQuietPrompt.mockClear();
+            await expect(run()).resolves.toBeNull();
+            expect(generateQuietPrompt).not.toHaveBeenCalled();
+            expect(commitText).toHaveBeenCalledTimes(1);
+        });
+
+        test('keeps the original reply with a plain note when the rewrite fails', async () => {
+            const { agent, runner, reply, commitText, run } = await rewriteSetup();
+            generateQuietPrompt.mockRejectedValue(new Error('Provider offline'));
+            await expect(run()).resolves.toBe('failed');
+            expect(commitText).not.toHaveBeenCalled();
+            expect(reply.mes).toBe('He growled possessively.');
+            expect(runner.getCompanionResults(reply)[agent.id].tropeGuardRewrite).toEqual(expect.objectContaining({ status: 'failed', error: 'Provider offline' }));
+            generateQuietPrompt.mockClear();
+            await expect(run()).resolves.toBeNull();
+            expect(generateQuietPrompt).not.toHaveBeenCalled();
+        });
+
+        test('treats an empty or unchanged rewrite as a failure', async () => {
+            const { agent, runner, reply, run } = await rewriteSetup();
+            generateQuietPrompt.mockResolvedValue('He growled possessively.');
+            await expect(run()).resolves.toBe('failed');
+            expect(runner.getCompanionResults(reply)[agent.id].tropeGuardRewrite.error).toBe('The rewrite came back unchanged.');
+        });
+
+        test('leaves clear notes, switched-off rewrites, continues and stale replies alone', async () => {
+            const off = await rewriteSetup({ settings: { tropeGuardTropes: 'Growling', tropeGuardAutoRewrite: false } });
+            await expect(off.run()).resolves.toBeNull();
+            chat.length = 0;
+            const clear = await rewriteSetup();
+            clear.runner.setCompanionResult(clear.reply, clear.agent, { status: 'done', content: '**Verdict:** Clear' });
+            await expect(clear.run()).resolves.toBeNull();
+            chat.length = 0;
+            const other = await rewriteSetup();
+            await expect(other.run({ generationType: 'continue' })).resolves.toBeNull();
+            await expect(other.run({ isCurrent: () => false })).resolves.toBeNull();
+            expect(generateQuietPrompt).not.toHaveBeenCalled();
+            expect(other.commitText).not.toHaveBeenCalled();
+        });
+
+        test('discards a rewrite when the reply changes while it runs', async () => {
+            const { agent, runner, reply, commitText, run } = await rewriteSetup();
+            let finish;
+            generateQuietPrompt.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+            const running = run();
+            await waitFor(() => typeof finish === 'function');
+            reply.mes = 'The user edited this reply.';
+            finish('A stale rewrite.');
+            await expect(running).resolves.toBeNull();
+            expect(commitText).not.toHaveBeenCalled();
+            expect(reply.mes).toBe('The user edited this reply.');
+            expect(runner.getCompanionResults(reply)[agent.id].tropeGuardRewrite).toBeUndefined();
+        });
+
+        test('a stopped rewrite frees the swipe for one retry while a running pass blocks a second', async () => {
+            const { agent, runner, reply, commitText, run } = await rewriteSetup();
+            let stop;
+            generateQuietPrompt.mockImplementationOnce(() => new Promise((_resolve, reject) => { stop = reject; }));
+            const stopped = run();
+            await waitFor(() => typeof stop === 'function');
+            await expect(run()).resolves.toBeNull();
+            expect(generateQuietPrompt).toHaveBeenCalledTimes(1);
+            stop(new DOMException('Stopped.', 'AbortError'));
+            await expect(stopped).resolves.toBeNull();
+            expect(commitText).not.toHaveBeenCalled();
+            expect(reply.mes).toBe('He growled possessively.');
+            expect(runner.getCompanionResults(reply)[agent.id].tropeGuardRewrite).toBeUndefined();
+
+            generateQuietPrompt.mockResolvedValue('She laughed and stepped aside.');
+            await expect(run()).resolves.toBe('rewritten');
+            expect(reply.mes).toBe('She laughed and stepped aside.');
+            await expect(run()).resolves.toBeNull();
+            expect(generateQuietPrompt).toHaveBeenCalledTimes(2);
+            expect(commitText).toHaveBeenCalledTimes(1);
+        });
     });
 
     test('includes the system prompt and authors note sections when toggled on', async () => {

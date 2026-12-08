@@ -3237,6 +3237,37 @@ function updatePromptTransformHistory(message, run) {
     return true;
 }
 
+/**
+ * Gives Trope Guard its single rewrite pass once every post-generation pass and the companion
+ * stage have finished, so the rewrite starts from the committed reply and never races them.
+ */
+async function runTropeGuardRewriteStage({ message, messageIndex, activeAgents, generationType, isCurrent, cancelRevision, write }) {
+    if (!companionRuntime?.runTropeGuardRewrite || !isCurrent()) return;
+    try {
+        await companionRuntime.runTropeGuardRewrite({
+            message,
+            messageIndex,
+            activeAgents: activeAgents.filter(isAgentRuntimeAllowed),
+            generationType,
+            isCurrent,
+            cancelRevision,
+            commitText: async (text, { model = '' } = {}) => {
+                if (!isCurrent()) return false;
+                const beforeText = message.mes;
+                if (!write(text)) return false;
+                recordAppliedTransformation(message, beforeText, [{ changed: true, agentName: 'Trope Guard', model }], 'Trope Guard');
+                if (!await syncPromptTransformMessageStateAsync(message, messageIndex) || !isCurrent()) return false;
+                syncAssistantMessageStateToSwipe(message, messageIndex);
+                saveChatDebouncedForAgent({ deferBackup: false });
+                scheduleMessageRefresh(messageIndex, message, { deferBackup: true });
+                return true;
+            },
+        });
+    } catch (error) {
+        console.warn('[InChatAgents] Trope Guard rewrite stage failed:', error);
+    }
+}
+
 function recordAppliedTransformation(message, beforeText, runs, label = 'Agent post-processing') {
     const changedRuns = runs.filter(run => run.changed);
     const models = [...new Set(changedRuns.map(run => String(run.model ?? '').trim()).filter(Boolean))];
@@ -5599,6 +5630,17 @@ async function runReceivedMessagePostProcessing(messageIndex, message, generatio
                 console.warn('[InChatAgents] Companion stage failed:', error);
             }
         }
+        if (runCompanions && isOperationCurrent()) {
+            await runTropeGuardRewriteStage({
+                message,
+                messageIndex,
+                activeAgents,
+                generationType,
+                isCurrent: isOperationCurrent,
+                cancelRevision: operationCancelRevision,
+                write: text => setPostProcessingText(message, text, postProcessingTarget),
+            });
+        }
 
         // Neconyan: only mark the run as processed once the pipeline is done. Marking it up front
         // turned any interrupted or failed stage into a permanently skipped reply, with no retry
@@ -7089,6 +7131,17 @@ async function runManualThinkingRecoveryFollowUp(message, messageIndex, generati
             } catch (error) {
                 console.warn('[InChatAgents] Companion stage failed:', error);
             }
+        }
+        if (runCompanions && isFollowUpCurrent()) {
+            await runTropeGuardRewriteStage({
+                message,
+                messageIndex,
+                activeAgents,
+                generationType,
+                isCurrent: isFollowUpCurrent,
+                cancelRevision,
+                write: text => applyManualTargetWrite(target, () => setPostProcessingText(message, text, postProcessingTarget)),
+            });
         }
     } finally {
         if (concurrentCompanionStage) await Promise.allSettled([concurrentCompanionStage]);

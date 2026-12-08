@@ -15,6 +15,8 @@ import { agentMessageExtra, agentTransformHistory, mergeAgentRegexSnapshot, reco
 import { prepareRoleplayAgentContributions, roleplayAgentOutputBaseline, runRoleplayAgentPostprocessing, runRoleplayThinkingRecovery } from './roleplay-agent-processing.js';
 import { formatToolResults, isThinkingRecoveryAgent, precedingToolInvocations, thinkingRecoveryInput, THINKING_RECOVERY_RUN_EXTRA_KEY } from '../../public/scripts/extensions/in-chat-agents/thinking-recovery.js';
 import { runRoleplayCompanions } from './roleplay-companions.js';
+import { runRoleplayTropeGuardRewrite } from './roleplay-trope-guard.js';
+import { ROLEPLAY_TROPE_GUARD_KEY } from './trope-guard-proof.js';
 import { getActiveCompanionResults } from '../../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
 import { roleplayNativeHost } from '../endpoints/chats.js';
 
@@ -164,13 +166,18 @@ export async function runAgentJob(context, { generate, host = roleplayNativeHost
                 }
                 proofs['roleplay-agent-post:manual'] = post.hash;
                 proofs['roleplay-companions'] = companions.hash;
-                text = post.text;
+                // A recovered reply gets the same single Trope Guard rewrite as an automatic one, after every pass has finished.
+                const tropeGuard = await runRoleplayTropeGuardRewrite(context, { ...postOptions, effect: 'manual', post, companions });
+                if (tropeGuard) proofs[ROLEPLAY_TROPE_GUARD_KEY] = tropeGuard.hash;
+                const companionResults = tropeGuard?.results ?? companions.results ?? {};
+                text = tropeGuard?.text ?? post.text;
                 extra = {
                     ...extra,
                     ...post.extra,
                     inChatAgentTransformHistory: post.extra?.inChatAgentTransformHistory ?? recoveryHistory,
                     inChatAgentTransformRedo: [],
-                    ...(Object.keys(companions.results ?? {}).length ? { inChatAgentCompanionResults: companions.results } : {}),
+                    ...tropeGuard?.extra,
+                    ...(Object.keys(companionResults).length ? { inChatAgentCompanionResults: companionResults } : {}),
                 };
             } else preserveMessage = true;
         } else {

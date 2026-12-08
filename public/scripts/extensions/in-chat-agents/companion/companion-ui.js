@@ -27,6 +27,7 @@ import { AGENT_REGEX_PLACEMENT, applyRegexScriptList } from '../regex-scripts.js
 import { resolveCompanionContentMacros } from './companion-macros.js';
 import { buildPlotCompassControls, markPlotCompassControlsSaved, readPlotCompassControls, submitPlotCompassOnEnter } from './plot-compass-controls.js';
 import { getPlotCompassIdentity } from './plot-compass-context.js';
+import { buildTropeGuardControls, getTropeGuardControlFields, markTropeGuardControlsSaved, readTropeGuardControls } from './trope-guard-controls.js';
 import { CHATROOM_FEED_PROBE_RE, buildChatroomReplyRunOptions, normalizeChatroomField, foldChatroomGreentextLines, normalizeChatroomGeneratedLine } from './chatroom-feed.js';
 import { foldMessageInboxLines } from './message-inbox-feed.js';
 import { isLorebookAgent, sendCompanionResultToLorebook } from './lorebook-sender.js';
@@ -65,6 +66,7 @@ import {
     getPlotCompassOpeningNote,
     isPlotCompassAgent,
     isSuppressedCompanionResult,
+    isTropeGuardAgent,
     isValidCompanionMessage,
     normalizeChatOnlyInput,
     normalizeChatroomReply,
@@ -72,6 +74,8 @@ import {
     parsePlotCompassChoices,
     PLOT_COMPASS_OPENING_NOTES_KEY,
     setPlotCompassObjectives,
+    setTropeGuardLists,
+    TROPE_GUARD_REWRITE_FAILED_MESSAGE,
 } from './companion-shared.js';
 import {
     buildDiceCompanionCardHtml,
@@ -333,7 +337,28 @@ function buildCompanionBody(agentId, result, message) {
         return '<div class="ica--companion-empty">Companion run was cancelled.</div>';
     }
 
-    return buildLastRunErrorNotice(result) + formatCompanionContent(agentId, result, message);
+    return buildLastRunErrorNotice(result) + buildTropeGuardRewriteNotice(result) + formatCompanionContent(agentId, result, message);
+}
+
+/** Tell the reader when Trope Guard rewrote the reply under this note, or why it kept the original. */
+export function buildTropeGuardRewriteNotice(result = {}) {
+    const rewrite = result?.tropeGuardRewrite;
+    if (!rewrite || typeof rewrite !== 'object') {
+        return '';
+    }
+
+    const tropes = Array.isArray(rewrite.tropes) ? rewrite.tropes.map(trope => String(trope ?? '').trim()).filter(Boolean) : [];
+    const named = tropes.length ? escapeHtml(tropes.join('; ')) : '';
+    if (rewrite.status === 'rewritten') {
+        return `<div class="ica--trope-rewrite-notice" data-status="rewritten" role="status"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i><span>${named ? `<span>${escapeHtml(translate('Caught and rewritten:'))}</span> <strong data-i18n-ignore>${named}</strong>` : escapeHtml(translate('Caught a trope and rewrote the reply.'))}</span></div>`;
+    }
+
+    if (rewrite.status === 'failed') {
+        const reason = String(rewrite.error ?? '').trim();
+        return `<div class="ica--trope-rewrite-notice" data-status="failed" role="status"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i><span>${escapeHtml(translate(TROPE_GUARD_REWRITE_FAILED_MESSAGE))}${named ? ` <span data-i18n-ignore>(${named})</span>` : ''}${reason ? ` <span class="ica--trope-rewrite-reason" data-i18n-ignore>${escapeHtml(reason)}</span>` : ''}</span></div>`;
+    }
+
+    return '';
 }
 
 export function buildLastRunErrorNotice(result = {}) {
@@ -389,9 +414,15 @@ function buildPlotCompassObjectiveComposer(agentId) {
     return buildPlotCompassControls(agent);
 }
 
+function buildTropeGuardCardComposer(agentId) {
+    const agent = getAgentById(agentId);
+    return isTropeGuardAgent(agent) ? buildTropeGuardControls(agent) : '';
+}
+
 function buildCompanionCardControls(agentId) {
     return [
         buildPlotCompassObjectiveComposer(agentId),
+        buildTropeGuardCardComposer(agentId),
         buildChatOnlyCardComposer(agentId),
         buildChatroomReplyComposer(agentId),
     ].filter(Boolean).join('');
@@ -1143,6 +1174,44 @@ async function savePlotCompassObjective({ agentId, messageIndex, objectives, but
     }
 }
 
+async function saveTropeGuardFromCard({ agentId, messageIndex, controls, button = null, fields = [] } = {}) {
+    const agent = getAgentById(agentId);
+    if (!agent || !isTropeGuardAgent(agent)) {
+        toastr.warning('Trope Guard is not available.');
+        return;
+    }
+
+    if (!isValidCompanionMessage(chat[messageIndex])) {
+        toastr.warning('No message yet to check.');
+        return;
+    }
+
+    const targetMessage = chat[messageIndex];
+    const target = captureMessageTargetState(targetMessage);
+    const inputs = $(fields);
+    button?.prop?.('disabled', true);
+    inputs.prop('disabled', true);
+    try {
+        const identity = getPlotCompassIdentity();
+        await saveAgent(agent.id, { update: draft => {
+            if (!draft) return null;
+            draft.settings = setTropeGuardLists(draft.settings, identity, controls.lists, { autoRewrite: controls.autoRewrite });
+            return draft;
+        } });
+        markTropeGuardControlsSaved(fields);
+        if (!isMessageTargetCurrent(targetMessage, target, messageIndex)) {
+            toastr.warning('The chat changed while saving, so the tropes were saved but Trope Guard did not run.');
+            return;
+        }
+        await runCompanionAgentOnMessage(agentId, messageIndex);
+        renderCompanionResultsForMessage(messageIndex);
+        toastr.success('Trope lists saved.');
+    } finally {
+        button?.prop?.('disabled', false);
+        inputs.prop('disabled', false);
+    }
+}
+
 function getCompanionActionContext(element) {
     const card = $(element).closest('.ica--companion-card');
     const messageIndex = getMessageIndexFromElement(element);
@@ -1316,6 +1385,18 @@ async function handleCompanionAction(event) {
             objectives: readPlotCompassControls(card[0]),
             button: $(event.currentTarget),
             inputField,
+        });
+        return;
+    }
+
+    if (action === 'trope-guard-save') {
+        const card = $(event.currentTarget).closest('.ica--companion-card');
+        await saveTropeGuardFromCard({
+            agentId,
+            messageIndex,
+            controls: readTropeGuardControls(card[0]),
+            button: $(event.currentTarget),
+            fields: getTropeGuardControlFields(card[0]),
         });
         return;
     }
