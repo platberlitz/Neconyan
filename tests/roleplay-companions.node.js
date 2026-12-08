@@ -353,6 +353,45 @@ test('native companions see the processed reply, saved lore, original notes and 
     await f.run({ generate: () => assert.fail('completed main repeated'), generateAgent: () => assert.fail('completed companion repeated') });
 });
 
+test('native server Chatroom companions inject only the active per-site prompt and respect overrides and 4chan header', async t => {
+    const chanCompanion = companion('chan', { includeWorldInfo: false, includeInChatHistory: false, contextMessages: 2 });
+    chanCompanion.sourceTemplateId = 'tpl-chatroom-companion';
+    chanCompanion.settings = {
+        chatroomStyle: 'thread-board/4chan',
+        chatroomSitePrompts: {
+            reddit: 'REDDIT_OVERRIDE_MUST_NOT_LEAK',
+        },
+    };
+    const redditCompanion = companion('reddit', { includeWorldInfo: false, includeInChatHistory: false, contextMessages: 2 });
+    redditCompanion.sourceTemplateId = 'tpl-chatroom-companion';
+    redditCompanion.settings = {
+        chatroomStyle: 'reddit',
+        chatroomSitePrompts: {
+            reddit: 'CUSTOM_REDDIT_SERVER_VOICE for {{char}}',
+        },
+    };
+    const f = prepared(t, [chanCompanion, redditCompanion]);
+    const promptsById = new Map();
+    await f.run({
+        generate: paid('main', 'Main story scene'),
+        generateAgent: paid('agent', options => {
+            const text = JSON.stringify(options.messages);
+            if (text.includes('TASK_CHAN')) promptsById.set('chan', text);
+            if (text.includes('TASK_REDDIT')) promptsById.set('reddit', text);
+            return { text: 'chatroom-style|4chan\nchatroom|Anonymous|No. 48120901|92|fake and gay\nchatroom-end' };
+        }),
+    });
+    const chanPrompt = promptsById.get('chan') || '';
+    assert.match(chanPrompt, /chatroom-style\|4chan/);
+    assert.match(chanPrompt, /USER WAS BANNED FOR THIS POST/);
+    assert.ok(!chanPrompt.includes('REDDIT_OVERRIDE_MUST_NOT_LEAK'));
+    assert.ok(!chanPrompt.includes('AO3 / Wattpad'));
+
+    const redditPrompt = promptsById.get('reddit') || '';
+    assert.match(redditPrompt, /CUSTOM_REDDIT_SERVER_VOICE for Nova/);
+    assert.ok(!redditPrompt.includes('USER WAS BANNED FOR THIS POST'));
+});
+
 test('saved companion batches, waiting dependencies and manual dependants run in deterministic waves', async t => {
     const tracker = { ...companion('a', { batch: true, batchAgentIds: ['b'] }), category: 'tracker' };
     const f = prepared(t, [tracker, companion('b'),

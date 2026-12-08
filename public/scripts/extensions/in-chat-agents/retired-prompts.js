@@ -14,6 +14,8 @@ const RETIRED_BUNDLED_PROMPTS = Object.freeze([
     Object.freeze({ templateId: 'tpl-continuity-corrector', hash: 4999155226325119, length: 4491 }),
     // Chatroom v3 before a board post's comment line stayed inside its post.
     Object.freeze({ templateId: 'tpl-chatroom-companion', hash: 1530291194946798, length: 7836 }),
+    // Chatroom v3 monolithic prompt before per-site prompts moved out of the base prompt.
+    Object.freeze({ templateId: 'tpl-chatroom-companion', hash: 7577437788844652, length: 8193 }),
 ]);
 
 /**

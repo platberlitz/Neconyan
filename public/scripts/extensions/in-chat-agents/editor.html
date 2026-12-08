@@ -98,6 +98,13 @@
                 <input type="text" id="ica--editor-target-language" class="text_pole" maxlength="200" placeholder="English" />
             </label>
         </div>
+        <div class="ica--chatroom-base-prompt-note" id="ica--chatroom-base-prompt-note" style="display:none">
+            <span>Shared base instructions and output format for every Chatroom site. Edit individual site voices and custom styles separately.</span>
+            <button type="button" id="ica--chatroom-jump-to-sites" class="menu_button menu_button_icon ica--chatroom-jump-btn">
+                <i class="fa-solid fa-sliders" aria-hidden="true"></i>
+                <span>Edit site prompts</span>
+            </button>
+        </div>
         <textarea id="ica--editor-prompt" data-macros data-macro-dialect="agent" class="text_pole textarea_compact" rows="8" aria-label="Agent instructions" placeholder="Write your agent prompt here. Supports macros: &#123;&#123;char&#125;&#125;, &#123;&#123;user&#125;&#125;, &#123;&#123;random::a::b::c&#125;&#125;, etc."></textarea>
         </div>
     </section>
@@ -202,23 +209,85 @@
                     <option value="reddit">Reddit</option>
                     <option value="ao3/wattpad">AO3 / Wattpad</option>
                     <option value="newsroom">Newsroom</option>
-                    <option value="thread-board/4chan">Thread-board / 4chan</option>
+                    <option value="thread-board/4chan">4chan</option>
                     <option value="infomercial">Infomercial</option>
                     <option value="custom">Custom</option>
                 </select>
             </label>
-            <div class="ica--regex-note">Injected into Chatroom runs, so the output can stay compact and render through bundled regex.</div>
+            <div class="ica--regex-note">Only the active style's prompt is sent with each Chatroom run, paired with the shared base prompt in What it does.</div>
         </div>
-        <div class="ica--editor-row" id="ica--chatroom-custom-style-row" style="display:none">
+        <div class="ica--editor-row ica--chatroom-site-prompts-row" id="ica--chatroom-site-prompts-row" style="display:none">
+            <div class="ica--chatroom-studio-header">
+                <div class="ica--chatroom-studio-heading">
+                    <span class="ica--chatroom-studio-title">Site Prompts</span>
+                    <span id="ica--chatroom-site-overrides-summary" class="ica--chatroom-status-pill" aria-live="polite">All default</span>
+                </div>
+                <button type="button" id="ica--chatroom-site-reset-all" class="menu_button menu_button_icon ica--chatroom-reset-btn" disabled>
+                    <i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
+                    <span>Reset all sites</span>
+                </button>
+            </div>
+            <div id="ica--chatroom-site-pills" class="ica--chatroom-site-pills" role="tablist" aria-label="Built-in Chatroom sites"></div>
+            <div class="ica--chatroom-site-editor" id="ica--chatroom-site-editor" role="tabpanel" aria-labelledby="ica--chatroom-site-editor-title">
+                <div class="ica--chatroom-site-editor-bar">
+                    <div class="ica--chatroom-site-editor-meta">
+                        <strong id="ica--chatroom-site-editor-title">Mixed</strong>
+                        <span id="ica--chatroom-site-editor-status" class="ica--chatroom-status-pill">Default</span>
+                        <span id="ica--chatroom-site-editor-active-badge" class="ica--chatroom-status-pill is-active-style" hidden>Active</span>
+                    </div>
+                    <div class="ica--chatroom-site-editor-actions">
+                        <button type="button" id="ica--chatroom-site-set-active" class="menu_button menu_button_icon ica--chatroom-accent-btn" hidden>
+                            <i class="fa-solid fa-check" aria-hidden="true"></i>
+                            <span>Use this site</span>
+                        </button>
+                        <button type="button" id="ica--chatroom-site-reset-one" class="menu_button menu_button_icon ica--chatroom-reset-btn" hidden>
+                            <i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
+                            <span>Reset site</span>
+                        </button>
+                    </div>
+                </div>
+                <textarea id="ica--editor-chatroom-site-prompt" class="text_pole textarea_compact ica--chatroom-site-textarea" rows="8" maxlength="4000" aria-label="Selected Chatroom site prompt"></textarea>
+                <div class="ica--regex-note">Edit this site's voice and formatting rules on its own. Leaving it empty restores the built-in default.</div>
+            </div>
+        </div>
+        <div class="ica--editor-row ica--chatroom-custom-style-row" id="ica--chatroom-custom-style-row" style="display:none">
             <label>Active Custom Style
                 <select id="ica--editor-chatroom-custom-style-name" class="text_pole">
                     <option value="">Add styles below</option>
                 </select>
             </label>
-            <label>Custom Style Library
-                <textarea id="ica--editor-chatroom-custom-styles" class="text_pole textarea_compact" rows="5" placeholder="Radio Call-In: local radio host, regular callers, fake ads, timestamps, and running jokes tied to the scene&#10;Forum Mods: old forum thread with moderators, power users, quote replies, and derail warnings"></textarea>
-            </label>
-            <div class="ica--regex-note">Add one reusable style per line as Name: instructions, then pick which one this Chatroom uses.</div>
+            <div class="ica--chatroom-custom-studio">
+                <div class="ica--chatroom-studio-header">
+                    <div class="ica--chatroom-studio-heading">
+                        <span class="ica--chatroom-studio-title">Custom Style Library</span>
+                        <span id="ica--chatroom-custom-count" class="ica--chatroom-status-pill">0 styles</span>
+                    </div>
+                    <button type="button" id="ica--chatroom-custom-add" class="menu_button menu_button_icon ica--chatroom-accent-btn">
+                        <i class="fa-solid fa-plus" aria-hidden="true"></i>
+                        <span>Add style</span>
+                    </button>
+                </div>
+                <div id="ica--chatroom-custom-list" class="ica--chatroom-custom-list" role="tablist" aria-label="Custom Chatroom styles" hidden></div>
+                <div id="ica--chatroom-custom-empty" class="ica--chatroom-custom-empty">
+                    <p>No custom styles yet. Add one to build your own platform, venue, or audience voice.</p>
+                </div>
+                <div id="ica--chatroom-custom-fields" class="ica--chatroom-custom-fields" hidden>
+                    <label>Style name
+                        <input type="text" id="ica--editor-chatroom-custom-name" class="text_pole" maxlength="80" placeholder="Radio Call-In" />
+                    </label>
+                    <label>Style prompt
+                        <textarea id="ica--editor-chatroom-custom-prompt" class="text_pole textarea_compact ica--chatroom-site-textarea" rows="6" maxlength="4000" placeholder="Local radio call-in show with a host, regular callers, fake ads, timestamps, and running jokes tied to the scene."></textarea>
+                    </label>
+                    <div id="ica--chatroom-custom-validation" class="ica--chatroom-custom-validation" role="status" aria-live="polite" hidden></div>
+                    <div class="ica--chatroom-custom-fields-footer">
+                        <button type="button" id="ica--chatroom-custom-delete" class="menu_button menu_button_icon ica--chatroom-danger-btn">
+                            <i class="fa-solid fa-trash" aria-hidden="true"></i>
+                            <span>Delete style</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <textarea id="ica--editor-chatroom-custom-styles" class="ica--chatroom-custom-styles-backing" data-ica-textarea-fullscreen="true" hidden aria-hidden="true" tabindex="-1"></textarea>
         </div>
         <div class="ica--editor-row" id="ica--chatroom-extra-characters-row" style="display:none">
             <div class="ica--multi-picker-field">

@@ -33,6 +33,7 @@ export const CHATROOM_STYLE_VALUES = new Set([
     'ao3/wattpad',
     'newsroom',
     'thread-board/4chan',
+    '4chan',
     'infomercial',
     CHATROOM_CUSTOM_STYLE_VALUE,
 ]);

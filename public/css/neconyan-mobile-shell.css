@@ -3331,6 +3331,46 @@ body.neconyan .popup:has(#ica--editor) .ica--editor-tab {
     white-space: nowrap;
 }
 body.neconyan .popup:has(#ica--editor) .ica--editor-section-select-label { display: none; }
+body.neconyan .popup:has(#ica--editor) .ica--chatroom-site-pill,
+body.neconyan .popup:has(#ica--editor) .ica--chatroom-accent-btn,
+body.neconyan .popup:has(#ica--editor) .ica--chatroom-reset-btn,
+body.neconyan .popup:has(#ica--editor) .ica--chatroom-danger-btn,
+body.neconyan .popup:has(#ica--editor) .ica--chatroom-jump-btn {
+    min-height: 44px;
+    padding-inline: 12px;
+}
+body.neconyan .popup:has(#ica--editor) .ica--chatroom-base-prompt-note,
+body.neconyan .popup:has(#ica--editor) .ica--chatroom-studio-header,
+body.neconyan .popup:has(#ica--editor) .ica--chatroom-site-editor-bar {
+    flex-direction: column;
+    align-items: stretch;
+}
+body.neconyan .popup:has(#ica--editor) .ica--chatroom-site-editor-actions {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    align-items: stretch;
+    gap: 8px;
+    width: 100%;
+}
+body.neconyan .popup:has(#ica--editor) .ica--chatroom-custom-fields-footer {
+    width: 100%;
+    justify-content: flex-start;
+}
+body.neconyan .popup:has(#ica--editor) .ica--chatroom-site-editor-actions > button.menu_button:not(.disabled):not([disabled]),
+body.neconyan .popup:has(#ica--editor) .ica--chatroom-site-editor-actions > button.menu_button,
+body.neconyan .popup:has(#ica--editor) .ica--chatroom-studio-header > button.menu_button:not(.disabled):not([disabled]),
+body.neconyan .popup:has(#ica--editor) .ica--chatroom-studio-header > button.menu_button,
+body.neconyan .popup:has(#ica--editor) .ica--chatroom-custom-fields-footer > button.menu_button,
+body.neconyan .popup:has(#ica--editor) .ica--chatroom-jump-btn.menu_button:not(.disabled):not([disabled]) {
+    width: 100%;
+    min-width: 0;
+    justify-content: center;
+    text-align: center;
+}
+body.neconyan .popup:has(#ica--editor) .ica--chatroom-site-editor-actions > button.menu_button[hidden] {
+    display: none;
+}
 
 /* Companion actions keep a full touch target even when their label is only an icon. */
 body.neconyan :is(.ica--cdash-action, .ica--chatonly-send, .ica--plot-objective-save) {
