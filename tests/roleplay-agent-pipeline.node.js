@@ -1073,10 +1073,10 @@ for (const legacy of [false, true]) {
         const generateAgent = paid('agents', async ({ messages, stepNamespace }) => {
             calls.push(stepNamespace);
             if (stepNamespace === 'agent-model:post-synthesis') {
-                const input = JSON.parse(messages[1].content);
-                assert.equal(input.original, 'Original reply');
-                assert.deepEqual(input.candidates.map(item => item.text), ['First improvement', 'Second improvement']);
-                assert.deepEqual(input.after, ['Choices']);
+                assert.equal(messages[1].content, ['<original>\nOriginal reply\n</original>',
+                    '<candidate_1>\nAgent: one\n\nFirst improvement\n</candidate_1>',
+                    '<candidate_2>\nAgent: two\n\nSecond improvement\n</candidate_2>',
+                    '<after>\nChoices\n</after>'].join('\n\n'));
                 return 'Both improvements';
             }
             if (stepNamespace === 'agent-model:post:one' && !legacy) await held;
