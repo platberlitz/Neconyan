@@ -13,6 +13,7 @@ import {
 
 const DESKTOP = { width: 1280, height: 900 };
 const PHONE = IPHONE_SAFARI_CONTEXT.viewport;
+const NARROW_PHONE = { width: 320, height: 568 };
 
 async function measureGroup(page, selector, childSelector = 'button, a.menu_button, .menu_button') {
     await page.evaluate(() => Promise.all(
@@ -658,6 +659,105 @@ test.describe('Notebooks button symmetry', () => {
             const headerBox = await page.locator('#neconyan-notes .notes-header').boundingBox();
             expect(headerBox.height).toBeLessThanOrEqual(headerDefault.items[0].height + 24);
             await expect(page.locator('#neconyan-notes .notes-header .notes-heading')).toHaveText(/Notebooks/);
+        } finally {
+            await context.close();
+        }
+    });
+
+    test('toolbar, header, table, dialog, and graph controls fit a narrow phone (320x568)', async ({ browser }) => {
+        const context = await browser.newContext({ ...IPHONE_SAFARI_CONTEXT, viewport: NARROW_PHONE });
+        await installIPhoneSafari(context);
+        const page = await context.newPage();
+        try {
+            const runTag = `narrow-${Date.now()}`;
+            await openWorkspace(page);
+            await applyIOSOnlyCss(page);
+            await enterNotes(page, NARROW_PHONE);
+            await applyIOSOnlyCss(page);
+            await showNotebooks(page, NARROW_PHONE);
+            await expect(page.locator('#neconyan-notes .notes-create-row')).toBeVisible();
+
+            await page.locator('#neconyan-notes .notes-create-row button:has-text("New note")').click();
+            const newNoteDialog = page.locator('dialog.popup:visible');
+            await expect(newNoteDialog).toBeVisible();
+            await newNoteDialog.locator('.popup-button-ok').click();
+            await expect(newNoteDialog).toBeHidden();
+            await expect(page.locator('#neconyan-notes .notes-editor')).toBeVisible();
+
+            // 17 formatting tools on two rows; each stays a usable tap target instead of shrinking silently
+            await addSections(page);
+            await revealNoteTools(page);
+            const formatting = await measureGroup(page, '#notes-mobile-note-tools .notes-toolbar');
+            expect(formatting.items).toHaveLength(17);
+            expect(formatting.containerClipped).toBe(false);
+            expect(linesOf(formatting.items).map(line => line.length)).toEqual([9, 8]);
+            for (const tool of formatting.items) {
+                expect(tool.height).toBeGreaterThanOrEqual(44);
+                expect(tool.height).toBeLessThanOrEqual(45);
+                expect(tool.width).toBeGreaterThanOrEqual(28);
+                expect(Math.abs(tool.width - formatting.items[0].width)).toBeLessThanOrEqual(1);
+                expect(tool.ancestorClipped).toBe(false);
+            }
+
+            // Three-button History dialog: one full-width button per row
+            await page.locator('#neconyan-notes .notes-pane-tabs [data-pane="note"]').click();
+            await fillSource(page, `Narrow revision content ${runTag}`);
+            await expect(page.locator('#neconyan-notes .notes-status')).toHaveText('Saved on server');
+            await page.locator('#neconyan-notes .notes-pane-tabs [data-pane="details"]').click();
+            await page.locator('#neconyan-notes .notes-detail-tabs button:has-text("History")').click();
+            const viewRevisionButton = page.locator('#neconyan-notes .notes-pane-details button:has-text("View")').first();
+            await expect(viewRevisionButton).toBeVisible();
+            await viewRevisionButton.click();
+            const revisionDialog = page.locator('dialog.popup:visible');
+            await expect(revisionDialog).toBeVisible();
+            const revisionFooter = await measureGroup(page, 'dialog.popup .popup-controls');
+            expect(revisionFooter.items).toHaveLength(3);
+            expectSymmetricalSet(revisionFooter, { phone: true });
+            expect(linesOf(revisionFooter.items).map(line => line.length)).toEqual([1, 1, 1]);
+            for (const button of revisionFooter.items) {
+                expect(button.width).toBeGreaterThanOrEqual(revisionFooter.containerWidth - 4);
+            }
+            await revisionDialog.locator('.popup-button-cancel').click();
+            await expect(revisionDialog).toBeHidden();
+
+            // Graph controls stay inside the screen with Folder and Tag labels lined up
+            await showNotebooks(page, NARROW_PHONE);
+            await revealNotebookOptions(page);
+            await page.locator('#neconyan-notes [data-section="views"] button:has-text("Graph")').click();
+            await expect(page.locator('#neconyan-notes .notes-graph-head')).toBeVisible();
+            const graphOverflow = await page.evaluate(() => [
+                '#neconyan-notes .notes-graph-head',
+                '#neconyan-notes .notes-graph-filters',
+                '#neconyan-notes .notes-graph-controls',
+            ].map(selector => {
+                const el = document.querySelector(selector);
+                return el.scrollWidth - el.clientWidth;
+            }));
+            expect(graphOverflow).toEqual([0, 0, 0]);
+            expectFieldsSideBySide(await measureFilterFields(page, '#neconyan-notes .notes-graph-filters'), ['Folder', 'Tag']);
+
+            // Property table controls: Sort by, Ascending | Descending and 25 | 50 | 100 fit without overflow
+            await showNotebooks(page, NARROW_PHONE);
+            await revealNotebookOptions(page);
+            await page.locator('#neconyan-notes [data-section="views"] button:has-text("Property table")').click();
+            await expect(page.locator('#neconyan-notes .notes-table-head')).toBeVisible();
+            await expectTableOrderControls(page, true);
+            const sortHeight = await page.locator('#neconyan-notes select.notes-table-sort').evaluate(el => el.getBoundingClientRect().height);
+            expect(Math.round(sortHeight)).toBe(44);
+
+            // Phone header with Back: Back, Help and Back to chat share one row without clipping
+            await page.locator('#neconyan-notes .notes-table-head button:has-text("Back to note")').click();
+            await showNotebooks(page, NARROW_PHONE);
+            await page.locator('#neconyan-notes .notes-create-row button:has-text("New note")').click();
+            const secondNoteDialog = page.locator('dialog.popup:visible');
+            await expect(secondNoteDialog).toBeVisible();
+            await secondNoteDialog.locator('.popup-button-ok').click();
+            await expect(secondNoteDialog).toBeHidden();
+            await expect(page.locator('#neconyan-notes .notes-header .notes-back')).toBeVisible();
+            const headerWithBack = await measureGroup(page, '#neconyan-notes .notes-header');
+            expect(headerWithBack.items.map(i => i.text)).toEqual(['Back', 'Help', 'Back to chat']);
+            expectSymmetricalSet(headerWithBack, { phone: true, equalWidth: false });
+            expect(linesOf(headerWithBack.items)).toHaveLength(1);
         } finally {
             await context.close();
         }
