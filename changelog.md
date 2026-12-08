@@ -52,6 +52,7 @@
 - **Scratchpad** is easier to find when you just want to ask something: Home has an **Ask in Scratchpad** row, each assistant in **Choose an assistant** has its own **Ask in Scratchpad** button, the last **First paws** step and the '/?' help guide point there too, and **General Scratchpad** now says it takes Neconyan and everyday questions, with new **How do I…** and **Everyday question** starters.
 - The **Extra Character Reactors** list in the Chatroom agent editor now shows each character's small round avatar beside their name, the way Meower does, and **Edit site prompts** keeps its accent colour in every Shell Style instead of turning into a grey button with dark text.
 - On phones, the **Edit site prompts** box in the Chatroom prompt editor no longer leaves a big empty gap above its button - the note now takes only the space its text needs.
+- In **Agents**, the lines under **What the chat model sees** now carry a small **?** button that explains the line in a tooltip when you hover, tap or focus it, instead of notes that stayed on screen.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -113,6 +114,7 @@
 - PR #1169 (2026-12-08) `feat(scratchpad): help beginners find Scratchpad for questions`
 - PR #1170 (2026-12-08) `fix(chatroom): show reactor avatars and keep site button accent`
 - PR #1172 (2026-12-08) `fix(agents): remove empty gap above Edit site prompts on phones`
+- PR #1174 (2026-12-08) `feat(agents): add tooltip explanations for what the chat model sees`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
