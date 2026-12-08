@@ -967,7 +967,8 @@ function buildChatPanel() {
     el.talk = canDictate() ? iconButton('', toggleTalk, { icon: 'fa-comments', className: 'scratchpad-talk-toggle', title: t`Talk mode`, pressed: false }) : null;
     el.talkBar = el.talk ? buildTalkBar() : null;
     el.composeActions = h('div', { class: 'scratchpad-compose-actions', onkeydown: event => {
-        if (event.key === 'Escape') { event.stopPropagation(); closeComposeMenu(); el.plus.focus(); }
+        /* With the menu shut, Escape carries on: in full screen it leaves full screen. */
+        if (event.key === 'Escape' && !el.composeMenu.hidden) { event.stopPropagation(); closeComposeMenu(); el.plus.focus(); }
     }, onfocusout: event => {
         if (event.relatedTarget && !el.composeActions.contains(event.relatedTarget)) closeComposeMenu();
     } }, el.plus, el.composeMenu, el.fileInput);

@@ -93,8 +93,15 @@ for (const phone of [false, true]) {
         await expect(toggle).toHaveAttribute('aria-pressed', 'true');
 
         if (!phone) {
-            // On desktop, Escape leaves full screen and returns focus to the button. The plus
-            // button keeps Escape for its own menu while it has the focus, so start from the box.
+            // Escape with the plus button focused and its menu shut leaves full screen too.
+            await expect(page.locator('.scratchpad-compose-row .scratchpad-plus')).toBeFocused();
+            await page.keyboard.press('Escape');
+            await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+            await expect(toggle).toBeFocused();
+
+            // From the message box as well.
+            await toggle.click();
+            await expect(toggle).toHaveAttribute('aria-pressed', 'true');
             await page.locator('.scratchpad-composer').focus();
             await page.keyboard.press('Escape');
             await expect(toggle).toHaveAttribute('aria-pressed', 'false');
