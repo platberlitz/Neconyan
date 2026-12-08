@@ -464,10 +464,16 @@ function normalisePortraitName(value) {
  * @param {string} [currentChar] Display name of the character the portrait is bound to
  * @param {string} [currentAvatar] Avatar file of that character
  * @param {string} [currentNickname] Optional {{char}} name of that character
+ * @param {boolean} [castMember] The name is a cast member of the open card, bound to its own
+ *   solo card: only that avatar answers, so a missing solo card shows no portrait rather than a
+ *   loose match such as the open card's own file
  * @returns {string|null}
  */
-export function findPortraitFile(files, name, currentChar = '', currentAvatar = '', currentNickname = '') {
+export function findPortraitFile(files, name, currentChar = '', currentAvatar = '', currentNickname = '', castMember = false) {
     const images = files.filter(file => ALLOWED_IMAGE_EXTENSIONS.has(path.extname(file).toLowerCase()));
+    if (castMember) {
+        return String(name || '').trim() && currentAvatar && images.includes(currentAvatar) ? currentAvatar : null;
+    }
     const stem = file => file.slice(0, -path.extname(file).length);
     const rawName = String(name || '').trim().toLowerCase();
     const looseName = normalisePortraitName(name);
@@ -505,11 +511,11 @@ export function findPortraitFile(files, name, currentChar = '', currentAvatar = 
  */
 publicRouter.get('/portrait', async function (request, response) {
     try {
-        const { name, char, nickname, avatar, preset } = request.query;
+        const { name, char, nickname, avatar, preset, cast } = request.query;
         if (typeof name !== 'string' || !name.trim() || name.length > 200) return response.sendStatus(400);
         const files = await fs.promises.readdir(request.user.directories.characters);
         const hint = value => typeof value === 'string' ? value : '';
-        const file = findPortraitFile(files, name, hint(char), hint(avatar), hint(nickname));
+        const file = findPortraitFile(files, name, hint(char), hint(avatar), hint(nickname), cast === '1');
         if (!file) return response.sendStatus(404);
         const query = new URLSearchParams({ type: 'avatar', file });
         if (preset === 'mobile') query.set('preset', 'mobile');

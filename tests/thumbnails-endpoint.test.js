@@ -486,6 +486,20 @@ describe('portrait lookup by written name', () => {
         expect(findPortraitFile(files, 'Miso', 'Miso', 'Miso (Female)', ['Mira'])).toBe('Miso (Female).png');
     });
 
+    test('serves a cast member only the solo card the browser chose', () => {
+        const castFiles = ['Kaveh & Alhaitham.png', 'Kaveh.png', 'Alhaitham.png', 'Tighnari.png'];
+        // An alias is not in any file name, so only the bound avatar can answer it.
+        expect(findPortraitFile(castFiles, 'Haitham', 'Alhaitham', 'Alhaitham.png', '', true)).toBe('Alhaitham.png');
+        expect(findPortraitFile(castFiles, 'Kaveh', 'Kaveh', 'Kaveh.png', '', true)).toBe('Kaveh.png');
+        // Without the flag, 'Haitham' finds nothing and 'Kaveh' a loose match is still possible.
+        expect(findPortraitFile(castFiles, 'Haitham', 'Alhaitham', 'Alhaitham.png')).toBeNull();
+        // A deleted or unlinked solo card never falls back to the dual card's file or a whole-word stem.
+        expect(findPortraitFile(['Kaveh & Alhaitham.png', 'Alhaitham.png'], 'Kaveh', 'Kaveh', 'Kaveh.png', '', true)).toBeNull();
+        expect(findPortraitFile(['Kaveh & Alhaitham.png', 'Alhaitham.png'], 'Kaveh', 'Kaveh', '', '', true)).toBeNull();
+        expect(findPortraitFile(['Kaveh & Alhaitham.png'], 'Kaveh', 'Kaveh')).toBe('Kaveh & Alhaitham.png');
+        expect(findPortraitFile(castFiles, '  ', 'Kaveh', 'Kaveh.png', '', true)).toBeNull();
+    });
+
     test('redirects the endpoint to the avatar thumbnail', async () => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), 'portrait-'));
         fs.writeFileSync(path.join(root, 'Miso (Female).png'), PNG_FIXTURE);
@@ -519,6 +533,11 @@ describe('portrait lookup by written name', () => {
             // A repeated nickname arrives as an array and is ignored rather than read as one name.
             const repeated = await nativeFetch(`${base}?name=Mira&char=${encodeURIComponent('The Songbird')}&nickname=Mira&nickname=Lee&avatar=${encodeURIComponent('The Songbird.png')}`, { redirect: 'manual' });
             expect(repeated.status).toBe(404);
+            // A cast member is served its chosen solo card, or nothing, never a loose match.
+            const member = await nativeFetch(`${base}?name=Mira&char=${encodeURIComponent('The Songbird')}&avatar=${encodeURIComponent('The Songbird.png')}&cast=1`, { redirect: 'manual' });
+            expect(member.headers.get('location')).toBe('/thumbnail?type=avatar&file=The+Songbird.png');
+            expect((await nativeFetch(`${base}?name=Miso&char=Miso&avatar=Deleted.png&cast=1`, { redirect: 'manual' })).status).toBe(404);
+            expect((await nativeFetch(`${base}?name=Miso&char=Miso&cast=1`, { redirect: 'manual' })).status).toBe(404);
             expect((await nativeFetch(`${base}?name=Nobody`, { redirect: 'manual' })).status).toBe(404);
             expect((await nativeFetch(base, { redirect: 'manual' })).status).toBe(400);
         } finally {

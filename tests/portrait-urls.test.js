@@ -1,5 +1,5 @@
 import { describe, expect, test } from '@jest/globals';
-import { bindPortraitUrls } from '../public/scripts/portrait-urls.js';
+import { bindPortraitUrls, findCastSpeaker } from '../public/scripts/portrait-urls.js';
 
 describe('tracker portrait character identity', () => {
     const character = { name: 'Miso', avatar: 'Miso1.png' };
@@ -98,5 +98,106 @@ describe('tracker portraits and the optional {{char}} name', () => {
             expect(params(bindPortraitUrls(portrait('Mira'), open, library))).toEqual({ name: 'Mira', char: 'Miso', avatar: 'Miso1.png' });
             expect(bindPortraitUrls(portrait('Mira'), undefined, library)).toBe(portrait('Mira'));
         }
+    });
+});
+
+describe('tracker portraits for a card with a cast', () => {
+    const portrait = name => `<span style="background:url(&quot;/thumbnail/portrait?name=${name}&amp;char={{char}}&quot;)"></span>`;
+    const params = html => Object.fromEntries(new URL(html.match(/\/thumbnail\/portrait\?.+?(?=&quot;)/)[0].replaceAll('&amp;', '&'), 'http://localhost').searchParams);
+    const withCast = (card, members) => ({ ...card, data: { ...card.data, extensions: { neconyan_cast: { version: 1, members } } } });
+    const kaveh = { name: 'Kaveh', avatar: 'Kaveh.png' };
+    const alhaitham = { name: 'Alhaitham', avatar: 'Alhaitham.png' };
+    const tighnari = { name: 'Tighnari', avatar: 'Tighnari.png' };
+    const dual = withCast({ name: 'Kaveh & Alhaitham', avatar: 'Kaveh & Alhaitham.png' }, [
+        { name: 'Kaveh', avatar: 'Kaveh.png' },
+        { name: 'Alhaitham', avatar: 'Alhaitham.png', aliases: ['Haitham'] },
+    ]);
+    const library = [dual, kaveh, alhaitham, tighnari];
+    const bind = (name, open = dual, cards = library) => params(bindPortraitUrls(portrait(name), open, cards));
+
+    test('shows each member the portrait of the solo card it links to', () => {
+        expect(bind('Kaveh')).toEqual({ name: 'Kaveh', char: 'Kaveh', avatar: 'Kaveh.png', cast: '1' });
+        expect(bind('Alhaitham')).toEqual({ name: 'Alhaitham', char: 'Alhaitham', avatar: 'Alhaitham.png', cast: '1' });
+        // An alias means its member.
+        expect(bind('Haitham')).toEqual({ name: 'Haitham', char: 'Alhaitham', avatar: 'Alhaitham.png', cast: '1' });
+        // Case and surrounding spaces do not matter.
+        expect(bind(' kAVEH ')).toMatchObject({ char: 'Kaveh', avatar: 'Kaveh.png', cast: '1' });
+        expect(bind('HAITHAM')).toMatchObject({ char: 'Alhaitham', avatar: 'Alhaitham.png' });
+    });
+
+    test('uses the solo card Display name and {{char}} name it links to', () => {
+        const lady = { name: 'Lady Kaveh', avatar: 'Lady Kaveh.png', data: { nickname: 'Kaveh' } };
+        const open = withCast(dual, [{ name: 'Kaveh', avatar: 'Lady Kaveh.png' }]);
+        expect(bind('Kaveh', open, [open, lady])).toEqual({ name: 'Kaveh', char: 'Lady Kaveh', avatar: 'Lady Kaveh.png', nickname: 'Kaveh', cast: '1' });
+    });
+
+    test('keeps names outside the cast on their own cards', () => {
+        expect(bind('Tighnari')).toEqual({ name: 'Tighnari', char: 'Tighnari', avatar: 'Tighnari.png' });
+        // The dual card's own name still shows the dual card.
+        expect(bind('Kaveh+%26+Alhaitham')).toEqual({ name: 'Kaveh & Alhaitham', char: 'Kaveh & Alhaitham', avatar: 'Kaveh & Alhaitham.png' });
+        // An unknown name stays bound to the open card, which the server refuses for a name it does not hold.
+        expect(bind('Dehya')).toEqual({ name: 'Dehya', char: 'Kaveh & Alhaitham', avatar: 'Kaveh & Alhaitham.png' });
+    });
+
+    test('shows no portrait for a member whose linked solo card was deleted', () => {
+        const open = withCast(dual, [{ name: 'Kaveh', avatar: 'Kaveh (deleted).png' }, { name: 'Alhaitham', avatar: 'Alhaitham.png' }]);
+        expect(bind('Kaveh', open, [open, alhaitham, tighnari])).toEqual({ name: 'Kaveh', char: 'Kaveh', cast: '1' });
+        // A stale avatar from an earlier bind is dropped too.
+        const stale = bindPortraitUrls(portrait('Kaveh').replace('{{char}}', 'Kaveh+%26+Alhaitham&amp;avatar=Kaveh+%26+Alhaitham.png'), open, [open, alhaitham]);
+        expect(params(stale)).toEqual({ name: 'Kaveh', char: 'Kaveh', cast: '1' });
+    });
+
+    test('never gives an unlinked member the open card portrait', () => {
+        const open = withCast(dual, [{ name: 'Kaveh' }, { name: 'Alhaitham', aliases: ['Haitham'] }]);
+        // No solo card is called Kaveh, so no portrait rather than the dual card's.
+        expect(bind('Kaveh', open, [open, tighnari])).toEqual({ name: 'Kaveh', char: 'Kaveh', cast: '1' });
+        expect(bind('Kaveh', open, null)).toEqual({ name: 'Kaveh', char: 'Kaveh', cast: '1' });
+        // A solo card with exactly the member's name is found.
+        expect(bind('Haitham', open, [open, alhaitham])).toEqual({ name: 'Haitham', char: 'Alhaitham', avatar: 'Alhaitham.png', cast: '1' });
+    });
+
+    test('lets a card actually called a shared word keep its portrait', () => {
+        const lee = { name: 'Lee', avatar: 'Lee.png' };
+        const open = withCast({ name: 'Mira Lee & Kris', avatar: 'Mira Lee & Kris.png' }, [{ name: 'Mira Lee' }, { name: 'Kris', avatar: 'Kris.png' }]);
+        expect(bind('Lee', open, [open, lee])).toEqual({ name: 'Lee', char: 'Lee', avatar: 'Lee.png' });
+        // Without such a card the whole word still means the member.
+        expect(bind('Lee', open, [open])).toEqual({ name: 'Lee', char: 'Mira Lee', cast: '1' });
+        expect(bind('Mira Lee', open, [open, lee])).toEqual({ name: 'Mira Lee', char: 'Mira Lee', cast: '1' });
+    });
+
+    test('rebinds a URL bound for a cast member once the cast is gone', () => {
+        const bound = bindPortraitUrls(portrait('Kaveh'), dual, library);
+        const plain = { name: 'Kaveh & Alhaitham', avatar: 'Kaveh & Alhaitham.png' };
+        expect(params(bindPortraitUrls(bound, plain, [plain, kaveh]))).toEqual({ name: 'Kaveh', char: 'Kaveh & Alhaitham', avatar: 'Kaveh & Alhaitham.png' });
+        expect(bindPortraitUrls(bound, dual, library)).toBe(bound);
+    });
+
+    test('leaves cards without a cast as they were', () => {
+        const mira = { name: 'Mira', avatar: 'Mira.png' };
+        const open = { name: 'Mira Lee (Singer)', avatar: 'Mira Lee.png', data: { extensions: { neconyan_cast: { version: 1, members: [] } } } };
+        expect(bind('Mira', open, [mira])).toEqual({ name: 'Mira', char: 'Mira Lee (Singer)', avatar: 'Mira Lee.png' });
+        // A cast from a newer app version reads as no cast.
+        const future = { ...open, data: { extensions: { neconyan_cast: { version: 2, members: [{ name: 'Mira', avatar: 'Mira.png' }] } } } };
+        expect(bind('Mira', future, [mira])).toEqual({ name: 'Mira', char: 'Mira Lee (Singer)', avatar: 'Mira Lee.png' });
+    });
+
+    test('binds members of a group chat by the library when no card is open', () => {
+        // In a group the main chat has no open card, so each name finds its own card.
+        expect(bind('Kaveh', null)).toEqual({ name: 'Kaveh', char: 'Kaveh', avatar: 'Kaveh.png' });
+        expect(bind('Kaveh+%26+Alhaitham', null)).toEqual({ name: 'Kaveh & Alhaitham', char: 'Kaveh & Alhaitham', avatar: 'Kaveh & Alhaitham.png' });
+        // A Companion card drawn for the dual card speaking in the group uses its cast.
+        expect(bind('Haitham', dual)).toMatchObject({ char: 'Alhaitham', avatar: 'Alhaitham.png', cast: '1' });
+    });
+
+    test('finds the card with a cast that sent a group message', () => {
+        expect(findCastSpeaker({ name: 'Kaveh & Alhaitham', original_avatar: dual.avatar }, library)).toBe(dual);
+        // Cards without a cast, user and system messages, and unknown or missing senders keep the library lookup.
+        expect(findCastSpeaker({ name: 'Tighnari', original_avatar: tighnari.avatar }, library)).toBeNull();
+        expect(findCastSpeaker({ is_user: true, original_avatar: dual.avatar }, library)).toBeNull();
+        expect(findCastSpeaker({ is_system: true, original_avatar: dual.avatar }, library)).toBeNull();
+        expect(findCastSpeaker({ original_avatar: 'Gone.png' }, library)).toBeNull();
+        expect(findCastSpeaker({ name: 'Kaveh & Alhaitham' }, library)).toBeNull();
+        expect(findCastSpeaker(undefined, library)).toBeNull();
+        expect(findCastSpeaker({ original_avatar: dual.avatar }, undefined)).toBeNull();
     });
 });
