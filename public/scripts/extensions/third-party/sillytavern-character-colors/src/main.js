@@ -2,6 +2,7 @@
 import { clearDomCache } from './attribution.js';
 import { destroyGradientAnimationController } from './animation-controller.js';
 import { scanAllMessages, stripColorBlocksFromDisplay, syncDialogueCounts } from './color-blocks.js';
+import { loadCastSoloCards, seedCastColorsForActiveCard } from './cast-color-sync.js';
 import { deleteCharacterKeys } from './character-operations.js';
 import { setupContextMenu } from './context-menu.js';
 import { DOM_RETRY_REFRESH_DELAYS, POST_MUTATION_DOM_REPAIR_DELAY_MS, clearDecoratedWatchers, clearDialogueCountCache, clearSessionAttributionVerifications, decorateAllMessages, reconcileMessageQuoteOverridesAfterDeletion, scheduleDomRefreshSeries, scheduleDomSettleRefresh, scheduleMessageDomRepair, setupChatObserver, setupChatRootObserver, startDomHealthCheck, stopDomHealthCheck, undecorateAllMessages } from './dom-engine.js';
@@ -28,6 +29,7 @@ let loudGenerationActive = false;
 let impersonateGenerationActive = false;
 let automaticRuntimeActive = false;
 let enabledStorageInitialized = false;
+let castSeedCharKey = null;
 let regexInstallTimer = null;
 let resolveRegexInstall = null;
 let dialogueColorsMacroRegistered = false;
@@ -195,6 +197,42 @@ export function resetDialogueCountsForNewChat() {
     } else if (changed) updateCharList();
 }
 
+// Cast members take their solo cards' colours only after the card's own saved colours are in,
+// so a colour the card already has for a member is never replaced. Returns the keys seeded now.
+function seedCastColorsAfterCardLoad(cardLoad, charKey) {
+    const isCurrent = () => settings.enabled && getCharKey() === charKey;
+    const applyLateSeed = () => {
+        const result = seedCastColorsForActiveCard({ live: true });
+        if (result.changed) {
+            updateCharList();
+            injectPrompt();
+            repaintDomAfterCharacterDataChange(0);
+        }
+        return result;
+    };
+    // The character list only carries shallow cards, so a solo card's own saved colours
+    // arrive with a separate read; members wait for it instead of taking a fallback colour.
+    const loadPendingSoloCards = result => {
+        if (!result?.pending) return;
+        loadCastSoloCards()
+            .then(loaded => {
+                if (loaded && isCurrent()) applyLateSeed();
+            })
+            .catch(error => console.error('[Dialogue Colors] Cast solo cards failed to load:', error));
+    };
+    if (!cardLoad || typeof cardLoad.then !== 'function') {
+        const result = seedCastColorsForActiveCard();
+        loadPendingSoloCards(result);
+        return result.seededKeys;
+    }
+    cardLoad
+        .then(() => {
+            if (isCurrent()) loadPendingSoloCards(applyLateSeed());
+        })
+        .catch(error => console.error('[Dialogue Colors] Cast colour seeding failed:', error));
+    return [];
+}
+
 export function handleChatChanged() {
     cancelPendingNewMessageWork();
     loudGenerationActive = false;
@@ -222,16 +260,24 @@ export function handleChatChanged() {
     stopDomHealthCheck();
     clearDecoratedWatchers();
     const currentCharKey = getCharKey();
+    let castSeededKeys = [];
+    let cardLoad = null;
     if (currentCharKey !== lastCharKey) {
         expandedCharacterRows.clear();
         setSwapMode(null);
         loadData();
         if (!Object.keys(characterColors).length && !Object.keys(groupProfiles).length) {
-            tryLoadFromCard({ colorsOnly: true });
+            cardLoad = tryLoadFromCard({ colorsOnly: true });
         }
         setLastCharKey(currentCharKey);
         setLastProcessedMessageSignature('');
         syncUIWithSettings();
+    }
+    // Startup loads the colour table before the first chat opens, so the key check above can
+    // be skipped for the first card; cast seeding keeps its own record of the card it last saw.
+    if (castSeedCharKey !== currentCharKey) {
+        castSeedCharKey = currentCharKey;
+        castSeededKeys = seedCastColorsAfterCardLoad(cardLoad, currentCharKey);
     }
     // A bare reconcileMessageQuoteOverridesAfterDeletion() is reserved for an
     // actual deletion; activation must not discard ambiguous ID-less records.
@@ -283,9 +329,10 @@ export function handleChatChanged() {
         scheduleDomSettleRefresh(DOM_RETRY_REFRESH_DELAYS);
         scheduleCustomFontRefresh(0);
     }, 250);
+    // Colours seeded from solo cards are not a reason to skip the first scan of a new chat.
     const shouldInitialScan = settings.enabled
         && settings.autoScanOnLoad !== false
-        && !Object.keys(characterColors).length;
+        && Object.keys(characterColors).every(key => castSeededKeys.includes(key));
     if (shouldInitialScan) {
         setTimeout(() => {
             if (!settings.enabled || settings.autoScanOnLoad === false) return;

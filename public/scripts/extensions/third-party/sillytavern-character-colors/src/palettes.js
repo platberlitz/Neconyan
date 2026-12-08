@@ -16,6 +16,7 @@ import { characterColors, expandedCharacterRows, groupProfiles, setCharacterColo
 import { getAutoSyncRecord, isPlainObject, persistLocalModuleChange, saveData, saveGlobalSettingsSnapshot } from './storage.js';
 import { ASSIGNED_COLOR_MIN_DELTA_E, VALID_STYLES, colorDistance, formatConflictRepairToast, hexToHsl, hslToHex, normalizeAliases, normalizeCharacterEntry, normalizeEntryGradientGenerator, normalizeGoogleFontName, normalizeHexColor, toast } from './utils.js';
 import { getCharacterNames } from '../../../../character-names.js';
+import { getCastLookupNames } from '../../../../character-cast.js';
 
 export const COLOR_THEMES = {
     pastel: [[340, 70, 75], [200, 70, 75], [120, 50, 70], [45, 80, 70], [280, 60, 75], [170, 60, 70], [20, 80, 75], [240, 60, 75]],
@@ -1752,6 +1753,7 @@ function getCurrentGroupCharacterNames(context) {
         for (const name of cardNames.length ? cardNames : [memberName || character?.name]) {
             if (name) names.push(name);
         }
+        names.push(...getCastLookupNames(character));
     }
     return names;
 }
@@ -1779,6 +1781,7 @@ function isPrimaryConversationIdentity(name) {
             context?.name1,
             context?.name2,
             currentCharacter?.name,
+            ...getCastLookupNames(currentCharacter),
             ...getCurrentGroupCharacterNames(context),
         ].map(value => String(value ?? '').trim().toLowerCase()).filter(Boolean);
         return primaryNames.includes(normalizedName);
@@ -1789,11 +1792,16 @@ function isPrimaryConversationIdentity(name) {
 
 // The character the card is for: the solo card's own name, or every member of a group.
 // Each card answers to both its Display name and its {{char}} name, so dialogue written
-// under either is recognised. Persona and the conversation names are deliberately not in here.
+// under either is recognised. A card with a cast also answers to each member's name and
+// aliases. Persona and the conversation names are deliberately not in here.
 export function getCardCharacterNames(context = getContext()) {
     try {
         const currentCharacter = context?.characters?.[context?.characterId];
-        return [...new Set([...getCharacterNames(currentCharacter), ...getCurrentGroupCharacterNames(context)])]
+        return [...new Set([
+            ...getCharacterNames(currentCharacter),
+            ...getCastLookupNames(currentCharacter),
+            ...getCurrentGroupCharacterNames(context),
+        ])]
             .map(value => String(value ?? '').trim())
             .filter(Boolean);
     } catch {

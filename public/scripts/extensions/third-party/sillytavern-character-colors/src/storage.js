@@ -18,6 +18,7 @@ import { analyzeStylePackEnvelopeSource, digestStylePackEnvelope, normalizeStyle
 import { refreshGradientPresetControls, syncUIWithSettings, updateCharList } from './ui.js';
 import { hexToHsl, hslToHex, normalizeBoolean, normalizeCharacterColors, normalizeCharacterEntry, normalizeEntryGradientGenerator, normalizeHexColor, toast } from './utils.js';
 import { normalizeAttributionVerifyPasses } from './verify-consensus.js';
+import { sanitizeStorageKeyComponent } from './storage-keys.js';
 
 const ORDINARY_IMPORT_LIMITS = Object.freeze({
     maxBytes: 1024 * 1024,
@@ -1784,24 +1785,7 @@ export function getLegacyCharKey() {
     } catch { return null; }
 }
 
-function hashStorageKeyComponent(value) {
-    let hash = 2166136261;
-    for (let index = 0; index < value.length; index++) {
-        hash ^= value.charCodeAt(index);
-        hash = Math.imul(hash, 16777619);
-    }
-    return (hash >>> 0).toString(36);
-}
-
-export function sanitizeStorageKeyComponent(value, fallback = 'default') {
-    const safeFallback = String(fallback || 'default').replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^[_\.]+|[_\.]+$/g, '') || 'default';
-    const raw = String(value ?? '').trim();
-    if (!raw) return safeFallback;
-    let sanitized = raw.normalize('NFKC').replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^[_\.]+|[_\.]+$/g, '');
-    if (!sanitized) sanitized = safeFallback;
-    if (sanitized === raw && sanitized.length <= 96) return sanitized;
-    return `${sanitized.slice(0, 80)}_${hashStorageKeyComponent(raw)}`;
-}
+export { sanitizeStorageKeyComponent };
 
 function getStringOrNumberId(value) {
     if (typeof value === 'string') return value.trim() || null;
@@ -4918,7 +4902,7 @@ function applyImportedSettings(importedSettings, activeScope) {
     settings.colorStorageScope = activeScope;
 }
 
-function normalizeImportedColorsForApply(colors, colorSchemaVersion) {
+export function normalizeImportedColorsForApply(colors, colorSchemaVersion) {
     const parsedVersion = Number(colorSchemaVersion);
     if (Number.isFinite(parsedVersion) && parsedVersion > COLOR_SCHEMA_VERSION) {
         assertSupportedSchemaVersion({ version: parsedVersion });
