@@ -106,6 +106,7 @@
 - PR #1165 (2026-12-08) `fix(roleplay): evaluate setvar prompts first on server replies`
 - PR #1166 (2026-12-08) `feat(notebooks): allow deleting notebooks`
 - PR #1167 (2026-12-08) `feat(agents): add Trope Guard anti-trope companion`
+- PR #1168 (2026-12-08) `docs(changelog): record direct staging commits`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
