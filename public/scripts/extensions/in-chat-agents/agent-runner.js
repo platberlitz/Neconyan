@@ -61,7 +61,14 @@ import { isKimiK3Model } from '../../openai-model-capabilities.js';
 import { isGenerationLengthFinish } from '../../generation-request-controls.js';
 import { resolveExpressionsAgentProfile } from '../expressions/expressions-agent-utils.js';
 import { buildFallbackPromptText, extractProfileResponseText } from './llm-utils.js';
-import { buildPromptTransformRecentChat } from './prompt-transform-context.js';
+import {
+    buildPromptTransformCharacterContext,
+    buildPromptTransformRecentChat,
+    formatPromptTransformCharacterContext,
+    resolveCharacterContextNames,
+    shouldIncludePromptTransformCharacterContext,
+} from './prompt-transform-context.js';
+import { characterMatchesName } from '../../character-names.js';
 import { getTrackerRepairConnectionProfile, getTrackerRepairTimeoutMs, isTrackerRepairRunAgent, markTrackerRepairRunAgent } from './tracker-repair-run.js';
 import { buildAgentContextMacros, captureGroupCards, capturePresetPrompts, captureSecretsTrackerState, captureTrackerState, getPreparedActiveLore, getPreparedMewmoryContext, getPreparedPresetPrompts, PRESET_PROMPTS_MACRO, SECRETS_TRACKER_MACRO, setPreparedActiveLore, setPreparedPresetPrompts, TRACKER_STATE_MACRO, usesAgentMacro, usesGroupCardsMacro } from './agent-context-macros.js';
 import { buildContinuityCorrectionsText, CONTINUITY_CORRECTIONS_MACRO, CONTINUITY_NOTES_MACRO, continuityCorrectionsFromRuns, latestContinuityNotes } from './continuity-link.js';
@@ -3577,7 +3584,57 @@ function getPromptTransformRecentChat(agent, message, messageIndex) {
         { skipUserMessages: Boolean(agent?.postProcess?.promptTransformSkipUserMessages) });
 }
 
-function buildPromptTransformMessages(agentPrompt, messageText, assistantName, generationType, mode, recentChat = '') {
+function findPromptTransformSpeakerCard(context, message) {
+    const characters = Array.isArray(context?.characters) ? context.characters : [];
+    const avatar = String(message?.original_avatar ?? '').trim();
+    const byAvatar = avatar ? characters.find(character => character?.avatar === avatar) : null;
+    if (byAvatar) return byAvatar;
+    if (context?.groupId !== undefined && context?.groupId !== null && context?.groupId !== '') {
+        const group = (Array.isArray(context.groups) ? context.groups : []).find(item => String(item?.id) === String(context.groupId));
+        const members = new Set(Array.isArray(group?.members) ? group.members : []);
+        const name = String(message?.name ?? '').trim();
+        return name ? characters.find(character => members.has(character?.avatar) && characterMatchesName(character, name)) ?? null : null;
+    }
+    return characters[Number(context?.characterId)] ?? null;
+}
+
+function getCharacterCardTexts(character) {
+    return [character?.description ?? character?.data?.description, character?.personality ?? character?.data?.personality];
+}
+
+/**
+ * The speaker's species notes for a Proofreader rewrite, read from that speaker's own card. A group reply never reads
+ * the combined group card fields or {{description}}, which follow the open character rather than the speaker.
+ */
+function getPromptTransformCharacterContext(agent, message, generationType, mode) {
+    if (!shouldIncludePromptTransformCharacterContext(agent, { mode, generationType })) return '';
+    try {
+        const context = getContext();
+        const userName = getUserMessageName();
+        const persona = { name: userName, label: 'user persona', texts: [context?.powerUserSettings?.persona_description] };
+        const inGroup = context?.groupId !== undefined && context?.groupId !== null && context?.groupId !== '';
+        let sources;
+        let charName;
+        if (isImpersonateGenerationType(generationType) || message?.is_user) {
+            const partner = inGroup ? null : context?.characters?.[Number(context?.characterId)] ?? null;
+            charName = String(partner?.name ?? '').trim();
+            persona.label = 'speaker, user persona';
+            sources = [persona, partner && { name: charName, label: 'character', texts: getCharacterCardTexts(partner) }];
+        } else {
+            const card = findPromptTransformSpeakerCard(context, message);
+            if (!card) return '';
+            charName = String(card.name ?? message?.name ?? '').trim();
+            sources = [{ name: String(message?.name ?? '').trim() || charName, label: 'speaker', texts: getCharacterCardTexts(card) }, persona];
+        }
+        return formatPromptTransformCharacterContext(buildPromptTransformCharacterContext(sources.filter(Boolean), {
+            resolve: text => resolveCharacterContextNames(text, { char: charName, user: userName }),
+        }));
+    } catch {
+        return '';
+    }
+}
+
+function buildPromptTransformMessages(agentPrompt, messageText, assistantName, generationType, mode, recentChat = '', characterContext = '') {
     const isImpersonate = isImpersonateGenerationType(generationType);
     const isCompanionOutput = normalizeGenerationType(generationType) === COMPANION_OUTPUT_GENERATION_TYPE;
     const targetLabel = isImpersonate
@@ -3611,7 +3668,7 @@ function buildPromptTransformMessages(agentPrompt, messageText, assistantName, g
         },
         {
             role: 'user',
-            content: `Assistant name: ${assistantName || 'Assistant'}\nGeneration type: ${generationType}\n\n${recentChatSection}${responseLabel}:\n<assistant_response>\n${currentAssistantResponse}\n</assistant_response>`,
+            content: `Assistant name: ${assistantName || 'Assistant'}\nGeneration type: ${generationType}\n\n${recentChatSection}${characterContext}${responseLabel}:\n<assistant_response>\n${currentAssistantResponse}\n</assistant_response>`,
         },
     ];
 }
@@ -4476,6 +4533,7 @@ async function runPromptTransformAgentRequest(agent, message, generationType, me
             normalizedGenerationType,
             promptTransformMode,
             getPromptTransformRecentChat(agent, message, options.recentChatEndIndex ?? messageIndex),
+            getPromptTransformCharacterContext(agent, message, normalizedGenerationType, promptTransformMode),
         ));
         const progressToast = options.progressToast ?? null;
         const runningToast = showNotifications && !progressToast

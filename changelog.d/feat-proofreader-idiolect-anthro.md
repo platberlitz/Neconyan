@@ -1,0 +1,1 @@
+**Proofreader** now swaps stock flustered lines such as 'don't make it weird' for wording that fits the character, and fixes demihuman and anthro tails and other animal traits that move in ways the species or the characters' positions can't allow, such as a cat wagging its tail happily, checking the species on the character and persona cards.

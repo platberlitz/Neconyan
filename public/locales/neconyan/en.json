@@ -27362,6 +27362,7 @@
   "Length Trimmer": "Length Trimmer",
   "Trim replies to the length you set, cutting padding before anything that matters": "Trim replies to the length you set, cutting padding before anything that matters",
   "Line-edit every reply against 30 rules, replacing echoes and stock beats while keeping dialogue coherent": "Line-edit every reply against 30 rules, replacing echoes and stock beats while keeping dialogue coherent",
+  "Line-edit every reply against 32 rules, replacing echoes and stock beats while keeping dialogue coherent": "Line-edit every reply against 32 rules, replacing echoes and stock beats while keeping dialogue coherent",
   "Translator": "Translator",
   "Translate every reply into the language you choose, after the other rewrites finish": "Translate every reply into the language you choose, after the other rewrites finish",
   "HTML Toggle": "HTML Toggle",

@@ -1419,8 +1419,29 @@ describe('in-chat agent bundled templates', () => {
         expect(proofreader.prompt).toContain('# Formatting Pass');
         expect(proofreader.prompt).toContain('rejoin it as ONE quotation');
         expect(proofreader.prompt).toContain('Did the Formatting Pass leave no gaps');
-        expect(proofreader.prompt).not.toContain('29 rules');
-        expect(proofreader.prompt).toContain('30. Handover endings');
+        expect(proofreader.prompt).not.toContain('30 rules');
+        expect(proofreader.prompt).toContain('Apply all 32 rules');
+        expect(proofreader.prompt).toContain('Have all 32 rules been applied?');
+        expect(proofreader.prompt).toContain('32. Handover endings');
+        expect(proofreader.description).toContain('32 rules');
+        expect(proofreader.description).not.toContain('30 rules');
+    });
+
+    test('Proofreader gives flustered lines character-specific wording and keeps animal traits anatomically possible', () => {
+        const proofreader = readTemplate('proofreader.json');
+        const dialogue = proofreader.prompt.slice(proofreader.prompt.indexOf('## Dialogue'), proofreader.prompt.indexOf('## Action and Body'));
+        const actionAndBody = proofreader.prompt.slice(proofreader.prompt.indexOf('## Action and Body'), proofreader.prompt.indexOf('## Description'));
+
+        expect(dialogue).toContain('8. Generic flustered lines any character could say (\'Don\'t make it weird\'');
+        expect(dialogue).toContain('wording specific to this character\'s voice');
+        expect(actionAndBody).toContain('16. Animal traits on demihuman or anthro characters that contradict the species or the scene');
+        expect(actionAndBody).toContain('a cat wagging its tail happily');
+        expect(actionAndBody).toContain('a bunny\'s short tail wrapping a wrist');
+        expect(actionAndBody).toContain('the characters\' current positions');
+        expect(actionAndBody).toContain('never another species\' motion or a longer tail');
+        expect(actionAndBody).toContain('never wagging, swinging or thumping');
+        expect(actionAndBody).toContain('a bunny\'s short tail only twitches or flicks, never curling or lying along a surface');
+        expect(proofreader.prompt).toContain('17. Generic atmosphere');
     });
 
     test('Friction Keeper leaves tracker blocks and tags untouched', () => {
