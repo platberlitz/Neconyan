@@ -19,6 +19,7 @@ function runtime() {
         buildTrackerFallbackKit: () => ({ usedFallback: true }), buildCompanionFallbackKit: () => ({ usedFallback: true }),
         extractJsonObject: text => text, normalizeTrackerKitResponse: value => value, normalizeCompanionKitResponse: value => value,
         buildAgentFromTemplate: template => structuredClone(template),
+        CHATROOM_TEMPLATE_ID: 'tpl-chatroom-companion',
     });
     vm.runInContext(code, context);
     return { context, request };
@@ -70,4 +71,26 @@ test('reset restores all template defaults and keeps the explicitly preserved ch
     expect(result).toEqual({ ...original, ...template, id: 'copy', phaseLocked: false });
     expect(original.conditions.probability).toBe(0);
     expect(result.settings).not.toBe(original.settings);
+});
+
+test('reset clears Chatroom per-site prompt overrides while keeping active style and custom styles', () => {
+    const { context } = runtime();
+    const original = {
+        id: 'tpl-chatroom-companion',
+        templateId: 'tpl-chatroom-companion',
+        version: 4,
+        enabled: true,
+        favorite: false,
+        phaseLocked: true,
+        settings: {
+            chatroomStyle: 'reddit',
+            chatroomSitePrompts: { reddit: 'Custom reddit override' },
+            chatroomCustomStyleItems: [{ name: 'Radio', prompt: 'Late night hosts.' }],
+        },
+    };
+    const template = { id: 'tpl-chatroom-companion', version: 4, prompt: 'Default base prompt' };
+    const result = context.buildResetAgentFromTemplate(original, template);
+    expect(result.settings.chatroomSitePrompts).toBeUndefined();
+    expect(result.settings.chatroomStyle).toBe('reddit');
+    expect(result.settings.chatroomCustomStyleItems).toEqual([{ name: 'Radio', prompt: 'Late night hosts.' }]);
 });

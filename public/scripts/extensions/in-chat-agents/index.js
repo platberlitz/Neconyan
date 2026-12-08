@@ -9,6 +9,27 @@ import { debounce_timeout } from '../../constants.js';
 import { getStringHash } from '../../macro-primitives.js';
 import { getPlotCompassIdentity } from './companion/plot-compass-context.js';
 import { setPlotCompassObjectives } from './companion/companion-shared.js';
+import {
+    CHATROOM_BUILTIN_STYLES,
+    CHATROOM_CUSTOM_STYLE_VALUE,
+    CHATROOM_CUSTOM_STYLES_MAX_ITEMS,
+    getChatroomBuiltinStyle,
+    getChatroomCustomStyleEntries,
+    getChatroomCustomStylesSetting,
+    getCustomizedChatroomSiteIds,
+    getDefaultChatroomSitePrompt,
+    getEffectiveChatroomSitePrompt,
+    isChatroomSitePromptCustomized,
+    normalizeChatroomCustomStyleItems,
+    normalizeChatroomCustomStyleName,
+    normalizeChatroomCustomStylePrompt,
+    normalizeChatroomCustomStylesText,
+    normalizeChatroomSitePromptText,
+    normalizeChatroomSitePrompts,
+    normalizeChatroomStyle,
+    parseChatroomCustomStylesText,
+    serializeChatroomCustomStylesText,
+} from './companion/chatroom-styles.js';
 import { buildPlotCompassControls, readPlotCompassControls } from './companion/plot-compass-controls.js';
 import { planMissingPlotCompassScripts } from './companion/plot-compass-regex-migration.js';
 import { composeCatalogueRevision, markAgentLibraryStartupSettled } from './library-startup.js';
@@ -887,10 +908,6 @@ const DIRECTORS_COMMENTARY_TEMPLATE_ID = 'tpl-directors-commentary-companion';
 const PLOT_COMPASS_TEMPLATE_ID = 'tpl-plot-compass-companion';
 const LEVEL_UP_COMPANION_TEMPLATE_ID = 'tpl-level-up-companion';
 const USER_BASED_STATS_TEMPLATE_ID = 'tpl-user-based-stats-generator';
-const CHATROOM_CUSTOM_STYLE_VALUE = 'custom';
-const CHATROOM_CUSTOM_STYLES_MAX_CHARS = 6000;
-const CHATROOM_CUSTOM_STYLE_NAME_MAX_CHARS = 80;
-const CHATROOM_CUSTOM_STYLE_PROMPT_MAX_CHARS = 2000;
 const CHATROOM_EXTRA_CHARACTER_LIMIT = 12;
 const CHATROOM_EXTRA_CHARACTER_AVATAR_MAX_CHARS = 256;
 const DIRECTOR_COMMENTARY_CUSTOM_VOICE_VALUE = 'custom';
@@ -898,18 +915,6 @@ const DIRECTOR_COMMENTARY_CUSTOM_VOICES_MAX_CHARS = 6000;
 const DIRECTOR_COMMENTARY_CUSTOM_VOICE_NAME_MAX_CHARS = 80;
 const DIRECTOR_COMMENTARY_CUSTOM_VOICE_PROMPT_MAX_CHARS = 2000;
 const LEVEL_UP_STATS_CONTEXT_LINKS_VERSION = 2;
-const CHATROOM_STYLE_VALUES = Object.freeze([
-    'mixed',
-    'in-world',
-    'discord/twitch',
-    'twitter/x',
-    'reddit',
-    'ao3/wattpad',
-    'newsroom',
-    'thread-board/4chan',
-    'infomercial',
-    CHATROOM_CUSTOM_STYLE_VALUE,
-]);
 const DIRECTOR_COMMENTARY_VOICE_VALUES = Object.freeze([
     'active',
     'conspiratorial-absurdity',
@@ -939,52 +944,6 @@ const BUNDLED_PROMPT_TRANSFORM_IMPERSONATE_TEMPLATE_IDS = new Set([
 ]);
 const CYOA_CHOICES_TEMPLATE_ID = 'tpl-cyoa-choices';
 const CYOA_CHOICES_EMPTY_ROW_CLEANUP_SCRIPT_ID = '9fa2958c-215f-4fef-9a3e-804c0846f4fb';
-
-function normalizeChatroomStyle(value = '') {
-    const normalized = String(value ?? '').trim().toLowerCase();
-    return CHATROOM_STYLE_VALUES.includes(normalized) ? normalized : 'mixed';
-}
-
-function normalizeChatroomCustomStyles(value = '') {
-    return String(value ?? '')
-        .replace(/\r\n?/g, '\n')
-        .split('\n')
-        .map(line => line.trim())
-        .filter(Boolean)
-        .join('\n')
-        .slice(0, CHATROOM_CUSTOM_STYLES_MAX_CHARS);
-}
-
-function normalizeChatroomCustomStyleName(value = '') {
-    return String(value ?? '').trim().slice(0, CHATROOM_CUSTOM_STYLE_NAME_MAX_CHARS);
-}
-
-function parseChatroomCustomStyles(value = '') {
-    const seenNames = new Set();
-    return normalizeChatroomCustomStyles(value)
-        .split('\n')
-        .map(line => {
-            const separatorIndex = line.indexOf(':');
-            if (separatorIndex <= 0) return null;
-
-            const name = normalizeChatroomCustomStyleName(line.slice(0, separatorIndex));
-            const prompt = line.slice(separatorIndex + 1).trim().slice(0, CHATROOM_CUSTOM_STYLE_PROMPT_MAX_CHARS);
-            const normalizedName = name.toLowerCase();
-
-            if (!name || !prompt || seenNames.has(normalizedName)) return null;
-            seenNames.add(normalizedName);
-            return { name, prompt };
-        })
-        .filter(Boolean);
-}
-
-function getChatroomCustomStylesSetting(settings = {}) {
-    const customStyles = normalizeChatroomCustomStyles(settings?.chatroomCustomStyles);
-    if (customStyles) return customStyles;
-
-    const legacyCustomStyle = String(settings?.chatroomCustomStyle ?? '').trim();
-    return legacyCustomStyle ? normalizeChatroomCustomStyles(`Custom: ${legacyCustomStyle}`) : '';
-}
 
 function normalizeChatroomExtraCharacterAvatars(value = []) {
     const rawValues = Array.isArray(value)
@@ -2156,6 +2115,10 @@ function buildUpdatedAgentFromTemplate(agent, template) {
 }
 
 function buildResetAgentFromTemplate(agent, template) {
+    const resetSettings = structuredClone(agent.settings ?? {});
+    if (String(template?.id ?? agent?.sourceTemplateId ?? '').trim() === CHATROOM_TEMPLATE_ID) {
+        delete resetSettings.chatroomSitePrompts;
+    }
     return {
         ...agent,
         ...buildAgentFromTemplate(template),
@@ -2164,7 +2127,7 @@ function buildResetAgentFromTemplate(agent, template) {
         favorite: agent.favorite,
         connectionProfile: agent.connectionProfile,
         modelOverride: agent.modelOverride,
-        settings: structuredClone(agent.settings ?? {}),
+        settings: resetSettings,
         phaseLocked: false,
     };
 }
@@ -4413,8 +4376,18 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
     editorEl.find('#ica--editor-companion-sendContextToCompanions').prop('checked', companion.sendContextToCompanions);
     editorEl.find('#ica--editor-companion-waitForDependencies').prop('checked', companion.waitForDependencies);
     editorEl.find('#ica--editor-companion-rawPrompt').prop('checked', companion.rawPrompt);
-    editorEl.find('#ica--editor-chatroom-style').val(normalizeChatroomStyle(agent.settings?.chatroomStyle));
+    const initialChatroomStyle = normalizeChatroomStyle(agent.settings?.chatroomStyle);
+    editorEl.find('#ica--editor-chatroom-style').val(initialChatroomStyle);
+    let editorChatroomSitePrompts = normalizeChatroomSitePrompts(agent.settings?.chatroomSitePrompts);
+    let activeInspectedSiteId = initialChatroomStyle === CHATROOM_CUSTOM_STYLE_VALUE ? 'mixed' : initialChatroomStyle;
     const savedChatroomCustomStyleName = normalizeChatroomCustomStyleName(agent.settings?.chatroomCustomStyleName);
+    let editorChatroomCustomItems = getChatroomCustomStyleEntries(agent.settings).map(item => ({ ...item }));
+    let selectedCustomStyleIndex = editorChatroomCustomItems.findIndex(
+        item => item.name.toLowerCase() === savedChatroomCustomStyleName.toLowerCase(),
+    );
+    if (selectedCustomStyleIndex < 0 && editorChatroomCustomItems.length > 0) {
+        selectedCustomStyleIndex = 0;
+    }
     editorEl.find('#ica--editor-chatroom-custom-styles').val(getChatroomCustomStylesSetting(agent.settings));
     const savedChatroomExtraCharacterAvatars = normalizeChatroomExtraCharacterAvatars(agent.settings?.chatroomExtraCharacterAvatars);
     editorEl.find('#ica--editor-director-voice').val(normalizeDirectorCommentaryVoice(agent.settings?.directorCommentaryVoice));
@@ -4610,10 +4583,72 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         nextTab.focus();
     });
 
-    function updateChatroomCustomStyleOptions() {
+    function renderChatroomSiteStudio({ syncTextarea = true } = {}) {
+        const activeStyle = normalizeChatroomStyle(editorEl.find('#ica--editor-chatroom-style').val());
+        if (!getChatroomBuiltinStyle(activeInspectedSiteId)) {
+            activeInspectedSiteId = 'mixed';
+        }
+
+        const draftSettings = { chatroomSitePrompts: editorChatroomSitePrompts };
+        const customizedIds = getCustomizedChatroomSiteIds(draftSettings);
+        const summaryEl = editorEl.find('#ica--chatroom-site-overrides-summary');
+        const summaryText = customizedIds.length === 0
+            ? 'All default'
+            : `${customizedIds.length} customised`;
+        if (summaryEl.text() !== summaryText) {
+            summaryEl.text(summaryText);
+        }
+        summaryEl.toggleClass('is-customized', customizedIds.length > 0);
+        editorEl.find('#ica--chatroom-site-reset-all').prop('disabled', customizedIds.length === 0);
+
+        const pillsEl = editorEl.find('#ica--chatroom-site-pills');
+        pillsEl.empty();
+        for (const site of CHATROOM_BUILTIN_STYLES) {
+            const selected = site.id === activeInspectedSiteId;
+            const active = site.id === activeStyle;
+            const customized = isChatroomSitePromptCustomized(draftSettings, site.id);
+            const pill = $('<button>')
+                .attr('type', 'button')
+                .attr('role', 'tab')
+                .attr('aria-selected', String(selected))
+                .attr('tabindex', selected ? '0' : '-1')
+                .attr('data-site-id', site.id)
+                .addClass('ica--chatroom-site-pill')
+                .toggleClass('is-selected', selected)
+                .toggleClass('is-active-style', active)
+                .toggleClass('is-customized', customized);
+
+            pill.append($('<span>').addClass('ica--chatroom-pill-label').text(site.label));
+            if (active) {
+                pill.append($('<span>').addClass('ica--chatroom-pill-tag').text('Active'));
+            }
+            if (customized) {
+                pill.append($('<span>').addClass('ica--chatroom-pill-dot').attr('title', 'Customised').attr('aria-hidden', 'true'));
+            }
+            pillsEl.append(pill);
+        }
+
+        const inspectedSite = getChatroomBuiltinStyle(activeInspectedSiteId) || CHATROOM_BUILTIN_STYLES[0];
+        const inspectedCustomized = isChatroomSitePromptCustomized(draftSettings, inspectedSite.id);
+        const inspectedIsActive = activeStyle === inspectedSite.id;
+        editorEl.find('#ica--chatroom-site-editor-title').text(inspectedSite.label);
+        editorEl.find('#ica--chatroom-site-editor-status')
+            .text(inspectedCustomized ? 'Customised' : 'Default')
+            .toggleClass('is-customized', inspectedCustomized);
+        editorEl.find('#ica--chatroom-site-editor-active-badge').prop('hidden', !inspectedIsActive);
+        editorEl.find('#ica--chatroom-site-set-active').prop('hidden', inspectedIsActive);
+        editorEl.find('#ica--chatroom-site-reset-one').prop('hidden', !inspectedCustomized);
+
+        if (syncTextarea) {
+            const effectivePrompt = getEffectiveChatroomSitePrompt(draftSettings, inspectedSite.id);
+            editorEl.find('#ica--editor-chatroom-site-prompt').val(effectivePrompt);
+        }
+    }
+
+    function updateChatroomCustomStyleOptions(preferredNameOverride = '') {
         const select = editorEl.find('#ica--editor-chatroom-custom-style-name');
-        const currentName = normalizeChatroomCustomStyleName(select.val());
-        const customStyles = parseChatroomCustomStyles(editorEl.find('#ica--editor-chatroom-custom-styles').val());
+        const currentName = normalizeChatroomCustomStyleName(preferredNameOverride || select.val());
+        const customStyles = normalizeChatroomCustomStyleItems(editorChatroomCustomItems);
 
         select.empty();
         if (!customStyles.length) {
@@ -4632,6 +4667,115 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
             select.append($('<option>').val(style.name).text(style.name).attr('data-i18n-ignore', ''));
         }
         select.val(preferredName);
+    }
+
+    function getChatroomCustomStyleIssues(items) {
+        const issues = [];
+        const seenNames = new Set();
+        items.forEach((item, index) => {
+            const trimmedName = normalizeChatroomCustomStyleName(item?.name);
+            const trimmedPrompt = normalizeChatroomCustomStylePrompt(item?.prompt);
+            if (!trimmedName) {
+                issues.push({ index, kind: 'missing-name' });
+                return;
+            }
+            const nameKey = trimmedName.toLowerCase();
+            if (seenNames.has(nameKey)) {
+                issues.push({ index, kind: 'duplicate-name' });
+                return;
+            }
+            seenNames.add(nameKey);
+            if (!trimmedPrompt) {
+                issues.push({ index, kind: 'missing-prompt' });
+            }
+        });
+        return issues;
+    }
+
+    function renderChatroomCustomStyleStudio({ syncInputs = true, skipBackingWrite = false, preferredActiveName = '' } = {}) {
+        if (selectedCustomStyleIndex >= editorChatroomCustomItems.length) {
+            selectedCustomStyleIndex = editorChatroomCustomItems.length - 1;
+        }
+        if (selectedCustomStyleIndex < 0 && editorChatroomCustomItems.length > 0) {
+            selectedCustomStyleIndex = 0;
+        }
+
+        if (!skipBackingWrite) {
+            editorEl.find('#ica--editor-chatroom-custom-styles').val(serializeChatroomCustomStylesText(editorChatroomCustomItems));
+        }
+
+        updateChatroomCustomStyleOptions(preferredActiveName);
+
+        const activeCustomName = normalizeChatroomCustomStyleName(editorEl.find('#ica--editor-chatroom-custom-style-name').val()).toLowerCase();
+        const count = editorChatroomCustomItems.length;
+        const atLimit = count >= CHATROOM_CUSTOM_STYLES_MAX_ITEMS;
+        editorEl.find('#ica--chatroom-custom-count').text(count === 1 ? '1 style' : `${count} styles`);
+        editorEl.find('#ica--chatroom-custom-add')
+            .prop('disabled', atLimit)
+            .attr('title', atLimit ? 'Maximum of 30 custom styles reached.' : '');
+
+        const issues = getChatroomCustomStyleIssues(editorChatroomCustomItems);
+        const issueByIndex = new Map(issues.map(issue => [issue.index, issue.kind]));
+
+        const listEl = editorEl.find('#ica--chatroom-custom-list');
+        const emptyEl = editorEl.find('#ica--chatroom-custom-empty');
+        const fieldsEl = editorEl.find('#ica--chatroom-custom-fields');
+
+        listEl.empty().prop('hidden', count === 0);
+        emptyEl.prop('hidden', count > 0);
+        fieldsEl.prop('hidden', count === 0 || selectedCustomStyleIndex < 0);
+
+        editorChatroomCustomItems.forEach((item, index) => {
+            const selected = index === selectedCustomStyleIndex;
+            const trimmedName = normalizeChatroomCustomStyleName(item.name);
+            const active = Boolean(trimmedName && trimmedName.toLowerCase() === activeCustomName);
+            const incomplete = issueByIndex.has(index);
+            const pill = $('<button>')
+                .attr('type', 'button')
+                .attr('role', 'tab')
+                .attr('aria-selected', String(selected))
+                .attr('data-custom-index', String(index))
+                .addClass('ica--chatroom-site-pill ica--chatroom-custom-pill')
+                .toggleClass('is-selected', selected)
+                .toggleClass('is-active-style', active)
+                .toggleClass('is-incomplete', incomplete);
+
+            const labelEl = $('<span>').addClass('ica--chatroom-pill-label').text(trimmedName || 'Untitled style');
+            if (trimmedName) {
+                labelEl.attr('data-i18n-ignore', '');
+            }
+            pill.append(labelEl);
+            if (active) {
+                pill.append($('<span>').addClass('ica--chatroom-pill-tag').text('Active'));
+            }
+            listEl.append(pill);
+        });
+
+        const selectedIssue = issueByIndex.get(selectedCustomStyleIndex) || '';
+        let validationText = '';
+        if (selectedIssue === 'missing-name') {
+            validationText = 'Give this style a name so it is saved.';
+        } else if (selectedIssue === 'duplicate-name') {
+            validationText = 'Another custom style already uses this name. Rename it so both are saved.';
+        } else if (selectedIssue === 'missing-prompt') {
+            validationText = 'Add a prompt so this style is saved.';
+        } else if (issues.length > 0) {
+            validationText = 'Another custom style needs a unique name and prompt before it can be saved.';
+        } else if (atLimit) {
+            validationText = 'Maximum of 30 custom styles reached.';
+        }
+
+        const validationEl = editorEl.find('#ica--chatroom-custom-validation');
+        if (validationEl.text() !== validationText) {
+            validationEl.text(validationText);
+        }
+        validationEl.prop('hidden', !validationText);
+
+        if (syncInputs && selectedCustomStyleIndex >= 0 && editorChatroomCustomItems[selectedCustomStyleIndex]) {
+            const activeItem = editorChatroomCustomItems[selectedCustomStyleIndex];
+            editorEl.find('#ica--editor-chatroom-custom-name').val(activeItem.name);
+            editorEl.find('#ica--editor-chatroom-custom-prompt').val(activeItem.prompt);
+        }
     }
 
     function updateChatroomExtraCharacterOptions() {
@@ -4750,7 +4894,9 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         editorEl.find('#ica--companion-context-recipient-row').toggle(companionExecution);
         editorEl.find('#ica--companion-context-recipient-select-row').toggle(companionExecution && editorEl.find('#ica--editor-companion-sendContextToCompanions').prop('checked'));
         editorEl.find('#ica--companion-dependency-row').toggle(companionExecution);
+        editorEl.find('#ica--chatroom-base-prompt-note').toggle(showChatroomSettings);
         editorEl.find('#ica--chatroom-style-row').toggle(showChatroomSettings);
+        editorEl.find('#ica--chatroom-site-prompts-row').toggle(showChatroomSettings && !showCustomChatroomStyle);
         editorEl.find('#ica--chatroom-custom-style-row').toggle(showCustomChatroomStyle);
         editorEl.find('#ica--chatroom-extra-characters-row').toggle(showChatroomSettings);
         editorEl.find('#ica--director-voice-row').toggle(showDirectorSettings);
@@ -4862,12 +5008,167 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         updateCompanionContextRecipientOptions();
         updateCompanionEditorVisibility();
     });
-    editorEl.find('#ica--editor-chatroom-custom-styles').on('input', updateChatroomCustomStyleOptions);
+    editorEl.find('#ica--editor-chatroom-style').on('change', () => {
+        const nextStyle = normalizeChatroomStyle(editorEl.find('#ica--editor-chatroom-style').val());
+        if (nextStyle !== CHATROOM_CUSTOM_STYLE_VALUE) {
+            activeInspectedSiteId = nextStyle;
+            renderChatroomSiteStudio({ syncTextarea: true });
+        } else {
+            renderChatroomCustomStyleStudio({ syncInputs: true });
+        }
+    });
+    editorEl.find('#ica--chatroom-jump-to-sites').on('click', () => {
+        activeEditorView = 'companion';
+        syncEditorViewSections();
+        const isCustom = normalizeChatroomStyle(editorEl.find('#ica--editor-chatroom-style').val()) === CHATROOM_CUSTOM_STYLE_VALUE;
+        const targetSelector = isCustom
+            ? (editorChatroomCustomItems.length > 0 ? '#ica--editor-chatroom-custom-name' : '#ica--chatroom-custom-add')
+            : '#ica--editor-chatroom-site-prompt';
+        const target = editorEl.find(targetSelector)[0];
+        if (target instanceof HTMLElement) {
+            target.scrollIntoView?.({ block: 'nearest' });
+            target.focus();
+        }
+    });
+    editorEl.find('#ica--chatroom-site-pills').on('click', '.ica--chatroom-site-pill', function () {
+        const siteId = String(this.dataset.siteId ?? '').trim();
+        if (!siteId || !getChatroomBuiltinStyle(siteId)) return;
+        activeInspectedSiteId = siteId;
+        renderChatroomSiteStudio({ syncTextarea: true });
+    });
+    editorEl.find('#ica--chatroom-site-pills').on('keydown', '.ica--chatroom-site-pill', function (event) {
+        const pills = editorEl.find('#ica--chatroom-site-pills .ica--chatroom-site-pill').toArray();
+        const index = pills.indexOf(this);
+        if (index < 0) return;
+        let nextIndex = index;
+        if (event.key === 'ArrowRight') nextIndex = (index + 1) % pills.length;
+        else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + pills.length) % pills.length;
+        else if (event.key === 'Home') nextIndex = 0;
+        else if (event.key === 'End') nextIndex = pills.length - 1;
+        else return;
+
+        stopEvent(event);
+        const nextPill = pills[nextIndex];
+        const nextSiteId = String(nextPill?.dataset?.siteId ?? '').trim();
+        if (!nextSiteId) return;
+        activeInspectedSiteId = nextSiteId;
+        renderChatroomSiteStudio({ syncTextarea: true });
+        editorEl.find(`#ica--chatroom-site-pills .ica--chatroom-site-pill[data-site-id="${nextSiteId}"]`).trigger('focus');
+    });
+    editorEl.find('#ica--editor-chatroom-site-prompt').on('input', function () {
+        const siteId = activeInspectedSiteId;
+        if (!getChatroomBuiltinStyle(siteId)) return;
+        const normalizedValue = normalizeChatroomSitePromptText(this.value);
+        const defaultValue = normalizeChatroomSitePromptText(getDefaultChatroomSitePrompt(siteId));
+        if (!normalizedValue || normalizedValue === defaultValue) {
+            delete editorChatroomSitePrompts[siteId];
+        } else {
+            editorChatroomSitePrompts[siteId] = normalizedValue;
+        }
+        markEditorDirty();
+        renderChatroomSiteStudio({ syncTextarea: false });
+    });
+    editorEl.find('#ica--chatroom-site-set-active').on('click', () => {
+        if (!getChatroomBuiltinStyle(activeInspectedSiteId)) return;
+        editorEl.find('#ica--editor-chatroom-style').val(activeInspectedSiteId).trigger('change');
+        markEditorDirty();
+    });
+    editorEl.find('#ica--chatroom-site-reset-one').on('click', () => {
+        if (!isChatroomSitePromptCustomized({ chatroomSitePrompts: editorChatroomSitePrompts }, activeInspectedSiteId)) return;
+        delete editorChatroomSitePrompts[activeInspectedSiteId];
+        markEditorDirty();
+        renderChatroomSiteStudio({ syncTextarea: true });
+    });
+    editorEl.find('#ica--chatroom-site-reset-all').on('click', () => {
+        if (getCustomizedChatroomSiteIds({ chatroomSitePrompts: editorChatroomSitePrompts }).length === 0) return;
+        editorChatroomSitePrompts = {};
+        markEditorDirty();
+        renderChatroomSiteStudio({ syncTextarea: true });
+    });
+    editorEl.find('#ica--chatroom-custom-add').on('click', () => {
+        if (editorChatroomCustomItems.length >= CHATROOM_CUSTOM_STYLES_MAX_ITEMS) return;
+        const existingNames = new Set(editorChatroomCustomItems.map(item => normalizeChatroomCustomStyleName(item.name).toLowerCase()));
+        let baseName = 'New Style';
+        let suffix = 2;
+        while (existingNames.has(baseName.toLowerCase())) {
+            baseName = `New Style ${suffix}`;
+            suffix += 1;
+        }
+        editorChatroomCustomItems.push({ name: baseName, prompt: '' });
+        selectedCustomStyleIndex = editorChatroomCustomItems.length - 1;
+        markEditorDirty();
+        renderChatroomCustomStyleStudio({ syncInputs: true });
+        const nameInput = editorEl.find('#ica--editor-chatroom-custom-name')[0];
+        if (nameInput instanceof HTMLInputElement) {
+            nameInput.focus();
+            nameInput.select();
+        }
+    });
+    editorEl.find('#ica--chatroom-custom-list').on('click', '.ica--chatroom-custom-pill', function () {
+        const index = Number(this.dataset.customIndex);
+        if (!Number.isInteger(index) || index < 0 || index >= editorChatroomCustomItems.length) return;
+        selectedCustomStyleIndex = index;
+        const chosenName = normalizeChatroomCustomStyleName(editorChatroomCustomItems[index]?.name);
+        renderChatroomCustomStyleStudio({ syncInputs: true, preferredActiveName: chosenName });
+    });
+    editorEl.find('#ica--editor-chatroom-custom-style-name').on('change', function () {
+        const chosenName = normalizeChatroomCustomStyleName(this.value).toLowerCase();
+        const foundIndex = editorChatroomCustomItems.findIndex(item => normalizeChatroomCustomStyleName(item.name).toLowerCase() === chosenName);
+        if (foundIndex >= 0) {
+            selectedCustomStyleIndex = foundIndex;
+            renderChatroomCustomStyleStudio({ syncInputs: true, preferredActiveName: this.value });
+        }
+    });
+    editorEl.find('#ica--editor-chatroom-custom-name').on('input', function () {
+        const item = editorChatroomCustomItems[selectedCustomStyleIndex];
+        if (!item) return;
+        const previousActive = normalizeChatroomCustomStyleName(editorEl.find('#ica--editor-chatroom-custom-style-name').val()).toLowerCase();
+        const wasActive = Boolean(item.name && item.name.trim().toLowerCase() === previousActive);
+        item.name = normalizeChatroomCustomStyleName(this.value);
+        markEditorDirty();
+        renderChatroomCustomStyleStudio({
+            syncInputs: false,
+            preferredActiveName: wasActive || !previousActive ? item.name : '',
+        });
+    });
+    editorEl.find('#ica--editor-chatroom-custom-name').on('blur', function () {
+        const item = editorChatroomCustomItems[selectedCustomStyleIndex];
+        if (!item) return;
+        if (this.value !== item.name) {
+            this.value = item.name;
+        }
+    });
+    editorEl.find('#ica--editor-chatroom-custom-prompt').on('input', function () {
+        const item = editorChatroomCustomItems[selectedCustomStyleIndex];
+        if (!item) return;
+        item.prompt = normalizeChatroomCustomStylePrompt(this.value);
+        const previousActive = normalizeChatroomCustomStyleName(editorEl.find('#ica--editor-chatroom-custom-style-name').val());
+        markEditorDirty();
+        renderChatroomCustomStyleStudio({
+            syncInputs: false,
+            preferredActiveName: previousActive || item.name,
+        });
+    });
+    editorEl.find('#ica--chatroom-custom-delete').on('click', () => {
+        if (selectedCustomStyleIndex < 0 || selectedCustomStyleIndex >= editorChatroomCustomItems.length) return;
+        editorChatroomCustomItems.splice(selectedCustomStyleIndex, 1);
+        if (selectedCustomStyleIndex >= editorChatroomCustomItems.length) {
+            selectedCustomStyleIndex = editorChatroomCustomItems.length - 1;
+        }
+        markEditorDirty();
+        renderChatroomCustomStyleStudio({ syncInputs: true });
+    });
+    editorEl.find('#ica--editor-chatroom-custom-styles').on('input', function () {
+        editorChatroomCustomItems = parseChatroomCustomStylesText(this.value).map(item => ({ ...item }));
+        selectedCustomStyleIndex = editorChatroomCustomItems.length > 0 ? 0 : -1;
+        renderChatroomCustomStyleStudio({ syncInputs: true, skipBackingWrite: true });
+    });
     editorEl.find('#ica--editor-director-custom-voices').on('input', updateDirectorCustomVoiceOptions);
     editorOrderInput.on('input change', syncCompanionOrderInput);
     companionOrderInput.on('input change', syncPrimaryOrderInputFromCompanion);
     updateTrackerBuilderVisibility();
-    updateChatroomCustomStyleOptions();
+    renderChatroomSiteStudio({ syncTextarea: true });
+    renderChatroomCustomStyleStudio({ syncInputs: true });
     updateChatroomExtraCharacterOptions();
     updateDirectorCustomVoiceOptions();
     updateCompanionBatchAgentOptions();
@@ -5308,7 +5609,20 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         const sourceTemplateId = String(agent.sourceTemplateId ?? '').trim();
         if (sourceTemplateId === CHATROOM_TEMPLATE_ID) {
             agent.settings.chatroomStyle = normalizeChatroomStyle(editorEl.find('#ica--editor-chatroom-style').val());
-            agent.settings.chatroomCustomStyles = normalizeChatroomCustomStyles(editorEl.find('#ica--editor-chatroom-custom-styles').val());
+            const normalizedSitePrompts = normalizeChatroomSitePrompts(editorChatroomSitePrompts);
+            if (Object.keys(normalizedSitePrompts).length > 0) {
+                agent.settings.chatroomSitePrompts = normalizedSitePrompts;
+            } else {
+                delete agent.settings.chatroomSitePrompts;
+            }
+            const normalizedCustomItems = normalizeChatroomCustomStyleItems(editorChatroomCustomItems);
+            if (normalizedCustomItems.length > 0) {
+                agent.settings.chatroomCustomStyleItems = normalizedCustomItems;
+            } else {
+                delete agent.settings.chatroomCustomStyleItems;
+            }
+            agent.settings.chatroomCustomStyles = serializeChatroomCustomStylesText(normalizedCustomItems)
+                || normalizeChatroomCustomStylesText(editorEl.find('#ica--editor-chatroom-custom-styles').val());
             agent.settings.chatroomCustomStyleName = normalizeChatroomCustomStyleName(editorEl.find('#ica--editor-chatroom-custom-style-name').val());
             agent.settings.chatroomExtraCharacterAvatars = normalizeChatroomExtraCharacterAvatars(editorEl.find('#ica--editor-chatroom-extra-character-avatars').val());
             delete agent.settings.chatroomCustomStyle;
@@ -5451,6 +5765,26 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
                 syncEditorViewSections();
                 editorEl.find('#ica--editor-prompt').trigger('focus');
                 return false;
+            }
+            if (companion && String(agent.sourceTemplateId ?? '').trim() === CHATROOM_TEMPLATE_ID) {
+                const customIssues = getChatroomCustomStyleIssues(editorChatroomCustomItems);
+                if (customIssues.length > 0) {
+                    const editingCustomStyle = normalizeChatroomStyle(editorEl.find('#ica--editor-chatroom-style').val()) === CHATROOM_CUSTOM_STYLE_VALUE;
+                    if (editingCustomStyle) {
+                        const firstIssue = customIssues[0];
+                        selectedCustomStyleIndex = firstIssue.index;
+                        renderChatroomCustomStyleStudio({ syncInputs: true });
+                        errorElement.text('Finish or delete incomplete custom styles before saving.').attr('data-error-kind', 'validation').prop('hidden', false);
+                        activeEditorView = 'companion';
+                        syncEditorViewSections();
+                        const focusSelector = firstIssue.kind === 'missing-prompt'
+                            ? '#ica--editor-chatroom-custom-prompt'
+                            : '#ica--editor-chatroom-custom-name';
+                        editorEl.find(focusSelector).trigger('focus');
+                        return false;
+                    }
+                    toastr.warning('Incomplete or duplicate custom styles were skipped while saving.');
+                }
             }
 
             saving = true;

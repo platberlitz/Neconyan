@@ -3118,6 +3118,11 @@ describe('in-chat agent post-processing runner', () => {
 
         const selectedMessages = await companionRunner.buildCompanionPromptMessages(chatroomCompanion, 1);
         expect(selectedMessages[0].content).toContain('[Selected Chatroom Style]\nthread-board/4chan');
+        expect(selectedMessages[0].content).toContain('[Active Chatroom Style Prompt]\n4chan REAL:');
+        expect(selectedMessages[0].content).toContain('chatroom-style|4chan');
+        expect(selectedMessages[0].content).toContain('USER WAS BANNED FOR THIS POST');
+        expect(selectedMessages[0].content).not.toContain('AO3 / Wattpad');
+        expect(selectedMessages[0].content).not.toContain('late-night infomercial');
         expect(selectedMessages[0].content).toContain('[Chatroom Output Contract]');
         expect(selectedMessages[0].content).toContain('chatroom|Username|short label|18|Post/comment text');
         expect(selectedMessages[0].content).toContain('chatroom-reply|NightWatch|regular|205|Alex|That was the courier sneaking out.');
@@ -3132,15 +3137,54 @@ describe('in-chat agent post-processing runner', () => {
 
         const defaultMessages = await companionRunner.buildCompanionPromptMessages(defaultChatroomCompanion, 1);
         expect(defaultMessages[0].content).toContain('[Selected Chatroom Style]\nmixed');
+        expect(defaultMessages[0].content).toContain('[Active Chatroom Style Prompt]\nFirst line: chatroom-style|mixed.');
 
         const redditMessages = await companionRunner.buildCompanionPromptMessages(redditChatroomCompanion, 1);
         expect(redditMessages[0].content).toContain('[Selected Chatroom Style]\nreddit');
+        expect(redditMessages[0].content).toContain('[Active Chatroom Style Prompt]\nFirst line: chatroom-style|reddit.');
+        expect(redditMessages[0].content).not.toContain('USER WAS BANNED FOR THIS POST');
+
+        const customOverrideRedditCompanion = createCompanionAgent({
+            id: 'chatroom-reddit-override-companion',
+            sourceTemplateId: 'tpl-chatroom-companion',
+            settings: {
+                chatroomStyle: 'reddit',
+                chatroomSitePrompts: {
+                    reddit: 'Subreddit drama board: every comment is sarcastic mod-log commentary about {{char}}.',
+                    'thread-board/4chan': 'Should not leak into Reddit runs.',
+                },
+            },
+            companion: { rawPrompt: true },
+            prompt: 'Return Chatroom lines.',
+        });
+        const overrideRedditMessages = await companionRunner.buildCompanionPromptMessages(customOverrideRedditCompanion, 1);
+        expect(overrideRedditMessages[0].content).toContain('Subreddit drama board: every comment is sarcastic mod-log commentary');
+        expect(overrideRedditMessages[0].content).not.toContain('Should not leak into Reddit runs.');
 
         const customMessages = await companionRunner.buildCompanionPromptMessages(customChatroomCompanion, 1);
         expect(customMessages[0].content).toContain('[Selected Chatroom Style]\ncustom');
         expect(customMessages[0].content).toContain('[Custom Chatroom Style]\nName: Forum Mods');
         expect(customMessages[0].content).toContain('old forum thread with moderators');
         expect(customMessages[0].content).not.toContain('local radio call-in show');
+
+        const structuredCustomCompanion = createCompanionAgent({
+            id: 'chatroom-structured-custom-companion',
+            sourceTemplateId: 'tpl-chatroom-companion',
+            settings: {
+                chatroomStyle: 'custom',
+                chatroomCustomStyleName: 'Pirate Radio',
+                chatroomCustomStyleItems: [
+                    { name: 'Pirate Radio', prompt: 'Late-night FM callers.\nStatic bursts between calls.' },
+                    { name: 'Book Club', prompt: 'Polite literary gossip.' },
+                ],
+            },
+            companion: { rawPrompt: true },
+            prompt: 'Return Chatroom lines.',
+        });
+        const structuredCustomMessages = await companionRunner.buildCompanionPromptMessages(structuredCustomCompanion, 1);
+        expect(structuredCustomMessages[0].content).toContain('[Custom Chatroom Style]\nName: Pirate Radio');
+        expect(structuredCustomMessages[0].content).toContain('Late-night FM callers.\nStatic bursts between calls.');
+        expect(structuredCustomMessages[0].content).not.toContain('Polite literary gossip.');
 
         const fallbackCustomMessages = await companionRunner.buildCompanionPromptMessages(fallbackCustomChatroomCompanion, 1);
         expect(fallbackCustomMessages[0].content).toContain('[Custom Chatroom Style]\nName: Radio Call-In');

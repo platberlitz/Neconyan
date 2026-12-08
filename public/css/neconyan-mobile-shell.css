@@ -3331,6 +3331,30 @@ body.neconyan .popup:has(#ica--editor) .ica--editor-tab {
     white-space: nowrap;
 }
 body.neconyan .popup:has(#ica--editor) .ica--editor-section-select-label { display: none; }
+body.neconyan .popup:has(#ica--editor) .ica--chatroom-site-pill,
+body.neconyan .popup:has(#ica--editor) .ica--chatroom-accent-btn,
+body.neconyan .popup:has(#ica--editor) .ica--chatroom-reset-btn,
+body.neconyan .popup:has(#ica--editor) .ica--chatroom-danger-btn,
+body.neconyan .popup:has(#ica--editor) .ica--chatroom-jump-btn {
+    min-height: 44px;
+    padding-inline: 12px;
+}
+body.neconyan .popup:has(#ica--editor) .ica--chatroom-base-prompt-note,
+body.neconyan .popup:has(#ica--editor) .ica--chatroom-site-editor-bar {
+    flex-direction: column;
+    align-items: stretch;
+}
+body.neconyan .popup:has(#ica--editor) .ica--chatroom-site-editor-actions,
+body.neconyan .popup:has(#ica--editor) .ica--chatroom-custom-fields-footer {
+    width: 100%;
+    justify-content: flex-start;
+}
+body.neconyan .popup:has(#ica--editor) .ica--chatroom-site-editor-actions > button,
+body.neconyan .popup:has(#ica--editor) .ica--chatroom-custom-fields-footer > button,
+body.neconyan .popup:has(#ica--editor) .ica--chatroom-jump-btn {
+    width: 100%;
+    justify-content: center;
+}
 
 /* Companion actions keep a full touch target even when their label is only an icon. */
 body.neconyan :is(.ica--cdash-action, .ica--chatonly-send, .ica--plot-objective-save) {

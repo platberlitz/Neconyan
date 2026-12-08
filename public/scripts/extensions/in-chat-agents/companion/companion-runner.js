@@ -55,8 +55,6 @@ import {
     setAgentExtraValue,
 } from '../agent-runner.js';
 import {
-    CHATROOM_CUSTOM_STYLE_VALUE,
-    CHATROOM_STYLE_VALUES,
     CHATROOM_TEMPLATE_ID,
     COMPANION_PROMPT_KEY_PREFIX,
     COMPANION_RESULTS_EXTRA_KEY,
@@ -90,6 +88,7 @@ import {
     TRACKER_EMPTY_OUTPUT_INSTRUCTION,
 } from './companion-shared.js';
 import { resolveCompanionContentMacros } from './companion-macros.js';
+import { buildChatroomTemplateSettingsBlock } from './chatroom-styles.js';
 import { getPlotCompassIdentity } from './plot-compass-context.js';
 import { buildDiceDirective, findDiceRollsForGeneration } from './dice.js';
 import { runDiceCompanionLocally } from './dice-companion-local.js';
@@ -106,9 +105,6 @@ export const COMPANION_RESULTS_UPDATED_EVENT = 'in_chat_agent_companion_results_
 
 export const MAX_COMPANION_RESULT_CHARS = 64 * 1024;
 const BATCH_MARKER_RE = /<<<(?:COMPANION|companion):([^\r\n<>]+)>>>([\s\S]*?)<<<(?:END|end):\1>>>/g;
-const CHATROOM_CUSTOM_STYLES_MAX_CHARS = 6000;
-const CHATROOM_CUSTOM_STYLE_NAME_MAX_CHARS = 80;
-const CHATROOM_CUSTOM_STYLE_PROMPT_MAX_CHARS = 2000;
 const CHATROOM_EXTRA_CHARACTER_LIMIT = 12;
 const CHATROOM_EXTRA_CHARACTER_AVATAR_MAX_CHARS = 256;
 const CHATROOM_EXTRA_CHARACTER_CARD_MAX_CHARS = 6000;
@@ -193,52 +189,6 @@ async function buildCompanionTokenUsage(inputPayload, outputText = '') {
     ]);
 
     return { inputTokens, outputTokens };
-}
-
-function normalizeChatroomStyle(value = '') {
-    const normalized = String(value ?? '').trim().toLowerCase();
-    return CHATROOM_STYLE_VALUES.has(normalized) ? normalized : 'mixed';
-}
-
-function normalizeChatroomCustomStyles(value = '') {
-    return String(value ?? '')
-        .replace(/\r\n?/g, '\n')
-        .split('\n')
-        .map(line => line.trim())
-        .filter(Boolean)
-        .join('\n')
-        .slice(0, CHATROOM_CUSTOM_STYLES_MAX_CHARS);
-}
-
-function normalizeChatroomCustomStyleName(value = '') {
-    return String(value ?? '').trim().slice(0, CHATROOM_CUSTOM_STYLE_NAME_MAX_CHARS);
-}
-
-function parseChatroomCustomStyles(value = '') {
-    const seenNames = new Set();
-    return normalizeChatroomCustomStyles(value)
-        .split('\n')
-        .map(line => {
-            const separatorIndex = line.indexOf(':');
-            if (separatorIndex <= 0) return null;
-
-            const name = normalizeChatroomCustomStyleName(line.slice(0, separatorIndex));
-            const prompt = line.slice(separatorIndex + 1).trim().slice(0, CHATROOM_CUSTOM_STYLE_PROMPT_MAX_CHARS);
-            const normalizedName = name.toLowerCase();
-
-            if (!name || !prompt || seenNames.has(normalizedName)) return null;
-            seenNames.add(normalizedName);
-            return { name, prompt };
-        })
-        .filter(Boolean);
-}
-
-function getChatroomCustomStylesSetting(settings = {}) {
-    const customStyles = normalizeChatroomCustomStyles(settings?.chatroomCustomStyles);
-    if (customStyles) return customStyles;
-
-    const legacyCustomStyle = String(settings?.chatroomCustomStyle ?? '').trim();
-    return legacyCustomStyle ? normalizeChatroomCustomStyles(`Custom: ${legacyCustomStyle}`) : '';
 }
 
 function normalizeChatroomExtraCharacterAvatars(value = []) {
@@ -355,14 +305,6 @@ function getChatroomExtraCharacterCardsBlock(settings = {}) {
     return sections.filter(Boolean).join('\n\n---\n\n');
 }
 
-function resolveChatroomCustomStyle(settings = {}) {
-    const styles = parseChatroomCustomStyles(getChatroomCustomStylesSetting(settings));
-    if (!styles.length) return null;
-
-    const selectedName = normalizeChatroomCustomStyleName(settings?.chatroomCustomStyleName).toLowerCase();
-    return styles.find(style => style.name.toLowerCase() === selectedName) || styles[0];
-}
-
 function normalizeDirectorCommentaryVoice(value = '') {
     const normalized = String(value ?? '').trim().toLowerCase();
     return DIRECTOR_COMMENTARY_VOICE_VALUES.has(normalized) ? normalized : 'active';
@@ -425,29 +367,6 @@ function getDirectorRandomisedVoicePrompt() {
     return `Pick one built-in Narration Voice preset for this run and keep the commentary in that single voice.\n\n${presetBlocks}`;
 }
 
-function getChatroomOutputContractPrompt(style) {
-    return [
-        '[Chatroom Output Contract]',
-        'Return plain text lines only, using exactly this structure:',
-        `chatroom-style|${style}`,
-        'chatroom|Username|short label|18|Post/comment text',
-        'chatroom|Another_User|short label|42|Another post/comment',
-        'chatroom-end',
-        'Each post line has exactly five pipe-separated fields. The fifth field is only the visible post/comment text.',
-        'Use the username/handle in field 2. Use a short label in field 3 the way the selected platform shows it (post number, score, @handle and time, role), or leave field 3 blank instead of the literal word meta.',
-        'Keep labels, IDs, scores, dashes, bullets, markdown, and extra pipe fields out of the post/comment text.',
-        'The panel draws the feed in the look of the selected platform, so fill every field the way that platform shows it.',
-        'Start every new post with its own chatroom| or chatroom-reply| line. When a post runs over several lines (greentext, or greentext followed by a comment), put its first line in the post field and each further line of that same post on its own line directly below, with no chatroom| prefix. A line with no prefix always belongs to the post above it.',
-        'Optional extra lines, placed between chatroom-style and chatroom-end:',
-        'chatroom-reply|NightWatch|regular|205|Alex|That was the courier sneaking out.',
-        'chatroom-poll|Username|Poll question',
-        'chatroom-option|Option text|60',
-        'chatroom-option|Other option text|40',
-        'chatroom-event|Short room event, such as a pinned post, a raid, or slow mode',
-        'A direct reply has exactly six fields. Field 5 contains only the actual handle being answered (Alex in the example), and field 6 contains only the reply text. Replace the example handles and text with your own. A poll line comes right before its two to four option lines, and the option percentages add up to about 100.',
-    ].join('\n');
-}
-
 function getDirectorCommentaryVoicePrompt(voice, settings = {}) {
     const normalizedVoice = normalizeDirectorCommentaryVoice(voice);
 
@@ -473,22 +392,10 @@ function getTemplateSettingsPromptBlock(agent = {}, message = null) {
     const sourceTemplateId = String(agent?.sourceTemplateId ?? '').trim();
 
     if (sourceTemplateId === CHATROOM_TEMPLATE_ID) {
-        const style = normalizeChatroomStyle(agent.settings?.chatroomStyle);
-        const blocks = [`[Selected Chatroom Style]\n${style}`, getChatroomOutputContractPrompt(style)];
-
-        if (style === CHATROOM_CUSTOM_STYLE_VALUE) {
-            const customStyle = resolveChatroomCustomStyle(agent.settings);
-            blocks.push(customStyle
-                ? `[Custom Chatroom Style]\nName: ${customStyle.name}\n${customStyle.prompt}`
-                : '[Custom Chatroom Style]\nnone set - use mixed');
-        }
-
-        const extraCharacterCards = getChatroomExtraCharacterCardsBlock(agent.settings);
-        if (extraCharacterCards) {
-            blocks.push(`[Chatroom Extra Character Cards]\n${extraCharacterCards}`);
-        }
-
-        return blocks.join('\n\n');
+        return buildChatroomTemplateSettingsBlock(agent.settings, {
+            resolve: value => resolveCompanionContentMacros(value, message),
+            extraCharacterCards: getChatroomExtraCharacterCardsBlock(agent.settings),
+        });
     }
 
     if (sourceTemplateId === DIRECTORS_COMMENTARY_TEMPLATE_ID) {

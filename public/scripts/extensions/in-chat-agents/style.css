@@ -8157,3 +8157,289 @@ body.reduced-motion .ica--progress-toast .ica--progress[data-motion='ready'][dat
         animation: none;
     }
 }
+
+/* ── Chatroom separated site prompts and custom style studio ── */
+
+#ica--editor .ica--chatroom-base-prompt-note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+    border-radius: var(--neconyan-control-radius, 12px);
+    border: 1px solid color-mix(in srgb, var(--neco-ginger, var(--SmartThemeQuoteColor)) 36%, var(--neco-border, var(--SmartThemeBorderColor)));
+    background: color-mix(in srgb, var(--neco-ginger, var(--SmartThemeQuoteColor)) 10%, var(--neco-surface, var(--SmartThemeBlurTintColor)));
+    color: var(--neco-ink, var(--SmartThemeBodyColor));
+    font-size: calc(var(--mainFontSize) * 0.88);
+    line-height: 1.45;
+}
+
+#ica--editor .ica--chatroom-base-prompt-note > span {
+    flex: 1 1 220px;
+}
+
+#ica--editor .ica--chatroom-jump-btn.menu_button:not(.disabled):not([disabled]) {
+    --sb-button-bg: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    --sb-button-hover: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    background: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    border-color: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    color: var(--neco-on-accent, var(--SmartThemeBodyColor));
+    flex: 0 0 auto;
+    width: auto;
+    white-space: nowrap;
+}
+
+#ica--editor .ica--chatroom-jump-btn.menu_button:not(.disabled):not([disabled]):hover {
+    background: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    border-color: var(--neco-ginger-hover, var(--neco-ginger, var(--SmartThemeQuoteColor)));
+    box-shadow: inset 0 0 0 1px var(--neco-ginger-hover, var(--neco-ginger, var(--SmartThemeQuoteColor)));
+    color: var(--neco-on-accent, var(--SmartThemeBodyColor));
+}
+
+#ica--editor .ica--chatroom-site-prompts-row,
+#ica--editor .ica--chatroom-custom-studio {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+#ica--editor .ica--chatroom-studio-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+#ica--editor .ica--chatroom-studio-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+#ica--editor .ica--chatroom-studio-title {
+    font-weight: 700;
+    color: var(--neco-ink, var(--SmartThemeBodyColor));
+    font-size: calc(var(--mainFontSize) * 0.94);
+}
+
+#ica--editor .ica--chatroom-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--neco-border, var(--SmartThemeBorderColor));
+    background: var(--neco-raised, var(--SmartThemeBlurTintColor));
+    color: var(--neco-muted, var(--SmartThemeBodyColor));
+    font-size: calc(var(--mainFontSize) * 0.74);
+    font-weight: 600;
+    line-height: 1.3;
+    white-space: nowrap;
+}
+
+#ica--editor .ica--chatroom-status-pill.is-customized,
+#ica--editor .ica--chatroom-status-pill.is-active-style {
+    border-color: color-mix(in srgb, var(--neco-ginger, var(--SmartThemeQuoteColor)) 52%, var(--neco-border, var(--SmartThemeBorderColor)));
+    background: color-mix(in srgb, var(--neco-ginger, var(--SmartThemeQuoteColor)) 16%, var(--neco-surface, var(--SmartThemeBlurTintColor)));
+    color: var(--neco-ink, var(--SmartThemeBodyColor));
+}
+
+#ica--editor .ica--chatroom-site-pills,
+#ica--editor .ica--chatroom-custom-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+#ica--editor .ica--chatroom-site-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 6px 11px;
+    border-radius: var(--neconyan-control-radius, 12px);
+    border: 1px solid var(--neco-border, var(--SmartThemeBorderColor));
+    background: var(--neco-raised, var(--SmartThemeBlurTintColor));
+    color: var(--neco-ink, var(--SmartThemeBodyColor));
+    font-family: inherit;
+    font-size: calc(var(--mainFontSize) * 0.84);
+    font-weight: 600;
+    line-height: 1.2;
+    cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+#ica--editor .ica--chatroom-site-pill:hover {
+    border-color: color-mix(in srgb, var(--neco-ginger, var(--SmartThemeQuoteColor)) 60%, var(--neco-border, var(--SmartThemeBorderColor)));
+    background: color-mix(in srgb, var(--neco-ginger, var(--SmartThemeQuoteColor)) 12%, var(--neco-raised, var(--SmartThemeBlurTintColor)));
+}
+
+#ica--editor .ica--chatroom-site-pill.is-active-style:not(.is-selected) {
+    border-color: color-mix(in srgb, var(--neco-ginger, var(--SmartThemeQuoteColor)) 62%, var(--neco-border, var(--SmartThemeBorderColor)));
+}
+
+#ica--editor .ica--chatroom-site-pill.is-selected {
+    background: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    border-color: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    color: var(--neco-on-accent, var(--SmartThemeBodyColor));
+}
+
+#ica--editor .ica--chatroom-site-pill.is-selected:hover {
+    background: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    border-color: var(--neco-ginger-hover, var(--neco-ginger, var(--SmartThemeQuoteColor)));
+    box-shadow: inset 0 0 0 1px var(--neco-ginger-hover, var(--neco-ginger, var(--SmartThemeQuoteColor)));
+    color: var(--neco-on-accent, var(--SmartThemeBodyColor));
+}
+
+#ica--editor .ica--chatroom-site-pill:focus-visible,
+#ica--editor .ica--chatroom-accent-btn:focus-visible,
+#ica--editor .ica--chatroom-reset-btn:focus-visible,
+#ica--editor .ica--chatroom-danger-btn:focus-visible,
+#ica--editor .ica--chatroom-jump-btn:focus-visible {
+    outline: 2px solid var(--neco-ginger, var(--SmartThemeQuoteColor));
+    outline-offset: 2px;
+}
+
+#ica--editor .ica--chatroom-pill-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: calc(var(--mainFontSize) * 0.68);
+    font-weight: 700;
+    background: color-mix(in srgb, var(--neco-ginger, var(--SmartThemeQuoteColor)) 18%, var(--neco-surface, var(--SmartThemeBlurTintColor)));
+    color: var(--neco-ink, var(--SmartThemeBodyColor));
+}
+
+#ica--editor .ica--chatroom-site-pill.is-selected .ica--chatroom-pill-tag {
+    background: color-mix(in srgb, var(--neco-on-accent, var(--SmartThemeBodyColor)) 20%, transparent);
+    color: var(--neco-on-accent, var(--SmartThemeBodyColor));
+}
+
+#ica--editor .ica--chatroom-pill-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex: 0 0 auto;
+    background: var(--neco-ginger, var(--SmartThemeQuoteColor));
+}
+
+#ica--editor .ica--chatroom-site-pill.is-selected .ica--chatroom-pill-dot {
+    background: var(--neco-on-accent, var(--SmartThemeBodyColor));
+}
+
+#ica--editor .ica--chatroom-site-editor,
+#ica--editor .ica--chatroom-custom-fields,
+#ica--editor .ica--chatroom-custom-empty {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    border-radius: var(--neconyan-control-radius, 12px);
+    border: 1px solid var(--neco-border, var(--SmartThemeBorderColor));
+    background: var(--neco-raised, var(--SmartThemeBlurTintColor));
+}
+
+#ica--editor .ica--chatroom-custom-empty p {
+    margin: 0;
+    color: var(--neco-muted, var(--SmartThemeBodyColor));
+    font-size: calc(var(--mainFontSize) * 0.86);
+    line-height: 1.45;
+}
+
+#ica--editor .ica--chatroom-site-editor-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+#ica--editor .ica--chatroom-site-editor-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+#ica--editor .ica--chatroom-site-editor-actions,
+#ica--editor .ica--chatroom-custom-fields-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+#ica--editor .ica--chatroom-custom-pill.is-incomplete:not(.is-selected) {
+    border-style: dashed;
+    border-color: color-mix(in srgb, var(--neco-ginger, var(--SmartThemeQuoteColor)) 62%, var(--neco-border, var(--SmartThemeBorderColor)));
+}
+
+#ica--editor .ica--chatroom-custom-validation {
+    margin: 0;
+    padding: 8px 10px;
+    border-radius: var(--neconyan-control-radius, 10px);
+    border: 1px solid color-mix(in srgb, var(--neco-ginger, var(--SmartThemeQuoteColor)) 42%, var(--neco-border, var(--SmartThemeBorderColor)));
+    background: color-mix(in srgb, var(--neco-ginger, var(--SmartThemeQuoteColor)) 10%, var(--neco-surface, var(--SmartThemeBlurTintColor)));
+    color: var(--neco-ink, var(--SmartThemeBodyColor));
+    font-size: calc(var(--mainFontSize) * 0.84);
+    line-height: 1.4;
+}
+
+#ica--editor .ica--chatroom-custom-fields-footer {
+    justify-content: flex-end;
+}
+
+#ica--editor .ica--chatroom-accent-btn.menu_button:not(.disabled):not([disabled]) {
+    --sb-button-bg: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    --sb-button-hover: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    background: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    border-color: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    color: var(--neco-on-accent, var(--SmartThemeBodyColor));
+    width: auto;
+    white-space: nowrap;
+}
+
+#ica--editor .ica--chatroom-accent-btn.menu_button:not(.disabled):not([disabled]):hover {
+    background: var(--neco-ginger, var(--SmartThemeQuoteColor));
+    border-color: var(--neco-ginger-hover, var(--neco-ginger, var(--SmartThemeQuoteColor)));
+    box-shadow: inset 0 0 0 1px var(--neco-ginger-hover, var(--neco-ginger, var(--SmartThemeQuoteColor)));
+    color: var(--neco-on-accent, var(--SmartThemeBodyColor));
+}
+
+#ica--editor .ica--chatroom-reset-btn.menu_button,
+#ica--editor .ica--chatroom-danger-btn.menu_button {
+    width: auto;
+    white-space: nowrap;
+}
+
+#ica--editor .ica--chatroom-danger-btn.menu_button:not(.disabled):not([disabled]) {
+    border-color: color-mix(in srgb, var(--sb-danger, var(--neco-ginger, var(--SmartThemeQuoteColor))) 52%, var(--neco-border, var(--SmartThemeBorderColor)));
+    color: var(--neco-ink, var(--SmartThemeBodyColor));
+}
+
+#ica--editor .ica--chatroom-site-textarea {
+    min-height: 148px;
+    line-height: 1.48;
+    resize: vertical;
+}
+
+#ica--editor .ica--chatroom-custom-styles-backing {
+    display: none;
+}
+
+body.reduced-motion #ica--editor .ica--chatroom-site-pill {
+    transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #ica--editor .ica--chatroom-site-pill {
+        transition: none;
+    }
+}

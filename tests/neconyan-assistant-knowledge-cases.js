@@ -619,6 +619,7 @@ export const refreshedKnowledgeCases = [
     ['What do the five swatches on a UI Theme card show?', 'appearance.theme-gallery', 'five-swatch palette preview (surface, chat, text, primary accent and secondary accent)'],
     ['How do I vote in a Chatroom poll or reply to the chatroom?', 'agents.chatroom-companion', 'puts \'I vote <option>\' into that Chatroom\'s Respond to the chatroom box without sending it'],
     ['Does Send reply in Chatroom add a message to the main story chat?', 'agents.chatroom-companion', 'without adding a message to the main story chat'],
+    ['Where do I edit individual Chatroom site prompts like Reddit or 4chan?', 'agents.chatroom-companion', 'Companion notes → Site Prompts'],
     ['What are the four tabs in Author\'s Note?', 'chat.authors-note', 'This chat, Character, Persona and New chats'],
     ['Can I mix several Character Author\'s Notes per persona?', 'chat.authors-note', 'create named notes with New note and tick several to mix them'],
     ['What happens when a model does not expose a Reasoning Effort setting?', 'generation.reasoning-effort', 'the Connections dropdown is disabled and the bottom-bar brain button is hidden, while your saved choice is kept'],
