@@ -296,6 +296,12 @@ describe('Chatroom authentic per-site prompts and separated prompt architecture'
         const editorHtml = readRepoFile('public/scripts/extensions/in-chat-agents/editor.html');
         expect(editorHtml).toContain('id="ica--chatroom-base-prompt-note"');
         expect(editorHtml).toContain('id="ica--chatroom-jump-to-sites"');
+        // Primary actions carry the shared class, so Shell Style rules leave their accent fill alone.
+        for (const id of ['ica--chatroom-jump-to-sites', 'ica--chatroom-site-set-active', 'ica--chatroom-custom-add']) {
+            const tag = editorHtml.match(new RegExp(`<button[^>]*id="${id}"[^>]*>`));
+            expect(tag).not.toBeNull();
+            expect(tag[0]).toMatch(/class="menu_button menu_button_icon menu_button_primary /);
+        }
         expect(editorHtml).toContain('id="ica--chatroom-site-prompts-row"');
         expect(editorHtml).toContain('id="ica--chatroom-site-pills"');
         expect(editorHtml).toContain('id="ica--editor-chatroom-site-prompt"');

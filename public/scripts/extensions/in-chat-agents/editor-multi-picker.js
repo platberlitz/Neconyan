@@ -33,6 +33,31 @@ function updatePickerStatus(container, select) {
     }
 }
 
+/**
+ * Builds the small round picture for an `<option data-ica-option-avatar-src="...">`,
+ * or returns null when the option has no picture.
+ * @param {Document} doc Document that owns the picker
+ * @param {HTMLOptionElement} option Backing select option
+ * @returns {HTMLImageElement | null}
+ */
+function createPickerAvatar(doc, option) {
+    const src = String(option.dataset?.icaOptionAvatarSrc ?? '').trim();
+    if (!src) return null;
+
+    const avatar = doc.createElement('img');
+    avatar.className = 'ica--multi-picker-option-avatar';
+    avatar.alt = '';
+    avatar.decoding = 'async';
+    avatar.loading = 'lazy';
+    avatar.addEventListener('error', () => {
+        avatar.classList.add('is-broken');
+        const row = avatar.parentNode;
+        row?.classList?.remove('has-avatar');
+    });
+    avatar.src = src;
+    return avatar;
+}
+
 export function syncEditorMultiPicker(selectElement) {
     const select = unwrapSelect(selectElement);
     if (!select) return null;
@@ -115,10 +140,16 @@ export function syncEditorMultiPicker(selectElement) {
         checkbox.checked = Boolean(option.selected);
 
         const text = doc.createElement('span');
+        text.className = 'ica--multi-picker-option-label';
         text.textContent = option.textContent ?? option.value;
         if (option.hasAttribute?.('data-i18n-ignore')) {
             text.setAttribute('data-i18n-ignore', '');
         }
+
+        // An option that names a picture (a character's avatar) shows it between the
+        // checkbox and the label. A picture that fails to load leaves a plain row.
+        const avatar = createPickerAvatar(doc, option);
+        if (avatar) label.classList.add('has-avatar');
 
         checkbox.addEventListener('change', () => {
             option.selected = checkbox.checked;
@@ -129,6 +160,7 @@ export function syncEditorMultiPicker(selectElement) {
         });
 
         label.appendChild(checkbox);
+        if (avatar) label.appendChild(avatar);
         label.appendChild(text);
         list.appendChild(label);
         rows.push({ label, text: normaliseSearch(option.textContent) });
