@@ -161,6 +161,71 @@ export async function renameNotebook(app) {
     await app.loadNotebooks(app.state.notebookId);
 }
 
+/** Deletes the open notebook for good after one confirmation. The dialog stays open while the server works. */
+export async function deleteNotebook(app) {
+    const { state } = app;
+    const notebookId = state.notebookId;
+    const notebook = state.notebooks.find(item => item.id === notebookId);
+    if (!notebook) return;
+    const name = notebook.name;
+    const noteCount = Math.max(0, Number(notebook.noteCount) || 0);
+    // Sync is only mentioned when this notebook is set up for it; the status is a cheap read under the account lock.
+    const status = await app.request('/obsidian/status', { notebookId });
+    if (state.notebookId !== notebookId) return;
+    const sync = status?.status === 'success' ? status.adapter : null;
+    const question = noteCount === 0 ? userPhrase`Delete the empty notebook '${name}'?`
+        : noteCount === 1 ? userPhrase`Delete the notebook '${name}' and its 1 note?`
+            : userPhrase`Delete the notebook '${name}' and its ${noteCount} notes?`;
+    const content = h('div', { class: 'notes-dialog notes-delete-notebook' },
+        h('h3', { class: 'notes-heading' }, question),
+        h('p', { text: 'This cannot be undone. The notebook, its notes and its Trash are deleted for good.' }),
+        h('p', { text: 'Lore published from this notebook stays in its lorebooks.' }),
+        sync?.configured || sync?.running ? h('p', { text: 'Obsidian sync for this notebook stops.' }) : null,
+        state.notebooks.length <= 1 ? h('p', { text: 'This is the only notebook, so a fresh empty notebook is created in its place.' }) : null);
+    let attempt = null;
+    let busy = false;
+    await dialog(content, {
+        okButton: 'Delete notebook', cancelButton: 'Keep notebook',
+        onOpen: popup => popup.okButton?.classList.add('notes-danger'),
+        onClosing: async popup => {
+            if (busy) return false;
+            if (popup.result !== POPUP_RESULT.AFFIRMATIVE) return true;
+            busy = true;
+            popup.okButton?.classList.add('disabled');
+            try {
+                // Nothing more may be saved into a notebook that is about to go: the queued autosave stops first, then a
+                // save already on its way finishes. A save that failed schedules its own retry, so the timer is cleared again.
+                clearTimeout(state.saveTimer);
+                state.saveTimer = null;
+                if (state.savePromise) await state.savePromise;
+                clearTimeout(state.saveTimer);
+                state.saveTimer = null;
+                if (attempt?.notebookId !== notebookId) attempt = { notebookId, operationId: newOperationId('delete-notebook') };
+                const result = await app.request('/delete', { operationId: attempt.operationId, notebookId, confirm: 'delete-permanently' });
+                // Deleted on another device meanwhile: nothing is left to ask about here.
+                if (result?.status === 'not_found') {
+                    await app.forgetNotebook(notebookId);
+                    await app.loadNotebooks();
+                    return true;
+                }
+                if (app.failed(result, 'The notebook could not be deleted.')) return false;
+                await app.forgetNotebook(notebookId);
+                await app.loadNotebooks(result.replacement?.id);
+                app.userToast('success', result.replacement
+                    ? t`Notebook '${name}' deleted. A fresh empty notebook was created in its place.`
+                    : t`Notebook '${name}' deleted.`);
+                return true;
+            } catch {
+                app.toast('error', 'The notebook could not be deleted. Try again.');
+                return false;
+            } finally {
+                busy = false;
+                popup.okButton?.classList.remove('disabled');
+            }
+        },
+    });
+}
+
 export async function newFolder(app) {
     const base = app.state.folder ? `${app.state.folder}/` : '';
     const folder = await askText('Folder name. Use / to put it inside another folder.', base, 'Create folder');

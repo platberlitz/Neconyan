@@ -274,6 +274,8 @@ export const refreshedKnowledgeCases = [
     ['How do I hide one outline branch?', 'notes.outline', 'hides or shows its children'],
     ['My note says Saved on this device. Is it saved?', 'notes.saving', 'Conflict stops autosaving'],
     ['Can I restore a deleted note?', 'notes.history', 'Deleted notes go to Trash'],
+    ['How do I delete a whole notebook in Notebooks?', 'notes.delete-notebook', 'Keep notebook closes the question'],
+    ['What happens to lore when I remove a notebook?', 'notes.delete-notebook', 'stays in its lorebooks'],
     ['How do I use Talk about this note?', 'notes.assistant-chat', 'nothing is sent automatically'],
     ['Where can I find note backlinks?', 'notes.links', 'within the current notebook'],
     ['Do note embeds share other notes with AI?', 'notes.embeds', 'do not automatically expand embedded notes'],

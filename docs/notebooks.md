@@ -180,6 +180,14 @@ Files can be up to 2 MiB, with 500 cards and 2000 connections. Oversized, malfor
 - **Delete** (beside **Full screen** above the note) moves the open note to Trash after asking once. Any unsaved typing is saved first, so the copy in Trash is complete.
 - **Trash** keeps deleted notes until you restore them or choose **Delete forever**. Deleting forever asks first.
 
+## Deleting a notebook
+
+**Delete notebook** sits beside **Rename notebook** in the notebook tools (on a phone, open **Notebook options**). It asks once, naming the notebook and how many notes it holds; **Keep notebook** closes the question. Confirming deletes the notebook, every note in it and its Trash for good. This cannot be undone, so export the notebook first if you want a copy.
+
+- Lore already published from its notes stays in its lorebooks.
+- Obsidian sync for that notebook stops.
+- Deleting the only notebook creates a fresh empty notebook in its place, so there is always one to write in.
+
 ## Saving from chat
 
 Each chat message has a **Save to note** button (under the message's extra buttons). If you select part of the message first, only that part is saved. You can start a new note in the Inbox or add to an existing note. The exact text is copied as a quote with the speaker and date, so it survives the message later being edited, swiped or deleted.

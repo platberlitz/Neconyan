@@ -14,6 +14,7 @@ import * as attachments from '../notebooks/attachments.js';
 import * as transfer from '../notebooks/transfer.js';
 import * as assistant from '../notebooks/assistant.js';
 import * as context from '../notebooks/context.js';
+import * as deletion from '../notebooks/deletion.js';
 import { buildNoteEmbeds } from '../notebooks/embeds.js';
 import { buildNoteGraph, GRAPH_LIMITS } from '../notebooks/graph.js';
 import { notebookPropertyKeys, queryPropertyTable, PROPERTY_TABLE_LIMITS } from '../notebooks/property-table.js';
@@ -174,8 +175,19 @@ router.post('/obsidian/history/file', (request, response) => {
 });
 
 router.post('/list', route(({ lease }) => {
+    deletion.recoverDeletedNotebooksLocked(lease);
     store.ensureDefaultNotebookLocked(lease);
     return { status: 'success', notebooks: store.listNotebooksLocked(lease), imports: transfer.listStagesLocked(lease) };
+}));
+
+router.post('/delete', asyncRoute(async ({ base, stamp, body }) => {
+    if (body.confirm !== 'delete-permanently') {
+        throw new NotebookError('CONFIRMATION_REQUIRED', 'Permanent deletion needs explicit confirmation.', 400);
+    }
+    const result = await deletion.deleteNotebook(base, { operationId: body.operationId, notebookId: body.notebookId }, { stamp });
+    const changes = [{ kind: 'notebook', notebookId: result.notebookId }];
+    if (result.replacement && !result.replayed) changes.push({ kind: 'notebook', notebookId: result.replacement.id });
+    return changed(result, ...changes);
 }));
 
 router.post('/create', route(({ lease, body, actor }) => {

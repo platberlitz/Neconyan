@@ -13,6 +13,8 @@ import { stopObsidian } from '../src/notebooks/obsidian.js';
 
 const { router } = await import('../src/endpoints/notebooks.js');
 const { subscribeNotebookChanges } = await import('../src/notebooks/events.js');
+const { withRoleplayAccount } = await import('../src/roleplay-store.js');
+const store = await import('../src/notebooks/store.js');
 
 let counter = 0;
 const op = label => `endpoint:${label}:${++counter}`;
@@ -586,4 +588,189 @@ test('selected export routes reject foreign or empty choices and include only ch
     assert.deepEqual((await first.post('/policies/get', { notebookId })).body, policies);
     assert.equal((await first.post('/notes/read', { notebookId, noteId: picked.noteId })).body.note.revision, picked.revision);
     assert.equal((await first.post('/assistant/tool', { callId: 'export-does-not-share', tool: 'read-note', args: { notebookId, noteId: picked.noteId } })).http, 404);
+});
+
+test('deleting a notebook needs explicit confirmation, reports the result and replays once', async t => {
+    const { post, f, owner } = await server(t);
+    const root = f.scope.directories.root;
+    const defaultId = (await post('/list', {})).body.notebooks[0].id;
+    const notebookId = (await post('/create', { operationId: op('create'), name: 'Research' })).body.notebook.id;
+    const note = (await post('/notes/create', { operationId: op('note'), notebookId, title: 'Ideas', text: '# Ideas\n' })).body;
+    await post('/notes/create', { operationId: op('note-two'), notebookId, title: 'More', text: '# More\n' });
+    const seen = [];
+    const unsubscribe = subscribeNotebookChanges(change => { if (change.owner === owner) seen.push(change); });
+    t.after(unsubscribe);
+
+    for (const body of [{ notebookId, operationId: op('unconfirmed') }, { notebookId, operationId: op('wrong-word'), confirm: 'delete' }]) {
+        const refused = await post('/delete', body);
+        assert.equal(refused.http, 400);
+        assert.equal(refused.body.status, 'failure');
+        assert.equal(refused.body.code, 'CONFIRMATION_REQUIRED');
+    }
+    assert.equal((await post('/list', {})).body.notebooks.length, 2, 'a refused delete changes nothing');
+
+    const operationId = op('delete');
+    const deleted = await post('/delete', { operationId, notebookId, confirm: 'delete-permanently' });
+    assert.equal(deleted.http, 200);
+    assert.equal(deleted.body.status, 'success');
+    assert.equal(deleted.body.committed, true);
+    assert.equal(deleted.body.permanentlyDeleted, true);
+    assert.equal(deleted.body.replayed, undefined);
+    assert.deepEqual(deleted.body.deleted, { id: notebookId, name: 'Research', noteCount: 2 });
+    assert.equal(deleted.body.replacement, null, 'another notebook remains, so nothing replaces it');
+    assert.deepEqual(deleted.body.notebooks.map(notebook => notebook.id), [defaultId]);
+    assert.deepEqual(deleted.body.imports, []);
+    assert.ok(!fs.existsSync(path.join(root, 'notebooks', notebookId)));
+    assert.ok(!fs.existsSync(path.join(root, 'notebook-control', notebookId)));
+    assert.deepEqual(seen.map(change => [change.kind, change.notebookId]), [['notebook', notebookId]], 'other tabs hear that the notebook changed');
+
+    const after = await post('/notes/read', { notebookId, noteId: note.noteId });
+    assert.equal(after.http, 404);
+    assert.equal(after.body.status, 'not_found');
+    assert.doesNotMatch(JSON.stringify(after.body), /Ideas/);
+
+    const replay = await post('/delete', { operationId, notebookId, confirm: 'delete-permanently' });
+    assert.equal(replay.http, 200);
+    assert.equal(replay.body.replayed, true, 'a lost response is answered by the stored result');
+    assert.deepEqual(replay.body.deleted, deleted.body.deleted);
+    assert.deepEqual(replay.body.replacement, deleted.body.replacement);
+    const missing = await post('/delete', { operationId: op('again'), notebookId, confirm: 'delete-permanently' });
+    assert.equal(missing.http, 404);
+    assert.equal(missing.body.status, 'not_found');
+    assert.equal(missing.body.code, 'NOTEBOOK_NOT_FOUND');
+    assert.equal((await post('/delete', { operationId: op('bad-id'), notebookId: 'nb_../x', confirm: 'delete-permanently' })).http, 404);
+    assert.equal((await post('/delete', { notebookId: defaultId, confirm: 'delete-permanently' })).http, 400, 'an operation id is required');
+    const reused = await post('/delete', { operationId, notebookId: defaultId, confirm: 'delete-permanently' });
+    assert.equal(reused.http, 409);
+    assert.equal(reused.body.code, 'OPERATION_REUSED');
+    assert.equal((await post('/list', {})).body.notebooks.length, 1, 'the remaining notebook is never touched');
+
+    const other = await server(t, 'endpoint-deletion-other');
+    const foreign = await other.post('/delete', { operationId: op('foreign'), notebookId: defaultId, confirm: 'delete-permanently' });
+    assert.equal(foreign.http, 404, 'another account cannot delete this account\'s notebook');
+    const wrongAccount = await post('/delete', { operationId: op('wrong-account'), notebookId: defaultId, confirm: 'delete-permanently' }, { 'X-Neconyan-Account': 'someone-else' });
+    assert.equal(wrongAccount.http, 409);
+    assert.equal(wrongAccount.body.code, 'ACCOUNT_CHANGED');
+    assert.equal((await post('/list', {})).body.notebooks.length, 1);
+});
+
+test('deleting the only notebook replaces it with a fresh empty one', async t => {
+    const { post, f, owner } = await server(t);
+    const root = f.scope.directories.root;
+    const notebookId = (await post('/list', {})).body.notebooks[0].id;
+    await post('/notes/create', { operationId: op('note'), notebookId, title: 'Only', text: 'only one' });
+    const seen = [];
+    const unsubscribe = subscribeNotebookChanges(change => { if (change.owner === owner) seen.push([change.kind, change.notebookId]); });
+    t.after(unsubscribe);
+
+    const operationId = op('last');
+    const deleted = await post('/delete', { operationId, notebookId, confirm: 'delete-permanently' });
+    assert.equal(deleted.body.status, 'success');
+    const replacement = deleted.body.replacement;
+    assert.match(replacement.id, /^nb_[a-f0-9]{16}$/);
+    assert.notEqual(replacement.id, notebookId);
+    assert.equal(replacement.name, 'Notebook');
+    assert.equal(replacement.noteCount, 0);
+    assert.deepEqual(deleted.body.notebooks.map(notebook => notebook.id), [replacement.id]);
+    assert.deepEqual(seen, [['notebook', notebookId], ['notebook', replacement.id]], 'other tabs hear about both the deletion and the replacement');
+
+    const list = await post('/list', {});
+    assert.equal(list.body.notebooks.length, 1);
+    assert.equal(list.body.notebooks[0].id, replacement.id);
+    assert.ok(!fs.existsSync(path.join(root, 'notebooks', notebookId)), 'the deleted content is gone for good');
+    assert.ok(fs.existsSync(path.join(root, 'notebooks', replacement.id, 'Inbox')), 'the replacement is a real notebook');
+    assert.equal((await post('/notes/read', { notebookId, noteId: 'n_0000000000000000' })).http, 404);
+
+    // A repeated request is answered with the stored result, the very same replacement included, and creates nothing again.
+    const replay = await post('/delete', { operationId, notebookId, confirm: 'delete-permanently' });
+    assert.equal(replay.http, 200);
+    assert.equal(replay.body.replayed, true);
+    assert.deepEqual(replay.body.deleted, deleted.body.deleted);
+    assert.deepEqual(replay.body.replacement, replacement, 'the replay names the notebook that replaced the deleted one');
+    assert.deepEqual(replay.body.notebooks.map(notebook => notebook.id), [replacement.id], 'the replay creates no second replacement');
+    assert.deepEqual(seen, [['notebook', notebookId], ['notebook', replacement.id], ['notebook', notebookId]], 'a replayed delete announces the deleted notebook again, like other replays, and never the replacement');
+});
+
+test('deleting a notebook discards the staged imports, grants, proposals and context records that point at it', async t => {
+    const { post, upload, url, f, owner } = await server(t);
+    const root = f.scope.directories.root;
+    const notebookId = (await post('/list', {})).body.notebooks[0].id;
+    const note = (await post('/notes/create', { operationId: op('note'), notebookId, title: 'Ideas', text: '# Ideas\n' })).body;
+    const other = (await post('/create', { operationId: op('other'), name: 'Other' })).body.notebook;
+    const otherNote = (await post('/notes/create', { operationId: op('other-note'), notebookId: other.id, title: 'Kept', text: '# Kept\n' })).body;
+
+    const exported = await fetch(`${url}/export`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Neconyan-Account': owner, Connection: 'close' }, body: JSON.stringify({ notebookId }) });
+    const staged = await upload('/import/stage', {}, 'Notebook.zip', Buffer.from(await exported.arrayBuffer()));
+    const stageId = staged.body.stage.stageId;
+    assert.equal((await post('/import/compare', { stageId, notebookId })).body.stage.target, notebookId);
+    const keptExport = await fetch(`${url}/export`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Neconyan-Account': owner, Connection: 'close' }, body: JSON.stringify({ notebookId: other.id }) });
+    const keptStage = (await upload('/import/stage', {}, 'Other.zip', Buffer.from(await keptExport.arrayBuffer()))).body.stage.stageId;
+    assert.equal((await post('/import/compare', { stageId: keptStage, notebookId: other.id })).body.stage.target, other.id);
+
+    await post('/assistant/grants/create', { notebookId, noteId: note.noteId, scope: 'note', operations: ['read'] });
+    const keptGrant = (await post('/assistant/grants/create', { notebookId: other.id, noteId: otherNote.noteId, scope: 'note', operations: ['read'] })).body.grant;
+    for (const target of [notebookId, other.id]) {
+        const policy = (await post('/policies/get', { notebookId: target })).body.policy;
+        await post('/policies/update', { notebookId: target, expectedRevision: policy.revision, patch: { assistant: 'edit' } });
+    }
+    const proposal = (await post('/assistant/tool', { callId: 'delete-proposal-1', tool: 'append-note', args: { notebookId, noteId: note.noteId, markdown: 'Doomed.' } })).body.proposalId;
+    const keptProposal = (await post('/assistant/tool', { callId: 'delete-proposal-2', tool: 'append-note', args: { notebookId: other.id, noteId: otherNote.noteId, markdown: 'Kept.' } })).body.proposalId;
+    assert.ok(proposal && keptProposal);
+    const logFile = path.join(root, 'notebook-control', '_context-log.json');
+    const record = (notebook, noteId) => ({ at: new Date().toISOString(), chat: 'chat', jobId: null, usedTokens: 1, budgetTokens: 2,
+        items: [{ notebookId: notebook, noteId }], overflow: [{ notebookId: notebook, noteId }], excludedBound: [{ notebookId: notebook, noteId }], withheld: [{ notebookId: notebook, noteId }] });
+    fs.writeFileSync(logFile, JSON.stringify({ schema: 1, entries: [record(notebookId, note.noteId), { ...record(other.id, otherNote.noteId), at: '2020-01-01T00:00:00.000Z' }] }));
+    const ids = file => Object.keys(JSON.parse(fs.readFileSync(file, 'utf8')).entries);
+
+    const deleted = await post('/delete', { operationId: op('delete'), notebookId, confirm: 'delete-permanently' });
+    assert.equal(deleted.body.status, 'success');
+    assert.deepEqual(deleted.body.imports.map(stage => stage.stageId), [keptStage], 'only the import aimed at another notebook remains');
+    assert.ok(!fs.existsSync(path.join(root, 'notebook-control', '_imports', stageId)), 'the staged import is removed from disk');
+    assert.ok(fs.existsSync(path.join(root, 'notebook-control', '_imports', keptStage)));
+    assert.deepEqual(ids(path.join(root, 'notebook-control', '_grants.json')), [keptGrant.id]);
+    assert.deepEqual(ids(path.join(root, 'notebook-control', '_proposals.json')), [keptProposal]);
+    assert.equal((await post('/assistant/proposal', { proposalId: proposal })).http, 404, 'a proposal for the deleted notebook can no longer be opened');
+    const log = JSON.parse(fs.readFileSync(logFile, 'utf8'));
+    assert.deepEqual(log.entries[0].items, [], 'the deleted notebook leaves the context record');
+    assert.deepEqual(log.entries[0].overflow, []);
+    assert.deepEqual(log.entries[0].excludedBound, []);
+    assert.deepEqual(log.entries[0].withheld, []);
+    assert.equal(log.entries[1].items[0].notebookId, other.id, 'records for other notebooks are kept');
+    const grants = (await post('/assistant/grants/list', {})).body.grants;
+    assert.deepEqual(grants.map(item => item.id), [keptGrant.id]);
+});
+
+test('a deletion interrupted after its marker is finished by the next list and never comes back', async t => {
+    const { post, f } = await server(t);
+    const root = f.scope.directories.root;
+    const notebookId = (await post('/list', {})).body.notebooks[0].id;
+    await post('/notes/create', { operationId: op('note'), notebookId, title: 'Doomed', text: 'body' });
+    await post('/create', { operationId: op('other'), name: 'Other' });
+    const control = path.join(root, 'notebook-control', notebookId);
+    const marker = { schema: 1, operationId: op('interrupted'), at: new Date().toISOString(), id: notebookId, name: 'Notebook', noteCount: 1 };
+
+    // The process stopped after the marker was written but before anything moved.
+    withRoleplayAccount(f.scope, f.scope, lease => store.runOperationLocked(lease, { operationId: marker.operationId, kind: 'delete-notebook', args: { notebookId } }, ({ setPlan }) => {
+        setPlan({ type: 'delete-notebook', notebookId, deleted: { id: notebookId, name: 'Notebook', noteCount: 1 } });
+        return { pending: true };
+    }));
+    fs.writeFileSync(path.join(control, 'deletion.json'), JSON.stringify(marker));
+    const hidden = await post('/notes/read', { notebookId, noteId: 'n_0000000000000000' });
+    assert.equal(hidden.http, 404, 'a marked notebook is gone at once');
+    assert.equal((await post('/notes/list', { notebookId })).http, 404);
+    assert.ok(fs.existsSync(path.join(root, 'notebooks', notebookId)), 'the files wait for the sweep');
+
+    // Then it stopped again after the control folder moved aside.
+    const moved = path.join(root, 'notebook-control', '_deleted', notebookId);
+    fs.mkdirSync(path.dirname(moved), { recursive: true });
+    fs.renameSync(control, moved);
+    const list = await post('/list', {});
+    assert.deepEqual(list.body.notebooks.map(notebook => notebook.name), ['Other'], 'the list finishes the deletion first');
+    assert.ok(!fs.existsSync(path.join(root, 'notebooks', notebookId)), 'the content folder is removed');
+    assert.ok(!fs.existsSync(moved), 'the moved control folder is removed');
+    assert.ok(!fs.existsSync(control), 'the notebook is not rebuilt');
+    const replay = await post('/delete', { operationId: marker.operationId, notebookId, confirm: 'delete-permanently' });
+    assert.equal(replay.http, 200);
+    assert.equal(replay.body.replayed, true, 'the interrupted request can be retried and reports the finished deletion');
+    assert.equal(replay.body.deleted.noteCount, 1);
 });

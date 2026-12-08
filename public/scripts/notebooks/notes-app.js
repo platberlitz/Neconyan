@@ -8,7 +8,8 @@ import { getAssistantGender, getAssistantIconSrc } from '../neconyan-assistant-a
 import { callGenericPopup, POPUP_RESULT, POPUP_TYPE } from '../popup.js';
 import { attachmentUrl, newOperationId, notesRequest, subscribeNotes } from './api.js';
 import { append, button, choiceRow, clear, debounce, formatTime, h } from './dom.js';
-import { clearDraft, readDraft, saveDraft } from './drafts.js';
+import { clearDraft, clearNotebookDrafts, readDraft, saveDraft } from './drafts.js';
+import { clearNotebookCanvasDrafts } from './canvas-drafts.js';
 import { headingOutline, renderNoteInto } from './render.js';
 import { formatDiff } from './line-diff.js';
 import { userPhrase } from './user-text.js';
@@ -16,7 +17,7 @@ import { formatList, indentLines } from './list-editing.js';
 import { renderHeadingOutline } from './outline.js';
 
 const PREFS_KEY = 'neconyan_notes_prefs';
-const NOTES_STYLESHEET = 'css/neconyan-notes.css?v=22';
+const NOTES_STYLESHEET = 'css/neconyan-notes.css?v=23';
 const TOOL_PAGES_STYLESHEET = 'css/neconyan-tool-pages.css?v=20261107-tour-card-pan';
 const TOUR_PAGE_KEY = 'notes';
 const SAVE_DELAY_MS = 1200;
@@ -569,6 +570,8 @@ async function loadNotebooks(preferred) {
         state.notebookListAppliedVersion = listVersion;
         state.notebooks = result.notebooks ?? [];
         state.importStages = result.imports ?? [];
+        // The open notebook is gone, deleted here or on another device: drop it before the next one is chosen.
+        if (state.notebookId && !state.notebooks.some(item => item.id === state.notebookId)) forgetNotebook(state.notebookId);
     }
     // A background notification or older request never changes a newer user choice.
     if (selectionVersion !== state.notebookSelectionVersion) { renderNav(); return; }
@@ -606,6 +609,32 @@ async function selectNotebook(notebookId, { selectionVersion = null, noteRequest
     renderEditor();
 }
 
+/** Drops everything this device holds for a notebook that no longer exists: its open note, drafts, history and saved choice. */
+function forgetNotebook(notebookId) {
+    const { state } = app;
+    if (!notebookId) return;
+    clearTimeout(state.saveTimer);
+    state.noteRequestVersion++;
+    state.treeRequestVersion++;
+    state.workspaceVersion++;
+    state.back = state.back.filter(entry => entry.notebookId !== notebookId);
+    clearNotebookDrafts(state.account, notebookId);
+    clearNotebookCanvasDrafts(state.account, notebookId);
+    if (state.notebookId !== notebookId) return;
+    app.graphView?.clear();
+    app.tableView?.clear();
+    app.canvasView?.clear();
+    Object.assign(state, { notebookId: null, tree: null, note: null, folder: null, search: null, searchQuery: '', dirty: false,
+        saveConflict: false, pending: null, saving: false, savePromise: null, status: 'idle', workspaceView: 'note',
+        remoteChanged: false, remoteRevision: null });
+    clear(app.elements.banner);
+    writePrefs({ noteId: null, notebookId: null });
+    if (state.built) {
+        renderEditor();
+        applyLayout();
+    }
+}
+
 async function refreshTree() {
     const { state } = app;
     if (!state.notebookId) return;
@@ -617,7 +646,7 @@ async function refreshTree() {
     ]);
     if (state.notebookId !== notebookId || requestVersion !== state.treeRequestVersion) return;
     if (tree.status === 'not_found') {
-        state.notebookId = null;
+        forgetNotebook(notebookId);
         return loadNotebooks();
     }
     if (failed(tree) || failed(list)) return;
@@ -773,6 +802,7 @@ function renderNav() {
         state.importStages.length ? tool('Unfinished imports', () => void app.dialogs.unfinishedImports(app), 'fa-arrow-rotate-right', 'notes-quiet') : null,
         tool('Export', () => void app.dialogs.exportNotebook(app), 'fa-file-export', 'notes-quiet'),
         tool('Rename notebook', () => void app.dialogs.renameNotebook(app), 'fa-pen', 'notes-quiet'),
+        tool('Delete notebook', () => void app.dialogs.deleteNotebook(app), 'fa-trash', 'notes-quiet'),
         tool('Check notebook', () => void app.dialogs.diagnostics(app), 'fa-stethoscope', 'notes-quiet')))));
     if (phone) browse.append(...shortcuts);
     if (tree?.skipped?.length) {
@@ -1895,7 +1925,7 @@ async function changeNote(changes, reason = 'edit') {
 
 Object.assign(app, {
     outlineCollapsed,
-    request, failed, toast, userToast, isPhone, refreshTree, loadNotebooks, selectNotebook, openNote, reloadNote, flushSave, insertText, setStatus,
+    request, failed, toast, userToast, isPhone, refreshTree, loadNotebooks, selectNotebook, forgetNotebook, openNote, reloadNote, flushSave, insertText, setStatus,
     createNote, moveNote, changeNote, compareTexts, showBanner, clearBanner, renderNav, renderEditor, applyLayout, setPane,
     chatScope: currentChatScope, lf, readPrefs, writePrefs, hide: hideNotes, setView, jumpToOffset, closeNotebookView, openNotebookGraph, openNotebookTable, openNotebookCanvas,
 });

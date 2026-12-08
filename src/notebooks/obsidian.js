@@ -302,3 +302,18 @@ export async function stopObsidian(base, notebookId, { stamp = roleplayAccountSt
     if (settings().enabled) await reconcileObsidian(base, notebookId, { stamp });
     return withRoleplayAccount(base, stamp, lease => obsidianStatusLocked(lease, notebookId));
 }
+
+/**
+ * Stops a notebook's running client without reading its binding, manifest or
+ * folder, and leaves no stop message behind. Deleting a notebook writes its
+ * marker first (which refuses any new start) and then uses this, so the
+ * client cannot write into the folder while it is removed.
+ */
+export async function stopObsidianRuntime(base, notebookId) {
+    const entry = runtimes.get(runtimeKey(base, notebookId));
+    if (!entry) return false;
+    entry.message = 'Obsidian sync stopped.';
+    await stopEntry(entry);
+    stoppedRuntimes.delete(runtimeKey(base, notebookId));
+    return true;
+}

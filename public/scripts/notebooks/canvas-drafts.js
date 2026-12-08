@@ -28,3 +28,23 @@ export function saveCanvasDraft(account, notebookId, canvasId, document, baseRev
 export function clearCanvasDraft(account, notebookId, canvasId) {
     try { localStorage.removeItem(key(account, notebookId, canvasId)); } catch { /* Keep the owner copy if storage is unavailable. */ }
 }
+
+/** Removes every canvas draft kept for one notebook. Returns how many were removed. */
+export function clearNotebookCanvasDrafts(account, notebookId) {
+    let removed = 0;
+    try {
+        const store = globalThis.localStorage;
+        if (!store) return 0;
+        const owned = `${prefix}:${encodeURIComponent(String(account ?? ''))}:${notebookId}:`;
+        // Walking backwards keeps the remaining indexes valid as keys are removed.
+        for (let index = store.length - 1; index >= 0; index--) {
+            const stored = store.key(index);
+            if (!stored?.startsWith(owned)) continue;
+            store.removeItem(stored);
+            removed++;
+        }
+    } catch {
+        /* Keep what is there if storage is unavailable. */
+    }
+    return removed;
+}

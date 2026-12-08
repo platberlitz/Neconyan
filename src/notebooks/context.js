@@ -274,6 +274,27 @@ export function readContextRecordsLocked(lease, { chat = null, limit = 20 } = {}
     return entries.slice(-Math.max(1, Math.min(100, Number(limit) || 20))).reverse();
 }
 
+const LOGGED_LISTS = ['items', 'overflow', 'excludedBound', 'withheld'];
+
+/** Drops a deleted notebook from the record of which notes were sent to chats. */
+export function forgetContextNotebookLocked(lease, notebookId) {
+    invalidateContextCache(lease, notebookId);
+    const log = readJsonLocked(lease, logFile(lease), null);
+    if (!log || !Array.isArray(log.entries)) return false;
+    let changed = false;
+    for (const record of log.entries) {
+        if (!record || typeof record !== 'object') continue;
+        for (const key of LOGGED_LISTS) {
+            if (!Array.isArray(record[key])) continue;
+            const kept = record[key].filter(item => item?.notebookId !== notebookId);
+            if (kept.length !== record[key].length) changed = true;
+            record[key] = kept;
+        }
+    }
+    if (changed) writeJsonLocked(lease, logFile(lease), log);
+    return changed;
+}
+
 export function roleplayChatScope(locator) {
     if (!locator?.chat) return null;
     return locator.group ? `group:${locator.chat}` : `${locator.avatar}:${locator.chat}`;

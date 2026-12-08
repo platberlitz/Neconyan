@@ -109,6 +109,33 @@ function readGrants(lease, at = Date.now()) {
     return data;
 }
 
+/** Removes a deleted notebook's one-time grants, so nothing can still point at it. */
+export function forgetNotebookGrantsLocked(lease, notebookId) {
+    const data = readGrants(lease);
+    let changed = false;
+    for (const [id, grant] of Object.entries(data.entries)) {
+        if (grant?.notebookId !== notebookId) continue;
+        delete data.entries[id];
+        changed = true;
+    }
+    if (changed) writeJsonLocked(lease, grantsFile(lease), data);
+    return changed;
+}
+
+/** Removes a deleted notebook's pending assistant proposals, so nothing can still point at it. */
+export function forgetNotebookProposalsLocked(lease, notebookId) {
+    const file = proposalsFile(lease);
+    const data = readJsonLocked(lease, file, () => ({ schema: 1, entries: {} }));
+    let changed = false;
+    for (const [id, item] of Object.entries(data.entries)) {
+        if (item?.proposal?.notebookId !== notebookId) continue;
+        delete data.entries[id];
+        changed = true;
+    }
+    if (changed) writeJsonLocked(lease, file, data);
+    return changed;
+}
+
 /**
  * A one-time grant lets an assistant see or change only what the owner chose:
  * a selection, one note, or a destination folder for a new note. It never

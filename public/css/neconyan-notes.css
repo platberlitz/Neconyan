@@ -1575,6 +1575,40 @@ body.neconyan.neconyan-notes-beside #sheld {
     margin: 2px;
 }
 
+/* The deletion question is a few short paragraphs; the shell spaces paragraphs differently per viewport. */
+.notes-delete-notebook h3 {
+    margin: 0 0 0.75em;
+}
+
+.notes-delete-notebook p + p {
+    margin-top: 0.75em;
+}
+
+/* Keep notebook and Delete notebook are a pair across the footer, so they take equal halves: the row otherwise
+   sizes each button from its own label, and the longer one bulges past its partner. */
+body.neconyan dialog.popup:has(.notes-delete-notebook) .popup-controls .menu_button {
+    flex: 1 1 0;
+}
+
+/* The confirmation that deletes a whole notebook wears the warning colour while it asks. The selector carries its
+   weight so the shared confirmation rules keep the accent out of this one fill; bevels and frames stay theirs.
+   The label is the surface colour, which is pale on a light theme: there the red takes a smaller share of the mix,
+   because a pale label needs a deeper red to read as clearly as a dark one does on the lighter mix. */
+:root {
+    --notes-danger-share: 70%;
+}
+
+:root[data-sb-surface-tone='light'] {
+    --notes-danger-share: 55%;
+}
+
+:root:root body.neconyan dialog.popup div.menu_button.popup-button-ok.notes-danger:not(.disabled):not([disabled]),
+:root:root body.neconyan dialog.popup div.menu_button.popup-button-ok.notes-danger:not(.disabled):not([disabled]):is(:hover, :focus-visible, .active) {
+    background: color-mix(in srgb, var(--sb-color-danger, var(--neco-ginger)) var(--notes-danger-share), var(--neco-ink));
+    border-color: transparent;
+    color: var(--neco-surface);
+}
+
 .notes-diff,
 .notes-pre,
 .notes-publish-preview,
