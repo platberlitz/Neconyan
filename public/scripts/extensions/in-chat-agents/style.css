@@ -8726,3 +8726,188 @@ body.reduced-motion #ica--editor .ica--chatroom-site-pill {
         transition: none;
     }
 }
+
+/* Help buttons for the lines under 'What the chat model sees' (companion/prompt-help.js). */
+/* A line is a label and its button on one row: the label takes the rest of the line and gives up width
+   first, so its text wraps inside the line and its button stays at the end of the same line.
+   A line is also at least as tall as its button's hit area (a phone line is taller, see below), so
+   neighbouring lines never share that area. */
+.ica--prompt-line {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 4px 6px;
+    min-width: 0;
+    min-height: 32px;
+}
+
+.ica--prompt-line[hidden] {
+    display: none;
+}
+
+.ica--prompt-line > :first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.ica--prompt-line--stack {
+    align-items: start;
+}
+
+.ica--prompt-line--stack > label {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+    flex: 1 1 0%;
+}
+
+.ica--prompt-help {
+    position: relative;
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+}
+
+.ica--prompt-help-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 1px solid var(--neco-border, var(--ica-border, var(--SmartThemeBorderColor)));
+    border-radius: 50%;
+    background: var(--neco-surface, var(--ica-surface, transparent));
+    color: var(--neco-ink, inherit);
+    font: 700 0.72rem/1 var(--mainFontFamily, sans-serif);
+    cursor: pointer;
+    /* The phone theme rounds every button with this variable; a large value keeps the disc a circle. */
+    --neconyan-control-radius: 999px;
+}
+
+/* Quick settings gives every button a 44px box, and on a phone so do the rules for the settings drawer,
+   the editor and the dashboard (see the end of this file). This one stays a 22px disc: its hit area below
+   already covers 44px. */
+.ica--prompt-help .ica--prompt-help-btn,
+:is(#ica--settings, #ica--editor, .ica--cdash) .ica--prompt-help .ica--prompt-help-btn {
+    width: 22px;
+    height: 22px;
+    min-width: 22px;
+    min-height: 22px;
+    padding: 0;
+}
+
+.ica--prompt-help-btn::before {
+    content: '?';
+}
+
+/* The invisible hit area grows the 22px button to a comfortable tap target. */
+.ica--prompt-help-btn::after {
+    content: '';
+    position: absolute;
+    inset: -5px;
+}
+
+/* Hover tints the disc and keeps the ink: it is seen only while the tooltip stays closed (a pen pointer,
+   or a touch hover that lingers after a tap closed it). A mouse hover opens the tooltip, so the open state below paints it. */
+.ica--prompt-help-btn:hover {
+    border-color: var(--neco-ginger, var(--ica-focus, var(--SmartThemeQuoteColor)));
+    background: color-mix(in srgb, var(--neco-ginger, var(--ica-focus, var(--SmartThemeQuoteColor))) 18%, transparent);
+}
+
+.ica--prompt-help-btn:focus-visible {
+    outline: 2px solid var(--neco-ginger, var(--ica-focus, var(--SmartThemeQuoteColor)));
+    outline-offset: 2px;
+}
+
+.ica--prompt-help-btn[aria-expanded='true'] {
+    border-color: var(--neco-ginger, var(--ica-focus, var(--SmartThemeQuoteColor)));
+    background: var(--neco-ginger, var(--ica-focus, var(--SmartThemeQuoteColor)));
+    color: var(--neco-on-accent, var(--SmartThemeBodyColor));
+}
+
+/* The tooltip sits in the browser's top layer, so drawers cannot clip or cover it.
+   Only the text body scrolls: the box stays `overflow: visible` so its arrow is never cut off. */
+.ica--prompt-help-tip {
+    position: fixed;
+    inset: auto;
+    z-index: 4010;
+    width: max-content;
+    max-width: min(320px, calc(100vw - 24px));
+    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
+    overflow: visible;
+    margin: 0;
+    padding: 8px 12px;
+    border: 1px solid var(--neco-border, var(--ica-border, var(--SmartThemeBorderColor)));
+    border-radius: 8px;
+    background: var(--neco-surface, var(--ica-surface, var(--SmartThemeBlurTintColor)));
+    color: var(--neco-ink, inherit);
+    box-shadow: 0 6px 18px rgb(0 0 0 / 0.32);
+    font-size: calc(var(--mainFontSize, 15px) * 0.86);
+    line-height: 1.45;
+    text-align: start;
+    overflow-wrap: anywhere;
+}
+
+/* The box's 24px viewport margin plus its 16px padding and 2px border. A long explanation scrolls here,
+   and a scroll that reaches its end does not carry on into the page behind. */
+.ica--prompt-help-tip-body {
+    display: block;
+    max-height: calc(100vh - 42px);
+    max-height: calc(100dvh - 42px);
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+
+.ica--prompt-help-tip[hidden] {
+    display: none;
+}
+
+/* Browsers without the Popover API position the tooltip on its button instead. */
+.ica--prompt-help-tip.ica--prompt-help-tip--local {
+    position: absolute;
+}
+
+.ica--prompt-help-tip::before {
+    content: '';
+    position: absolute;
+    top: -5px;
+    left: var(--ica-tip-arrow, 24px);
+    width: 9px;
+    height: 9px;
+    margin-left: -5px;
+    border-top: 1px solid var(--neco-border, var(--ica-border, var(--SmartThemeBorderColor)));
+    border-left: 1px solid var(--neco-border, var(--ica-border, var(--SmartThemeBorderColor)));
+    border-start-start-radius: 2px;
+    background: inherit;
+    rotate: 45deg;
+}
+
+.ica--prompt-help-tip--above::before {
+    top: auto;
+    bottom: -5px;
+    rotate: 225deg;
+}
+
+/* The editor's lines touch, and a line that stacks its field keeps its button at the top, close to the
+   button of the centred line above. The space above keeps each hit area inside its own line. */
+#ica--editor .ica--prompt-line--stack {
+    padding-top: 5px;
+}
+
+@media (max-width: 768px), (pointer: coarse), (any-pointer: coarse) {
+    .ica--prompt-help-btn::after {
+        inset: -11px;
+    }
+
+    /* A line is at least as tall as that hit area, so neighbouring lines never share it. */
+    .ica--prompt-line {
+        min-height: 44px;
+    }
+
+    #ica--editor .ica--prompt-line--stack {
+        padding-top: 11px;
+    }
+}

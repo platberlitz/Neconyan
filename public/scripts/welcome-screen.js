@@ -1816,7 +1816,7 @@ async function sendWelcomePanel(chats, expand, requestId, assistantPersonalities
             return;
         }
         const templateData = buildWelcomeTemplateData(chats, assistantPersonalities, homeCharacters);
-        const template = await renderTemplateAsync('/scripts/templates/welcomePanelOnboarding.html?v=20261208-scratchpad-discovery', templateData, true, true, true);
+        const template = await renderTemplateAsync('/scripts/templates/welcomePanelOnboarding.html?v=20261208-model-sees-tooltips', templateData, true, true, true);
         if (requestId !== welcomeRequestId) {
             return;
         }

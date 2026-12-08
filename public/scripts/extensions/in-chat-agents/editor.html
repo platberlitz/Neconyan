@@ -350,43 +350,67 @@
         <div id="ica--companion-prompt-controls" role="group" aria-labelledby="ica--companion-prompt-title">
             <div class="ica--editor-group-title" id="ica--companion-prompt-title">What the chat model sees</div>
             <div class="ica--companion-toggle-grid">
-                <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-excludePrompt" aria-describedby="ica--companion-exclude-help" /><span>Keep this companion out of the chat prompt</span></label>
+                <div class="ica--prompt-line">
+                    <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-excludePrompt" aria-describedby="ica--companion-exclude-help" /><span>Keep this companion out of the chat prompt</span></label>
+                    <span class="ica--prompt-help"><button type="button" class="ica--prompt-help-btn" data-prompt-help data-prompt-help-label="Keep this companion out of the chat prompt" aria-describedby="ica--companion-exclude-help" aria-controls="ica--companion-exclude-help" aria-expanded="false"></button><span class="ica--prompt-help-tip" id="ica--companion-exclude-help" role="tooltip" popover="manual" hidden data-i18n-ignore data-prompt-help-key="exclude"><span class="ica--prompt-help-tip-body">The chat model gets none of this companion’s notes while this is on. This companion can still run, remember its notes and show them where you chose. Untick this to send them again.</span></span></span>
+                </div>
             </div>
-            <div class="ica--regex-note" id="ica--companion-exclude-help">This companion can still run, remember its notes and show them where you chose.</div>
-            <div class="ica--regex-note" id="ica--companion-prompt-paused" hidden>Kept out of the chat prompt</div>
+            <div class="ica--regex-note ica--prompt-line" id="ica--companion-prompt-paused" hidden>
+                <span>Kept out of the chat prompt</span>
+                <span class="ica--prompt-help"><button type="button" class="ica--prompt-help-btn" data-prompt-help data-prompt-help-label="Kept out of the chat prompt" aria-describedby="ica--companion-paused-help" aria-controls="ica--companion-paused-help" aria-expanded="false"></button><span class="ica--prompt-help-tip" id="ica--companion-paused-help" role="tooltip" popover="manual" hidden data-i18n-ignore data-prompt-help-key="paused"><span class="ica--prompt-help-tip-body">Saved like this, the chat model gets none of this companion’s notes. Untick Keep this companion out of the chat prompt to send them again.</span></span></span>
+            </div>
             <div class="ica--companion-toggle-grid">
-                <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-includeInChatHistory" data-companion-prompt-setting /><span id="ica--companion-history-label">Include note history in the prompt</span></label>
-                <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-feedbackEnabled" data-companion-prompt-setting /><span>Include current notes in the prompt</span></label>
+                <div class="ica--prompt-line">
+                    <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-includeInChatHistory" data-companion-prompt-setting aria-describedby="ica--companion-history-help" /><span id="ica--companion-history-label">Include note history in the prompt</span></label>
+                    <span class="ica--prompt-help"><button type="button" class="ica--prompt-help-btn" data-prompt-help data-prompt-help-label="Include note history in the prompt" aria-describedby="ica--companion-history-help" aria-controls="ica--companion-history-help" aria-expanded="false"></button><span class="ica--prompt-help-tip" id="ica--companion-history-help" role="tooltip" popover="manual" hidden data-i18n-ignore data-prompt-help-key="history"><span class="ica--prompt-help-tip-body">Sends this companion’s finished notes to the chat model in later replies. With it off, notes are shown but never kept for the prompt.</span></span></span>
+                </div>
+                <div class="ica--prompt-line">
+                    <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-feedbackEnabled" data-companion-prompt-setting aria-describedby="ica--companion-feedback-help" /><span>Include current notes in the prompt</span></label>
+                    <span class="ica--prompt-help"><button type="button" class="ica--prompt-help-btn" data-prompt-help data-prompt-help-label="Include current notes in the prompt" aria-describedby="ica--companion-feedback-help" aria-controls="ica--companion-feedback-help" aria-expanded="false"></button><span class="ica--prompt-help-tip" id="ica--companion-feedback-help" role="tooltip" popover="manual" hidden data-i18n-ignore data-prompt-help-key="feedback"><span class="ica--prompt-help-tip-body">Adds the most recent notes in a separate block. The default is 1. A note already included in history is sent once. The block uses this companion’s own Position and Depth.</span></span></span>
+                </div>
             </div>
             <div class="ica--editor-row" id="ica--companion-feedback-depth-row">
-                <label>Recent notes to include
-                    <input type="number" id="ica--editor-companion-feedbackDepth" class="text_pole" min="1" max="10" value="1" data-companion-prompt-setting />
-                </label>
-                <div class="ica--regex-note">Adds the most recent notes in a separate block. The default is 1. A note already included in history is sent once.</div>
-                <div class="ica--regex-note" id="ica--companion-tracker-feedback-help" hidden>Converting a tracker to a companion turns this on.</div>
+                <div class="ica--prompt-line ica--prompt-line--stack">
+                    <label>Recent notes to include
+                        <input type="number" id="ica--editor-companion-feedbackDepth" class="text_pole" min="1" max="10" value="1" data-companion-prompt-setting aria-describedby="ica--companion-feedback-depth-help" />
+                    </label>
+                    <span class="ica--prompt-help"><button type="button" class="ica--prompt-help-btn" data-prompt-help data-prompt-help-label="Recent notes to include" aria-describedby="ica--companion-feedback-depth-help" aria-controls="ica--companion-feedback-depth-help" aria-expanded="false"></button><span class="ica--prompt-help-tip" id="ica--companion-feedback-depth-help" role="tooltip" popover="manual" hidden data-i18n-ignore data-prompt-help-key="feedbackDepth"><span class="ica--prompt-help-tip-body">How many of the latest notes go in the separate block. From 1 to 10. The default is 1.</span></span></span>
+                </div>
             </div>
             <div class="ica--editor-row" id="ica--companion-chat-history-row">
-                <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-includeAllChatHistory" data-companion-prompt-setting /><span>Include all completed notes</span></label>
-                <label>
-                    <span><span>History count</span><span id="ica--companion-history-latest" aria-hidden="true" hidden> · <span>Latest</span></span></span>
-                    <input type="number" id="ica--editor-companion-chatHistoryDepth" class="text_pole" min="1" placeholder="All" value="1" data-companion-prompt-setting />
-                </label>
-                <div class="ica--regex-note">Choose all completed notes or set how many recent notes to include.</div>
-                <label>Where kept notes go
-                    <select id="ica--editor-companion-chatHistoryPlacement" class="text_pole" data-companion-prompt-setting>
-                        <option value="latest">Newest reply</option>
-                        <option value="source">Each note's own reply</option>
-                        <option value="block">One labelled block</option>
-                    </select>
-                </label>
-                <div class="ica--regex-note" id="ica--companion-chat-history-placement-note">A labelled block uses the agent's Position, Depth, Role, and World Info scan fields under What it changes.</div>
-                <div id="ica--companion-chat-history-insert-depth">
-                    <label>Block depth
-                        <input type="number" id="ica--editor-companion-chatHistoryInsertDepth" class="text_pole" min="0" max="99" placeholder="Use the agent's Depth" data-companion-prompt-setting />
-                    </label>
-                    <div class="ica--regex-note">For one labelled block, depth counts messages back from the newest reply. Leave it blank to use the agent’s Position and Depth.</div>
+                <div class="ica--prompt-line">
+                    <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-includeAllChatHistory" data-companion-prompt-setting aria-describedby="ica--companion-all-history-help" /><span>Include all completed notes</span></label>
+                    <span class="ica--prompt-help"><button type="button" class="ica--prompt-help-btn" data-prompt-help data-prompt-help-label="Include all completed notes" aria-describedby="ica--companion-all-history-help" aria-controls="ica--companion-all-history-help" aria-expanded="false"></button><span class="ica--prompt-help-tip" id="ica--companion-all-history-help" role="tooltip" popover="manual" hidden data-i18n-ignore data-prompt-help-key="all"><span class="ica--prompt-help-tip-body">Every finished note this companion keeps goes into the prompt. Untick it to set a History count instead.</span></span></span>
                 </div>
-                <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-keepInChatHistoryWhenHostHidden" data-companion-prompt-setting /><span>Keep notes when the reply is hidden</span></label>
+                <div class="ica--prompt-line ica--prompt-line--stack">
+                    <label>
+                        <span><span>History count</span><span id="ica--companion-history-latest" aria-hidden="true" hidden> · <span>Latest</span></span></span>
+                        <input type="number" id="ica--editor-companion-chatHistoryDepth" class="text_pole" min="1" placeholder="All" value="1" data-companion-prompt-setting aria-describedby="ica--companion-history-count-help" />
+                    </label>
+                    <span class="ica--prompt-help"><button type="button" class="ica--prompt-help-btn" data-prompt-help data-prompt-help-label="History count" aria-describedby="ica--companion-history-count-help" aria-controls="ica--companion-history-count-help" aria-expanded="false"></button><span class="ica--prompt-help-tip" id="ica--companion-history-count-help" role="tooltip" popover="manual" hidden data-i18n-ignore data-prompt-help-key="historyCount"><span class="ica--prompt-help-tip-body">Choose all completed notes or set how many recent notes to include. A new count applies once the companion has kept its next note.</span></span></span>
+                </div>
+                <div class="ica--prompt-line ica--prompt-line--stack">
+                    <label>Where kept notes go
+                        <select id="ica--editor-companion-chatHistoryPlacement" class="text_pole" data-companion-prompt-setting aria-describedby="ica--companion-placement-help">
+                            <option value="latest">Newest reply</option>
+                            <option value="source">Each note's own reply</option>
+                            <option value="block">One labelled block</option>
+                        </select>
+                    </label>
+                    <span class="ica--prompt-help"><button type="button" class="ica--prompt-help-btn" data-prompt-help data-prompt-help-label="Where kept notes go" aria-describedby="ica--companion-placement-help" aria-controls="ica--companion-placement-help" aria-expanded="false"></button><span class="ica--prompt-help-tip" id="ica--companion-placement-help" role="tooltip" popover="manual" hidden data-i18n-ignore data-prompt-help-key="placement"><span class="ica--prompt-help-tip-body">Newest reply gathers all kept notes onto the newest reply in the prompt. Each note’s own reply keeps a note with the reply it was written after. One labelled block sends all kept notes together as one block named after the companion. A labelled block uses the agent's Position, Depth, Role, and World Info scan fields under What it changes.</span></span></span>
+                </div>
+                <div id="ica--companion-chat-history-insert-depth">
+                    <div class="ica--prompt-line ica--prompt-line--stack">
+                        <label>Block depth
+                            <input type="number" id="ica--editor-companion-chatHistoryInsertDepth" class="text_pole" min="0" max="99" placeholder="Use the agent's Depth" data-companion-prompt-setting aria-describedby="ica--companion-insert-depth-help" />
+                        </label>
+                        <span class="ica--prompt-help"><button type="button" class="ica--prompt-help-btn" data-prompt-help data-prompt-help-label="Block depth" aria-describedby="ica--companion-insert-depth-help" aria-controls="ica--companion-insert-depth-help" aria-expanded="false"></button><span class="ica--prompt-help-tip" id="ica--companion-insert-depth-help" role="tooltip" popover="manual" hidden data-i18n-ignore data-prompt-help-key="insertDepth"><span class="ica--prompt-help-tip-body">For one labelled block, depth counts messages back from the newest reply. 0 sits right after it. Leave it blank to use the agent’s Position and Depth.</span></span></span>
+                    </div>
+                </div>
+                <div class="ica--prompt-line">
+                    <label class="checkbox_label"><input type="checkbox" id="ica--editor-companion-keepInChatHistoryWhenHostHidden" data-companion-prompt-setting aria-describedby="ica--companion-hidden-host-help" /><span>Keep notes when the reply is hidden</span></label>
+                    <span class="ica--prompt-help"><button type="button" class="ica--prompt-help-btn" data-prompt-help data-prompt-help-label="Keep notes when the reply is hidden" aria-describedby="ica--companion-hidden-host-help" aria-controls="ica--companion-hidden-host-help" aria-expanded="false"></button><span class="ica--prompt-help-tip" id="ica--companion-hidden-host-help" role="tooltip" popover="manual" hidden data-i18n-ignore data-prompt-help-key="hiddenHost"><span class="ica--prompt-help-tip-body">A reply you hide is left out of the prompt, and so are the notes kept on it. With this on, notes kept on a hidden reply are still sent. It applies to notes kept after you turn it on.</span></span></span>
+                </div>
             </div>
         </div>
         <div class="ica--editor-group-title">What it reads</div>

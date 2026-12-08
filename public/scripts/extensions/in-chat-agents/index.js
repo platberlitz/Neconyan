@@ -174,7 +174,8 @@ import { configureCompanionDashboard, initCompanionWandMenuItem, openCompanionDa
 import { configureCompanionPanel, getCompanionPanelLauncher, initCompanionPanel, refreshCompanionPanel, setCompanionPanelLauncher, updateCompanionPanelHandleVisibility } from './companion/companion-panel.js';
 import { attachTextareaFullscreen } from './textarea-fullscreen.js';
 import { openAgentQuickSettings } from './quick-settings.js';
-import { bindCompanionQuickControls, buildCompanionQuickControlsHtml, getCompanionHistoryPromptLabel, getCompanionPromptExclusionHelp, prepareCompanionHistoryCount } from './companion/companion-quick-controls.js';
+import { bindCompanionQuickControls, buildCompanionQuickControlsHtml, getCompanionHistoryPromptLabel, prepareCompanionHistoryCount } from './companion/companion-quick-controls.js';
+import { bindPromptHelp, getPromptHelpLabel, getPromptHelpText, labelPromptHelpButtons, setPromptHelpText } from './companion/prompt-help.js';
 import { renderTemplateAsync } from '../../templates.js';
 import { registerStartupTask } from '../../startup-readiness.js';
 import { registerSettingsSetupTask } from '../../settings-setup.js';
@@ -4378,6 +4379,11 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
     const historyDepthInput = editorEl.find('#ica--editor-companion-chatHistoryDepth').val(companion.chatHistoryDepth);
     const allHistoryInput = editorEl.find('#ica--editor-companion-includeAllChatHistory').prop('checked', companion.includeAllChatHistory);
     const historyCount = prepareCompanionHistoryCount(historyDepthInput[0], allHistoryInput[0], editorEl.find('#ica--companion-history-latest')[0]);
+    for (const tip of editorEl.find('#ica--companion-prompt-controls [data-prompt-help-key]')) {
+        setPromptHelpText(tip, getPromptHelpText(tip.dataset.promptHelpKey, agent, { draft: true }));
+    }
+    labelPromptHelpButtons(editorEl.find('#ica--companion-prompt-controls')[0]);
+    bindPromptHelp(editorEl[0]);
     editorEl.find('#ica--editor-companion-chatHistoryPlacement').val(companion.chatHistoryPlacement ?? 'latest');
     editorEl.find('#ica--editor-companion-chatHistoryInsertDepth').val(companion.chatHistoryInsertDepth ?? '');
     editorEl.find('#ica--editor-companion-keepInChatHistoryWhenHostHidden').prop('checked', companion.keepInChatHistoryWhenHostHidden);
@@ -4916,15 +4922,22 @@ async function openEditor(agentId = null, { draft = null, autoOpenCompanionMaker
         const history = editorEl.find('#ica--editor-companion-includeInChatHistory').prop('checked');
         const showChatHistoryOptions = companionExecution && (history || excluded);
         const blockPlacement = editorEl.find('#ica--editor-companion-chatHistoryPlacement').val() === 'block';
-        editorEl.find('#ica--companion-exclude-help').text(getCompanionPromptExclusionHelp(agent)).attr('data-i18n-ignore', '');
+        // The lines under 'What the chat model sees' explain themselves on their help button.
+        const draft = { draft: true };
+        setPromptHelpText(editorEl.find('#ica--companion-exclude-help')[0], getPromptHelpText('exclude', agent, draft));
         editorEl.find('#ica--companion-prompt-paused').prop('hidden', !excluded);
-        editorEl.find('#ica--companion-history-label').text(getCompanionHistoryPromptLabel(category)).attr('data-i18n-ignore', '');
-        editorEl.find('#ica--companion-tracker-feedback-help').prop('hidden', category !== 'tracker');
+        const historyLabel = getCompanionHistoryPromptLabel(category);
+        editorEl.find('#ica--companion-history-label').text(historyLabel).attr('data-i18n-ignore', '');
+        // The help button beside that line is named after the line, as it is on the companion card.
+        editorEl.find('#ica--companion-prompt-controls .ica--prompt-help-btn[aria-describedby="ica--companion-history-help"]')
+            .attr('data-prompt-help-label', historyLabel)
+            .attr('aria-label', getPromptHelpLabel(historyLabel));
+        setPromptHelpText(editorEl.find('#ica--companion-feedback-help')[0], getPromptHelpText('feedback', { category }, draft));
         editorEl.find('[data-companion-prompt-setting]').prop('disabled', excluded);
         editorEl.find('#ica--companion-chat-history-row').toggle(showChatHistoryOptions);
         historyDepthInput.prop('disabled', excluded || allHistoryInput.prop('checked'));
         historyCount.sync();
-        editorEl.find('#ica--companion-chat-history-placement-note').toggle(isEditorKeptNotesBlock());
+        setPromptHelpText(editorEl.find('#ica--companion-placement-help')[0], getPromptHelpText('placement', agent, { ...draft, block: isEditorKeptNotesBlock() }));
         editorEl.find('#ica--companion-chat-history-insert-depth').toggle(blockPlacement || excluded);
         editorEl.find('#ica--companion-batch-row').toggle(companionExecution);
         editorEl.find('#ica--companion-batch-select-row').toggle(companionExecution && editorEl.find('#ica--editor-companion-batch').prop('checked'));

@@ -2,7 +2,8 @@ import { getCurrentLocale, translate } from '../../../i18n.js';
 import { formatInterfaceCount, formatLocaleSlots } from '../../../localization-format.js';
 import { escapeHtml } from '../../../utils.js';
 import { getAgents, getCompanionConfig, isCompanionAgent, isCompanionPromptExcluded, setCompanionPromptExcluded } from '../agent-store.js';
-import { getCompanionReferenceIds, isDiceRollerAgent } from './companion-shared.js';
+import { getCompanionReferenceIds } from './companion-shared.js';
+import { bindPromptHelp, buildPromptHelpHtml, getPromptExclusionFollowUp, getPromptHelpText } from './prompt-help.js';
 
 export function getCompanionHistoryPromptLabel(category) {
     return category === 'tracker' ? translate('Include tracker history in the prompt') : translate('Include note history in the prompt');
@@ -29,8 +30,12 @@ export function prepareCompanionHistoryCount(input, all, latest) {
 }
 
 export function getCompanionPromptExclusionHelp(agent) {
-    return isDiceRollerAgent(agent) ? translate('You can still roll and see the results.')
-        : translate('This companion can still run, remember its notes and show them where you chose.');
+    return getPromptExclusionFollowUp(agent);
+}
+
+/** One help button beside a quick-control line. */
+function promptHelp(agent, key, label, options) {
+    return buildPromptHelpHtml({ label: translate(label), text: getPromptHelpText(key, agent, options) });
 }
 
 /** Link lists a companion card can change in place, in the order they are shown. */
@@ -313,43 +318,61 @@ export function buildCompanionQuickControlsHtml(agent, { scope = 'card', enabled
         : '<div class="ica--companion-quick-groups" data-quick-groups-pending></div>';
     const insertDepthHtml = config.includeInChatHistory || excluded
         ? `
-                    <label class="ica--companion-quick-depth ica--companion-quick-insert" title="For one labelled block, depth counts messages back from the newest reply. Leave it blank to use the agent’s Position and Depth.">
-                        <span>Block depth</span>
-                        <input type="number" class="text_pole" min="0" max="99" step="1" inputmode="numeric" placeholder="${escapeHtml(translate('Auto'))}" value="${insertDepth}" data-quick-insert-depth${disabled}>
-                    </label>`
+                    <span class="ica--prompt-line">
+                        <label class="ica--companion-quick-depth ica--companion-quick-insert">
+                            <span>Block depth</span>
+                            <input type="number" class="text_pole" min="0" max="99" step="1" inputmode="numeric" placeholder="${escapeHtml(translate('Auto'))}" value="${insertDepth}" data-quick-insert-depth${disabled}>
+                        </label>
+                        ${promptHelp(agent, 'insertDepth', 'Block depth')}
+                    </span>`
         : '';
     const feedback = config.feedback;
-    const feedbackHelp = [translate('Adds the most recent notes in a separate block. The default is 1. A note already included in history is sent once.')];
-    if (agent.category === 'tracker') feedbackHelp.push(translate('Converting a tracker to a companion turns this on.'));
+    const historyLabel = getCompanionHistoryPromptLabel(agent.category);
+    /* Each label shares a line with the button that explains it (see .ica--prompt-line). */
     const promptFields = `
                 <div class="ica--companion-quick-history">
-                    <label class="checkbox_label" title="${escapeHtml(getCompanionPromptExclusionHelp(agent))}">
-                        <input type="checkbox" data-quick-exclude${excluded ? ' checked' : ''}>
-                        <span>Keep this companion out of the chat prompt</span>
-                    </label>
-                    ${excluded ? '<small>Kept out of the chat prompt</small>' : ''}
+                    <span class="ica--prompt-line">
+                        <label class="checkbox_label">
+                            <input type="checkbox" data-quick-exclude${excluded ? ' checked' : ''}>
+                            <span>Keep this companion out of the chat prompt</span>
+                        </label>
+                        ${promptHelp(agent, 'exclude', 'Keep this companion out of the chat prompt')}
+                    </span>
+                    ${excluded ? `<span class="ica--prompt-line"><small>Kept out of the chat prompt</small>${promptHelp(agent, 'paused', 'Kept out of the chat prompt')}</span>` : ''}
                 </div>
                 <div class="ica--companion-quick-history">
-                    <label class="checkbox_label">
-                        <input type="checkbox" data-quick-keep${config.includeInChatHistory ? ' checked' : ''}${disabled}>
-                        <span data-i18n-ignore>${escapeHtml(getCompanionHistoryPromptLabel(agent.category))}</span>
-                    </label>
-                    <label class="ica--companion-quick-depth" title="Choose all completed notes or set how many recent notes to include.">
-                        <span>History count</span>
-                        ${depth ? '<span aria-hidden="true">Latest</span>' : ''}
-                        <input type="number" class="text_pole" min="1" step="1" inputmode="numeric" placeholder="${escapeHtml(translate('All'))}" value="${depth}" data-quick-depth${disabled}>
-                    </label>
+                    <span class="ica--prompt-line">
+                        <label class="checkbox_label">
+                            <input type="checkbox" data-quick-keep${config.includeInChatHistory ? ' checked' : ''}${disabled}>
+                            <span data-i18n-ignore>${escapeHtml(historyLabel)}</span>
+                        </label>
+                        ${promptHelp(agent, 'history', historyLabel)}
+                    </span>
+                    <span class="ica--prompt-line">
+                        <label class="ica--companion-quick-depth">
+                            <span>History count</span>
+                            ${depth ? '<span aria-hidden="true">Latest</span>' : ''}
+                            <input type="number" class="text_pole" min="1" step="1" inputmode="numeric" placeholder="${escapeHtml(translate('All'))}" value="${depth}" data-quick-depth${disabled}>
+                        </label>
+                        ${promptHelp(agent, 'historyCount', 'History count', { compact: true })}
+                    </span>
                     ${insertDepthHtml}
                 </div>
                 <div class="ica--companion-quick-history">
-                    <label class="checkbox_label" title="${escapeHtml(feedbackHelp.join(' '))}">
-                        <input type="checkbox" data-quick-feedback${feedback?.enabled ? ' checked' : ''}${disabled}>
-                        <span>Include current notes in the prompt</span>
-                    </label>
-                    <label class="ica--companion-quick-depth">
-                        <span>Recent notes to include</span>
-                        <input type="number" class="text_pole" min="1" max="10" step="1" required inputmode="numeric" value="${feedback?.depth ?? 1}" data-quick-feedback-depth${disabled}>
-                    </label>
+                    <span class="ica--prompt-line">
+                        <label class="checkbox_label">
+                            <input type="checkbox" data-quick-feedback${feedback?.enabled ? ' checked' : ''}${disabled}>
+                            <span>Include current notes in the prompt</span>
+                        </label>
+                        ${promptHelp(agent, 'feedback', 'Include current notes in the prompt')}
+                    </span>
+                    <span class="ica--prompt-line">
+                        <label class="ica--companion-quick-depth">
+                            <span>Recent notes to include</span>
+                            <input type="number" class="text_pole" min="1" max="10" step="1" required inputmode="numeric" value="${feedback?.depth ?? 1}" data-quick-feedback-depth${disabled}>
+                        </label>
+                        ${promptHelp(agent, 'feedbackDepth', 'Recent notes to include')}
+                    </span>
                 </div>`;
     const promptSettings = scope === 'panel'
         ? `<details class="ica--companion-prompt-settings ica--advanced-options" data-quick-prompt-settings${openPanelPromptSettings.has(agent.id) ? ' open' : ''}>
@@ -428,6 +451,7 @@ export function getCompanionQuickControlSelector(target) {
 export function bindCompanionQuickControls(root, { scope, save, refreshPromptControls, openMore, displayAgentName, getRoot = () => root }) {
     if (typeof root?.addEventListener !== 'function' || root.dataset.companionQuickBound === scope) return;
     root.dataset.companionQuickBound = scope;
+    bindPromptHelp(root);
     root.addEventListener('toggle', event => {
         const details = event.target;
         if (!(details instanceof HTMLDetailsElement)) return;
