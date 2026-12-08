@@ -54,6 +54,10 @@ beforeEach(async () => {
     await mockModule('../public/scripts/extensions/third-party/sillytavern-character-colors/src/animation-controller.js', {
         destroyGradientAnimationController: jest.fn(),
     });
+    await mockModule('../public/scripts/extensions/third-party/sillytavern-character-colors/src/cast-color-sync.js', {
+        loadCastSoloCards: jest.fn(async () => false),
+        seedCastColorsForActiveCard: jest.fn(() => ({ changed: false, seeded: [], seededKeys: [], pending: false })),
+    });
     await mockModule('../public/scripts/extensions/third-party/sillytavern-character-colors/src/color-blocks.js', {
         scanAllMessages: jest.fn(),
         stripColorBlocksFromDisplay: jest.fn(),

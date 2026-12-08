@@ -1,5 +1,6 @@
 // attribution.js - extracted from index.js (mechanical split)
 import { buildDialogueRegex, buildNameColorLookup, DIALOGUE_SKIP_GROUP, parseNamedColorAssignmentsFromText, registerLookupAssignment, resolveCharacterKeyByNameOrAlias, resolveSingleSpeakerAssignment } from './color-blocks.js';
+import { resolveCastSpeaker } from './cast-colors.js';
 import { ATTRIBUTION_SOURCE, normalizeAttributionConfidence, normalizeAttributionEvidence, normalizeAttributionSource } from './attribution-store.js';
 import { buildCharacterEntry, getEntryEffectiveColor } from './palettes.js';
 import { normalizeRegistryIdentity, normalizeRegistryIdentityName } from './group-profiles.js';
@@ -556,6 +557,8 @@ export function ensureCharacterEntry(name, color) {
     if (existingKey) return { key: existingKey, entry: characterColors[existingKey], created: false };
     const key = normalizeRegistryIdentity(trimmedName);
     if (characterColors[key]) return { key, entry: characterColors[key], created: false };
+    const castEntry = resolveCastSpeaker(trimmedName, color, { colorMode: 'base' });
+    if (castEntry?.entry) return castEntry;
     const built = buildCharacterEntry(trimmedName, {
         color,
         colorMode: 'base',

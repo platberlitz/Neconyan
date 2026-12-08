@@ -1,4 +1,5 @@
 // color-blocks.js - extracted from index.js (mechanical split)
+import { resolveCastSpeaker } from './cast-colors.js';
 import { isHostSystemOrToolMessage } from './attribution-store.js';
 import { DOM_RETRY_REFRESH_DELAYS, decorateAllMessages, refreshDomDialogueCounts, scheduleDomSettleRefresh } from './dom-engine.js';
 import { normalizeRegistryIdentity, normalizeRegistryIdentityName } from './group-profiles.js';
@@ -283,7 +284,14 @@ export function processColorPairs(pairsString) {
             continue;
         }
         if (isExcludedSpeakerName(name)) continue;
-        const existingKey = resolveCharacterKeyByNameOrAlias(name);
+        let existingKey = resolveCharacterKeyByNameOrAlias(name);
+        if (!existingKey && !characterColors[nameKey]) {
+            const castEntry = resolveCastSpeaker(name, assignedColor, { colorMode: 'effective' });
+            if (castEntry?.entry) {
+                existingKey = castEntry.key;
+                if (castEntry.created) foundNew = true;
+            }
+        }
         const key = existingKey || nameKey;
         const canonicalName = existingKey ? characterColors[existingKey].name : name;
         if (hasOwn(characterColors, key) && characterColors[key]) {
