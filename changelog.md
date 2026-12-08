@@ -90,6 +90,7 @@
 - PR #1155 (2026-12-07) `fix(chat): keep quotes readable on light html cards`
 - PR #1156 (2026-12-07) `fix(dialogue-colors): add current card under its {{char}} name`
 - PR #1157 (2026-12-07) `fix(agents): keep the library filter bar below the sticky tabs`
+- PR #1158 (2026-12-08) `feat(characters): add cast to character cards`
 - PR #1162 (2026-12-08) `feat(agents): split Chatroom site prompts and overhaul platform voices`
 - PR #1163 (2026-12-08) `docs(design): require symmetrical button pairs across layouts`
 
