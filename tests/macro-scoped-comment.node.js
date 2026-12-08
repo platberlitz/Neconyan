@@ -61,7 +61,7 @@ test('every registered exampleUsage evaluates exactly as it did on origin/stagin
     try {
         const actual = evaluateEveryExample({ createMacroEnvironment, MacroRegistry });
         const baseline = readExampleUsageBaseline();
-        assert.equal(Object.keys(baseline).length, 58);
+        assert.equal(Object.keys(baseline).length, 60);
         assert.deepEqual(Object.keys(actual).sort(), Object.keys(baseline).sort());
         // {{random::...}} seeds itself from real entropy, so only its set of possible answers is checked.
         const random = '{{random::blonde::brown::red::black::blue}}';

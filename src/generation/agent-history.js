@@ -4,6 +4,7 @@ import { buildCompanionChatHistoryBlocks, consolidateCompanionChatHistory, getAc
     normalizeCompanionChatHistoryInjection, normalizeCompanionChatHistoryPlacement, selectCompanionChatHistory } from '../../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
 import { shouldRetainContextAtDepth, stripHtmlTagsFromContext, stripOocBlocksFromContext } from '../../public/scripts/ooc-blocks.js';
 import { roleplayError } from '../roleplay-store.js';
+import { speakerMacroNames } from '../macros/speaker-names.js';
 
 const invalid = () => roleplayError('ROLEPLAY_AGENT_HISTORY_INVALID', 'The saved Agent history is invalid.', 409);
 
@@ -70,7 +71,7 @@ export function prepareCompanionPromptHistory(records, snapshot, environment, { 
     const selections = selectCompanionChatHistory(candidates, { policyMessages: messages, policies, excludedPromptIds });
     const resolve = message => content => {
         const names = environment.names;
-        environment.names = { ...names, char: String(message.name ?? '').trim() || names.char };
+        environment.names = speakerMacroNames(names, String(message.name ?? '').trim() || names.char, snapshot.groupMembers);
         try {
             return environment.evaluate(content, { legacy: !snapshot.experimentalMacroEngine, strictCapabilities: true,
                 original: message.is_system ? '' : message.mes });

@@ -25,6 +25,7 @@ import { captureEnhancedMacros } from '../macros/enhanced.js';
 import { buildSavedConversationContext } from './conversation-context.js';
 import { activeCharacterRegexHash } from './active-regex.js';
 import { createMacroEnvironment } from '../macros/index.js';
+import { getCastNames } from '../../public/scripts/character-cast.js';
 import { validateActiveGenerationContext } from './service.js';
 import { quickImageGenSettingsFingerprint } from './quick-image-gen-job.js';
 import { resolveCharacterImageSettings } from '../../public/scripts/extensions/quick-image-gen/lib/character-settings.js';
@@ -358,6 +359,7 @@ export async function buildConversationParticipantSnapshot(request, current, tar
         avatar: member, name: (member === avatar ? character : await getCharacterData(request, member, { allowOverride: false })).name,
     }))) : [];
     const groupNames = groupMembers.map(member => member.name);
+    const castNames = getCastNames({ data: character });
     // A manual selfie asks for an image even when automatic images are off.
     const imageEnabled = Boolean(settings.image_gen_enabled || image);
     const imageSettings = imageEnabled
@@ -385,7 +387,8 @@ export async function buildConversationParticipantSnapshot(request, current, tar
         ),
         macros: {
             macroEnhanced: captureEnhancedMacros(current.settings, character.extensions, { personaAvatar: target.personaId, group: Boolean(target.groupId) }),
-            names: { user: userName, char: character.name, group: groupNames.join(', ') || character.name,
+            names: { user: userName, char: character.name, ...(castNames.length ? { cast: castNames } : {}),
+                group: groupNames.join(', ') || character.name,
                 groupNotMuted: groupMembers.filter(member => !current.group.disabled_members?.includes(member.avatar)).map(member => member.name).join(', ') || character.name,
                 notChar: [...groupNames.filter(name => name !== character.name), userName].join(', ') },
             character: { description: character.description, personality: character.personality, scenario: character.scenario,

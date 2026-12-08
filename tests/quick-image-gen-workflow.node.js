@@ -4,6 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fixture, png as PNG } from './roleplay-transactions-fixture.js';
 
+const { write: writeCard } = await import('../src/character-card-parser.js');
 const { captureQuickImageRequest } = await import('../src/generation/quick-image-gen-request.js');
 const { admitQuickImageJob, runQuickImageJob } = await import('../src/generation/quick-image-gen-workflow.js');
 const { captureRoleplaySource } = await import('../src/generation/roleplay-source.js');
@@ -139,6 +140,18 @@ test('a native image job applies its saved character prompt, size and exact refe
     const input = readArtifact(f.directories, f.admission.jobId, 'input:quick-image:image:0');
     assert.deepEqual(input.characterScope, { avatar: 'Nova.png' });
     await runQuickImageJob(f.context(), { fetchImpl: () => assert.fail('the accepted character image is already saved') });
+});
+
+test('a manual image prompt fills the cast macros from the exact dual card', t => {
+    const castCard = { name: 'Nova', description: 'Two scholars', data: { name: 'Nova', description: 'Two scholars',
+        extensions: { neconyan_cast: { version: 1, members: [{ name: 'Kaveh' }, { name: 'Alhaitham' }] } } } };
+    const prompt = '{{cast}} ({{castCount}}), {{char1}} beside {{char2}}{{char3}}, {{char9}}';
+    const duo = prepared(t, { qig: { prompt }, beforeCapture: ({ directories }) => {
+        fs.writeFileSync(path.join(directories.characters, 'Nova.png'), writeCard(PNG, JSON.stringify(castCard)));
+    } });
+    assert.equal(duo.request.scene, 'Kaveh and Alhaitham (2), Kaveh beside Alhaitham, {{char9}}');
+    const solo = prepared(t, { qig: { prompt } });
+    assert.equal(solo.request.scene, 'Nova (0), Nova beside , {{char9}}');
 });
 
 test('changing a saved character override after image admission refuses before any provider', async t => {

@@ -18,6 +18,7 @@ import { parseTimestamp } from '../../public/scripts/message-timestamp.js';
 import { moment } from './vendor.js';
 import { evaluateLegacyMacros } from './legacy-macros.js';
 import { assertServerMacroVocabulary } from './browser-only.js';
+import { getCastMacroValues, normalizeMacroCastNames } from '../../public/scripts/character-cast.js';
 import { enhancedMacroDefinitions } from './enhanced.js';
 import { normaliseMacroState } from '../../public/scripts/extensions/third-party/MacroEnhanced/src/chat-state.js';
 import { readGroupScene, readGroupSceneRules } from '../../public/scripts/group-chat-visibility.js';
@@ -35,6 +36,7 @@ export {
 };
 
 export { evaluateLegacyMacros } from './legacy-macros.js';
+export { speakerMacroNames } from './speaker-names.js';
 
 /** The page's scene macro data, read from a saved group chat. Lines the speaker missed read as unheard. */
 function savedGroupScene(members, metadata, chat) {
@@ -137,7 +139,7 @@ export function createMacroEnvironment(snapshot = {}, capabilities = {}, { readO
     const env = {
         content: data.content ?? '',
         contentHash: getStringHash(data.content ?? ''),
-        names: data.names ?? {},
+        names: { ...(data.names ?? {}), cast: normalizeMacroCastNames(data.names?.cast) },
         character: data.character ?? {},
         system: data.system ?? {},
         functions: {
@@ -232,7 +234,8 @@ export function createMacroEnvironment(snapshot = {}, capabilities = {}, { readO
                 description: fields.description ?? '', personality: fields.personality ?? '', scenario: fields.scenario ?? '', persona: fields.persona ?? '',
                 mesExamplesRaw: fields.mesExamplesRaw ?? '', charVersion: fields.version ?? '', char_version: fields.version ?? '',
                 charDepthPrompt: fields.charDepthPrompt ?? '', creatorNotes: fields.creatorNotes ?? '',
-                ...env.names, charIfNotGroup: env.names.group ?? env.names.char, model: env.system.model,
+                ...env.names, ...getCastMacroValues(env.names.cast, env.names.char),
+                charIfNotGroup: env.names.group ?? env.names.char, model: env.system.model,
                 isMobile: () => String(Boolean(extra.isMobile?.())),
                 ...activeMacros,
             };

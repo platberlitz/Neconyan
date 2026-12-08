@@ -1,4 +1,5 @@
 import { getCharacterChatName } from '../character-names.js';
+import { getCastNames } from '../character-cast.js';
 import { element, button, textField } from './fields.js';
 
 const CORE = ['{{char}}', '{{user}}', '{{getvar::trust}}', '{{hasvar::trust}}', '{{random::sunny::rainy}}', '{{roll::1d20}}'];
@@ -29,7 +30,7 @@ export function renderMacroTools(workspace, main) {
     const output = element('pre', 'creator-preview');
     main.append(button('Preview built-in macros', () => workspace.run(async () => {
         const current = workspace.session.draft;
-        const result = await workspace.session.request('macro-preview', { text: current.macroText ?? '{{char}} meets {{user}}.', user: current.macroUser ?? 'Interviewer', character: getCharacterChatName(current.card) || 'Character', variables: current.macroVariables ?? {} });
+        const result = await workspace.session.request('macro-preview', { text: current.macroText ?? '{{char}} meets {{user}}.', user: current.macroUser ?? 'Interviewer', character: getCharacterChatName(current.card) || 'Character', cast: getCastNames(current.card), variables: current.macroVariables ?? {} });
         if (output.isConnected) output.textContent = result.output;
     }), true), output, element('p', 'creator-muted', 'Ask the Writing partner to make a field macro-aware. It proposes reviewed changes instead of silently replacing names or pronouns. Initialisers belong in deliberate actions; a comment removes its contents, and a zero value still exists.'));
 }

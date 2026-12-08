@@ -2,12 +2,13 @@ import { getActiveCompanionResults, getPlotCompassChoiceDirective, getPlotCompas
 import { buildDiceDirective, findDiceRollsForGeneration } from '../../public/scripts/extensions/in-chat-agents/companion/dice.js';
 import { buildTrackerEchoGuard, getActiveCompanionTrackerLineKeys, getActiveInlineTrackerLineKeys, getActiveInlineTrackerTags, getOwnedCompanionTrackerLineKeys, getOwnedCompanionTrackerShape, getVisibleCompanionTrackerLineKeys } from '../../public/scripts/extensions/in-chat-agents/companion/companion-tracker-context.js';
 import { isNativeCompanion } from './agent-definition.js';
+import { speakerMacroNames } from '../macros/speaker-names.js';
 
 const OUTPUT_LINE_KEY_SCAN_DEPTH = 12;
 
 export function resolveSavedCompanionText(content, host, snapshot, environment) {
     const names = environment.names;
-    environment.names = { ...names, char: (!host.is_user && String(host.name ?? '').trim()) || names.char };
+    environment.names = speakerMacroNames(names, (!host.is_user && String(host.name ?? '').trim()) || names.char, snapshot.groupMembers);
     try {
         return String(environment.evaluate(normalizeCompanionMacroSyntax(content), {
             legacy: !snapshot.experimentalMacroEngine, strictCapabilities: true, original: host.is_system ? '' : host.mes,

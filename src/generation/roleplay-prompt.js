@@ -57,7 +57,7 @@ export function prepareRoleplayHistoryContent(records, snapshot, environment, ag
         const group = snapshot.groupPrompt;
         const memberSubstitute = (value, member) => {
             const names = environment.names;
-            environment.names = { ...names, char: member.name };
+            environment.names = { ...names, char: member.name, cast: member.cast ?? [] };
             try { return substitute(value).replace(/\r/g, ''); } finally { environment.names = names; }
         };
         const collect = (field, label) => group.members.filter(member => member.selected || !member.disabled || group.mode === 2)
@@ -179,7 +179,7 @@ export function savedRoleplayMacroSnapshot(snapshot, records) {
         // them exactly as the page's own macro would have.
         ...(snapshot.bundledMacros ? { dynamicMacros: { ...snapshot.bundledMacros } } : {}),
         ...(snapshot.macroPolicyVersion === 1 ? { writableScopes: ['local'] } : {}),
-        names: { user: names.user, char: names.character, group: group.join(', ') || names.character,
+        names: { user: names.user, char: names.character, ...(names.cast?.length ? { cast: names.cast } : {}), group: group.join(', ') || names.character,
             groupNotMuted: (snapshot.unmutedGroupNames ?? group).join(', ') || names.character,
             notChar: [...group.filter(name => name !== names.character), names.user].join(', ') },
         character: { ...snapshot.characterFields, description: snapshot.global.characterDescription, personality: snapshot.global.characterPersonality,

@@ -353,3 +353,103 @@ export function suggestCastFromName(name) {
     }
     return names.length >= 2 ? names : [];
 }
+
+/**
+ * Join cast names for `{{cast}}`: 'A', 'A and B', 'A, B and C' (no Oxford comma).
+ * @param {unknown} names
+ * @returns {string}
+ */
+export function formatCastList(names) {
+    const clean = normalizeMacroCastNames(names);
+    if (clean.length <= 1) {
+        return clean[0] ?? '';
+    }
+    return `${clean.slice(0, -1).join(', ')} and ${clean[clean.length - 1]}`;
+}
+
+/**
+ * Clean a list of cast names supplied by a snapshot or draft: strings only, each 1 to 100
+ * characters without control characters, at most eight.
+ * @param {unknown} value
+ * @returns {string[]}
+ */
+export function normalizeMacroCastNames(value) {
+    if (!Array.isArray(value)) {
+        return [];
+    }
+    const names = [];
+    for (const entry of value) {
+        const text = normalizeCastText(entry);
+        if (text) {
+            names.push(text);
+        }
+        if (names.length >= CHARACTER_CAST_MAX_MEMBERS) {
+            break;
+        }
+    }
+    return names;
+}
+
+/**
+ * The cast names that `{{char1}}` to `{{char8}}` and `{{cast}}` read for a card. When the
+ * `{{char}}` name in use does not belong to the card (a name override for someone else), the
+ * card's cast does not apply.
+ * @param {object|null|undefined} character The card `{{char}}` describes.
+ * @param {unknown} [charName] The `{{char}}` value in use.
+ * @returns {string[]}
+ */
+export function getMacroCastNames(character, charName) {
+    const names = getCastNames(character);
+    if (!names.length) {
+        return [];
+    }
+    if (typeof charName === 'string' && charName.trim() && !characterMatchesName(character, charName, { caseInsensitive: true })) {
+        return [];
+    }
+    return names;
+}
+
+/**
+ * One cast macro's value. `char1` and `cast` fall back to the `{{char}}` name when the card has
+ * no cast; `char2` to `char8` are then empty and `castCount` is '0'.
+ * @param {string} macroName `char1` to `char8`, `cast` or `castCount`.
+ * @param {unknown} castNames
+ * @param {unknown} charName
+ * @returns {string}
+ */
+export function getCastMacroValue(macroName, castNames, charName) {
+    const names = normalizeMacroCastNames(castNames);
+    const fallback = typeof charName === 'string' ? charName : '';
+    const key = String(macroName ?? '').toLowerCase();
+    if (key === 'cast') {
+        return names.length ? formatCastList(names) : fallback;
+    }
+    if (key === 'castcount') {
+        return String(names.length);
+    }
+    const slot = /^char([1-8])$/.exec(key);
+    if (!slot) {
+        return '';
+    }
+    const index = Number(slot[1]) - 1;
+    if (!names.length) {
+        return index === 0 ? fallback : '';
+    }
+    return names[index] ?? '';
+}
+
+/**
+ * Flat values for the legacy macro path: `char1` to `char8`, `cast` and `castCount`.
+ * @param {unknown} castNames
+ * @param {unknown} charName
+ * @returns {Record<string, string>}
+ */
+export function getCastMacroValues(castNames, charName) {
+    const values = {};
+    for (let slot = 1; slot <= CHARACTER_CAST_MAX_MEMBERS; slot++) {
+        values[`char${slot}`] = getCastMacroValue(`char${slot}`, castNames, charName);
+    }
+    values.cast = getCastMacroValue('cast', castNames, charName);
+    values.castCount = getCastMacroValue('castCount', castNames, charName);
+    return values;
+}

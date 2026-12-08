@@ -1,4 +1,5 @@
 import { MacroRegistry, MacroCategory, MacroValueType } from '../engine/MacroRegistry.js';
+import { getCastMacroValue } from '../../character-cast.js';
 
 /** @typedef {import('../engine/MacroEnv.types.js').MacroEnv} MacroEnv */
 
@@ -21,6 +22,37 @@ export function registerEnvMacros() {
         description: 'The character\'s name.',
         returns: 'Character name.',
         handler: ({ env }) => env.names.char,
+    });
+
+    MacroRegistry.registerMacro('char1', {
+        category: MacroCategory.NAMES,
+        description: 'The first cast member\'s name on a multi-character card, or the character\'s name when the card has no cast.',
+        returns: 'First cast member\'s name.',
+        exampleUsage: ['{{char1}}'],
+        handler: ({ env, name }) => getCastMacroValue(name, env.names.cast, env.names.char),
+    });
+
+    MacroRegistry.registerMacro('char2', {
+        aliases: [3, 4, 5, 6, 7, 8].map(slot => ({ alias: `char${slot}`, visible: false })),
+        category: MacroCategory.NAMES,
+        description: 'The second cast member\'s name on a multi-character card (empty when there is none). char3 to char8 return the later members.',
+        returns: 'Cast member\'s name.',
+        handler: ({ env, name }) => getCastMacroValue(name, env.names.cast, env.names.char),
+    });
+
+    MacroRegistry.registerMacro('cast', {
+        category: MacroCategory.NAMES,
+        description: 'Every cast member\'s name on a multi-character card, joined as \'A, B and C\', or the character\'s name when the card has no cast.',
+        returns: 'List of cast member names.',
+        exampleUsage: ['{{cast}}'],
+        handler: ({ env }) => getCastMacroValue('cast', env.names.cast, env.names.char),
+    });
+
+    MacroRegistry.registerMacro('castCount', {
+        category: MacroCategory.NAMES,
+        description: 'How many cast members the character card lists (0 when it has no cast).',
+        returns: 'Number of cast members.',
+        handler: ({ env }) => getCastMacroValue('castCount', env.names.cast, env.names.char),
     });
 
     MacroRegistry.registerMacro('group', {

@@ -1,5 +1,6 @@
-import { name1, name2, characters, getCharacterCardFieldsLazy, getGeneratingModel } from '../../../script.js';
+import { name1, name2, characters, this_chid, getCharacterCardFieldsLazy, getGeneratingModel } from '../../../script.js';
 import { getCharacterChatName } from '../../character-names.js';
+import { getMacroCastNames } from '../../character-cast.js';
 import { groups, selected_group } from '../../../scripts/group-chats.js';
 import { logMacroGeneralError } from './macro-console.js';
 import { getStringHash } from '../../macro-primitives.js';
@@ -88,7 +89,7 @@ class MacroEnvBuilder {
         const env = {
             content: ctx.content,
             contentHash: getStringHash(ctx.content),
-            names: { user: '', char: '', group: '', groupNotMuted: '', notChar: '' },
+            names: { user: '', char: '', group: '', groupNotMuted: '', notChar: '', cast: [] },
             character: {},
             system: { model: '' },
             functions: { postProcess: (x) => x },
@@ -135,6 +136,7 @@ class MacroEnvBuilder {
         // Names
         env.names.user = ctx.name1Override ?? name1 ?? '';
         env.names.char = ctx.name2Override ?? name2 ?? '';
+        env.names.cast = getMacroCastNames(characters?.[this_chid], env.names.char);
         env.names.group = getGroupValue(ctx, { currentChar: env.names.char, includeMuted: true });
         env.names.groupNotMuted = getGroupValue(ctx, { currentChar: env.names.char, includeMuted: false });
         env.names.notChar = getGroupValue(ctx, { currentChar: env.names.char, filterOutChar: true, includeUser: env.names.user });

@@ -1,6 +1,6 @@
 import { classifyGenerationOutcome, isBlockedGeneration, applyGenerationOutcome, suppressAutomaticGeneration, GENERATION_CONNECTION_LOST, truncatedGenerationOutcome } from './scripts/generation-outcome.js';
 import { getCharacterChatName, getCharacterNickname } from './scripts/character-names.js';
-import { CHARACTER_CAST_EXTENSION_KEY, relinkCastAvatar } from './scripts/character-cast.js';
+import { CHARACTER_CAST_EXTENSION_KEY, getCastMacroValues, getMacroCastNames, relinkCastAvatar } from './scripts/character-cast.js';
 import { generationBlockedNotice, renderGenerationOutcome } from './scripts/generation-outcome-ui.js';
 import { initPromptMediaControls, projectBrowserPromptMedia, validatePromptImageCopies, reportBrowserImageRefusal, isReportedImageRefusal } from './scripts/prompt-media-client.js';
 import { promptMediaText, promptImageCopyDescriptor } from './scripts/prompt-media-policy.js';
@@ -8112,6 +8112,7 @@ export function substituteParamsLegacy(content, _name1, _name2, _original, _grou
     // Must be substituted last so that they're replaced inside {{description}}
     environment.user = _name1 ?? name1;
     environment.char = _name2 ?? name2;
+    Object.assign(environment, getCastMacroValues(getMacroCastNames(characters[this_chid], environment.char), environment.char));
     environment.group = environment.charIfNotGroup = getGroupValue(true);
     environment.groupNotMuted = getGroupValue(false);
     environment.notChar = getNotCharValue();

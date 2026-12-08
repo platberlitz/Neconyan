@@ -3,7 +3,7 @@ import { createMacroEnvironment } from '../macros/index.js';
 
 try {
     const environment = createMacroEnvironment({
-        names: { user: workerData.user, char: workerData.character },
+        names: { user: workerData.user, char: workerData.character, cast: workerData.cast },
         variables: { local: workerData.variables, global: {} },
         extra: { characterScope: 'none' },
     });

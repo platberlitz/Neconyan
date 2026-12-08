@@ -1,4 +1,4 @@
-import { createMacroEnvironment } from '../macros/index.js';
+import { createMacroEnvironment, speakerMacroNames } from '../macros/index.js';
 import { getStringHash } from '../../public/scripts/macro-primitives.js';
 import { getActiveCompanionResults, getPlotCompassContentWithChoice, getPlotCompassOpeningNote, isEmptyOutputSentinel, isPlotCompassAgent, MEMORY_SHARD_TEMPLATE_ID, TRACKER_EMPTY_OUTPUT_INSTRUCTION } from '../../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
 import { TRACKER_REPAIR_INSTRUCTION } from '../../public/scripts/extensions/in-chat-agents/tracker-state.js';
@@ -18,7 +18,8 @@ export function companionMessageTokens(message) {
 export function companionEnvironment(options, agent, message = options.messages.at(-1)) {
     const environment = createMacroEnvironment(options.macros, {}, { readOnly: true });
     // Speaker overrides belong to this prompt, not the immutable accepted job.
-    environment.names = { ...environment.names, char: (!message?.is_user && clean(message?.name)) || options.assistantName || environment.names.char };
+    environment.names = speakerMacroNames(environment.names, (!message?.is_user && clean(message?.name)) || options.assistantName || environment.names.char,
+        options.macros?.groupMembers);
     const text = clean(message?.mes);
     for (const name of ['currentMessage', 'lastMessage', 'latestMessage', 'response', 'currentResponse', 'latestResponse', 'assistantMessage']) {
         environment.dynamicMacros[name.toLowerCase()] = text;

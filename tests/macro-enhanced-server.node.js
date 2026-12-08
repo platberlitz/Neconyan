@@ -86,3 +86,10 @@ test('syntax rewrites are per-operation, including nested bodies and unsupported
     const unsupported = createMacroEnvironment({ ...data, browserMacros: ['private'] });
     assert.throws(() => unsupported.evaluate('{{freeze::x}}{{private}}{{/freeze}}', options), { code: 'MACRO_BROWSER_ONLY' });
 });
+
+test('card cast macros run beside the shared packs and stay with forks', () => {
+    const env = createMacroEnvironment({ ...snapshot(), names: { user: 'User', char: 'Duo', cast: ['Kaveh', 'Alhaitham'] } });
+    assert.equal(env.evaluate('{{cast}}/{{castCount}}/{{char2}}/{{obj}}', options), 'Kaveh and Alhaitham/2/Alhaitham/her');
+    assert.equal(env.fork().evaluate('{{char1}} {{char3}}{{castCount}}', options), 'Kaveh 2');
+    assert.equal(createMacroEnvironment({ ...snapshot(), names: { user: 'User', char: 'Solo' } }).evaluate('{{char1}}/{{cast}}/{{castCount}}', options), 'Solo/Solo/0');
+});

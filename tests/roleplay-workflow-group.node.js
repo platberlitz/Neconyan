@@ -27,12 +27,14 @@ prompt_order: [{ character_id: 100001, order: [{ identifier: 'main', enabled: tr
 
 function prepared(t, { text = 'Everyone, please answer.', forcedAvatars, disabled = [], strategy = 1,
     autoSwipe = false, autoContinue = false, pathfinder = false, bundledMacros = null, browserMacros = null,
-    description = null, history = 0, scene = null, generationMode = 0, promptControls = controls, agents = [], groupSettings = {} } = {}) {
+    description = null, history = 0, scene = null, generationMode = 0, promptControls = controls, agents = [], groupSettings = {},
+    novaCard = null, otherCard = null } = {}) {
     const f = fixture(t, true);
     const dirs = f.scope.directories;
     if (description !== null) {
         fs.writeFileSync(path.join(dirs.characters, 'Nova.png'), writeCard(png, JSON.stringify({ name: 'Nova', description })));
     }
+    if (novaCard) fs.writeFileSync(path.join(dirs.characters, 'Nova.png'), writeCard(png, JSON.stringify(novaCard)));
     f.records[1].extra = {};
     if (history) {
         f.records.splice(1, 0, ...Array.from({ length: history }, (_, index) => ({
@@ -43,8 +45,8 @@ function prepared(t, { text = 'Everyone, please answer.', forcedAvatars, disable
     f.records.push({ name: 'User', is_user: true, mes: text, extra: {} });
     scene?.(f.records);
     fs.writeFileSync(f.filename, f.records.map(record => JSON.stringify(record)).join('\n'));
-    fs.writeFileSync(path.join(dirs.characters, 'Other.png'), writeCard(png,
-        JSON.stringify({ name: 'Other', description: 'Second member', data: { name: 'Other', description: 'Second member' } })));
+    fs.writeFileSync(path.join(dirs.characters, 'Other.png'), writeCard(png, JSON.stringify(otherCard
+        ?? { name: 'Other', description: 'Second member', data: { name: 'Other', description: 'Second member' } })));
     fs.writeFileSync(path.join(dirs.groups, 'group.json'), JSON.stringify({ id: 'group', members: ['Nova.png', 'Other.png'],
         disabled_members: disabled, chats: ['Source', 'New'], activation_strategy: strategy, generation_mode: generationMode,
         member_models: { 'Other.png': 'fixture-override' }, ...groupSettings }));
@@ -407,6 +409,43 @@ for (const generationMode of [1, 2]) test(`joined-cards mode ${generationMode} l
     const apart = await replyPrompt(['Other.png']);
     assert.ok(apart.includes('Nova card'));
     assert.ok(!apart.includes('Second member'), 'an away member\'s card should stay out of the joined prompt');
+});
+
+for (const generationMode of [0, 1]) test(`a dual card in a server group reply mode ${generationMode} fills the cast macros from each speaker card`, async t => {
+    const cards = { prompts: [...controls.prompts, { identifier: 'charDescription', marker: true, system_prompt: true }],
+        prompt_order: [{ character_id: 100001, order: [...controls.prompt_order[0].order, { identifier: 'charDescription', enabled: true }] }] };
+    const duoText = 'Nova plays {{cast}} ({{castCount}}): {{char1}} then {{char2}}{{char3}}.';
+    const soloText = 'Other plays {{cast}} ({{castCount}}): {{char1}}{{char2}}.';
+    const f = prepared(t, { generationMode, promptControls: cards,
+        novaCard: { name: 'Nova', description: duoText, data: { name: 'Nova', description: duoText,
+            extensions: { neconyan_cast: { version: 1, members: [{ name: 'Kaveh' }, { name: 'Alhaitham' }] } } } },
+        otherCard: { name: 'Other', description: soloText, data: { name: 'Other', description: soloText } } });
+    const [nova, other] = f.request.group.speakers;
+    assert.deepEqual(nova.worldInfo.speakerNames.cast, ['Kaveh', 'Alhaitham']);
+    assert.equal(other.worldInfo.speakerNames.cast, undefined);
+    assert.deepEqual(f.request.worldInfo.groupMembers.map(member => member.cast), [['Kaveh', 'Alhaitham'], undefined]);
+    const duo = 'Nova plays Kaveh and Alhaitham (2): Kaveh then Alhaitham.';
+    const solo = 'Other plays Other (0): Other.';
+    const promptOf = options => options.messages.map(message => String(message.content)).join('\n');
+    const prompts = [];
+    updateJob(f.dirs, f.jobId, { state: 'running' });
+    assert.equal((await runRoleplayWorkflowJob(f.context())).waiting, true);
+    const count = { value: 0 };
+    await f.completeCandidate(0, { avatar: 'Nova.png', name: 'Nova', modelOverride: '', reply: 'Nova replies.',
+        check: options => prompts.push(promptOf(options)) }, count);
+    assert.equal((await runRoleplayWorkflowJob(f.context())).waiting, true);
+    await f.completeCandidate(1, { avatar: 'Other.png', name: 'Other', modelOverride: 'fixture-override', reply: 'Other replies.',
+        check: options => prompts.push(promptOf(options)) }, count);
+    assert.equal((await runRoleplayWorkflowJob(f.context())).result.status, 'completed');
+    assert.ok(prompts[0].includes(duo), prompts[0]);
+    assert.ok(prompts[1].includes(solo), prompts[1]);
+    if (generationMode === 1) {
+        assert.ok(prompts[0].includes(solo), 'the joined prompt fills the other card from its own empty cast');
+        assert.ok(prompts[1].includes(duo), 'the joined prompt fills the dual card from its own cast');
+    } else {
+        assert.ok(!prompts[1].includes('Kaveh'), 'the next speaker does not inherit the dual card cast');
+    }
+    for (const prompt of prompts) assert.ok(!/\{\{(?:cast|castCount|char\d)\}\}/.test(prompt), prompt);
 });
 
 test('group speakers keep their owned identities while clearing older history between speakers', async t => {
