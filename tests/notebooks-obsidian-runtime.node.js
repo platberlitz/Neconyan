@@ -8,8 +8,8 @@ import { fixture } from './roleplay-transactions-fixture.js';
 import { getConfig, setConfigFilePath } from '../src/util.js';
 setConfigFilePath(new URL('../default/config.yaml', import.meta.url).pathname);
 const { withRoleplayAccount } = await import('../src/roleplay-store.js');
-const { ensureDefaultNotebookLocked, createNoteLocked, readPoliciesLocked, writePoliciesLocked, readManifestLocked, loadNotebookLocked, readHistoryLocked, readNoteLocked } = await import('../src/notebooks/store.js');
-const { configureObsidianLocked, obsidianStatusLocked, startObsidian, stopObsidian, reconcileObsidian } = await import('../src/notebooks/obsidian.js');
+const { ensureDefaultNotebookLocked, createNoteLocked, markNotebookDeletionLocked, readPoliciesLocked, writePoliciesLocked, readManifestLocked, loadNotebookLocked, readHistoryLocked, readNoteLocked } = await import('../src/notebooks/store.js');
+const { configureObsidianLocked, obsidianStatusLocked, startObsidian, stopObsidian, stopObsidianRuntime, reconcileObsidian } = await import('../src/notebooks/obsidian.js');
 const { obsidianHistoryLocked, obsidianHistoryFileLocked, readObsidianHistoryIndexLocked, recordObsidianFileLocked } = await import('../src/notebooks/obsidian-history.js');
 const { prepareInWorker } = await import('../src/notebooks/preparation.js');
 const { sha256 } = await import('../src/notebooks/paths.js');
@@ -220,6 +220,40 @@ test('the adapter starts one network-free prepared stand-in with only official s
     await stopObsidian(f.base, f.notebookId);
     await waitFor(() => !alive(pid), 'The owned stand-in process should have stopped.');
     assert.equal(f.run(lease => obsidianStatusLocked(lease, f.notebookId)).adapter.running, false);
+});
+
+test('the runtime-only stop ends a running client, leaves no stop message and releases the folder claim', async t => {
+    const f = prepared(t);
+    const bound = f.bind();
+    await startObsidian(f.base, { notebookId: f.notebookId, operationId: op('start'), expectedRevision: bound.revision });
+    const pid = clientPid(f);
+    assert.ok(alive(pid));
+    assert.equal(await stopObsidianRuntime(f.base, 'nb_0000000000000000'), false);
+    assert.ok(alive(pid));
+    assert.equal(await stopObsidianRuntime(f.base, f.notebookId), true);
+    await waitFor(() => !alive(pid), 'The runtime-only stop should have ended the owned stand-in process.');
+    const status = f.run(lease => obsidianStatusLocked(lease, f.notebookId)).adapter;
+    assert.equal(status.running, false);
+    assert.equal(status.configured, true);
+    assert.ok(!String(status.message ?? '').includes('were kept'), 'A deleted notebook must not claim that its history was kept.');
+    assert.equal(await stopObsidianRuntime(f.base, f.notebookId), false);
+    // The folder claim went with the runtime: the same physical folder can start again.
+    const restarted = await startObsidian(f.base, { notebookId: f.notebookId, operationId: op('restart'), expectedRevision: bound.revision });
+    assert.equal(restarted.adapter.running, true);
+    assert.notEqual(clientPid(f), pid);
+});
+
+test('a marked deletion stops the running client and no start can bring sync back', async t => {
+    const f = prepared(t);
+    const bound = f.bind();
+    await startObsidian(f.base, { notebookId: f.notebookId, operationId: op('start'), expectedRevision: bound.revision });
+    const pid = clientPid(f);
+    assert.ok(alive(pid));
+    f.run(lease => markNotebookDeletionLocked(lease, { operationId: op('mark'), notebookId: f.notebookId }));
+    assert.equal(await stopObsidianRuntime(f.base, f.notebookId), true);
+    await waitFor(() => !alive(pid), 'The client of a notebook being deleted should have stopped.');
+    await assert.rejects(startObsidian(f.base, { notebookId: f.notebookId, operationId: op('late-start'), expectedRevision: bound.revision }), error => error.code === 'NOTEBOOK_NOT_FOUND');
+    assert.equal(await stopObsidianRuntime(f.base, f.notebookId), false);
 });
 
 test('another wrapper cannot start a second transport for the same physical folder', async t => {

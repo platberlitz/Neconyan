@@ -127,6 +127,7 @@ Everything lives inside the account's own data folder (`directories.root`):
   notebook-control/_grants.json        one-off assistant grants
   notebook-control/_proposals.json     assistant proposals made from the browser
   notebook-control/_context-log.json   which note revisions roleplay prompts used (no text)
+  notebook-control/_deleted/<notebookId>/  control folder of a notebook whose deletion was interrupted
 ```
 
 The content folder holds only what a person wrote. Permissions, bindings, history and journals live outside it, so exporting, syncing or editing the content folder can never grant access or publish lore. Nothing under `notebooks/` or `notebook-control/` is served as static files; attachments are only reachable through the authenticated `GET /api/notebooks/attachments/file` route.
@@ -146,6 +147,18 @@ Ids are `nb_`, `n_` and `cv_` followed by 16 hex characters. A note's id is stor
 - Before any in-app change the previous bytes are kept as a history copy. Ordinary autosaves by the same person within 10 minutes are merged into one entry. Each note keeps up to 100 entries (the first is always kept). A copy is only removed when no history entry, trash record or lore binding still refers to it.
 - Restoring an old version is a new change against the current revision. If the note changed meanwhile the server refuses and suggests restoring as a copy.
 - Trash keeps the last content. Restore reuses the original id when it is free. Permanent deletion needs the explicit confirmation value `delete-permanently` and removes history only if nothing else refers to the note.
+
+## Deleting a notebook
+
+`POST /api/notebooks/delete` takes `notebookId`, an `operationId` and `confirm: 'delete-permanently'` (anything else is `400 CONFIRMATION_REQUIRED`). The notebook id is checked against the id pattern before anything on disk is touched. Deletion then runs in three leases:
+
+1. **Mark.** Under the account lock, the sweep runs and `deletion.json` is written into `notebook-control/<notebookId>/`, with a pending journal entry of kind `delete-notebook` holding the same facts. From that moment `readManifestLocked` reports the notebook as `404 NOTEBOOK_NOT_FOUND`, `createNotebookRecordLocked` refuses the id with `409 NOTEBOOK_DELETED` and `startObsidian` cannot start a client for it, so an import commit or sync start that races the deletion cannot rebuild the folder.
+2. **Stop.** Outside the lock, the notebook's running Obsidian client is stopped without reading its binding, manifest or folder (`stopObsidianRuntime`), so it cannot write into the folder while it is removed. No stop message is kept for it.
+3. **Finish.** Under the account lock: `notebook-control/_deleted/` is created and its parent directory is flushed; the control folder is renamed to `_deleted/<notebookId>/` (flushed), and `notebooks/<notebookId>/` is removed (flushed). The delete's journal entry is then marked done with its full result (including any `replacement`), and only after that are references pruned: pending journal entries whose plan names the notebook are dropped, staged imports targeting it are discarded, and its grants, proposals and context-log records are removed. The tombstone folder goes last.
+
+Recursive folder removal (`fs.rmSync(..., { recursive: true })`) currently runs under the account lock, so a large notebook blocks that account's other notebook work until it is gone.
+
+A crash between any two steps is recovered by the sweep that `/list` and `/delete` run before anything else: every id under `_deleted/` or carrying `deletion.json` is finished in the same order, pruning included, so an interrupted deletion never comes back and never leaves dangling imports, grants, proposals or context rows. Repeating the same `operationId` returns the stored result with `replayed: true`, including the same `replacement`; a new `operationId` for a deleted notebook is `404`. The response lists the remaining notebooks; when the deleted one was the last, a fresh default notebook is created first and reported as `replacement`. Events are `notebook` for the deleted id on every call and, once, for the replacement.
 
 ## External writers
 
@@ -323,5 +336,6 @@ Measured on this Oracle ARM VM with a disposable account:
 | 15 Context and Mewmory | `context.js`, `roleplay-execution.js` | `notebooks-context.node.js`: cold large notebooks prepared only for admitted matching scopes, pinned/reference context never expands embedded targets; existing roleplay suites |
 | 16 Chat capture | `welcome-screen.js`, `/notes/capture` | `notebooks-endpoint.node.js` (API); `notebooks-recovery.e2e.js`: real chat message Save to note action, new note and existing-note append, exact quoted passages, provenance and unchanged sharing defaults at both viewports |
 | 17 Attachments | `attachments.js` | `notebooks-transfer.node.js`, `notebooks-endpoint.node.js` |
+| Notebook deletion | `deletion.js`, `deleteNotebookLocked` and the recovery sweep in `store.js`, `stopObsidianRuntime` in `obsidian.js`, `discardStagesForNotebookLocked` in `transfer.js`, the forget helpers in `assistant.js` and `context.js` | `notebooks-store.node.js`, `notebooks-endpoint.node.js`: confirmation, replay, the last notebook replaced, interrupted deletions finished at three points, pruned grants, proposals, context records and staged imports; `notebooks-delete.e2e.js` at both viewports: the tool beside rename, its 44px phone target, the question for 0, 1 and several notes, Keep notebook sending nothing, a confirmed deletion dropping the draft and history, and the warning colour and label contrast under three accents |
 | 18-19 Import, export, Obsidian | `transfer.js`, private disk staging, immutable commit plan and progress, `notes-dialogs.js` recovery UI | `notebooks-transfer.node.js`, `notebooks-endpoint.node.js`, `notebooks-import-recovery.node.js`: actual process crashes, exact bytes, stable ids, one history per import, later owner edit, altered chunk and account isolation; `notebooks-transfer.e2e.js` at both viewports: preview, reload recovery, private defaults, real export, selective comparison and cancellation |
 | 21 Performance, budgets | lazy loading, separate self-hosted editor compilation/cache, bounded graph projection and property pages, incremental parsed-entry cache, read-only workers and eight-file authoring batches | budgets script, real 3000-note measurements above; `notebooks-editor-bundle.node.js`: isolated caches, safe pruning, byte cap and actual production aliases; `notebooks-folding.e2e.js`: no editor request during chat startup; graph and 3000-note property-query limits, response byte caps and lazy loading tests |

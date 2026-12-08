@@ -11,6 +11,7 @@ import {
     flushAuthoringPathLocked,
 } from '../authoring-store.js';
 import { createRoleplayDirectory, roleplayLease, roleplayAccountStamp, withRoleplayAccount } from '../roleplay-store.js';
+import { fsyncDirectorySync } from '../util.js';
 import { prepareInWorker, yieldNotebookWork } from './preparation.js';
 import {
     NOTEBOOK_ID,
@@ -150,7 +151,8 @@ export function readManifestLocked(lease, notebookId) {
     requireNotebookId(notebookId);
     const root = rootOf(lease);
     const manifest = readJsonLocked(lease, controlFile(root, notebookId, 'manifest.json'), null);
-    if (!manifest) throw new NotebookError('NOTEBOOK_NOT_FOUND', 'That notebook could not be found.', 404);
+    // A marked deletion counts as gone at once, until the sweep removes the last file.
+    if (!manifest || fs.existsSync(deletionMarkerFile(root, notebookId))) throw new NotebookError('NOTEBOOK_NOT_FOUND', 'That notebook could not be found.', 404);
     return migrateManifest(manifest, notebookId);
 }
 
@@ -406,7 +408,7 @@ export function listNotebookIdsLocked(lease) {
     return fs.readdirSync(directory, { withFileTypes: true })
         .filter(entry => entry.isDirectory() && NOTEBOOK_ID.test(entry.name))
         .map(entry => entry.name)
-        .filter(id => fs.existsSync(controlFile(rootOf(lease), id, 'manifest.json')));
+        .filter(id => fs.existsSync(controlFile(rootOf(lease), id, 'manifest.json')) && !isNotebookDeletedLocked(lease, id));
 }
 
 function cleanName(value, label = 'name') {
@@ -418,6 +420,8 @@ function cleanName(value, label = 'name') {
 
 export function createNotebookRecordLocked(lease, { id = newNotebookId(), name, origin = 'local', policies = emptyPolicies(), folders = ['Inbox'] }) {
     const root = rootOf(lease);
+    // An interrupted import must not bring back a notebook its owner deleted.
+    if (isNotebookDeletedLocked(lease, id)) throw new NotebookError('NOTEBOOK_DELETED', 'That notebook was deleted.', 409);
     if (listNotebookIdsLocked(lease).length >= MAX_NOTEBOOKS) {
         throw new NotebookError('NOTEBOOK_LIMIT', 'This account already has the maximum number of notebooks.', 409);
     }
@@ -487,6 +491,169 @@ export function renameNotebookLocked(lease, { operationId, notebookId, name }) {
         bumpStructure(manifest);
         writeManifest(lease, manifest);
         return { status: 'success', committed: true, notebook: notebookSummary(lease, manifest) };
+    });
+}
+
+/* ---------- notebook deletion ---------- */
+
+const DELETION_MARKER = 'deletion.json';
+
+function deletionMarkerFile(root, notebookId) {
+    return controlFile(root, notebookId, DELETION_MARKER);
+}
+
+function deletedControlRoot(root, notebookId) {
+    return path.join(root, 'notebook-control', '_deleted', notebookId);
+}
+
+function syncDirectory(directory) {
+    try { fsyncDirectorySync(directory); } catch { /* the directory may already be gone */ }
+}
+
+/** True from the moment a deletion is marked until its last file is removed. */
+export function isNotebookDeletedLocked(lease, notebookId) {
+    const root = rootOf(lease);
+    return fs.existsSync(deletedControlRoot(root, notebookId)) || fs.existsSync(deletionMarkerFile(root, notebookId));
+}
+
+/** Removes a notebook's index from memory, leaving no entry behind. */
+export function forgetNotebookCache(lease, notebookId) {
+    scanCache.delete(cacheKey(lease, notebookId));
+}
+
+/** Pending changes that still point at the notebook can never finish. */
+function pruneNotebookOperationsLocked(lease, notebookId) {
+    const journal = readOperations(lease);
+    let changed = false;
+    for (const [operationId, entry] of Object.entries(journal.entries)) {
+        if (entry.state !== 'pending' || entry.kind === 'delete-notebook' || entry.plan?.notebookId !== notebookId) continue;
+        delete journal.entries[operationId];
+        changed = true;
+    }
+    if (changed) writeOperations(lease, journal);
+    return journal;
+}
+
+/** Closes the delete requests that name this notebook, by their plan or by the marker's own id. */
+function completeDeletionOperationsLocked(lease, journal, { notebookId, markerOperationId }, result) {
+    let changed = false;
+    for (const [operationId, entry] of Object.entries(journal.entries)) {
+        if (entry.state !== 'pending' || entry.kind !== 'delete-notebook') continue;
+        if (entry.plan?.notebookId !== notebookId && !(markerOperationId && operationId === markerOperationId)) continue;
+        journal.entries[operationId] = { kind: entry.kind, argsHash: entry.argsHash, state: 'done', at: now(), result };
+        changed = true;
+    }
+    if (changed) writeOperations(lease, journal);
+}
+
+const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * Carries a marked deletion to its end: the control folder moves aside, the
+ * content folder goes, the journal and everything else that points at the
+ * notebook are pruned, and only then does the tombstone go. Every step may
+ * run again after an interruption, so each one tolerates the previous ones
+ * being done. `forgetReferences` is called while the tombstone is still on
+ * disk, so a crash before it finishes repeats the pruning.
+ */
+export function finishNotebookDeletionLocked(lease, notebookId, forgetReferences = () => {}) {
+    requireNotebookId(notebookId);
+    const root = rootOf(lease);
+    const control = notebookControlRoot(root, notebookId);
+    const moved = deletedControlRoot(root, notebookId);
+    let marker = null;
+    if (fs.existsSync(moved)) {
+        try { marker = JSON.parse(fs.readFileSync(path.join(moved, DELETION_MARKER), 'utf8')); } catch { marker = null; }
+    } else {
+        try { marker = JSON.parse(fs.readFileSync(deletionMarkerFile(root, notebookId), 'utf8')); } catch { marker = null; }
+    }
+    if (!fs.existsSync(moved) && fs.existsSync(control)) {
+        fs.mkdirSync(path.dirname(moved), { recursive: true });
+        // The new `_deleted` folder must survive a crash before anything moves into it.
+        syncDirectory(path.dirname(path.dirname(moved)));
+        fs.renameSync(control, moved);
+        syncDirectory(path.dirname(moved));
+    }
+    fs.rmSync(notebookContentRoot(root, notebookId), { recursive: true, force: true });
+    syncDirectory(path.join(root, 'notebooks'));
+    forgetNotebookCache(lease, notebookId);
+    const journal = pruneNotebookOperationsLocked(lease, notebookId);
+    // The marker describes the notebook when it survived; otherwise the journal's own plan does.
+    const markerOperationId = isRecord(marker) && typeof marker.operationId === 'string' ? marker.operationId : null;
+    const planned = Object.values(journal.entries)
+        .find(entry => entry.state === 'pending' && entry.kind === 'delete-notebook' && entry.plan?.notebookId === notebookId)?.plan?.deleted;
+    const summary = { ...(isRecord(planned) ? planned : {}), ...(isRecord(marker) ? marker : {}) };
+    const deleted = { id: notebookId, name: typeof summary.name === 'string' ? summary.name : null, noteCount: Number.isInteger(summary.noteCount) ? summary.noteCount : null };
+    // The replacement is made and recorded before the tombstone goes, so a replayed delete reports the same notebook.
+    const replacement = ensureDefaultNotebookLocked(lease);
+    const result = { ...deletionResult(deleted), replacement: replacement ? notebookSummary(lease, replacement) : null };
+    completeDeletionOperationsLocked(lease, journal, { notebookId, markerOperationId }, result);
+    forgetReferences(lease, notebookId);
+    fs.rmSync(moved, { recursive: true, force: true });
+    syncDirectory(path.dirname(moved));
+    return result;
+}
+
+function deletionResult(deleted) {
+    return { status: 'success', committed: true, notebookId: deleted.id, deleted, permanentlyDeleted: true };
+}
+
+/** Notebooks whose deletion an interruption left half done. */
+export function deletedNotebookIdsLocked(lease) {
+    const root = rootOf(lease);
+    const parent = path.join(root, 'notebook-control');
+    const moved = path.join(parent, '_deleted');
+    const pending = [];
+    if (fs.existsSync(moved)) {
+        for (const entry of fs.readdirSync(moved, { withFileTypes: true })) {
+            if (entry.isDirectory() && NOTEBOOK_ID.test(entry.name)) pending.push(entry.name);
+        }
+    }
+    if (fs.existsSync(parent)) {
+        for (const entry of fs.readdirSync(parent, { withFileTypes: true })) {
+            if (entry.isDirectory() && NOTEBOOK_ID.test(entry.name) && fs.existsSync(deletionMarkerFile(root, entry.name))) pending.push(entry.name);
+        }
+    }
+    return [...new Set(pending)];
+}
+
+/** The marking step shared by both halves of a delete: puts the marker on disk unless the notebook is already marked. */
+function markDeletionStep(lease, { operationId, notebookId }, { plan, setPlan }) {
+    const root = rootOf(lease);
+    if (fs.existsSync(deletedControlRoot(root, notebookId)) || fs.existsSync(deletionMarkerFile(root, notebookId))) return { pending: true };
+    let manifest;
+    try { manifest = readManifestLocked(lease, notebookId); } catch (error) {
+        // An earlier attempt of this request removed the folder before its journal entry closed.
+        if (error.code !== 'NOTEBOOK_NOT_FOUND' || plan?.type !== 'delete-notebook' || plan.notebookId !== notebookId) throw error;
+        return { pending: true };
+    }
+    const deleted = { id: notebookId, name: manifest.name, noteCount: Object.keys(manifest.notes).length };
+    setPlan({ type: 'delete-notebook', notebookId, deleted });
+    writeJsonLocked(lease, deletionMarkerFile(root, notebookId), { schema: 1, operationId, at: now(), ...deleted });
+    return { pending: true };
+}
+
+/**
+ * Marks a notebook for deletion and nothing else: the journal entry opens with
+ * its plan and `deletion.json` lands in the control folder. From here every
+ * reader reports the notebook as gone, so a sync client that starts afterwards
+ * finds nothing to watch. Leaves the entry pending for `deleteNotebookLocked`.
+ */
+export function markNotebookDeletionLocked(lease, { operationId, notebookId }) {
+    requireNotebookId(notebookId);
+    return runOperationLocked(lease, { operationId, kind: 'delete-notebook', args: { notebookId } }, step => markDeletionStep(lease, { operationId, notebookId }, step));
+}
+
+/**
+ * Carries a deletion to its end, marking it first when an earlier step did
+ * not. `forgetReferences` prunes what other modules keep for the notebook; it
+ * runs while the tombstone still exists.
+ */
+export function deleteNotebookLocked(lease, { operationId, notebookId, forgetReferences }) {
+    requireNotebookId(notebookId);
+    return runOperationLocked(lease, { operationId, kind: 'delete-notebook', args: { notebookId } }, step => {
+        markDeletionStep(lease, { operationId, notebookId }, step);
+        return finishNotebookDeletionLocked(lease, notebookId, forgetReferences);
     });
 }
 
@@ -580,9 +747,13 @@ export async function prepareNotebook(base, notebookId, { stamp = roleplayAccoun
         const snapshot = await prepareInWorker('scan', { contentRoot: notebookContentRoot(base.directories.root, notebookId) });
         const known = new Map(Object.values(initial.notes).map(note => [foldKey(note.path), note]));
         const changedFiles = snapshot.files.filter(file => known.get(foldKey(file.path))?.hash !== file.hash);
-        const pendingOperation = withRoleplayAccount(base, stamp, lease => Object.entries(readOperations(lease).entries)
-            .find(([, entry]) => entry.state === 'pending' && entry.plan?.type === 'reconcile'
-                && entry.plan.notebookId === notebookId && entry.plan.hash === snapshot.hash)?.[0]);
+        // A deletion that landed since the first lease removes the folder; never write a plan into it again.
+        const pendingOperation = withRoleplayAccount(base, stamp, lease => {
+            readManifestLocked(lease, notebookId);
+            return Object.entries(readOperations(lease).entries)
+                .find(([, entry]) => entry.state === 'pending' && entry.plan?.type === 'reconcile'
+                    && entry.plan.notebookId === notebookId && entry.plan.hash === snapshot.hash)?.[0];
+        });
         // A crash resumes its original plan; a later identical snapshot is a new operation.
         const operationId = pendingOperation ?? `reconcile:${notebookId}:${snapshot.hash.slice(0, 24)}:${sha256(initial.structureRevision).slice(0, 12)}`;
         const planHash = sha256(operationId);
@@ -614,15 +785,18 @@ export async function prepareNotebook(base, notebookId, { stamp = roleplayAccoun
         let recovery = proposed;
         const pending = Boolean(pendingOperation);
         if (changedFiles.length || pending) {
-            const planned = withRoleplayAccount(base, stamp, lease => runOperationLocked(lease, { operationId, kind: 'reconcile-notebook', args: { notebookId, hash: snapshot.hash } }, ({ plan, setPlan }) => {
-                if (!plan) {
-                    writeJsonLocked(lease, planFile, proposed);
-                    writeJsonLocked(lease, progressFile, { cursor: 0 });
-                    setPlan({ type: 'reconcile', notebookId, hash: snapshot.hash });
-                    fault?.('planned', { operationId });
-                }
-                return { pending: true, recovery: readJsonLocked(lease, planFile, null) };
-            }));
+            const planned = withRoleplayAccount(base, stamp, lease => {
+                readManifestLocked(lease, notebookId);
+                return runOperationLocked(lease, { operationId, kind: 'reconcile-notebook', args: { notebookId, hash: snapshot.hash } }, ({ plan, setPlan }) => {
+                    if (!plan) {
+                        writeJsonLocked(lease, planFile, proposed);
+                        writeJsonLocked(lease, progressFile, { cursor: 0 });
+                        setPlan({ type: 'reconcile', notebookId, hash: snapshot.hash });
+                        fault?.('planned', { operationId });
+                    }
+                    return { pending: true, recovery: readJsonLocked(lease, planFile, null) };
+                });
+            });
             if (!planned.replayed) recovery = planned.recovery;
             if (!recovery || recovery.operationId !== operationId) throw new NotebookError('NOTEBOOK_CONTROL_DAMAGED', 'The indexing recovery record is damaged.', 500);
         }

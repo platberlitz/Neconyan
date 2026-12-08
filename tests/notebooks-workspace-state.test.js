@@ -16,7 +16,7 @@ function runtime(overrides = {}, functions = ['loadNotebooks', 'selectNotebook',
     const app = { state: { open: true, account: 'owner', notebookId: 'old', notebookSelectionVersion: 0, treeRequestVersion: 0,
         notebookListVersion: 0, notebookListAppliedVersion: 0,
         notebooks, dirty: false, note: null, folder: null, list: { offset: 0 }, search: null, searchQuery: '' } };
-    const context = vm.createContext({ app, request: jest.fn(), failed: () => false, flushSave: async () => {},
+    const context = vm.createContext({ app, request: jest.fn(), failed: () => false, flushSave: async () => {}, forgetNotebook: () => {},
         writePrefs: jest.fn(), renderEditor: jest.fn(), renderNav: jest.fn(), refreshTree: async () => {},
         refreshTreeSoon: () => {}, ...overrides });
     vm.runInContext(functionSource('notebookCanvasCanLeave') + '\n' + functions.map(functionSource).join('\n'), context);
@@ -24,6 +24,35 @@ function runtime(overrides = {}, functions = ['loadNotebooks', 'selectNotebook',
 }
 
 describe('Notes workspace selection and delayed responses', () => {
+    test('a list that no longer holds the open notebook forgets it before the next notebook is chosen', async () => {
+        const forgotten = [];
+        const request = jest.fn(route => Promise.resolve(route === '/list'
+            ? { status: 'success', notebooks: [{ id: 'new' }], imports: [] }
+            : { status: 'success', folders: [], notes: [], total: 0 }));
+        const { app, context } = runtime({ request, forgetNotebook: id => forgotten.push(id) }, ['loadNotebooks', 'selectNotebook', 'refreshTree']);
+        await context.loadNotebooks();
+        expect(forgotten).toEqual(['old']);
+        expect(app.state.notebooks).toEqual([{ id: 'new' }]);
+        expect(app.state.notebookId).toBe('new');
+        expect(request).toHaveBeenCalledWith('/tree', { notebookId: 'new' });
+
+        await context.loadNotebooks();
+        expect(forgotten).toEqual(['old']);
+    });
+
+    test('a tree that is gone forgets its notebook instead of retrying it', async () => {
+        const forgotten = [];
+        const request = jest.fn((route, body) => Promise.resolve(route === '/tree'
+            ? (body.notebookId === 'old' ? { status: 'not_found' } : { status: 'success', folders: [] })
+            : { status: 'success', notebooks: [{ id: 'new' }], imports: [] }));
+        let current;
+        const { app, context } = runtime({ request, forgetNotebook: id => { forgotten.push(id); current.state.notebookId = null; } }, ['loadNotebooks', 'selectNotebook', 'refreshTree']);
+        current = app;
+        await context.refreshTree();
+        expect(forgotten).toEqual(['old']);
+        expect(app.state.notebookId).toBe('new');
+    });
+
     test('reopening refreshes folders changed while hidden without replacing the unsaved note', async () => {
         const request = jest.fn(route => Promise.resolve(route === '/tree'
             ? { status: 'success', folders: [{ path: 'Inbox' }, { path: 'Plans/Sub' }] }

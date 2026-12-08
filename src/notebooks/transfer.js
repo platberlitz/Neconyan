@@ -16,7 +16,7 @@ import { importedPolicies } from './permissions.js';
 import {
     MAX_NOTE_BYTES, MAX_NOTES_PER_NOTEBOOK, accountRootOf, createNotebookRecordLocked, emptyPolicies,
     loadNotebookLocked, notebookContentRoot, notebookSummary, ownerOf, readManifestLocked, readPoliciesLocked, writePoliciesLocked,
-    recordHistoryLocked, listTrashLocked, runOperationLocked, updateManifestLocked, updateNoteLocked, readJsonLocked, writeJsonLocked,
+    recordHistoryLocked, listTrashLocked, runOperationLocked, readOperationLocked, updateManifestLocked, updateNoteLocked, readJsonLocked, writeJsonLocked,
 } from './store.js';
 import { MAX_ATTACHMENT_BYTES, attachmentType, validateAttachment } from './attachments.js';
 import { resolveLink } from './note-index.js';
@@ -371,6 +371,26 @@ export function cancelStage(lease, stageId) {
     return runOperationLocked(lease, { operationId: `cancel:${stageId}`, kind: 'import-cancel', args: { stageId } }, () => ({ cancelled: deleteStageLocked(lease, stageId) })).cancelled;
 }
 
+/**
+ * Removes every staged import that aimed at a deleted notebook, including a
+ * commit waiting between batches. That commit fails on its next batch because
+ * its preview and operation entry are gone.
+ */
+export function discardStagesForNotebookLocked(lease, notebookId) {
+    const parent = path.join(accountRootOf(lease), 'notebook-control', '_imports');
+    if (!fs.existsSync(parent)) return [];
+    const discarded = [];
+    for (const stageId of fs.readdirSync(parent)) {
+        if (!/^st_[a-f0-9]{32}$/.test(stageId)) continue;
+        const root = stageRoot(lease, stageId);
+        const stage = readJsonLocked(lease, path.join(root, 'stage.json'), null);
+        if (!stage || (stage.target !== notebookId && stage.recovery?.notebookId !== notebookId)) continue;
+        fs.rmSync(root, { recursive: true, force: true });
+        discarded.push(stageId);
+    }
+    return discarded;
+}
+
 /** Preview bytes are private account control data, not adopted notes. */
 export async function stageImport(base, input, { stamp = roleplayAccountStamp(base), onBatch } = {}) {
     const prepared = await prepareInWorker('import', input);
@@ -477,6 +497,10 @@ export function commitImportLocked(lease, { operationId, stageId, name, actor = 
 function commitTransferBatchLocked(lease, { operationId, stageId, notebookId, name, paths, actor, kind, fault }) {
     const selected = new Set((Array.isArray(paths) ? paths : []).map(value => foldKey(String(value))));
     const args = kind === 'import-commit' ? { stageId, name: name ?? null } : { stageId, notebookId, paths: [...selected].sort() };
+    // A deleted notebook takes its preview with it; never open a new entry for it.
+    if (readOperationLocked(lease, operationId)?.state !== 'done' && !fs.existsSync(path.join(stageRoot(lease, stageId), 'stage.json'))) {
+        throw new NotebookError('IMPORT_STAGE_EXPIRED', 'That import has expired. Choose the file again.', 404);
+    }
     return runOperationLocked(lease, { operationId, kind, args }, ({ plan, setPlan }) => {
         const stage = takeStage(lease, stageId);
         const journalFile = path.join(stageRoot(lease, stageId), 'commit.json');

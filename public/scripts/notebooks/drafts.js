@@ -49,6 +49,26 @@ export function clearDraft(account, notebookId, noteId) {
     }
 }
 
+/** Removes every note draft kept for one notebook. Returns how many were removed. */
+export function clearNotebookDrafts(account, notebookId) {
+    const store = storage();
+    if (!store) return 0;
+    const prefix = `${PREFIX}:${encodeURIComponent(String(account ?? ''))}:${notebookId}:`;
+    let removed = 0;
+    try {
+        // Walking backwards keeps the remaining indexes valid as keys are removed.
+        for (let index = store.length - 1; index >= 0; index--) {
+            const key = store.key(index);
+            if (!key?.startsWith(prefix)) continue;
+            store.removeItem(key);
+            removed++;
+        }
+    } catch {
+        /* Storage can be unavailable in private windows. */
+    }
+    return removed;
+}
+
 export function listDrafts(account, notebookId) {
     const store = storage();
     if (!store) return [];
