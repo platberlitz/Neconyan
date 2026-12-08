@@ -49,6 +49,7 @@
 - Cards that play more than one character now have a **Cast** section in the Classic Editor's **Basics** tab and in **Catelier**'s **Identity**, where you can **Add character** or **Set up cast** from a name like 'Kaveh & Alhaitham', give each character aliases, link their solo card with **Link solo card**, reorder them, and see **Solo card not found** or **Matched by name** when a link needs a look; each name fills {{char1}} to {{char8}}, {{cast}} and {{castCount}}, the **Relationship Tracker** shows each character's solo portrait, and **Dialogue Colors** borrows solo colours with **Refresh cast colours** to copy them again.
 - **Trope Guard** now shows up in **Agents** > **My agents** on existing accounts too, installed and switched off, so you don't have to dig it out of the **Library**; delete it and it stays deleted.
 - The built-in **Chatroom** sites now write fresh, scene-specific posts from a mix of poster types instead of repeating the same stock lines, and custom styles follow the same rule.
+- **Scratchpad** is easier to find when you just want to ask something: Home has an **Ask in Scratchpad** row, each assistant in **Choose an assistant** has its own **Ask in Scratchpad** button, the last **First paws** step and the '/?' help guide point there too, and **General Scratchpad** now says it takes Neconyan and everyday questions, with new **How do I…** and **Everyday question** starters.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -107,6 +108,7 @@
 - PR #1166 (2026-12-08) `feat(notebooks): allow deleting notebooks`
 - PR #1167 (2026-12-08) `feat(agents): add Trope Guard anti-trope companion`
 - PR #1168 (2026-12-08) `docs(changelog): record direct staging commits`
+- PR #1169 (2026-12-08) `feat(scratchpad): help beginners find Scratchpad for questions`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
