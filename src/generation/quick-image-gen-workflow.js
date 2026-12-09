@@ -2,6 +2,7 @@ import path from 'node:path';
 import { appendWorldInfoToRequest, dedupePromptTags } from '../../public/scripts/extensions/quick-image-gen/lib/prompt-pipeline.js';
 import { buildImagePromptInstruction, buildSceneDescriptionInstruction, cleanImagePrompt, cleanSceneDescription,
     QIG_ARTISTS } from '../../public/scripts/extensions/quick-image-gen/lib/prompt-instructions.js';
+import { getProviderNegativePrompt } from '../../public/scripts/extensions/quick-image-gen/lib/provider-capabilities.js';
 import { readArtifact, writeArtifact } from '../jobs/artifacts.js';
 import { registerHandler } from '../jobs/runner.js';
 import { roleplayError, roleplayHash, roleplaySettingsHash, withRoleplayAccount } from '../roleplay-store.js';
@@ -88,7 +89,7 @@ export async function runQuickImageJob(context, { generateText, fetchImpl = fetc
     if (!prompt) {
         withAccount(checkSource);
         if (request.reviewed) {
-            prompt = save('image:prompt', { positive: request.reviewed.positive, negative: request.reviewed.negative,
+            prompt = save('image:prompt', { positive: request.reviewed.positive, negative: getProviderNegativePrompt(request.provider, request.reviewed.negative),
                 seedOverride: null, reviewed: true });
         } else {
             let choices = read('image:prompt-choices');
@@ -127,7 +128,8 @@ export async function runQuickImageJob(context, { generateText, fetchImpl = fetc
             const styled = await prepareConversationScopedImagePrompt(context, { effectId: 'manual', prompt: generatedPrompt,
                 negative: request.negative, snapshot: request.snapshot, matchText: request.scene, llmSceneText: request.scene,
                 expectedAccount: account, assertSourceLocked: checkSource, generateClassifier: generateText });
-            prompt = save('image:prompt', { positive: dedupePromptTags(styled.prompt), negative: dedupePromptTags(styled.negative),
+            prompt = save('image:prompt', { positive: dedupePromptTags(styled.prompt),
+                negative: dedupePromptTags(getProviderNegativePrompt(request.provider, styled.negative)),
                 seedOverride: styled.seedOverride ?? null, reviewed: false });
         }
     }

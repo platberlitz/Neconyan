@@ -52,8 +52,7 @@ export async function prepareNanoGptPayload(context, { effectId, settings, finge
     const capabilities = getNanoGptModelCapabilities(model, metadata);
     const constraints = getNanoGptReferenceConstraints(metadata);
     const { resolution } = getNanoGptEffectiveResolution(settings.width, settings.height, metadata);
-    const body = { model, prompt: negative ? `${prompt}\n\nAvoid in the image: ${negative}` : prompt,
-        resolution, n: 1 };
+    const body = { model, prompt, resolution, n: 1 };
     const supported = metadata?.endpoints?.[0]?.supported_parameters || {};
     if (capabilities.steps) {
         body[Object.hasOwn(supported, 'steps') ? 'steps' : 'num_inference_steps'] = Math.max(1, Math.min(100, Math.trunc(Number(settings.steps) || 25)));

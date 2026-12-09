@@ -7,6 +7,7 @@ import * as generation from '../public/scripts/extensions/quick-image-gen/lib/ge
 import { GenerationRunManager, snapshotGenerationRunSettings, snapshotGenerationSettings } from '../public/scripts/extensions/quick-image-gen/lib/generation-run.js';
 import { materializeAndValidateProviderOutput, readConstrainedNumber } from '../public/scripts/extensions/quick-image-gen/lib/client-orchestration.js';
 import { normalizeProviderResult } from '../public/scripts/extensions/quick-image-gen/lib/provider-contract.js';
+import { getProviderNegativePrompt } from '../public/scripts/extensions/quick-image-gen/lib/provider-capabilities.js';
 import { buildTextAIRequestMessages } from '../public/scripts/extensions/quick-image-gen/lib/prompt-pipeline.js';
 import { MAX_IMAGE_BYTES } from '../public/scripts/extensions/quick-image-gen/lib/security.js';
 import { coerceSettingsFieldValue } from '../public/scripts/extensions/quick-image-gen/lib/settings-transfer.js';
@@ -557,6 +558,7 @@ describe('Conversation extension media integration', () => {
             PROVIDERS: { local: { name: 'Local' } },
             HOSTED_PROVIDER_IDS: new Set(),
             normalizeProviderResult,
+            getProviderNegativePrompt,
             materializeAndValidateProviderOutput,
             normalizeProviderImageSource: source => source,
             verifyRenderableImage: jest.fn(async () => {}),

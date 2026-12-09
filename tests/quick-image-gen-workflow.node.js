@@ -304,6 +304,24 @@ test('reviewed final prompts honour configured confirmation before admission and
     } });
 });
 
+for (const [label, options] of [
+    ['reviewed', { qig: { reviewBeforeGenerate: true }, requestOptions: { reviewed: { positive: 'Nova by the sea', negative: 'cut off' } } }],
+    ['styled', { qig: { negativePrompt: 'cut off' }, settings: { extension_settings: { sd: { negative_prompt: 'cropped' } } } }],
+]) {
+    test(`NanoGPT jobs save and send no ${label} negative prompt (#1178)`, async t => {
+        const f = prepared(t, { ...options, qig: { provider: 'nanogpt', nanogptKey: 'nano-key', nanogptModel: 'model-x', useSTStyle: true, ...options.qig } });
+        const bodies = [];
+        await runQuickImageJob(f.context(), { fetchImpl: async (url, init) => {
+            if (url.endsWith('/endpoints')) return json({ endpoints: [{ supported_parameters: { seed: true } }] });
+            bodies.push(JSON.parse(init.body));
+            return image();
+        } });
+        assert.equal(bodies.length, 1);
+        assert.doesNotMatch(bodies[0].prompt, /cut off|cropped|Avoid/);
+        assert.equal(readArtifact(f.directories, f.admission.jobId, 'image:prompt').negative, '');
+    });
+}
+
 test('proxy Chat Image binds selected saved image references, personality and the batch seed', async t => {
     const f = prepared(t, { mode: 'scene', messageIndex: 0, records: [{ name: 'Ari', is_user: true, mes: 'A fox under the moon',
         extra: { media: [{ type: 'image', url: '/user/images/reference.png', source: 'upload' }], media_display: 'gallery', media_index: 0 } }],
