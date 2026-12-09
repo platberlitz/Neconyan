@@ -10475,6 +10475,7 @@
   "Gemini API Key": "Gemini API Key",
   "Stored in Neconyan extension settings. Save a Configuration if you swap setups often.": "Stored in Neconyan extension settings. Save a Configuration if you swap setups often.",
   "Pro gives the strongest instruction following. Flash is better for quick drafts.": "Pro gives the strongest instruction following. Flash is better for quick drafts.",
+  "Nano Banana 3 is the newest model and needs a paid Gemini API key. Pro suits the built-in director, and Flash is better for quick drafts.": "Nano Banana 3 is the newest model and needs a paid Gemini API key. Pro suits the built-in director, and Flash is better for quick drafts.",
   "Reverse Proxy URL (optional)": "Reverse Proxy URL (optional)",
   "Use a Gemini proxy base for native requests, or a full": "Use a Gemini proxy base for native requests, or a full",
   "URL for OpenAI-compatible requests.": "URL for OpenAI-compatible requests.",

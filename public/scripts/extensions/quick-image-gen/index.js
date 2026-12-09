@@ -70,7 +70,7 @@ import {
 import { mergeSTStylePrompts, resolveSTStyleSettings } from "./lib/st-style.js";
 import { applyQuickImageStyle, QIG_STYLES as STYLES } from "./lib/styles.js";
 import { NBP_DIRECTOR_PROMPTS, normalizeNbpDirectorPreset, buildNbpDirectorInstruction,
-    getNanobananaAspectRatio, getNanobananaImageSize } from "./lib/nanobanana-settings.js";
+    getNanobananaAspectRatio, getNanobananaImageSize, NANOBANANA_MODEL_OPTIONS } from "./lib/nanobanana-settings.js";
 import { createDialogHost, DEFAULT_DIALOG_TITLE } from "./lib/st-dialogs.js";
 import { getConfigurationSaveDefaultName, resolveConfigurationSave } from "./lib/configuration-save.js";
 import { createNotifier } from "./lib/notifications.js";
@@ -450,13 +450,6 @@ function normalizeManualInsertTarget(value) {
 function normalizePaletteMode(value) {
     return String(value || "").trim().toLowerCase() === "inject" ? "inject" : "direct";
 }
-
-const NANOBANANA_MODEL_OPTIONS = [
-    { id: "gemini-3-pro-image", name: "Nano Banana Pro (Gemini 3 Pro Image)" },
-    { id: "gemini-3.1-flash-image", name: "Nano Banana 2 (Gemini 3.1 Flash Image)" },
-    { id: "gemini-2.5-flash-image", name: "Nano Banana (Gemini 2.5 Flash Image)" },
-    { id: "gemini-2.0-flash-exp", name: "Gemini 2.0 Flash Exp" },
-];
 
 const QIG_DEFAULT_COLLAPSED_SECTIONS = {
     sectionProvider: false,
@@ -18959,7 +18952,7 @@ function createUI() {
                             <select id="qig-nanobanana-model">
                                 ${buildNanobananaModelOptions(s.nanobananaModel)}
                             </select>
-                            <small>Pro gives the strongest instruction following. Flash is better for quick drafts.</small>
+                            <small>Nano Banana 3 is the newest model and needs a paid Gemini API key. Pro suits the built-in director, and Flash is better for quick drafts.</small>
                         </div>
                     </div>
                     <div class="qig-row">
