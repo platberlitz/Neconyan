@@ -74,6 +74,7 @@ import { NBP_DIRECTOR_PROMPTS, normalizeNbpDirectorPreset, buildNbpDirectorInstr
 import { createDialogHost, DEFAULT_DIALOG_TITLE } from "./lib/st-dialogs.js";
 import { getConfigurationSaveDefaultName, resolveConfigurationSave } from "./lib/configuration-save.js";
 import { createNotifier } from "./lib/notifications.js";
+import { NANOBANANA_MAX_REFERENCE_IMAGES } from "./lib/nanobanana-settings.js";
 import { executeCustomBackend, getCustomBackendCapabilities } from "./lib/custom-backend.js";
 import {
     buildComfyBuiltinWorkflow,
@@ -8373,6 +8374,9 @@ async function genNanobanana(prompt, negative, s, signal, options = {}) {
         }
         parts.push({ inlineData: { mimeType, data: encoded } });
     };
+    if (s.nanobananaRefImages?.length > NANOBANANA_MAX_REFERENCE_IMAGES) {
+        throw new Error(`Nanobanana accepts at most ${NANOBANANA_MAX_REFERENCE_IMAGES} reference images`);
+    }
     if (s.nanobananaRefImages?.length) {
         log(`Adding ${s.nanobananaRefImages.length} reference images to Nanobanana request`);
         for (let index = 0; index < s.nanobananaRefImages.length; index++) {
@@ -9922,7 +9926,7 @@ async function useImageAsReference(source, popup) {
     if (s.provider === "nanobanana" || s.provider === "nanogpt") {
         const key = s.provider === "nanobanana" ? "nanobananaRefImages" : "nanogptRefImages";
         if (!Array.isArray(s[key])) s[key] = [];
-        const maxReferences = s.provider === "nanogpt" ? getNanoGptReferenceLimit(s) : 15;
+        const maxReferences = s.provider === "nanogpt" ? getNanoGptReferenceLimit(s) : NANOBANANA_MAX_REFERENCE_IMAGES;
         if (s[key].length >= maxReferences) {
             qigToast.warning(`Maximum ${maxReferences} reference images reached`);
             return;
@@ -18997,7 +19001,7 @@ function createUI() {
                     </div>
                     <label for="qig-nanobanana-extra">Extra Instructions</label>
                     <textarea id="qig-nanobanana-extra" rows="2" placeholder="Optional one-off provider instruction. Usually leave blank when the NBP director is enabled.">${esc(s.nanobananaExtraInstructions || "")}</textarea>
-                    <label>Reference Images (up to 15)</label>
+                    <label>Reference Images (up to 14)</label>
                     <div id="qig-nanobanana-refs" class="qig-ref-grid"></div>
                     <input type="file" id="qig-nanobanana-ref-input" accept="image/*" multiple style="display:none">
                     <div class="qig-ref-controls">
@@ -20785,7 +20789,7 @@ function createUI() {
         try {
             const s = getSettings();
             if (!s.nanobananaRefImages) s.nanobananaRefImages = [];
-            const { sources, errors } = await readValidatedReferenceFiles(e.target.files, s.nanobananaRefImages, 15);
+            const { sources, errors } = await readValidatedReferenceFiles(e.target.files, s.nanobananaRefImages, NANOBANANA_MAX_REFERENCE_IMAGES);
             reportReferenceFileErrors(errors);
             if (!sources.length) return;
             s.nanobananaRefImages.push(...sources);
@@ -20803,7 +20807,10 @@ function createUI() {
         if (!url) return;
         const s = getSettings();
         if (!s.nanobananaRefImages) s.nanobananaRefImages = [];
-        if (s.nanobananaRefImages.length >= 15) { qigToast.warning("Maximum 15 reference images"); return; }
+        if (s.nanobananaRefImages.length >= NANOBANANA_MAX_REFERENCE_IMAGES) {
+            qigToast.warning(`Maximum ${NANOBANANA_MAX_REFERENCE_IMAGES} reference images`);
+            return;
+        }
         s.nanobananaRefImages.push(url);
         saveSettingsDebounced();
         renderNanobananaRefImages();

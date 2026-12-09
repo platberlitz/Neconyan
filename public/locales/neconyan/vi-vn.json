@@ -7346,6 +7346,7 @@
   "The director text is injected into the provider request after the final QIG prompt. It works with manual prompts, chat-message prompts, and LLM prompt rewriting.": "Văn bản director được chèn vào yêu cầu gửi đến nhà cung cấp sau lời nhắc QIG cuối cùng. Hoạt động với lời nhắc thủ công, lời nhắc từ tin nhắn trò chuyện và viết lại lời nhắc bằng LLM.",
   "Extra Instructions": "Chỉ dẫn bổ sung",
   "Reference Images (up to 15)": "Ảnh tham chiếu (tối đa 15)",
+  "Reference Images (up to 14)": "Ảnh tham chiếu (tối đa 14)",
   "Stability AI API Key": "Khóa API Stability AI",
   "Uses SDXL 1.0": "Sử dụng SDXL 1.0",
   "Replicate API Key": "Khóa API Replicate",

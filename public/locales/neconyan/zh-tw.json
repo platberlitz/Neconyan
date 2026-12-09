@@ -6157,6 +6157,7 @@
   "The director text is injected into the provider request after the final QIG prompt. It works with manual prompts, chat-message prompts, and LLM prompt rewriting.": "導演文字會在最終 QIG 提示詞之後注入到提供者請求中。適用於手動提示詞、對話訊息提示詞及 LLM 提示詞重寫。",
   "Extra Instructions": "額外指令",
   "Reference Images (up to 15)": "參考圖片（最多 15 張）",
+  "Reference Images (up to 14)": "參考圖片（最多 14 張）",
   "Stability AI API Key": "Stability AI API 金鑰",
   "Uses SDXL 1.0": "使用 SDXL 1.0",
   "Replicate API Key": "Replicate API 金鑰",
