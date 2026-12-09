@@ -1,0 +1,155 @@
+/* global globalThis */
+import { describe, expect, test } from '@jest/globals';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const scriptsRoot = path.join(repoRoot, 'public', 'scripts');
+const modeRoot = path.join(scriptsRoot, 'boxes-and-kitties');
+
+const ALLOWED_HOST_MODULES = new Set([
+    'dynamic-styles.js',
+    'ui-motion.js',
+    'jobs.js',
+    'i18n.js',
+    'low-memory-mode.js',
+    'background-memory-saver.js',
+    'loaded-images.js',
+    'neconyan-conversation/extension-capabilities.js',
+    'popup.js',
+]);
+
+function walk(directory) {
+    if (!fs.existsSync(directory)) {
+        return [];
+    }
+    return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+        const full = path.join(directory, entry.name);
+        return entry.isDirectory() ? walk(full) : [full];
+    });
+}
+
+const browserFiles = walk(modeRoot).filter(file => file.endsWith('.js'));
+const sources = new Map(browserFiles.map(file => [file, fs.readFileSync(file, 'utf8')]));
+
+function importSpecifiers(source) {
+    const specifiers = [];
+    const patterns = [
+        /\bimport\s+(?:[^'"()]*?\s+from\s+)?['"]([^'"]+)['"]/g,
+        /\bexport\s+[^'"]*?\s+from\s+['"]([^'"]+)['"]/g,
+        /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+    ];
+    for (const pattern of patterns) {
+        for (const match of source.matchAll(pattern)) {
+            specifiers.push(match[1]);
+        }
+    }
+    return specifiers;
+}
+
+function relative(file) {
+    return path.relative(repoRoot, file).split(path.sep).join('/');
+}
+
+describe('Boxes & Kitties boundaries', () => {
+    test('the browser mode exists', () => {
+        expect(browserFiles.length).toBeGreaterThan(10);
+        expect(browserFiles.map(relative)).toEqual(expect.arrayContaining([
+            'public/scripts/boxes-and-kitties/index.js',
+            'public/scripts/boxes-and-kitties/api.js',
+            'public/scripts/boxes-and-kitties/views/table.js',
+        ]));
+    });
+
+    test('imports only its own files and the allowed host modules', () => {
+        const problems = [];
+        for (const [file, source] of sources) {
+            for (const specifier of importSpecifiers(source)) {
+                if (!specifier.startsWith('.')) {
+                    problems.push(`${relative(file)} imports a bare module ${specifier}`);
+                    continue;
+                }
+                const target = path.resolve(path.dirname(file), specifier);
+                if (target.startsWith(modeRoot + path.sep)) {
+                    if (!fs.existsSync(target)) {
+                        problems.push(`${relative(file)} imports a missing file ${specifier}`);
+                    }
+                    continue;
+                }
+                const hostPath = path.relative(scriptsRoot, target).split(path.sep).join('/');
+                if (!ALLOWED_HOST_MODULES.has(hostPath)) {
+                    problems.push(`${relative(file)} imports ${specifier}`);
+                }
+            }
+        }
+        expect(problems).toEqual([]);
+    });
+
+    test('never reaches into the chat context, host events or the server rules', () => {
+        const problems = [];
+        for (const [file, source] of sources) {
+            if (/\bgetContext\s*\(/.test(source)) {
+                problems.push(`${relative(file)} calls getContext()`);
+            }
+            for (const line of source.split('\n')) {
+                if (/\beventSource\b|\bevent_types\b/.test(line) && !line.includes('APP_READY')) {
+                    problems.push(`${relative(file)} uses a host event: ${line.trim()}`);
+                }
+            }
+            if (/src\/boxes-and-kitties|\/rules\//.test(importSpecifiers(source).join('\n'))) {
+                problems.push(`${relative(file)} imports server rules`);
+            }
+        }
+        expect(problems).toEqual([]);
+    });
+
+    test('keeps dice, effect tables and odds on the server', () => {
+        for (const [file, source] of sources) {
+            expect({ file: relative(file), rolls: /Math\.random|crypto\.getRandomValues/.test(source) })
+                .toEqual({ file: relative(file), rolls: false });
+        }
+    });
+
+    test('has no text inputs, text areas or editable regions on the table', () => {
+        const tableFiles = ['views/table.js', 'views/act-break.js', 'components/plaque.js', 'components/tray.js', 'components/sheet.js', 'components/clocks.js']
+            .map(name => sources.get(path.join(modeRoot, ...name.split('/'))));
+        for (const source of tableFiles) {
+            expect(source).toBeDefined();
+            expect(source).not.toMatch(/['"](?:textarea|input)['"]|contenteditable/i);
+        }
+    });
+
+    test('shared helpers load under Node without a DOM', async () => {
+        const sharedFiles = browserFiles.filter(file => file.includes(`${path.sep}shared${path.sep}`));
+        expect(sharedFiles.length).toBeGreaterThanOrEqual(4);
+        expect(globalThis.document).toBeUndefined();
+        for (const file of sharedFiles) {
+            const source = sources.get(file);
+            expect(source).not.toMatch(/\b(?:document|window|localStorage|navigator)\b/);
+            const module = await import(pathToFileURL(file).href);
+            expect(Object.keys(module).length).toBeGreaterThan(0);
+        }
+    });
+
+    test('never uses the banned record word', () => {
+        const banned = new RegExp(['led', 'ger'].join(''), 'i');
+        const files = [
+            ...browserFiles,
+            ...walk(path.join(repoRoot, 'src', 'boxes-and-kitties')),
+            path.join(repoRoot, 'src', 'endpoints', 'boxes-and-kitties.js'),
+            path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties.css'),
+            ...fs.readdirSync(path.join(repoRoot, 'tests'))
+                .filter(name => name.includes('boxes-and-kitties'))
+                .map(name => path.join(repoRoot, 'tests', name))
+                .filter(file => fs.statSync(file).isFile()),
+        ].filter(file => fs.existsSync(file));
+        const hits = files.filter(file => banned.test(fs.readFileSync(file, 'utf8')) || banned.test(path.basename(file)));
+        expect(hits.map(relative)).toEqual([]);
+
+        // The host catalogue already names the job and token records; only this mode's strings are checked.
+        const catalogue = fs.readFileSync(path.join(repoRoot, 'public', 'locales', 'neconyan', 'en.json'), 'utf8');
+        const modeLines = catalogue.split('\n').filter(line => /boxes|kitties|campaign|chronicle/i.test(line));
+        expect(modeLines.filter(line => banned.test(line))).toEqual([]);
+    });
+});

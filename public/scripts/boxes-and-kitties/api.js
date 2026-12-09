@@ -1,0 +1,95 @@
+import { isCampaignId } from './shared/ids.js';
+
+const BASE = '/api/boxes-and-kitties';
+
+export class BkRequestError extends Error {
+    constructor(status, code, message, body = {}) {
+        super(message || 'Something went wrong.');
+        this.name = 'BkRequestError';
+        this.status = status;
+        this.code = code || 'request_failed';
+        this.body = body;
+    }
+}
+
+let tokenPromise = null;
+
+// The session token is stable: asking for it again returns the same one, so the
+// host's copy stays valid.
+function csrfToken(refresh = false) {
+    if (refresh || !tokenPromise) {
+        tokenPromise = fetch('/csrf-token', { cache: 'no-store', credentials: 'same-origin' })
+            .then(response => (response.ok ? response.json() : null))
+            .then(data => String(data?.token || ''))
+            .catch(() => '');
+    }
+    return tokenPromise;
+}
+
+async function invalidToken(response) {
+    if (response.status !== 403) return false;
+    try {
+        const text = await response.clone().text();
+        return /invalid csrf token/i.test(text);
+    } catch {
+        return false;
+    }
+}
+
+function campaignPath(id, suffix = '') {
+    if (!isCampaignId(id)) throw new BkRequestError(400, 'bad_id', 'That campaign id is not valid.');
+    return `/campaigns/${id}${suffix}`;
+}
+
+function archivePath(id, suffix = '') {
+    if (!isCampaignId(id)) throw new BkRequestError(400, 'bad_id', 'That campaign id is not valid.');
+    return `/archive/${id}${suffix}`;
+}
+
+export function createApi({ signal } = {}) {
+    async function send(method, path, body, refresh = false) {
+        const token = await csrfToken(refresh);
+        const init = {
+            method,
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token },
+            signal,
+            cache: 'no-store',
+            credentials: 'same-origin',
+        };
+        if (body !== undefined) init.body = JSON.stringify(body);
+        return fetch(`${BASE}${path}`, init);
+    }
+
+    async function request(method, path, body) {
+        let response = await send(method, path, body);
+        if (await invalidToken(response)) response = await send(method, path, body, true);
+        let data = null;
+        try {
+            data = await response.json();
+        } catch {
+            data = null;
+        }
+        if (!response.ok) {
+            throw new BkRequestError(response.status, data?.error, data?.message, data || {});
+        }
+        return data;
+    }
+
+    return Object.freeze({
+        overview: () => request('GET', '/overview'),
+        rules: () => request('GET', '/rules'),
+        settings: () => request('GET', '/settings'),
+        begin: body => request('POST', '/begin', body),
+        campaign: id => request('GET', campaignPath(id)),
+        turns: (id, limit = 20) => request('GET', campaignPath(id, `/turns?limit=${Number(limit) || 20}`)),
+        choose: (id, body) => request('POST', campaignPath(id, '/choose'), body),
+        reroll: (id, body) => request('POST', campaignPath(id, '/reroll'), body),
+        advance: (id, body) => request('POST', campaignPath(id, '/advance'), body),
+        forfeit: (id, body) => request('POST', campaignPath(id, '/forfeit'), body),
+        resume: (id, body) => request('POST', campaignPath(id, '/resume'), body),
+        archive: () => request('GET', '/archive?limit=50'),
+        chronicle: id => request('GET', archivePath(id)),
+        exportUrl: (id, format) => `${BASE}${archivePath(id, `/export?format=${format === 'text' ? 'text' : 'json'}`)}`,
+        streamUrl: id => `${BASE}${campaignPath(id, '/stream')}`,
+    });
+}

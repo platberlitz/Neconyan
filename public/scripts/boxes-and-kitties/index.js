@@ -1,0 +1,383 @@
+import { loadStylesheetAsync } from '../dynamic-styles.js';
+import { registerBackgroundMemoryHandler } from '../background-memory-saver.js';
+import { POPUP_RESULT, POPUP_TYPE, callGenericPopup } from '../popup.js';
+import { createApi } from './api.js';
+import { resolvePerf } from './perf.js';
+import { button, clear, h, heading, icon } from './ui.js';
+import { renderHall } from './views/hall.js';
+import { cleanRoute, isCampaignId } from './shared/ids.js';
+import { craftFor } from './shared/ui-schema.js';
+
+const STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties.css?v=20261209-boxes-and-kitties';
+const PHONE_QUERY = '(max-width: 768px)';
+const GENRE_HUES = Object.freeze({ 'cosmic-horror': 262, 'cosy-mystery': 32 });
+
+let session = null;
+
+function isKittyless() {
+    return document.documentElement.dataset.sbKittyless === 'true';
+}
+
+function placeBeforeCustomStyle(node) {
+    const custom = document.getElementById('custom-style');
+    if (custom?.parentNode) {
+        if (node.nextSibling !== custom) custom.before(node);
+    } else if (!node.isConnected) {
+        document.head.append(node);
+    }
+}
+
+function ensureStyles() {
+    const loading = loadStylesheetAsync(STYLESHEET_HREF, { id: 'bk-stylesheet', priority: 'high' });
+    const link = document.getElementById('bk-stylesheet');
+    if (link) placeBeforeCustomStyle(link);
+    let vars = document.getElementById('bk-ui-vars');
+    if (!vars) {
+        vars = document.createElement('style');
+        vars.id = 'bk-ui-vars';
+    }
+    placeBeforeCustomStyle(vars);
+    return loading;
+}
+
+function setUiVars(genre) {
+    const vars = document.getElementById('bk-ui-vars');
+    if (!vars) return;
+    const hue = GENRE_HUES[genre];
+    vars.textContent = Number.isFinite(hue) ? `#bk-root { --bk-genre-hue: ${hue}; }` : '';
+}
+
+function skeleton() {
+    return h('div', { class: 'bk-skeleton', 'aria-busy': 'true' }, [
+        h('div', { class: 'bk-skeleton-bar' }),
+        h('div', { class: 'bk-skeleton-card' }),
+        h('div', { class: 'bk-skeleton-card' }),
+        h('div', { class: 'bk-skeleton-card' }),
+    ]);
+}
+
+function errorPanel(message, { retry, close }) {
+    return h('section', { class: 'bk-problem', role: 'alert' }, [
+        h('span', { class: 'bk-problem-mark' }, [icon('fa-triangle-exclamation')]),
+        heading('Boxes & Kitties could not load', 2, 'bk-heading bk-problem-title'),
+        h('p', { class: 'bk-quiet', text: message }),
+        h('div', { class: 'bk-problem-actions' }, [
+            button('Try again', { variant: 'menu', iconName: 'fa-rotate', className: 'bk-retry', onclick: retry }),
+            button('Close', { iconName: 'fa-xmark', className: 'bk-close', onclick: close }),
+        ]),
+    ]);
+}
+
+function messageFor(error) {
+    if (error?.message && error.name === 'BkRequestError') return error.message;
+    return 'Check your connection and try again.';
+}
+
+async function confirmDialog({ title, text, ok = 'OK' }) {
+    const content = h('div', { class: 'bk-confirm' }, [
+        h('h3', { text: title }),
+        h('p', { text }),
+    ]);
+    const result = await callGenericPopup(content, POPUP_TYPE.CONFIRM, '', { okButton: ok, cancelButton: 'Cancel' });
+    return result === POPUP_RESULT.AFFIRMATIVE;
+}
+
+function leaveMode() {
+    if (document.querySelector('#chat .mes')) {
+        window.dispatchEvent(new CustomEvent('sb:activate-neconyan-mode', { detail: { mode: 'roleplay' } }));
+        return;
+    }
+    if (typeof globalThis.NeconyanShell?.showHome === 'function') {
+        void globalThis.NeconyanShell.showHome();
+        return;
+    }
+    void close();
+}
+
+function syncRootState(root) {
+    const html = document.documentElement;
+    root.dataset.bkCraft = craftFor({ shellStyle: html.dataset.sbTheme || '', kittyless: isKittyless() });
+    root.dataset.bkLayout = window.matchMedia(PHONE_QUERY).matches ? 'phone' : 'desktop';
+    root.dataset.bkOrnaments = isKittyless() ? 'diamond' : 'paw';
+}
+
+function createSession() {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const api = createApi({ signal });
+    const sheld = document.getElementById('sheld');
+    const root = h('div', {
+        id: 'bk-root',
+        class: 'bk-root',
+        role: 'application',
+        'aria-label': 'Boxes & Kitties',
+        dataset: { bkView: 'hall', bkPerf: resolvePerf(), bkFont: 'book', bkDensity: 'comfortable', bkPlaques: 'full', bkOdds: 'shown' },
+    });
+    const state = {
+        controller,
+        signal,
+        api,
+        root,
+        sheld,
+        table: null,
+        busy: 0,
+        generation: 0,
+        cleanup: [],
+        current: null,
+    };
+
+    const media = window.matchMedia(PHONE_QUERY);
+    const onMedia = () => syncRootState(root);
+    media.addEventListener('change', onMedia);
+    state.cleanup.push(() => media.removeEventListener('change', onMedia));
+
+    // Home may still be showing while the mode opens; only Home coming back afterwards closes it.
+    let homeVisible = document.body.classList.contains('neconyan-home-visible');
+    const observer = new MutationObserver(() => {
+        const homeNow = document.body.classList.contains('neconyan-home-visible');
+        const homeReturned = homeNow && !homeVisible;
+        homeVisible = homeNow;
+        if (homeReturned) {
+            void close();
+            return;
+        }
+        syncRootState(root);
+    });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-sb-theme', 'data-sb-kittyless'] });
+    observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    state.cleanup.push(() => observer.disconnect());
+
+    state.cleanup.push(registerBackgroundMemoryHandler({
+        release() {
+            if (state.busy || state.current?.view !== 'table') return undefined;
+            const campaignId = state.current.campaignId;
+            state.table?.destroy();
+            state.table = null;
+            clear(root);
+            root.append(skeleton());
+            return async isCurrent => {
+                if (!isCurrent() || session !== state) return false;
+                await openCampaign(state, campaignId);
+                return true;
+            };
+        },
+        releaseCache() {},
+    }));
+
+    syncRootState(root);
+    return state;
+}
+
+function setBusy(state, value) {
+    state.busy = Math.max(0, state.busy + (value ? 1 : -1));
+}
+
+function show(state, name, element, current = {}) {
+    if (session !== state) return;
+    if (state.table && name !== 'table') {
+        state.table.destroy();
+        state.table = null;
+    }
+    state.current = { view: name, ...current };
+    state.root.dataset.bkView = name;
+    if (name !== 'table') {
+        delete state.root.dataset.bkTier;
+        delete state.root.dataset.bkGenre;
+        setUiVars('');
+    }
+    clear(state.root);
+    state.root.append(element);
+    state.root.scrollTop = 0;
+}
+
+async function load(state, task) {
+    const generation = ++state.generation;
+    if (state.current?.view !== 'table') {
+        clear(state.root);
+        state.root.append(skeleton());
+    }
+    try {
+        await task(() => generation === state.generation && session === state);
+    } catch (error) {
+        if (error?.name === 'AbortError' || session !== state || generation !== state.generation) return;
+        console.error('Boxes & Kitties:', error);
+        show(state, state.current?.view || 'hall', errorPanel(messageFor(error), {
+            retry: () => void load(state, task),
+            close: () => leaveMode(),
+        }));
+    }
+}
+
+function showHall(state) {
+    return load(state, async isCurrent => {
+        const [overview, archive] = await Promise.all([state.api.overview(), state.api.archive()]);
+        if (!isCurrent()) return;
+        show(state, 'hall', renderHall({
+            overview,
+            archive,
+            kittyless: isKittyless(),
+            actions: {
+                newGame: () => void showSetup(state, overview),
+                close: () => leaveMode(),
+                openCampaign: id => void openCampaign(state, id),
+                openChronicle: id => void openChronicle(state, id),
+            },
+        }));
+    });
+}
+
+function showSetup(state, overview) {
+    return load(state, async isCurrent => {
+        const [{ renderSetup }, rules, settings] = await Promise.all([
+            import('./views/setup.js'),
+            state.api.rules(),
+            state.api.settings().catch(() => null),
+        ]);
+        if (!isCurrent()) return;
+        show(state, 'setup', renderSetup({
+            overview,
+            rules,
+            settings: settings?.values || null,
+            kittyless: isKittyless(),
+            actions: {
+                back: () => void showHall(state),
+                begin: async body => {
+                    setBusy(state, true);
+                    try {
+                        const result = await state.api.begin(body);
+                        await showTable(state, result.campaign);
+                    } finally {
+                        setBusy(state, false);
+                    }
+                },
+            },
+        }));
+    });
+}
+
+async function showTable(state, view) {
+    const { createTable } = await import('./views/table.js');
+    if (session !== state) return;
+    const table = createTable({
+        api: state.api,
+        view,
+        kittyless: isKittyless(),
+        setBusy: value => setBusy(state, value),
+        actions: {
+            back: () => void showHall(state),
+            sealed: id => void showEnding(state, id),
+            confirm: confirmDialog,
+        },
+    });
+    show(state, 'table', table.element, { campaignId: view.id });
+    state.table = table;
+    state.root.dataset.bkTier = view.frozen?.tier || '';
+    state.root.dataset.bkGenre = view.frozen?.genre || '';
+    setUiVars(view.frozen?.genre || '');
+}
+
+function openCampaign(state, id) {
+    return load(state, async isCurrent => {
+        try {
+            const view = await state.api.campaign(id);
+            if (!isCurrent()) return;
+            await showTable(state, view);
+        } catch (error) {
+            if (error?.code === 'campaign_sealed' && isCurrent()) {
+                await showEnding(state, id);
+                return;
+            }
+            throw error;
+        }
+    });
+}
+
+function showEnding(state, id) {
+    return load(state, async isCurrent => {
+        const [{ renderEnding }, result] = await Promise.all([import('./views/ending.js'), state.api.chronicle(id)]);
+        if (!isCurrent()) return;
+        show(state, 'ending', renderEnding({
+            result,
+            kittyless: isKittyless(),
+            actions: {
+                back: () => void showHall(state),
+                openChronicle: () => void openChronicle(state, id, result),
+            },
+        }), { campaignId: id });
+    });
+}
+
+function openChronicle(state, id, known = null) {
+    return load(state, async isCurrent => {
+        const [{ renderChronicle }, result] = await Promise.all([
+            import('./views/chronicle.js'),
+            known ? Promise.resolve(known) : state.api.chronicle(id),
+        ]);
+        if (!isCurrent()) return;
+        show(state, 'chronicle', renderChronicle({
+            result,
+            campaignId: id,
+            api: state.api,
+            kittyless: isKittyless(),
+            signal: state.signal,
+            actions: { back: () => void showHall(state) },
+        }), { campaignId: id });
+    });
+}
+
+function route(state, value) {
+    const { campaign, chronicle } = cleanRoute(value);
+    if (campaign && isCampaignId(campaign)) return openCampaign(state, campaign);
+    if (chronicle) return openChronicle(state, chronicle);
+    return showHall(state);
+}
+
+export async function open(options = {}) {
+    if (session) {
+        if (options.route) await route(session, options.route);
+        return true;
+    }
+    const state = createSession();
+    session = state;
+    globalThis.NeconyanBoxesAndKitties = Object.freeze({ isBusy: () => Boolean(session?.busy) });
+
+    state.root.append(skeleton());
+    document.body.append(state.root);
+    document.body.classList.add('bk-open');
+    if (state.sheld) state.sheld.inert = true;
+
+    try {
+        await ensureStyles();
+    } catch (error) {
+        console.warn('Boxes & Kitties styles did not load.', error);
+    }
+    if (session !== state) return false;
+    void route(state, options.route);
+    return true;
+}
+
+export async function close() {
+    const state = session;
+    if (!state) return true;
+    session = null;
+    state.generation += 1;
+    state.controller.abort();
+    state.table?.destroy();
+    state.table = null;
+    for (const dispose of state.cleanup.splice(0)) {
+        try {
+            dispose();
+        } catch (error) {
+            console.warn('Boxes & Kitties cleanup:', error);
+        }
+    }
+    state.root.remove();
+    if (state.sheld) state.sheld.inert = false;
+    document.body.classList.remove('bk-open');
+    delete globalThis.NeconyanBoxesAndKitties;
+    return true;
+}
+
+export function isBusy() {
+    return Boolean(session?.busy);
+}

@@ -327,8 +327,8 @@ describe('Neconyan Custom CSS AI helper', () => {
         const definitions = tabsSource.match(/const NECONYAN_MODE_DEFINITIONS = Object\.freeze\(\[([\s\S]*?)\]\);/)[1];
         const modeIds = [...definitions.matchAll(/id:\s*'([^']+)'/g)].map(match => match[1]);
 
-        expect(modeIds).toEqual(['roleplay', 'conversation', 'meower', 'story']);
-        expect(system.content).toContain('with the value "roleplay", "conversation", "meower" or "story"');
+        expect(modeIds).toEqual(['roleplay', 'conversation', 'meower', 'story', 'boxes-and-kitties']);
+        expect(system.content).toContain('with the value "roleplay", "conversation", "meower", "story" or "boxes-and-kitties"');
         for (const modeId of modeIds) {
             expect(tabsSource).toContain(`return '${modeId}'`);
         }

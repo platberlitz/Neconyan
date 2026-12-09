@@ -92,6 +92,10 @@ const stylesheets = [
         url: new URL('../public/scripts/extensions/third-party/Neconyan-Story-Mode/style.css', import.meta.url),
     },
     {
+        name: 'Boxes & Kitties',
+        url: new URL('../public/css/neconyan-boxes-and-kitties.css', import.meta.url),
+    },
+    {
         name: 'Story Mode Workshop',
         url: new URL('../public/scripts/extensions/third-party/Neconyan-Story-Mode/workshop.css', import.meta.url),
     },

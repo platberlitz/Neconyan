@@ -44,6 +44,7 @@ export const SIMPLE_MODE_HIDDEN_SELECTORS = Object.freeze([
     `#neconyan-workspace-rail .neconyan-rail-button[data-neconyan-rail-home]:not([data-neconyan-rail-home="primary"], [data-neconyan-rail-home="modes"], ${SIMPLE_MODE_KEPT_ROUTES.map(route => `[data-neconyan-route="${route}"]`).join(', ')})`,
     '#neconyan-workspace-rail .neconyan-rail-modes-label',
     '#neconyan-workspace-rail [data-neconyan-mode-nav]',
+    '.neconyan-mobile-modes [data-neconyan-chat-mode="boxes-and-kitties"]',
     '#neconyan-workspace-rail [data-neconyan-open-archive]',
     ...SIMPLE_MODE_HIDDEN_RAIL_ROUTES.map(route => `#neconyan-workspace-rail .neconyan-rail-button[data-neconyan-rail-home="primary"][data-neconyan-route="${route}"]`),
     '#sb-reasoning-effort-button',

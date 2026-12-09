@@ -449,12 +449,13 @@ describe('Neconyan workspace rail behavior', () => {
     });
 
     test('allowlists mode requests and keeps mode state separate from Advanced state', () => {
-        const modeIds = ['roleplay', 'conversation', 'meower', 'story'];
+        const modeIds = ['roleplay', 'conversation', 'meower', 'story', 'boxes-and-kitties'];
         const normalizeSource = tabsSource.match(/^function normalizeNeconyanMode\([\s\S]*?^}/m)[0];
         const context = vm.createContext({ NECONYAN_MODE_IDS: new Set(modeIds) });
         vm.runInContext(normalizeSource, context);
         expect(context.normalizeNeconyanMode('story-mode')).toBe('story');
         expect(context.normalizeNeconyanMode('conversation')).toBe('conversation');
+        expect(context.normalizeNeconyanMode('boxes-and-kitties')).toBe('boxes-and-kitties');
         expect(context.normalizeNeconyanMode('advanced')).toBe('');
         expect(context.normalizeNeconyanMode('')).toBe('');
         expect(tabsSource).toContain('document.querySelectorAll(\'button[data-neconyan-chat-mode]\')');

@@ -1,0 +1,124 @@
+import { parse } from '@adobe/css-tools';
+import { describe, expect, test } from '@jest/globals';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const modeRoot = path.join(repoRoot, 'public', 'scripts', 'boxes-and-kitties');
+const stylesheetPath = path.join(repoRoot, 'public', 'css', 'neconyan-boxes-and-kitties.css');
+const stylesheet = fs.readFileSync(stylesheetPath, 'utf8');
+const KIB = 1024;
+
+function walk(directory) {
+    return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
+        const full = path.join(directory, entry.name);
+        return entry.isDirectory() ? walk(full) : [full];
+    });
+}
+
+function staticImports(file) {
+    const source = fs.readFileSync(file, 'utf8');
+    return [...source.matchAll(/\bimport\s+(?:[^'"()]*?\s+from\s+)?['"](\.[^'"]+)['"]/g)]
+        .map(match => path.resolve(path.dirname(file), match[1]))
+        .filter(target => target.startsWith(modeRoot + path.sep));
+}
+
+function graphBytes(entry) {
+    const seen = new Set();
+    const queue = [path.join(modeRoot, entry)];
+    while (queue.length) {
+        const file = queue.pop();
+        if (seen.has(file)) {
+            continue;
+        }
+        seen.add(file);
+        queue.push(...staticImports(file));
+    }
+    return [...seen].reduce((total, file) => total + fs.statSync(file).size, 0);
+}
+
+function rules(nodes, visit, media = '') {
+    for (const node of nodes) {
+        if (node.type === 'rule') {
+            visit(node, media);
+        }
+        if (Array.isArray(node.rules)) {
+            rules(node.rules, visit, node.type === 'media' ? node.media : media);
+        }
+    }
+}
+
+const ast = parse(stylesheet, { source: 'neconyan-boxes-and-kitties.css' });
+
+describe('Boxes & Kitties budgets', () => {
+    test('keeps the lazy stylesheet under 130 KiB', () => {
+        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(130 * KIB);
+    });
+
+    test('keeps the entry module and the Hall under 60 KiB', () => {
+        expect(graphBytes('index.js')).toBeLessThanOrEqual(60 * KIB);
+    });
+
+    test('keeps the table view and its components under 160 KiB', () => {
+        expect(graphBytes(path.join('views', 'table.js')) + fs.statSync(path.join(modeRoot, 'views', 'act-break.js')).size)
+            .toBeLessThanOrEqual(160 * KIB);
+    });
+
+    test('keeps every Boxes & Kitties browser file together under 640 KiB', () => {
+        const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
+        expect(total).toBeLessThanOrEqual(640 * KIB);
+    });
+
+    test('loads only from the mode, never at startup', () => {
+        const indexHtml = fs.readFileSync(path.join(repoRoot, 'public', 'index.html'), 'utf8');
+        expect(indexHtml).not.toMatch(/neconyan-boxes-and-kitties\.css|scripts\/boxes-and-kitties\//);
+    });
+
+    test('uses no !important, no root body:has() and no backdrop-filter', () => {
+        expect(stylesheet).not.toMatch(/!\s*important/i);
+        expect(stylesheet).not.toMatch(/backdrop-filter/i);
+        expect(stylesheet).not.toMatch(/(^|[\s,}])body:has\(/m);
+        expect(stylesheet).not.toMatch(/(^|[^:])\/\/[^*\n]*$/m);
+    });
+
+    test('uses only the shared 768 and 1001 pixel breakpoints', () => {
+        const widths = [...stylesheet.matchAll(/(\d+(?:\.\d+)?)px\)/g)]
+            .filter(match => /(?:min|max)-width:\s*$/.test(stylesheet.slice(Math.max(0, match.index - 12), match.index)))
+            .map(match => Number(match[1]));
+        expect(widths.length).toBeGreaterThan(0);
+        expect([...new Set(widths)].sort((a, b) => a - b)).toEqual(expect.arrayContaining([768]));
+        for (const width of widths) {
+            expect([768, 1001]).toContain(width);
+        }
+    });
+
+    test('starts every selector at #bk-root or body.bk-open', () => {
+        const problems = [];
+        rules(ast.stylesheet.rules, (rule) => {
+            for (const selector of rule.selectors) {
+                if (!/^(?::root\[[^\]]+\]\s+|body\.reduced-motion\s+)*(?:#bk-root|body\.bk-open)\b/.test(selector.trim())) {
+                    problems.push(selector);
+                }
+            }
+        });
+        expect(problems).toEqual([]);
+    });
+
+    test('puts no hex colour on a button and never restyles the shell button radius', () => {
+        expect(stylesheet).not.toMatch(/#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})\b(?!-)/i);
+        const problems = [];
+        rules(ast.stylesheet.rules, (rule) => {
+            const touchesMenuButton = rule.selectors.some(selector => /\.menu_button/.test(selector));
+            if (!touchesMenuButton) {
+                return;
+            }
+            for (const declaration of rule.declarations ?? []) {
+                if (declaration.property === '--neconyan-control-radius' || declaration.property === 'border-radius') {
+                    problems.push(`${rule.selectors.join(', ')} sets ${declaration.property}`);
+                }
+            }
+        });
+        expect(problems).toEqual([]);
+    });
+});

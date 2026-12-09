@@ -1,0 +1,467 @@
+import { button, clear, h, icon, sectionTitle } from '../ui.js';
+import { followCampaign, isWaiting } from '../session.js';
+import { plaque } from '../components/plaque.js';
+import { tray } from '../components/tray.js';
+import { sheetPanel } from '../components/sheet.js';
+import { paragraphs } from '../shared/narration-format.js';
+import {
+    choiceCountLabel,
+    chosenChoice,
+    clockLine,
+    rerollLabel,
+    rulingSummary,
+    tierLabel,
+} from '../shared/labels.js';
+
+const TABS = Object.freeze([
+    { id: 'story', label: 'Story', icon: 'fa-book-open' },
+    { id: 'sheet', label: 'Sheet', icon: 'fa-user' },
+    { id: 'journal', label: 'Journal', icon: 'fa-feather' },
+]);
+
+function namesFor(view) {
+    const names = {};
+    for (const item of view.state?.sheet?.inventory || []) names[item.key] = item.name;
+    for (const npc of view.state?.npcs || []) names[npc.id] = npc.name;
+    return names;
+}
+
+function narrationBlock(text, className = 'bk-narration') {
+    const parts = paragraphs(text);
+    if (!parts.length) return null;
+    return h('div', { class: className, 'data-i18n-ignore': 'true' }, parts.map(part => h('p', { text: part })));
+}
+
+function turnEntry(turn, names) {
+    return h('article', { class: 'bk-entry', dataset: { turn: String(turn.n) } }, [
+        tray(turn, names),
+        narrationBlock(turn.narration),
+    ]);
+}
+
+function latestTurn(view) {
+    const turns = Array.isArray(view.state?.turns) ? view.state.turns : [];
+    return turns.reduce((last, turn) => (Number(turn.n) > Number(last?.n || 0) ? turn : last), null);
+}
+
+function writingNote(text) {
+    return h('p', { class: 'bk-writing', role: 'status' }, [icon('fa-feather'), h('span', { text })]);
+}
+
+function compactVitals(view) {
+    const sheet = view.state.sheet;
+    const health = `Health ${Number(sheet.health?.now) || 0} of ${Number(sheet.health?.max) || 0}`;
+    return h('span', { class: 'bk-strip-vitals', text: health });
+}
+
+/**
+ * The table: stage, story, plaques and the character sheet for one campaign.
+ */
+export function createTable({ api, view: firstView, kittyless = false, setBusy, actions }) {
+    let view = firstView;
+    let pendingRuling = null;
+    let lastSetKey = '';
+    let confirmId = '';
+    let sealed = false;
+    let destroyed = false;
+    let actBreak = null;
+    let actBreakKey = '';
+    let tab = 'story';
+    let follower = null;
+    let announcedTurn = Number(latestTurn(firstView)?.n) || 0;
+
+    const announcer = h('p', { class: 'bk-announce', role: 'status', 'aria-live': 'polite' });
+    const topTitle = h('strong', { class: 'bk-topbar-title' });
+    const topMeta = h('span', { class: 'bk-topbar-meta' });
+    const topClocks = h('span', { class: 'bk-topbar-clocks' });
+    const tierBadge = h('span', { class: 'bk-tier-badge' });
+    const menu = h('div', { class: 'bk-menu', role: 'menu', hidden: true }, [
+        button('Forfeit this campaign', {
+            iconName: 'fa-flag',
+            className: 'bk-menu-item bk-forfeit',
+            role: 'menuitem',
+            onclick: () => forfeit(),
+        }),
+    ]);
+    const menuButton = button('Table menu', {
+        variant: 'menu',
+        iconName: 'fa-ellipsis-vertical',
+        className: 'bk-icon-btn bk-menu-button',
+        'aria-label': 'Table menu',
+        'aria-haspopup': 'menu',
+        'aria-expanded': 'false',
+        onclick: () => toggleMenu(),
+    });
+
+    const topbar = h('header', { class: 'bk-topbar' }, [
+        button('Back', { variant: 'menu', iconName: 'fa-arrow-left', className: 'bk-icon-btn bk-back', 'aria-label': 'Back to the Hall', onclick: () => actions.back() }),
+        h('div', { class: 'bk-topbar-titles' }, [topTitle, topMeta]),
+        topClocks,
+        tierBadge,
+        h('div', { class: 'bk-menu-wrap' }, [menuButton, menu]),
+    ]);
+
+    const strip = h('div', { class: 'bk-strip', 'aria-label': 'At a glance' });
+    const stageTitle = h('h2', { class: 'bk-scene-title bk-heading' });
+    const stageLocation = h('span', { class: 'bk-scene-location' });
+    const stage = h('section', { class: 'bk-stage', 'aria-label': 'Scene' }, [
+        h('div', { class: 'bk-plate' }, [
+            h('div', { class: 'bk-stage-tint', 'aria-hidden': 'true' }),
+            h('div', { class: 'bk-stage-plate' }, [stageTitle, stageLocation]),
+        ]),
+        h('div', { class: 'bk-crest', 'aria-hidden': 'true' }, [
+            h('span', { class: 'bk-crest-disc' }, [icon(kittyless ? 'fa-shield-halved' : 'fa-shield-cat')]),
+        ]),
+        h('div', { class: 'bk-caption' }, [
+            h('strong', { text: 'The House' }),
+            h('span', { text: 'Game Master' }),
+        ]),
+    ]);
+    const story = h('section', { class: 'bk-story', 'aria-label': 'Story', 'aria-live': 'polite', 'data-i18n-ignore': 'true' });
+    const choicesBox = h('section', { class: 'bk-choices', id: 'bk-choices', 'aria-label': 'Choices' });
+    const pill = h('button', {
+        type: 'button',
+        class: 'bk-pill',
+        hidden: true,
+        onclick: () => {
+            setTab('story');
+            choicesBox.scrollIntoView({ block: 'start' });
+            choicesBox.querySelector('.bk-plaque:not([disabled])')?.focus({ preventScroll: true });
+        },
+    });
+    let pillWanted = false;
+    let choicesInView = false;
+    const syncPill = () => { pill.hidden = !pillWanted || choicesInView; };
+    const choicesWatch = typeof IntersectionObserver === 'function'
+        ? new IntersectionObserver((entries) => {
+            choicesInView = entries.some(entry => entry.isIntersecting);
+            syncPill();
+        })
+        : null;
+    choicesWatch?.observe(choicesBox);
+    const left = h('div', { class: 'bk-left' }, [stage, h('div', { class: 'bk-manuscript' }, [story, choicesBox])]);
+    const sheetHolder = h('div', { class: 'bk-sheet-holder' });
+    const journal = h('section', { class: 'bk-journal', 'aria-label': 'Journal', 'data-i18n-ignore': 'true' });
+    const right = h('div', { class: 'bk-right' }, [sheetHolder, journal]);
+    const folio = h('main', { class: 'bk-folio bk-table' }, [left, right]);
+    const scroller = h('div', { class: 'bk-scroll' }, [folio]);
+    const tabButtons = TABS.map(item => h('button', {
+        type: 'button',
+        class: 'bk-tab',
+        role: 'tab',
+        dataset: { bkTab: item.id },
+        'aria-selected': String(item.id === tab),
+        onclick: () => setTab(item.id),
+    }, [icon(item.icon), h('span', { text: item.label })]));
+    const tabs = h('nav', { class: 'bk-tabs', role: 'tablist', 'aria-label': 'Table sections' }, tabButtons);
+
+    const element = h('div', { class: 'bk-table-view', dataset: { bkTab: tab } }, [topbar, strip, scroller, pill, tabs, announcer]);
+
+    function setTab(id) {
+        tab = id;
+        element.dataset.bkTab = id;
+        for (const node of tabButtons) node.setAttribute('aria-selected', String(node.dataset.bkTab === id));
+        scroller.scrollTop = 0;
+    }
+
+    function toggleMenu(force) {
+        const open = typeof force === 'boolean' ? force : menu.hidden;
+        menu.hidden = !open;
+        menuButton.setAttribute('aria-expanded', String(open));
+    }
+
+    async function intent(run) {
+        setBusy(true);
+        try {
+            return await run();
+        } catch (error) {
+            if (error?.status === 409 && error.code === 'campaign_sealed') {
+                handleSealed();
+                return null;
+            }
+            if (error?.name !== 'AbortError') {
+                announcer.textContent = error?.message || 'That did not go through. Try again.';
+                if (error?.body?.state) refetch();
+            }
+            return null;
+        } finally {
+            setBusy(false);
+            follower?.poke();
+        }
+    }
+
+    async function refetch() {
+        try {
+            update(await api.campaign(view.id));
+        } catch (error) {
+            if (error?.code === 'campaign_sealed') handleSealed();
+        }
+    }
+
+    async function choose(choice) {
+        if (view.state.phase !== 'awaiting-choice') return;
+        if (choice.risk === 'deadly' && confirmId !== choice.id) {
+            confirmId = choice.id;
+            renderChoices();
+            choicesBox.querySelector(`[data-choice-id="${CSS.escape(choice.id)}"]`)?.focus();
+            return;
+        }
+        confirmId = '';
+        for (const node of choicesBox.querySelectorAll('.bk-plaque')) {
+            const chosen = node.dataset.choiceId === choice.id;
+            node.dataset.bkState = chosen ? 'chosen' : 'locked';
+            node.disabled = true;
+        }
+        const result = await intent(() => api.choose(view.id, { seq: view.state.seq, choiceId: choice.id }));
+        if (!result) {
+            renderChoices();
+            return;
+        }
+        if (result.ruling) {
+            pendingRuling = { ...result.ruling, n: result.ruling.turn, chosen: choice.id, choiceSets: [{ choices: [choice] }] };
+            announceRuling(result.ruling.turn, result.ruling, choice);
+            renderStory();
+        }
+    }
+
+    async function reroll() {
+        if (view.state.phase !== 'awaiting-choice') return;
+        await intent(() => api.reroll(view.id, { seq: view.state.seq }));
+    }
+
+    async function advance({ advanceId, rest }) {
+        await intent(() => api.advance(view.id, { seq: view.state.seq, advanceId, rest }));
+    }
+
+    async function resume() {
+        await intent(() => api.resume(view.id, { seq: view.state.seq }));
+    }
+
+    async function forfeit() {
+        toggleMenu(false);
+        const confirmed = await actions.confirm({
+            title: 'Forfeit this campaign?',
+            text: 'The story ends here and goes to the Hall of Records. This cannot be rewound, edited or restarted.',
+            ok: 'Forfeit',
+        });
+        if (!confirmed || destroyed) return;
+        await intent(() => api.forfeit(view.id, { seq: view.state.seq, confirm: 'forfeit' }));
+    }
+
+    // The ruling is said before its narration, whichever of the reply and the live update comes first.
+    function announceRuling(turnNumber, ruling, choice) {
+        if (!(Number(turnNumber) > announcedTurn)) return;
+        announcedTurn = Number(turnNumber);
+        announcer.textContent = rulingSummary(ruling, choice, namesFor(view));
+    }
+
+    function handleSealed() {
+        if (sealed || destroyed) return;
+        sealed = true;
+        follower?.close();
+        actions.sealed(view.id, view);
+    }
+
+    function renderTop() {
+        const state = view.state;
+        topTitle.textContent = view.world?.title || view.title || 'Boxes & Kitties';
+        topMeta.textContent = `Act ${Number(state.act) || 1} · Turn ${Number(state.turn) || 1}`;
+        topClocks.textContent = clockLine('Doom', state.clocks?.doom);
+        tierBadge.textContent = tierLabel(view.frozen?.tier, { kittyless });
+        tierBadge.dataset.bkTier = view.frozen?.tier || '';
+        stageTitle.textContent = state.scene?.title || view.world?.title || '';
+        const location = state.scene?.locationName || view.world?.setting || '';
+        stageLocation.textContent = location === stageTitle.textContent ? '' : location;
+        stageLocation.hidden = !stageLocation.textContent;
+    }
+
+    function rerollControl() {
+        const state = view.state;
+        const limits = view.frozen?.limits || {};
+        const label = rerollLabel(state.choices, { tier: view.frozen?.tier, rerollsPerTurn: limits.rerollsPerTurn ?? 1 });
+        if (label === 'Ironcat: no rerolls') {
+            return h('p', { class: 'bk-reroll-row' }, [h('span', { class: 'bk-badge bk-reroll-badge', text: label })]);
+        }
+        const spent = label === 'Reroll spent' || label === 'No rerolls left';
+        const control = button(label, {
+            iconName: spent ? 'fa-lock' : 'fa-rotate',
+            className: 'bk-reroll',
+            disabled: spent || state.phase !== 'awaiting-choice',
+            onclick: () => reroll(),
+        });
+        return h('div', { class: 'bk-reroll-row' }, [
+            control,
+            spent && label === 'Reroll spent' ? h('p', { class: 'bk-quiet bk-reroll-note', text: 'Reroll spent. These are your choices this turn.' }) : null,
+        ]);
+    }
+
+    function renderStrip() {
+        const state = view.state;
+        const limits = view.frozen?.limits || {};
+        const choosing = state.phase === 'awaiting-choice' || state.phase === 'rerolling';
+        clear(strip);
+        strip.append(...[
+            compactVitals(view),
+            h('span', { class: 'bk-strip-clock', text: clockLine('Doom', state.clocks?.doom) }),
+            choosing ? h('span', { class: 'bk-strip-reroll', text: rerollLabel(state.choices, { tier: view.frozen?.tier, rerollsPerTurn: limits.rerollsPerTurn ?? 1 }) }) : null,
+        ].filter(Boolean));
+    }
+
+    function renderStory() {
+        const state = view.state;
+        const names = namesFor(view);
+        const turns = Array.isArray(state.turns) ? state.turns : [];
+        const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48;
+        clear(story);
+        if (state.opening?.text && (!turns.length || turns[0].n === 1)) {
+            story.append(narrationBlock(state.opening.text, 'bk-narration bk-opening'));
+        }
+        for (const turn of turns) story.append(turnEntry(turn, names));
+        if (pendingRuling && !turns.some(turn => turn.n === pendingRuling.n)) {
+            story.append(h('article', { class: 'bk-entry is-pending' }, [tray(pendingRuling, names)]));
+        } else {
+            pendingRuling = null;
+        }
+        if (state.phase === 'narrating') story.append(writingNote('The Game Master is writing what happens next.'));
+        if (state.phase === 'rerolling') story.append(writingNote('The Game Master is dealing new choices.'));
+        if (state.status === 'ending' || state.phase === 'ending') story.append(writingNote('The Game Master is writing the epilogue.'));
+        if (atBottom && story.childElementCount > 1) scroller.scrollTop = scroller.scrollHeight;
+    }
+
+    function renderChoices() {
+        const state = view.state;
+        const offered = state.phase === 'awaiting-choice' ? (state.choices?.offered || []) : [];
+        pillWanted = false;
+        syncPill();
+        if (state.phase === 'awaiting-advance') {
+            renderActBreak();
+            return;
+        }
+        actBreak = null;
+        actBreakKey = '';
+        clear(choicesBox);
+        if (state.phase === 'paused-error') {
+            choicesBox.append(
+                h('p', { class: 'bk-quiet', text: 'The Game Master stopped mid-sentence. Your roll is safe.' }),
+                button('Try again', { variant: 'menu', iconName: 'fa-rotate-right', className: 'bk-resume', onclick: () => resume() }),
+            );
+            return;
+        }
+        if (!offered.length) return;
+        const setKey = `${state.seq}:${state.choices?.set}`;
+        const plaques = offered.map(choice => {
+            const node = plaque(choice, { state: 'rest', onChoose: () => choose(choice) });
+            if (confirmId === choice.id) {
+                node.dataset.bkConfirm = 'true';
+                node.append(h('span', { class: 'bk-confirm-note', text: 'Deadly. Choose it again to confirm.' }));
+            }
+            return node;
+        });
+        choicesBox.append(
+            sectionTitle('What do you do?'),
+            h('div', { class: 'bk-plaques', role: 'group', 'aria-label': 'Choices' }, plaques),
+            rerollControl(),
+        );
+        pillWanted = true;
+        syncPill();
+        pill.textContent = choiceCountLabel(offered.length);
+        if (setKey !== lastSetKey) {
+            lastSetKey = setKey;
+            confirmId = '';
+            const active = document.activeElement;
+            if (!active || active === document.body || element.contains(active)) {
+                plaques[0]?.focus({ preventScroll: true });
+            }
+        }
+    }
+
+    async function renderActBreak() {
+        const key = `${view.state.seq}:${view.state.advance?.act}`;
+        if (actBreak && actBreakKey === key) return;
+        actBreakKey = key;
+        const { renderActBreak: draw } = await import('./act-break.js');
+        if (destroyed || actBreakKey !== key || view.state.phase !== 'awaiting-advance') return;
+        clear(choicesBox);
+        actBreak = draw(view, { onAdvance: advance });
+        choicesBox.append(actBreak);
+    }
+
+    function renderSide() {
+        clear(sheetHolder);
+        sheetHolder.append(sheetPanel(view, { kittyless }));
+        clear(journal);
+        const entries = Array.isArray(view.state.journal) ? view.state.journal : [];
+        const facts = Array.isArray(view.state.revealedFacts) ? view.state.revealedFacts : [];
+        journal.append(sectionTitle('Journal'));
+        journal.append(entries.length
+            ? h('ul', { class: 'bk-journal-list' }, entries.map(entry => h('li', { text: String(entry) })))
+            : h('p', { class: 'bk-quiet', text: 'Nothing written down yet.' }));
+        if (facts.length) {
+            journal.append(sectionTitle('Clues'), h('ul', { class: 'bk-journal-list' }, facts.map(fact => h('li', { text: fact.text }))));
+        }
+    }
+
+    function update(next) {
+        if (destroyed || !next?.state) return;
+        if (next.state.seq < view.state.seq) return;
+        view = next;
+        element.dataset.bkPhase = view.state.phase || '';
+        renderTop();
+        renderStrip();
+        const newest = latestTurn(view);
+        if (newest && Number.isInteger(newest.roll)) announceRuling(newest.n, newest, chosenChoice(newest));
+        renderStory();
+        renderChoices();
+        renderSide();
+        if (view.state.status === 'archived' || view.state.phase === 'sealed') handleSealed();
+    }
+
+    function onKey(event) {
+        if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+        if (event.key === 'Escape' && !menu.hidden) {
+            toggleMenu(false);
+            menuButton.focus();
+            return;
+        }
+        const plaques = [...choicesBox.querySelectorAll('.bk-plaques .bk-plaque:not([disabled])')];
+        if (!plaques.length) return;
+        if (/^[1-5]$/.test(event.key) && window.matchMedia('(min-width: 769px)').matches) {
+            const target = plaques[Number(event.key) - 1];
+            if (target) {
+                event.preventDefault();
+                target.focus();
+                target.click();
+            }
+            return;
+        }
+        const index = plaques.indexOf(document.activeElement);
+        if (index < 0) return;
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            const step = event.key === 'ArrowDown' ? 1 : -1;
+            plaques[(index + step + plaques.length) % plaques.length].focus();
+        }
+    }
+
+    element.addEventListener('keydown', onKey);
+    element.addEventListener('click', event => {
+        if (!menu.hidden && !(event.target instanceof Node && menu.parentElement.contains(event.target))) toggleMenu(false);
+    });
+
+    update(firstView);
+    follower = sealed ? null : followCampaign(api, view.id, {
+        onView: next => update(next),
+        onSealed: () => handleSealed(),
+    });
+    if (isWaiting(view)) follower?.poke();
+
+    return Object.freeze({
+        element,
+        update,
+        destroy() {
+            destroyed = true;
+            choicesWatch?.disconnect();
+            follower?.close();
+        },
+    });
+}
