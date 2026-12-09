@@ -13,6 +13,8 @@ import { attachOwnedChild, getJob, releaseChildJobs, setJobResume, updateJob } f
 import { readArtifact, writeArtifact } from '../jobs/artifacts.js';
 import { saveRoleplayPromptContributions, validateRoleplayToolHistory } from './roleplay-contributions.js';
 import { admitBoundModelToolCall, readBoundModelToolResult, releaseBoundModelToolCall } from './roleplay-tool-dispatch.js';
+import { attachQigToolImages, qigToolResultImages } from './quick-image-gen-tool-media.js';
+import { QIG_FUNCTION_TOOL_NAME, qigFunctionToolResultText } from '../../public/scripts/extensions/quick-image-gen/lib/function-tool.js';
 import { admitNativeMediaJob, finishNativeMediaJob, withNativeMediaReceipt } from './media-jobs.js';
 import { readRoleplayWorkflowRecords, writeRoleplayWorkflowRecords } from './roleplay-workflow-records.js';
 import { captureWorkflowToolLineage } from './roleplay-workflow-lineage.js';
@@ -451,7 +453,9 @@ function savedToolHistory(context, job, chosen, turn, priorHistory) {
     }
     const messages = [{ role: 'assistant', content: '', tool_calls: calls.calls.map(call => ({
         id: call.id, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.arguments) },
-    })) }, ...results.map(result => ({ role: 'tool', tool_call_id: result.call.id, content: JSON.stringify(result.result) }))];
+    })) }, ...results.map(result => ({ role: 'tool', tool_call_id: result.call.id, content: result.call.name === QIG_FUNCTION_TOOL_NAME
+        ? qigFunctionToolResultText(result.result?.result) : JSON.stringify(result.result) }))];
+    const images = results.filter(result => result.call.name === QIG_FUNCTION_TOOL_NAME).flatMap(result => qigToolResultImages(result.result));
     const history = [...priorHistory, ...messages];
     validateRoleplayToolHistory(history, { allowMedia: false, maxMessages: 8192 });
     const record = { parentIntentHash: roleplayHash(job.intent), candidateHash: chosen.candidate.hash,
@@ -464,7 +468,7 @@ function savedToolHistory(context, job, chosen, turn, priorHistory) {
     if (saved === undefined) writeArtifact(context.directories, job.id, historyKey(turn), value);
     const lineage = captureWorkflowToolLineage(context, { parent: job, candidate: chosen, turn, calls, results,
         previousSource: chosen.child.intent.source }) ?? latestLineage;
-    return { history, lineage };
+    return { history, lineage, images };
 }
 
 /**
@@ -749,6 +753,7 @@ async function runGroupWorkflow(context, job, beforePublication, decideCandidate
         const speakerStart = turn;
         let lineage = index ? nextGroupLineage(context, job, previous, index) : null;
         let history = [];
+        const toolImages = [];
         let decision = null;
         let progressiveOutput = null;
         let priorChunks = [];
@@ -774,6 +779,7 @@ async function runGroupWorkflow(context, job, beforePublication, decideCandidate
                 if (handled.waiting) return handled;
                 history = handled.history;
                 lineage = handled.lineage ?? lineage;
+                toolImages.push(...handled.images);
                 turn++;
                 continue;
             }
@@ -796,6 +802,7 @@ async function runGroupWorkflow(context, job, beforePublication, decideCandidate
                 const alternatives = collectWorkflowAlternatives(context, job, { start: speakerStart, end: turn,
                     effect: job.intent.request.effect, speakerIndex: index, combine: combinedCandidateOutput,
                     candidateAt: previousTurn => selectedCandidate(context, job, savedChild(context, job, previousTurn).child) });
+                if (toolImages.length) chosen.output = attachQigToolImages(structuredClone(assembled), toolImages);
                 const hiding = await prepareWorkflowHiding(context, job, chosen);
                 done = await advanceSpeaker(context, job, chosen, index, turn + 1, previous, alternatives, hiding, beforeCommit);
                 turn++;
@@ -938,6 +945,7 @@ async function executeRoleplayWorkflowJob(context, { beforePublication, beforeCo
     if (job.intent.request.group) return runGroupWorkflow(context, job, beforePublication, decideCandidate, beforeCommit);
     let chosen;
     let history = [];
+    const toolImages = [];
     let lineage = null;
     let decision = null;
     let progressiveOutput = null;
@@ -1000,6 +1008,7 @@ async function executeRoleplayWorkflowJob(context, { beforePublication, beforeCo
         if (handled.waiting) return handled;
         history = handled.history;
         lineage = handled.lineage;
+        toolImages.push(...handled.images);
         chosen = null;
     }
     if (!chosen) throw error('The model did not finish within the saved tool turn limit.', 'ROLEPLAY_WORKFLOW_CAPACITY');
@@ -1008,6 +1017,7 @@ async function executeRoleplayWorkflowJob(context, { beforePublication, beforeCo
             selectedCandidate(context, job, savedChild(context, job, previousTurn).child) });
     const hiding = await prepareWorkflowHiding(context, job, chosen);
     const blocked = blockedCandidate(chosen);
+    if (!blocked && toolImages.length) chosen.output = attachQigToolImages(structuredClone(chosen.output), toolImages);
     if (!blocked) chosen.output = markWorkflowReply(chosen.output, job, chosen.child.id);
     const plan = finalPlan(context, job, chosen, { alternatives, hiding });
     await beforeCommit?.();

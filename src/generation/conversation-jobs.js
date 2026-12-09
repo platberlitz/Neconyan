@@ -17,6 +17,7 @@ import { appendConversationJobMessage, applyConversationBookkeeping, captureConv
 import { runChatProfile } from './service.js';
 import { conversationPromptKey, lastPromptRecorder } from '../scratchpad/last-prompts.js';
 import { generateConversationAssistantReply } from './conversation-assistant-tools.js';
+import { generateConversationImageToolReply } from './conversation-image-tool.js';
 import { getChatProfileContextLimit } from './profiles.js';
 import { createConversationImageGenerator, conversationReplyWantsImage, lastUserMessageText } from './conversation-images.js';
 import { createConversationNarrator } from './conversation-narration.js';
@@ -842,9 +843,9 @@ async function runConversationParticipantJob(context, deps) {
             return null;
         }
     };
-    const generateImage = async (requestText, author, delivery) => {
+    const generateImage = async (requestText, author, delivery, options = {}) => {
         try {
-            return await deps.generateImage(context, snapshot, requestText, author, delivery, { narrate });
+            return await deps.generateImage(context, snapshot, requestText, author, delivery, { ...options, narrate });
         } catch (error) {
             assertDeliverable(author.avatar);
             console.warn('Conversation reply image could not be included.', error);
@@ -892,6 +893,22 @@ async function runConversationParticipantJob(context, deps) {
     const retry = context.job.emptyReplyRetries ?? 0;
     const replyKey = retry ? `reply:empty-retry:${retry}` : 'reply';
     let response = readArtifact(directories, context.job.id, replyKey);
+    const toolImagesKey = `${replyKey}:images`;
+    let toolImages = readArtifact(directories, context.job.id, toolImagesKey) || [];
+    const toolChunk = retry ? `tool-retry-${retry}` : 'tool';
+    // The picture is rendered while the model is still replying, so the model
+    // knows whether it was sent; it is posted after the reply's own text.
+    const renderToolImage = async (prompt, index) => {
+        try {
+            const rendered = await deps.generateImage(context, snapshot, '', speaker, { chunk: toolChunk, image: index },
+                { toolPrompt: prompt, renderOnly: true });
+            return rendered?.url ? rendered : { failure: 'Quick Image Gen returned no picture' };
+        } catch (error) {
+            assertDeliverable(speaker.avatar);
+            console.warn('Conversation tool image could not be generated.', error);
+            return { failure: error?.message || 'Quick Image Gen could not make the picture' };
+        }
+    };
     if (!response) {
         // Reassert the saved source immediately before paying for a provider
         // call: the chat, message and group may have changed since acceptance.
@@ -912,14 +929,22 @@ async function runConversationParticipantJob(context, deps) {
                 stepNamespace: retry ? `conversation-empty-retry:${retry}` : '',
                 onPromptReady: lastPromptRecorder(directories, [conversationPromptKey(snapshot.target)], { mode: 'conversation', speaker: speaker.name }),
                 onStream: value => counter.publish(value) };
-            response = snapshot.assistantTools
-                ? await generateConversationAssistantReply(context, snapshot, options, deps.generate)
-                : await deps.generate(options);
+            if (snapshot.assistantTools) {
+                response = await generateConversationAssistantReply(context, snapshot, options, deps.generate);
+            } else if (snapshot.imageTool) {
+                const replied = await generateConversationImageToolReply(context, snapshot, options,
+                    { generate: deps.generate, renderImage: renderToolImage, toolsFor: deps.imageToolsFor });
+                response = replied?.response ?? null;
+                toolImages = replied?.images ?? [];
+            } else {
+                response = await deps.generate(options);
+            }
         } finally {
             counter?.stop();
             publishConversationPreview(context, snapshot, null);
         }
         if (response === null) return { waiting: true };
+        if (toolImages.length) writeArtifact(directories, context.job.id, toolImagesKey, toolImages);
         writeArtifact(directories, context.job.id, replyKey, response);
     }
     const blocked = classifyGenerationOutcome(response?.response);
@@ -1005,6 +1030,13 @@ async function runConversationParticipantJob(context, deps) {
             return saved;
         },
     });
+    for (const image of toolImages) {
+        if (stopped()) break;
+        const posted = await generateImage('', speaker, { chunk: toolChunk, image: image.index, attachReplyReference: false, extra: {} },
+            { toolPrompt: image.prompt });
+        imageDelivered = imageDelivered || posted === true;
+        result.posted = posted === true || result.posted;
+    }
     // The browser also sends a keyword/spontaneous selfie after an ordinary reply,
     // reminder, schedule, idle or proactive message; chimes and character chat do
     // not, so an old user message cannot force a selfie on them.
@@ -1019,8 +1051,8 @@ async function runConversationParticipantJob(context, deps) {
 }
 
 /** Register the Conversation root coordinator and its sibling participant worker. */
-export function registerConversationReplyJob({ generate = runChatProfile, generateImage = createConversationImageGenerator(), narrate = createConversationNarrator(), now = Date.now, random = Math.random, sleep = defaultSleep } = {}) {
-    const deps = { generate, generateImage, narrate, now, random, sleep };
+export function registerConversationReplyJob({ generate = runChatProfile, generateImage = createConversationImageGenerator(), narrate = createConversationNarrator(), now = Date.now, random = Math.random, sleep = defaultSleep, imageToolsFor } = {}) {
+    const deps = { generate, generateImage, narrate, now, random, sleep, imageToolsFor };
     registerHandler('conversation.reply', context => runConversationRootJob(context, deps));
     registerHandler('conversation.participant', context => runConversationParticipantJob(context, deps), { allowSiblingConcurrency: true });
 }

@@ -54,6 +54,7 @@ import { readRoleplayAgents } from './roleplay-agents-source.js';
 import { createFreshnessGate } from './roleplay-freshness-gate.js';
 import { createProviderScope } from '../jobs/artifacts.js';
 import { stageBoundModelToolCalls } from './roleplay-tool-dispatch.js';
+import { QIG_FUNCTION_TOOL_NAME } from '../../public/scripts/extensions/quick-image-gen/lib/function-tool.js';
 import { createRoleplayStreamPreview, publishRoleplayPreview } from './roleplay-preview.js';
 import { applyRoleplayVectorFiles, prepareRoleplayVectors } from './roleplay-vectors.js';
 import { prepareRoleplayNoteContext, prepareRoleplayNotebooks } from '../notebooks/context.js';
@@ -711,8 +712,7 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
         && roleplayHash(contributions.tools) !== roleplayHash(acceptedTools)) {
         throw roleplayError('ROLEPLAY_TOOL_INVALID', 'Browser-supplied tools are not bound native actions.', 409);
     }
-    const functionTools = effect === 'continue' ? [] : acceptedTools;
-    const toolBudget = functionTools.length ? [{ role: 'user', content: JSON.stringify({ tools: functionTools, tool_choice: 'auto' }) }] : [];
+    let functionTools = effect === 'continue' ? [] : acceptedTools;
     let scanContributions = contributions.extensions.filter(prompt => prompt.scan).map(prompt => prompt.content);
     const boundMaterial = request.serverPrompt ? promptBackend(directories, request.binding) : null;
     if (boundMaterial) boundMaterial.power = { ...request.worldInfo?.promptSettings, ...boundMaterial.power };
@@ -955,10 +955,14 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
         ? await prepareRoleplayCapabilities(context, namingMaterial, request.binding,
             { modelOverride: request.modelOverride, fetchModels: modelCatalogue }) : null;
     const toolControls = capabilities?.settings ?? mergeChatPresetSettings(namingMaterial?.active, namingMaterial?.preset);
-    if ((hasToolHistory || functionTools.length) && (!request.serverPrompt || !chatInput
-        || !supportsChatTools(toolControls, request.modelOverride || namingMaterial.profile?.model, { model_list: capabilities.models }))) {
+    const toolsSupported = Boolean(request.serverPrompt && chatInput && capabilities
+        && supportsChatTools(toolControls, request.modelOverride || namingMaterial.profile?.model, { model_list: capabilities.models }));
+    // The image tool is an optional extra: a connection without function calling still replies, just without pictures.
+    if (!toolsSupported) functionTools = functionTools.filter(tool => tool?.function?.name !== QIG_FUNCTION_TOOL_NAME);
+    if ((hasToolHistory || functionTools.length) && !toolsSupported) {
         throw roleplayError('ROLEPLAY_INVALID', 'Saved tool calls need a bound tool-capable Chat Completion connection.', 409);
     }
+    const toolBudget = functionTools.length ? [{ role: 'user', content: JSON.stringify({ tools: functionTools, tool_choice: 'auto' }) }] : [];
     const imageDetail = toolControls.inline_image_quality ?? 'auto';
     if (media.length && (!request.serverPrompt || !chatInput || !supportsChatImages(toolControls, { model_list: capabilities?.models ?? [] }))) {
         if (media.some((image, imageIndex) => !image.captioned && (!captions

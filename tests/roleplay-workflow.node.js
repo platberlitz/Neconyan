@@ -17,6 +17,7 @@ const { runRoleplayReplyJob } = await import('../src/generation/roleplay-executi
 const { runAssistantToolJob } = await import('../src/generation/assistant-tool-jobs.js');
 const { runPathfinderNotebookJob } = await import('../src/generation/pathfinder-notebook-jobs.js');
 const { runPathfinderToolJob } = await import('../src/generation/pathfinder-tool-jobs.js');
+const { runQuickImageToolJob } = await import('../src/generation/quick-image-gen-workflow.js');
 const { captureRoleplayWorkflowRequest, admitRoleplayWorkflowJob, runRoleplayWorkflowJob,
     recoverWaitingRoleplayWorkflow } = await import('../src/generation/roleplay-workflow.js');
 const { getJob, releaseJob, setJobState, updateJob, requestCancellation } = await import('../src/jobs/store.js');
@@ -37,9 +38,13 @@ const controls = { prompts: [{ identifier: 'main', role: 'system', content: '', 
 prompt_order: [{ character_id: 100001, order: [{ identifier: 'main', enabled: true }, { identifier: 'chatHistory', enabled: true }] }],
 function_calling: true };
 
-function prepared(t, effect = 'append', { assistant = false, pathfinder = false, pathfinderSettings = {}, agents = false, recovery = false, rewrite = true, tracker = false, autoSwipe = false, autoContinue = false, continueTarget = 30, bundledMacros = null, history = 0 } = {}) {
+function prepared(t, effect = 'append', { assistant = false, pathfinder = false, pathfinderSettings = {}, agents = false, recovery = false, rewrite = true, tracker = false, autoSwipe = false, autoContinue = false, continueTarget = 30, bundledMacros = null, history = 0, qig = null } = {}) {
     const f = fixture(t);
     const dirs = f.scope.directories;
+    if (qig) {
+        dirs.userImages = path.join(dirs.root, 'user/images');
+        fs.mkdirSync(dirs.userImages, { recursive: true });
+    }
     // Keep small history budgets elsewhere; assistant lifecycle checks include every tool schema.
     const maxContext = assistant ? 8192 : 4096;
     f.records[1].extra = {};
@@ -89,6 +94,7 @@ function prepared(t, effect = 'append', { assistant = false, pathfinder = false,
         oai_settings: { chat_completion_source: 'custom', custom_url: 'http://127.0.0.1:18000/v1', function_calling: true },
         extension_settings: { connectionManager: { profiles: [{ id: 'main', api: 'custom', model: 'fixture', preset: 'Main',
             'api-url': 'http://127.0.0.1:18000/v1' }] },
+        ...(qig ? { 'quick-image-gen': qig } : {}),
         ...(pathfinder || agents ? { inChatAgents: { globalSettings: { enabled: true, pathfinderEnabled: pathfinder } } } : {}) },
     }));
     const account = { accountId: f.scope.accountId, dataEpoch: f.scope.dataEpoch };
@@ -1141,6 +1147,52 @@ test('a model tool turn completes an owned child and resumes a second bound mode
     assert.equal(f.records().at(-1).mes, 'The character list is ready.');
     assert.equal(calls.count, 2);
     assert.equal(f.records()[2].mes, 'Answer');
+});
+
+test('a generate_image tool turn shows the picture on the final reply and tells the model in plain words', async t => {
+    const f = prepared(t, 'append', { qig: { functionTool: true, provider: 'together', togetherKey: 'workflow-image-secret',
+        togetherModel: 'image-model', seed: 3, style: 'none', appendQuality: false, useSTStyle: false, batchCount: 1 } });
+    updateJob(f.dirs, f.jobId, { state: 'running' });
+    await runRoleplayWorkflowJob(f.context());
+    const calls = { count: 0, check(options, turn) {
+        assert.ok(options.functionTools.some(tool => tool.function.name === 'generate_image'));
+        if (turn !== 1) return;
+        const answer = options.messages.find(message => message.role === 'tool' && message.tool_call_id === 'call-picture');
+        assert.match(answer.content, /picture is now shown in the chat/);
+        assert.doesNotMatch(answer.content, /user\/images/);
+    } };
+    await f.candidate('', calls, { response: { choices: [{ message: { tool_calls: [{ id: 'call-picture', type: 'function',
+        function: { name: 'generate_image', arguments: JSON.stringify({ prompt: 'Nova waving from the observatory' }) } }] } }] } });
+    const waiting = await runRoleplayWorkflowJob(f.context());
+    assert.equal(waiting.waiting, true);
+    const toolJob = getJob(f.dirs, waiting.childJobId);
+    assert.equal(toolJob.type, 'media.image-tool');
+    assert.equal(toolJob.parentId, f.jobId);
+    setJobState(f.dirs, toolJob.id, 'running');
+    const prompts = [];
+    await runQuickImageToolJob({ owner: f.f.scope.owner, directories: f.dirs, job: getJob(f.dirs, toolJob.id),
+        signal: new AbortController().signal }, { fetchImpl: async (_url, init) => {
+        prompts.push(JSON.parse(init.body).prompt);
+        return new Response(JSON.stringify({ data: [{ b64_json: png.toString('base64') }] }), { headers: { 'Content-Type': 'application/json' } });
+    } });
+    assert.match(prompts[0], /Nova waving from the observatory/);
+    setJobState(f.dirs, toolJob.id, 'completed');
+    recoverWaitingRoleplayWorkflow({ directories: f.dirs, owner: f.f.scope.owner, job: getJob(f.dirs, f.jobId) });
+    setJobState(f.dirs, f.jobId, 'running');
+    assert.equal((await runRoleplayWorkflowJob(f.context())).waiting, true);
+    await f.candidate('She waves back, grinning.', calls, { turn: 1 });
+    const done = await runRoleplayWorkflowJob(f.context());
+    assert.equal(done.result.status, 'completed');
+    const reply = f.records().at(-1);
+    assert.equal(reply.mes, 'She waves back, grinning.');
+    assert.equal(reply.extra.media.length, 1);
+    assert.match(reply.extra.media[0].url, /^\/user\/images\/qig-[a-f0-9]+\.png$/);
+    assert.equal(reply.extra.media[0].source, 'generated');
+    assert.match(reply.extra.media[0].title, /Nova waving from the observatory/);
+    assert.equal(reply.extra.inline_image, true);
+    assert.ok(fs.existsSync(path.join(f.dirs.userImages, path.basename(reply.extra.media[0].url))));
+    assert.equal(calls.count, 2);
+    assert.doesNotMatch(fs.readFileSync(f.f.filename, 'utf8'), /workflow-image-secret/);
 });
 
 test('a tool turn advances its lineage with the same captured page instruction', async t => {
