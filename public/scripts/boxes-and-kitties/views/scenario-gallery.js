@@ -240,7 +240,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
                     onclick: () => remove(entry),
                 }),
             ]
-            : [button('Customise', { iconName: 'fa-pen-ruler', className: 'bk-scn-action', 'data-bk-scn-copy': entry.id, onclick: () => void customise(entry) })])
+            : [button('Customise', { iconName: 'fa-pen-to-square', className: 'bk-scn-action', 'data-bk-scn-copy': entry.id, onclick: () => void customise(entry) })])
             : [];
         return h('div', { class: 'bk-scn-card', dataset: { scenarioId: entry.id, bkSource: entry.source || 'bundled' } }, [
             h('button', {
