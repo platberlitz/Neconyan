@@ -1,0 +1,325 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import express from 'express';
+
+import { router, ROUTE_TABLE, SCHEMAS } from '../src/endpoints/boxes-and-kitties.js';
+import { testing } from '../src/boxes-and-kitties/service.js';
+
+const FORBIDDEN_ROUTE_WORDS = /edit|delete|rewind|regenerate|undo|branch|message|prompt|free-text/;
+const FORBIDDEN_BODY_FIELDS = ['text', 'message', 'action', 'prompt', 'edit', 'undo', 'turn', 'roll'];
+
+async function startServer(t, { withAccount = true } = {}) {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-bk-api-'));
+    const accountRoot = path.join(base, 'default-user');
+    fs.mkdirSync(accountRoot, { recursive: true });
+    const app = express();
+    app.use(express.json({ limit: '256kb' }));
+    app.use((request, _response, next) => {
+        if (withAccount) {
+            request.user = { profile: { handle: 'default-user' }, directories: { root: accountRoot } };
+        }
+        next();
+    });
+    app.use('/api/boxes-and-kitties', router);
+    const server = await new Promise(resolve => {
+        const listening = app.listen(0, '127.0.0.1', () => resolve(listening));
+    });
+    const url = `http://127.0.0.1:${server.address().port}/api/boxes-and-kitties`;
+    t.after(async () => {
+        server.closeAllConnections?.();
+        await new Promise(resolve => server.close(resolve));
+        await testing.idle();
+        testing.restart();
+        fs.rmSync(base, { recursive: true, force: true });
+    });
+    return { base, accountRoot, url };
+}
+
+async function call(url, method, pathname, body) {
+    const response = await fetch(url + pathname, {
+        method,
+        headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const type = response.headers.get('content-type') || '';
+    const data = type.includes('json') ? await response.json() : await response.text();
+    return { status: response.status, data, headers: response.headers };
+}
+
+async function begin(server, tier = 'alley-cat') {
+    const result = await call(server.url, 'POST', '/begin', {
+        scenarioId: 'the-lantern-below',
+        tier,
+        length: 'standard',
+        character: { name: 'Pip', archetype: 'scout' },
+        accept: true,
+    });
+    assert.equal(result.status, 201, JSON.stringify(result.data));
+    return result.data;
+}
+
+async function current(server, id) {
+    await testing.idle();
+    const result = await call(server.url, 'GET', `/campaigns/${id}`);
+    assert.equal(result.status, 200, JSON.stringify(result.data));
+    return result.data;
+}
+
+function routeTableFromRouter() {
+    return router.stack
+        .filter(layer => layer.route)
+        .flatMap(layer => Object.keys(layer.route.methods).map(method => `${method.toUpperCase()} ${layer.route.path}`))
+        .sort();
+}
+
+test('the router exposes exactly the reviewed route table', () => {
+    const expected = [...ROUTE_TABLE].sort();
+    assert.deepEqual(routeTableFromRouter(), expected);
+    assert.deepEqual(expected, [
+        'GET /archive',
+        'GET /archive/:id',
+        'GET /archive/:id/export',
+        'GET /campaigns/:id',
+        'GET /campaigns/:id/stream',
+        'GET /campaigns/:id/turns',
+        'GET /overview',
+        'GET /rules',
+        'GET /settings',
+        'POST /archive/:id/remove',
+        'POST /begin',
+        'POST /campaigns/:id/advance',
+        'POST /campaigns/:id/choose',
+        'POST /campaigns/:id/forfeit',
+        'POST /campaigns/:id/reroll',
+        'POST /campaigns/:id/resume',
+        'POST /campaigns/:id/say-check',
+        'PUT /campaigns/:id/table',
+        'PUT /settings',
+    ]);
+    for (const route of routeTableFromRouter()) {
+        assert.doesNotMatch(route, FORBIDDEN_ROUTE_WORDS, route);
+    }
+    const mutatingCampaignRoutes = routeTableFromRouter()
+        .filter(route => /^(POST|PUT|PATCH|DELETE) \/campaigns\/:id/.test(route))
+        .map(route => route.split('/').pop());
+    assert.deepEqual(mutatingCampaignRoutes.sort(), ['advance', 'choose', 'forfeit', 'reroll', 'resume', 'say-check', 'table']);
+});
+
+test('play schemas are closed and carry no free-text or rewrite fields', () => {
+    for (const name of ['choose', 'sayCheck', 'reroll', 'advance', 'forfeit', 'resume', 'table']) {
+        const fields = SCHEMAS[name].fields;
+        for (const field of FORBIDDEN_BODY_FIELDS) {
+            assert.equal(fields.includes(field), false, `${name} accepts ${field}`);
+        }
+    }
+    assert.deepEqual([...SCHEMAS.choose.fields].sort(), ['choiceId', 'say', 'seq']);
+    assert.deepEqual([...SCHEMAS.reroll.fields], ['seq']);
+});
+
+test('requests without an account are refused', async t => {
+    const server = await startServer(t, { withAccount: false });
+    const result = await call(server.url, 'GET', '/overview');
+    assert.equal(result.status, 401);
+    assert.equal(result.data.error, 'no_account');
+});
+
+test('unknown fields, bad ids and unknown query keys are refused before any work', async t => {
+    const server = await startServer(t);
+    const created = await begin(server);
+    const id = created.campaignId;
+    const seq = created.state.seq;
+    const cases = [
+        ['POST', '/begin', { scenarioId: 'the-lantern-below', character: { name: 'Pip', archetype: 'scout' }, accept: true, prompt: 'x' }],
+        ['POST', '/begin', { scenarioId: 'the-lantern-below', character: { name: 'Pip', archetype: 'scout', backstory: 'x' }, accept: true }],
+        ['POST', `/campaigns/${id}/choose`, { seq, choiceId: 't1s0c0', text: 'I win' }],
+        ['POST', `/campaigns/${id}/choose`, { seq, choiceId: 't1s0c0', roll: 1 }],
+        ['POST', `/campaigns/${id}/say-check`, { seq, say: 'hi', message: 'x' }],
+        ['POST', `/campaigns/${id}/reroll`, { seq, turn: 1 }],
+        ['POST', `/campaigns/${id}/advance`, { seq, advanceId: 'hardy', undo: true }],
+        ['POST', `/campaigns/${id}/forfeit`, { seq, confirm: 'forfeit', action: 'x' }],
+        ['POST', `/campaigns/${id}/resume`, { seq, edit: true }],
+        ['PUT', `/campaigns/${id}/table`, { seq, voice: null, prompt: 'x' }],
+        ['PUT', '/settings', { revision: 0, patch: { showOdds: true, rewind: true } }],
+        ['POST', `/archive/${id}/remove`, { confirm: 'x', force: true }],
+    ];
+    for (const [method, pathname, body] of cases) {
+        const result = await call(server.url, method, pathname, body);
+        assert.equal(result.status, 400, `${method} ${pathname} ${JSON.stringify(result.data)}`);
+        assert.equal(result.data.error, 'unknown_field', `${method} ${pathname}`);
+    }
+    for (const [method, pathname, body] of [
+        ['POST', `/campaigns/${id}/choose`, []],
+        ['POST', `/campaigns/${id}/reroll`, 'seq'],
+    ]) {
+        const result = await call(server.url, method, pathname, body);
+        assert.equal(result.status, 400, pathname);
+    }
+    const badId = await call(server.url, 'GET', '/campaigns/..%2F..%2Fsecrets');
+    assert.equal(badId.status, 400);
+    assert.equal(badId.data.error, 'bad_id');
+    const upper = await call(server.url, 'POST', '/campaigns/ABCDEFGHIJKLMNOPQRST/choose', { seq, choiceId: 't1s0c0' });
+    assert.equal(upper.data.error, 'bad_id');
+    const query = await call(server.url, 'GET', `/campaigns/${id}?debug=1`);
+    assert.equal(query.status, 400);
+    assert.equal(query.data.error, 'unknown_field');
+    const after = await current(server, id);
+    assert.equal(after.state.seq, seq, 'refused requests changed nothing');
+});
+
+test('a campaign plays through the routes, rerolls once per turn and seals', async t => {
+    const server = await startServer(t);
+    const created = await begin(server);
+    const id = created.campaignId;
+    assert.match(id, /^[a-z2-7]{20}$/);
+    assert.equal(created.state.phase, 'awaiting-choice');
+    assert.equal(JSON.stringify(created).includes('"sealed"'), false);
+
+    const overview = await call(server.url, 'GET', '/overview');
+    assert.equal(overview.status, 200);
+    const rules = await call(server.url, 'GET', '/rules');
+    assert.equal(rules.data.rulesVersion, 'bk-rules/1');
+
+    let view = await current(server, id);
+    const reroll = await call(server.url, 'POST', `/campaigns/${id}/reroll`, { seq: view.state.seq });
+    assert.equal(reroll.status, 202, JSON.stringify(reroll.data));
+    view = await current(server, id);
+    assert.equal(view.state.choices.set, 1);
+    const again = await call(server.url, 'POST', `/campaigns/${id}/reroll`, { seq: view.state.seq });
+    assert.equal(again.status, 409);
+    assert.equal(again.data.error, 'reroll_spent');
+
+    const sayCheck = await call(server.url, 'POST', `/campaigns/${id}/say-check`, { seq: view.state.seq, say: 'Evening,   all.' });
+    assert.equal(sayCheck.status, 200);
+    assert.equal(sayCheck.data.spoken, 'Evening, all.');
+    const tooLong = await call(server.url, 'POST', `/campaigns/${id}/say-check`, { seq: view.state.seq, say: 'a'.repeat(281) });
+    assert.equal(tooLong.data.error, 'say_too_long');
+
+    const choiceId = view.state.choices.offered[0].id;
+    const chosen = await call(server.url, 'POST', `/campaigns/${id}/choose`, { seq: view.state.seq, choiceId, say: 'Evening, all.' });
+    assert.equal(chosen.status, 202, JSON.stringify(chosen.data));
+    assert.equal(chosen.data.ruling.choiceId, choiceId);
+    assert.ok(chosen.data.jobId);
+    view = await current(server, id);
+    assert.equal(view.state.turn, 2);
+    assert.equal(view.state.choices.turnRerollsUsed, 0);
+    assert.equal(view.state.turns.at(-1).spoken, 'Evening, all.');
+
+    const turns = await call(server.url, 'GET', `/campaigns/${id}/turns?limit=5`);
+    assert.equal(turns.status, 200);
+    assert.equal(turns.data.turns.length, 1);
+
+    const table = await call(server.url, 'PUT', `/campaigns/${id}/table`, { seq: view.state.seq, voice: 'calm-narrator', art: null });
+    assert.equal(table.status, 200, JSON.stringify(table.data));
+    view = await current(server, id);
+
+    const stale = await call(server.url, 'POST', `/campaigns/${id}/forfeit`, { seq: view.state.seq - 1, confirm: 'forfeit' });
+    assert.equal(stale.status, 409);
+    assert.equal(stale.data.error, 'stale_seq');
+    assert.equal(stale.data.state.seq, view.state.seq);
+    const badConfirm = await call(server.url, 'POST', `/campaigns/${id}/forfeit`, { seq: view.state.seq, confirm: 'yes' });
+    assert.equal(badConfirm.data.error, 'bad_confirm');
+    const forfeit = await call(server.url, 'POST', `/campaigns/${id}/forfeit`, { seq: view.state.seq, confirm: 'forfeit' });
+    assert.equal(forfeit.status, 202, JSON.stringify(forfeit.data));
+    await testing.idle();
+
+    for (const [method, pathname, body] of [
+        ['POST', `/campaigns/${id}/choose`, { seq: 1, choiceId: 't2s0c0' }],
+        ['POST', `/campaigns/${id}/reroll`, { seq: 1 }],
+        ['POST', `/campaigns/${id}/advance`, { seq: 1, advanceId: 'hardy' }],
+        ['POST', `/campaigns/${id}/forfeit`, { seq: 1, confirm: 'forfeit' }],
+        ['POST', `/campaigns/${id}/resume`, { seq: 1 }],
+        ['PUT', `/campaigns/${id}/table`, { seq: 1, voice: null }],
+    ]) {
+        const result = await call(server.url, method, pathname, body);
+        assert.equal(result.status, 409, `${pathname} ${JSON.stringify(result.data)}`);
+        assert.equal(result.data.error, 'campaign_sealed', pathname);
+    }
+
+    const archive = await call(server.url, 'GET', '/archive');
+    assert.equal(archive.status, 200);
+    assert.deepEqual(archive.data.items.map(item => item.id), [id]);
+    const chronicle = await call(server.url, 'GET', `/archive/${id}`);
+    assert.equal(chronicle.status, 200);
+    assert.equal(chronicle.data.verified, true);
+    assert.equal(chronicle.data.chronicle.ending.class, 'forfeit');
+    const json = await call(server.url, 'GET', `/archive/${id}/export?format=json`);
+    assert.equal(json.status, 200);
+    assert.match(json.headers.get('content-disposition'), /attachment/);
+    const text = await call(server.url, 'GET', `/archive/${id}/export?format=text`);
+    assert.equal(text.status, 200);
+    assert.match(String(text.data), /The Lantern Below/);
+    const badFormat = await call(server.url, 'GET', `/archive/${id}/export?format=pdf`);
+    assert.equal(badFormat.data.error, 'bad_format');
+
+    const wrongTitle = await call(server.url, 'POST', `/archive/${id}/remove`, { confirm: 'the lantern below' });
+    assert.equal(wrongTitle.status, 400);
+    assert.equal(wrongTitle.data.error, 'confirm_mismatch');
+    const removed = await call(server.url, 'POST', `/archive/${id}/remove`, { confirm: chronicle.data.chronicle.title });
+    assert.equal(removed.status, 200, JSON.stringify(removed.data));
+    assert.equal(removed.data.tombstone.status, 'removed');
+    assert.equal(fs.existsSync(path.join(server.accountRoot, 'boxes-and-kitties', 'archive', id)), false);
+    for (const pathname of [`/archive/${id}`, `/campaigns/${id}`]) {
+        const gone = await call(server.url, 'GET', pathname);
+        assert.equal(gone.status, 410, pathname);
+        assert.equal(gone.data.error, 'campaign_removed');
+    }
+    const listed = await call(server.url, 'GET', '/archive');
+    assert.deepEqual(listed.data.items, []);
+});
+
+test('settings are revision guarded', async t => {
+    const server = await startServer(t);
+    const first = await call(server.url, 'GET', '/settings');
+    assert.equal(first.status, 200);
+    const saved = await call(server.url, 'PUT', '/settings', { revision: first.data.revision, patch: { showOdds: false } });
+    assert.equal(saved.status, 200, JSON.stringify(saved.data));
+    assert.equal(saved.data.values.showOdds, false);
+    const conflict = await call(server.url, 'PUT', '/settings', { revision: first.data.revision, patch: { showOdds: true } });
+    assert.equal(conflict.status, 409);
+    assert.equal(conflict.data.error, 'settings_conflict');
+});
+
+test('the stream sends the saved state first and the narrated turn after a choice', async t => {
+    const server = await startServer(t);
+    const created = await begin(server);
+    const id = created.campaignId;
+    const controller = new AbortController();
+    t.after(() => controller.abort());
+    const response = await fetch(`${server.url}/campaigns/${id}/stream`, { signal: controller.signal });
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('content-type'), /text\/event-stream/);
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    async function nextEvent() {
+        while (!buffer.includes('\n\n')) {
+            const { value, done } = await reader.read();
+            if (done) throw new Error('stream ended');
+            buffer += decoder.decode(value, { stream: true });
+        }
+        const index = buffer.indexOf('\n\n');
+        const block = buffer.slice(0, index);
+        buffer = buffer.slice(index + 2);
+        if (block.startsWith(':')) return nextEvent();
+        const event = /^event: (.+)$/m.exec(block)?.[1];
+        const data = JSON.parse(/^data: (.+)$/m.exec(block)?.[1] ?? 'null');
+        return { event, data };
+    }
+    const first = await nextEvent();
+    assert.equal(first.event, 'state');
+    assert.equal(first.data.view.state.seq, created.state.seq);
+    const seq = first.data.view.state.seq;
+    const choiceId = first.data.view.state.choices.offered[0].id;
+    const chosen = await call(server.url, 'POST', `/campaigns/${id}/choose`, { seq, choiceId });
+    assert.equal(chosen.status, 202);
+    let event = await nextEvent();
+    while (event.data?.view?.state?.phase !== 'awaiting-choice' && event.data?.view?.state?.status === 'active') {
+        event = await nextEvent();
+    }
+    assert.equal(event.event, 'state');
+    assert.equal(event.data.view.state.turn, 2);
+    controller.abort();
+});
