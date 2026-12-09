@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
     addAppendOutputs,
+    buildPromptTransformSynthesisMessages,
     cleanAppendOutput,
     composePromptTransformDraft,
     createPromptTransformDraft,
     planPromptTransformStages,
     runOrderedPromptTransformStages,
     runPromptTransformStages,
+    unescapeSynthesisQuotes,
 } from '../public/scripts/extensions/in-chat-agents/prompt-transform-synthesis.js';
 
 const reply = 'She smiled and poured the tea.\n\n"Sugar?" she asked.';
@@ -83,6 +85,39 @@ test('all parallel rewrites start on the original and synthesis waits for every 
     releases[0]();
     const { draft } = await pending;
     assert.equal(composePromptTransformDraft(draft, join), 'Combined reply\n\nMenu');
+});
+
+test('the combining request carries quotes and Dialogue Colors tags exactly as the replies wrote them', () => {
+    const coloured = '<font color="#70cfff">"Makima,"</font> she said. <font color="#ff9a3c">"Sit."</font>';
+    const [, user] = buildPromptTransformSynthesisMessages(coloured, [
+        { agent: { id: 'r1', name: 'Continuity "Corrector"' }, text: coloured.replace('said', 'whispered') },
+        { agent: { id: 'r2' }, text: coloured.replace('Sit.', 'Sit down.') },
+    ], { before: ['[SCENE|Tea room]'], after: ['<details>"Tracker"</details>'] });
+    assert.ok(!user.content.includes('\\'), 'nothing in the request is escaped');
+    assert.equal(user.content, [
+        `<original>\n${coloured}\n</original>`,
+        `<candidate_1>\nAgent: Continuity "Corrector"\n\n${coloured.replace('said', 'whispered')}\n</candidate_1>`,
+        `<candidate_2>\nAgent: r2\n\n${coloured.replace('Sit.', 'Sit down.')}\n</candidate_2>`,
+        '<before>\n[SCENE|Tea room]\n</before>',
+        '<after>\n<details>"Tracker"</details>\n</after>',
+    ].join('\n\n'));
+});
+
+test('a combined reply that comes back JSON-escaped is saved with plain quotes', async () => {
+    const coloured = '<font color="#70cfff">"Makima,"</font> she said.';
+    const { draft } = await runPromptTransformStages({
+        agents: agents(['r1', 'r2']), text: coloured, parallel: true, isAppend,
+        runRewrite: async agent => ({ text: `${coloured} (${agent.id})` }),
+        runSynthesis: async () => ({ text: '<font color=\\"#70cfff\\">\\"Makima,\\"</font> she said softly.' }),
+    });
+    assert.equal(draft.body, '<font color="#70cfff">"Makima,"</font> she said softly.');
+});
+
+test('escaped quotes stay when a source reply already used them', () => {
+    const escaped = 'The log read {\\"door\\": \\"open\\"}.';
+    assert.equal(unescapeSynthesisQuotes(escaped, ['Plain', escaped]), escaped);
+    assert.equal(unescapeSynthesisQuotes('He said \\"hi\\".', ['He said "hi".']), 'He said "hi".');
+    assert.equal(unescapeSynthesisQuotes('No quotes here.', []), 'No quotes here.');
 });
 
 test('run together puts rewrites in order and gathers every append agent into one group', () => {

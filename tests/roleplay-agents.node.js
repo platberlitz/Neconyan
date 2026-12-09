@@ -265,9 +265,10 @@ test('an interrupted new synthesis retains its plan and reuses completed paralle
     const result = await runRoleplayAgentPostprocessing(f.context, { ...options, generate: modelResponse(({ messages }) => {
         calls++;
         if (messages[0].content.startsWith('Combine parallel edits')) {
-            const input = JSON.parse(messages[1].content);
-            assert.deepEqual(input.candidates.map(item => item.text), [rewritten, 'Completed new rewrite']);
-            assert.deepEqual(input.after, [menu]);
+            const input = messages[1].content;
+            assert.ok(input.includes(`\n\n${rewritten}\n</candidate_1>`));
+            assert.ok(input.includes('\n\nCompleted new rewrite\n</candidate_2>'));
+            assert.ok(input.includes(`<after>\n${menu}\n</after>`));
             return { text: 'Combined new rewrite' };
         }
         assert.ok(messages[0].content.startsWith('LATER'));
