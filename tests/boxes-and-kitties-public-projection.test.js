@@ -1,0 +1,212 @@
+import { describe, expect, it } from '@jest/globals';
+
+import { buildCharacter } from '../src/boxes-and-kitties/rules/character.js';
+import { seedCommitFor } from '../src/boxes-and-kitties/rules/dice.js';
+import { sealChoice } from '../src/boxes-and-kitties/rules/stakes.js';
+import { rulesTerms } from '../src/boxes-and-kitties/rules/version.js';
+import { publicCampaign, publicChoice } from '../src/boxes-and-kitties/store/public.js';
+import { createInitialState } from '../src/boxes-and-kitties/store/state.js';
+import { CAMPAIGN_ID, SEED, makeWorld } from './boxes-and-kitties-fixtures.js';
+
+const MARKERS = [
+    'MARKER-NPC-SECRET',
+    'MARKER-HIDDEN-FACT',
+    'MARKER-CALAMITY',
+    'MARKER-FINALE',
+    'MARKER-ENDING',
+    'MARKER-AFFORDANCE',
+    'MARKER-LORE',
+    'MARKER-RESEARCH',
+    'MARKER-DIGEST',
+    'MARKER-PROMPT-CACHE',
+    'MARKER-SUMMARY',
+    'MARKER-FLAG-LABEL',
+    'MARKER-NEW-STATE-FIELD',
+    'MARKER-NEW-WORLD-FIELD',
+    'MARKER-PROVIDER',
+    'MARKER-BURNED',
+    'MARKER-SIGN-KEY',
+];
+
+function markedWorld() {
+    const world = makeWorld();
+    world.public = {
+        title: 'The Lantern Below',
+        pitch: 'The lighthouse is lit and nobody is inside.',
+        setting: 'A wet harbour town.',
+        playerRole: 'An insurance assessor.',
+        objective: 'Put the lamp out.',
+        cover: null,
+        genreLabel: 'Cosmic horror',
+        madeWith: 'MARKER-PROVIDER',
+    };
+    world.sealed.digest = 'MARKER-DIGEST';
+    world.sealed.loreDigest = 'MARKER-LORE';
+    world.sealed.researchDigest = 'MARKER-RESEARCH';
+    world.sealed.cast = [
+        { id: 'ada', name: 'Ada Marsh', role: 'harbourmaster', disposition: 'wary', secret: 'MARKER-NPC-SECRET', health: 777, key: true },
+        { id: 'tom', name: 'Tom Gull', role: 'fisher', disposition: 'neutral', secret: 'MARKER-NPC-SECRET', location: 'tide-caves' },
+    ];
+    world.sealed.facts[0].text = 'MARKER-HIDDEN-FACT';
+    world.sealed.calamities[0].mustDepict = 'MARKER-CALAMITY';
+    world.sealed.calamities[1].title = 'MARKER-CALAMITY';
+    world.sealed.finale = [{ id: 'fin-1', skill: 'lore', text: 'MARKER-FINALE', stakes: ['nerve'], reward: ['progress'] }];
+    world.sealed.endings = [{ id: 'end-keeper', class: 'pyrrhic', priority: 1, title: 'MARKER-ENDING', when: { flag: 'lamp_extinguished' } }];
+    world.sealed.locations[0].affordances = [{ id: 'aff-1', skill: 'notice', band: 'easy', risk: 'low', stakes: ['time'], reward: ['info'], text: 'MARKER-AFFORDANCE' }];
+    world.sealed.flags.push({ id: 'keeper_seen', label: 'MARKER-FLAG-LABEL' });
+    world.madeBy = { provider: 'MARKER-PROVIDER' };
+    world.extraSealed = 'MARKER-NEW-WORLD-FIELD';
+    return world;
+}
+
+function campaignFor() {
+    return {
+        schema: 'bk.campaign/1',
+        id: CAMPAIGN_ID,
+        title: 'The Lantern Below',
+        createdAt: '2026-12-09T10:00:00.000Z',
+        seed: SEED,
+        signKey: 'MARKER-SIGN-KEY',
+        frozen: {
+            ...rulesTerms(),
+            tier: 'feral',
+            length: 'standard',
+            genre: 'cosmic-horror',
+            secondaryGenre: null,
+            scenario: { id: 'the-lantern-below', source: 'bundled', hash: 'MARKER-DIGEST' },
+            gm: { id: 'default-gm', kind: 'bundled', hash: 'MARKER-DIGEST', provider: 'MARKER-PROVIDER' },
+            limits: { rerollsPerTurn: 1, rerollsPerCampaign: 6, secondWinds: 0, turnCap: 30, speech: { maxChars: 280 } },
+            seedCommit: seedCommitFor(SEED),
+            worldHash: 'MARKER-DIGEST',
+        },
+        voice: null,
+        art: null,
+    };
+}
+
+function offeredChoices(state, world) {
+    const ctx = { state, world, tierId: 'feral', turn: state.turn, set: 0, seed: SEED, campaignId: CAMPAIGN_ID };
+    const raw = [
+        { text: 'Slip past the harbour office window', skill: 'stealth', band: 'standard', risk: 'medium', stakes: ['harm'], reward: ['progress'], flagOnFailure: 'keeper_seen' },
+        { text: 'Study the lamp room from the stairs', skill: 'notice', band: 'easy', risk: 'low', stakes: ['time'], reward: ['info'] },
+        { text: 'Ask Ada who holds the lighthouse keys', skill: 'persuade', band: 'standard', risk: 'low', stakes: ['relationship'], reward: ['ally'], npc: 'ada' },
+    ];
+    return raw.map((choice, index) => sealChoice(choice, { ...ctx, index }));
+}
+
+function markedState(world) {
+    const sheet = buildCharacter({ name: 'Pip', archetype: 'scout' }, 'feral');
+    const state = createInitialState({ sheet, world, tierId: 'feral', lengthId: 'standard' });
+    state.seq = 4;
+    state.headHash = 'a'.repeat(64);
+    state.choices.offered = offeredChoices(state, world);
+    state.choices.burned = [{ set: 0, ids: ['t1s0c9'], intents: ['MARKER-BURNED'], sealed: { failure: [{ type: 'flag.set', id: 'MARKER-BURNED' }] } }];
+    state.promptCache = { system: 'MARKER-PROMPT-CACHE' };
+    state.summary = { text: 'MARKER-SUMMARY', throughTurn: 3 };
+    state.meta = { usage: { provider: 'MARKER-PROVIDER', tokens: 12 } };
+    state.newSecretField = 'MARKER-NEW-STATE-FIELD';
+    state.current = { sealedOutcome: 'MARKER-NEW-STATE-FIELD' };
+    return state;
+}
+
+function leakedMarkers(view) {
+    const text = JSON.stringify(view);
+    return MARKERS.filter(marker => text.includes(marker));
+}
+
+describe('Boxes & Kitties public projection', () => {
+    it('never sends sealed fields, secrets, prompt caches or unknown fields', () => {
+        const world = markedWorld();
+        const state = markedState(world);
+        const view = publicCampaign(campaignFor(), world, state, { name: 'Pip', avatar: null, notes: 'MARKER-PROMPT-CACHE' }, { public: { cover: 'cover.png' }, sealed: 'MARKER-DIGEST' });
+        const text = JSON.stringify(view);
+
+        expect(leakedMarkers(view)).toEqual([]);
+        expect(text).not.toContain(SEED);
+        expect(text).not.toContain('"sealed"');
+        expect(text).not.toContain('"criticalFailure"');
+        expect(text).not.toContain('"partial"');
+        expect(text).not.toContain('promptCache');
+        expect(text).not.toContain('"secret"');
+        expect(text).not.toContain('777');
+        expect(view.frozen.seedCommit).toBe(seedCommitFor(SEED));
+        expect(view.assets).toEqual({ cover: 'cover.png' });
+        expect(view.persona).toEqual({ name: 'Pip', avatar: null });
+    });
+
+    it('sends the offered choices as words, odds and modifiers only', () => {
+        const world = markedWorld();
+        const state = markedState(world);
+        const view = publicCampaign(campaignFor(), world, state);
+        const offered = view.state.choices.offered;
+
+        expect(offered).toHaveLength(3);
+        for (const choice of offered) {
+            expect(Object.keys(choice).sort()).toEqual(['band', 'chance', 'id', 'item', 'kind', 'modifiers', 'npc', 'reward', 'risk', 'skill', 'source', 'stakes', 'target', 'text']);
+        }
+        expect(offered[0]).toMatchObject({ id: 't1s0c0', skill: 'stealth', band: 'standard', risk: 'medium', stakes: ['harm'], reward: ['progress'], kind: 'act' });
+        expect(offered[0].modifiers).toEqual(state.choices.offered[0].modifiers);
+        expect(offered[0].target).toBe(state.choices.offered[0].target);
+        expect(offered[0].chance).toBe(state.choices.offered[0].chance);
+        expect(offered[2].npc).toBe('ada');
+        expect(JSON.stringify(offered)).not.toContain('keeper_seen');
+        expect(publicChoice(state.choices.offered[1])).toEqual(offered[1]);
+        expect(view.state.choices.rerollsLeft).toBe(6);
+    });
+
+    it('hides the offered choices outside awaiting-choice', () => {
+        const world = markedWorld();
+        const state = markedState(world);
+        for (const phase of ['narrating', 'rerolling', 'awaiting-advance', 'paused-error', 'ending']) {
+            state.phase = phase;
+            expect(publicCampaign(campaignFor(), world, state).state.choices.offered).toEqual([]);
+        }
+    });
+
+    it('shows only present NPCs with a disposition word', () => {
+        const world = markedWorld();
+        const state = markedState(world);
+        const view = publicCampaign(campaignFor(), world, state);
+
+        expect(view.state.npcs).toEqual([{ id: 'ada', name: 'Ada Marsh', role: 'harbourmaster', sprite: null, expression: null, disposition: 'wary', alive: true }]);
+        expect(JSON.stringify(view)).not.toContain('Tom Gull');
+        expect(view.state.scene).toEqual({ title: 'The Quay', location: 'quay', locationName: 'The Quay', artCue: null });
+    });
+
+    it('sends a fact only after it has been revealed', () => {
+        const world = markedWorld();
+        const state = markedState(world);
+        expect(JSON.stringify(publicCampaign(campaignFor(), world, state))).not.toContain('MARKER-HIDDEN-FACT');
+
+        state.revealedFacts = ['f1'];
+        const view = publicCampaign(campaignFor(), world, state);
+        expect(view.state.revealedFacts).toEqual([{ id: 'f1', text: 'MARKER-HIDDEN-FACT' }]);
+    });
+
+    it('keeps the sheet, clocks and counters readable', () => {
+        const world = markedWorld();
+        const state = markedState(world);
+        state.sheet.statuses = [{ id: 'wounded', since: 1 }];
+        state.sheet.scars = [{ group: 'combat', source: 'physical', turn: 1 }];
+        state.sheet.inventory = [{ key: 'rope-1', name: 'Coil of rope', tags: ['tool'], bonus: { skill: 'athletics', value: 10 }, uses: null, damaged: false, rank: 99, secretNote: 'MARKER-NEW-STATE-FIELD' }];
+        const view = publicCampaign(campaignFor(), world, state);
+
+        expect(view.state.sheet.statuses).toEqual([{ id: 'wounded', label: expect.any(String), since: 1 }]);
+        expect(view.state.sheet.inventory).toEqual([{ key: 'rope-1', name: 'Coil of rope', tags: ['tool'], bonus: { skill: 'athletics', value: 10 }, uses: null, consumable: null, damaged: false }]);
+        expect(Object.keys(view.state.sheet.skills)).toHaveLength(12);
+        expect(view.state.clocks).toEqual({ doom: { now: 1, max: 8 }, objective: { now: 0, max: 5 } });
+        expect(view.frozen).toMatchObject({ tier: 'feral', length: 'standard', scenario: { id: 'the-lantern-below', source: 'bundled' }, gm: { id: 'default-gm', kind: 'bundled' } });
+        expect(leakedMarkers(view)).toEqual([]);
+    });
+
+    it('reports unlimited rerolls as null', () => {
+        const world = markedWorld();
+        const state = markedState(world);
+        const campaign = campaignFor();
+        campaign.frozen.limits.rerollsPerCampaign = null;
+        expect(publicCampaign(campaign, world, state).state.choices.rerollsLeft).toBeNull();
+        campaign.frozen.limits.rerollsPerCampaign = 2;
+        state.choices.campaignRerollsUsed = 5;
+        expect(publicCampaign(campaign, world, state).state.choices.rerollsLeft).toBe(0);
+    });
+});

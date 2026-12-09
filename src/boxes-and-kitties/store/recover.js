@@ -1,0 +1,98 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { CREATING_PREFIX, listLiveCampaignIds, loadCampaign } from './campaign-store.js';
+import { accountLockKey, withLock } from './lock.js';
+import { campaignsDir } from './paths.js';
+import { reconcileRegister } from './register.js';
+import { defaultEpilogue, sealCampaign } from './seal.js';
+
+const JOB_PHASES = new Set(['narrating', 'rerolling']);
+
+function removeStaging(root, actions) {
+    const dir = campaignsDir(root);
+    let entries = [];
+    try {
+        entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+        return;
+    }
+    for (const entry of entries) {
+        if (entry.isDirectory() && entry.name.startsWith(CREATING_PREFIX)) {
+            fs.rmSync(path.join(dir, entry.name), { recursive: true, force: true });
+            actions.push({ id: entry.name.slice(CREATING_PREFIX.length), action: 'removed-staging' });
+        }
+    }
+}
+
+/**
+ * Brings one account's Boxes & Kitties folder back to a consistent state
+ * after a crash or an import: drops half-built campaigns, truncates torn
+ * batches, rebuilds stale state, finishes interrupted seals and only then
+ * reconciles the Campaign Register, so a sealed log is never mistaken for a
+ * stale copy. Campaigns that were waiting on a job are listed in needsJob for
+ * the caller to accept a fresh one.
+ */
+export function recoverAccount(root, { at, shadowDir, epilogueFor = defaultEpilogue, isJobLive = () => false } = {}) {
+    const actions = [];
+    const needsJob = [];
+    removeStaging(root, actions);
+
+    for (const id of listLiveCampaignIds(root)) {
+        let loaded;
+        try {
+            loaded = loadCampaign(root, id, { repair: true });
+        } catch (error) {
+            actions.push({ id, action: 'unreadable', code: error?.code ?? 'error' });
+            continue;
+        }
+        if (loaded.truncated) {
+            actions.push({ id, action: 'truncated-torn-batch' });
+        }
+        if (loaded.rebuilt) {
+            actions.push({ id, action: 'rebuilt-state' });
+        }
+        const { state } = loaded;
+        if (state.status === 'archived' || state.status === 'ending') {
+            try {
+                sealCampaign(root, id, { at: at ?? new Date().toISOString(), shadowDir, epilogueFor });
+                actions.push({ id, action: 'sealed' });
+            } catch (error) {
+                actions.push({ id, action: 'seal-deferred', code: error?.code ?? 'error' });
+            }
+            continue;
+        }
+        if (JOB_PHASES.has(state.phase) && !(state.pending?.jobId && isJobLive(state.pending.jobId))) {
+            needsJob.push({ id, kind: state.pending?.kind ?? (state.phase === 'rerolling' ? 'reroll' : 'turn'), phase: state.phase, seq: state.seq });
+        }
+    }
+
+    const reconciled = reconcileRegister(root, { shadowDir });
+    actions.push(...reconciled.actions);
+    return { actions, needsJob, register: reconciled.register };
+}
+
+const recovered = new Map();
+
+/**
+ * Runs recoverAccount once per feature folder per process, under the account
+ * lock, on the first Boxes & Kitties request for that account.
+ */
+export function ensureRecovered(root, options = {}) {
+    const key = path.resolve(root);
+    if (!recovered.has(key)) {
+        const run = withLock(accountLockKey(key), () => recoverAccount(root, options));
+        recovered.set(key, run);
+        run.catch(() => recovered.delete(key));
+    }
+    return recovered.get(key);
+}
+
+/** Forgets which accounts were recovered; used by tests and after an import. */
+export function resetRecoveryMemo(root) {
+    if (root === undefined) {
+        recovered.clear();
+        return;
+    }
+    recovered.delete(path.resolve(root));
+}

@@ -1,0 +1,240 @@
+import { RECENT_TURNS_KEPT } from '../rules/constants.js';
+import { clone } from '../rules/canonical.js';
+import { SKILLS, STATUSES, TIERS, LENGTHS } from '../rules/tables/v1.js';
+import { dispositionWord } from './state.js';
+
+/**
+ * The browser-facing view of a campaign. Every field is copied by name from an
+ * allow-list, so sealed tables, the seed, NPC secrets and prompt caches never
+ * leave the server even when new fields are added to state or world.
+ */
+
+function text(value, fallback = '') {
+    return typeof value === 'string' ? value : fallback;
+}
+
+function publicItem(item) {
+    return {
+        key: text(item?.key),
+        name: text(item?.name),
+        tags: Array.isArray(item?.tags) ? item.tags.map(String) : [],
+        bonus: item?.bonus ? { skill: text(item.bonus.skill), value: Number(item.bonus.value) || 0 } : null,
+        uses: Number.isInteger(item?.uses) ? item.uses : null,
+        consumable: typeof item?.consumable === 'string' ? item.consumable : null,
+        damaged: !!item?.damaged,
+    };
+}
+
+function publicSheet(sheet) {
+    if (!sheet) {
+        return null;
+    }
+    return {
+        name: text(sheet.name),
+        look: text(sheet.look),
+        archetype: sheet.archetype ?? null,
+        attributes: { ...sheet.attributes },
+        skills: Object.fromEntries(Object.keys(SKILLS).map(id => [id, Number(sheet.skills?.[id]) || 0])),
+        health: { now: sheet.health?.now ?? 0, max: sheet.health?.max ?? 0 },
+        resolve: { now: sheet.resolve?.now ?? 0, max: sheet.resolve?.max ?? 0 },
+        supplies: sheet.supplies ?? 0,
+        statuses: (sheet.statuses ?? []).map(status => ({
+            id: status.id,
+            label: STATUSES[status.id]?.label ?? status.id,
+            since: status.since ?? null,
+        })),
+        scars: (sheet.scars ?? []).map(scar => ({ group: scar.group, source: scar.source ?? null, turn: scar.turn ?? null })),
+        inventory: (sheet.inventory ?? []).map(publicItem),
+        secondWinds: sheet.secondWinds ?? 0,
+    };
+}
+
+function publicChoice(choice) {
+    return {
+        id: choice.id,
+        text: text(choice.text),
+        skill: choice.skill,
+        band: choice.band,
+        risk: choice.risk,
+        kind: choice.kind ?? 'act',
+        stakes: [...(choice.stakes ?? [])],
+        reward: [...(choice.reward ?? [])],
+        target: choice.target,
+        chance: choice.chance,
+        modifiers: (choice.modifiers ?? []).map(modifier => ({ source: String(modifier.source), value: Number(modifier.value) || 0 })),
+        npc: choice.npc ?? null,
+        item: choice.item ?? null,
+        source: choice.source ?? null,
+    };
+}
+
+function publicTurnSet(set) {
+    return {
+        set: set.set,
+        source: set.source ?? null,
+        burned: !!set.burned,
+        choices: (set.choices ?? []).map(choice => ({
+            id: choice.id,
+            text: text(choice.text),
+            skill: choice.skill,
+            band: choice.band,
+            risk: choice.risk,
+            kind: choice.kind ?? 'act',
+            target: choice.target,
+        })),
+    };
+}
+
+function publicTurn(turn) {
+    return {
+        n: turn.n,
+        act: turn.act,
+        sceneTitle: text(turn.sceneTitle),
+        location: text(turn.location),
+        choiceSets: (turn.choiceSets ?? []).map(publicTurnSet),
+        chosen: turn.chosen ?? null,
+        spoken: turn.spoken ?? null,
+        roll: turn.roll ?? null,
+        target: turn.target ?? null,
+        outcome: turn.outcome ?? null,
+        effects: clone(turn.effects ?? []),
+        narration: text(turn.narration),
+        narrationSource: turn.narrationSource ?? null,
+    };
+}
+
+function castById(world) {
+    const map = new Map();
+    for (const member of world?.sealed?.cast ?? []) {
+        map.set(member.id, member);
+    }
+    return map;
+}
+
+function locationName(world, id) {
+    const location = (world?.sealed?.locations ?? []).find(entry => entry.id === id);
+    return location ? text(location.name, id) : id;
+}
+
+function publicNpcs(state, world) {
+    const cast = castById(world);
+    return (state.scene?.npcsPresent ?? []).map(id => {
+        const member = cast.get(id) ?? {};
+        const npc = state.npcs?.[id] ?? {};
+        return {
+            id,
+            name: text(member.name, id),
+            role: text(member.role),
+            sprite: member.sprite ?? null,
+            expression: state.scene?.npcExpressions?.[id] ?? null,
+            disposition: dispositionWord(npc.disposition ?? 0),
+            alive: npc.alive !== false,
+        };
+    });
+}
+
+function publicFacts(state, world) {
+    const facts = new Map((world?.sealed?.facts ?? []).map(fact => [fact.id, fact]));
+    return (state.revealedFacts ?? []).map(id => ({ id, text: text(facts.get(id)?.text) }));
+}
+
+function publicFrozen(frozen = {}) {
+    return {
+        rulesVersion: frozen.rulesVersion ?? null,
+        tier: frozen.tier ?? null,
+        tierLabel: TIERS[frozen.tier]?.label ?? null,
+        length: frozen.length ?? null,
+        lengthLabel: LENGTHS[frozen.length]?.label ?? null,
+        genre: frozen.genre ?? null,
+        secondaryGenre: frozen.secondaryGenre ?? null,
+        scenario: frozen.scenario ? { id: frozen.scenario.id ?? null, source: frozen.scenario.source ?? null } : null,
+        gm: frozen.gm ? { id: frozen.gm.id ?? null, kind: frozen.gm.kind ?? null } : null,
+        limits: frozen.limits ? clone(frozen.limits) : null,
+        seedCommit: frozen.seedCommit ?? null,
+    };
+}
+
+function publicWorld(world) {
+    const view = world?.public ?? {};
+    return {
+        title: text(view.title),
+        pitch: text(view.pitch),
+        setting: text(view.setting),
+        playerRole: text(view.playerRole),
+        objective: text(view.objective),
+        cover: view.cover ?? null,
+        genreLabel: text(view.genreLabel),
+    };
+}
+
+function rerollsLeft(state, campaign) {
+    const limit = campaign?.frozen?.limits?.rerollsPerCampaign;
+    if (limit === null || limit === undefined) {
+        return null;
+    }
+    return Math.max(0, limit - (state.choices?.campaignRerollsUsed ?? 0));
+}
+
+/**
+ * Builds the projection sent to the browser.
+ */
+export function publicCampaign(campaign, world, state, persona = null, assets = null) {
+    const offered = state.phase === 'awaiting-choice' ? (state.choices?.offered ?? []).map(publicChoice) : [];
+    return {
+        id: campaign.id,
+        title: text(campaign.title),
+        createdAt: campaign.createdAt ?? null,
+        frozen: publicFrozen(campaign.frozen),
+        voice: campaign.voice ?? null,
+        art: campaign.art ?? null,
+        world: publicWorld(world),
+        persona: persona ? { name: text(persona.name), avatar: persona.avatar ?? null } : null,
+        assets: assets ? clone(assets.public ?? {}) : null,
+        state: {
+            seq: state.seq,
+            status: state.status,
+            turn: state.turn,
+            act: state.act,
+            phase: state.phase,
+            sheet: publicSheet(state.sheet),
+            clocks: {
+                doom: { now: state.clocks?.doom?.now ?? 0, max: state.clocks?.doom?.max ?? 0 },
+                objective: { now: state.clocks?.objective?.now ?? 0, max: state.clocks?.objective?.max ?? 0 },
+            },
+            scene: {
+                title: text(state.scene?.title),
+                location: state.scene?.location ?? null,
+                locationName: locationName(world, state.scene?.location),
+                artCue: state.scene?.artCue ?? null,
+            },
+            npcs: publicNpcs(state, world),
+            choices: {
+                set: state.choices?.set ?? 0,
+                source: state.choices?.source ?? null,
+                finale: !!state.choices?.finale,
+                offered,
+                turnRerollsUsed: state.choices?.turnRerollsUsed ?? 0,
+                campaignRerollsUsed: state.choices?.campaignRerollsUsed ?? 0,
+                rerollsLeft: rerollsLeft(state, campaign),
+            },
+            advance: state.advance ? { act: state.advance.act, offers: clone(state.advance.offers ?? []) } : null,
+            journal: (state.journal ?? []).map(String),
+            revealedFacts: publicFacts(state, world),
+            opening: state.opening ? { text: text(state.opening.text), source: state.opening.source ?? null } : null,
+            turns: (state.turns ?? []).slice(-RECENT_TURNS_KEPT).map(publicTurn),
+            pending: state.pending ? { jobId: state.pending.jobId ?? null, kind: state.pending.kind ?? null } : null,
+            ending: state.ending ? {
+                class: state.ending.class,
+                id: state.ending.id ?? null,
+                title: text(state.ending.title),
+                cause: text(state.ending.cause),
+                turn: state.ending.turn ?? null,
+            } : null,
+            epilogue: state.epilogue ? { text: text(state.epilogue.text), source: state.epilogue.source ?? null, epitaph: text(state.epilogue.epitaph) } : null,
+            counters: { ...(state.counters ?? {}) },
+            table: { voice: state.table?.voice ?? null, art: state.table?.art ?? null },
+        },
+    };
+}
+
+export { publicChoice, publicSheet, publicTurn };

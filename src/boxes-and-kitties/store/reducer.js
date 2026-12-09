@@ -1,0 +1,271 @@
+import { RECENT_TURNS_KEPT } from '../rules/constants.js';
+import { clone } from '../rules/canonical.js';
+import { applyEffect } from '../rules/effects.js';
+import { intentKey } from '../rules/stakes.js';
+import { isEventType } from './event-types.js';
+import { StoreError } from './paths.js';
+
+export const STATE_SCHEMA = 'bk.state/1';
+
+function brief(choice) {
+    return {
+        id: choice.id,
+        text: choice.text,
+        skill: choice.skill,
+        band: choice.band,
+        risk: choice.risk,
+        kind: choice.kind,
+        target: choice.target,
+    };
+}
+
+function ensureShape(state) {
+    state.clocks.extra ??= {};
+    state.clocks.extra.actTurns ??= 0;
+    state.clocks.extra.calamitiesUsed ??= [];
+    state.clocks.extra.skillsUsed ??= {};
+    state.counters ??= { criticalFailures: 0, criticalSuccesses: 0, rerollsUsed: 0, secondWindsUsed: 0, fallbackTurns: 0 };
+    state.turns ??= [];
+    state.turnSets ??= [];
+    return state;
+}
+
+const HANDLERS = {
+    'campaign.begun'(state, data) {
+        return ensureShape(clone(data.state));
+    },
+    'opening.narrated'(state, data) {
+        state.opening = { text: String(data.narration ?? ''), source: data.source ?? 'template' };
+        return state;
+    },
+    'choices.offered'(state, data) {
+        state.turn = data.turn;
+        if (data.set === 0) {
+            state.choices.turnRerollsUsed = 0;
+            state.choices.burned = [];
+            state.turnSets = [];
+        }
+        state.choices.set = data.set;
+        state.choices.source = data.source ?? 'template';
+        state.choices.finale = !!data.finale;
+        state.choices.offered = clone(data.choices);
+        state.turnSets.push({ set: data.set, source: state.choices.source, burned: false, choices: data.choices.map(brief) });
+        state.phase = 'awaiting-choice';
+        state.pending = null;
+        return state;
+    },
+    'choices.reroll-spent'(state, data) {
+        const offered = state.choices.offered ?? [];
+        state.choices.burned.push({ set: data.set, ids: offered.map(choice => choice.id), intents: offered.map(intentKey) });
+        state.choices.turnRerollsUsed += 1;
+        state.choices.campaignRerollsUsed += 1;
+        state.counters.rerollsUsed += 1;
+        const last = state.turnSets[state.turnSets.length - 1];
+        if (last) {
+            last.burned = true;
+        }
+        state.phase = 'rerolling';
+        state.pending = { kind: 'reroll', jobId: null, failures: 0, attempt: 1 };
+        return state;
+    },
+    'choice.locked'(state, data) {
+        state.current = {
+            turn: data.turn,
+            set: data.set,
+            choiceId: data.choiceId,
+            spoken: data.spokenDialogue ?? null,
+            speechGuard: data.speechGuard ?? null,
+            effects: [],
+        };
+        state.phase = 'narrating';
+        state.pending = { kind: 'turn', jobId: null, failures: 0, attempt: 1 };
+        return state;
+    },
+    'roll.resolved'(state, data) {
+        Object.assign(state.current ??= { turn: data.turn, effects: [] }, {
+            roll: data.roll,
+            target: data.target,
+            outcome: data.outcome,
+            skill: data.skill,
+            slot: data.slot,
+        });
+        state.clocks.extra.actTurns += 1;
+        if (data.skill) {
+            state.clocks.extra.skillsUsed[data.skill] = (state.clocks.extra.skillsUsed[data.skill] ?? 0) + 1;
+        }
+        if (data.outcome === 'CRITICAL SUCCESS') {
+            state.counters.criticalSuccesses += 1;
+        }
+        if (data.outcome === 'CRITICAL FAILURE') {
+            state.counters.criticalFailures += 1;
+        }
+        if (data.fallback) {
+            state.counters.fallbackTurns += 1;
+        }
+        return state;
+    },
+    'effects.applied'(state, data) {
+        for (const effect of data.effects ?? []) {
+            applyEffect(state, effect);
+        }
+        if (state.current && data.stage !== 'advance') {
+            state.current.effects.push(...clone(data.effects ?? []));
+        }
+        return state;
+    },
+    'calamity.drawn'(state, data) {
+        if (!state.clocks.extra.calamitiesUsed.includes(data.cardId)) {
+            state.clocks.extra.calamitiesUsed.push(data.cardId);
+        }
+        if (state.current) {
+            state.current.calamity = { cardId: data.cardId, title: data.title ?? '', mustDepict: data.mustDepict ?? '' };
+        }
+        return state;
+    },
+    'secondwind.spent'(state) {
+        state.counters.secondWindsUsed += 1;
+        return state;
+    },
+    'turn.narrated'(state, data) {
+        const current = state.current ?? { turn: data.turn, effects: [] };
+        state.turns.push({
+            n: data.turn,
+            act: state.act,
+            sceneTitle: state.scene?.title ?? '',
+            location: state.scene?.location ?? '',
+            choiceSets: state.turnSets,
+            chosen: current.choiceId ?? null,
+            spoken: current.spoken ?? null,
+            roll: current.roll ?? null,
+            target: current.target ?? null,
+            outcome: current.outcome ?? null,
+            effects: current.effects ?? [],
+            narration: String(data.narration ?? ''),
+            narrationSource: data.source ?? 'template',
+        });
+        if (state.turns.length > RECENT_TURNS_KEPT) {
+            state.turns.splice(0, state.turns.length - RECENT_TURNS_KEPT);
+        }
+        state.turnSets = [];
+        state.current = null;
+        state.turn = data.nextTurn ?? data.turn + 1;
+        state.phase = data.nextPhase ?? 'awaiting-choice';
+        state.pending = null;
+        if (Array.isArray(data.journal)) {
+            state.journal.push(...data.journal.map(String));
+        }
+        return state;
+    },
+    'scene.updated'(state, data) {
+        state.scene = { ...state.scene, ...clone(data.scene ?? {}) };
+        return state;
+    },
+    'summary.updated'(state, data) {
+        state.summary = { text: String(data.text ?? ''), throughTurn: data.throughTurn ?? state.turn };
+        return state;
+    },
+    'act.completed'(state, data) {
+        state.advance = { act: data.act, offers: clone(data.offers ?? []) };
+        return state;
+    },
+    'advance.chosen'(state, data) {
+        state.act = data.nextAct ?? state.act + 1;
+        state.clocks.extra.actTurns = 0;
+        state.clocks.extra.skillsUsed = {};
+        state.clocks.extra.timeCritAct = null;
+        if (Number.isInteger(data.objectiveMax)) {
+            state.clocks.objective = { now: 0, max: data.objectiveMax };
+        }
+        state.advance = null;
+        state.lastAdvance = { act: data.act, advanceId: data.advanceId, rest: data.rest ?? 0 };
+        return state;
+    },
+    'asset.assigned'(state, data) {
+        state.assets ??= {};
+        state.assets[data.slot] = clone(data.asset ?? null);
+        return state;
+    },
+    'table.changed'(state, data) {
+        state.table = { ...state.table, ...clone(data.table ?? {}) };
+        return state;
+    },
+    'job.failed'(state, data) {
+        state.pending ??= { kind: data.kind, jobId: null, failures: 0, attempt: 1 };
+        state.pending.failures += 1;
+        state.pending.jobId = null;
+        state.pending.lastError = String(data.code ?? 'job_failed');
+        return state;
+    },
+    'paused'(state, data) {
+        state.pausedFrom = data.from ?? state.phase;
+        state.phase = 'paused-error';
+        if (state.pending) {
+            state.pending.jobId = null;
+        }
+        return state;
+    },
+    'resumed'(state, data) {
+        state.phase = state.pausedFrom ?? data.to ?? 'narrating';
+        state.pausedFrom = null;
+        state.pending = { kind: data.kind ?? state.pending?.kind ?? 'turn', jobId: null, failures: 0, attempt: (data.attempt ?? 1) };
+        return state;
+    },
+    'ending.triggered'(state, data) {
+        state.status = 'ending';
+        state.phase = 'ending';
+        state.ending = {
+            class: data.class,
+            id: data.id,
+            title: data.title ?? '',
+            cause: data.cause ?? '',
+            turn: data.turn,
+            at: data.at ?? null,
+        };
+        state.pending = { kind: 'epilogue', jobId: null, failures: 0, attempt: 1 };
+        return state;
+    },
+    'epilogue.narrated'(state, data) {
+        state.epilogue = { text: String(data.text ?? ''), source: data.source ?? 'template', epitaph: data.epitaph ?? '' };
+        state.pending = null;
+        return state;
+    },
+    'campaign.sealed'(state, data) {
+        state.status = 'archived';
+        state.phase = 'sealed';
+        state.sealedAt = data.sealedAt ?? null;
+        state.pending = null;
+        return state;
+    },
+    'batch.end'(state) {
+        return state;
+    },
+};
+
+/**
+ * Applies one logged record. Pure: the input state is never changed.
+ */
+export function reduce(state, record) {
+    if (!record || !isEventType(record.type) || !HANDLERS[record.type]) {
+        throw new StoreError(500, 'unknown_event', `Unknown event type ${record?.type}.`);
+    }
+    if (record.type !== 'campaign.begun' && !state) {
+        throw new StoreError(500, 'no_campaign', 'The log does not start with campaign.begun.');
+    }
+    const draft = record.type === 'campaign.begun' ? null : ensureShape(clone(state));
+    const next = HANDLERS[record.type](draft, record.data ?? {});
+    next.schema = STATE_SCHEMA;
+    next.seq = record.seq;
+    next.headHash = record.hash;
+    next.eventCount = (record.type === 'campaign.begun' ? 0 : state.eventCount ?? 0) + 1;
+    return next;
+}
+
+export function reduceAll(records, initial = null) {
+    let state = initial;
+    for (const record of records) {
+        state = reduce(state, record);
+    }
+    return state;
+}
+
+export const HANDLED_EVENT_TYPES = Object.freeze(Object.keys(HANDLERS));
