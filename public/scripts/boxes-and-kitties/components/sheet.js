@@ -22,7 +22,7 @@ export function secondWinds(sheet, tier, limits = {}) {
     for (let index = 0; index < total; index += 1) {
         coins.append(h('span', { class: `bk-token${index < left ? '' : ' is-spent'}` }, [icon('fa-heart')]));
     }
-    return h('div', { class: 'bk-winds-row' }, [h('span', { class: 'bk-quiet', text: 'Second Winds' }), coins]);
+    return h('div', { class: 'bk-winds-row', dataset: { bkWidget: 'second-winds' } }, [h('span', { class: 'bk-quiet', text: 'Second Winds' }), coins]);
 }
 
 function personaLine(view) {
@@ -73,12 +73,11 @@ export function sheetPanel(view, { kittyless = false, labels = {}, previous = nu
         bar(labels.resolve || 'Resolve', sheet.resolve, 'resolve'),
         h('p', { class: 'bk-supplies', text: `${labels.supplies || 'Supplies'}: ${sheet.supplies}` }),
         secondWinds(sheet, view.frozen?.tier, view.frozen?.limits),
-        h('div', { class: 'bk-clocks' }, [
+        h('div', { class: 'bk-clocks', dataset: { bkWidget: 'clocks' } }, [
             clock(labels.doom || 'Doom', state.clocks?.doom, 'doom'),
             clock(labels.objective || 'Objective', state.clocks?.objective, 'objective'),
         ]),
-        sectionTitle('Conditions'),
-        statuses,
+        h('div', { class: 'bk-sheet-statuses', dataset: { bkWidget: 'statuses' } }, [sectionTitle('Conditions'), statuses]),
         scars,
         sectionTitle('Carried'),
         inventory,

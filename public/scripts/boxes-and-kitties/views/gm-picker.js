@@ -37,7 +37,7 @@ function avatarThumbnail(avatar, phone) {
 }
 
 function characterRow(character, onAdapt) {
-    const phone = globalThis.document?.getElementById?.('bk-root')?.dataset?.bkLayout === 'phone';
+    const phone = globalThis.document?.getElementById?.('bk-root')?.dataset?.bkDevice === 'phone';
     const thumb = avatarThumbnail(character.avatar, phone);
     return h('button', {
         type: 'button',

@@ -8,7 +8,7 @@ const DEFAULT_CAPS = Object.freeze({ note: 1500, campaignNotes: 1200 });
 const PRESET_NAME_MAX = 60;
 
 function phoneLayout() {
-    return globalThis.document?.getElementById?.('bk-root')?.dataset?.bkLayout === 'phone';
+    return globalThis.document?.getElementById?.('bk-root')?.dataset?.bkDevice === 'phone';
 }
 
 function thumbnail(persona) {

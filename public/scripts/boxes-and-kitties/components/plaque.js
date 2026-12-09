@@ -1,5 +1,5 @@
 import { h, icon } from '../ui.js';
-import { oddsLine, riskLabel, riskPips, skillIcon, skillLabel, stakesLine } from '../shared/labels.js';
+import { oddsBandLabel, oddsFormula, oddsLine, riskLabel, riskPips, skillIcon, skillLabel, stakesLine } from '../shared/labels.js';
 
 const ASSIST_NOTE = 'Uses one help from your Game Master';
 
@@ -29,7 +29,9 @@ export function plaque(choice, { state = 'rest', onChoose } = {}) {
         seal(choice),
         h('span', { class: 'bk-plaque-text', text: choice.text }),
         h('span', { class: 'bk-odds' }, [
-            h('strong', { text: oddsLine(choice) }),
+            h('strong', { class: 'bk-odds-exact', text: oddsLine(choice) }),
+            oddsFormula(choice) ? h('span', { class: 'bk-odds-band', text: oddsBandLabel(choice.chance) }) : null,
+            oddsFormula(choice) ? h('span', { class: 'bk-odds-formula', text: oddsFormula(choice) }) : null,
             deadly ? h('span', { class: 'bk-deadly', text: 'Deadly' }) : null,
         ]),
         h('span', { class: 'bk-stakes', text: stakesLine(choice) }),

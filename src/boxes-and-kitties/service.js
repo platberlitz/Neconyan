@@ -48,7 +48,29 @@ import {
 } from './store/drafts.js';
 import { readJson, writeJsonAtomic } from './store/files.js';
 import { accountLockKey, campaignLockKey, withLock } from './store/lock.js';
-import { StoreError, archiveDir, assertCampaignId, campaignDir, featureRoot, newId, settingsPath } from './store/paths.js';
+import {
+    StoreError,
+    archiveDir,
+    assertCampaignId,
+    campaignDir,
+    featureRoot,
+    newId,
+    settingsPath,
+    uiProfilePath,
+    uiProfilesDir,
+} from './store/paths.js';
+import {
+    UI_GROUPS,
+    UI_PROFILE_IMPORT_MAX_BYTES,
+    UI_PROFILE_LIMIT,
+    UI_PROFILE_SCHEMA,
+    UiSchemaError,
+    checkProfileName,
+    checkUi,
+    checkUiProfileFile,
+    resetGroup,
+    safeUi,
+} from '../../public/scripts/boxes-and-kitties/shared/ui-schema.js';
 import { publicCampaign, publicTurn } from './store/public.js';
 import { ensureRecovered, resetRecoveryMemo } from './store/recover.js';
 import { reduce } from './store/reducer.js';
@@ -1552,26 +1574,170 @@ function readSettings(root) {
     return saved ?? { schema: SETTINGS_SCHEMA, revision: 0, values: { ...SETTINGS_DEFAULTS } };
 }
 
-export async function getSettings(accountRoot) {
-    const root = await ready(accountRoot);
-    const settings = readSettings(root);
-    return { revision: settings.revision, values: { ...SETTINGS_DEFAULTS, ...settings.values } };
+function settingsView(settings) {
+    return { revision: settings.revision, values: { ...SETTINGS_DEFAULTS, ...settings.values }, ui: safeUi(settings.ui) };
 }
 
-export async function putSettings(accountRoot, body) {
+export async function getSettings(accountRoot) {
+    const root = await ready(accountRoot);
+    return settingsView(readSettings(root));
+}
+
+// Every write to settings.json goes through here: one lock, one revision check.
+async function writeSettings(accountRoot, revision, change) {
     const root = await ready(accountRoot);
     return withLock(accountLockKey(root), () => {
         const settings = readSettings(root);
-        if (body.revision !== settings.revision) {
+        if (revision !== settings.revision) {
             throw new StoreError(409, 'settings_conflict', 'Settings changed somewhere else. Here are the latest.', {
-                settings: { revision: settings.revision, values: { ...SETTINGS_DEFAULTS, ...settings.values } },
+                settings: settingsView(settings),
             });
         }
-        const values = { ...SETTINGS_DEFAULTS, ...settings.values, ...body.patch };
-        const next = { schema: SETTINGS_SCHEMA, revision: settings.revision + 1, values };
+        const next = { ...change(settings, root), schema: SETTINGS_SCHEMA, revision: settings.revision + 1 };
         writeJsonAtomic(settingsPath(root), next);
-        return { revision: next.revision, values };
+        return settingsView(next);
     });
+}
+
+export async function putSettings(accountRoot, body) {
+    return writeSettings(accountRoot, body.revision, settings => ({
+        ...settings,
+        values: { ...SETTINGS_DEFAULTS, ...settings.values, ...body.patch },
+    }));
+}
+
+function checkedUi(value) {
+    try {
+        return checkUi(value);
+    } catch (error) {
+        if (error instanceof UiSchemaError) throw new StoreError(400, error.code, error.message);
+        throw error;
+    }
+}
+
+export async function putUi(accountRoot, body) {
+    const ui = checkedUi(body.ui);
+    return writeSettings(accountRoot, body.revision, settings => ({ ...settings, ui }));
+}
+
+export async function resetUi(accountRoot, body) {
+    const group = body.group ?? null;
+    if (group !== null && !UI_GROUPS.includes(group)) throw new StoreError(400, 'bad_ui_value', 'That is not a Table Studio group.');
+    return writeSettings(accountRoot, body.revision, settings => ({ ...settings, ui: resetGroup(settings.ui, group) }));
+}
+
+function readUiProfile(root, id) {
+    const profile = readJson(uiProfilePath(root, id), UI_PROFILE_SCHEMA, { optional: true });
+    if (!profile) throw new StoreError(404, 'unknown_ui_profile', 'That saved look no longer exists.');
+    return { ...profile, ui: safeUi(profile.ui) };
+}
+
+function uiProfileIds(root) {
+    let names;
+    try {
+        names = fs.readdirSync(uiProfilesDir(root));
+    } catch (error) {
+        if (error?.code === 'ENOENT') return [];
+        throw error;
+    }
+    return names.filter(name => /^[a-z2-7]{20}\.json$/.test(name)).map(name => name.slice(0, -5)).sort();
+}
+
+function uiProfileRows(root) {
+    return uiProfileIds(root)
+        .map(id => readJson(uiProfilePath(root, id), UI_PROFILE_SCHEMA, { optional: true }))
+        .filter(Boolean)
+        .map(profile => ({ id: profile.id, name: profile.name, preset: safeUi(profile.ui).preset, updatedAt: profile.updatedAt }))
+        .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)) || a.id.localeCompare(b.id));
+}
+
+function profileName(value) {
+    try {
+        return checkProfileName(value);
+    } catch (error) {
+        if (error instanceof UiSchemaError) throw new StoreError(400, error.code, error.message);
+        throw error;
+    }
+}
+
+function writeUiProfile(root, profile) {
+    fs.mkdirSync(uiProfilesDir(root), { recursive: true });
+    writeJsonAtomic(uiProfilePath(root, profile.id), profile);
+    return profile;
+}
+
+function addUiProfile(root, name, ui) {
+    return withLock(`${root}:bk-ui-profiles`, () => {
+        if (uiProfileIds(root).length >= UI_PROFILE_LIMIT) {
+            throw new StoreError(409, 'too_many_profiles', `You can keep up to ${UI_PROFILE_LIMIT} saved looks. Delete one first.`);
+        }
+        const stamp = now();
+        const profile = writeUiProfile(root, { schema: UI_PROFILE_SCHEMA, id: newId(), name, ui: { ...ui, profileId: null }, createdAt: stamp, updatedAt: stamp });
+        return { status: 201, body: { profile: { id: profile.id, name, preset: profile.ui.preset, updatedAt: stamp }, profiles: uiProfileRows(root) } };
+    });
+}
+
+export async function listUiProfiles(accountRoot) {
+    const root = await ready(accountRoot);
+    return { profiles: uiProfileRows(root), limit: UI_PROFILE_LIMIT };
+}
+
+export async function createUiProfile(accountRoot, body) {
+    const root = await ready(accountRoot);
+    return addUiProfile(root, profileName(body.name), checkedUi(body.ui));
+}
+
+export async function updateUiProfile(accountRoot, id, body) {
+    const root = await ready(accountRoot);
+    const name = body.name === undefined ? undefined : profileName(body.name);
+    const ui = body.ui === undefined ? undefined : checkedUi(body.ui);
+    return withLock(`${root}:bk-ui-profiles`, () => {
+        const profile = readUiProfile(root, id);
+        const next = writeUiProfile(root, {
+            ...profile,
+            name: name ?? profile.name,
+            ui: ui ? { ...ui, profileId: null } : profile.ui,
+            updatedAt: now(),
+        });
+        return { profile: { id: next.id, name: next.name, preset: next.ui.preset, updatedAt: next.updatedAt }, profiles: uiProfileRows(root) };
+    });
+}
+
+export async function deleteUiProfile(accountRoot, id) {
+    const root = await ready(accountRoot);
+    assertCampaignId(id);
+    // The look in use keeps its values: only the link to the saved look goes.
+    const settings = readSettings(root);
+    if (safeUi(settings.ui).profileId === id) {
+        await writeSettings(accountRoot, settings.revision, current => ({ ...current, ui: { ...safeUi(current.ui), profileId: null } }));
+    }
+    return withLock(`${root}:bk-ui-profiles`, () => {
+        readUiProfile(root, id);
+        fs.rmSync(uiProfilePath(root, id), { force: true });
+        return { removed: true, id, profiles: uiProfileRows(root), settings: settingsView(readSettings(root)) };
+    });
+}
+
+export async function exportUiProfile(accountRoot, id) {
+    const root = await ready(accountRoot);
+    const profile = readUiProfile(root, id);
+    const ui = { ...profile.ui, profileId: null };
+    return { schema: UI_PROFILE_SCHEMA, name: profile.name, ui, exportedAt: now() };
+}
+
+export async function importUiProfile(accountRoot, body) {
+    const root = await ready(accountRoot);
+    if (Buffer.byteLength(JSON.stringify(body ?? null)) > UI_PROFILE_IMPORT_MAX_BYTES) {
+        throw new StoreError(400, 'bad_ui_profile', 'That look file is too large.');
+    }
+    let file;
+    try {
+        file = checkUiProfileFile(body);
+    } catch (error) {
+        if (error instanceof UiSchemaError) throw new StoreError(400, 'bad_ui_profile', error.message);
+        throw error;
+    }
+    return addUiProfile(root, file.name, file.ui);
 }
 
 function archivedRows(root) {

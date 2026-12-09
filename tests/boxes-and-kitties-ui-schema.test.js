@@ -1,0 +1,156 @@
+import { describe, expect, it } from '@jest/globals';
+
+import {
+    PERF_NOTE,
+    PRESET_LABELS,
+    UI_FIELDS,
+    UI_GROUPS,
+    UI_PRESETS,
+    applyPerfCaps,
+    checkProfileName,
+    checkUi,
+    checkUiProfileFile,
+    defaultUi,
+    isCustomised,
+    oddsBand,
+    presetValues,
+    resetGroup,
+    resolveUi,
+    safeUi,
+} from '../public/scripts/boxes-and-kitties/shared/ui-schema.js';
+
+function codeOf(task) {
+    try {
+        task();
+    } catch (error) {
+        return error.code;
+    }
+    return null;
+}
+
+function validValue(rule) {
+    if (rule.kind === 'boolean') return [true, false];
+    if (rule.kind === 'choice') return [...rule.values];
+    return [rule.min, rule.max, ...rule.words];
+}
+
+describe('Table Studio schema', () => {
+    it('ships five presets with labels and every group filled', () => {
+        expect(UI_PRESETS).toEqual(['storybook-folio', 'visual-novel', 'full-bleed', 'chronicle-book', 'tactical-minimal']);
+        for (const preset of UI_PRESETS) {
+            expect(PRESET_LABELS[preset]).toEqual(expect.any(String));
+            const values = presetValues(preset);
+            for (const group of UI_GROUPS) {
+                expect(Object.keys(values[group]).sort()).toEqual(Object.keys(UI_FIELDS[group]).sort());
+                for (const [key, value] of Object.entries(values[group])) {
+                    expect(codeOf(() => checkUi({ preset, overrides: { [group]: { [key]: value } } }))).toBeNull();
+                }
+            }
+            expect(values.widgets.rerollCounter).not.toBe('hidden');
+            expect(values.plaques.speech).not.toBe('hidden');
+        }
+    });
+
+    it('accepts every listed value of every key', () => {
+        for (const group of UI_GROUPS) {
+            for (const [key, rule] of Object.entries(UI_FIELDS[group])) {
+                for (const value of validValue(rule)) {
+                    const ui = checkUi({ preset: 'storybook-folio', overrides: { [group]: { [key]: value } } });
+                    expect(resolveUi(ui)[group][key]).toEqual(value);
+                }
+            }
+        }
+    });
+
+    it('refuses unknown keys at any depth', () => {
+        expect(codeOf(() => checkUi({ preset: 'storybook-folio', extra: 1 }))).toBe('unknown_field');
+        expect(codeOf(() => checkUi({ overrides: { layout: {} } }))).toBe('unknown_field');
+        expect(codeOf(() => checkUi({ overrides: { stage: { blur: 4 } } }))).toBe('unknown_field');
+    });
+
+    it('refuses values off the list and wrong types', () => {
+        expect(codeOf(() => checkUi({ preset: 'comic' }))).toBe('bad_ui_value');
+        expect(codeOf(() => checkUi({ schema: 'bk.ui/2' }))).toBe('bad_ui_value');
+        expect(codeOf(() => checkUi({ overrides: { stage: { vignette: 'yes' } } }))).toBe('bad_ui_value');
+        expect(codeOf(() => checkUi({ overrides: { stage: { scrim: '40' } } }))).toBe('bad_ui_value');
+        expect(codeOf(() => checkUi({ overrides: { type: { size: 'huge' } } }))).toBe('bad_ui_value');
+        expect(codeOf(() => checkUi({ profileId: '../etc' }))).toBe('bad_ui_value');
+        expect(codeOf(() => checkUi([]))).toBe('bad_ui_value');
+    });
+
+    it('clamps and steps numbers', () => {
+        const ui = checkUi({ overrides: { stage: { scrim: 93, spriteScale: 12, spriteBaseline: -40 }, type: { size: 40, lineHeight: 1.62 }, surface: { tintStrength: -3 } } });
+        const values = resolveUi(ui);
+        expect(values.stage).toMatchObject({ scrim: 70, spriteScale: 80, spriteBaseline: -8 });
+        expect(values.type).toMatchObject({ size: 22, lineHeight: 1.6 });
+        expect(values.surface.tintStrength).toBe(0);
+    });
+
+    it('never lets the reroll counter hide', () => {
+        expect(UI_FIELDS.widgets.rerollCounter.values).toEqual(['pinned', 'sheet']);
+        const error = (() => {
+            try {
+                checkUi({ overrides: { widgets: { rerollCounter: 'hidden' } } });
+            } catch (caught) {
+                return caught;
+            }
+            return null;
+        })();
+        expect(error.code).toBe('bad_ui_value');
+        expect(error.message).toMatch(/never hidden/);
+    });
+
+    it('gives the odds readout no off and the spoken line only pill, bar or hidden', () => {
+        expect(UI_FIELDS.plaques.odds.values).toEqual(['exact-and-band', 'band-only', 'dice-formula']);
+        expect(codeOf(() => checkUi({ overrides: { plaques: { odds: 'off' } } }))).toBe('bad_ui_value');
+        expect(UI_FIELDS.plaques.speech.values).toEqual(['pill', 'bar', 'hidden']);
+    });
+
+    it('has no key for the hard locks or for a free text box', () => {
+        const keys = UI_GROUPS.flatMap(group => Object.keys(UI_FIELDS[group]).map(key => `${group}.${key}`.toLowerCase()));
+        for (const word of ['tier', 'ruling', 'forfeit', 'doom', 'textbox', 'freeaction', 'free-action', 'input', 'prompt', 'action']) {
+            expect(keys.filter(key => key.includes(word))).toEqual([]);
+        }
+        expect(Object.keys(UI_FIELDS.widgets)).not.toContain('tierBadge');
+    });
+
+    it('keeps only real changes and resets per group', () => {
+        const ui = checkUi({ preset: 'visual-novel', overrides: { stage: { height: 'tall', scrim: 40 }, plaques: { odds: 'band-only' } } });
+        expect(ui.overrides).toEqual({ stage: { scrim: 40 }, plaques: { odds: 'band-only' } });
+        expect(isCustomised(ui)).toBe(true);
+        expect(resetGroup(ui, 'stage').overrides).toEqual({ plaques: { odds: 'band-only' } });
+        expect(isCustomised(resetGroup(ui))).toBe(false);
+        expect(codeOf(() => resetGroup(ui, 'tier'))).toBe('bad_ui_value');
+        expect(safeUi({ preset: 'nope' })).toEqual(defaultUi());
+    });
+
+    it('checks look names and imported files with the same closed check', () => {
+        expect(checkProfileName('  Quiet   reading ')).toBe('Quiet reading');
+        expect(codeOf(() => checkProfileName(''))).toBe('bad_ui_profile');
+        expect(codeOf(() => checkProfileName('x'.repeat(41)))).toBe('bad_ui_profile');
+        const file = { schema: 'bk.ui-profile/1', name: 'Quiet', ui: { preset: 'chronicle-book', profileId: 'abcdefghijklmnopqrst' }, exportedAt: '2026-12-10T00:00:00.000Z' };
+        expect(checkUiProfileFile(file)).toEqual({ name: 'Quiet', ui: { schema: 'bk.ui/1', preset: 'chronicle-book', profileId: null, overrides: {} } });
+        expect(codeOf(() => checkUiProfileFile({ ...file, more: true }))).toBe('bad_ui_profile');
+        expect(codeOf(() => checkUiProfileFile({ ...file, ui: { overrides: { widgets: { rerollCounter: 'hidden' } } } }))).toBe('bad_ui_profile');
+        expect(codeOf(() => checkUiProfileFile({ ...file, ui: { overrides: { plaques: { speech: 'textbox' } } } }))).toBe('bad_ui_profile');
+        expect(codeOf(() => checkUiProfileFile({ ...file, schema: 'bk.ui/1' }))).toBe('bad_ui_profile');
+    });
+
+    it('caps craft for device performance when drawing, never the saved look', () => {
+        const values = resolveUi({ preset: 'full-bleed', overrides: { surface: { grain: true } } });
+        const lite = applyPerfCaps(values, { perf: 'lite' });
+        expect(lite.values.plaques.diceTheatre).toBe('crisp-stamp');
+        expect(lite.values.surface).toMatchObject({ shadow: 'flat', grain: false });
+        expect(lite.values.stage.vignette).toBe(false);
+        expect(lite.capped['surface.shadow']).toBe(PERF_NOTE.lite);
+        expect(lite.values.plaques.odds).toBe(values.plaques.odds);
+        expect(lite.values.stage.height).toBe(values.stage.height);
+        expect(values.surface.shadow).toBe('deep');
+        expect(applyPerfCaps(values, { perf: 'balanced' }).values.surface.shadow).toBe('soft');
+        expect(applyPerfCaps(values, { perf: 'full' }).capped).toEqual({});
+    });
+
+    it('names odds bands', () => {
+        expect([95, 80, 64, 50, 40, 25, 19, 0].map(oddsBand)).toEqual(['Very likely', 'Very likely', 'Likely', 'Even odds', 'Even odds', 'Unlikely', 'Long shot', 'Long shot']);
+    });
+});

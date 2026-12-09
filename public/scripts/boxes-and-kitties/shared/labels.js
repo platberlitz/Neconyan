@@ -224,6 +224,20 @@ export function oddsLine(choice) {
     return `${Number(choice.chance) || 0}%, ${bandLabel(choice.band)}`;
 }
 
+export function oddsBandLabel(chance) {
+    const value = Number(chance) || 0;
+    if (value >= 80) return 'Very likely';
+    if (value >= 60) return 'Likely';
+    if (value >= 40) return 'Even odds';
+    if (value >= 20) return 'Unlikely';
+    return 'Long shot';
+}
+
+export function oddsFormula(choice) {
+    if (choice.kind === 'encounter' || choice.card?.noCheck) return '';
+    return `Roll ${Number(choice.chance) || 0} or under on d100`;
+}
+
 function signed(value, word) {
     const amount = Math.abs(Number(value) || 0);
     return `${word} ${value < 0 ? 'minus' : 'plus'} ${amount}`;

@@ -82,6 +82,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'DELETE /drafts/:id',
         'DELETE /notes/:id',
         'DELETE /scenarios/:id',
+        'DELETE /ui-profiles/:id',
         'GET /archive',
         'GET /archive/:id',
         'GET /archive/:id/export',
@@ -107,6 +108,8 @@ test('the router exposes exactly the reviewed route table', () => {
         'GET /scenarios/:id',
         'GET /scenarios/:id/export',
         'GET /settings',
+        'GET /ui-profiles',
+        'GET /ui-profiles/:id/export',
         'POST /archive/:id/remove',
         'POST /begin',
         'POST /campaigns/:id/advance',
@@ -126,10 +129,15 @@ test('the router exposes exactly the reviewed route table', () => {
         'POST /scenarios',
         'POST /scenarios/:id/copy',
         'POST /scenarios/import',
+        'POST /ui-profiles',
+        'POST /ui-profiles/import',
+        'POST /ui/reset',
         'PUT /campaigns/:id/table',
         'PUT /drafts/:id',
         'PUT /scenarios/:id',
         'PUT /settings',
+        'PUT /ui',
+        'PUT /ui-profiles/:id',
     ]);
     for (const route of routeTableFromRouter()) {
         assert.doesNotMatch(route, FORBIDDEN_ROUTE_WORDS, route);

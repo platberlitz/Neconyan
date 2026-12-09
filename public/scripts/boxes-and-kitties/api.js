@@ -67,6 +67,11 @@ function notePath(id) {
     return `/notes/${id}`;
 }
 
+function uiProfilePath(id, suffix = '') {
+    if (!isCampaignId(id)) throw new BkRequestError(400, 'bad_id', 'That look id is not valid.');
+    return `/ui-profiles/${id}${suffix}`;
+}
+
 function archivePath(id, suffix = '') {
     if (!isCampaignId(id)) throw new BkRequestError(400, 'bad_id', 'That campaign id is not valid.');
     return `/archive/${id}${suffix}`;
@@ -105,6 +110,15 @@ export function createApi({ signal } = {}) {
         overview: () => request('GET', '/overview'),
         rules: () => request('GET', '/rules'),
         settings: () => request('GET', '/settings'),
+        putUi: (revision, ui) => request('PUT', '/ui', { revision, ui }),
+        resetUi: (revision, group) => request('POST', '/ui/reset', group ? { revision, group } : { revision }),
+        uiProfiles: () => request('GET', '/ui-profiles'),
+        createUiProfile: (name, ui) => request('POST', '/ui-profiles', { name, ui }),
+        updateUiProfile: (id, body) => request('PUT', uiProfilePath(id), body),
+        deleteUiProfile: id => request('DELETE', uiProfilePath(id)),
+        importUiProfile: file => request('POST', '/ui-profiles/import', file),
+        uiProfile: id => request('GET', uiProfilePath(id, '/export')),
+        uiProfileExportUrl: id => `${BASE}${uiProfilePath(id, '/export')}`,
         begin: body => request('POST', '/begin', body),
         genres: () => request('GET', '/genres'),
         scenarios: () => request('GET', '/scenarios'),

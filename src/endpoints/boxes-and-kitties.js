@@ -122,6 +122,7 @@ const stancesShape = value => isPlainObject(value)
     && Object.entries(value).every(([key, stance]) => /^[a-z][a-z0-9-]{0,23}$/.test(key) && word(stance));
 
 const GENRE_ID = value => typeof value === 'string' && /^[a-z][a-z0-9-]{1,39}$/.test(value);
+const SETTINGS_REVISION = { required: true, check: value => Number.isInteger(value) && value >= 0, code: 'bad_revision' };
 const REVISION = { required: true, check: value => Number.isInteger(value) && value >= 1, code: 'bad_revision' };
 
 const premiseShape = closed({
@@ -228,8 +229,24 @@ export const SCHEMAS = Object.freeze({
         art: { check: isAssetChoice },
     }),
     settings: closed({
-        revision: { required: true, check: value => Number.isInteger(value) && value >= 0, code: 'bad_revision' },
+        revision: SETTINGS_REVISION,
         patch: { required: true, check: nested(settingsPatch) },
+    }),
+    ui: closed({
+        revision: SETTINGS_REVISION,
+        ui: { required: true, check: isPlainObject, code: 'bad_ui_value' },
+    }),
+    uiReset: closed({
+        revision: SETTINGS_REVISION,
+        group: { check: value => value === null || (typeof value === 'string' && value.length <= 20), code: 'bad_ui_value' },
+    }),
+    uiProfile: closed({
+        name: { required: true, check: isString(200), code: 'bad_ui_profile' },
+        ui: { required: true, check: isPlainObject, code: 'bad_ui_value' },
+    }),
+    uiProfileUpdate: closed({
+        name: { check: isString(200), code: 'bad_ui_profile' },
+        ui: { check: isPlainObject, code: 'bad_ui_value' },
     }),
     remove: closed({
         confirm: { required: true, check: isString(400), code: 'confirm_mismatch' },
@@ -336,6 +353,47 @@ router.get('/settings', route(QUERIES.none, async (request, response) => {
 router.put('/settings', route(QUERIES.none, async (request, response) => {
     const body = SCHEMAS.settings(request.body);
     response.json(await bk.putSettings(accountRoot(request), body));
+}));
+
+// Table Studio: the look lives in the feature's own settings file, never in
+// the main app settings.
+router.put('/ui', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.ui(request.body);
+    response.json(await bk.putUi(accountRoot(request), body));
+}));
+
+router.post('/ui/reset', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.uiReset(request.body);
+    response.json(await bk.resetUi(accountRoot(request), body));
+}));
+
+router.get('/ui-profiles', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.listUiProfiles(accountRoot(request)));
+}));
+
+router.post('/ui-profiles', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.uiProfile(request.body);
+    sendResult(response, await bk.createUiProfile(accountRoot(request), body));
+}));
+
+router.post('/ui-profiles/import', route(QUERIES.none, async (request, response) => {
+    sendResult(response, await bk.importUiProfile(accountRoot(request), request.body));
+}));
+
+router.put('/ui-profiles/:id', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.uiProfileUpdate(request.body);
+    response.json(await bk.updateUiProfile(accountRoot(request), request.params.id, body));
+}));
+
+router.delete('/ui-profiles/:id', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.deleteUiProfile(accountRoot(request), request.params.id));
+}));
+
+router.get('/ui-profiles/:id/export', route(QUERIES.none, async (request, response) => {
+    const file = await bk.exportUiProfile(accountRoot(request), request.params.id);
+    const name = file.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'look';
+    response.setHeader('Content-Disposition', `attachment; filename="${name}.bk-look.json"`);
+    response.json(file);
 }));
 
 router.get('/gms', route(QUERIES.none, async (request, response) => {
@@ -617,6 +675,14 @@ export const ROUTE_TABLE = Object.freeze([
     'GET /rules',
     'GET /settings',
     'PUT /settings',
+    'PUT /ui',
+    'POST /ui/reset',
+    'GET /ui-profiles',
+    'POST /ui-profiles',
+    'POST /ui-profiles/import',
+    'PUT /ui-profiles/:id',
+    'DELETE /ui-profiles/:id',
+    'GET /ui-profiles/:id/export',
     'GET /gms',
     'POST /gms',
     'GET /gms/:gmId',

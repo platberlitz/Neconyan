@@ -1,0 +1,539 @@
+import { POPUP_TYPE, callGenericPopup } from '../../popup.js';
+import { button, clear, h, icon, sectionTitle } from '../ui.js';
+import { plaque } from '../components/plaque.js';
+import { tray } from '../components/tray.js';
+import { secondWinds } from '../components/sheet.js';
+import {
+    PRESET_LABELS,
+    UI_FIELDS,
+    UI_GROUPS,
+    UI_PRESETS,
+    UI_PROFILE_LIMIT,
+    UI_PROFILE_NAME_MAX,
+    UI_SCHEMA,
+    checkProfileName,
+    isCustomised,
+    overridesFor,
+    resetGroup,
+    resolveUi,
+    safeUi,
+} from '../shared/ui-schema.js';
+
+const SAVE_DELAY_MS = 400;
+
+const GROUP_LABELS = Object.freeze({
+    stage: 'Stage',
+    type: 'Type',
+    plaques: 'Plaques',
+    widgets: 'Widgets',
+    surface: 'Surface',
+});
+
+const PRESET_NOTES = Object.freeze({
+    'storybook-folio': 'The open book: scene plate above, sheet on the facing page.',
+    'visual-novel': 'A tall stage with the story in a dialogue box.',
+    'full-bleed': 'The scene fills the table behind a single column.',
+    'chronicle-book': 'One reading column with a small banner and numbered choices.',
+    'tactical-minimal': 'No ornaments, dense numbers, instant dice.',
+});
+
+const FIELD_LABELS = Object.freeze({
+    stage: {
+        height: 'Scene height',
+        fit: 'Picture fit',
+        scrim: 'Caption shade',
+        vignette: 'Vignette',
+        spriteScale: 'Character size',
+        spriteBias: 'Character side',
+        spriteBaseline: 'Character baseline',
+        portraitFrame: 'Portrait frame',
+        ornaments: 'Ornaments',
+    },
+    type: {
+        font: 'Story face',
+        size: 'Text size',
+        lineHeight: 'Line spacing',
+        measure: 'Line length',
+        voiceStyling: 'Voice styling',
+    },
+    plaques: {
+        layout: 'Choice layout',
+        stakes: 'Stakes',
+        seal: 'Seal',
+        odds: 'Odds readout',
+        diceTheatre: 'Dice theatre',
+        speech: 'Spoken line control',
+    },
+    widgets: {
+        vitals: 'Health and Resolve',
+        secondWinds: 'Second Winds',
+        clocks: 'Clocks',
+        people: 'People',
+        persona: 'Persona badge',
+        sceneTags: 'Scene tags',
+        rerollCounter: 'Reroll counter',
+        statuses: 'Conditions',
+    },
+    surface: {
+        tint: 'Page tint',
+        tintStrength: 'Tint strength',
+        density: 'Density',
+        corners: 'Corners',
+        shadow: 'Shadow',
+        genreAtmosphere: 'Genre atmosphere',
+        grain: 'Paper grain',
+    },
+});
+
+const VALUE_LABELS = Object.freeze({
+    'smart-centre': 'Smart centre',
+    'storybook-serif': 'Storybook Serif',
+    'crisp-sans': 'Crisp Sans',
+    follow: 'Follow app',
+    'exact-and-band': '64%, Hard',
+    'band-only': 'Likely',
+    'dice-formula': 'Roll 64 or under',
+    'animated-die': 'Animated die',
+    'crisp-stamp': 'Crisp stamp',
+    'two-column': 'Two columns',
+    tap: 'On tap',
+    off: 'Off',
+});
+
+const FIELD_NOTES = Object.freeze({
+    'widgets.rerollCounter': 'The reroll counter always stays in view or in the sheet.',
+    'plaques.layout': 'Two columns apply on wide screens only.',
+    'plaques.speech': 'Phones always keep the pill.',
+    'plaques.odds': 'The ruling card always shows the exact target.',
+});
+
+const SAMPLE_CHOICES = Object.freeze([
+    { id: 'sample-a', kind: 'act', text: 'Slip past the gate guard while the bell rings', skill: 'stealth', risk: 'moderate', chance: 64, band: 'hard', target: 64, stakes: ['harm'], reward: ['progress'] },
+    { id: 'sample-b', kind: 'act', text: 'Ask the ferryman what he saw last night', skill: 'persuade', risk: 'low', chance: 82, band: 'easy', target: 82, stakes: ['time'], reward: ['info'] },
+    { id: 'sample-c', kind: 'act', text: 'Climb the old bell tower in the rain', skill: 'athletics', risk: 'deadly', chance: 31, band: 'hard', target: 31, stakes: ['harm'], reward: ['loot'] },
+]);
+
+const SAMPLE_TURN = Object.freeze({ roll: 41, target: 64, skill: 'stealth', outcome: 'SUCCESS', effects: [] });
+
+function valueLabel(value) {
+    if (typeof value === 'boolean') return value ? 'On' : 'Off';
+    if (VALUE_LABELS[value]) return VALUE_LABELS[value];
+    const text = String(value).replace(/-/g, ' ');
+    return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function numberText(rule, value) {
+    if (rule.words?.includes(value)) return valueLabel(value);
+    return Number.isInteger(rule.step) ? String(value) : Number(value).toFixed(2);
+}
+
+export async function renderTableStudio({ api, look, perf = 'full', kittyless = false, signal, actions }) {
+    let current = look.get();
+    let ui = safeUi(current.device ?? current.ui);
+    let deviceOwn = Boolean(current.device);
+    let profiles = [];
+    let saveTimer = 0;
+    let saving = Promise.resolve();
+
+    const status = h('p', { class: 'bk-quiet bk-studio-status', role: 'status', 'aria-live': 'polite' });
+    const lookName = h('strong', { class: 'bk-studio-look-name' });
+    const presets = h('div', { class: 'bk-studio-presets', role: 'group', 'aria-label': 'Layout' });
+    const groups = h('div', { class: 'bk-studio-groups' });
+    const looks = h('div', { class: 'bk-studio-looks' });
+    const previewBox = h('div', { class: 'bk-studio-preview', 'aria-label': 'Preview', role: 'region' });
+    const deviceSwitch = button('This device uses its own look', {
+        iconName: 'fa-mobile-screen',
+        className: 'bk-studio-device',
+        'aria-pressed': deviceOwn ? 'true' : 'false',
+        onclick: () => toggleDevice(),
+    });
+    const fileInput = h('input', {
+        type: 'file',
+        accept: '.json,application/json',
+        class: 'bk-studio-file',
+        hidden: true,
+        'aria-hidden': 'true',
+        tabindex: '-1',
+        onchange: event => void importFile(event.target.files?.[0]),
+    });
+
+    const element = h('section', { class: 'bk-studio', 'aria-labelledby': 'bk-studio-title' }, [
+        h('header', { class: 'bk-studio-top' }, [
+            button('Back', { iconName: 'fa-arrow-left', className: 'bk-studio-back', onclick: () => leave() }),
+            h('div', { class: 'bk-studio-heading' }, [
+                h('h1', { id: 'bk-studio-title', class: 'bk-heading', text: 'Table Studio' }),
+                lookName,
+            ]),
+        ]),
+        h('div', { class: 'bk-studio-body' }, [
+            h('div', { class: 'bk-studio-preview-holder' }, [previewBox]),
+            h('div', { class: 'bk-studio-controls' }, [
+                status,
+                h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'layout' } }, [
+                    h('div', { class: 'bk-studio-group-head' }, [
+                        sectionTitle('Layout'),
+                        button('Reset all', { iconName: 'fa-rotate-left', className: 'bk-studio-reset-all', onclick: () => void resetAll() }),
+                    ]),
+                    presets,
+                    deviceSwitch,
+                ]),
+                groups,
+                looks,
+            ]),
+        ]),
+        fileInput,
+    ]);
+
+    function say(text) {
+        status.textContent = text;
+    }
+
+    function drawn() {
+        return look.get().drawn || { values: resolveUi(ui), capped: {} };
+    }
+
+    function apply(next, { save = true } = {}) {
+        ui = safeUi(next);
+        if (deviceOwn) look.draw({ device: ui });
+        else look.draw({ ui });
+        render();
+        if (save && !deviceOwn) queueSave();
+    }
+
+    function change(group, key, value) {
+        const values = resolveUi(ui);
+        values[group] = { ...values[group], [key]: value };
+        apply({ schema: UI_SCHEMA, preset: ui.preset, profileId: null, overrides: overridesFor(ui.preset, values) });
+    }
+
+    function queueSave() {
+        window.clearTimeout(saveTimer);
+        say('Saving...');
+        saveTimer = window.setTimeout(() => {
+            saving = saving.then(() => save()).catch(() => undefined);
+        }, SAVE_DELAY_MS);
+    }
+
+    async function save() {
+        const state = look.get();
+        try {
+            const settings = await api.putUi(state.revision, ui);
+            look.adopt(settings);
+            say('Saved.');
+        } catch (error) {
+            if (error?.name === 'AbortError') return;
+            if (error?.code === 'settings_conflict' && error.data?.settings) {
+                look.adopt(error.data.settings);
+                ui = safeUi(look.get().ui);
+                render();
+                say('Your look changed on another device. Showing the latest.');
+                return;
+            }
+            say(error?.message || 'That look could not be saved.');
+        }
+    }
+
+    async function flush() {
+        if (saveTimer) {
+            window.clearTimeout(saveTimer);
+            saveTimer = 0;
+            if (!deviceOwn && status.textContent === 'Saving...') saving = saving.then(() => save()).catch(() => undefined);
+        }
+        await saving;
+    }
+
+    async function leave() {
+        await flush();
+        actions.back?.();
+    }
+
+    function toggleDevice() {
+        deviceOwn = !deviceOwn;
+        deviceSwitch.setAttribute('aria-pressed', deviceOwn ? 'true' : 'false');
+        if (deviceOwn) {
+            look.draw({ device: ui });
+            say('This device now keeps its own look.');
+        } else {
+            look.draw({ device: null });
+            ui = safeUi(look.get().ui);
+            say('This device follows your account look again.');
+        }
+        render();
+    }
+
+    async function resetAll() {
+        const ok = await actions.confirm?.({ title: 'Reset the whole look?', text: `Every group goes back to ${PRESET_LABELS['storybook-folio']}.`, ok: 'Reset' });
+        if (ok === false) return;
+        apply(resetGroup(ui, null));
+        say('Look reset.');
+    }
+
+    function presetButtons() {
+        clear(presets);
+        for (const id of UI_PRESETS) {
+            presets.append(h('button', {
+                type: 'button',
+                class: 'bk-studio-preset',
+                dataset: { bkPreset: id },
+                'aria-pressed': ui.preset === id ? 'true' : 'false',
+                onclick: () => apply({ schema: UI_SCHEMA, preset: id, profileId: null, overrides: {} }),
+            }, [
+                h('span', { class: 'bk-studio-preset-swatch', 'aria-hidden': 'true' }, [h('span'), h('span'), h('span')]),
+                h('strong', { text: PRESET_LABELS[id] }),
+                h('span', { class: 'bk-quiet', text: PRESET_NOTES[id] }),
+            ]));
+        }
+    }
+
+    function choiceField(group, key, rule, value) {
+        return h('div', { class: 'bk-studio-segments', role: 'group', 'aria-label': FIELD_LABELS[group][key] }, rule.values.map(option => h('button', {
+            type: 'button',
+            class: 'bk-studio-segment',
+            dataset: { bkValue: String(option) },
+            'aria-pressed': option === value ? 'true' : 'false',
+            onclick: () => change(group, key, option),
+        }, [valueLabel(option)])));
+    }
+
+    function numberField(group, key, rule, value) {
+        const word = rule.words?.includes(value);
+        const output = h('output', { class: 'bk-studio-number', text: numberText(rule, value) });
+        const slider = h('input', {
+            type: 'range',
+            class: 'bk-studio-range',
+            min: String(rule.min),
+            max: String(rule.max),
+            step: String(rule.step),
+            value: String(word ? rule.min : value),
+            disabled: word,
+            'aria-label': FIELD_LABELS[group][key],
+            oninput: event => { output.textContent = numberText(rule, Number(event.target.value)); },
+            onchange: event => change(group, key, Number(event.target.value)),
+        });
+        const parts = [slider, output];
+        if (rule.words?.length) {
+            parts.unshift(h('button', {
+                type: 'button',
+                class: 'bk-studio-segment bk-studio-word',
+                'aria-pressed': word ? 'true' : 'false',
+                onclick: () => change(group, key, word ? Math.round((rule.min + rule.max) / 2) : rule.words[0]),
+            }, [valueLabel(rule.words[0])]));
+        }
+        return h('div', { class: 'bk-studio-slider' }, parts);
+    }
+
+    function flagField(group, key, value) {
+        return h('button', {
+            type: 'button',
+            class: 'bk-studio-flag',
+            role: 'switch',
+            'aria-checked': value ? 'true' : 'false',
+            'aria-label': FIELD_LABELS[group][key],
+            onclick: () => change(group, key, !value),
+        }, [h('span', { class: 'bk-studio-flag-knob', 'aria-hidden': 'true' }), h('span', { text: value ? 'On' : 'Off' })]);
+    }
+
+    function field(group, key, rule, value, capped) {
+        const id = `${group}.${key}`;
+        const control = rule.kind === 'choice'
+            ? choiceField(group, key, rule, value)
+            : rule.kind === 'number' ? numberField(group, key, rule, value) : flagField(group, key, value);
+        const note = capped[id] || FIELD_NOTES[id];
+        return h('div', { class: 'bk-studio-field', dataset: { bkField: id, bkCapped: capped[id] ? 'true' : 'false' } }, [
+            h('span', { class: 'bk-studio-label', text: FIELD_LABELS[group][key] }),
+            control,
+            note ? h('p', { class: 'bk-quiet bk-studio-note', text: note }) : null,
+        ]);
+    }
+
+    function groupSections() {
+        clear(groups);
+        const values = resolveUi(ui);
+        const capped = drawn().capped || {};
+        for (const group of UI_GROUPS) {
+            const changed = Object.keys(ui.overrides?.[group] || {}).length > 0;
+            groups.append(h('section', { class: 'bk-studio-group', dataset: { bkGroup: group } }, [
+                h('div', { class: 'bk-studio-group-head' }, [
+                    sectionTitle(GROUP_LABELS[group]),
+                    button('Reset', {
+                        iconName: 'fa-rotate-left',
+                        className: 'bk-studio-reset',
+                        disabled: !changed,
+                        onclick: () => { apply(resetGroup(ui, group)); say(`${GROUP_LABELS[group]} reset.`); },
+                    }),
+                ]),
+                h('div', { class: 'bk-studio-fields' }, Object.entries(UI_FIELDS[group]).map(([key, rule]) => field(group, key, rule, values[group][key], capped))),
+            ]));
+        }
+    }
+
+    function drawPreview() {
+        const values = resolveUi(ui);
+        const next = h('div', { class: 'bk-studio-sample' }, [
+            h('div', { class: 'bk-strip bk-studio-strip', 'aria-label': 'At a glance' }, [
+                h('span', { class: 'bk-strip-vitals', dataset: { bkWidget: 'vitals', bkSurface: 'false' }, text: 'Health 9 of 12' }),
+                h('span', { class: 'bk-strip-clock', dataset: { bkWidget: 'clocks', bkSurface: 'false' }, text: 'Doom 2 of 6' }),
+                h('span', { class: 'bk-strip-reroll', dataset: { bkWidget: 'reroll-counter' }, text: '1 reroll left' }),
+            ]),
+            h('div', { class: 'bk-plate bk-studio-plate' }, [
+                h('div', { class: 'bk-stage-tint', 'aria-hidden': 'true' }),
+                h('div', { class: 'bk-stage-plate' }, [
+                    h('h2', { class: 'bk-scene-title', text: 'The Lantern Quay' }),
+                    h('p', { class: 'bk-scene-location', text: 'Harbour gate, after the last bell' }),
+                ]),
+                h('div', { class: 'bk-crest', 'aria-hidden': 'true' }, [h('div', { class: 'bk-crest-disc', dataset: { bkFrame: 'portrait' } }, [icon('fa-cat')])]),
+            ]),
+            h('div', { class: 'bk-narration bk-studio-narration' }, [
+                h('p', { text: 'Rain needles the quay. The gate guard stamps his boots and squints at the bell tower, where something small and quick is moving.' }),
+                h('p', { class: 'bk-voice', text: '\'Who goes there?\' he calls, too late and too loud.' }),
+            ]),
+            h('div', { class: 'bk-plaques', role: 'group', 'aria-label': 'Sample choices' }, SAMPLE_CHOICES.map(choice => plaque(choice, { state: 'rest' }))),
+            h('div', { class: 'bk-reroll-row' }, [button('Reroll choices', { iconName: 'fa-rotate', className: 'bk-reroll', disabled: true })]),
+            tray(SAMPLE_TURN),
+            h('div', { class: 'bk-studio-sheet' }, [secondWinds({ secondWinds: 2 }, 'standard', { secondWinds: 3 })]),
+        ]);
+        next.dataset.bkPreset = ui.preset;
+        next.dataset.bkFont = values.type.font;
+        clear(previewBox);
+        previewBox.append(next);
+    }
+
+    async function loadProfiles() {
+        try {
+            const result = await api.uiProfiles();
+            profiles = Array.isArray(result?.profiles) ? result.profiles : [];
+        } catch (error) {
+            if (error?.name !== 'AbortError') say(error?.message || 'Saved looks could not load.');
+        }
+    }
+
+    async function askName(title, value = '') {
+        const answer = await callGenericPopup(title, POPUP_TYPE.INPUT, value, { okButton: 'Save', cancelButton: 'Cancel', rows: 1 });
+        if (typeof answer !== 'string') return null;
+        try {
+            return checkProfileName(answer);
+        } catch (error) {
+            say(error.message);
+            return null;
+        }
+    }
+
+    async function saveLook() {
+        const name = await askName(`Name this look (up to ${UI_PROFILE_NAME_MAX} characters)`, PRESET_LABELS[ui.preset]);
+        if (!name) return;
+        try {
+            const result = await api.createUiProfile(name, ui);
+            profiles = result.profiles || profiles;
+            say(`Saved '${name}'.`);
+            renderLooks();
+        } catch (error) {
+            say(error?.message || 'That look could not be saved.');
+        }
+    }
+
+    async function useLook(profile) {
+        try {
+            const file = await api.uiProfile(profile.id);
+            apply({ ...safeUi(file.ui), profileId: profile.id });
+            say(`Using '${profile.name}'.`);
+        } catch (error) {
+            say(error?.message || 'That look could not load.');
+        }
+    }
+
+    async function renameLook(profile) {
+        const name = await askName('Rename this look', profile.name);
+        if (!name) return;
+        try {
+            const result = await api.updateUiProfile(profile.id, { name });
+            profiles = result.profiles || profiles;
+            renderLooks();
+            say(`Renamed to '${name}'.`);
+        } catch (error) {
+            say(error?.message || 'That look could not be renamed.');
+        }
+    }
+
+    async function deleteLook(profile) {
+        const ok = await actions.confirm?.({ title: `Delete '${profile.name}'?`, text: 'Your table keeps its current look.', ok: 'Delete' });
+        if (ok === false) return;
+        try {
+            const result = await api.deleteUiProfile(profile.id);
+            profiles = result.profiles || [];
+            if (result.settings) look.adopt(result.settings);
+            if (!deviceOwn) ui = safeUi(look.get().ui);
+            render();
+            say(`Deleted '${profile.name}'.`);
+        } catch (error) {
+            say(error?.message || 'That look could not be deleted.');
+        }
+    }
+
+    async function importFile(file) {
+        fileInput.value = '';
+        if (!file) return;
+        try {
+            const text = await file.text();
+            const result = await api.importUiProfile(JSON.parse(text));
+            profiles = result.profiles || profiles;
+            renderLooks();
+            say(`Imported '${result.profile?.name || 'look'}'.`);
+        } catch (error) {
+            say(error instanceof SyntaxError ? 'That file is not a Boxes & Kitties look.' : error?.message || 'That look could not be imported.');
+        }
+    }
+
+    function renderLooks() {
+        clear(looks);
+        const full = profiles.length >= UI_PROFILE_LIMIT;
+        const list = profiles.length
+            ? h('ul', { class: 'bk-studio-look-list' }, profiles.map(profile => h('li', { class: 'bk-studio-look', dataset: { bkProfile: profile.id, bkInUse: ui.profileId === profile.id ? 'true' : 'false' } }, [
+                h('div', { class: 'bk-studio-look-text' }, [
+                    h('strong', { text: profile.name }),
+                    h('span', { class: 'bk-quiet', text: PRESET_LABELS[profile.preset] || '' }),
+                ]),
+                h('div', { class: 'bk-studio-look-actions' }, [
+                    button('Use', { iconName: 'fa-check', className: 'bk-studio-use', onclick: () => void useLook(profile) }),
+                    button('Rename', { iconName: 'fa-pen', className: 'bk-studio-rename', 'aria-label': `Rename ${profile.name}`, onclick: () => void renameLook(profile) }),
+                    h('a', {
+                        class: 'menu_button bk-button bk-studio-export',
+                        href: api.uiProfileExportUrl(profile.id),
+                        download: '',
+                        'aria-label': `Export ${profile.name}`,
+                    }, [icon('fa-file-export'), h('span', { text: 'Export' })]),
+                    button('Delete', { iconName: 'fa-trash-can', className: 'bk-studio-delete', 'aria-label': `Delete ${profile.name}`, onclick: () => void deleteLook(profile) }),
+                ]),
+            ])))
+            : h('p', { class: 'bk-quiet', text: 'No saved looks yet.' });
+        looks.append(
+            h('div', { class: 'bk-studio-group-head' }, [
+                sectionTitle('Saved looks'),
+                h('span', { class: 'bk-quiet bk-studio-count', text: `${profiles.length} of ${UI_PROFILE_LIMIT}` }),
+            ]),
+            list,
+            h('div', { class: 'bk-studio-look-tools' }, [
+                button('Save this look', { variant: 'menu', iconName: 'fa-floppy-disk', className: 'bk-studio-save', disabled: full, onclick: () => void saveLook() }),
+                button('Import a look', { iconName: 'fa-file-import', className: 'bk-studio-import', disabled: full, onclick: () => fileInput.click() }),
+            ]),
+            full ? h('p', { class: 'bk-quiet', text: `You can keep ${UI_PROFILE_LIMIT} looks. Delete one to save another.` }) : null,
+        );
+    }
+
+    function render() {
+        const name = PRESET_LABELS[ui.preset] || PRESET_LABELS['storybook-folio'];
+        lookName.textContent = isCustomised(ui) ? `${name} (customised)` : name;
+        presetButtons();
+        groupSections();
+        drawPreview();
+        renderLooks();
+    }
+
+    signal?.addEventListener('abort', () => window.clearTimeout(saveTimer), { once: true });
+    await loadProfiles();
+    render();
+    if (perf === 'lite' && ui.preset === 'storybook-folio' && !isCustomised(ui)) {
+        say(`This device runs Boxes & Kitties in Lite. ${PRESET_LABELS['tactical-minimal']} is the lightest look.`);
+    }
+    element.dataset.bkKittyless = kittyless ? 'true' : 'false';
+    return element;
+}

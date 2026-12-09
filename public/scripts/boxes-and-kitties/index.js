@@ -3,12 +3,12 @@ import { registerBackgroundMemoryHandler } from '../background-memory-saver.js';
 import { POPUP_RESULT, POPUP_TYPE, callGenericPopup } from '../popup.js';
 import { createApi } from './api.js';
 import { resolvePerf } from './perf.js';
-import { button, clear, h, heading, icon } from './ui.js';
+import { applyLook, button, clear, h, heading, icon, lookCss } from './ui.js';
 import { renderHall } from './views/hall.js';
 import { cleanRoute, isCampaignId } from './shared/ids.js';
-import { craftFor } from './shared/ui-schema.js';
+import { UI_DEVICE_STORAGE_KEY, craftFor } from './shared/craft.js';
 
-const STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties.css?v=20261210-bk-persona';
+const STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties.css?v=20261210-bk-studio';
 const PHONE_QUERY = '(max-width: 768px)';
 const GENRE_HUES = Object.freeze({
     'cosmic-horror': 262,
@@ -58,10 +58,90 @@ function ensureStyles() {
 }
 
 function setUiVars(genre) {
+    if (session) session.genre = genre;
+    writeUiVars(session, genre);
+}
+
+function writeUiVars(state, genre = state?.genre ?? '') {
     const vars = document.getElementById('bk-ui-vars');
     if (!vars) return;
     const hue = GENRE_HUES[genre];
+    const look = state?.look?.drawn;
+    if (look) {
+        vars.textContent = lookCss(look.values, look.preset, Number.isFinite(hue) ? hue : null);
+        return;
+    }
     vars.textContent = Number.isFinite(hue) ? `#bk-root { --bk-genre-hue: ${hue}; }` : '';
+}
+
+function readDeviceLook() {
+    try {
+        const stored = JSON.parse(localStorage.getItem(UI_DEVICE_STORAGE_KEY) || 'null');
+        return stored && typeof stored === 'object' && stored.ui ? stored.ui : null;
+    } catch {
+        return null;
+    }
+}
+
+function reducedMotion() {
+    return document.body.classList.contains('reduced-motion') || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+// Draw order (section 8.16.9): hard locks have no key, then reduced motion and
+// device performance caps, then the player's look, then the preset.
+function drawLook(state) {
+    const schema = state.look.schema;
+    if (!schema) return;
+    const ui = schema.safeUi(state.look.device ?? state.look.ui);
+    const { values, capped } = schema.applyPerfCaps(schema.resolveUi(ui), {
+        perf: state.root.dataset.bkPerf,
+        reducedMotion: reducedMotion(),
+        phone: state.root.dataset.bkDevice === 'phone',
+    });
+    state.look.drawn = { preset: ui.preset, values, capped };
+    applyLook(state.root, values, ui.preset);
+    writeUiVars(state);
+}
+
+async function loadLook(state) {
+    try {
+        const [schema, settings] = await Promise.all([
+            import('./shared/ui-schema.js'),
+            state.api.settings().catch(() => null),
+        ]);
+        state.look.schema = schema;
+        state.look.revision = settings?.revision ?? 0;
+        state.look.ui = schema.safeUi(settings?.ui);
+        const device = readDeviceLook();
+        state.look.device = device ? schema.safeUi(device) : null;
+        drawLook(state);
+    } catch (error) {
+        if (error?.name !== 'AbortError') console.warn('Boxes & Kitties look did not load.', error);
+    }
+}
+
+// Table Studio saves through here so every view redraws from one place.
+function lookControls(state) {
+    return {
+        get: () => ({ ...state.look }),
+        draw: ({ ui, device }) => {
+            if (device !== undefined) state.look.device = device;
+            if (ui !== undefined) state.look.ui = ui;
+            try {
+                if (state.look.device) localStorage.setItem(UI_DEVICE_STORAGE_KEY, JSON.stringify({ ui: state.look.device }));
+                else localStorage.removeItem(UI_DEVICE_STORAGE_KEY);
+            } catch {
+                /* Private windows can refuse storage; the look still draws for this visit. */
+            }
+            drawLook(state);
+            return state.look.drawn;
+        },
+        adopt: settings => {
+            state.look.revision = settings.revision;
+            state.look.ui = state.look.schema.safeUi(settings.ui);
+            drawLook(state);
+        },
+    };
 }
 
 function skeleton() {
@@ -114,8 +194,8 @@ function leaveMode() {
 function syncRootState(root) {
     const html = document.documentElement;
     root.dataset.bkCraft = craftFor({ shellStyle: html.dataset.sbTheme || '', kittyless: isKittyless() });
-    root.dataset.bkLayout = window.matchMedia(PHONE_QUERY).matches ? 'phone' : 'desktop';
-    root.dataset.bkOrnaments = isKittyless() ? 'diamond' : 'paw';
+    root.dataset.bkDevice = window.matchMedia(PHONE_QUERY).matches ? 'phone' : 'desktop';
+    root.dataset.bkMotif = isKittyless() ? 'diamond' : 'paw';
 }
 
 function createSession() {
@@ -128,7 +208,7 @@ function createSession() {
         class: 'bk-root',
         role: 'application',
         'aria-label': 'Boxes & Kitties',
-        dataset: { bkView: 'hall', bkPerf: resolvePerf(), bkFont: 'book', bkDensity: 'comfortable', bkPlaques: 'full', bkOdds: 'shown' },
+        dataset: { bkView: 'hall', bkPerf: resolvePerf(), bkLayout: 'storybook-folio' },
     });
     const state = {
         controller,
@@ -141,10 +221,15 @@ function createSession() {
         generation: 0,
         cleanup: [],
         current: null,
+        genre: '',
+        look: { schema: null, revision: 0, ui: null, device: null, drawn: null },
     };
 
     const media = window.matchMedia(PHONE_QUERY);
-    const onMedia = () => syncRootState(root);
+    const onMedia = () => {
+        syncRootState(root);
+        drawLook(state);
+    };
     media.addEventListener('change', onMedia);
     state.cleanup.push(() => media.removeEventListener('change', onMedia));
 
@@ -238,6 +323,7 @@ function showHall(state) {
                 close: () => leaveMode(),
                 openCampaign: id => void openCampaign(state, id),
                 openChronicle: id => void openChronicle(state, id),
+                studio: () => void showStudio(state, {}),
             },
         }));
     });
@@ -348,6 +434,7 @@ async function showTable(state, view) {
             back: () => void showHall(state),
             sealed: id => void showEnding(state, id),
             confirm: confirmDialog,
+            studio: () => void showStudio(state, { campaignId: view.id }),
         },
     });
     show(state, 'table', table.element, { campaignId: view.id });
@@ -406,6 +493,27 @@ function openChronicle(state, id, known = null) {
     });
 }
 
+function showStudio(state, from) {
+    return load(state, async isCurrent => {
+        const { renderTableStudio } = await import('./views/table-studio.js');
+        if (!state.look.schema) await loadLook(state);
+        if (!isCurrent()) return;
+        const studio = await renderTableStudio({
+            api: state.api,
+            look: lookControls(state),
+            perf: state.root.dataset.bkPerf,
+            kittyless: isKittyless(),
+            signal: state.signal,
+            actions: {
+                back: () => void (from.campaignId ? openCampaign(state, from.campaignId) : showHall(state)),
+                confirm: confirmDialog,
+            },
+        });
+        if (!isCurrent()) return;
+        show(state, 'studio', studio);
+    });
+}
+
 function route(state, value) {
     const { campaign, chronicle } = cleanRoute(value);
     if (campaign && isCampaignId(campaign)) return openCampaign(state, campaign);
@@ -427,11 +535,13 @@ export async function open(options = {}) {
     document.body.classList.add('bk-open');
     if (state.sheld) state.sheld.inert = true;
 
+    const look = loadLook(state);
     try {
         await ensureStyles();
     } catch (error) {
         console.warn('Boxes & Kitties styles did not load.', error);
     }
+    await look;
     if (session !== state) return false;
     void route(state, options.route);
     return true;

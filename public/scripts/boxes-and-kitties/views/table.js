@@ -13,6 +13,7 @@ import {
     clockLine,
     rerollLabel,
     rulingSummary,
+    statusLabel,
     tierLabel,
 } from '../shared/labels.js';
 
@@ -55,16 +56,24 @@ function writingNote(text) {
 
 function compactVitals(view) {
     const sheet = view.state.sheet;
-    const health = `Health ${Number(sheet.health?.now) || 0} of ${Number(sheet.health?.max) || 0}`;
-    return h('span', { class: 'bk-strip-vitals', text: health });
+    const now = Number(sheet.health?.now) || 0;
+    const max = Number(sheet.health?.max) || 0;
+    return h('span', {
+        class: 'bk-strip-vitals',
+        text: `Health ${now} of ${max}`,
+        dataset: { bkWidget: 'vitals', bkSurface: max > 0 && now <= max * 0.25 ? 'true' : 'false' },
+    });
 }
 
-/**
- * The table: stage, story, plaques and the character sheet for one campaign.
- */
+function clockUrgent(clock) {
+    const max = Number(clock?.max) || 0;
+    return max > 0 && (Number(clock?.now) || 0) >= max * 0.75;
+}
+
 export function createTable({ api, view: firstView, kittyless = false, setBusy, actions }) {
     let view = firstView;
     let pendingRuling = null;
+    let rolledShown = null;
     let lastSetKey = '';
     let confirmId = '';
     let sealed = false;
@@ -78,9 +87,18 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
     const announcer = h('p', { class: 'bk-announce', role: 'status', 'aria-live': 'polite' });
     const topTitle = h('strong', { class: 'bk-topbar-title' });
     const topMeta = h('span', { class: 'bk-topbar-meta' });
-    const topClocks = h('span', { class: 'bk-topbar-clocks' });
+    const topClocks = h('span', { class: 'bk-topbar-clocks', dataset: { bkWidget: 'clocks' } });
     const tierBadge = h('span', { class: 'bk-tier-badge' });
     const menu = h('div', { class: 'bk-menu', role: 'menu', hidden: true }, [
+        actions.studio ? button('Table Studio', {
+            iconName: 'fa-palette',
+            className: 'bk-menu-item bk-studio-open',
+            role: 'menuitem',
+            onclick: () => {
+                toggleMenu(false);
+                actions.studio();
+            },
+        }) : null,
         button('Forfeit this campaign', {
             iconName: 'fa-flag',
             className: 'bk-menu-item bk-forfeit',
@@ -284,6 +302,7 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
         topTitle.textContent = view.world?.title || view.title || 'Boxes & Kitties';
         topMeta.textContent = `Act ${Number(state.act) || 1} · Turn ${Number(state.turn) || 1}`;
         topClocks.textContent = clockLine('Doom', state.clocks?.doom);
+        topClocks.dataset.bkSurface = clockUrgent(state.clocks?.doom) ? 'true' : 'false';
         tierBadge.textContent = tierLabel(view.frozen?.tier, { kittyless });
         tierBadge.dataset.bkTier = view.frozen?.tier || '';
         stageTitle.textContent = state.scene?.title || view.world?.title || '';
@@ -317,10 +336,18 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
         const limits = view.frozen?.limits || {};
         const choosing = state.phase === 'awaiting-choice' || state.phase === 'rerolling';
         clear(strip);
+        const winds = Number(state.sheet?.secondWinds);
+        const statuses = Array.isArray(state.sheet?.statuses) ? state.sheet.statuses : [];
         strip.append(...[
             compactVitals(view),
-            h('span', { class: 'bk-strip-clock', text: clockLine('Doom', state.clocks?.doom) }),
-            choosing ? h('span', { class: 'bk-strip-reroll', text: rerollLabel(state.choices, { tier: view.frozen?.tier, rerollsPerTurn: limits.rerollsPerTurn ?? 1 }) }) : null,
+            h('span', {
+                class: 'bk-strip-clock',
+                text: clockLine('Doom', state.clocks?.doom),
+                dataset: { bkWidget: 'clocks', bkSurface: clockUrgent(state.clocks?.doom) ? 'true' : 'false' },
+            }),
+            Number.isFinite(winds) ? h('span', { class: 'bk-strip-winds', text: `Second Winds ${winds}`, dataset: { bkWidget: 'second-winds' } }) : null,
+            statuses.length ? h('span', { class: 'bk-strip-statuses', text: statuses.map(entry => entry?.label || statusLabel(entry?.id)).join(', '), dataset: { bkWidget: 'statuses' } }) : null,
+            choosing ? h('span', { class: 'bk-strip-reroll', text: rerollLabel(state.choices, { tier: view.frozen?.tier, rerollsPerTurn: limits.rerollsPerTurn ?? 1 }), dataset: { bkWidget: 'reroll-counter' } }) : null,
         ].filter(Boolean));
     }
 
@@ -335,7 +362,10 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
         }
         for (const turn of turns) story.append(turnEntry(turn, names));
         if (pendingRuling && !turns.some(turn => turn.n === pendingRuling.n)) {
-            story.append(h('article', { class: 'bk-entry is-pending' }, [tray(pendingRuling, names)]));
+            const ruling = tray(pendingRuling, names);
+            if (rolledShown !== pendingRuling.n) ruling.dataset.bkFresh = 'true';
+            rolledShown = pendingRuling.n;
+            story.append(h('article', { class: 'bk-entry is-pending' }, [ruling]));
         } else {
             pendingRuling = null;
         }

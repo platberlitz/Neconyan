@@ -131,6 +131,14 @@ export function notePath(root, id) {
     return inside(root, 'notes', `${assertCampaignId(id)}.json`);
 }
 
+export function uiProfilesDir(root) {
+    return inside(root, 'ui-profiles');
+}
+
+export function uiProfilePath(root, id) {
+    return inside(root, 'ui-profiles', `${assertCampaignId(id)}.json`);
+}
+
 export function recentPersonaPath(root) {
     return inside(root, 'recent-persona.json');
 }

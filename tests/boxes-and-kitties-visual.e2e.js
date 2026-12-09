@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import {
-    ROOT, beginCampaign, chooseBest, contrastProblems, layoutProblems, openAccount, openMode, screenshot,
+    ROOT, beginCampaign, chooseBest, contrastProblems, layoutProblems, openAccount, openMode, press, screenshot,
     tableState, useAccent, useTheme, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
 
@@ -28,6 +28,19 @@ async function playTurns(page, count, phone) {
         expect(state.view).toBe('table');
         if (state.offers || state.resume) return;
     }
+}
+
+const PRESETS = ['visual-novel', 'full-bleed', 'chronicle-book', 'tactical-minimal'];
+
+// Picks a Table Studio preset from the table menu and returns to the table.
+async function usePreset(page, phone, preset) {
+    await press(page, page.locator(`${ROOT} .bk-menu-button`), phone);
+    await press(page, page.locator(`${ROOT} .bk-menu .bk-studio-open`), phone);
+    await press(page, page.locator(`${ROOT} .bk-studio-preset[data-bk-preset='${preset}']`), phone);
+    await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', preset);
+    await press(page, page.locator(`${ROOT} .bk-studio-back`), phone);
+    await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
+    await waitForChoices(page);
 }
 
 async function checkTable(page) {
@@ -67,7 +80,16 @@ for (const device of ['desktop', 'phone']) {
                 await screenshot(page, info, `${device}-table-sheet-plum-dark`);
                 await page.locator(`${ROOT} .bk-tab[data-bk-tab='story']`).tap();
             }
+            // Every Table Studio preset holds the same contrast under the dark tone and the dark accent.
+            for (const preset of PRESETS) {
+                await usePreset(page, phone, preset);
+                await settleCssTransitions(page);
+                const problems = [...await contrastProblems(page), ...await layoutProblems(page)];
+                if (problems.length) failures.push(`${preset}: ${problems.join(', ')}`);
+                await screenshot(page, info, `${device}-table-${preset}-plum-dark`);
+            }
         } finally {
+            await usePreset(page, phone, 'storybook-folio');
             await useTheme(page, 'Neconyan Calico');
         }
         expect(failures).toEqual([]);

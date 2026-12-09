@@ -1,4 +1,4 @@
-import { autoPerf, normalisePerf, PERF_STORAGE_KEY } from './shared/ui-schema.js';
+import { autoPerf, normalisePerf, PERF_STORAGE_KEY } from './shared/craft.js';
 
 function storedPerf() {
     try {
