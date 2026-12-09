@@ -73,6 +73,46 @@ function nested(validator) {
     };
 }
 
+const isSmallInt = value => Number.isInteger(value) && value >= 0 && value <= 20;
+const word = isString(40);
+
+const riderShape = closed({
+    status: { required: true, check: word, code: 'bad_powers' },
+    rounds: { check: isSmallInt, code: 'bad_powers' },
+});
+
+const drawbackShape = closed({
+    kind: { required: true, check: word, code: 'bad_powers' },
+    note: { check: isString(160), code: 'bad_powers' },
+});
+
+// A drafted power is a wish, not a rule: the clamp rebuilds every card, so
+// this only keeps the shape small and closed.
+const powerCardShape = closed({
+    name: { check: isString(200), code: 'bad_powers' },
+    description: { check: isString(1000), code: 'bad_powers' },
+    domain: { check: word, code: 'bad_powers' },
+    kind: { check: word, code: 'bad_powers' },
+    skill: { check: word, code: 'bad_powers' },
+    band: { check: word, code: 'bad_powers' },
+    target: { check: word, code: 'bad_powers' },
+    range: { check: word, code: 'bad_powers' },
+    cost: { check: isSmallInt, code: 'bad_powers' },
+    cooldown: { check: isSmallInt, code: 'bad_powers' },
+    rider: { check: value => value === null || nested(riderShape)(value), code: 'bad_powers' },
+    drawback: { check: value => value === null || word(value) || nested(drawbackShape)(value), code: 'bad_powers' },
+});
+
+const powersShape = closed({
+    mode: { check: value => value === 'fit' || value === 'custom', code: 'bad_powers' },
+    text: { check: isString(2000), code: 'bad_powers' },
+    cards: { check: value => Array.isArray(value) && value.length <= 8 && value.every(card => nested(powerCardShape)(card)), code: 'bad_powers' },
+});
+
+const stancesShape = value => isPlainObject(value)
+    && Object.keys(value).length <= 3
+    && Object.entries(value).every(([key, stance]) => /^[a-z][a-z0-9-]{0,23}$/.test(key) && word(stance));
+
 export const SCHEMAS = Object.freeze({
     begin: closed({
         scenarioId: { required: true, check: value => typeof value === 'string' && BUNDLED_ID.test(value), code: 'unknown_scenario' },
@@ -80,11 +120,14 @@ export const SCHEMAS = Object.freeze({
         length: { check: value => typeof value === 'string' && Object.hasOwn(LENGTHS, value), code: 'bad_length' },
         character: { required: true, check: nested(characterShape), code: 'bad_character' },
         accept: { required: true, check: value => value === true, code: 'not_accepted' },
+        companion: { check: value => value === null || value === 'beau' || value === 'bella', code: 'bad_companion' },
+        powers: { check: value => value === null || nested(powersShape)(value), code: 'bad_powers' },
     }),
     choose: closed({
         seq: SEQ,
         choiceId: { required: true, check: isString(40), code: 'unknown_choice' },
         say: { check: value => value === null || typeof value === 'string', code: 'bad_say' },
+        stances: { check: stancesShape, code: 'bad_stance' },
     }),
     sayCheck: closed({
         seq: SEQ,
@@ -101,6 +144,10 @@ export const SCHEMAS = Object.freeze({
         confirm: { required: true, check: value => value === 'forfeit', code: 'bad_confirm' },
     }),
     resume: closed({ seq: SEQ }),
+    party: closed({
+        seq: SEQ,
+        active: { required: true, check: value => Array.isArray(value) && value.length <= 6 && value.every(isString(24)), code: 'bad_party' },
+    }),
     table: closed({
         seq: SEQ,
         voice: { check: isAssetChoice },
@@ -254,6 +301,12 @@ router.get('/campaigns/:id/stream', route(QUERIES.none, async (request, response
 
 router.post('/campaigns/:id/choose', playRoute(SCHEMAS.choose, bk.choose));
 
+router.get('/campaigns/:id/battle', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.getBattle(accountRoot(request), request.params.id));
+}));
+
+router.post('/campaigns/:id/party', playRoute(SCHEMAS.party, bk.setParty));
+
 router.post('/campaigns/:id/say-check', route(QUERIES.none, async (request, response) => {
     const body = SCHEMAS.sayCheck(request.body);
     await bk.getCampaign(accountRoot(request), request.params.id);
@@ -301,6 +354,8 @@ export const ROUTE_TABLE = Object.freeze([
     'GET /campaigns/:id/turns',
     'GET /campaigns/:id/stream',
     'POST /campaigns/:id/choose',
+    'GET /campaigns/:id/battle',
+    'POST /campaigns/:id/party',
     'POST /campaigns/:id/say-check',
     'POST /campaigns/:id/reroll',
     'POST /campaigns/:id/advance',

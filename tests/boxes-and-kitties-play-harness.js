@@ -6,6 +6,7 @@ import { buildCharacter } from '../src/boxes-and-kitties/rules/character.js';
 import { pickIndex, rollFor } from '../src/boxes-and-kitties/rules/dice.js';
 import { LANTERN_BELOW_WORLD } from '../src/boxes-and-kitties/content/the-lantern-below.js';
 import * as tm from '../src/boxes-and-kitties/rules/turn-machine.js';
+import { beginEvents, startEncounter } from '../src/boxes-and-kitties/rules/battle-flow.js';
 import { buildBatch, genesisHash } from '../src/boxes-and-kitties/store/events.js';
 import { reduceAll } from '../src/boxes-and-kitties/store/reducer.js';
 import { createInitialState } from '../src/boxes-and-kitties/store/state.js';
@@ -25,6 +26,7 @@ export function newGame({
     signatureId = 'forbidden-knowledge',
     genreId = 'cosmic-horror',
     campaignId = CAMPAIGN_ID,
+    party = null,
 } = {}) {
     const game = {
         campaignId,
@@ -39,6 +41,7 @@ export function newGame({
     const sheet = buildCharacter({ name: 'Pip', archetype }, tierId);
     const initial = createInitialState({ sheet, world, tierId, lengthId });
     let state = commit(null, [{ type: 'campaign.begun', turn: 0, data: { campaignId, state: initial } }], game);
+    if (party) state = commit(state, beginEvents(state, game, party), game);
     state = commit(state, tm.openingEvents(state, game), game);
     return { game, state };
 }
@@ -63,18 +66,93 @@ function best(choices, score) {
     return [...choices].sort((a, b) => score(b) - score(a) || a.id.localeCompare(b.id))[0];
 }
 
+/** The exploration set; the opt-in encounter rides beside it, so these players never start a battle. */
+export function exploring(state) {
+    return state.choices.offered;
+}
+
+/** Arena moves that only add a status are worth little once the foes already carry it. */
+function situationalValue(card, state) {
+    const effect = state.battle?.arena?.affordances?.find(item => item.id === card.situationalId)?.effect ?? {};
+    if (effect.harm) return 18;
+    if (!effect.status || effect.on === 'self') return 8;
+    const foes = Object.values(state.battle?.actors ?? {}).filter(actor => actor.side === 'foe' && !actor.out && !actor.downed);
+    const fresh = foes.some(foe => !foe.statuses.some(status => status.id === effect.status));
+    return fresh ? 12 : 2;
+}
+
+function heavyAtMe(state) {
+    return Object.values(state.battle?.intents ?? {}).some(intent => !intent.done && (intent.targetId === 'pc' || intent.area)
+        && (intent.band === 'heavy' || intent.band === 'deadly'));
+}
+
+function cardValue(choice, state) {
+    const card = choice.card || {};
+    const chance = (choice.chance ?? 100) / 100;
+    const pool = state.battle?.actors?.pc;
+    const low = pool && pool.hp / Math.max(1, pool.hpMax) < 0.35;
+    switch (card.type) {
+        case 'surrender': return 1000;
+        case 'objective': return 40 * chance;
+        case 'item': return low ? 60 : 1;
+        case 'combo': return 30 * chance;
+        case 'stabilise': return 25 * chance;
+        case 'power': return (card.harmBand ? 22 : 14) * chance;
+        case 'strike': return 20 * chance;
+        case 'situational': return situationalValue(card, state) * chance;
+        case 'coordinate': return 15 * chance;
+        case 'defend': return low || heavyAtMe(state) ? 18 : 6;
+        case 'retreat': return low && !(state.sheet.secondWinds > 0) ? 50 * chance : 0;
+        default: return 0;
+    }
+}
+
+/** Plays a battle round: the best card by a simple value of chance and kind. */
+export function battlePick(state) {
+    return { choiceId: best(state.choices.offered, choice => cardValue(choice, state)).id };
+}
+
+/** Starts a battle straight away, as if its encounter choice had been taken. */
+export function startBattle({ game, state }, encounterId) {
+    const start = startEncounter(state, game, { id: 'x', kind: 'encounter', encounterId }, { spoken: null, speechGuard: null });
+    return commit(state, start.events, game);
+}
+
+/**
+ * Plays the battle under way to its end. `pick` chooses each round's card;
+ * `onRound` sees every resolved round. Returns the state and the rounds played.
+ */
+export function playBattle({ game, state }, { pick = battlePick, onRound = null, maxRounds = 30 } = {}) {
+    let rounds = 0;
+    while (state.mode === 'battle' && state.status === 'active') {
+        if (rounds++ >= maxRounds) throw new Error('battle did not end');
+        const result = tm.choose(state, game, { seq: state.seq, ...pick(state, game) });
+        state = result.after;
+        if (onRound) onRound(result, state);
+        if (state.phase === 'narrating' && state.status === 'active') state = tm.turnJob(state, game).after;
+    }
+    return { state, rounds };
+}
+
 /** Players pick a choice id (or forfeit) from the offered set. */
 export const PLAYERS = Object.freeze({
     random(state, game) {
         if (rollFor(game.seed, game.campaignId, state.turn, 'surprise:2') === 100) return { forfeit: true };
-        const offered = state.choices.offered;
+        const offered = exploring(state);
         return { choiceId: offered[pickIndex(rollFor(game.seed, game.campaignId, state.turn, 'surprise:1'), offered.length)].id };
     },
     cautious(state) {
-        return { choiceId: best(state.choices.offered, choice => choice.chance).id };
+        return { choiceId: best(exploring(state), choice => choice.chance).id };
+    },
+    /** Greedy exploration that accepts every offered encounter and fights it out. */
+    fighter(state) {
+        if (state.mode === 'battle') return battlePick(state);
+        const encounter = state.choices.encounter;
+        if (encounter) return { choiceId: encounter.id };
+        return PLAYERS.greedy(state);
     },
     greedy(state) {
-        const offered = state.choices.offered;
+        const offered = exploring(state);
         const sheet = state.sheet;
         if (sheet.health.now / sheet.health.max < 0.35 || sheet.resolve.now / sheet.resolve.max < 0.35) {
             const recover = offered.filter(choice => choice.reward.includes('recover'));
@@ -101,7 +179,7 @@ export function playCampaign({ game, state }, player = PLAYERS.greedy, { advance
             }
             state = tm.choose(state, game, { seq: state.seq, choiceId: pick.choiceId }).after;
             if (state.status !== 'active') break;
-            state = tm.turnJob(state, game).after;
+            if (state.phase === 'narrating') state = tm.turnJob(state, game).after;
         } else if (state.phase === 'awaiting-advance') {
             state = tm.advance(state, game, { seq: state.seq, advanceId, rest }).after;
         } else {

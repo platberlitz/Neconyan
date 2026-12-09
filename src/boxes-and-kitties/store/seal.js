@@ -56,6 +56,22 @@ function summaryFor(state, resolvedTurns) {
     };
 }
 
+function chronicleParty(party) {
+    const members = party?.members ?? {};
+    const ids = [...(party?.active ?? []), ...(party?.reserve ?? [])];
+    return {
+        members: ids.filter(id => members[id]).map(id => ({
+            id,
+            name: members[id].name,
+            role: members[id].role,
+            injuries: members[id].injuries?.length ?? 0,
+            loyalty: members[id].loyalty,
+        })),
+        fallen: (party?.fallen ?? []).map(entry => ({ ...entry })),
+        parted: (party?.parted ?? []).map(entry => ({ ...entry })),
+    };
+}
+
 /**
  * Replays the whole log to recover every turn (state keeps only the last 30)
  * and builds the chronicle from what the log says, nothing else.
@@ -101,6 +117,9 @@ export function buildChronicle({ campaign, world, records, seedReveal }) {
         summary: summaryFor(state, resolvedTurns),
         opening: state.opening ? { text: state.opening.text, source: state.opening.source } : null,
         turns,
+        powers: (state.powers?.cards ?? []).map(card => ({ id: card.id, name: card.name, kind: card.kind, band: card.band, source: card.source })),
+        battles: (state.battles ?? []).map(battle => ({ ...battle })),
+        party: chronicleParty(state.party),
         epilogue: state.epilogue ? { text: state.epilogue.text, source: state.epilogue.source } : null,
         epitaph: state.epilogue?.epitaph ?? '',
         seal: {

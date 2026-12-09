@@ -24,6 +24,19 @@ export const EVENT_TYPES = Object.freeze([
     'epilogue.narrated',
     'campaign.sealed',
     'batch.end',
+    'powers.frozen',
+    'power.added',
+    'power.upgraded',
+    'ally.joined',
+    'ally.injured',
+    'ally.died',
+    'ally.deserted',
+    'party.changed',
+    'battle.started',
+    'battle.round-resolved',
+    'battle.actor-downed',
+    'battle.narrated',
+    'battle.ended',
 ]);
 
 const KNOWN = new Set(EVENT_TYPES);

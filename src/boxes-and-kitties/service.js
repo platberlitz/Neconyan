@@ -7,14 +7,17 @@ import fs from 'node:fs';
 import { GENRES, genreFor } from './content/genres.js';
 import { LANTERN_BELOW_SCENARIO, LANTERN_BELOW_WORLD } from './content/the-lantern-below.js';
 import { createJobRunner } from './jobs.js';
+import { beginEvents, battleSummaryLine } from './rules/battle-flow.js';
 import { canonicalJson, clone, sha256Hex } from './rules/canonical.js';
 import { buildCharacter, CharacterError } from './rules/character.js';
 import { JOB_ATTEMPTS, MAX_ACTIVE_CAMPAIGNS, SPEECH_MAX_CHARS } from './rules/constants.js';
+import { GM_MEMBER_IDS, partyChangeError } from './rules/party.js';
 import { PlayError } from './rules/play-error.js';
+import { budgetFor, clampPowerSheet, freezePowers } from './rules/powers.js';
 import { checkSay } from './rules/speech.js';
 import { ARCHETYPES, LENGTHS, RULES_TABLES, TIERS } from './rules/tables/v1.js';
 import * as tm from './rules/turn-machine.js';
-import { rulesTerms } from './rules/version.js';
+import { battleTerms, rulesTerms } from './rules/version.js';
 import { commitEvents, createCampaign, loadCampaign, readPersona, readWorld, saveVolatileState } from './store/campaign-store.js';
 import { crashPoint } from './store/crash-points.js';
 import { readJson, writeJsonAtomic } from './store/files.js';
@@ -252,7 +255,33 @@ export async function getCampaign(accountRoot, id) {
 
 export async function choose(accountRoot, id, body) {
     const { result, view, jobId } = await play(accountRoot, id, tm.choose, body);
-    return { status: 202, body: { seq: view.state.seq, ruling: result.ruling, duplicate: Boolean(result.duplicate), state: view.state, jobId } };
+    const extra = result.battle ? { battle: result.battle } : {};
+    return { status: 202, body: { seq: view.state.seq, ruling: result.ruling, duplicate: Boolean(result.duplicate), ...extra, state: view.state, jobId } };
+}
+
+function partyCommand(state, game, body) {
+    if (state.status !== 'active') throw new PlayError(409, 'campaign_sealed', 'That campaign has ended and is sealed.');
+    if (body.seq !== state.seq) throw new PlayError(409, 'stale_seq', 'The table moved on. Here is the latest state.');
+    if (state.mode === 'battle' || state.phase !== 'awaiting-advance') {
+        throw new PlayError(409, 'wrong_phase', 'The party can only change at an act break.');
+    }
+    const problem = partyChangeError(state.party, body.active);
+    if (problem) throw new PlayError(problem.status, problem.code, problem.message);
+    const same = canonicalJson(body.active) === canonicalJson(state.party.active);
+    return { events: same ? [] : [{ type: 'party.changed', turn: state.turn, data: { active: [...body.active] } }] };
+}
+
+export async function setParty(accountRoot, id, body) {
+    const { view } = await play(accountRoot, id, partyCommand, body);
+    return { status: 200, body: { seq: view.state.seq, state: view.state } };
+}
+
+export async function getBattle(accountRoot, id) {
+    const view = await getCampaign(accountRoot, id);
+    if (view.state.mode !== 'battle' || !view.state.battle) {
+        throw new PlayError(409, 'not_in_battle', 'There is no battle under way.');
+    }
+    return { seq: view.state.seq, battle: view.state.battle, choices: view.state.choices };
 }
 
 export async function reroll(accountRoot, id, body) {
@@ -343,6 +372,11 @@ export async function beginCampaign(accountRoot, body) {
     }
     const genre = genreFor(entry.scenario.genre);
     const signatureId = genre.mechanics?.signatureRule ?? 'none';
+    const companion = body.companion ?? null;
+    if (companion !== null && !GM_MEMBER_IDS.includes(companion)) {
+        throw new StoreError(400, 'bad_companion', 'Choose Beau or Bella to join you, or no one.');
+    }
+    const powers = freezePowers(clampPowerSheet(body.powers ?? null, budgetFor(tierId), { genreId: entry.scenario.genre }));
     const at = now();
     return withLock(accountLockKey(root), async () => {
         const register = readRegister(root) ?? emptyRegister();
@@ -361,7 +395,9 @@ export async function beginCampaign(accountRoot, body) {
             signature: signatureId,
             content: clone(entry.scenario.content),
             scenario: { id: entry.scenario.id, source: entry.scenario.source, hash: scenarioHash(entry.scenario) },
-            gm: { id: 'house-gm', kind: 'bundled', hash: null, asNpc: false },
+            gm: { id: 'house-gm', kind: 'bundled', hash: null, asNpc: Boolean(companion), companion },
+            battleRules: battleTerms(),
+            powersHash: powers.hash,
             persona: null,
             lore: null,
             webSearch: false,
@@ -378,7 +414,9 @@ export async function beginCampaign(accountRoot, body) {
         return withLock(campaignLockKey(root, created.id), () => {
             const loaded = { dir: created.dir, campaign: created.campaign, state: created.state };
             const game = gameFor(loaded, world, at);
-            const state = commitEvents(root, created.id, created.state, tm.openingEvents(created.state, game), { at, campaign: created.campaign });
+            const joined = beginEvents(created.state, game, { powers: body.powers ?? null, companion });
+            const opening = tm.openingEvents(tm.applyPreview(created.state, joined, at), game);
+            const state = commitEvents(root, created.id, created.state, [...joined, ...opening], { at, campaign: created.campaign });
             const view = viewOf(root, created.id, { ...loaded, state }, world);
             return { status: 201, body: { campaignId: created.id, state: view.state, campaign: view } };
         });
@@ -504,6 +542,20 @@ export function chronicleText(chronicle) {
         lines.push(`Turn ${turn.n}`);
         if (turn.narration) lines.push(turn.narration);
         if (turn.roll !== null && turn.roll !== undefined) lines.push(`Rolled ${turn.roll} vs ${turn.target}: ${turn.outcome}`);
+        lines.push('');
+    }
+    for (const battle of chronicle.battles ?? []) {
+        lines.push(battleSummaryLine(battle));
+    }
+    if (chronicle.battles?.length) lines.push('');
+    if (chronicle.party?.fallen?.length) {
+        lines.push('The Fallen');
+        for (const fallen of chronicle.party.fallen) lines.push(`${fallen.name}, turn ${fallen.turn}: ${fallen.cause}`);
+        lines.push('');
+    }
+    if (chronicle.party?.parted?.length) {
+        lines.push('Parted Ways');
+        for (const parted of chronicle.party.parted) lines.push(`${parted.name}, turn ${parted.turn}: ${parted.reason}`);
         lines.push('');
     }
     if (chronicle.ending) lines.push(`${chronicle.ending.title}: ${chronicle.ending.cause ?? ''}`.trim());

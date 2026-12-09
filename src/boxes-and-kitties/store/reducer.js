@@ -1,7 +1,9 @@
 import { RECENT_TURNS_KEPT, TRAINING_CAP } from '../rules/constants.js';
 import { clone } from '../rules/canonical.js';
 import { applyEffect } from '../rules/effects.js';
+import { changeParty, emptyParty, joinParty } from '../rules/party.js';
 import { intentKey } from '../rules/stakes.js';
+import { MAX_INJURIES } from '../rules/tables/battle-v1.js';
 import { isEventType } from './event-types.js';
 import { StoreError } from './paths.js';
 
@@ -27,7 +29,21 @@ function ensureShape(state) {
     state.counters ??= { criticalFailures: 0, criticalSuccesses: 0, rerollsUsed: 0, secondWindsUsed: 0, fallbackTurns: 0 };
     state.turns ??= [];
     state.turnSets ??= [];
+    state.mode ??= 'exploration';
+    state.battle ??= null;
+    state.battles ??= [];
+    state.party ??= emptyParty();
+    state.powers ??= null;
     return state;
+}
+
+function leaveParty(state, memberId) {
+    const party = state.party;
+    const member = party.members[memberId] ?? null;
+    party.active = party.active.filter(id => id !== memberId);
+    party.reserve = party.reserve.filter(id => id !== memberId);
+    delete party.members[memberId];
+    return member;
 }
 
 const HANDLERS = {
@@ -49,7 +65,12 @@ const HANDLERS = {
         state.choices.source = data.source ?? 'template';
         state.choices.finale = !!data.finale;
         state.choices.offered = clone(data.choices);
+        if (data.encounter) state.choices.encounter = clone(data.encounter);
+        else delete state.choices.encounter;
         state.turnSets.push({ set: data.set, source: state.choices.source, burned: false, choices: data.choices.map(brief) });
+        if (data.battleDeck && state.battle) {
+            state.battle.deck = clone(data.battleDeck);
+        }
         state.phase = 'awaiting-choice';
         state.pending = null;
         return state;
@@ -63,6 +84,10 @@ const HANDLERS = {
         const last = state.turnSets[state.turnSets.length - 1];
         if (last) {
             last.burned = true;
+        }
+        if (state.mode === 'battle' && state.battle) {
+            const burned = offered.filter(choice => choice.card?.type === 'situational').map(choice => choice.card.situationalId);
+            state.battle.deck.situationalBurned = [...new Set([...state.battle.deck.situationalBurned, ...burned])];
         }
         state.phase = 'rerolling';
         state.pending = { kind: 'reroll', jobId: null, failures: 0, attempt: 1 };
@@ -142,6 +167,7 @@ const HANDLERS = {
             effects: current.effects ?? [],
             narration: String(data.narration ?? ''),
             narrationSource: data.source ?? 'template',
+            ...(current.battle ? { battle: clone(current.battle) } : {}),
         });
         if (state.turns.length > RECENT_TURNS_KEPT) {
             state.turns.splice(0, state.turns.length - RECENT_TURNS_KEPT);
@@ -186,6 +212,139 @@ const HANDLERS = {
         }
         state.advance = null;
         state.lastAdvance = { act: data.act, advanceId: data.advanceId, rest: data.rest ?? 0 };
+        for (const member of Object.values(state.party.members)) {
+            member.downsThisAct = 0;
+        }
+        return state;
+    },
+    'powers.frozen'(state, data) {
+        state.powers = {
+            cards: clone(data.cards ?? []),
+            hash: data.powersHash ?? null,
+            budget: clone(data.budget ?? null),
+            notes: clone(data.notes ?? []),
+            earned: 0,
+        };
+        return state;
+    },
+    'power.added'(state, data) {
+        state.powers ??= { cards: [], hash: null, budget: null, notes: [], earned: 0 };
+        state.powers.cards.push(clone(data.card));
+        state.powers.earned += 1;
+        return state;
+    },
+    'power.upgraded'(state, data) {
+        const index = state.powers?.cards.findIndex(card => card.id === data.card?.id) ?? -1;
+        if (index !== -1) {
+            state.powers.cards[index] = clone(data.card);
+        }
+        return state;
+    },
+    'ally.joined'(state, data) {
+        state.party = joinParty(state.party, data.member);
+        return state;
+    },
+    'ally.injured'(state, data) {
+        const member = state.party.members[data.memberId];
+        if (member && member.injuries.length < MAX_INJURIES) {
+            member.injuries.push(clone(data.injury));
+        }
+        return state;
+    },
+    'ally.died'(state, data) {
+        const member = leaveParty(state, data.memberId);
+        if (member && !state.party.fallen.some(entry => entry.id === data.memberId)) {
+            state.party.fallen.push({
+                id: member.id,
+                name: member.name,
+                role: member.role,
+                gm: member.gm ?? null,
+                act: state.act,
+                turn: data.turn ?? state.turn,
+                encounterId: data.encounterId ?? null,
+                cause: String(data.cause ?? ''),
+            });
+        }
+        return state;
+    },
+    'ally.deserted'(state, data) {
+        const member = leaveParty(state, data.memberId);
+        if (member) {
+            state.party.parted.push({
+                id: member.id,
+                name: member.name,
+                role: member.role,
+                act: state.act,
+                turn: data.turn ?? state.turn,
+                reason: String(data.reason ?? ''),
+            });
+        }
+        return state;
+    },
+    'party.changed'(state, data) {
+        state.party = changeParty(state.party, data.active ?? []);
+        return state;
+    },
+    'battle.started'(state, data) {
+        state.mode = 'battle';
+        state.battle = clone(data.battle);
+        state.current = null;
+        state.pending = null;
+        return state;
+    },
+    'battle.round-resolved'(state, data) {
+        state.battle = clone(data.battle);
+        if (state.battle && typeof data.narration === 'string') {
+            state.battle.lastNarration = data.narration;
+        }
+        if (state.current) {
+            state.current.battleRound = data.round;
+        }
+        return state;
+    },
+    'battle.actor-downed'(state) {
+        return state;
+    },
+    'battle.narrated'(state, data) {
+        if (state.battle) {
+            state.battle.lastNarration = String(data.narration ?? '');
+        }
+        state.current = null;
+        state.pending = null;
+        return state;
+    },
+    'battle.ended'(state, data) {
+        const summary = {
+            encounterId: data.encounterId ?? state.battle?.encounterId ?? null,
+            name: data.name ?? state.battle?.name ?? '',
+            frame: data.frame ?? state.battle?.frame ?? 'fight',
+            result: data.result,
+            rounds: data.rounds,
+            turn: state.turn,
+            act: state.act,
+        };
+        state.battles.push(summary);
+        const turns = Number.isInteger(data.turns) && data.turns > 0 ? data.turns : 1;
+        state.clocks.extra.actTurns += turns;
+        for (const [id, delta] of Object.entries(data.loyalty ?? {})) {
+            const member = state.party.members[id];
+            if (member && Number.isInteger(delta)) {
+                member.loyalty = Math.min(10, Math.max(0, member.loyalty + delta));
+            }
+        }
+        for (const [id, downs] of Object.entries(data.downs ?? {})) {
+            const member = state.party.members[id];
+            if (member && Number.isInteger(downs)) {
+                member.downsThisAct = (member.downsThisAct ?? 0) + downs;
+            }
+        }
+        const narration = state.battle?.lastNarration ?? '';
+        state.mode = 'exploration';
+        state.battle = null;
+        if (state.current) {
+            state.current.battle = { ...summary, narration };
+            state.current.battleTurns = turns;
+        }
         return state;
     },
     'asset.assigned'(state, data) {

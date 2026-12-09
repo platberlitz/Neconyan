@@ -1,4 +1,5 @@
 import { clone } from '../rules/canonical.js';
+import { emptyParty } from '../rules/party.js';
 import { DISPOSITIONS, DISPOSITION_MIN, LENGTHS, TIERS } from '../rules/tables/v1.js';
 import { crashPoint } from './crash-points.js';
 import { readLog, truncateTorn } from './events.js';
@@ -94,6 +95,11 @@ export function createInitialState({ sheet, world, tierId, lengthId }) {
         counters: { criticalFailures: 0, criticalSuccesses: 0, rerollsUsed: 0, secondWindsUsed: 0, fallbackTurns: 0 },
         turns: [],
         turnSets: [],
+        mode: 'exploration',
+        battle: null,
+        battles: [],
+        party: emptyParty(),
+        powers: null,
     };
 }
 

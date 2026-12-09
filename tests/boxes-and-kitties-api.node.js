@@ -83,6 +83,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'GET /archive/:id',
         'GET /archive/:id/export',
         'GET /campaigns/:id',
+        'GET /campaigns/:id/battle',
         'GET /campaigns/:id/stream',
         'GET /campaigns/:id/turns',
         'GET /overview',
@@ -93,6 +94,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'POST /campaigns/:id/advance',
         'POST /campaigns/:id/choose',
         'POST /campaigns/:id/forfeit',
+        'POST /campaigns/:id/party',
         'POST /campaigns/:id/reroll',
         'POST /campaigns/:id/resume',
         'POST /campaigns/:id/say-check',
@@ -105,17 +107,17 @@ test('the router exposes exactly the reviewed route table', () => {
     const mutatingCampaignRoutes = routeTableFromRouter()
         .filter(route => /^(POST|PUT|PATCH|DELETE) \/campaigns\/:id/.test(route))
         .map(route => route.split('/').pop());
-    assert.deepEqual(mutatingCampaignRoutes.sort(), ['advance', 'choose', 'forfeit', 'reroll', 'resume', 'say-check', 'table']);
+    assert.deepEqual(mutatingCampaignRoutes.sort(), ['advance', 'choose', 'forfeit', 'party', 'reroll', 'resume', 'say-check', 'table']);
 });
 
 test('play schemas are closed and carry no free-text or rewrite fields', () => {
-    for (const name of ['choose', 'sayCheck', 'reroll', 'advance', 'forfeit', 'resume', 'table']) {
+    for (const name of ['choose', 'sayCheck', 'reroll', 'advance', 'forfeit', 'resume', 'table', 'party']) {
         const fields = SCHEMAS[name].fields;
         for (const field of FORBIDDEN_BODY_FIELDS) {
             assert.equal(fields.includes(field), false, `${name} accepts ${field}`);
         }
     }
-    assert.deepEqual([...SCHEMAS.choose.fields].sort(), ['choiceId', 'say', 'seq']);
+    assert.deepEqual([...SCHEMAS.choose.fields].sort(), ['choiceId', 'say', 'seq', 'stances']);
     assert.deepEqual([...SCHEMAS.reroll.fields], ['seq']);
 });
 
@@ -322,4 +324,88 @@ test('the stream sends the saved state first and the narrated turn after a choic
     assert.equal(event.event, 'state');
     assert.equal(event.data.view.state.turn, 2);
     controller.abort();
+});
+
+test('a battle plays through the routes with a companion, a powers draft and party guards', async t => {
+    const server = await startServer(t);
+    const base = {
+        scenarioId: 'the-lantern-below',
+        tier: 'alley-cat',
+        length: 'standard',
+        character: { name: 'Pip', archetype: 'bruiser' },
+        accept: true,
+    };
+    const badCompanion = await call(server.url, 'POST', '/begin', { ...base, companion: 'mallow' });
+    assert.equal(badCompanion.status, 400);
+    assert.equal(badCompanion.data.error, 'bad_companion');
+    const badPowers = await call(server.url, 'POST', '/begin', { ...base, powers: { mode: 'wild' } });
+    assert.equal(badPowers.status, 400);
+    assert.equal(badPowers.data.error, 'bad_powers');
+
+    const created = await call(server.url, 'POST', '/begin', {
+        ...base,
+        companion: 'beau',
+        powers: { mode: 'custom', cards: [{ name: 'Gaff Swing', description: 'A wide swing of a boat hook.', kind: 'attack', band: 'heavy', range: 'close' }] },
+    });
+    assert.equal(created.status, 201, JSON.stringify(created.data));
+    const id = created.data.campaignId;
+    let view = await current(server, id);
+    assert.equal(view.frozen.gm.companion, 'beau');
+    assert.deepEqual(view.state.party.active.map(member => member.id).sort(), ['beau', 'tam']);
+    assert.ok(view.state.powers.cards.some(card => card.name === 'Gaff Swing'));
+    assert.ok(view.state.powers.cards.reduce((sum, card) => sum + card.points, 0) <= 7);
+    assert.equal(view.state.mode, 'exploration');
+
+    const noBattle = await call(server.url, 'GET', `/campaigns/${id}/battle`);
+    assert.equal(noBattle.status, 409);
+    assert.equal(noBattle.data.error, 'not_in_battle');
+    const partyNow = await call(server.url, 'POST', `/campaigns/${id}/party`, { seq: view.state.seq, active: ['beau'] });
+    assert.equal(partyNow.status, 409);
+    assert.equal(partyNow.data.error, 'wrong_phase');
+    const encounter = view.state.choices.encounter;
+    assert.ok(encounter, 'the quay offers a battle on turn 1');
+    assert.equal(encounter.kind, 'encounter');
+    const stancesOutside = await call(server.url, 'POST', `/campaigns/${id}/choose`, {
+        seq: view.state.seq, choiceId: encounter.id, stances: { beau: 'protective' },
+    });
+    assert.equal(stancesOutside.status, 409);
+    assert.equal(stancesOutside.data.error, 'not_in_battle');
+
+    const started = await call(server.url, 'POST', `/campaigns/${id}/choose`, { seq: view.state.seq, choiceId: encounter.id });
+    assert.equal(started.status, 202, JSON.stringify(started.data));
+    assert.equal(started.data.battle.round, 0);
+    view = await current(server, id);
+    assert.equal(view.state.mode, 'battle');
+    const battle = await call(server.url, 'GET', `/campaigns/${id}/battle`);
+    assert.equal(battle.status, 200);
+    assert.equal(battle.data.battle.encounterId, 'quay-wreckers');
+    const text = JSON.stringify(battle.data);
+    for (const hidden of ['"pattern"', '"accuracy"', '"lastReport"', '"rewards"', '"arena"', '"reserve"']) {
+        assert.equal(text.includes(hidden), false, `${hidden} must stay sealed`);
+    }
+
+    const badStance = await call(server.url, 'POST', `/campaigns/${id}/choose`, {
+        seq: view.state.seq, choiceId: view.state.choices.offered[0].id, stances: { beau: 'reckless' },
+    });
+    assert.equal(badStance.status, 400);
+    assert.equal(badStance.data.error, 'bad_stance');
+
+    let rounds = 0;
+    while (view.state.mode === 'battle' && view.state.status === 'active') {
+        const card = view.state.choices.offered.find(choice => choice.card.type === 'strike') ?? view.state.choices.offered[0];
+        const played = await call(server.url, 'POST', `/campaigns/${id}/choose`, {
+            seq: view.state.seq, choiceId: card.id, stances: { beau: 'protective' }, say: 'Hold the line!',
+        });
+        assert.equal(played.status, 202, JSON.stringify(played.data));
+        assert.match(played.data.battle.report, /^<battle_round_outcome round="\d+" of="10"/);
+        rounds++;
+        assert.ok(rounds <= 10, 'a battle never runs past ten rounds');
+        view = await current(server, id);
+    }
+    assert.equal(view.state.battle, null);
+    assert.equal(view.state.battles.at(-1).encounterId, 'quay-wreckers');
+    assert.equal(view.state.battles.at(-1).rounds, rounds);
+    if (view.state.status === 'active') {
+        assert.equal(view.state.choices.encounter, null, 'a fought encounter is not offered again');
+    }
 });

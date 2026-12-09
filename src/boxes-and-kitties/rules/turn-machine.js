@@ -18,32 +18,22 @@ import {
 import { evaluateEnding, causeText, pickEnding } from './endings.js';
 import { buildFallbackChoices, buildFinaleChoices, burnedIntents } from './fallback-choices.js';
 import { SKILLS, TIERS } from './tables/v1.js';
-import { reduceAll } from '../store/reducer.js';
-import { EVENT_SCHEMA } from '../store/event-types.js';
 import { genreFor } from '../content/genres.js';
+import {
+    battleContinues,
+    battleJob,
+    battleOffer,
+    battleRound,
+    battleSummaryLine,
+    checkStances,
+    encounterChoice,
+    startEncounter,
+} from './battle-flow.js';
+import { applyPreview, event } from './preview.js';
+
+export { applyPreview };
 
 const FORFEIT_PHASES = new Set(['awaiting-choice', 'awaiting-advance', 'paused-error']);
-
-/**
- * Applies events to a copy of the state without hashing, for previews and simulations.
- * The store replays the same events from the hash-chained log, so both paths agree.
- */
-export function applyPreview(state, events, at = null) {
-    return reduceAll(events.map(item => ({
-        schema: EVENT_SCHEMA,
-        seq: state.seq,
-        turn: Number.isInteger(item.turn) ? item.turn : 0,
-        type: item.type,
-        at,
-        data: item.data ?? {},
-        prev: state.headHash,
-        hash: state.headHash,
-    })), state);
-}
-
-function event(type, turn, data) {
-    return { type, turn, data };
-}
 
 function requireSeq(state, body) {
     if (!Number.isInteger(body?.seq) || body.seq !== state.seq) {
@@ -82,18 +72,21 @@ function choiceCtx(state, game, set, extra = {}) {
  * Builds the choices.offered event for the current turn and set.
  */
 export function offerEvent(state, game, set = 0) {
+    if (state.mode === 'battle' && state.battle) return battleOffer(state, game, set);
     const due = finaleDue(state, game.lengthId);
     const finale = due.due || due.forced || (set > 0 && Boolean(state.choices?.finale));
     const ctx = choiceCtx(state, game, set, { forced: due.forced });
     const choices = finale
         ? buildFinaleChoices(state, game.world, ctx)
         : buildFallbackChoices(state, game.world, ctx);
+    const encounter = finale ? null : encounterChoice(state, game, set);
     return event('choices.offered', state.turn, {
         turn: state.turn,
         set,
         source: ctx.source,
         finale,
         choices,
+        ...(encounter ? { encounter } : {}),
     });
 }
 
@@ -187,8 +180,16 @@ export function choose(state, game, body = {}) {
     requireActive(state);
     requireSeq(state, body);
     requirePhase(state, 'awaiting-choice');
-    const choice = (state.choices?.offered ?? []).find(entry => entry.id === body.choiceId);
+    const encounter = state.mode === 'battle' ? null : state.choices?.encounter;
+    const choice = (state.choices?.offered ?? []).find(entry => entry.id === body.choiceId)
+        ?? (encounter && encounter.id === body.choiceId ? encounter : null);
     if (!choice) throw new PlayError(400, 'unknown_choice', 'That choice is not on offer.');
+    const stances = checkStances(state, body.stances);
+    if (state.mode === 'battle' && state.battle) {
+        if (choice.kind !== 'battle') throw new PlayError(400, 'unknown_choice', 'That choice is not on offer.');
+        return battleRound(state, game, choice, say, stances);
+    }
+    if (choice.kind === 'encounter') return startEncounter(state, game, choice, say);
 
     const tier = TIERS[game.tierId];
     const finale = choice.kind === 'finale';
@@ -273,6 +274,9 @@ export function choose(state, game, body = {}) {
 function templateNarration(state) {
     const current = state.current;
     const choice = lockedChoice(state);
+    if (current?.battle) {
+        return [battleSummaryLine(current.battle), current.battle.narration].filter(Boolean).join(' ');
+    }
     if (!current || !choice) return `Turn ${state.turn} passes quietly.`;
     const parts = [`${choice.text}.`];
     switch (current.outcome) {
@@ -295,12 +299,13 @@ export function turnJob(state, game) {
     if (state.phase !== 'narrating' || state.status !== 'active') {
         throw new PlayError(409, 'wrong_phase', 'There is no turn waiting for narration.');
     }
+    if (battleContinues(state)) return battleJob(state, game);
     const nextPhase = state.advance ? 'awaiting-advance' : 'awaiting-choice';
     const events = [event('turn.narrated', state.turn, {
         turn: state.turn,
         narration: templateNarration(state),
         source: 'template',
-        nextTurn: state.turn + 1,
+        nextTurn: state.turn + (state.current?.battleTurns ?? 1),
         nextPhase,
         journal: [],
     })];

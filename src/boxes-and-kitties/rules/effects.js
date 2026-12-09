@@ -186,7 +186,11 @@ export function applyEffect(state, effect) {
         case 'secondWind.spend':
             if (!(sheet.secondWinds > 0)) throw new EffectError('No Second Wind left');
             sheet.secondWinds -= 1;
-            sheet.health.now = 1;
+            if (effect.pool === 'resolve') {
+                sheet.resolve.now = 1;
+            } else {
+                sheet.health.now = 1;
+            }
             return;
         case 'momentum':
             addStatus(state, 'inspired');

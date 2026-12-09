@@ -22,6 +22,7 @@ const HARM_WORDS = Object.freeze({
     poisoned: 'poison',
     nerve: 'terror',
     resolve: 'despair',
+    battle: 'the battle',
     'gentle-stakes': 'exhaustion',
     'forbidden-knowledge': 'what they learned',
 });
@@ -109,7 +110,8 @@ export function pickEnding(world, endingClass, state) {
 }
 
 function keyAllyDead(state, world) {
-    return (world?.sealed?.cast ?? []).some(member => member?.key && state.npcs?.[member.id]?.alive === false);
+    return (world?.sealed?.cast ?? []).some(member => member?.key && state.npcs?.[member.id]?.alive === false)
+        || (state.party?.fallen?.length ?? 0) > 0;
 }
 
 /**

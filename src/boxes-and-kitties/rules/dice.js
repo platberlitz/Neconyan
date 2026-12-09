@@ -6,7 +6,7 @@
 import crypto from 'node:crypto';
 import { ROLL_DOMAIN, ROLL_LIMIT } from './constants.js';
 
-const SLOT_PATTERN = /^(check|finale|scar|loot:[a-z0-9-]{1,40}|calamity:[0-9]{1,6}|fallback:[0-9]{1,6}|surprise:[0-9]{1,6})$/;
+const SLOT_PATTERN = /^(check|finale|scar|loot:[a-z0-9-]{1,40}|calamity:[0-9]{1,6}|fallback:[0-9]{1,6}|surprise:[0-9]{1,6}|battle:[0-9]{1,2}:(check|ally|enemy|fumble|intent|tactic|retreat):[a-z0-9-]{1,40})$/;
 
 export function isValidSlot(slot) {
     return typeof slot === 'string' && SLOT_PATTERN.test(slot);

@@ -238,6 +238,102 @@ const FACTS = [
     { id: 'lb-f8', text: 'Salt water puts the flame out where nothing else will.', hidden: true },
 ];
 
+const ALLIES = [
+    {
+        id: 'tam',
+        name: 'Tam Wren',
+        role: 'striker',
+        joinsAct: 1,
+        loyalty: 5,
+        about: 'The drowned keeper\'s nephew, quick with a boathook and quicker to run towards trouble.',
+    },
+];
+
+const ENCOUNTERS = [
+    {
+        id: 'quay-wreckers',
+        title: 'The Wreckers on the Quay',
+        prompt: 'Stand against the wreckers cutting the boats loose',
+        act: 1,
+        location: 'saltmere-quay',
+        frame: 'fight',
+        risk: 'high',
+        enemies: [
+            { template: 'elite', name: 'Wrecker Captain', count: 1, tags: ['human', 'leader'], weak: ['ranged'], resist: [] },
+            { template: 'minion', name: 'Wrecker', count: 2, tags: ['human'], weak: [], resist: [] },
+        ],
+        escape: 'standard',
+        onYield: 'wreckers_yielded',
+        captureBranch: 'taken_by_wreckers',
+        rewards: {
+            objective: 2,
+            flag: 'wreckers_scattered',
+            fact: 'lb-f1',
+            loot: { key: 'battle-wrecker-gaff', id: 'wrecker-gaff', name: 'Wrecker\'s gaff', tags: ['tool'], bonus: { skill: 'melee', value: 5 }, uses: null },
+        },
+        arena: {
+            tags: ['harbour', 'outdoors'],
+            hazard: null,
+            affordances: [
+                { id: 'crates', label: 'Topple the crates', text: 'Shove the stacked fish crates onto them', skill: 'athletics', band: 'standard', effect: { on: 'foe', harm: 'light', status: 'staggered' } },
+                { id: 'mooring-line', label: 'Snare a mooring line', text: 'Whip a loose mooring line round their legs', skill: 'tinker', band: 'hard', effect: { on: 'foe', status: 'pinned' } },
+                { id: 'lantern-glare', label: 'Swing a lamp', text: 'Swing a quay lamp into their eyes', skill: 'notice', band: 'standard', effect: { on: 'foes', status: 'marked' } },
+            ],
+        },
+    },
+    {
+        id: 'stair-faithful',
+        title: 'The Faithful on the Stair',
+        prompt: 'Talk down the lamp\'s faithful blocking the stair',
+        act: 2,
+        location: 'lighthouse-stair',
+        frame: 'showdown',
+        risk: 'high',
+        enemies: [
+            { template: 'elite', name: 'Sister Agnes', count: 1, tags: ['human', 'leader'], weak: ['persuade'], resist: ['intimidate'] },
+            { template: 'minion', name: 'Lamp-watcher', count: 2, tags: ['human'], weak: [], resist: [] },
+        ],
+        escape: 'standard',
+        onYield: 'faithful_stood_aside',
+        captureBranch: null,
+        rewards: { objective: 2, flag: 'faithful_stood_aside', fact: 'lb-f3' },
+        objective: { label: 'Slip past', text: 'Slip past the faithful while they argue over the lamp', skill: 'stealth', band: 'standard', need: 3 },
+        arena: {
+            tags: ['tower', 'indoors'],
+            hazard: null,
+            affordances: [
+                { id: 'drowned-names', label: 'Read the drowned names', text: 'Read out the names of the drowned from the stair wall', skill: 'lore', band: 'standard', effect: { on: 'foes', status: 'frightened' } },
+                { id: 'hold-the-door', label: 'Hold the landing', text: 'Plant yourself in the landing door and refuse to move', skill: 'defence', band: 'standard', effect: { on: 'self', guard: 6 } },
+            ],
+        },
+    },
+    {
+        id: 'cave-pursuit',
+        title: 'The Tide Caves Pursuit',
+        prompt: 'Run down the drowned shapes before the tide turns',
+        act: 2,
+        location: 'tide-caves',
+        frame: 'chase',
+        risk: 'high',
+        enemies: [
+            { template: 'skirmisher', name: 'Drowned Follower', count: 2, tags: ['drowned'], weak: ['survival'], resist: [] },
+        ],
+        escape: 'hard',
+        onYield: null,
+        captureBranch: null,
+        rewards: { objective: 2, fact: 'lb-f5' },
+        objective: { label: 'Cut them off', text: 'Cut through the side tunnel and get ahead of them', skill: 'survival', band: 'standard', need: 3 },
+        arena: {
+            tags: ['caves', 'water'],
+            hazard: null,
+            affordances: [
+                { id: 'rock-ledge', label: 'Take the high ledge', text: 'Scramble up the dry ledge above the pools', skill: 'athletics', band: 'standard', effect: { on: 'self', status: 'advantage' } },
+                { id: 'tide-pool', label: 'Kick up the pools', text: 'Kick spray from the tide pools into their faces', skill: 'survival', band: 'standard', effect: { on: 'foe', harm: 'light', status: 'weakened' } },
+            ],
+        },
+    },
+];
+
 const ENDINGS = [
     {
         id: 'end-lamp',
@@ -294,7 +390,13 @@ export const LANTERN_BELOW_WORLD = deepFreeze({
             { id: 'ada_trusts_you', label: 'Ada trusts you' },
             { id: 'journal_read', label: 'You read the keeper\'s journal' },
             { id: 'keeper_seen', label: 'You have seen the Keeper' },
+            { id: 'wreckers_scattered', label: 'The wreckers are scattered' },
+            { id: 'wreckers_yielded', label: 'The wreckers surrendered' },
+            { id: 'taken_by_wreckers', label: 'The wreckers took you' },
+            { id: 'faithful_stood_aside', label: 'The faithful stood aside' },
         ],
+        allies: ALLIES,
+        encounters: ENCOUNTERS,
         endings: ENDINGS,
         calamities: CALAMITIES,
         finale: FINALE,

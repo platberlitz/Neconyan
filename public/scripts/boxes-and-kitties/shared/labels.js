@@ -196,7 +196,19 @@ function list(words) {
     return words.filter(Boolean).join(', ');
 }
 
+const FRAME_LABELS = Object.freeze({
+    fight: 'Fight',
+    showdown: 'Showdown',
+    chase: 'Chase',
+});
+
+export function frameLabel(frame) {
+    return FRAME_LABELS[frame] ?? 'Fight';
+}
+
 export function stakesLine(choice) {
+    if (choice.kind === 'encounter') return 'Up to ten rounds. Your party fights beside you.';
+    if (choice.card?.noCheck) return 'Takes effect at once';
     const skill = skillLabel(choice.skill);
     const parts = [`${skill} ${Number(choice.target) || 0}`];
     const costs = list((choice.stakes || []).map(stake => STAKE_WORDS[stake] ?? stake));
@@ -207,6 +219,8 @@ export function stakesLine(choice) {
 }
 
 export function oddsLine(choice) {
+    if (choice.kind === 'encounter') return `Battle: ${frameLabel(choice.frame)}`;
+    if (choice.card?.noCheck) return 'No roll needed';
     return `${Number(choice.chance) || 0}%, ${bandLabel(choice.band)}`;
 }
 

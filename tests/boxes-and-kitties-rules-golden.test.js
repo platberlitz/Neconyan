@@ -10,8 +10,9 @@ import { fileURLToPath } from 'node:url';
 
 import { canonicalJson, sha256Hex } from '../src/boxes-and-kitties/rules/canonical.js';
 import { MAX_REROLLS_PER_TURN, RULES_VERSION } from '../src/boxes-and-kitties/rules/constants.js';
-import { RULES_HASH, rulesTerms } from '../src/boxes-and-kitties/rules/version.js';
+import { RULES_HASH, battleTerms, rulesTerms } from '../src/boxes-and-kitties/rules/version.js';
 import * as v1 from '../src/boxes-and-kitties/rules/tables/v1.js';
+import * as battle from '../src/boxes-and-kitties/rules/tables/battle-v1.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const tablesDir = path.join(here, '..', 'src', 'boxes-and-kitties', 'rules', 'tables');
@@ -19,7 +20,9 @@ const tablesDir = path.join(here, '..', 'src', 'boxes-and-kitties', 'rules', 'ta
 const PINNED_RULES_HASH = 'e9ade53eac84c2677299eadc152d6cf925e6266bc3f5dfff2f4971aedc387315';
 const PINNED_TABLE_FILES = {
     'v1.js': '7cb5b2e611e11778384a0cbc13b9713b0b5ce6d0f7f4c8e784609b8ec2b05b8e',
+    'battle-v1.js': '91940f1adaa3c28e368930736bfdd01f63903a866809258b37ecf133d29f88e3',
 };
+const PINNED_BATTLE_HASH = '2160e4cbbbd3e0b84029ae82cb3f13e3732cedb28ba79fc6d5f31895a787dc80';
 
 function fileHash(file) {
     const text = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
@@ -32,6 +35,16 @@ describe('Boxes & Kitties rules golden tables', () => {
         expect(RULES_HASH).toBe(PINNED_RULES_HASH);
         expect(sha256Hex(canonicalJson(v1.RULES_TABLES))).toBe(PINNED_RULES_HASH);
         expect(rulesTerms()).toEqual({ rulesVersion: 'bk-rules/1', rulesHash: PINNED_RULES_HASH });
+    });
+
+    it('pins the battle tables apart from the exploration rules hash', () => {
+        expect(battle.BATTLE_RULES_VERSION).toBe('bk-battle/1');
+        expect(sha256Hex(canonicalJson(battle.BATTLE_TABLES))).toBe(PINNED_BATTLE_HASH);
+        expect(battleTerms()).toEqual({ version: 'bk-battle/1', hash: PINNED_BATTLE_HASH });
+        expect(Object.isFrozen(battle.BATTLE_TABLES)).toBe(true);
+        expect(Object.isFrozen(battle.BATTLE_TIERS.ironcat)).toBe(true);
+        expect(battle.BATTLE_TIERS.feral.enemyHarm).toBe(1.25);
+        expect(battle.BATTLE_TIERS.ironcat.escalationFrom).toBe(6);
     });
 
     it('pins every shipped table file byte for byte', () => {

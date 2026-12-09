@@ -2,6 +2,7 @@ import { RECENT_TURNS_KEPT } from '../rules/constants.js';
 import { clone } from '../rules/canonical.js';
 import { SKILLS, STATUSES, TIERS, LENGTHS } from '../rules/tables/v1.js';
 import { dispositionWord } from './state.js';
+import { publicBattle, publicBattleSummary, publicCard, publicParty, publicPowers } from './public-battle.js';
 
 /**
  * The browser-facing view of a campaign. Every field is copied by name from an
@@ -50,7 +51,7 @@ function publicSheet(sheet) {
 }
 
 function publicChoice(choice) {
-    return {
+    const view = {
         id: choice.id,
         text: text(choice.text),
         skill: choice.skill,
@@ -66,6 +67,14 @@ function publicChoice(choice) {
         item: choice.item ?? null,
         source: choice.source ?? null,
     };
+    if (choice.card) {
+        view.card = publicCard(choice.card);
+    }
+    if (choice.encounterId) {
+        view.encounterId = choice.encounterId;
+        view.frame = choice.frame ?? null;
+    }
+    return view;
 }
 
 function publicTurnSet(set) {
@@ -86,7 +95,7 @@ function publicTurnSet(set) {
 }
 
 function publicTurn(turn) {
-    return {
+    const view = {
         n: turn.n,
         act: turn.act,
         sceneTitle: text(turn.sceneTitle),
@@ -101,6 +110,10 @@ function publicTurn(turn) {
         narration: text(turn.narration),
         narrationSource: turn.narrationSource ?? null,
     };
+    if (turn.battle) {
+        view.battle = publicBattleSummary(turn.battle);
+    }
+    return view;
 }
 
 function castById(world) {
@@ -148,7 +161,7 @@ function publicFrozen(frozen = {}) {
         genre: frozen.genre ?? null,
         secondaryGenre: frozen.secondaryGenre ?? null,
         scenario: frozen.scenario ? { id: frozen.scenario.id ?? null, source: frozen.scenario.source ?? null } : null,
-        gm: frozen.gm ? { id: frozen.gm.id ?? null, kind: frozen.gm.kind ?? null } : null,
+        gm: frozen.gm ? { id: frozen.gm.id ?? null, kind: frozen.gm.kind ?? null, companion: frozen.gm.companion ?? null } : null,
         limits: frozen.limits ? clone(frozen.limits) : null,
         seedCommit: frozen.seedCommit ?? null,
     };
@@ -179,7 +192,9 @@ function rerollsLeft(state, campaign) {
  * Builds the projection sent to the browser.
  */
 export function publicCampaign(campaign, world, state, persona = null, assets = null) {
-    const offered = state.phase === 'awaiting-choice' ? (state.choices?.offered ?? []).map(publicChoice) : [];
+    const choosing = state.phase === 'awaiting-choice';
+    const offered = choosing ? (state.choices?.offered ?? []).map(publicChoice) : [];
+    const encounter = choosing && state.choices?.encounter ? publicChoice(state.choices.encounter) : null;
     return {
         id: campaign.id,
         title: text(campaign.title),
@@ -213,6 +228,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
                 source: state.choices?.source ?? null,
                 finale: !!state.choices?.finale,
                 offered,
+                encounter,
                 turnRerollsUsed: state.choices?.turnRerollsUsed ?? 0,
                 campaignRerollsUsed: state.choices?.campaignRerollsUsed ?? 0,
                 rerollsLeft: rerollsLeft(state, campaign),
@@ -233,6 +249,11 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
             epilogue: state.epilogue ? { text: text(state.epilogue.text), source: state.epilogue.source ?? null, epitaph: text(state.epilogue.epitaph) } : null,
             counters: { ...(state.counters ?? {}) },
             table: { voice: state.table?.voice ?? null, art: state.table?.art ?? null },
+            mode: state.mode ?? 'exploration',
+            battle: state.mode === 'battle' ? publicBattle(state.battle) : null,
+            battles: (state.battles ?? []).map(publicBattleSummary),
+            party: publicParty(state.party),
+            powers: publicPowers(state.powers),
         },
     };
 }

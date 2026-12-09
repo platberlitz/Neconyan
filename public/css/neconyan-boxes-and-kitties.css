@@ -596,6 +596,22 @@ body.bk-open #sheld { display: none; }
 #bk-root .bk-reroll-note { color: var(--bk-ink-quiet); font-size: 0.875rem; }
 #bk-root .bk-resume { justify-self: start; }
 
+/* Battle */
+#bk-root .bk-battle { display: grid; gap: 0.625rem; padding: 0.875rem 1rem; border: 1px solid var(--bk-rule); border-radius: var(--bk-radius-plaque); background: var(--bk-tray); }
+#bk-root .bk-battle > .bk-section-title { margin: 0; }
+#bk-root .bk-battle-round { margin: 0; font-size: 0.9375rem; }
+#bk-root .bk-battle-warning { margin: 0; padding-inline-start: 0.625rem; border-inline-start: 3px solid var(--bk-ink); font-size: 0.875rem; font-weight: 700; }
+#bk-root .bk-battle-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+#bk-root .bk-battle-list { display: grid; align-content: start; gap: 0.375rem; margin: 0; padding: 0; list-style: none; }
+#bk-root .bk-battle-actor { display: grid; gap: 0.125rem; padding: 0.375rem 0.625rem; border-inline-start: 3px solid var(--bk-accent-line); background: var(--bk-plaque); font-size: 0.875rem; font-variant-numeric: tabular-nums; line-height: 1.35; overflow-wrap: anywhere; }
+#bk-root .bk-battle-actor[data-bk-side='foe'] { border-inline-start-color: var(--bk-ink); }
+#bk-root .bk-battle-actor[data-bk-out='true'] { color: var(--bk-ink-quiet); }
+#bk-root .bk-battle-actor .bk-quiet { font-size: 0.8125rem; }
+#bk-root .bk-battle-intents { display: grid; gap: 0.375rem; font-size: 0.875rem; }
+#bk-root .bk-battle-more { display: none; justify-self: start; }
+#bk-root .bk-encounter { display: grid; gap: 0.5rem; padding-top: 0.75rem; border-top: 1px dashed var(--bk-rule); }
+#bk-root .bk-encounter > p { margin: 0; }
+
 #bk-root .bk-pill {
     --neconyan-control-radius: 999px;
     position: fixed;
@@ -872,6 +888,10 @@ body.reduced-motion #bk-root :is(.bk-plaque, .bk-card, .bk-spine):hover { transl
     #bk-root .bk-manuscript { padding-inline: 1rem; }
     #bk-root .bk-plaque { min-height: 56px; padding: 0.625rem 0.75rem; gap: 0.125rem 0.75rem; }
     #bk-root .bk-plaque-text { font-size: 0.9375rem; }
+    #bk-root .bk-battle { padding: 0.75rem; }
+    #bk-root .bk-battle-sides { grid-template-columns: minmax(0, 1fr); }
+    #bk-root .bk-battle-more { display: inline-flex; }
+    #bk-root .bk-plaques[aria-label='Battle moves']:not([data-bk-expanded]) > .bk-plaque:nth-child(n+7) { display: none; }
     #bk-root .bk-tray { gap: 0.75rem; padding: 0.75rem; }
     #bk-root .bk-die { min-width: 3rem; height: 3rem; font-size: 1.625rem; }
     #bk-root .bk-stamp { max-width: 6.5rem; font-size: 0.8125rem; }

@@ -1,6 +1,7 @@
 import { button, clear, h, icon, sectionTitle } from '../ui.js';
 import { followCampaign, isWaiting } from '../session.js';
 import { plaque } from '../components/plaque.js';
+import { battlePanel } from '../components/battle.js';
 import { tray } from '../components/tray.js';
 import { sheetPanel } from '../components/sheet.js';
 import { paragraphs } from '../shared/narration-format.js';
@@ -18,6 +19,8 @@ const TABS = Object.freeze([
     { id: 'sheet', label: 'Sheet', icon: 'fa-user' },
     { id: 'journal', label: 'Journal', icon: 'fa-feather' },
 ]);
+
+const BATTLE_PHONE_CARDS = 6;
 
 function namesFor(view) {
     const names = {};
@@ -217,6 +220,10 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
             renderChoices();
             return;
         }
+        if (choice.kind === 'battle' || choice.kind === 'encounter') {
+            if (result.battle?.report) announcer.textContent = result.battle.result ? `The battle is over: ${result.battle.result.replace(/-/g, ' ')}.` : 'Round resolved.';
+            return;
+        }
         if (result.ruling) {
             pendingRuling = { ...result.ruling, n: result.ruling.turn, chosen: choice.id, choiceSets: [{ choices: [choice] }] };
             announceRuling(result.ruling.turn, result.ruling, choice);
@@ -322,6 +329,9 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
         } else {
             pendingRuling = null;
         }
+        if (state.mode === 'battle' && state.battle?.narration) {
+            story.append(h('article', { class: 'bk-entry is-battle' }, [narrationBlock(state.battle.narration)]));
+        }
         if (state.phase === 'narrating') story.append(writingNote('The Game Master is writing what happens next.'));
         if (state.phase === 'rerolling') story.append(writingNote('The Game Master is dealing new choices.'));
         if (state.status === 'ending' || state.phase === 'ending') story.append(writingNote('The Game Master is writing the epilogue.'));
@@ -347,6 +357,8 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
             );
             return;
         }
+        const inBattle = state.mode === 'battle' && state.battle;
+        if (inBattle) choicesBox.append(battlePanel(state.battle));
         if (!offered.length) return;
         const setKey = `${state.seq}:${state.choices?.set}`;
         const plaques = offered.map(choice => {
@@ -357,11 +369,31 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
             }
             return node;
         });
-        choicesBox.append(
-            sectionTitle('What do you do?'),
-            h('div', { class: 'bk-plaques', role: 'group', 'aria-label': 'Choices' }, plaques),
+        const group = h('div', { class: 'bk-plaques', role: 'group', 'aria-label': inBattle ? 'Battle moves' : 'Choices' }, plaques);
+        const more = inBattle && plaques.length > BATTLE_PHONE_CARDS
+            ? button(`${plaques.length - BATTLE_PHONE_CARDS} more moves`, {
+                variant: 'menu',
+                iconName: 'fa-chevron-down',
+                className: 'bk-battle-more',
+                onclick: (event) => {
+                    group.dataset.bkExpanded = 'true';
+                    event.currentTarget.remove();
+                },
+            })
+            : null;
+        const encounter = !inBattle && state.choices?.encounter
+            ? h('div', { class: 'bk-encounter' }, [
+                h('p', { class: 'bk-quiet', text: 'Or stand and fight. The battle runs until one side gives way.' }),
+                plaque(state.choices.encounter, { state: 'rest', onChoose: () => choose(state.choices.encounter) }),
+            ])
+            : null;
+        choicesBox.append(...[
+            sectionTitle(inBattle ? 'Your move' : 'What do you do?'),
+            group,
+            more,
+            encounter,
             rerollControl(),
-        );
+        ].filter(Boolean));
         pillWanted = true;
         syncPill();
         pill.textContent = choiceCountLabel(offered.length);
