@@ -122,8 +122,15 @@ export function personaFor(state, world, persona = null) {
         name: persona?.name ?? sheet.name ?? 'The hero',
         role: ARCHETYPES[sheet.archetype]?.label ?? world?.public?.playerRole ?? '',
         pronouns: persona?.pronouns ?? '',
-        description: persona?.description ?? sheet.look ?? '',
+        description: personaText(persona) || sheet.look || '',
     };
+}
+
+/** L3b text: the player card when one exists, plus the campaign notes, never the raw source. */
+function personaText(persona) {
+    if (!persona) return '';
+    const card = persona.card?.text || persona.description || '';
+    return [card, persona.campaignNotes].filter(Boolean).join('\n');
 }
 
 /** Speakers the narration may voice: present and alive cast, plus the GM's avatar when in play. */

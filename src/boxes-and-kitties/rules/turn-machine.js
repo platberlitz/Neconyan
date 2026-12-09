@@ -128,12 +128,27 @@ export function sceneEvent(state, world) {
     });
 }
 
+function firstSentence(text) {
+    const flat = String(text ?? '').replace(/\s+/g, ' ').trim();
+    const match = flat.match(/^.*?[.!?](?=\s|$)/);
+    return (match ? match[0] : flat).slice(0, 220);
+}
+
+// The persona snapshot frozen at Begin colours the template opening: the first
+// equipped Scenario Note leads, so equipping notes changes how the story starts.
+function personaLine(persona) {
+    if (!persona?.name) return '';
+    const who = persona.title ? `You are ${persona.name}, ${persona.title}.` : `You are ${persona.name}.`;
+    const detail = firstSentence(persona.notes?.[0]?.description || persona.description);
+    return [who, detail].filter(Boolean).join(' ');
+}
+
 /**
  * Events that open a fresh campaign: the opening narration and the first choice set.
  */
 export function openingEvents(state, game) {
     const world = game.world;
-    const opening = [world.public?.pitch, world.public?.objective].filter(Boolean).join(' ');
+    const opening = [world.public?.pitch, personaLine(game.persona), world.public?.objective].filter(Boolean).join(' ');
     const events = [event('opening.narrated', state.turn, {
         narration: opening || 'The story begins.',
         source: 'template',

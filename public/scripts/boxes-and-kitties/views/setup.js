@@ -1,6 +1,7 @@
 import { button, h, heading, sectionTitle } from '../ui.js';
 import { lengthLabel, tierLabel, tierNote } from '../shared/labels.js';
 import { createGmPicker } from './gm-picker.js';
+import { createPersonaPicker } from './persona-picker.js';
 import { createScenarioGallery } from './scenario-gallery.js';
 
 const TIER_ORDER = ['housecat', 'alley-cat', 'feral', 'ironcat'];
@@ -13,7 +14,7 @@ const INTENSITIES = Object.freeze({
     grim: { label: 'Grim', note: 'Nothing held back' },
 });
 
-function choiceGroup(name, label, options, selected, onPick) {
+function choiceGroup(name, label, options, selected, onPick, control = null) {
     const group = h('div', { class: 'bk-options', role: 'radiogroup', 'aria-label': label, dataset: { bkGroup: name } });
     const buttons = options.map(option => h('button', {
         type: 'button',
@@ -33,6 +34,15 @@ function choiceGroup(name, label, options, selected, onPick) {
         return buttons.find(item => item.dataset.bkOption === id);
     }
     group.append(...buttons);
+    if (control) {
+        control.select = id => {
+            const target = buttonFor(id);
+            if (!target) return false;
+            for (const other of buttons) other.setAttribute('aria-checked', String(other === target));
+            onPick(id);
+            return true;
+        };
+    }
     return h('div', { class: 'bk-field' }, [sectionTitle(label), group]);
 }
 
@@ -49,7 +59,7 @@ function progressText(progress) {
     return total ? `Writing the world: ${done} of ${total} parts done` : 'Writing the world for this scenario...';
 }
 
-export function renderSetup({ overview, rules, scenarios = null, genres = [], settings, kittyless = false, api = null, actions }) {
+export function renderSetup({ overview, rules, scenarios = null, genres = [], personas = null, notes = null, settings, kittyless = false, api = null, actions }) {
     const listed = scenarios || { bundled: Array.isArray(overview?.scenarios) ? overview.scenarios : [], mine: [] };
     const genreById = new Map(genres.map(genre => [genre.id, genre]));
     const draft = {
@@ -124,7 +134,8 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], se
     }
 
     function refreshBegin() {
-        const ready = Boolean(!beginning && draft.scenarioId && draft.name.trim() && draft.accepted);
+        const named = Boolean(personaPicker.current() || draft.name.trim());
+        const ready = Boolean(!beginning && draft.scenarioId && named && draft.accepted);
         begin.disabled = !ready;
         begin.setAttribute('aria-disabled', String(!ready));
     }
@@ -141,6 +152,22 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], se
             refreshBegin();
         },
     });
+
+    const archetypeControl = {};
+    const personaPicker = createPersonaPicker({
+        personas,
+        notes,
+        api,
+        onChange: chosen => {
+            nameField.hidden = Boolean(chosen);
+            refreshBegin();
+        },
+        onSuggest: id => archetypeControl.select?.(id),
+    });
+    const nameField = h('label', { class: 'bk-field', for: 'bk-setup-name', hidden: Boolean(personaPicker.current()) }, [
+        h('span', { class: 'bk-field-label', text: 'Name' }),
+        nameInput,
+    ]);
 
     const tick = h('input', {
         type: 'checkbox',
@@ -174,11 +201,13 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], se
         error.hidden = true;
         beginning = true;
         refreshBegin();
+        const chosen = personaPicker.current();
         const body = {
             tier: draft.tier,
             length: draft.length,
             ...(draft.intensity ? { intensity: draft.intensity } : {}),
-            character: { name: draft.name.trim().slice(0, 200), archetype: draft.archetype },
+            character: { name: (chosen?.name || draft.name).trim().slice(0, 200), archetype: draft.archetype },
+            ...(chosen ? { persona: { id: chosen.id, noteIds: chosen.noteIds, ...(chosen.campaignNotes ? { campaignNotes: chosen.campaignNotes } : {}) } } : {}),
             accept: true,
             ...(picker.current() ? { gm: picker.current().id } : {}),
             ...(draft.gmInStory ? { gmInStory: true } : {}),
@@ -211,8 +240,9 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], se
         picker.element,
         inStoryField,
         sectionTitle('Who are you playing?'),
-        h('label', { class: 'bk-field', for: 'bk-setup-name' }, [h('span', { class: 'bk-field-label', text: 'Name' }), nameInput]),
-        choiceGroup('archetype', 'Archetype', archetypes, draft.archetype, id => { draft.archetype = id; }),
+        personaPicker.element,
+        nameField,
+        choiceGroup('archetype', 'Archetype', archetypes, draft.archetype, id => { draft.archetype = id; }, archetypeControl),
         rulesHost,
         sectionTitle('The terms'),
         terms,

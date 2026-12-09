@@ -118,10 +118,22 @@ describe('Boxes & Kitties public projection', () => {
     it('never sends sealed fields, secrets, prompt caches or unknown fields', () => {
         const world = markedWorld();
         const state = markedState(world);
-        const view = publicCampaign(campaignFor(), world, state, { name: 'Pip', avatar: null, notes: 'MARKER-PROMPT-CACHE' }, { public: { cover: 'cover.png' }, sealed: 'MARKER-DIGEST' });
+        const persona = {
+            name: 'Pip',
+            title: 'Lamp keeper',
+            description: 'MARKER-PERSONA-DESCRIPTION',
+            notes: [{ id: 'rival', name: 'Rival', description: 'MARKER-NOTE-TEXT' }],
+            campaignNotes: 'MARKER-CAMPAIGN-NOTES',
+            card: 'MARKER-PROMPT-CACHE',
+            portrait: 'portrait.png',
+            portraitFrom: { kind: 'note', id: 'rival' },
+            sourceHashes: { avatar: 'abcdef0123456789', description: 'MARKER-HASH' },
+        };
+        const view = publicCampaign(campaignFor(), world, state, persona, { public: { cover: 'cover.png' }, sealed: 'MARKER-DIGEST' });
         const text = JSON.stringify(view);
 
         expect(leakedMarkers(view)).toEqual([]);
+        for (const marker of ['MARKER-PERSONA-DESCRIPTION', 'MARKER-NOTE-TEXT', 'MARKER-CAMPAIGN-NOTES', 'MARKER-PROMPT-CACHE', 'MARKER-HASH']) expect(text).not.toContain(marker);
         expect(text).not.toContain(SEED);
         expect(text).not.toContain('"sealed"');
         expect(text).not.toContain('"criticalFailure"');
@@ -131,7 +143,13 @@ describe('Boxes & Kitties public projection', () => {
         expect(text).not.toContain('777');
         expect(view.frozen.seedCommit).toBe(seedCommitFor(SEED));
         expect(view.assets).toEqual({ cover: 'cover.png' });
-        expect(view.persona).toEqual({ name: 'Pip', avatar: null });
+        expect(view.persona).toEqual({
+            name: 'Pip',
+            title: 'Lamp keeper',
+            notes: ['Rival'],
+            portraitFrom: 'note',
+            portraitUrl: `/api/boxes-and-kitties/campaigns/${encodeURIComponent(view.id)}/portrait?v=abcdef012345`,
+        });
     });
 
     it('sends the offered choices as words, odds and modifiers only', () => {

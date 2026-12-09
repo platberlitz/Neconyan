@@ -53,6 +53,20 @@ function draftPath(id, suffix = '') {
     return `/drafts/${id}${suffix}`;
 }
 
+// A persona id is its avatar file name; the server checks it again.
+function personaPath(id) {
+    const value = String(id ?? '');
+    if (!/^[^/\\]{1,255}\.(png|jpe?g|webp)$/i.test(value) || value.startsWith('.')) {
+        throw new BkRequestError(400, 'bad_persona', 'That persona id is not valid.');
+    }
+    return `/personas/${encodeURIComponent(value)}`;
+}
+
+function notePath(id) {
+    if (!isCampaignId(id)) throw new BkRequestError(400, 'bad_id', 'That note id is not valid.');
+    return `/notes/${id}`;
+}
+
 function archivePath(id, suffix = '') {
     if (!isCampaignId(id)) throw new BkRequestError(400, 'bad_id', 'That campaign id is not valid.');
     return `/archive/${id}${suffix}`;
@@ -116,6 +130,12 @@ export function createApi({ signal } = {}) {
         gms: () => request('GET', '/gms'),
         gm: id => request('GET', `/gms/${encodeURIComponent(String(id))}`),
         adaptGm: avatar => request('POST', '/gms', { avatar: String(avatar) }),
+        personas: () => request('GET', '/personas'),
+        persona: id => request('GET', personaPath(id)),
+        suggestCharacter: body => request('POST', '/personas/suggest', body),
+        notes: () => request('GET', '/notes'),
+        createNote: body => request('POST', '/notes', body),
+        deleteNote: id => request('DELETE', notePath(id)),
         // The account's characters, minus the built-in assistant and Home cards.
         characters: async () => {
             const list = await request('POST', '/all', {}, '/api/characters');

@@ -1,6 +1,7 @@
 // Server-side play service for Boxes & Kitties. Express-free, so the routes stay
 // thin and the tests can drive the same code paths.
 
+import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 
@@ -9,6 +10,7 @@ import { genreSummaries, hasGenre } from './genres.js';
 import { DEFAULT_GM_ID, HOUSE_GMS, housePackFor, packHash, publicPack } from './content/gm-packs.js';
 import { createJobRunner } from './jobs.js';
 import { rulesPromptTerms } from './prompts/rules-core.js';
+import { sanitiseText } from './prompts/sanitise.js';
 import { beginEvents, battleSummaryLine } from './rules/battle-flow.js';
 import { createAvatar } from './rules/gm-avatar.js';
 import { canonicalJson, clone, sha256Hex } from './rules/canonical.js';
@@ -22,7 +24,16 @@ import { checkSay } from './rules/speech.js';
 import { ARCHETYPES, LENGTHS, RULES_TABLES, TIERS } from './rules/tables/v1.js';
 import * as tm from './rules/turn-machine.js';
 import { battleTerms, rulesTerms } from './rules/version.js';
-import { commitEvents, createCampaign, loadCampaign, readPersona, readWorld, saveVolatileState } from './store/campaign-store.js';
+import {
+    commitEvents,
+    createCampaign,
+    loadCampaign,
+    readCampaignAsset,
+    readPersona,
+    readWorld,
+    saveVolatileState,
+    writePersona,
+} from './store/campaign-store.js';
 import { crashPoint } from './store/crash-points.js';
 import {
     MAX_DRAFTS,
@@ -60,6 +71,17 @@ import {
 } from './gms.js';
 import gmVoiceModule from './modules/gm-voice.js';
 import surpriseModule from './modules/surprise.js';
+import pcCardModule from './modules/pc-card.js';
+import pcSuggestModule from './modules/pc-suggest.js';
+import { MAX_NOTES, PERSONA_CAPS, listPersonas, notePortrait, personaDetail, snapshotPersona } from './personas.js';
+import {
+    MAX_NOTE_PRESETS,
+    listNotePresets,
+    readRecentPersona,
+    removeNotePreset,
+    writeNotePreset,
+    writeRecentPersona,
+} from './store/note-presets.js';
 import { publicDraftView } from './draft-view.js';
 import { createStepContext, runBkModelStep } from './run-step.js';
 import {
@@ -333,6 +355,8 @@ async function executeOpening(job) {
     });
     if (!prepared) return;
     const { loaded, world, game } = prepared;
+    const jobContext = createStepContext({ directories: narrator.directories ?? null });
+    await refinePlayerCard(job, narrator, jobContext);
     const narrated = await narrateJobEvents({
         loaded: narrationInput(loaded, world),
         events: prepared.events,
@@ -340,7 +364,7 @@ async function executeOpening(job) {
         binding: narrator.binding,
         generate: narrator.generate,
         orchestration: narrator.orchestration,
-        jobContext: createStepContext({ directories: narrator.directories ?? null }),
+        jobContext,
         at: game.at,
     });
     if (narrated.events[0]?.data?.source === 'template') return;
@@ -350,6 +374,29 @@ async function executeOpening(job) {
         if (fresh.state.seq !== loaded.state.seq) return;
         const state = commitEvents(root, id, fresh.state, narrated.events, { at: game.at, campaign: fresh.campaign });
         publish(root, id, { type: 'state', view: viewOf(root, id, { ...fresh, state }, world) });
+    });
+}
+
+// The player card starts as a code-made summary at Begin; with a model, the
+// opening job distils a better one. Only the card changes after Begin (D-16).
+async function refinePlayerCard(job, narrator, jobContext) {
+    const { root, id } = job;
+    const persona = readPersona(campaignDir(root, id));
+    if (!persona || persona.card?.madeBy !== 'code') return;
+    const step = await runBkModelStep(jobContext, {
+        module: pcCardModule,
+        ctx: { persona },
+        binding: narrator.binding,
+        generate: narrator.generate,
+        namespace: `bk-pc-card:${id}`,
+    });
+    if (step.source === 'fallback' || !step.value?.card) return;
+    await withLock(campaignLockKey(root, id), () => {
+        if (job.abandoned || !fs.existsSync(campaignDir(root, id))) return;
+        const dir = campaignDir(root, id);
+        const fresh = readPersona(dir);
+        if (!fresh || fresh.card?.madeBy !== 'code') return;
+        writePersona(dir, { ...fresh, card: { text: step.value.card, madeBy: 'model', chars: step.value.card.length } });
     });
 }
 
@@ -793,6 +840,146 @@ function gmSnapshot(pack, extra) {
     };
 }
 
+// Persona reads are read-only (P0-14): they never write the Roleplay
+// settings, the active persona or its Scenario Note selection.
+function personaDirectories(root) {
+    const directories = accountDirectories.get(root);
+    if (!directories?.root) {
+        throw new StoreError(409, 'persona_unavailable', 'Personas cannot be read right now. Reload the page and try again.');
+    }
+    return directories;
+}
+
+async function personaSnapshotFor(root, choice) {
+    return snapshotPersona(personaDirectories(root), {
+        personaId: choice.id,
+        noteIds: choice.noteIds ?? [],
+        campaignNotes: choice.campaignNotes ?? '',
+    }, now());
+}
+
+function personaTerms(persona) {
+    return {
+        personaId: persona.personaId,
+        name: persona.name,
+        noteIds: persona.notes.map(note => note.id),
+        portraitFrom: clone(persona.portraitFrom),
+    };
+}
+
+function rememberPersona(root, personaId) {
+    try {
+        writeRecentPersona(root, personaId);
+    } catch {
+        // Only a convenience for the picker; Begin has already succeeded.
+    }
+}
+
+export async function listPersonasFor(accountRoot, directories) {
+    const root = await ready(accountRoot);
+    const personas = directories?.root ? listPersonas(directories) : [];
+    const recent = readRecentPersona(root);
+    return {
+        personas,
+        recentId: personas.some(persona => persona.id === recent) ? recent : null,
+        caps: { ...PERSONA_CAPS },
+        maxNotes: MAX_NOTES,
+    };
+}
+
+export async function getPersona(accountRoot, directories, id) {
+    await ready(accountRoot);
+    if (!directories?.root) throw new StoreError(404, 'unknown_persona', 'That persona no longer exists.');
+    return { persona: personaDetail(directories, id) };
+}
+
+export async function personaNotePortrait(accountRoot, directories, id, noteId) {
+    await ready(accountRoot);
+    if (!directories?.root) throw new StoreError(404, 'unknown_note', 'That Scenario Note has no portrait.');
+    return notePortrait(directories, id, noteId);
+}
+
+export async function suggestCharacter(accountRoot, directories, body) {
+    const root = await ready(accountRoot);
+    if (!directories?.root) throw new StoreError(404, 'unknown_persona', 'That persona no longer exists.');
+    const detail = personaDetail(directories, body.personaId);
+    const wanted = new Set(body.noteIds ?? []);
+    if (wanted.size > MAX_NOTES) throw new StoreError(400, 'too_many_notes', `Pick up to ${MAX_NOTES} Scenario Notes.`);
+    const notes = detail.notes.filter(note => wanted.has(note.id));
+    if (notes.length !== wanted.size) throw new StoreError(409, 'note_missing', 'One of those Scenario Notes no longer exists.');
+    const persona = {
+        name: detail.name,
+        title: detail.title,
+        pronouns: '',
+        description: sanitiseText(detail.description, { max: PERSONA_CAPS.description, stripInstructions: true }),
+        notes: notes.map(note => ({ id: note.id, name: note.name, description: sanitiseText(note.description, { max: PERSONA_CAPS.note, stripInstructions: true }) })),
+    };
+    const narrator = await narratorFor(root);
+    const step = await runBkModelStep(createStepContext({ directories: narrator?.directories ?? null }), {
+        module: pcSuggestModule,
+        ctx: { persona },
+        binding: narrator?.binding ?? null,
+        generate: narrator?.generate ?? null,
+        namespace: `bk-pc-suggest:${createHash('sha256').update(canonicalJson(persona)).digest('hex').slice(0, 16)}`,
+    });
+    const value = step.value;
+    const archetype = ARCHETYPES[value?.archetype] ? value.archetype : pcSuggestModule.fallback({ persona }).archetype;
+    return {
+        archetype,
+        label: ARCHETYPES[archetype].label,
+        reasons: Array.isArray(value?.reasons) ? value.reasons.slice(0, 3) : [],
+        source: step.source === 'fallback' ? 'code' : 'model',
+    };
+}
+
+export async function listNotes(accountRoot) {
+    const root = await ready(accountRoot);
+    return { notes: listNotePresets(root), limits: { maxNotes: MAX_NOTE_PRESETS, text: PERSONA_CAPS.campaignNotes } };
+}
+
+export async function createNote(accountRoot, body) {
+    const root = await ready(accountRoot);
+    const name = sanitiseText(body.name, { max: 60 }).trim();
+    const text = sanitiseText(body.text, { max: PERSONA_CAPS.campaignNotes }).trim();
+    if (!name) throw new StoreError(400, 'bad_note', 'Give the note a name.');
+    if (!text) throw new StoreError(400, 'bad_note', 'Write something in the note.');
+    return withLock(`${root}:bk-notes`, () => {
+        if (listNotePresets(root).length >= MAX_NOTE_PRESETS) {
+            throw new StoreError(409, 'too_many_notes', `You can keep up to ${MAX_NOTE_PRESETS} saved notes. Delete one first.`);
+        }
+        const note = {
+            id: newId(),
+            name,
+            text,
+            personaId: typeof body.personaId === 'string' ? body.personaId : null,
+            scenarioId: typeof body.scenarioId === 'string' ? body.scenarioId : null,
+            createdAt: now(),
+        };
+        writeNotePreset(root, note);
+        return { status: 201, body: { note } };
+    });
+}
+
+export async function deleteNote(accountRoot, id) {
+    const root = await ready(accountRoot);
+    return withLock(`${root}:bk-notes`, () => {
+        removeNotePreset(root, id);
+        return { removed: true, id };
+    });
+}
+
+export async function campaignPortrait(accountRoot, id) {
+    const root = await ready(accountRoot);
+    assertCampaignId(id);
+    const dir = campaignDir(root, id);
+    const persona = readPersona(dir);
+    const name = persona?.portrait;
+    const bytes = name ? readCampaignAsset(dir, name) : null;
+    if (!bytes) throw new StoreError(404, 'no_portrait', 'This campaign has no player portrait.');
+    const extension = name.split('.').pop();
+    return { bytes, mime: extension === 'webp' ? 'image/webp' : extension === 'png' ? 'image/png' : 'image/jpeg' };
+}
+
 export async function beginCampaign(accountRoot, body) {
     const root = await ready(accountRoot);
     const entry = scenarioEntry(root, body.scenarioId);
@@ -808,9 +995,11 @@ async function beginWith(root, body, entry) {
     const length = LENGTHS[lengthId];
     if (!tier) throw new StoreError(400, 'bad_tier', 'Choose a difficulty from the list.');
     if (!length) throw new StoreError(400, 'bad_length', 'Choose a length from the list.');
+    const snapshot = body.persona ? await personaSnapshotFor(root, body.persona) : null;
     let sheet;
     try {
-        sheet = buildCharacter(body.character, tierId);
+        const character = snapshot ? { ...body.character, name: snapshot.persona.name.slice(0, 200) } : body.character;
+        sheet = buildCharacter(character, tierId);
     } catch (error) {
         if (error instanceof CharacterError) throw new StoreError(400, error.code, error.message);
         throw error;
@@ -849,7 +1038,7 @@ async function beginWith(root, body, entry) {
             gm: gmSnapshot(gmPack, { asNpc: inStory, companion }),
             battleRules: battleTerms(),
             powersHash: powers.hash,
-            persona: null,
+            persona: snapshot ? personaTerms(snapshot.persona) : null,
             lore: null,
             webSearch: false,
             limits: {
@@ -861,10 +1050,15 @@ async function beginWith(root, body, entry) {
             },
         };
         const initialState = createInitialState({ sheet, world, tierId, lengthId });
-        const created = createCampaign(root, { title, frozen, world, initialState, at });
+        const created = createCampaign(root, {
+            title, frozen, world, initialState, at,
+            persona: snapshot?.persona ?? null,
+            assets: snapshot?.assets ?? [],
+        });
+        if (snapshot) rememberPersona(root, snapshot.persona.personaId);
         return withLock(campaignLockKey(root, created.id), () => {
             const loaded = { dir: created.dir, campaign: created.campaign, state: created.state };
-            const game = gameFor(loaded, world, at);
+            const game = { ...gameFor(loaded, world, at), persona: snapshot?.persona ?? null };
             const joined = beginEvents(created.state, game, { powers: body.powers ?? null, companion });
             if (inStory) joined.push({ type: 'avatar.joined', turn: 0, data: { avatar: createAvatar(frozen.gm, { tierId, genreId: genre.id }) } });
             const opening = tm.openingEvents(tm.applyPreview(created.state, joined, at), game);

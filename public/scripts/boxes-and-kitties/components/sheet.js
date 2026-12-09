@@ -1,4 +1,5 @@
 import { h, icon, sectionTitle } from '../ui.js';
+import { keepLoadedImages } from '../../loaded-images.js';
 import { clock } from './clocks.js';
 import { skillLabel, statusLabel, tierLabel } from '../shared/labels.js';
 
@@ -24,7 +25,28 @@ export function secondWinds(sheet, tier, limits = {}) {
     return h('div', { class: 'bk-winds-row' }, [h('span', { class: 'bk-quiet', text: 'Second Winds' }), coins]);
 }
 
-export function sheetPanel(view, { kittyless = false, labels = {} } = {}) {
+function personaLine(view) {
+    const persona = view.persona;
+    if (!persona?.name) return null;
+    const notes = Array.isArray(persona.notes) ? persona.notes.filter(Boolean).join(', ') : '';
+    const text = [persona.title, notes].filter(Boolean).join(' · ');
+    return text ? h('span', { class: 'bk-quiet bk-sheet-persona', 'data-i18n-ignore': 'true', text }) : null;
+}
+
+function portrait(view) {
+    const url = view.persona?.portraitUrl;
+    if (!url) return null;
+    return h('img', {
+        class: 'bk-sheet-portrait',
+        src: url,
+        alt: `${view.state?.sheet?.name || view.persona.name}'s portrait`,
+        decoding: 'async',
+        draggable: 'false',
+        dataset: { bkPortraitFrom: view.persona.portraitFrom === 'note' ? 'note' : 'persona' },
+    });
+}
+
+export function sheetPanel(view, { kittyless = false, labels = {}, previous = null } = {}) {
     const state = view.state;
     const sheet = state.sheet;
     const statuses = sheet.statuses?.length
@@ -39,11 +61,14 @@ export function sheetPanel(view, { kittyless = false, labels = {} } = {}) {
             item.bonus ? h('span', { class: 'bk-quiet', text: ` +${item.bonus.value} ${skillLabel(item.bonus.skill)}` }) : null,
         ])))
         : h('p', { class: 'bk-quiet', text: 'Nothing carried yet.' });
-    return h('aside', { class: 'bk-side bk-sheet', 'aria-label': 'Character sheet' }, [
-        h('div', { class: 'bk-name' }, [
-            h('strong', { text: sheet.name }),
-            h('span', { class: 'bk-quiet', text: tierLabel(view.frozen?.tier, { kittyless }) }),
-        ]),
+    const picture = portrait(view);
+    const name = h('div', { class: 'bk-name' }, [
+        h('strong', { text: sheet.name }),
+        personaLine(view),
+        h('span', { class: 'bk-quiet', text: tierLabel(view.frozen?.tier, { kittyless }) }),
+    ]);
+    const panel = h('aside', { class: 'bk-side bk-sheet', 'aria-label': 'Character sheet' }, [
+        picture ? h('div', { class: 'bk-sheet-who' }, [picture, name]) : name,
         bar(labels.health || 'Health', sheet.health, 'health'),
         bar(labels.resolve || 'Resolve', sheet.resolve, 'resolve'),
         h('p', { class: 'bk-supplies', text: `${labels.supplies || 'Supplies'}: ${sheet.supplies}` }),
@@ -58,4 +83,6 @@ export function sheetPanel(view, { kittyless = false, labels = {} } = {}) {
         sectionTitle('Carried'),
         inventory,
     ]);
+    if (previous) keepLoadedImages(previous, panel);
+    return panel;
 }

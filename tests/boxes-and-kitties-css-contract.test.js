@@ -157,6 +157,26 @@ class FakeElement extends FakeNode {
     }
 
     removeEventListener() {}
+
+    querySelectorAll(selector) {
+        const matches = node => (selector.startsWith('.')
+            ? node.className.split(/\s+/).includes(selector.slice(1))
+            : node.tagName === selector.toUpperCase());
+        const found = [];
+        const walk = node => {
+            for (const child of node.childNodes) {
+                if (!(child instanceof FakeElement)) continue;
+                if (matches(child)) found.push(child);
+                walk(child);
+            }
+        };
+        walk(this);
+        return found;
+    }
+
+    querySelector(selector) {
+        return this.querySelectorAll(selector)[0] ?? null;
+    }
 }
 
 function installFakeDom() {
@@ -272,6 +292,27 @@ beforeAll(async () => {
             settings: { defaultTier: 'alley-cat', defaultLength: 'standard' },
             actions: { begin: async () => {}, back: noop },
         }),
+        sheetPanel({ ...view, persona: { name: 'Mira', title: 'Lamp keeper', notes: ['Rival'], portraitFrom: 'note', portraitUrl: `/api/boxes-and-kitties/campaigns/${view.id}/portrait?v=abcdef012345` } }, {}),
+        renderSetup({
+            overview: { scenarios: [{ id: 'the-lantern-below', title: 'The Lantern Below', pitch: 'A lamp.', genre: 'cosmic-horror', length: 'standard', recommendedTier: 'alley-cat' }] },
+            rules: { tiers: { housecat: { label: 'Housecat' } }, lengths: { short: { label: 'Short' } }, archetypes: { scout: { label: 'Scout' } } },
+            settings: { defaultTier: 'housecat', defaultLength: 'short' },
+            personas: {
+                recentId: 'mira.png',
+                maxNotes: 3,
+                caps: { note: 1500, campaignNotes: 1200 },
+                personas: [{
+                    id: 'mira.png', name: 'Mira', title: 'Lamp keeper', descriptionPreview: 'Keeps the lamp.', portraitUrl: '/api/boxes-and-kitties/persona-thumbnail/mira.png',
+                    notes: [
+                        { id: 'rival', name: 'Rival', preview: 'A rival.', length: 40, portraitUrl: '/api/boxes-and-kitties/persona-note-portrait/mira.png/rival' },
+                        { id: 'long', name: 'Long', preview: 'A long note.', length: 2400, portraitUrl: null },
+                    ],
+                }],
+            },
+            notes: { notes: [{ id: 'cdefghijklmnopqrstuv', name: 'Quiet run', text: 'Keep it quiet.', personaId: null, scenarioId: null }] },
+            api: { suggestCharacter: async () => ({ archetype: 'scout', label: 'Scout', reasons: [] }), createNote: async () => ({}), deleteNote: async () => ({}) },
+            actions: { begin: async () => {}, back: noop },
+        }),
         renderActBreak(view, { onAdvance: noop }),
         renderEnding({ result: { chronicle, verified: true, verification: 'verified' }, actions: { back: noop, openChronicle: noop } }),
         renderChronicle({
@@ -334,11 +375,17 @@ describe('Boxes & Kitties CSS contract bk-css/1', () => {
         }
     });
 
+    test('draws the persona picker and the sheet portrait for the class check', () => {
+        for (const name of ['bk-persona-option', 'bk-persona-portrait', 'bk-persona-note', 'bk-note-cut', 'bk-campaign-notes', 'bk-preset', 'bk-suggest-go', 'bk-sheet-portrait', 'bk-sheet-persona']) {
+            expect({ name, drawn: drawn.classes.has(name) }).toEqual({ name, drawn: true });
+        }
+    });
+
     test('styles every class the views draw', () => {
         // Behaviour hooks on shell buttons: the shell owns their look.
         const behaviourHooks = new Set([
             'bk-heading', 'bk-new-game', 'bk-close', 'bk-back', 'bk-begin', 'bk-rest-less', 'bk-rest-more',
-            'bk-advance-go', 'bk-open-chronicle', 'bk-copy', 'bk-export',
+            'bk-advance-go', 'bk-open-chronicle', 'bk-copy', 'bk-export', 'bk-scn-make', 'bk-scn-import', 'bk-scn-file',
         ]);
         const unstyled = [...drawn.classes]
             .filter(name => name.startsWith('bk-') && !/^bk-button-/.test(name) && !behaviourHooks.has(name))

@@ -8,7 +8,7 @@ import { renderHall } from './views/hall.js';
 import { cleanRoute, isCampaignId } from './shared/ids.js';
 import { craftFor } from './shared/ui-schema.js';
 
-const STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties.css?v=20261210-bk-surprise';
+const STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties.css?v=20261210-bk-persona';
 const PHONE_QUERY = '(max-width: 768px)';
 const GENRE_HUES = Object.freeze({
     'cosmic-horror': 262,
@@ -245,12 +245,14 @@ function showHall(state) {
 
 function showSetup(state, overview) {
     return load(state, async isCurrent => {
-        const [{ renderSetup }, rules, settings, scenarios, genres] = await Promise.all([
+        const [{ renderSetup }, rules, settings, scenarios, genres, personas, notes] = await Promise.all([
             import('./views/setup.js'),
             state.api.rules(),
             state.api.settings().catch(() => null),
             state.api.scenarios(),
             state.api.genres(),
+            state.api.personas().catch(() => null),
+            state.api.notes().catch(() => null),
         ]);
         if (!isCurrent()) return;
         show(state, 'setup', renderSetup({
@@ -258,6 +260,8 @@ function showSetup(state, overview) {
             rules,
             scenarios,
             genres: genres?.genres || [],
+            personas,
+            notes,
             settings: settings?.values || null,
             kittyless: isKittyless(),
             api: state.api,

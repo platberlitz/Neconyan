@@ -123,6 +123,25 @@ export function userScenarioPath(root, id) {
     return inside(root, 'scenarios', `${assertCampaignId(id)}.json`);
 }
 
+export function notesDir(root) {
+    return inside(root, 'notes');
+}
+
+export function notePath(root, id) {
+    return inside(root, 'notes', `${assertCampaignId(id)}.json`);
+}
+
+export function recentPersonaPath(root) {
+    return inside(root, 'recent-persona.json');
+}
+
+export function campaignAsset(dir, name) {
+    if (!/^[a-z0-9-]{1,40}\.(webp|png|jpe?g)$/.test(String(name))) {
+        throw new StoreError(400, 'bad_id', 'That picture name is not valid.');
+    }
+    return assertInside(dir, path.join(dir, 'assets', name));
+}
+
 export function campaignFile(dir, name) {
     if (!/^[a-z0-9-]{1,40}\.(json|jsonl)$/.test(name)) {
         throw new StoreError(400, 'bad_id', 'That file name is not valid.');

@@ -131,6 +131,17 @@ const premiseShape = closed({
     threat: { check: isString(200), code: 'bad_premise' },
 });
 
+// A Roleplay persona to play as, read-only: its id is the avatar file name.
+const PERSONA_ID = value => typeof value === 'string' && /^[^/\\]{1,255}\.(png|jpe?g|webp)$/i.test(value) && !value.startsWith('.');
+const NOTE_ID = value => typeof value === 'string' && value.length >= 1 && value.length <= 120;
+const NOTE_IDS = value => Array.isArray(value) && value.length <= 3 && value.every(NOTE_ID);
+
+const personaChoiceShape = closed({
+    id: { required: true, check: PERSONA_ID, code: 'bad_persona' },
+    noteIds: { check: NOTE_IDS, code: 'too_many_notes' },
+    campaignNotes: { check: isString(1200), code: 'bad_persona' },
+});
+
 const BEGIN_FIELDS = {
     tier: { check: value => typeof value === 'string' && Object.hasOwn(TIERS, value), code: 'bad_tier' },
     length: { check: value => typeof value === 'string' && Object.hasOwn(LENGTHS, value), code: 'bad_length' },
@@ -141,6 +152,7 @@ const BEGIN_FIELDS = {
     gm: { check: value => typeof value === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(value), code: 'unknown_gm' },
     powers: { check: value => value === null || nested(powersShape)(value), code: 'bad_powers' },
     intensity: { check: value => value === 'mild' || value === 'dark' || value === 'grim', code: 'bad_intensity' },
+    persona: { check: value => nested(personaChoiceShape)(value), code: 'bad_persona' },
 };
 
 // The scenario body itself is checked field by field in the service (strict
@@ -225,6 +237,16 @@ export const SCHEMAS = Object.freeze({
     adaptGm: closed({
         avatar: { required: true, check: value => typeof value === 'string' && /^[^/\\]{1,200}\.png$/i.test(value) && !value.startsWith('.'), code: 'bad_avatar' },
     }),
+    suggest: closed({
+        personaId: { required: true, check: PERSONA_ID, code: 'bad_persona' },
+        noteIds: { check: NOTE_IDS, code: 'too_many_notes' },
+    }),
+    note: closed({
+        name: { required: true, check: isString(60), code: 'bad_note' },
+        text: { required: true, check: isString(1200), code: 'bad_note' },
+        personaId: { check: value => value === null || PERSONA_ID(value), code: 'bad_note' },
+        scenarioId: { check: value => value === null || (typeof value === 'string' && value.length <= 48), code: 'bad_note' },
+    }),
 });
 
 const GM_ID = /^[a-z][a-z0-9-]{0,63}$/;
@@ -237,6 +259,7 @@ const QUERIES = Object.freeze({
     archive: ['cursor', 'limit'],
     export: ['format'],
     thumbnail: ['preset'],
+    portrait: ['v'],
 });
 
 function checkQuery(request, allowed) {
@@ -352,6 +375,62 @@ router.get('/avatar-thumbnail/:avatar', route(QUERIES.thumbnail, async (request,
     response.redirect(302, `/thumbnail?${query}`);
 }));
 
+// Roleplay personas, read only. Nothing here writes the account settings.
+router.get('/personas', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.listPersonasFor(accountRoot(request), request.user.directories));
+}));
+
+router.post('/personas/suggest', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.suggest(request.body);
+    response.json(await bk.suggestCharacter(accountRoot(request), request.user.directories, body));
+}));
+
+router.get('/personas/:persona', route(QUERIES.none, async (request, response) => {
+    const { persona } = request.params;
+    if (!PERSONA_ID(persona)) throw new RequestError(404, 'unknown_persona', 'No persona has that id.');
+    response.json(await bk.getPersona(accountRoot(request), request.user.directories, persona));
+}));
+
+// Persona pictures go through the host's own thumbnail route, like character avatars.
+router.get('/persona-thumbnail/:persona', route(QUERIES.thumbnail, async (request, response) => {
+    const { persona } = request.params;
+    if (!PERSONA_ID(persona)) throw new RequestError(404, 'not_found', 'No such picture.');
+    const preset = request.query.preset;
+    if (preset !== undefined && preset !== 'mobile') throw new RequestError(400, 'bad_preset', 'That thumbnail size is not available.');
+    accountRoot(request);
+    const query = new URLSearchParams({ type: 'persona', file: persona });
+    if (preset) query.set('preset', preset);
+    response.set('Cache-Control', 'private, max-age=300');
+    response.redirect(302, `/thumbnail?${query}`);
+}));
+
+function sendPicture(response, picture) {
+    response.set('Content-Type', picture.mime);
+    response.set('Cache-Control', 'private, max-age=300');
+    response.set('X-Content-Type-Options', 'nosniff');
+    response.status(200).send(picture.bytes);
+}
+
+router.get('/persona-note-portrait/:persona/:note', route(QUERIES.none, async (request, response) => {
+    const { persona, note } = request.params;
+    if (!PERSONA_ID(persona) || !NOTE_ID(note)) throw new RequestError(404, 'not_found', 'No such picture.');
+    sendPicture(response, await bk.personaNotePortrait(accountRoot(request), request.user.directories, persona, note));
+}));
+
+// Campaign notes the player keeps to reuse.
+router.get('/notes', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.listNotes(accountRoot(request)));
+}));
+
+router.post('/notes', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.note(request.body);
+    sendResult(response, await bk.createNote(accountRoot(request), body));
+}));
+
+router.delete('/notes/:id', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.deleteNote(accountRoot(request), request.params.id));
+}));
+
 router.post('/begin', route(QUERIES.none, async (request, response) => {
     const body = SCHEMAS.begin(request.body);
     sendResult(response, await bk.beginCampaign(accountRoot(request), body));
@@ -434,6 +513,11 @@ router.post('/drafts/:id/surprise', playRoute(SCHEMAS.surprise, bk.rerollSurpris
 
 router.get('/campaigns/:id', route(QUERIES.none, async (request, response) => {
     response.json(await bk.getCampaign(accountRoot(request), request.params.id));
+}));
+
+// The player portrait frozen into the campaign at Begin.
+router.get('/campaigns/:id/portrait', route(QUERIES.portrait, async (request, response) => {
+    sendPicture(response, await bk.campaignPortrait(accountRoot(request), request.params.id));
 }));
 
 router.get('/campaigns/:id/turns', route(QUERIES.turns, async (request, response) => {
@@ -538,6 +622,14 @@ export const ROUTE_TABLE = Object.freeze([
     'GET /gms/:gmId',
     'GET /gms/:gmId/:file',
     'GET /avatar-thumbnail/:avatar',
+    'GET /personas',
+    'POST /personas/suggest',
+    'GET /personas/:persona',
+    'GET /persona-thumbnail/:persona',
+    'GET /persona-note-portrait/:persona/:note',
+    'GET /notes',
+    'POST /notes',
+    'DELETE /notes/:id',
     'POST /begin',
     'GET /scenarios',
     'POST /scenarios',
@@ -556,6 +648,7 @@ export const ROUTE_TABLE = Object.freeze([
     'POST /drafts/:id/begin',
     'POST /drafts/:id/surprise',
     'GET /campaigns/:id',
+    'GET /campaigns/:id/portrait',
     'GET /campaigns/:id/turns',
     'GET /campaigns/:id/stream',
     'POST /campaigns/:id/choose',

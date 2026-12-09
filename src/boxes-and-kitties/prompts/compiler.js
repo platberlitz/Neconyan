@@ -35,6 +35,8 @@ export const LAYER_TABLE = Object.freeze({
     worldgen: { rules: 'struct', truth: null, world: 'full', player: 'brief', evidence: 'all', voice: false, spoken: false },
     'gm-voice': { rules: 'struct', truth: null, world: null, player: null, evidence: 'card', voice: false, spoken: false },
     surprise: { rules: 'struct', truth: null, world: null, player: null, evidence: null, voice: false, spoken: false },
+    'pc-card': { rules: 'struct', truth: null, world: null, player: 'full', evidence: null, voice: false, spoken: false },
+    'pc-suggest': { rules: 'struct', truth: null, world: null, player: 'full', evidence: null, voice: false, spoken: false },
 });
 
 export const GENRE_TONES = Object.freeze({

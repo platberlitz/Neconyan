@@ -132,6 +132,33 @@ describe('Boxes & Kitties boundaries', () => {
         }
     });
 
+    test('reads personas without switching, saving or templating them', () => {
+        const forbidden = [
+            /\bsetUserAvatar\b/,
+            /persona-switch/,
+            /\bsubstituteParams\b/,
+            /\bgetActiveConversationPersonaAppendixIds\b/,
+            /power_user\.persona_description\b/,
+            /\bsaveSettingsDebounced\b/,
+        ];
+        const serverFiles = [
+            ...walk(path.join(repoRoot, 'src', 'boxes-and-kitties')),
+            path.join(repoRoot, 'src', 'endpoints', 'boxes-and-kitties.js'),
+        ].filter(file => file.endsWith('.js') && fs.existsSync(file));
+        const problems = [];
+        for (const file of [...browserFiles, ...serverFiles]) {
+            const source = sources.get(file) ?? fs.readFileSync(file, 'utf8');
+            for (const pattern of forbidden) {
+                if (pattern.test(source)) problems.push(`${relative(file)} uses ${pattern.source}`);
+            }
+        }
+        for (const [file, source] of sources) {
+            if (source.includes('/thumbnail?type=')) problems.push(`${relative(file)} builds a host thumbnail URL`);
+        }
+        expect(serverFiles.length).toBeGreaterThan(5);
+        expect(problems).toEqual([]);
+    });
+
     test('never uses the banned record word', () => {
         const banned = new RegExp(['led', 'ger'].join(''), 'i');
         const files = [

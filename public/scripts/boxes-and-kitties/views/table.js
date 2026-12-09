@@ -444,8 +444,9 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
     }
 
     function renderSide() {
+        const previous = [...sheetHolder.childNodes];
         clear(sheetHolder);
-        sheetHolder.append(sheetPanel(view, { kittyless }));
+        sheetHolder.append(sheetPanel(view, { kittyless, previous }));
         const avatar = view.state.avatar;
         if (avatar) sheetHolder.append(avatarPanel(avatar));
         clear(journal);

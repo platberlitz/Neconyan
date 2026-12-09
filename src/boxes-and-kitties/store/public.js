@@ -225,6 +225,22 @@ function rerollsLeft(state, campaign) {
 }
 
 /**
+ * The player's persona as the table shows it: a name, a title and the frozen portrait.
+ * The portrait is served by this campaign's own route, so the browser never builds a host thumbnail URL.
+ */
+function publicPersona(campaignId, persona) {
+    return {
+        name: text(persona.name),
+        title: text(persona.title ?? ''),
+        notes: Array.isArray(persona.notes) ? persona.notes.map(note => text(note.name)) : [],
+        portraitFrom: persona.portraitFrom?.kind === 'note' ? 'note' : 'persona',
+        portraitUrl: persona.portrait
+            ? `/api/boxes-and-kitties/campaigns/${encodeURIComponent(campaignId)}/portrait?v=${encodeURIComponent(String(persona.sourceHashes?.avatar ?? '').slice(0, 12))}`
+            : null,
+    };
+}
+
+/**
  * Builds the projection sent to the browser.
  */
 export function publicCampaign(campaign, world, state, persona = null, assets = null) {
@@ -239,7 +255,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
         voice: campaign.voice ?? null,
         art: campaign.art ?? null,
         world: publicWorld(world),
-        persona: persona ? { name: text(persona.name), avatar: persona.avatar ?? null } : null,
+        persona: persona ? publicPersona(campaign.id, persona) : null,
         assets: assets ? clone(assets.public ?? {}) : null,
         state: {
             seq: state.seq,

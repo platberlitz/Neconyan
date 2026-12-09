@@ -6,7 +6,7 @@ import { seedCommitFor } from '../rules/dice.js';
 import { crashPoint } from './crash-points.js';
 import { appendBatch, buildBatch, genesisHash } from './events.js';
 import { readJson, writeJsonAtomic, fsyncDirectory } from './files.js';
-import { StoreError, assertCampaignId, campaignDir, campaignFile, campaignsDir, newId } from './paths.js';
+import { StoreError, assertCampaignId, campaignAsset, campaignDir, campaignFile, campaignsDir, newId } from './paths.js';
 import { reduceAll } from './reducer.js';
 import { readRegister, registerRowFor, updateRow, writeRegister, emptyRegister } from './register.js';
 import { CAMPAIGN_SCHEMA, PERSONA_SCHEMA, WORLD_SCHEMA } from './schemas.js';
@@ -33,6 +33,21 @@ export function readWorld(dir) {
 
 export function readPersona(dir) {
     return readJson(campaignFile(dir, 'persona.json'), PERSONA_SCHEMA, { optional: true });
+}
+
+/** Rewrites persona.json; only the player card may change after Begin. */
+export function writePersona(dir, persona) {
+    writeJsonAtomic(campaignFile(dir, 'persona.json'), { ...clone(persona), schema: PERSONA_SCHEMA });
+}
+
+/** Reads one picture copied into the campaign at Begin, or null. */
+export function readCampaignAsset(dir, name) {
+    try {
+        return fs.readFileSync(campaignAsset(dir, name));
+    } catch (error) {
+        if (error?.code === 'ENOENT') return null;
+        throw error;
+    }
 }
 
 /**
@@ -75,7 +90,7 @@ export function syncRegisterRow(root, id, state, campaign, { shadowDir } = {}) {
  * staging folder, then renamed into place in one step. A crash part-way
  * leaves only the staging folder, which recovery deletes.
  */
-export function createCampaign(root, { id = newId(), title, frozen, world, persona = null, initialState, at = new Date().toISOString(), shadowDir } = {}) {
+export function createCampaign(root, { id = newId(), title, frozen, world, persona = null, assets = [], initialState, at = new Date().toISOString(), shadowDir } = {}) {
     assertCampaignId(id);
     if (!initialState || typeof initialState !== 'object') {
         throw new StoreError(400, 'bad_state', 'A campaign needs a starting state.');
@@ -109,6 +124,11 @@ export function createCampaign(root, { id = newId(), title, frozen, world, perso
     writeJsonAtomic(campaignFile(staging, 'world.json'), { ...clone(world), schema: WORLD_SCHEMA });
     if (persona) {
         writeJsonAtomic(campaignFile(staging, 'persona.json'), { ...clone(persona), schema: PERSONA_SCHEMA });
+    }
+    for (const asset of assets ?? []) {
+        const file = campaignAsset(staging, asset.name);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, asset.bytes);
     }
     const batch = buildBatch({
         head: { seq: 0, hash: genesisHash(id) },
