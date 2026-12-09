@@ -582,6 +582,12 @@ export function formatSetGroupToast(changedCount, profileAppliedCount) {
         : `Set group for ${changedCount} characters.`;
 }
 
+export function formatEscapedQuoteRepairToast(messageCount) {
+    return messageCount === 1
+        ? `Fixed escaped quotes in ${messageCount} message.`
+        : `Fixed escaped quotes in ${messageCount} messages.`;
+}
+
 export function formatCleanedMessagesToast(messageCount, swipeCount) {
     const singularMessage = messageCount === 1;
     if (swipeCount > 1) {
