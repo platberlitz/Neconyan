@@ -117,7 +117,7 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
         setImageSource(image, url);
         return [url, image];
     }));
-    const crestDisc = h('span', { class: 'bk-crest-disc', dataset: { bkPortrait: String(faces.size > 0) } },
+    const crestDisc = h('span', { class: 'bk-crest-disc', dataset: { bkPortrait: String(faces.size > 0), bkFrame: gm.frame === 'portrait' ? 'portrait' : 'sprite' } },
         faces.size ? [...faces.values()] : [icon(kittyless ? 'fa-shield-halved' : 'fa-shield-cat')]);
     const stage = h('section', { class: 'bk-stage', 'aria-label': 'Scene' }, [
         h('div', { class: 'bk-plate' }, [

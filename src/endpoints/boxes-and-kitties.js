@@ -169,7 +169,13 @@ export const SCHEMAS = Object.freeze({
     remove: closed({
         confirm: { required: true, check: isString(400), code: 'confirm_mismatch' },
     }),
+    adaptGm: closed({
+        avatar: { required: true, check: value => typeof value === 'string' && /^[^/\\]{1,200}\.png$/i.test(value) && !value.startsWith('.'), code: 'bad_avatar' },
+    }),
 });
+
+const GM_ID = /^[a-z][a-z0-9-]{0,63}$/;
+const GM_FILE = /^[a-z][a-z0-9-]{0,40}\.(png|webp|jpe?g|gif)$/;
 
 const QUERIES = Object.freeze({
     none: [],
@@ -251,6 +257,31 @@ router.get('/settings', route(QUERIES.none, async (request, response) => {
 router.put('/settings', route(QUERIES.none, async (request, response) => {
     const body = SCHEMAS.settings(request.body);
     response.json(await bk.putSettings(accountRoot(request), body));
+}));
+
+router.get('/gms', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.listGms(accountRoot(request)));
+}));
+
+router.post('/gms', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.adaptGm(request.body);
+    const root = accountRoot(request);
+    sendResult(response, await bk.adaptGm(root, body, request.user.directories));
+}));
+
+router.get('/gms/:gmId', route(QUERIES.none, async (request, response) => {
+    if (!GM_ID.test(request.params.gmId)) throw new RequestError(404, 'unknown_gm', 'No Game Master has that id.');
+    response.json(await bk.getGm(accountRoot(request), request.params.gmId));
+}));
+
+router.get('/gms/:gmId/:file', route(QUERIES.none, async (request, response) => {
+    const { gmId, file } = request.params;
+    if (!GM_ID.test(gmId) || !GM_FILE.test(file)) throw new RequestError(404, 'not_found', 'No such picture.');
+    const found = await bk.gmFile(accountRoot(request), gmId, file);
+    if (!found) throw new RequestError(404, 'not_found', 'No such picture.');
+    response.set('Cache-Control', 'private, max-age=86400');
+    response.set('X-Content-Type-Options', 'nosniff');
+    response.sendFile(found);
 }));
 
 router.post('/begin', route(QUERIES.none, async (request, response) => {
@@ -359,6 +390,10 @@ export const ROUTE_TABLE = Object.freeze([
     'GET /rules',
     'GET /settings',
     'PUT /settings',
+    'GET /gms',
+    'POST /gms',
+    'GET /gms/:gmId',
+    'GET /gms/:gmId/:file',
     'POST /begin',
     'GET /campaigns/:id',
     'GET /campaigns/:id/turns',

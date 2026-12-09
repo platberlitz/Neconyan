@@ -239,6 +239,7 @@ function showSetup(state, overview) {
             rules,
             settings: settings?.values || null,
             kittyless: isKittyless(),
+            api: state.api,
             actions: {
                 back: () => void showHall(state),
                 begin: async body => {

@@ -161,5 +161,8 @@ export function publicPack(pack) {
         sample: pack.voiceSheet?.sampleLines?.[0] ?? '',
         portrait: pack.sprites?.neutral ?? null,
         sprites: { ...(pack.sprites ?? {}) },
+        frame: pack.frame ?? 'sprite',
+        status: pack.status ?? 'ready',
+        ...(pack.kind === 'custom' ? { voiceSource: pack.voiceSource ?? 'fallback', notice: Boolean(pack.notice) } : {}),
     };
 }

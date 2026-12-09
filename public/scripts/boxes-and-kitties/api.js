@@ -47,7 +47,7 @@ function archivePath(id, suffix = '') {
 }
 
 export function createApi({ signal } = {}) {
-    async function send(method, path, body, refresh = false) {
+    async function send(method, path, body, refresh = false, base = BASE) {
         const token = await csrfToken(refresh);
         const init = {
             method,
@@ -57,12 +57,12 @@ export function createApi({ signal } = {}) {
             credentials: 'same-origin',
         };
         if (body !== undefined) init.body = JSON.stringify(body);
-        return fetch(`${BASE}${path}`, init);
+        return fetch(`${base}${path}`, init);
     }
 
-    async function request(method, path, body) {
-        let response = await send(method, path, body);
-        if (await invalidToken(response)) response = await send(method, path, body, true);
+    async function request(method, path, body, base = BASE) {
+        let response = await send(method, path, body, false, base);
+        if (await invalidToken(response)) response = await send(method, path, body, true, base);
         let data = null;
         try {
             data = await response.json();
@@ -87,6 +87,18 @@ export function createApi({ signal } = {}) {
         advance: (id, body) => request('POST', campaignPath(id, '/advance'), body),
         forfeit: (id, body) => request('POST', campaignPath(id, '/forfeit'), body),
         resume: (id, body) => request('POST', campaignPath(id, '/resume'), body),
+        gms: () => request('GET', '/gms'),
+        gm: id => request('GET', `/gms/${encodeURIComponent(String(id))}`),
+        adaptGm: avatar => request('POST', '/gms', { avatar: String(avatar) }),
+        // The account's characters, minus the built-in assistant and Home cards.
+        characters: async () => {
+            const list = await request('POST', '/all', {}, '/api/characters');
+            return (Array.isArray(list) ? list : [])
+                .filter(card => typeof card?.avatar === 'string' && /\.png$/i.test(card.avatar))
+                .filter(card => !card.data?.extensions?.neconyan_assistant && !card.data?.extensions?.neconyan_home_character)
+                .map(card => ({ avatar: card.avatar, name: String(card.name || card.data?.name || card.avatar) }))
+                .sort((a, b) => a.name.localeCompare(b.name));
+        },
         archive: () => request('GET', '/archive?limit=50'),
         chronicle: id => request('GET', archivePath(id)),
         exportUrl: (id, format) => `${BASE}${archivePath(id, `/export?format=${format === 'text' ? 'text' : 'json'}`)}`,

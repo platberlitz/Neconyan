@@ -33,7 +33,20 @@ import { SETTINGS_SCHEMA } from './store/schemas.js';
 import { readArchive, sealCampaign, verifyArchive } from './store/seal.js';
 import { campaignSeed } from './store/secret.js';
 import { createInitialState } from './store/state.js';
-import { createStepContext } from './run-step.js';
+import {
+    CUSTOM_GM_COPY,
+    CUSTOM_GM_PATTERN,
+    cardEvidence,
+    gmFilePath,
+    importCardGm,
+    listCharacterSprites,
+    listCustomGms,
+    readGmPack,
+    readGmSource,
+    writeGmPack,
+} from './gms.js';
+import gmVoiceModule from './modules/gm-voice.js';
+import { createStepContext, runBkModelStep } from './run-step.js';
 import { ORCHESTRATION_MODES, gmVoiceFor, narrateJobEvents } from './turn-job.js';
 
 export const SCENARIOS = Object.freeze({
@@ -49,6 +62,7 @@ const processedReports = new WeakSet();
 const accountDirectories = new Map();
 const NARRATION_PASSES = 3;
 let narratorOverride = null;
+let spriteListerOverride = null;
 
 const runner = createJobRunner({ execute: executeJob, onFailure: handleJobFailure });
 
@@ -220,6 +234,7 @@ function narrationInput(loaded, world) {
 // narrated events commit only when nothing moved the campaign meanwhile.
 async function executeJob(job) {
     if (job.kind === 'opening') return executeOpening(job);
+    if (job.kind === 'gm-adapt') return executeGmAdapt(job);
     const { root, id } = job;
     const narrator = await narratorFor(root);
     const jobContext = createStepContext({ directories: narrator?.directories ?? null });
@@ -310,8 +325,46 @@ async function executeOpening(job) {
     });
 }
 
+function gmLockKey(root) {
+    return `${root}:bk-gms`;
+}
+
+// Reads the copied card fields as data and replaces the fallback Voice Sheet.
+// Without a model, or when both attempts fail, the fallback sheet stays.
+async function executeGmAdapt(job) {
+    const { root, gmId } = job;
+    const pack = readGmPack(root, gmId);
+    if (!pack || pack.status !== 'adapting') return;
+    const source = readGmSource(root, gmId);
+    const narrator = await narratorFor(root);
+    let result = { voiceSource: 'fallback' };
+    if (source && narrator) {
+        const artifact = await runBkModelStep(createStepContext({ directories: narrator.directories ?? null }), {
+            module: gmVoiceModule,
+            ctx: { card: cardEvidence(source.fields ?? {}), fallback: pack.voiceSheet, name: pack.displayName },
+            binding: narrator.binding,
+            generate: narrator.generate,
+            namespace: `bk-gm:${gmId}`,
+        });
+        result = { voiceSheet: gmVoiceModule.toDiff(artifact.value).voiceSheet, voiceSource: artifact.source };
+    }
+    await settleGm(root, gmId, result);
+}
+
+function settleGm(root, gmId, result) {
+    return withLock(gmLockKey(root), () => {
+        const pack = readGmPack(root, gmId);
+        if (!pack || pack.status !== 'adapting') return;
+        writeGmPack(root, { ...pack, ...result, status: 'ready' });
+    });
+}
+
 async function handleJobFailure(job, error) {
     if (job.kind === 'opening') return;
+    if (job.kind === 'gm-adapt') {
+        await settleGm(job.root, job.gmId, { voiceSource: 'fallback' });
+        return;
+    }
     const { root, id } = job;
     await withLock(campaignLockKey(root, id), () => {
         if (!fs.existsSync(campaignDir(root, id))) return;
@@ -475,11 +528,66 @@ function campaignBudget(tier, lengthId) {
     return budget[lengthId] ?? 0;
 }
 
-// Resolves a GM id to its pack. Custom GMs (adapted cards) join in M2.3.
+// Resolves a GM id to its pack: a house GM or an adapted character card.
 async function gmPackFor(root, id) {
-    const pack = housePackFor(id);
+    const pack = housePackFor(id) ?? (CUSTOM_GM_PATTERN.test(id) ? readGmPack(root, id) : null);
     if (pack) return pack;
     throw new StoreError(400, 'unknown_gm', 'Choose a Game Master from the list.');
+}
+
+function gmJobKey(root, gmId) {
+    return `${root}:bk-gm:${gmId}`;
+}
+
+function ensureGmJob(root, pack) {
+    if (pack.status !== 'adapting') return null;
+    const key = gmJobKey(root, pack.id);
+    const live = runner.liveFor(key);
+    if (live) return live.id;
+    return runner.accept({ key, kind: 'gm-adapt', root, gmId: pack.id, attempt: 1 }).id;
+}
+
+// Restarts an interrupted adaptation whenever the pack is listed.
+function gmView(root, pack) {
+    return { ...publicPack(pack), jobId: ensureGmJob(root, pack) };
+}
+
+// Copies a character card into a custom GM and starts adapting its voice.
+// The card is read once, server-side; only a short list of fields is kept.
+export async function adaptGm(accountRoot, body, directories) {
+    const root = await ready(accountRoot);
+    if (!directories?.root) throw new StoreError(400, 'no_characters', 'This account has no characters to read.');
+    return withLock(gmLockKey(root), async () => {
+        const { pack, created } = await importCardGm(root, directories, body.avatar, {
+            at: now(),
+            listSprites: spriteListerOverride ?? listCharacterSprites,
+        });
+        const jobId = ensureGmJob(root, pack);
+        return { status: created ? 202 : 200, body: { gm: { ...publicPack(pack), jobId }, copy: CUSTOM_GM_COPY } };
+    });
+}
+
+export async function listGms(accountRoot) {
+    const root = await ready(accountRoot);
+    return {
+        house: Object.values(HOUSE_GMS).map(publicPack),
+        custom: listCustomGms(root).map(pack => gmView(root, pack)),
+        defaultId: DEFAULT_GM_ID,
+        copy: CUSTOM_GM_COPY,
+    };
+}
+
+export async function getGm(accountRoot, gmId) {
+    const root = await ready(accountRoot);
+    const pack = await gmPackFor(root, gmId);
+    return { gm: pack.kind === 'custom' ? gmView(root, pack) : publicPack(pack) };
+}
+
+// Absolute path of a copied portrait or sprite, or null.
+export async function gmFile(accountRoot, gmId, file) {
+    const root = await ready(accountRoot);
+    if (!CUSTOM_GM_PATTERN.test(gmId)) return null;
+    return gmFilePath(root, gmId, file);
 }
 
 // The GM frozen into the campaign at Begin (INV-14): later edits to a pack
@@ -495,6 +603,7 @@ function gmSnapshot(pack, extra) {
         voiceSheet: clone(pack.voiceSheet),
         avatarNpc: clone(pack.avatarNpc),
         sprites: clone(pack.sprites),
+        frame: pack.frame ?? 'sprite',
         ...extra,
     };
 }
@@ -588,7 +697,12 @@ export async function overview(accountRoot) {
             recommendedTier: scenario.recommendedTier,
             cover: scenario.cover,
         })),
-        gms: { house: Object.values(HOUSE_GMS).map(publicPack), defaultId: DEFAULT_GM_ID },
+        gms: {
+            house: Object.values(HOUSE_GMS).map(publicPack),
+            custom: listCustomGms(root).map(pack => gmView(root, pack)),
+            defaultId: DEFAULT_GM_ID,
+            copy: CUSTOM_GM_COPY,
+        },
     };
 }
 
@@ -758,6 +872,10 @@ export const testing = Object.freeze({
     // Narrates with a scripted provider: { binding, generate, orchestration }; null restores settings.
     setNarrator(narrator) {
         narratorOverride = narrator ? { directories: null, orchestration: 'auto', ...narrator } : null;
+    },
+    // Lists a card's expression sprites without the protected media store.
+    setSpriteLister(lister) {
+        spriteListerOverride = lister;
     },
     idle() {
         return runner.idle();

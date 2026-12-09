@@ -183,6 +183,7 @@ function publicGm(gm) {
         pronouns: typeof gm.pronouns === 'string' ? gm.pronouns : null,
         tagline: typeof gm.tagline === 'string' ? gm.tagline : null,
         sprites: publicSprites(gm.sprites),
+        frame: gm.frame === 'portrait' ? 'portrait' : 'sprite',
     };
 }
 

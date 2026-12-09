@@ -34,7 +34,7 @@ function ordered(table, order) {
     return [...order.filter(id => ids.includes(id)), ...ids.filter(id => !order.includes(id))];
 }
 
-export function renderSetup({ overview, rules, settings, kittyless = false, actions }) {
+export function renderSetup({ overview, rules, settings, kittyless = false, api = null, actions }) {
     const scenarios = Array.isArray(overview?.scenarios) ? overview.scenarios : [];
     const scenario = scenarios[0] || null;
     const draft = {
@@ -48,7 +48,7 @@ export function renderSetup({ overview, rules, settings, kittyless = false, acti
 
     const error = h('p', { class: 'bk-error', role: 'alert', hidden: true });
     const terms = h('ul', { class: 'bk-terms' });
-    const picker = createGmPicker({ gms: overview?.gms, onPick: () => refreshTerms() });
+    const picker = createGmPicker({ gms: overview?.gms, api, onPick: () => refreshTerms() });
     const begin = button('Begin', { variant: 'menu', iconName: 'fa-dice-d20', className: 'bk-begin', disabled: true });
 
     function refreshTerms() {

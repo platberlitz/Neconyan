@@ -86,6 +86,9 @@ test('the router exposes exactly the reviewed route table', () => {
         'GET /campaigns/:id/battle',
         'GET /campaigns/:id/stream',
         'GET /campaigns/:id/turns',
+        'GET /gms',
+        'GET /gms/:gmId',
+        'GET /gms/:gmId/:file',
         'GET /overview',
         'GET /rules',
         'GET /settings',
@@ -98,6 +101,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'POST /campaigns/:id/reroll',
         'POST /campaigns/:id/resume',
         'POST /campaigns/:id/say-check',
+        'POST /gms',
         'PUT /campaigns/:id/table',
         'PUT /settings',
     ]);
