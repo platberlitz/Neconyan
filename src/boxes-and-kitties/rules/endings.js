@@ -1,0 +1,200 @@
+import { OUTCOMES } from './outcome.js';
+import { SKILLS } from './tables/v1.js';
+import { signatureFor } from './signature.js';
+
+export const GENERIC_ENDINGS = Object.freeze({
+    triumph: 'A Clean Victory',
+    victory: 'The Job Is Done',
+    pyrrhic: 'It Cost Too Much',
+    defeat: 'The Dark Wins',
+    broken: 'Nothing Left to Give',
+    death: 'The Last Page',
+    forfeit: 'Walked Away',
+});
+
+export const WIN_CLASSES = Object.freeze(['triumph', 'victory', 'pyrrhic']);
+
+const HARM_WORDS = Object.freeze({
+    physical: 'a hard blow',
+    calamity: 'a calamity',
+    critical: 'a terrible mistake',
+    bleeding: 'blood loss',
+    poisoned: 'poison',
+    nerve: 'terror',
+    resolve: 'despair',
+    'gentle-stakes': 'exhaustion',
+    'forbidden-knowledge': 'what they learned',
+});
+
+function scarCount(state) {
+    return Array.isArray(state?.sheet?.scars) ? state.sheet.scars.length : 0;
+}
+
+function statValue(state, stat) {
+    switch (stat) {
+        case 'doom': return state.clocks?.doom?.now ?? 0;
+        case 'health': return state.sheet?.health?.now ?? 0;
+        case 'resolve': return state.sheet?.resolve?.now ?? 0;
+        case 'supplies': return state.sheet?.supplies ?? 0;
+        case 'scars': return scarCount(state);
+        case 'turn': return state.turn ?? 0;
+        case 'act': return state.act ?? 0;
+        default: return null;
+    }
+}
+
+function compare(left, op, right) {
+    if (!Number.isFinite(left) || !Number.isFinite(right)) {
+        return false;
+    }
+    switch (op) {
+        case '>=': return left >= right;
+        case '<=': return left <= right;
+        case '==': return left === right;
+        default: return false;
+    }
+}
+
+/**
+ * Evaluates a sealed ending condition. Unknown shapes never match.
+ */
+export function evaluateCondition(condition, state) {
+    if (!condition || typeof condition !== 'object') {
+        return false;
+    }
+    if (Array.isArray(condition.all)) {
+        return condition.all.every(part => evaluateCondition(part, state));
+    }
+    if (Array.isArray(condition.any)) {
+        return condition.any.some(part => evaluateCondition(part, state));
+    }
+    if (condition.not) {
+        return !evaluateCondition(condition.not, state);
+    }
+    if (typeof condition.flag === 'string') {
+        return state.flags?.[condition.flag] === true;
+    }
+    if (typeof condition.npc === 'string') {
+        const npc = state.npcs?.[condition.npc];
+        if (!npc) {
+            return false;
+        }
+        if (condition.alive !== undefined) {
+            return npc.alive === condition.alive;
+        }
+        return compare(npc.disposition, condition.op, condition.value);
+    }
+    if (typeof condition.stat === 'string') {
+        return compare(statValue(state, condition.stat), condition.op, condition.value);
+    }
+    return false;
+}
+
+/**
+ * Picks the branching ending for a class: highest priority eligible, ties by lowest id,
+ * falling back to the generic ending for that class.
+ */
+export function pickEnding(world, endingClass, state) {
+    if (!GENERIC_ENDINGS[endingClass]) {
+        throw new RangeError(`Unknown ending class: ${endingClass}`);
+    }
+    const eligible = (world?.sealed?.endings ?? [])
+        .filter(ending => ending?.class === endingClass && (!ending.when || evaluateCondition(ending.when, state)))
+        .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || String(a.id).localeCompare(String(b.id)));
+    const chosen = eligible[0];
+    if (chosen) {
+        return { class: endingClass, id: chosen.id, title: chosen.title };
+    }
+    return { class: endingClass, id: endingClass, title: GENERIC_ENDINGS[endingClass] };
+}
+
+function keyAllyDead(state, world) {
+    return (world?.sealed?.cast ?? []).some(member => member?.key && state.npcs?.[member.id]?.alive === false);
+}
+
+/**
+ * Pyrrhic test for a successful finale.
+ */
+export function isPyrrhic(state, world) {
+    const doom = state.clocks?.doom ?? { now: 0, max: 1 };
+    return scarCount(state) >= 2
+        || keyAllyDead(state, world)
+        || (doom.max > 0 && doom.now / doom.max >= 0.75)
+        || state.flags?.pyrrhic === true;
+}
+
+export function finaleClass(outcome, state, world) {
+    switch (outcome) {
+        case OUTCOMES.CRITICAL_SUCCESS: return 'triumph';
+        case OUTCOMES.SUCCESS: return isPyrrhic(state, world) ? 'pyrrhic' : 'victory';
+        case OUTCOMES.PARTIAL_SUCCESS: return 'pyrrhic';
+        default: return 'defeat';
+    }
+}
+
+function locationName(world, id) {
+    return (world?.sealed?.locations ?? []).find(location => location.id === id)?.name ?? 'the dark';
+}
+
+function checkPhrase(check) {
+    if (!check) {
+        return '';
+    }
+    const label = SKILLS[check.skill]?.label ?? (check.skill === 'fate' ? 'Fate' : 'a check');
+    const outcome = check.outcome === OUTCOMES.CRITICAL_FAILURE ? 'a critical failure' : 'a failure';
+    return `, on ${outcome} at ${label} ${check.target}`;
+}
+
+/**
+ * Builds the ending cause line from code, never from narration.
+ */
+export function causeText(endingClass, { state, world, source, check }) {
+    const turn = state.turn;
+    const place = locationName(world, state.scene?.location);
+    switch (endingClass) {
+        case 'death':
+            return `Killed by ${HARM_WORDS[source] ?? 'their wounds'} in ${place}, turn ${turn}${checkPhrase(check)}`;
+        case 'broken':
+            return `Broken by ${HARM_WORDS[source] ?? 'despair'} in ${place}, turn ${turn}${checkPhrase(check)}`;
+        case 'defeat':
+            return check?.finale
+                ? `Lost the final stand in ${place}, turn ${turn}${checkPhrase(check)}`
+                : `The doom clock filled in ${place}, turn ${turn}`;
+        case 'forfeit':
+            return `Walked away on turn ${turn}`;
+        default:
+            return `Ended the story in ${place}, turn ${turn}`;
+    }
+}
+
+/**
+ * Applies the trigger order to a state after effects: Health 0, Resolve 0, doom full,
+ * forfeit, then a resolved finale. Returns null when the campaign carries on.
+ */
+export function evaluateEnding(state, world, { signatureId = 'none', killedBy = null, forfeit = false, finale = null, check = null } = {}) {
+    const signature = signatureFor(signatureId);
+    let endingClass = null;
+    let source = killedBy;
+    if ((state.sheet?.health?.now ?? 1) <= 0) {
+        endingClass = signature.healthZeroEnding;
+        source = killedBy ?? 'physical';
+    } else if ((state.sheet?.resolve?.now ?? 1) <= 0) {
+        endingClass = 'broken';
+        source = 'resolve';
+    } else if ((state.clocks?.doom?.now ?? 0) >= (state.clocks?.doom?.max ?? Infinity)) {
+        endingClass = 'defeat';
+    } else if (forfeit) {
+        endingClass = 'forfeit';
+    } else if (finale) {
+        endingClass = finaleClass(finale.outcome, state, world);
+    }
+    if (!endingClass) {
+        return null;
+    }
+    const picked = pickEnding(world, endingClass, state);
+    return {
+        ...picked,
+        cause: causeText(endingClass, { state, world, source, check: check ? { ...check, finale: Boolean(finale) } : null }),
+        turn: state.turn,
+    };
+}

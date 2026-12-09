@@ -196,11 +196,23 @@ export function applyEffect(state, effect) {
     }
 }
 
+// Effects only touch these parts of the state, so the long history (turns, journal,
+// offered choices) is shared with the original instead of being copied every check.
+const EFFECT_FIELDS = ['sheet', 'clocks', 'npcs', 'flags', 'revealedFacts', 'scene'];
+
+export function effectDraft(state) {
+    const draft = { ...state };
+    for (const field of EFFECT_FIELDS) {
+        if (state[field] !== undefined) draft[field] = clone(state[field]);
+    }
+    return draft;
+}
+
 /**
  * Applies a list of effects to a copy of the state and returns the copy.
  */
 export function applyEffects(state, effects) {
-    const next = clone(state);
+    const next = effectDraft(state);
     for (const effect of effects) applyEffect(next, effect);
     return next;
 }
@@ -292,13 +304,14 @@ function stillMeaningful(state, effect) {
  * @returns {{effects: object[], events: {type: string, data: object}[], state: object, killedBy: string|null}}
  */
 export function resolveEffects(state, list, ctx) {
-    const draft = clone(state);
+    const draft = effectDraft(state);
     const effects = [];
     const events = [];
     let killedBy = null;
 
     const commit = effect => {
-        if (!stillMeaningful(draft, effect)) return;
+        // Death is final: nothing later in the same result may heal or revive.
+        if (killedBy || !stillMeaningful(draft, effect)) return;
         const before = draft.sheet.health.now;
         applyEffect(draft, effect);
         effects.push(effect);

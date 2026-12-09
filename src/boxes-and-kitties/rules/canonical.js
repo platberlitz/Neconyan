@@ -53,6 +53,32 @@ export function deepFreeze(value) {
     return value;
 }
 
+function copyPlain(value) {
+    if (value === null || typeof value !== 'object') {
+        return typeof value === 'number' && !Number.isFinite(value) ? null : value;
+    }
+    if (typeof value.toJSON === 'function') {
+        return JSON.parse(JSON.stringify(value));
+    }
+    if (Array.isArray(value)) {
+        const out = new Array(value.length);
+        for (let i = 0; i < value.length; i += 1) {
+            const item = value[i];
+            out[i] = item === undefined || typeof item === 'function' ? null : copyPlain(item);
+        }
+        return out;
+    }
+    const out = {};
+    for (const key of Object.keys(value)) {
+        const item = value[key];
+        if (item !== undefined && typeof item !== 'function') {
+            out[key] = copyPlain(item);
+        }
+    }
+    return out;
+}
+
+// Same result as a JSON round trip for plain data, without the string detour.
 export function clone(value) {
-    return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
+    return value === undefined ? undefined : copyPlain(value);
 }

@@ -1,4 +1,4 @@
-import { RECENT_TURNS_KEPT } from '../rules/constants.js';
+import { RECENT_TURNS_KEPT, TRAINING_CAP } from '../rules/constants.js';
 import { clone } from '../rules/canonical.js';
 import { applyEffect } from '../rules/effects.js';
 import { intentKey } from '../rules/stakes.js';
@@ -176,6 +176,14 @@ const HANDLERS = {
         if (Number.isInteger(data.objectiveMax)) {
             state.clocks.objective = { now: 0, max: data.objectiveMax };
         }
+        for (const [skill, amount] of Object.entries(data.training ?? {})) {
+            if (Number.isInteger(amount) && amount > 0 && Number.isInteger(state.sheet.skills[skill])) {
+                state.sheet.skills[skill] = Math.min(TRAINING_CAP, state.sheet.skills[skill] + amount);
+            }
+        }
+        if (Number.isInteger(data.maxHealth) && data.maxHealth > 0) {
+            state.sheet.health.max += data.maxHealth;
+        }
         state.advance = null;
         state.lastAdvance = { act: data.act, advanceId: data.advanceId, rest: data.rest ?? 0 };
         return state;
@@ -244,26 +252,44 @@ const HANDLERS = {
 /**
  * Applies one logged record. Pure: the input state is never changed.
  */
-export function reduce(state, record) {
+function checkRecord(state, record) {
     if (!record || !isEventType(record.type) || !HANDLERS[record.type]) {
         throw new StoreError(500, 'unknown_event', `Unknown event type ${record?.type}.`);
     }
     if (record.type !== 'campaign.begun' && !state) {
         throw new StoreError(500, 'no_campaign', 'The log does not start with campaign.begun.');
     }
-    const draft = record.type === 'campaign.begun' ? null : ensureShape(clone(state));
-    const next = HANDLERS[record.type](draft, record.data ?? {});
+}
+
+// Applies a record to a draft the caller owns; the draft may be changed in place.
+function applyRecord(draft, record) {
+    const count = record.type === 'campaign.begun' ? 0 : draft.eventCount ?? 0;
+    const next = HANDLERS[record.type](record.type === 'campaign.begun' ? null : draft, record.data ?? {});
     next.schema = STATE_SCHEMA;
     next.seq = record.seq;
     next.headHash = record.hash;
-    next.eventCount = (record.type === 'campaign.begun' ? 0 : state.eventCount ?? 0) + 1;
+    next.eventCount = count + 1;
     return next;
 }
 
+/**
+ * Applies one logged record. Pure: the input state is never changed.
+ */
+export function reduce(state, record) {
+    checkRecord(state, record);
+    const draft = record.type === 'campaign.begun' ? null : ensureShape(clone(state));
+    return applyRecord(draft, record);
+}
+
+/**
+ * Applies records in order. Pure for the caller: the initial state is copied once,
+ * then the copy is updated in place, so a long replay costs one copy, not one per record.
+ */
 export function reduceAll(records, initial = null) {
-    let state = initial;
+    let state = initial ? ensureShape(clone(initial)) : null;
     for (const record of records) {
-        state = reduce(state, record);
+        checkRecord(state, record);
+        state = applyRecord(state ? ensureShape(state) : state, record);
     }
     return state;
 }

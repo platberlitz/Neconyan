@@ -56,7 +56,7 @@ function fullCampaignLog() {
             ['summary.updated', { text: 'Pip fell.', throughTurn: 1 }],
         ],
         [['act.completed', { act: 1, offers: [{ id: 'hardy' }] }, 2]],
-        [['advance.chosen', { act: 1, advanceId: 'hardy', rest: 1, nextAct: 2, objectiveMax: 5 }, 2], ['effects.applied', { stage: 'advance', effects: [{ type: 'health', value: 8 }] }, 2]],
+        [['advance.chosen', { act: 1, advanceId: 'hardy', rest: 1, nextAct: 2, objectiveMax: 5, training: { stealth: 30, lore: 5, flying: 9 }, maxHealth: 4 }, 2], ['effects.applied', { stage: 'advance', effects: [{ type: 'health', value: 8 }] }, 2]],
         [['asset.assigned', { slot: 'cover', asset: { id: 'art-1' } }, 2], ['table.changed', { table: { voice: 'calm' } }, 2]],
         [['ending.triggered', { class: 'forfeit', id: 'forfeit', title: 'Walked away', cause: 'Pip walked away.', turn: 2, at: AT }, 2]],
         [['epilogue.narrated', { text: 'The lamp still burns.', source: 'template', epitaph: 'Pip, turn 2.' }, 2]],
@@ -204,6 +204,12 @@ describe('Boxes & Kitties reducer', () => {
         expect(advanced.clocks.objective).toEqual({ now: 0, max: 5 });
         expect(advanced.clocks.extra).toMatchObject({ actTurns: 0, skillsUsed: {}, timeCritAct: null });
         expect(advanced.lastAdvance).toEqual({ act: 1, advanceId: 'hardy', rest: 1 });
+        const beforeAdvance = at('act.completed');
+        expect(advanced.sheet.skills.stealth).toBe(40);
+        expect(advanced.sheet.skills.lore).toBe(beforeAdvance.sheet.skills.lore + 5);
+        expect(advanced.sheet.skills).not.toHaveProperty('flying');
+        expect(advanced.sheet.health.max).toBe(beforeAdvance.sheet.health.max + 4);
+        expect(advanced.sheet.health.now).toBe(beforeAdvance.sheet.health.now);
 
         const afterAdvanceEffects = reduceAll(records.slice(0, records.findIndex(record => record.type === 'effects.applied' && record.data.stage === 'advance') + 1));
         expect(afterAdvanceEffects.sheet.health.now).toBe(9);

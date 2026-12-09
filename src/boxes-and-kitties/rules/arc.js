@@ -1,0 +1,151 @@
+// Campaign arc: turn cap, act boundaries, the finale trigger and advancement.
+// Every campaign is finite: the finale is forced once the turn cap is reached,
+// and nothing is offered after turn cap + 1.
+
+import { ACT_COUNT, TRAINING_CAP } from './constants.js';
+import { skillRating } from './character.js';
+import { ADVANCE_AMOUNTS, BAND_ORDER, LENGTHS, REST, SKILLS, TIERS } from './tables/v1.js';
+
+const SKILL_ORDER = Object.keys(SKILLS);
+
+function lengthFor(lengthId) {
+    const length = LENGTHS[lengthId];
+    if (!length) throw new RangeError(`Unknown length: ${lengthId}`);
+    return length;
+}
+
+export function turnCap(lengthId) {
+    return lengthFor(lengthId).turnCap;
+}
+
+export function actFor(world, act) {
+    return world?.sealed?.acts?.find(entry => entry.n === act) ?? null;
+}
+
+export function objectiveMaxFor(world, act, lengthId) {
+    const entry = actFor(world, act);
+    return Number.isInteger(entry?.objectiveSegments) ? entry.objectiveSegments : lengthFor(lengthId).objectiveSegments;
+}
+
+export function isObjectiveFull(state) {
+    const objective = state.clocks?.objective;
+    return Boolean(objective) && objective.now >= objective.max;
+}
+
+export function isDoomFull(state) {
+    const doom = state.clocks?.doom;
+    return Boolean(doom) && doom.now >= doom.max;
+}
+
+export function doomFill(state) {
+    const doom = state.clocks?.doom;
+    if (!doom || !doom.max) return 0;
+    return doom.now / doom.max;
+}
+
+// An act (1 or 2) ends when its objective fills. Act 3 ends with the finale.
+export function actCompletes(state) {
+    return state.act < ACT_COUNT && isObjectiveFull(state);
+}
+
+// Whether the set offered on `turn` must be the finale, and whether the
+// turn cap forced it.
+export function finaleDue(state, lengthId, turn = state.turn) {
+    const cap = turnCap(lengthId);
+    if (turn > cap) return { due: true, forced: true };
+    if (state.act >= ACT_COUNT && isObjectiveFull(state)) return { due: true, forced: false };
+    return { due: false, forced: false };
+}
+
+export function finaleBand(state, forced = false) {
+    const fill = doomFill(state);
+    let band = fill < 0.5 ? 'standard' : fill < 0.75 ? 'hard' : 'severe';
+    if (forced) {
+        const index = Math.min(BAND_ORDER.indexOf(band) + 2, BAND_ORDER.length - 1);
+        band = BAND_ORDER[index];
+    }
+    return band;
+}
+
+function trainingOf(sheet, skill) {
+    return Number.isInteger(sheet.skills?.[skill]) ? sheet.skills[skill] : 0;
+}
+
+function mostUsedSkill(state) {
+    const used = state.clocks?.extra?.skillsUsed ?? {};
+    let best = null;
+    for (const skill of SKILL_ORDER) {
+        const count = used[skill] ?? 0;
+        if (count > 0 && (!best || count > best.count)) best = { skill, count };
+    }
+    if (best) return best.skill;
+    let top = SKILL_ORDER[0];
+    for (const skill of SKILL_ORDER) {
+        if (skillRating(state.sheet, skill) > skillRating(state.sheet, top)) top = skill;
+    }
+    return top;
+}
+
+function lowestUnusedSkills(state, count) {
+    const used = state.clocks?.extra?.skillsUsed ?? {};
+    const unused = SKILL_ORDER.filter(skill => !used[skill]);
+    const pool = unused.length >= count ? unused : SKILL_ORDER;
+    return pool
+        .map((skill, index) => ({ skill, index, rating: skillRating(state.sheet, skill) }))
+        .sort((a, b) => a.rating - b.rating || a.index - b.index)
+        .slice(0, count)
+        .map(entry => entry.skill);
+}
+
+// The three advancement offers shown at an act boundary, fixed by code.
+export function advanceOffers(state) {
+    const most = mostUsedSkill(state);
+    const two = lowestUnusedSkills(state, 2);
+    return [
+        {
+            id: 'train-most',
+            training: { [most]: Math.max(0, Math.min(ADVANCE_AMOUNTS.trainMost, TRAINING_CAP - trainingOf(state.sheet, most))) },
+        },
+        {
+            id: 'train-two',
+            training: Object.fromEntries(two.map(skill => [skill, Math.max(0, Math.min(ADVANCE_AMOUNTS.trainTwo, TRAINING_CAP - trainingOf(state.sheet, skill)))])),
+        },
+        {
+            id: 'hardy',
+            maxHealth: ADVANCE_AMOUNTS.hardyMaxHealth,
+            heal: ADVANCE_AMOUNTS.hardyHeal,
+        },
+    ];
+}
+
+export function restLimit(state) {
+    return Math.max(0, Math.min(REST.maxSupplies, state.sheet?.supplies ?? 0));
+}
+
+// Effects applied at an act boundary, in the fixed order: marked penalty,
+// rest, then the healing part of the chosen advance. Training and max Health
+// travel in advance.chosen because they are not in the closed effects list.
+export function boundaryEffects(state, { tierId, offer, rest = 0 }) {
+    const tier = TIERS[tierId];
+    if (!tier) throw new RangeError(`Unknown tier: ${tierId}`);
+    const effects = [];
+    const statuses = state.sheet?.statuses ?? [];
+    if (statuses.some(status => status.id === 'marked')) {
+        effects.push({ type: 'doom', value: 1, source: 'marked' });
+        effects.push({ type: 'status.remove', id: 'marked' });
+    }
+    const spend = Math.max(0, Math.min(Number.isInteger(rest) ? rest : 0, restLimit(state)));
+    if (spend > 0) {
+        effects.push({ type: 'supplies', value: -spend, source: 'rest' });
+        effects.push({ type: 'health', value: spend * tier.restHealthPerSupply, source: 'rest' });
+        effects.push({ type: 'resolve', value: spend * REST.resolvePerSupply, source: 'rest' });
+        if (statuses.some(status => status.id === 'wounded')) effects.push({ type: 'status.remove', id: 'wounded' });
+    }
+    if (offer?.heal) effects.push({ type: 'health', value: offer.heal, source: 'advance' });
+    return effects;
+}
+
+export function nextActStart(world, act) {
+    const entry = actFor(world, act);
+    return entry?.locations?.[0] ?? world?.sealed?.locations?.[0]?.id ?? null;
+}
