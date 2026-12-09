@@ -201,6 +201,29 @@ test('an imported copy at the same revision with another chain keeps the local r
     assert.equal(register.campaigns[ID_A].diverged, true);
 });
 
+test('an import that replaces the campaign files at the same revision leaves the row matching the files', t => {
+    const local = makeAccount(t, 'bk-register-swap-local-');
+    const source = makeAccount(t, 'bk-register-swap-source-');
+    const mine = newCampaign(local.root, { id: ID_A, shadowDir: local.shadowDir, title: 'My tale' });
+    const theirs = newCampaign(source.root, { id: ID_A, shadowDir: source.shadowDir, title: 'Their tale', tierId: 'feral' });
+    assert.equal(mine.state.seq, theirs.state.seq);
+    assert.notEqual(mine.state.headHash, theirs.state.headHash);
+    fs.cpSync(source.root, local.root, { recursive: true, force: true });
+
+    const { register, actions } = reconcileRegister(local.root, { shadowDir: local.shadowDir });
+    const row = register.campaigns[ID_A];
+    assert.equal(row.headHash, theirs.state.headHash, 'the row follows the chain that is on disk');
+    assert.equal(row.title, 'Their tale');
+    assert.equal(row.tier, 'feral');
+    assert.equal(row.seq, theirs.state.seq);
+    assert.equal(row.diverged, undefined, 'nothing on disk is left to diverge from');
+    assert.ok(actions.some(action => action.id === ID_A && action.action === 'tie-took-disk'));
+    assert.deepEqual(JSON.parse(fs.readFileSync(registerPath(local.root), 'utf8')).campaigns[ID_A], row);
+
+    const quiet = reconcileRegister(local.root, { shadowDir: local.shadowDir });
+    assert.deepEqual(quiet.actions, []);
+});
+
 test('an imported archive beats the local live copy, which is filed as a diverged copy', async t => {
     const local = makeAccount(t, 'bk-register-archive-local-');
     const source = makeAccount(t, 'bk-register-archive-source-');

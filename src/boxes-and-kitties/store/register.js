@@ -328,23 +328,30 @@ export function reconcileRegister(root, { shadowDir = defaultShadowDir() } = {})
             }
             continue;
         }
+        // The files on disk are the campaign; the row only describes them. An
+        // import can replace the folder behind a row that the merge kept, so
+        // every field the folder can answer comes from the folder.
+        const replaced = current.headHash !== disk.row.headHash;
         const next = normaliseRow({
             ...current,
             status: disk.row.status,
             seq: disk.row.seq,
             turn: disk.row.turn,
             headHash: disk.row.headHash,
-            title: current.title ?? disk.row.title,
-            tier: current.tier ?? disk.row.tier,
-            length: current.length ?? disk.row.length,
-            startedAt: current.startedAt ?? disk.row.startedAt,
-            endedAt: disk.row.endedAt ?? current.endedAt ?? null,
-            ending: disk.row.ending ?? current.ending ?? null,
+            title: disk.row.title ?? current.title,
+            tier: disk.row.tier ?? current.tier,
+            length: disk.row.length ?? current.length,
+            startedAt: disk.row.startedAt ?? current.startedAt,
+            endedAt: disk.row.endedAt ?? (replaced ? null : current.endedAt ?? null),
+            ending: disk.row.ending ?? (replaced ? null : current.ending ?? null),
             removedFromDevice: false,
         });
+        if (replaced) {
+            delete next.diverged;
+        }
         if (!rowsEqual(current, next)) {
             register.campaigns[id] = next;
-            actions.push({ id, action: 'corrected-from-log' });
+            actions.push({ id, action: current.diverged && replaced ? 'tie-took-disk' : 'corrected-from-log' });
             changed = true;
         }
         onDisk.add(id);
