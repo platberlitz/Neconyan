@@ -1,0 +1,1 @@
+Dialogue Colors' **Recolor entire chat** and **Refresh rendered dialogue** now also fix replies that were saved with a stray backslash before every quote, so the quotes and colours come back right in one click, and you can undo it from the toast.

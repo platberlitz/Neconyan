@@ -12,7 +12,7 @@ import { getColorVisionSimulationForTarget, getGradientRenderState, getVisualRen
 import { BUILTIN_GRADIENT_PRESETS, DEFAULT_GRADIENT_ANGLE, DEFAULT_GRADIENT_DURATION, DEFAULT_GRADIENT_POSITION, GRADIENT_TYPES, MAX_GRADIENT_STOPS, cloneGradient, getBuiltInGradientPreset, getGradientSignature, normalizeGradient, normalizeGradientPresetName } from './gradients.js';
 import { GROUP_PROFILE_AUTOMATION_KEYS, deleteGroupProfile, getGroupProfile, isReservedCharacterIdentity, normalizeGroupKey, normalizeGroupName, normalizeRegistryIdentity, normalizeRegistryIdentityName, renameGroupProfile, setGroupProfile } from './group-profiles.js';
 import { createRestoreSnapshot, redo, saveHistory, showUndoToast, undo } from './history.js';
-import { applyChatColorMarkupCleanup } from './message-cleanup.js';
+import { applyChatColorMarkupCleanup, applyEscapedQuoteRepair, countChatEscapedQuoteRepairs } from './message-cleanup.js';
 import { applyFastColorUiUpdates, applyLiveColorChangesFromSnapshot, applyToolCallMessageRepair, areChatBindingsEqual, captureChatBinding, captureEffectiveColorSnapshot, colorizeMessages, commit, flushChatSave, flushColorStateSave, queueColorStateSave, recolorAllMessages, repaintDomAfterCharacterDataChange } from './live-colors.js';
 import { populateProfileDropdown } from './llm.js';
 import { getTransientNarratorCount, getNarratorVisual, normalizeNarratorStyle, setNarratorStyle } from './narrator-style.js';
@@ -23,7 +23,7 @@ import { escapeHtml, eventSource, event_types, getContext, power_user } from './
 import { autoRecolorHintShown, characterColors, expandedCharacterRows, groupProfiles, isDomEngine, searchTerm, selectedCharacterKeys, setAutoRecolorHintShown, setCharacterColors, setGroupProfiles, setSearchTerm, setSwapMode, settings, swapMode, synchronizeEnabledLifecycle } from './state.js';
 import { analyzeColorImport, analyzeSettingsImport, analyzeStylePackImport, applyCardData, applyColorImport, applySettingsImport, applyStylePackImport, archiveStoredColorData, deleteCustomGradientPreset, disableAutoSync, enableAutoSync, exportColors, exportSettings, getArchivedColorData, getCurrentStorageScope, getCustomGradientPresets, getLegendPosition, getPinnedPersonaColors, getStorageKey, getStorageKeyForScope, getStorageLabelForKey, getStorageScopeDescriptor, getStoredColorDataFingerprint, getStylePackRegistry, getUserColorDataStore, markCardCharactersKept, markCurrentPersonaKept, normalizeColorDataEntry, normalizeToggleSettings, readCardData, removePinnedCharacterKey, renameCustomGradientPreset, renamePinnedPersonaColor, resolveCustomGradientPresetName, restoreAllSettingsToDefaults, restoreArchivedColorData, restorePinnedPersonaColor, restoreSoundEffectRulesAndRefresh, saveCustomGradientPreset, saveData, saveLegendPosition, saveToCard, switchColorStorageScope, syncPinnedPersonaColors, updateAutoSyncUI } from './storage.js';
 import { buildStylePackEnvelope } from './style-pack-adapter.js';
-import { escapeAttr, formatCleanedMessagesToast, formatDeletedCharactersToast, formatRandomizedColorsToast, formatRestoredTablesToast, formatSetGroupToast, getGoogleFontFamily, htmlToNode, normalizeCharacterEntry, normalizeEntryGradientGenerator, normalizeGoogleFontName, normalizeHexColor, normalizeManualColorInput, toast } from './utils.js';
+import { escapeAttr, formatCleanedMessagesToast, formatEscapedQuoteRepairToast, formatDeletedCharactersToast, formatRandomizedColorsToast, formatRestoredTablesToast, formatSetGroupToast, getGoogleFontFamily, htmlToNode, normalizeCharacterEntry, normalizeEntryGradientGenerator, normalizeGoogleFontName, normalizeHexColor, normalizeManualColorInput, toast } from './utils.js';
 import { AUTO_HIGH_ATTRIBUTION_CONFIDENCE, cancelStreamingAttributionVerification, clearAutoAttributionVerificationQueue, getAttributionVerifyPasses, queueAutoAttributionVerificationForRenderedMessages, runAttributionVerification, verifyLatestAttributionsWithLLM, verifyVisibleAttributionsWithLLM } from './verify.js';
 import { getCharacterChatName } from '../../../../character-names.js';
 
@@ -5679,12 +5679,33 @@ function bindSettingsPanelControls($) {
             syncProcessControlState();
         }
     };
+    // An older Agents bug saved quotes as \" and broke the color tags around them. Recoloring
+    // is what people reach for on such a chat, so in both engines it repairs those first.
+    const repairEscapedQuotesWithUndo = async () => {
+        try {
+            const report = await applyEscapedQuoteRepair();
+            if (report.undo) {
+                showUndoToast(formatEscapedQuoteRepairToast(report.messageCount), () => { void report.undo(); }, { always: true });
+            }
+        } catch (error) {
+            console.error('[Dialogue Colors] Escaped-quote repair failed:', error);
+            toast.error('Could not fix escaped quotes. See the browser console for details.');
+        }
+    };
     $('dc-recolor').onclick = async e => {
-        if (isDomEngine()) { scheduleDomRefreshSeries(0); scheduleCustomFontRefresh(0); return; }
+        if (isDomEngine()) {
+            await repairEscapedQuotesWithUndo();
+            scheduleDomRefreshSeries(0);
+            scheduleCustomFontRefresh(0);
+            return;
+        }
         const chatBinding = captureChatBinding();
+        const review = countChatEscapedQuoteRepairs(getContext()?.chat)
+            ? { description: 'Existing saved font-color tags will be rewritten to match current assignments. Quotes saved with a stray backslash (\\") are turned back into plain quotes; you can undo that from the toast that follows.' }
+            : { description: 'Existing saved font-color tags will be rewritten to match current assignments. Message wording is not changed.' };
         const confirmed = await confirmReviewedAction({
             title: 'Recolor the entire chat?',
-            description: 'Existing saved font-color tags will be rewritten to match current assignments. Message wording is not changed.',
+            ...review,
             confirmLabel: 'Recolor entire chat',
             opener: e.currentTarget,
         });
@@ -5693,6 +5714,7 @@ function bindSettingsPanelControls($) {
             notifyUiContextChanged('The active chat or color engine changed. Review recoloring again.');
             return;
         }
+        await repairEscapedQuotesWithUndo();
         recolorAllMessages();
     };
     $('dc-colorize').onclick = async e => {

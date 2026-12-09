@@ -80,8 +80,12 @@ const hooks = registerHooks({
 const { stripAllColorMetadataLines } = await import(`${EXTENSION}/color-blocks.js`);
 const {
     applyChatColorMarkupCleanup,
+    applyEscapedQuoteRepair,
     cleanChatColorMarkup,
     cleanColorMarkupText,
+    countChatEscapedQuoteRepairs,
+    repairChatEscapedQuotes,
+    repairEscapedQuotesText,
     restoreChatColorMarkup,
     stripColorFontTags,
 } = await import(`${EXTENSION}/message-cleanup.js`);
@@ -91,6 +95,7 @@ const {
     formatConflictRepairToast,
     formatDeletedCharactersToast,
     formatDomVerificationToast,
+    formatEscapedQuoteRepairToast,
     formatRandomizedColorsToast,
     formatRestoredTablesToast,
     formatSetGroupToast,
@@ -156,6 +161,103 @@ test('the cleanup action edits the open chat and its undo puts the text back', a
     const empty = await applyChatColorMarkupCleanup({ silent: true });
     assert.equal(empty.messageCount, 0);
     assert.equal(empty.undo, null);
+});
+
+// What the old Agents 'Combined reply' bug saved: every quote, including the ones in the
+// color tags, carries a backslash.
+const DAMAGED = '<font color=\\"#70cfff\\">\\"You are,\\"</font> Makima says. <font color=\\"#70cfff\\">\\"You\'re fading.\\"</font>\n\n<font color=\\"#ffb070\\">\\"Because you keep talkin\'-\\"</font>';
+const REPAIRED = '<font color="#70cfff">"You are,"</font> Makima says. <font color="#70cfff">"You\'re fading."</font>\n\n<font color="#ffb070">"Because you keep talkin\'-"</font>';
+
+test('escaped quotes and the color tags around them are turned back into plain quotes', () => {
+    assert.equal(repairEscapedQuotesText(DAMAGED), REPAIRED);
+    assert.equal(repairEscapedQuotesText('\\"Plain dialogue,\\" she says.'), '"Plain dialogue," she says.');
+    // Damage inside tags only, around dialogue that uses other quote marks.
+    assert.equal(repairEscapedQuotesText('<font color=\\"#76dbef\\">『Gods.』</font> He sighs.'), '<font color="#76dbef">『Gods.』</font> He sighs.');
+    // A later Colorize can add proper tags; their quotes are not story text.
+    assert.equal(repairEscapedQuotesText('<font color="#22aa66">\\"Hi.\\"</font>'), '<font color="#22aa66">"Hi."</font>');
+});
+
+test('clean text, code and backslashes that mean something are left alone', () => {
+    for (const text of [
+        'Nothing to fix here.',
+        COLORED,
+        // A plain quote in the story means the backslashes might be meant.
+        '"Look," he says, pointing at the sign that reads \\"EXIT\\".',
+        // A doubled backslash before a quote is a real backslash.
+        '\\\\"Path,\\\\" she reads.',
+        '',
+    ]) {
+        assert.equal(repairEscapedQuotesText(text), text);
+    }
+    assert.equal(repairEscapedQuotesText(null), '');
+
+    const fenced = '\\"Run this,\\" Kai says.\n```js\nconst s = "a \\"quoted\\" word";\n```\n\\"Done.\\"';
+    assert.equal(repairEscapedQuotesText(fenced), '"Run this," Kai says.\n```js\nconst s = "a \\"quoted\\" word";\n```\n"Done."');
+    const inline = '\\"Type `echo \\"hi\\"`,\\" she says.';
+    assert.equal(repairEscapedQuotesText(inline), '"Type `echo \\"hi\\"`," she says.');
+    const html = '\\"See:\\" <pre>say \\"hi\\"</pre> <code>"x"</code> <!-- \\"note\\" -->';
+    assert.equal(repairEscapedQuotesText(html), '"See:" <pre>say \\"hi\\"</pre> <code>"x"</code> <!-- \\"note\\" -->');
+    const unclosed = '\\"Here:\\"\n```\nprint(\\"x\\")';
+    assert.equal(repairEscapedQuotesText(unclosed), '"Here:"\n```\nprint(\\"x\\")');
+});
+
+test('the shown text and its swipe are repaired, other swipes and user or tool messages are not', () => {
+    const userText = 'I typed \\"this\\" myself.';
+    const otherSwipe = '\\"Another take.\\"';
+    const chat = [
+        { is_user: true, mes: userText },
+        { is_user: false, mes: DAMAGED, swipe_id: 1, swipes: [otherSwipe, DAMAGED, 'Plain.'] },
+        { is_user: false, mes: `Tool output ${DAMAGED}`, extra: { tool_invocations: [] } },
+        { is_user: false, mes: COLORED },
+        { is_user: false, mes: DAMAGED },
+    ];
+    assert.equal(countChatEscapedQuoteRepairs(chat), 2);
+    const report = repairChatEscapedQuotes(chat);
+    assert.equal(report.messageCount, 2);
+    assert.deepEqual(report.changes.map(change => change.index), [1, 4]);
+    assert.equal(chat[0].mes, userText);
+    assert.equal(chat[1].mes, REPAIRED);
+    assert.deepEqual(chat[1].swipes, [otherSwipe, REPAIRED, 'Plain.']);
+    assert.equal(chat[2].mes, `Tool output ${DAMAGED}`);
+    assert.equal(chat[3].mes, COLORED);
+    assert.equal(chat[4].mes, REPAIRED);
+    assert.equal(chat[4].swipes, undefined);
+    assert.equal(countChatEscapedQuoteRepairs(chat), 0);
+
+    assert.deepEqual(restoreChatColorMarkup(chat, report.changes), [1, 4]);
+    assert.equal(chat[1].mes, DAMAGED);
+    assert.deepEqual(chat[1].swipes, [otherSwipe, DAMAGED, 'Plain.']);
+    assert.equal(chat[4].mes, DAMAGED);
+});
+
+test('an edited swipe that no longer matches the shown text keeps its own wording', () => {
+    const chat = [{ is_user: false, mes: DAMAGED, swipe_id: 0, swipes: ['\\"Older draft.\\"'] }];
+    repairChatEscapedQuotes(chat);
+    assert.equal(chat[0].mes, REPAIRED);
+    assert.deepEqual(chat[0].swipes, ['\\"Older draft.\\"']);
+});
+
+test('the escaped-quote repair edits the open chat and its undo puts the text back', async () => {
+    const chat = [{ is_user: false, mes: DAMAGED, swipe_id: 0, swipes: [DAMAGED] }];
+    globalThis.__dcCleanupContext = { chat, chatMetadata: {}, chatId: 'c2', characterId: 0, characters: [{ avatar: 'makima.png' }] };
+
+    const report = await applyEscapedQuoteRepair();
+    assert.equal(report.messageCount, 1);
+    assert.equal(chat[0].mes, REPAIRED);
+    assert.deepEqual(chat[0].swipes, [REPAIRED]);
+    assert.equal(await report.undo(), true);
+    assert.equal(chat[0].mes, DAMAGED);
+    assert.deepEqual(chat[0].swipes, [DAMAGED]);
+
+    chat[0].mes = COLORED;
+    chat[0].swipes = [COLORED];
+    const empty = await applyEscapedQuoteRepair();
+    assert.equal(empty.messageCount, 0);
+    assert.equal(empty.undo, null);
+    assert.equal(chat[0].mes, COLORED);
+
+    assert.equal(formatEscapedQuoteRepairToast(1), 'Fixed escaped quotes in 1 message.');
+    assert.equal(formatEscapedQuoteRepairToast(3), 'Fixed escaped quotes in 3 messages.');
 });
 
 test('Dialogue Colors toast formatters emit exact singular and plural messages across all 22 branches', () => {
