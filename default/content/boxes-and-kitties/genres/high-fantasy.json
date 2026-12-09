@@ -1,0 +1,531 @@
+{
+    "schema": "bk.genre/1",
+    "id": "high-fantasy",
+    "label": "High Fantasy",
+    "pitch": "Bright banners, old magic and a quest that matters. Gather companions, cross a wondrous land and stand against the rising shadow.",
+    "toneWords": [
+        "wonder",
+        "valour",
+        "hope",
+        "fellowship",
+        "peril"
+    ],
+    "narrationGuide": "Paint the world large and full of wonder. Let courage matter, and reward bold choices with moments of glory. Keep danger real but never hopeless. Give companions warm, distinct voices.",
+    "skills": [
+        {
+            "id": "valour",
+            "label": "Valour",
+            "attribute": "presence"
+        },
+        {
+            "id": "arcana",
+            "label": "Arcana",
+            "attribute": "intelligence"
+        },
+        {
+            "id": "riding",
+            "label": "Riding",
+            "attribute": "agility"
+        }
+    ],
+    "vitalLabels": {
+        "health": "Health",
+        "resolve": "Resolve",
+        "supplies": "Provisions"
+    },
+    "clockLabels": {
+        "doom": "The Shadow Rises",
+        "objective": "The Quest"
+    },
+    "statusPool": [
+        "wounded",
+        "inspired",
+        "frightened",
+        "exhausted",
+        "advantage",
+        "marked",
+        "poisoned"
+    ],
+    "mechanics": {
+        "signatureRule": "heroic-surge",
+        "doomRate": 0.9,
+        "harmMix": {
+            "health": 0.5,
+            "resolve": 0.5
+        },
+        "startingSupplies": 3,
+        "surgeResolve": 2
+    },
+    "complicationDeck": [
+        {
+            "id": "glancing-blow",
+            "stake": "harm",
+            "minor": true,
+            "title": "A Glancing Blow",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "A blade or claw slips past your guard and leaves a shallow, stinging cut."
+        },
+        {
+            "id": "trolls-backhand",
+            "stake": "harm",
+            "minor": false,
+            "title": "The Troll's Backhand",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -4
+                },
+                {
+                    "type": "status.add",
+                    "id": "wounded"
+                }
+            ],
+            "mustDepict": "A hill troll swats you aside like a fly, and you land hard among the stones."
+        },
+        {
+            "id": "dragonfire",
+            "stake": "harm",
+            "minor": false,
+            "title": "Dragonfire",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -6
+                },
+                {
+                    "type": "status.add",
+                    "id": "wounded"
+                }
+            ],
+            "mustDepict": "A roar of dragonfire washes over you, and only your shield keeps you on your feet."
+        },
+        {
+            "id": "wyvern-stoop",
+            "stake": "harm",
+            "minor": false,
+            "title": "The Wyvern Stoops",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -3
+                },
+                {
+                    "type": "status.add",
+                    "id": "bleeding"
+                }
+            ],
+            "mustDepict": "A wyvern drops from the clouds and its talons rake across your shoulder."
+        },
+        {
+            "id": "wights-touch",
+            "stake": "harm",
+            "minor": false,
+            "title": "The Wight's Touch",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -5
+                },
+                {
+                    "type": "status.add",
+                    "id": "exhausted"
+                }
+            ],
+            "mustDepict": "A barrow wight's cold hand closes on your arm, and the chill sinks deep into the bone."
+        },
+        {
+            "id": "horn-in-the-hills",
+            "stake": "nerve",
+            "minor": true,
+            "title": "A Horn in the Hills",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "A war horn sounds somewhere in the hills, far too close for comfort."
+        },
+        {
+            "id": "dark-whisper",
+            "stake": "nerve",
+            "minor": false,
+            "title": "The Dark Lord's Whisper",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -3
+                },
+                {
+                    "type": "status.add",
+                    "id": "frightened"
+                }
+            ],
+            "mustDepict": "A voice that is not yours murmurs that the quest is hopeless and you are alone."
+        },
+        {
+            "id": "fallen-hero",
+            "stake": "nerve",
+            "minor": false,
+            "title": "The Fallen Hero",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -5
+                },
+                {
+                    "type": "status.add",
+                    "id": "frightened"
+                }
+            ],
+            "mustDepict": "You find the resting place of a famed hero who came this way before you, and their courage did not save them."
+        },
+        {
+            "id": "torn-pack",
+            "stake": "resource",
+            "minor": true,
+            "title": "A Torn Pack",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "A strap gives way and some of your provisions tumble down the slope."
+        },
+        {
+            "id": "spoiled-waybread",
+            "stake": "resource",
+            "minor": false,
+            "title": "Spoiled Waybread",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "Damp gets into the packs overnight and the waybread turns green and sour."
+        },
+        {
+            "id": "bridge-is-out",
+            "stake": "time",
+            "minor": true,
+            "title": "The Bridge Is Out",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "The old stone bridge has fallen into the river, and the long way round beckons."
+        },
+        {
+            "id": "beacons-go-dark",
+            "stake": "time",
+            "minor": false,
+            "title": "The Beacons Go Dark",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 2
+                }
+            ],
+            "mustDepict": "One by one the hilltop beacons go out, and the shadow gains ground while you watch."
+        },
+        {
+            "id": "watchful-raven",
+            "stake": "exposure",
+            "minor": true,
+            "title": "A Watchful Raven",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                }
+            ],
+            "mustDepict": "A black raven follows you from tree to tree, and its eyes are far too clever."
+        },
+        {
+            "id": "the-eye-turns",
+            "stake": "exposure",
+            "minor": false,
+            "title": "The Eye Turns",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "Far away, something vast and watchful turns its gaze towards your little band."
+        },
+        {
+            "id": "companions-doubt",
+            "stake": "relationship",
+            "minor": true,
+            "title": "A Companion's Doubt",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "A companion goes quiet at the campfire and will not quite meet your eye."
+        },
+        {
+            "id": "traitor-in-the-fellowship",
+            "stake": "relationship",
+            "minor": false,
+            "title": "A Traitor in the Fellowship",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -4
+                },
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                }
+            ],
+            "mustDepict": "You learn that someone who shared your fire has been sending word to the enemy."
+        },
+        {
+            "id": "notched-blade",
+            "stake": "gear",
+            "minor": true,
+            "title": "A Notched Blade",
+            "effects": [
+                {
+                    "type": "item.damage",
+                    "pick": "best-tool"
+                }
+            ],
+            "mustDepict": "Your best tool takes a hard knock and comes away chipped and bent."
+        },
+        {
+            "id": "the-sword-shatters",
+            "stake": "gear",
+            "minor": false,
+            "title": "The Sword Shatters",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "item.lose",
+                    "pick": "best-tool"
+                }
+            ],
+            "mustDepict": "With a ringing crack your finest gear breaks apart in your hands."
+        },
+        {
+            "id": "pinned-behind-rocks",
+            "stake": "position",
+            "minor": true,
+            "title": "Pinned Behind the Rocks",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                }
+            ],
+            "mustDepict": "Arrows clatter off the boulders around you, and there is nowhere to move."
+        },
+        {
+            "id": "gate-slams-shut",
+            "stake": "position",
+            "minor": false,
+            "title": "The Gate Slams Shut",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "The portcullis crashes down behind you, and the hall ahead fills with enemies."
+        }
+    ],
+    "enemyArchetypes": [
+        {
+            "id": "goblin-raider",
+            "name": "Goblin Raider",
+            "template": "minion",
+            "about": "Quick, greedy and cowardly alone, dangerous in a shrieking pack."
+        },
+        {
+            "id": "wolf-rider",
+            "name": "Wolf Rider",
+            "template": "skirmisher",
+            "about": "A scout mounted on a great grey wolf, striking fast and wheeling away."
+        },
+        {
+            "id": "dark-acolyte",
+            "name": "Dark Acolyte",
+            "template": "skirmisher",
+            "about": "A robed servant of the shadow who throws curses from behind the lines."
+        },
+        {
+            "id": "hill-troll",
+            "name": "Hill Troll",
+            "template": "elite",
+            "about": "Huge, slow and stubborn, with a hide like old oak bark."
+        },
+        {
+            "id": "shadow-knight",
+            "name": "Shadow Knight",
+            "template": "elite",
+            "about": "A fallen champion in black armour who remembers every oath it broke."
+        },
+        {
+            "id": "young-dragon",
+            "name": "Young Dragon",
+            "template": "elite",
+            "about": "Proud, clever and hungry for gold, with fire it has not yet learned to ration."
+        }
+    ],
+    "allyArchetypes": [
+        {
+            "id": "wandering-wizard",
+            "name": "Wandering Wizard",
+            "about": "Old, grumpy and kind, with more secrets than pockets."
+        },
+        {
+            "id": "elf-ranger",
+            "name": "Elf Ranger",
+            "about": "Keen-eyed and quiet, at home in any forest."
+        },
+        {
+            "id": "dwarf-smith",
+            "name": "Dwarf Smith",
+            "about": "Can mend anything made of metal and most things that are not."
+        },
+        {
+            "id": "eager-squire",
+            "name": "Eager Squire",
+            "about": "Young, brave and determined to prove themselves."
+        }
+    ],
+    "lootTheme": [
+        "enchanted blades",
+        "elven cloaks",
+        "healing draughts",
+        "old maps",
+        "runestones",
+        "waybread",
+        "dragon scales",
+        "heraldic shields"
+    ],
+    "locationSeeds": [
+        "castle gate",
+        "enchanted forest",
+        "mountain pass",
+        "dwarven halls",
+        "elven glade",
+        "dragon's lair",
+        "riverside tavern",
+        "ruined watchtower",
+        "royal throne room",
+        "standing stones"
+    ],
+    "namingBank": {
+        "people": [
+            "Aldric",
+            "Brenna",
+            "Caelan",
+            "Isolde",
+            "Theron",
+            "Maelis",
+            "Rowan Ashby",
+            "Elowen",
+            "Gareth",
+            "Sable",
+            "Corwin",
+            "Liesel",
+            "Tamsin",
+            "Edric",
+            "Wren",
+            "Faramond"
+        ],
+        "places": [
+            "Highmere",
+            "Thornvale",
+            "the Silverrun",
+            "Caer Aurin",
+            "Duskwater Ford",
+            "the Greymantle Peaks",
+            "Elderglen",
+            "Kingsreach"
+        ]
+    },
+    "endingsFlavour": {
+        "triumph": "The banners fly over a land made whole, and songs carry your name to every hearth.",
+        "victory": "The shadow is broken, and the road home is long but bright.",
+        "pyrrhic": "The realm is saved, though not everyone who set out with you will see it.",
+        "defeat": "The shadow spreads across the map, and the old songs fall quiet.",
+        "broken": "You lay down your sword and leave the quest to others, unable to carry it further.",
+        "death": "You fall at the last gate, and the minstrels sing of you still.",
+        "forfeit": "You hand the quest to braver hands and take the long road home."
+    },
+    "art": {
+        "qigStyle": "fantasy",
+        "promptFragments": [
+            "sweeping fantasy vista",
+            "banners and bright steel",
+            "golden hour light",
+            "storybook heroism"
+        ],
+        "negativeFragments": [
+            "modern clothing",
+            "firearms",
+            "gore",
+            "text and watermarks"
+        ],
+        "backgroundSet": [
+            "bg-hf-castle-gate",
+            "bg-hf-forest-road",
+            "bg-hf-mountain-pass",
+            "bg-hf-throne-room",
+            "bg-hf-dragon-lair",
+            "bg-hf-tavern"
+        ],
+        "spriteSet": [
+            "sp-hf-knight",
+            "sp-hf-wizard",
+            "sp-hf-ranger",
+            "sp-hf-goblin",
+            "sp-hf-dragon",
+            "sp-hf-squire"
+        ],
+        "atmosphere": {
+            "hue": 45,
+            "strength": 0.4
+        }
+    },
+    "content": {
+        "defaultIntensity": "mild",
+        "allowed": [
+            "mild",
+            "dark",
+            "grim"
+        ]
+    }
+}

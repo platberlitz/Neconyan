@@ -1,0 +1,496 @@
+{
+    "schema": "bk.genre/1",
+    "id": "cosy-mystery",
+    "label": "Cosy Mystery",
+    "pitch": "A quiet village, a pot of tea and a puzzle nobody else seems to notice. Ask kindly, look closely and set things right before the trail goes cold.",
+    "toneWords": [
+        "gentle",
+        "curious",
+        "warm",
+        "witty",
+        "homely",
+        "quaint"
+    ],
+    "narrationGuide": "Keep it warm and gently funny. Hide clues in small domestic details: a teacup, a misplaced glove, a changed recipe. Suspects are flawed but human, and kindness opens more doors than threats. Danger stays offstage and every setback can be mended over tea.",
+    "skills": [
+        {
+            "id": "village-gossip",
+            "label": "Village Gossip",
+            "attribute": "presence"
+        },
+        {
+            "id": "deduction",
+            "label": "Deduction",
+            "attribute": "intelligence"
+        },
+        {
+            "id": "snooping",
+            "label": "Snooping",
+            "attribute": "perception"
+        }
+    ],
+    "vitalLabels": {
+        "health": "Health",
+        "resolve": "Composure",
+        "supplies": "Supplies"
+    },
+    "clockLabels": {
+        "doom": "The Trail Goes Cold",
+        "objective": "The Case"
+    },
+    "statusPool": [
+        "frightened",
+        "exhausted",
+        "marked",
+        "advantage",
+        "inspired",
+        "hidden"
+    ],
+    "mechanics": {
+        "signatureRule": "gentle-stakes",
+        "doomRate": 0.8,
+        "harmMix": {
+            "health": 0.2,
+            "resolve": 0.8
+        },
+        "startingSupplies": 2
+    },
+    "complicationDeck": [
+        {
+            "id": "stung-by-the-bees",
+            "stake": "harm",
+            "minor": true,
+            "title": "Stung by the Vicar's Bees",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "You lean too close to the hives and a cross little bee stings you on the thumb."
+        },
+        {
+            "id": "tumble-down-the-steps",
+            "stake": "harm",
+            "minor": false,
+            "title": "A Tumble Down the Cellar Steps",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -2
+                },
+                {
+                    "type": "status.add",
+                    "id": "exhausted"
+                }
+            ],
+            "mustDepict": "The cellar light flickers out and you bump down the last few steps onto a sack of potatoes."
+        },
+        {
+            "id": "awkward-silence",
+            "stake": "nerve",
+            "minor": true,
+            "title": "An Awkward Silence at Tea",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "Your question lands badly, and the whole tea table goes quiet over their scones."
+        },
+        {
+            "id": "note-under-the-door",
+            "stake": "nerve",
+            "minor": false,
+            "title": "A Note Pushed Under the Door",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -3
+                },
+                {
+                    "type": "status.add",
+                    "id": "frightened"
+                }
+            ],
+            "mustDepict": "A folded note on your doormat, in careful capitals, suggests you mind your own business."
+        },
+        {
+            "id": "accused-at-the-meeting",
+            "stake": "nerve",
+            "minor": false,
+            "title": "Accused at the Parish Meeting",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -3
+                }
+            ],
+            "mustDepict": "Someone stands up at the parish meeting and wonders aloud why you are always where trouble is."
+        },
+        {
+            "id": "footsteps-in-the-fog",
+            "stake": "nerve",
+            "minor": false,
+            "title": "Footsteps in the Fog",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -2
+                },
+                {
+                    "type": "status.add",
+                    "id": "frightened"
+                }
+            ],
+            "mustDepict": "Walking home through the fog, you hear footsteps stop whenever yours do."
+        },
+        {
+            "id": "shop-shut-for-lunch",
+            "stake": "resource",
+            "minor": true,
+            "title": "The Shop Is Shut for Lunch",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "The village shop has a sign on the door, and you needed those biscuits for the next visit."
+        },
+        {
+            "id": "cake-for-every-witness",
+            "stake": "resource",
+            "minor": false,
+            "title": "Cake for Every Witness",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "It turns out every witness talks more freely with a slice of cake, and the tin is now empty."
+        },
+        {
+            "id": "church-bell-rings-six",
+            "stake": "time",
+            "minor": true,
+            "title": "The Church Bell Rings Six",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "The bell tolls six and the post office closes its shutters right in front of you."
+        },
+        {
+            "id": "witness-on-the-train",
+            "stake": "time",
+            "minor": false,
+            "title": "The Witness Takes the Afternoon Train",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 2
+                }
+            ],
+            "mustDepict": "You reach the platform just in time to wave at the back of the departing train."
+        },
+        {
+            "id": "rain-washes-the-prints",
+            "stake": "time",
+            "minor": false,
+            "title": "Rain Washes Out the Footprints",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 1
+                },
+                {
+                    "type": "resolve",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "A sudden downpour softens the muddy footprints by the gate into puddles."
+        },
+        {
+            "id": "postmistress-saw-you",
+            "stake": "exposure",
+            "minor": true,
+            "title": "The Postmistress Saw You Snooping",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                }
+            ],
+            "mustDepict": "The postmistress peers over her spectacles as you peek into the wrong window."
+        },
+        {
+            "id": "name-in-the-newsletter",
+            "stake": "exposure",
+            "minor": false,
+            "title": "Your Name in the Parish Newsletter",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "The parish newsletter prints a cheerful paragraph about your little investigation."
+        },
+        {
+            "id": "neighbour-offended",
+            "stake": "relationship",
+            "minor": true,
+            "title": "Your Neighbour Is Offended",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "Your neighbour takes your question about her marmalade very personally indeed."
+        },
+        {
+            "id": "dear-friend-suspected",
+            "stake": "relationship",
+            "minor": false,
+            "title": "A Dear Friend Under Suspicion",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -3
+                }
+            ],
+            "mustDepict": "Every clue you gather points, very gently, towards one of your oldest friends."
+        },
+        {
+            "id": "inspector-asks-you-to-stop",
+            "stake": "relationship",
+            "minor": false,
+            "title": "The Inspector Asks You to Stop",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -2
+                },
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                }
+            ],
+            "mustDepict": "The inspector sighs, sets down his teacup and asks you, politely but firmly, to leave this to him."
+        },
+        {
+            "id": "magnifying-glass-cracked",
+            "stake": "gear",
+            "minor": true,
+            "title": "Magnifying Glass Cracked",
+            "effects": [
+                {
+                    "type": "item.damage",
+                    "pick": "best-tool"
+                }
+            ],
+            "mustDepict": "Your best tool slips from your pocket and lands on the flagstones with a sad crack."
+        },
+        {
+            "id": "notebook-goes-missing",
+            "stake": "gear",
+            "minor": false,
+            "title": "Your Notebook Goes Missing",
+            "effects": [
+                {
+                    "type": "item.lose",
+                    "pick": "best-tool"
+                }
+            ],
+            "mustDepict": "You pat every pocket twice, but your notebook full of clues is nowhere to be found."
+        },
+        {
+            "id": "locked-in-the-shed",
+            "stake": "position",
+            "minor": true,
+            "title": "Locked in the Potting Shed",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                }
+            ],
+            "mustDepict": "The potting shed door swings shut and the latch drops on the other side."
+        },
+        {
+            "id": "caught-in-the-study",
+            "stake": "position",
+            "minor": false,
+            "title": "Caught in the Rectory Study",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                },
+                {
+                    "type": "resolve",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "You are halfway through the desk drawers when the study door creaks open."
+        }
+    ],
+    "enemyArchetypes": [
+        {
+            "id": "village-busybody",
+            "name": "Village Busybody",
+            "template": "minion",
+            "about": "Knows everyone's business and loudly shares the wrong half of it."
+        },
+        {
+            "id": "officious-constable",
+            "name": "Officious Constable",
+            "template": "minion",
+            "about": "Very keen on procedure and very sure you are getting in the way."
+        },
+        {
+            "id": "territorial-goose",
+            "name": "Territorial Goose",
+            "template": "skirmisher",
+            "about": "Guards the pond, the lane and apparently the key evidence."
+        },
+        {
+            "id": "sharp-tongued-heiress",
+            "name": "Sharp-Tongued Heiress",
+            "template": "skirmisher",
+            "about": "Charming, evasive and hiding something under all those pearls."
+        },
+        {
+            "id": "the-real-culprit",
+            "name": "The Real Culprit",
+            "template": "elite",
+            "about": "Pleasant, helpful and always offering another cup of tea."
+        }
+    ],
+    "allyArchetypes": [
+        {
+            "id": "the-vicar",
+            "name": "The Vicar",
+            "about": "Kind, observant and knows every family secret from the christening registers."
+        },
+        {
+            "id": "tea-shop-owner",
+            "name": "Tea Shop Owner",
+            "about": "Hears everything over the counter and saves you the last scone."
+        },
+        {
+            "id": "village-librarian",
+            "name": "Village Librarian",
+            "about": "Finds the old newspaper you need in minutes, and the gossip that goes with it."
+        },
+        {
+            "id": "the-shop-cat",
+            "name": "The Shop Cat",
+            "about": "Sits exactly where the clue is and stares until you notice."
+        }
+    ],
+    "lootTheme": [
+        "magnifying glasses",
+        "lemon drizzle cake",
+        "spare door keys",
+        "library cards",
+        "knitting needles",
+        "flasks of tea",
+        "seed catalogues",
+        "bundles of old letters"
+    ],
+    "locationSeeds": [
+        "village green",
+        "tea shop",
+        "parish church",
+        "manor house library",
+        "allotments",
+        "bakery",
+        "sleepy railway station",
+        "cricket pavilion",
+        "second-hand bookshop"
+    ],
+    "namingBank": {
+        "people": [
+            "Hettie Pennywhistle",
+            "Reverend Alder",
+            "Colonel Brightwell",
+            "Doreen Plum",
+            "Arthur Finch",
+            "Lettie Moss",
+            "Constable Fairweather",
+            "Winifred Crane",
+            "Bertie Ashcombe",
+            "Molly Tanner",
+            "Dr Hugh Pemberton"
+        ],
+        "places": [
+            "Little Wyncombe",
+            "Thistledown Manor",
+            "The Copper Kettle",
+            "St Bride's Church",
+            "Mill Lane",
+            "Hawthorn Cottage"
+        ]
+    },
+    "endingsFlavour": {
+        "triumph": "The culprit is revealed over Sunday lunch, the village cheers, and your name goes on the fete committee.",
+        "victory": "The case is solved, the kettle is on, and the village sleeps easier tonight.",
+        "pyrrhic": "The truth comes out, but a friendship or two will need a great deal of cake to mend.",
+        "defeat": "The trail goes cold, and the mystery becomes another tale told in the pub.",
+        "broken": "You hang up your magnifying glass and take up something calmer, like competitive jam.",
+        "death": "The case stays unsolved, and you retire to a quiet cottage with a cat and a very long rest.",
+        "forfeit": "You leave the case to the constable."
+    },
+    "art": {
+        "qigStyle": "watercolor",
+        "promptFragments": [
+            "charming English village",
+            "thatched cottages and flower gardens",
+            "teacups and scones on lace",
+            "soft gentle afternoon light"
+        ],
+        "negativeFragments": [
+            "blood",
+            "weapons",
+            "gore",
+            "dark grim lighting"
+        ],
+        "backgroundSet": [
+            "bg-cm-village-green",
+            "bg-cm-tea-shop",
+            "bg-cm-parish-church",
+            "bg-cm-manor-library",
+            "bg-cm-allotments",
+            "bg-cm-bookshop"
+        ],
+        "spriteSet": [
+            "sp-cm-sleuth",
+            "sp-cm-vicar",
+            "sp-cm-constable",
+            "sp-cm-busybody",
+            "sp-cm-heiress",
+            "sp-cm-shop-cat"
+        ],
+        "atmosphere": {
+            "hue": 90,
+            "strength": 0.3
+        }
+    },
+    "content": {
+        "defaultIntensity": "mild",
+        "allowed": [
+            "mild"
+        ]
+    }
+}

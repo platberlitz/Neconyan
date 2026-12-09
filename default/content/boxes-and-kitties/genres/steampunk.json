@@ -1,0 +1,554 @@
+{
+    "schema": "bk.genre/1",
+    "id": "steampunk",
+    "label": "Steampunk",
+    "pitch": "Brass, steam and bold invention in a smoky city of airships and clockwork. Build something marvellous before something worse is built first.",
+    "toneWords": [
+        "inventive",
+        "brassy",
+        "smoky",
+        "curious",
+        "daring",
+        "genteel"
+    ],
+    "narrationGuide": "Describe machines by sound and heat: hiss, clank, tick and glow. Keep the tone curious and plucky, with polite society hiding sharp edges. Inventions work spectacularly or fail spectacularly, never quietly. Let the city feel crowded, busy and full of soot.",
+    "skills": [
+        {
+            "id": "engineering",
+            "label": "Engineering",
+            "attribute": "intelligence"
+        },
+        {
+            "id": "aeronautics",
+            "label": "Aeronautics",
+            "attribute": "agility"
+        },
+        {
+            "id": "etiquette",
+            "label": "Etiquette",
+            "attribute": "presence"
+        }
+    ],
+    "vitalLabels": {
+        "health": "Health",
+        "resolve": "Composure",
+        "supplies": "Coal and Parts"
+    },
+    "clockLabels": {
+        "doom": "Pressure Rising",
+        "objective": "The Invention"
+    },
+    "statusPool": [
+        "wounded",
+        "exhausted",
+        "poisoned",
+        "marked",
+        "cornered",
+        "advantage",
+        "inspired",
+        "hidden"
+    ],
+    "mechanics": {
+        "signatureRule": "pressure-gauge",
+        "doomRate": 1,
+        "harmMix": {
+            "health": 0.5,
+            "resolve": 0.5
+        },
+        "startingSupplies": 2
+    },
+    "complicationDeck": [
+        {
+            "id": "scalding-steam",
+            "stake": "harm",
+            "minor": true,
+            "title": "Scalding Steam",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "A valve blows and a jet of scalding steam catches you across the arm."
+        },
+        {
+            "id": "caught-in-the-gears",
+            "stake": "harm",
+            "minor": false,
+            "title": "Caught in the Gears",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -4
+                },
+                {
+                    "type": "status.add",
+                    "id": "wounded"
+                }
+            ],
+            "mustDepict": "Your sleeve catches in turning gears, and the machine drags you in before you tear free."
+        },
+        {
+            "id": "boiler-explosion",
+            "stake": "harm",
+            "minor": false,
+            "title": "Boiler Explosion",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -6
+                },
+                {
+                    "type": "status.add",
+                    "id": "wounded"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "The great boiler bursts with a roar, and the workshop fills with fire, smoke and flying rivets."
+        },
+        {
+            "id": "the-automaton-stares",
+            "stake": "nerve",
+            "minor": true,
+            "title": "The Automaton Stares",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "A clockwork servant stops mid-task and turns its glass eyes to follow you across the room."
+        },
+        {
+            "id": "green-smog",
+            "stake": "nerve",
+            "minor": false,
+            "title": "Green Smog",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -3
+                },
+                {
+                    "type": "status.add",
+                    "id": "poisoned"
+                }
+            ],
+            "mustDepict": "A green fog rolls off the chemical works, and the street begins to bend and whisper."
+        },
+        {
+            "id": "coal-shortage",
+            "stake": "resource",
+            "minor": true,
+            "title": "Coal Shortage",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "The coal merchant shrugs: the mines are on strike and the price has doubled overnight."
+        },
+        {
+            "id": "pilfered-parts",
+            "stake": "resource",
+            "minor": false,
+            "title": "Pilfered Parts",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "Someone has been through your crates, and the finest springs and cogs are gone."
+        },
+        {
+            "id": "the-late-express",
+            "stake": "time",
+            "minor": true,
+            "title": "The Late Express",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "The express is held at the junction, and the station clock ticks on without you."
+        },
+        {
+            "id": "needle-in-the-red",
+            "stake": "time",
+            "minor": false,
+            "title": "Needle in the Red",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 2
+                }
+            ],
+            "mustDepict": "Every gauge in the room swings into the red at once, and the hissing climbs to a shriek."
+        },
+        {
+            "id": "in-the-evening-papers",
+            "stake": "exposure",
+            "minor": true,
+            "title": "In the Evening Papers",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                }
+            ],
+            "mustDepict": "A newsboy shouts your name on the corner, along with a fanciful account of your last experiment."
+        },
+        {
+            "id": "the-patent-inspector",
+            "stake": "exposure",
+            "minor": false,
+            "title": "The Patent Inspector",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "An inspector from the Patent Office arrives with a warrant, a notebook and a very thin smile."
+        },
+        {
+            "id": "snubbed-at-the-salon",
+            "stake": "relationship",
+            "minor": true,
+            "title": "Snubbed at the Salon",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "A duchess turns her back on you at the salon, and the whole room notices."
+        },
+        {
+            "id": "the-patron-withdraws",
+            "stake": "relationship",
+            "minor": false,
+            "title": "The Patron Withdraws",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -2
+                },
+                {
+                    "type": "supplies",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "Your patron writes, with deepest regret, that funds will no longer be forthcoming."
+        },
+        {
+            "id": "the-apprentice-sells-out",
+            "stake": "relationship",
+            "minor": false,
+            "title": "The Apprentice Sells Out",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -4
+                },
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "Your trusted apprentice hands your blueprints to a rival and does not look back."
+        },
+        {
+            "id": "stripped-thread",
+            "stake": "gear",
+            "minor": true,
+            "title": "Stripped Thread",
+            "effects": [
+                {
+                    "type": "item.damage",
+                    "pick": "best-tool"
+                }
+            ],
+            "mustDepict": "A bolt strips its thread with a sickening crunch, and your best tool will need mending."
+        },
+        {
+            "id": "sabotaged",
+            "stake": "gear",
+            "minor": false,
+            "title": "Sabotaged",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "item.damage",
+                    "pick": "best-tool"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "Someone has packed sand into the works, and the machine grinds itself to a halt."
+        },
+        {
+            "id": "lost-over-the-side",
+            "stake": "gear",
+            "minor": false,
+            "title": "Lost Over the Side",
+            "effects": [
+                {
+                    "type": "item.lose",
+                    "pick": "best-tool"
+                }
+            ],
+            "mustDepict": "The airship banks hard, and your best tool tumbles through the clouds to the city far below."
+        },
+        {
+            "id": "runaway-engine",
+            "stake": "gear",
+            "minor": false,
+            "title": "Runaway Engine",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "item.lose",
+                    "pick": "best-tool"
+                },
+                {
+                    "type": "health",
+                    "value": -3
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "The prototype tears loose from its moorings and thunders out through the wall, taking your work with it."
+        },
+        {
+            "id": "the-vault-door-shuts",
+            "stake": "position",
+            "minor": false,
+            "title": "The Vault Door Shuts",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "The great vault door swings shut behind you, and the tumblers lock one after another."
+        },
+        {
+            "id": "losing-altitude",
+            "stake": "position",
+            "minor": false,
+            "title": "Losing Altitude",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                },
+                {
+                    "type": "doom",
+                    "value": 2
+                },
+                {
+                    "type": "resolve",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "The gas bag tears, the airship lurches, and the rooftops rush upward far too fast."
+        }
+    ],
+    "enemyArchetypes": [
+        {
+            "id": "clockwork-sentry",
+            "name": "Clockwork Sentry",
+            "template": "minion",
+            "about": "Wound tight, armoured in brass and utterly literal about its orders."
+        },
+        {
+            "id": "factory-bruisers",
+            "name": "Factory Bruisers",
+            "template": "minion",
+            "about": "Hired from the mill floor, paid by the bruise."
+        },
+        {
+            "id": "sky-pirates",
+            "name": "Sky Pirates",
+            "template": "skirmisher",
+            "about": "Swing down from patched airships on grappling lines, laughing."
+        },
+        {
+            "id": "rogue-automaton",
+            "name": "Rogue Automaton",
+            "template": "skirmisher",
+            "about": "A machine that has started making its own decisions, none of them good."
+        },
+        {
+            "id": "baron-of-industry",
+            "name": "Baron of Industry",
+            "template": "elite",
+            "about": "Owns the factories, the newspapers and several members of Parliament."
+        },
+        {
+            "id": "the-mad-professor",
+            "name": "The Mad Professor",
+            "template": "elite",
+            "about": "Brilliant, unhinged and three experiments away from something terrible."
+        }
+    ],
+    "allyArchetypes": [
+        {
+            "id": "street-urchin",
+            "name": "Street Urchin",
+            "about": "Knows every alley and rooftop, and will run a message for a penny."
+        },
+        {
+            "id": "airship-captain",
+            "name": "Airship Captain",
+            "about": "Flies anything, anywhere, for the right price and a good story."
+        },
+        {
+            "id": "lady-inventor",
+            "name": "Lady Inventor",
+            "about": "Shut out of the Royal Society, so she built a better one in her attic."
+        },
+        {
+            "id": "retired-engineer",
+            "name": "Retired Engineer",
+            "about": "Built half the city's bridges and remembers where each one is weakest."
+        },
+        {
+            "id": "loyal-automaton",
+            "name": "Loyal Automaton",
+            "about": "A patient brass companion that hums when it is pleased."
+        }
+    ],
+    "lootTheme": [
+        "brass goggles",
+        "pocket watches",
+        "spare cogs and springs",
+        "pressure valves",
+        "aether cells",
+        "blueprints",
+        "tins of tea",
+        "pneumatic tools",
+        "calling cards",
+        "gold sovereigns"
+    ],
+    "locationSeeds": [
+        "airship dock",
+        "clockwork workshop",
+        "soot-black factory floor",
+        "gentlemen's club",
+        "underground railway",
+        "patent office",
+        "rooftops and chimneys",
+        "great exhibition hall",
+        "sewer pumping station",
+        "observatory",
+        "canal locks",
+        "grand hotel"
+    ],
+    "namingBank": {
+        "people": [
+            "Ada Whitcombe",
+            "Bartholomew Gearing",
+            "Constance Ashby",
+            "Ignatius Hale",
+            "Lavinia Sprocket",
+            "Phineas Crowe",
+            "Matilda Fenwick",
+            "Augustus Bellweather",
+            "Winifred Coil",
+            "Jasper Thackeray"
+        ],
+        "places": [
+            "Brasshaven",
+            "Cogsworth Row",
+            "Smokestack Lane",
+            "Victoria Docks",
+            "the Ironbridge",
+            "Gaslight Square",
+            "Aetherholm"
+        ]
+    },
+    "endingsFlavour": {
+        "triumph": "Your invention changes the age, and the Royal Society begs you to lecture.",
+        "victory": "The machine works, the city is saved, and only your eyebrows are singed.",
+        "pyrrhic": "The day is won, but your workshop is a smoking crater and your patrons have fled.",
+        "defeat": "Your rival unveils the machine first, and history forgets you.",
+        "broken": "You lock yourself in the workshop with the ticking and stop answering the door.",
+        "death": "You are remembered on a small brass plaque, slightly misspelt.",
+        "forfeit": "You sell your notebooks to the highest bidder and take up beekeeping in the country."
+    },
+    "art": {
+        "qigStyle": "steampunk",
+        "promptFragments": [
+            "victorian industrial city",
+            "brass and copper machinery",
+            "airships above smoky rooftops",
+            "warm gaslight glow",
+            "intricate clockwork"
+        ],
+        "negativeFragments": [
+            "modern technology",
+            "plastic",
+            "gore"
+        ],
+        "backgroundSet": [
+            "bg-sp-workshop",
+            "bg-sp-airship-deck",
+            "bg-sp-factory",
+            "bg-sp-salon",
+            "bg-sp-rooftops",
+            "bg-sp-railway"
+        ],
+        "spriteSet": [
+            "sp-sp-inventor",
+            "sp-sp-automaton",
+            "sp-sp-sky-pirate",
+            "sp-sp-baron",
+            "sp-sp-urchin",
+            "sp-sp-airship-captain"
+        ],
+        "atmosphere": {
+            "hue": 35,
+            "strength": 0.45
+        }
+    },
+    "content": {
+        "defaultIntensity": "mild",
+        "allowed": [
+            "mild",
+            "dark",
+            "grim"
+        ]
+    }
+}

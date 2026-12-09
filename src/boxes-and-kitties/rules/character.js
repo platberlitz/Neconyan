@@ -171,7 +171,9 @@ export function statusModifiers(sheet, skill) {
     for (const status of sheet.statuses || []) {
         const definition = STATUSES[status.id];
         for (const modifier of definition?.modifiers || []) {
-            if (modifierApplies(modifier, skill)) out.push({ source: `status:${status.id}`, value: modifier.value });
+            if (!modifierApplies(modifier, skill)) continue;
+            const stacks = Number.isInteger(status.stacks) && status.stacks > 1 ? Math.min(2, status.stacks) : 1;
+            out.push({ source: `status:${status.id}`, value: modifier.value * stacks });
         }
     }
     return out;

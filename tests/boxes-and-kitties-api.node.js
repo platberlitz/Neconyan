@@ -79,6 +79,7 @@ test('the router exposes exactly the reviewed route table', () => {
     const expected = [...ROUTE_TABLE].sort();
     assert.deepEqual(routeTableFromRouter(), expected);
     assert.deepEqual(expected, [
+        'DELETE /drafts/:id',
         'GET /archive',
         'GET /archive/:id',
         'GET /archive/:id/export',
@@ -87,6 +88,8 @@ test('the router exposes exactly the reviewed route table', () => {
         'GET /campaigns/:id/battle',
         'GET /campaigns/:id/stream',
         'GET /campaigns/:id/turns',
+        'GET /drafts/:id',
+        'GET /genres',
         'GET /gms',
         'GET /gms/:gmId',
         'GET /gms/:gmId/:file',
@@ -102,8 +105,12 @@ test('the router exposes exactly the reviewed route table', () => {
         'POST /campaigns/:id/reroll',
         'POST /campaigns/:id/resume',
         'POST /campaigns/:id/say-check',
+        'POST /drafts',
+        'POST /drafts/:id/begin',
+        'POST /drafts/:id/world',
         'POST /gms',
         'PUT /campaigns/:id/table',
+        'PUT /drafts/:id',
         'PUT /settings',
     ]);
     for (const route of routeTableFromRouter()) {

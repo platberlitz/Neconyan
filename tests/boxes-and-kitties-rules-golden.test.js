@@ -17,9 +17,9 @@ import * as battle from '../src/boxes-and-kitties/rules/tables/battle-v1.js';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const tablesDir = path.join(here, '..', 'src', 'boxes-and-kitties', 'rules', 'tables');
 
-const PINNED_RULES_HASH = 'e9ade53eac84c2677299eadc152d6cf925e6266bc3f5dfff2f4971aedc387315';
+const PINNED_RULES_HASH = '49b57c2cc38e641e03e6297fd4f60d4d3f039f4866c1f060b4cc4bfbc84922a0';
 const PINNED_TABLE_FILES = {
-    'v1.js': '7cb5b2e611e11778384a0cbc13b9713b0b5ce6d0f7f4c8e784609b8ec2b05b8e',
+    'v1.js': '91c8208bcf79a4fed0c5a95d1d5e2d0ed68c18b2968a31470c6c411d022f111c',
     'battle-v1.js': '91940f1adaa3c28e368930736bfdd01f63903a866809258b37ecf133d29f88e3',
 };
 const PINNED_BATTLE_HASH = '2160e4cbbbd3e0b84029ae82cb3f13e3732cedb28ba79fc6d5f31895a787dc80';
@@ -98,7 +98,7 @@ describe('Boxes & Kitties rules golden tables', () => {
         expect(v1.EFFECT_TYPES).toEqual([
             'health', 'resolve', 'supplies', 'doom', 'objective', 'status.add', 'status.remove', 'item.add', 'item.use',
             'item.damage', 'item.lose', 'npc.disposition', 'npc.kill', 'fact.reveal', 'flag.set', 'scene.move', 'scar.add',
-            'secondWind.spend', 'momentum',
+            'secondWind.spend', 'momentum', 'mark',
         ]);
         for (const banned of ['undo', 'revive', 'refill', 'scar.remove', 'flag.clear', 'npc.revive', 'secondWind.add']) {
             expect(v1.EFFECT_TYPES).not.toContain(banned);

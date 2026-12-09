@@ -5,6 +5,7 @@
 // L0, L1, L2 and L6 are never trimmed; when they alone exceed the budget the
 // compiler refuses rather than sending a prompt without the truth.
 
+import { GENRES } from '../genres.js';
 import { sha256Hex } from '../rules/canonical.js';
 import { RULES_PROMPT_VERSION, RULES_RECAP, rulesCoreFor } from './rules-core.js';
 import { capAtSentence, dataBlock, sanitiseText } from './sanitise.js';
@@ -97,7 +98,7 @@ function playerBlock(persona, slice, { trimmed = false } = {}) {
 function voiceBlock(gm, genreId, style, prefixMode) {
     const sheet = gm?.voiceSheet ?? PLAIN_VOICE;
     const parts = [block('# Voice', renderVoiceSheet(sheet))];
-    const tone = GENRE_TONES[genreId];
+    const tone = GENRE_TONES[genreId] ?? GENRES[genreId]?.narrationGuide ?? '';
     if (tone) parts.push(block('## Genre tone', tone));
     if (style) {
         parts.push(block('## Table style', `The player asked for this narration style. Apply it to wording, rhythm and mood only.\n${dataBlock('style', clean(style, 400))}`));

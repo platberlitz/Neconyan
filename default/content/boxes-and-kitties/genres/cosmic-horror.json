@@ -1,0 +1,506 @@
+{
+    "schema": "bk.genre/1",
+    "id": "cosmic-horror",
+    "label": "Cosmic Horror",
+    "pitch": "Small people, large indifferent things. Investigate a fog-bound coast where the tide comes in wrong, and learn just enough to shut the door.",
+    "toneWords": [
+        "dread",
+        "awe",
+        "fragility",
+        "wrongness",
+        "curiosity"
+    ],
+    "narrationGuide": "Slow build. Senses before explanations. Never name the thing fully. Let every answer cost the investigator something, and keep the horror quiet rather than bloody.",
+    "skills": [
+        {
+            "id": "occult",
+            "label": "Occult",
+            "attribute": "intelligence"
+        },
+        {
+            "id": "composure",
+            "label": "Composure",
+            "attribute": "presence"
+        },
+        {
+            "id": "research",
+            "label": "Research",
+            "attribute": "perception"
+        }
+    ],
+    "vitalLabels": {
+        "health": "Health",
+        "resolve": "Sanity",
+        "supplies": "Supplies"
+    },
+    "clockLabels": {
+        "doom": "The Stars Align",
+        "objective": "The Truth"
+    },
+    "statusPool": [
+        "frightened",
+        "marked",
+        "exhausted",
+        "wounded",
+        "inspired"
+    ],
+    "mechanics": {
+        "signatureRule": "forbidden-knowledge",
+        "doomRate": 1,
+        "harmMix": {
+            "health": 0.4,
+            "resolve": 0.6
+        },
+        "resolveLossOnInfo": 1,
+        "startingSupplies": 0
+    },
+    "complicationDeck": [
+        {
+            "id": "wet-footprints",
+            "stake": "nerve",
+            "minor": true,
+            "title": "Wet Footprints",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "Wet footprints cross a dry floor and stop in the middle of the room."
+        },
+        {
+            "id": "bell-under-the-water",
+            "stake": "nerve",
+            "minor": false,
+            "title": "A Bell Under the Water",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -2
+                },
+                {
+                    "type": "status.add",
+                    "id": "frightened"
+                }
+            ],
+            "mustDepict": "A church bell tolls somewhere beneath the harbour, slow and patient."
+        },
+        {
+            "id": "the-geometry-is-wrong",
+            "stake": "nerve",
+            "minor": false,
+            "title": "The Geometry Is Wrong",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -3
+                },
+                {
+                    "type": "status.add",
+                    "id": "frightened"
+                }
+            ],
+            "mustDepict": "The corners of the room add up to more than they should, and your eyes ache trying to follow them."
+        },
+        {
+            "id": "dreams-of-the-deep-city",
+            "stake": "nerve",
+            "minor": false,
+            "title": "Dreams of the Deep City",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -2
+                },
+                {
+                    "type": "status.add",
+                    "id": "exhausted"
+                }
+            ],
+            "mustDepict": "You dream of green stone streets under the sea, and wake knowing their names."
+        },
+        {
+            "id": "you-understood-a-word",
+            "stake": "nerve",
+            "minor": false,
+            "title": "You Understood a Word",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -5
+                },
+                {
+                    "type": "status.add",
+                    "id": "frightened"
+                }
+            ],
+            "mustDepict": "A phrase in the chanting suddenly makes sense to you, and you cannot forget what it means."
+        },
+        {
+            "id": "cut-on-the-rocks",
+            "stake": "harm",
+            "minor": true,
+            "title": "Cut on the Rocks",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "Your hand slips on weed-slick rocks and the barnacles open your palm."
+        },
+        {
+            "id": "grasped-from-below",
+            "stake": "harm",
+            "minor": false,
+            "title": "Grasped from Below",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -4
+                },
+                {
+                    "type": "status.add",
+                    "id": "wounded"
+                }
+            ],
+            "mustDepict": "Something cold closes around your ankle from beneath the water and pulls."
+        },
+        {
+            "id": "it-touched-you",
+            "stake": "harm",
+            "minor": false,
+            "title": "It Touched You",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -5
+                },
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                }
+            ],
+            "mustDepict": "Where it touched you, the skin stays cold and faintly luminous, and will not warm."
+        },
+        {
+            "id": "the-lamp-gutters",
+            "stake": "resource",
+            "minor": true,
+            "title": "The Lamp Gutters",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "Your lantern gutters, and the oil is lower than you remember filling it."
+        },
+        {
+            "id": "soaked-through",
+            "stake": "resource",
+            "minor": false,
+            "title": "Soaked Through",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "Seawater floods your bag, spoiling the food and the tinctures alike."
+        },
+        {
+            "id": "the-tide-turns",
+            "stake": "time",
+            "minor": true,
+            "title": "The Tide Turns",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "The tide turns hours early, and the causeway begins to vanish under the water."
+        },
+        {
+            "id": "lost-hours",
+            "stake": "time",
+            "minor": false,
+            "title": "Lost Hours",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 2
+                },
+                {
+                    "type": "resolve",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "You come to yourself standing in the marsh at dusk, with mud on your hands and no memory of the afternoon."
+        },
+        {
+            "id": "too-many-questions",
+            "stake": "exposure",
+            "minor": true,
+            "title": "Too Many Questions",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                }
+            ],
+            "mustDepict": "The innkeeper stops smiling when you ask about the lighthouse."
+        },
+        {
+            "id": "the-congregation-notices",
+            "stake": "exposure",
+            "minor": false,
+            "title": "The Congregation Notices",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "Every head in the chapel turns towards you at once, and the hymn does not falter."
+        },
+        {
+            "id": "the-doctor-doubts",
+            "stake": "relationship",
+            "minor": true,
+            "title": "The Doctor Doubts You",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "Your friend the doctor listens politely, then gently suggests you get some rest."
+        },
+        {
+            "id": "a-friend-changes",
+            "stake": "relationship",
+            "minor": false,
+            "title": "A Friend Changes",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -4
+                },
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                }
+            ],
+            "mustDepict": "A friend greets you with the right words in the wrong voice, and smiles a little too long."
+        },
+        {
+            "id": "cracked-lens",
+            "stake": "gear",
+            "minor": true,
+            "title": "Cracked Lens",
+            "effects": [
+                {
+                    "type": "item.damage",
+                    "pick": "best-tool"
+                }
+            ],
+            "mustDepict": "A fine crack spiders across your best tool, and it no longer works quite right."
+        },
+        {
+            "id": "the-charm-crumbles",
+            "stake": "gear",
+            "minor": false,
+            "title": "The Charm Crumbles",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "item.lose",
+                    "pick": "best-tool"
+                }
+            ],
+            "mustDepict": "Your finest tool crumbles to grey dust in your hand, as though it has aged a century."
+        },
+        {
+            "id": "the-door-will-not-open",
+            "stake": "position",
+            "minor": true,
+            "title": "The Door Will Not Open",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                }
+            ],
+            "mustDepict": "The door you came through will not open, though nothing seems to hold it."
+        },
+        {
+            "id": "trapped-below-the-tideline",
+            "stake": "position",
+            "minor": false,
+            "title": "Trapped Below the Tideline",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                },
+                {
+                    "type": "doom",
+                    "value": 2
+                }
+            ],
+            "mustDepict": "The sea cave floods behind you, and the only way left leads deeper down."
+        }
+    ],
+    "enemyArchetypes": [
+        {
+            "id": "cultist",
+            "name": "Cultist",
+            "template": "minion",
+            "about": "An ordinary townsperson by day, with a robe folded at the bottom of a drawer."
+        },
+        {
+            "id": "drowned-pilgrim",
+            "name": "Drowned Pilgrim",
+            "template": "minion",
+            "about": "Something that walks out of the sea in the shape of a person who walked into it."
+        },
+        {
+            "id": "hollowed-scholar",
+            "name": "Hollowed Scholar",
+            "template": "skirmisher",
+            "about": "A brilliant mind that read one book too many and now serves what it found there."
+        },
+        {
+            "id": "thing-in-the-walls",
+            "name": "The Thing in the Walls",
+            "template": "elite",
+            "about": "Heard in the plaster, glimpsed in the gaps, never quite seen whole."
+        }
+    ],
+    "allyArchetypes": [
+        {
+            "id": "sceptical-doctor",
+            "name": "Sceptical Doctor",
+            "about": "Believes in germs, rest and evidence, and is very good with bandages."
+        },
+        {
+            "id": "archivist",
+            "name": "Archivist",
+            "about": "Knows where every document is kept and is quietly afraid of a few of them."
+        },
+        {
+            "id": "lighthouse-keeper",
+            "name": "Lighthouse Keeper",
+            "about": "Has watched the sea for thirty years and keeps the lamp lit for a reason."
+        }
+    ],
+    "lootTheme": [
+        "annotated journals",
+        "warding charms",
+        "lantern oil",
+        "calming tinctures",
+        "old photographs",
+        "brass sextant",
+        "tide tables"
+    ],
+    "locationSeeds": [
+        "harbour town",
+        "university archive",
+        "salt marsh",
+        "sealed cellar",
+        "lighthouse",
+        "asylum ward",
+        "sunken chapel",
+        "hilltop observatory"
+    ],
+    "namingBank": {
+        "people": [
+            "Edith Marlowe",
+            "Ambrose Crane",
+            "Josiah Penhallow",
+            "Clara Venn",
+            "Tobias Kettering",
+            "Martha Gull",
+            "Ezra Holloway",
+            "Ruth Ashdown",
+            "Lionel Sand",
+            "Agatha Trewin"
+        ],
+        "places": [
+            "Saltmarrow",
+            "Innsholm Point",
+            "Greyhaven Asylum",
+            "the Blackwater Reach",
+            "St Columb's Observatory",
+            "Fenhallow",
+            "the Drowned Steps"
+        ]
+    },
+    "endingsFlavour": {
+        "triumph": "The door is shut, and you remember why.",
+        "victory": "The door is shut. You do not remember everything, and that is a mercy.",
+        "pyrrhic": "The door is shut. Part of you is on the other side.",
+        "defeat": "The stars come right.",
+        "broken": "You understand, at last, and cannot stop understanding.",
+        "death": "They find your notes. They should not read them.",
+        "forfeit": "You leave on the morning coach and do not look back at the light."
+    },
+    "art": {
+        "qigStyle": "darkfantasy",
+        "promptFragments": [
+            "fog-bound harbour at dusk",
+            "sickly green lamplight",
+            "impossible angles in old stone",
+            "1920s period detail"
+        ],
+        "negativeFragments": [
+            "gore",
+            "bright cheerful colours",
+            "modern objects",
+            "text and watermarks"
+        ],
+        "backgroundSet": [
+            "bg-ch-harbour",
+            "bg-ch-archive",
+            "bg-ch-salt-marsh",
+            "bg-ch-cellar",
+            "bg-ch-lighthouse",
+            "bg-ch-asylum"
+        ],
+        "spriteSet": [
+            "sp-ch-investigator",
+            "sp-ch-cultist",
+            "sp-ch-scholar",
+            "sp-ch-doctor",
+            "sp-ch-archivist",
+            "sp-ch-drowned-pilgrim"
+        ],
+        "atmosphere": {
+            "hue": 172,
+            "strength": 0.6
+        }
+    },
+    "content": {
+        "defaultIntensity": "dark",
+        "allowed": [
+            "mild",
+            "dark",
+            "grim"
+        ]
+    }
+}

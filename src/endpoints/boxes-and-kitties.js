@@ -121,17 +121,49 @@ const stancesShape = value => isPlainObject(value)
     && Object.keys(value).length <= 3
     && Object.entries(value).every(([key, stance]) => /^[a-z][a-z0-9-]{0,23}$/.test(key) && word(stance));
 
+const GENRE_ID = value => typeof value === 'string' && /^[a-z][a-z0-9-]{1,39}$/.test(value);
+const REVISION = { required: true, check: value => Number.isInteger(value) && value >= 1, code: 'bad_revision' };
+
+const premiseShape = closed({
+    setting: { check: isString(300), code: 'bad_premise' },
+    playerRole: { check: isString(200), code: 'bad_premise' },
+    objective: { check: isString(200), code: 'bad_premise' },
+    threat: { check: isString(200), code: 'bad_premise' },
+});
+
+const BEGIN_FIELDS = {
+    tier: { check: value => typeof value === 'string' && Object.hasOwn(TIERS, value), code: 'bad_tier' },
+    length: { check: value => typeof value === 'string' && Object.hasOwn(LENGTHS, value), code: 'bad_length' },
+    character: { required: true, check: nested(characterShape), code: 'bad_character' },
+    accept: { required: true, check: value => value === true, code: 'not_accepted' },
+    companion: { check: value => value === null || value === 'beau' || value === 'bella', code: 'bad_companion' },
+    gmInStory: { check: value => typeof value === 'boolean', code: 'bad_gm_in_story' },
+    gm: { check: value => typeof value === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(value), code: 'unknown_gm' },
+    powers: { check: value => value === null || nested(powersShape)(value), code: 'bad_powers' },
+};
+
 export const SCHEMAS = Object.freeze({
+    draft: closed({
+        scenarioId: { check: value => typeof value === 'string' && BUNDLED_ID.test(value), code: 'unknown_scenario' },
+        genre: { check: GENRE_ID, code: 'unknown_genre' },
+        secondaryGenre: { check: value => value === null || GENRE_ID(value), code: 'unknown_genre' },
+        intensity: { check: value => value === 'mild' || value === 'dark' || value === 'grim', code: 'bad_intensity' },
+        premise: { check: nested(premiseShape), code: 'bad_premise' },
+        title: { check: isString(80), code: 'bad_title' },
+        pitch: { check: isString(300), code: 'bad_pitch' },
+    }),
+    putDraft: closed({
+        revision: REVISION,
+        genre: { check: GENRE_ID, code: 'unknown_genre' },
+        secondaryGenre: { check: value => value === null || GENRE_ID(value), code: 'unknown_genre' },
+        intensity: { check: value => value === 'mild' || value === 'dark' || value === 'grim', code: 'bad_intensity' },
+        premise: { check: nested(premiseShape), code: 'bad_premise' },
+    }),
+    draftWorld: closed({ revision: REVISION }),
+    beginDraft: closed({ revision: REVISION, ...BEGIN_FIELDS }),
     begin: closed({
         scenarioId: { required: true, check: value => typeof value === 'string' && BUNDLED_ID.test(value), code: 'unknown_scenario' },
-        tier: { check: value => typeof value === 'string' && Object.hasOwn(TIERS, value), code: 'bad_tier' },
-        length: { check: value => typeof value === 'string' && Object.hasOwn(LENGTHS, value), code: 'bad_length' },
-        character: { required: true, check: nested(characterShape), code: 'bad_character' },
-        accept: { required: true, check: value => value === true, code: 'not_accepted' },
-        companion: { check: value => value === null || value === 'beau' || value === 'bella', code: 'bad_companion' },
-        gmInStory: { check: value => typeof value === 'boolean', code: 'bad_gm_in_story' },
-        gm: { check: value => typeof value === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(value), code: 'unknown_gm' },
-        powers: { check: value => value === null || nested(powersShape)(value), code: 'bad_powers' },
+        ...BEGIN_FIELDS,
     }),
     choose: closed({
         seq: SEQ,
@@ -304,6 +336,40 @@ router.post('/begin', route(QUERIES.none, async (request, response) => {
     sendResult(response, await bk.beginCampaign(accountRoot(request), body));
 }));
 
+router.get('/genres', route(QUERIES.none, async (request, response) => {
+    accountRoot(request);
+    response.json(bk.listGenres());
+}));
+
+// Setup drafts: the choices before Begin and the world built for them.
+router.post('/drafts', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.draft(request.body);
+    if ((body.scenarioId === undefined) === (body.genre === undefined)) {
+        throw new RequestError(400, 'bad_request', 'Start from a scenario or from a genre, not both.');
+    }
+    if (body.scenarioId !== undefined && Object.keys(body).length > 1) {
+        throw new RequestError(400, 'bad_request', 'A scenario draft starts from the scenario alone.');
+    }
+    sendResult(response, await bk.createDraft(accountRoot(request), body));
+}));
+
+router.get('/drafts/:id', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.getDraft(accountRoot(request), request.params.id));
+}));
+
+router.put('/drafts/:id', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.putDraft(request.body);
+    response.json(await bk.putDraft(accountRoot(request), request.params.id, body));
+}));
+
+router.delete('/drafts/:id', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.deleteDraft(accountRoot(request), request.params.id));
+}));
+
+router.post('/drafts/:id/world', playRoute(SCHEMAS.draftWorld, bk.requestWorld));
+
+router.post('/drafts/:id/begin', playRoute(SCHEMAS.beginDraft, bk.beginDraft));
+
 router.get('/campaigns/:id', route(QUERIES.none, async (request, response) => {
     response.json(await bk.getCampaign(accountRoot(request), request.params.id));
 }));
@@ -411,6 +477,13 @@ export const ROUTE_TABLE = Object.freeze([
     'GET /gms/:gmId/:file',
     'GET /avatar-thumbnail/:avatar',
     'POST /begin',
+    'GET /genres',
+    'POST /drafts',
+    'GET /drafts/:id',
+    'PUT /drafts/:id',
+    'DELETE /drafts/:id',
+    'POST /drafts/:id/world',
+    'POST /drafts/:id/begin',
     'GET /campaigns/:id',
     'GET /campaigns/:id/turns',
     'GET /campaigns/:id/stream',

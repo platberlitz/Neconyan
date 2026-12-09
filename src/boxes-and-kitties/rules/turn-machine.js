@@ -18,6 +18,7 @@ import {
 import { evaluateEnding, causeText, pickEnding } from './endings.js';
 import { buildFallbackChoices, buildFinaleChoices, burnedIntents } from './fallback-choices.js';
 import { avatarEvents } from './gm-avatar.js';
+import { signatureFor } from './signature.js';
 import { SKILLS, TIERS } from './tables/v1.js';
 import { genreFor } from '../content/genres.js';
 import {
@@ -213,6 +214,7 @@ export function choose(state, game, body = {}) {
         world: game.world,
         tierId: game.tierId,
         noSecondWind: false,
+        signature: signatureFor(game.signatureId ?? 'none'),
     };
 
     const outcomeList = [...consumedStatusEffects(state, choice.skill), ...(choice.sealed?.[key] ?? [])];
@@ -221,7 +223,7 @@ export function choose(state, game, body = {}) {
     let resolvedEvents = first.events;
     let killedBy = first.killedBy;
     if (!killedBy && first.state.sheet.health.now > 0) {
-        const ticks = turnTickEffects(first.state, { tierId: game.tierId, lengthId: game.lengthId });
+        const ticks = turnTickEffects(first.state, { tierId: game.tierId, lengthId: game.lengthId, signature: effectCtx.signature });
         if (ticks.length) {
             const second = resolveEffects(first.state, ticks, effectCtx);
             effects = [...effects, ...second.effects];
@@ -397,8 +399,10 @@ export function advance(state, game, body = {}) {
         world: game.world,
         tierId: game.tierId,
         noSecondWind: true,
+        signature: signatureFor(game.signatureId ?? 'none'),
     };
-    const boundary = resolveEffects(state, boundaryEffects(state, { tierId: game.tierId, offer: null, rest: restUsed }), effectCtx);
+    const restExtraSupplies = effectCtx.signature.restExtraSupplies;
+    const boundary = resolveEffects(state, boundaryEffects(state, { tierId: game.tierId, offer: null, rest: restUsed, restExtraSupplies }), effectCtx);
     const nextAct = state.act + 1;
     const events = [];
     if (boundary.effects.length) events.push(event('effects.applied', state.turn, { effects: boundary.effects, stage: 'advance' }));

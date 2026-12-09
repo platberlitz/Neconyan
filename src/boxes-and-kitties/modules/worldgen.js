@@ -1,0 +1,223 @@
+// Worldgen: Architect calls that write the words of a world. Code builds the
+// skeleton (locations, links, skills, bands, stakes, flags, effects); each
+// module only names and describes what the skeleton already holds, so a reply
+// can never change a mechanic. A failed part falls back to the stock words.
+
+import { compilePrompt } from '../prompts/compiler.js';
+import { rulesPromptTerms } from '../prompts/rules-core.js';
+import { cleanLine, cleanLines, firstObject } from './json-reply.js';
+
+const STOCK = Object.freeze({ stock: true });
+
+function promptWorld(ctx) {
+    return {
+        public: ctx.skeleton.public,
+        cast: ctx.skeleton.cast.map(person => ({ name: person.name, role: person.role })),
+        places: ctx.skeleton.locations.map(place => place.name),
+    };
+}
+
+function buildMessages(ctx, task) {
+    return compilePrompt({
+        moduleId: 'worldgen',
+        campaign: { frozen: rulesPromptTerms() },
+        world: promptWorld(ctx),
+        evidence: ctx.evidence ?? null,
+        task: [
+            `You are building a ${ctx.skeleton.genreLabel} adventure. ${ctx.skeleton.tone}`,
+            task,
+            'Reply with one JSON object and nothing else. Use British spelling. Keep every value short and concrete.',
+        ].join('\n'),
+        prefill: '{',
+        budget: ctx.budget,
+    });
+}
+
+function part(id, { maxTokens = 400, task, check, repair }) {
+    return Object.freeze({
+        id: `worldgen-${id}`,
+        part: id,
+        sourceTemplateId: `bk-worldgen-${id}`,
+        sourceTemplateVersion: 1,
+        role: 'architect',
+        maxTokens,
+        buildMessages(ctx) {
+            return buildMessages(ctx, task(ctx));
+        },
+        parse(text) {
+            return firstObject(text);
+        },
+        validate(parsed, ctx) {
+            const errors = [];
+            const value = check(parsed, ctx, errors);
+            return errors.length || !value ? { ok: false, errors: errors.length ? errors : ['invalid'] } : { ok: true, value };
+        },
+        repairHint(errors) {
+            return [
+                'Reply again with one JSON object only, starting with "{" and ending with "}".',
+                repair,
+                errors.length ? `Problems: ${errors.slice(0, 6).join(', ')}.` : '',
+            ].filter(Boolean).join('\n');
+        },
+        fallback() {
+            return STOCK;
+        },
+        toDiff(value) {
+            return value;
+        },
+    });
+}
+
+export const worldCoreModule = part('core', {
+    task: ctx => [
+        'Write the world core: a digest of the hidden truth, six place names and three acts.',
+        `The six places, in order, are: ${ctx.skeleton.locations.map((place, index) => `${index + 1}. ${place.name} (${place.tags.join(', ')})`).join('; ')}.`,
+        'Keys: "digest" (two or three sentences, under 600 characters, the truth behind the threat),',
+        '"places" (exactly six place names, each under 48 characters, same order),',
+        '"acts" (exactly three objects { "title", "goal", "beats": [three short lines] }; act 1 arrives, act 2 digs deeper, act 3 confronts the threat).',
+    ].join('\n'),
+    repair: 'Give exactly six places and exactly three acts, each with exactly three beats.',
+    check(parsed, ctx, errors) {
+        const digest = cleanLine(parsed.digest, 600);
+        if (!digest) errors.push('digest');
+        const places = cleanLines(parsed.places, ctx.skeleton.locations.length, 48, errors, 'places');
+        if (places && new Set(places.map(name => name.toLowerCase())).size !== places.length) errors.push('places:duplicate');
+        if (!Array.isArray(parsed.acts) || parsed.acts.length !== 3) {
+            errors.push('acts:count');
+            return null;
+        }
+        const acts = parsed.acts.map((act, index) => {
+            const title = cleanLine(act?.title, 60);
+            const goal = cleanLine(act?.goal, 200);
+            if (!title || !goal) errors.push(`act.${index + 1}:text`);
+            const beats = cleanLines(act?.beats, 3, 160, errors, `act.${index + 1}:beats`);
+            return { title, goal, beats };
+        });
+        return errors.length ? null : { digest, places, acts };
+    },
+});
+
+export const worldCastModule = part('cast', {
+    task: ctx => [
+        'Name and describe the six people of this world. Their parts in the story are fixed:',
+        ...ctx.skeleton.cast.map((person, index) => `${index + 1}. ${person.slot} (${person.role}), found at ${ctx.skeleton.locations.find(place => place.id === person.location)?.name ?? 'somewhere nearby'}`),
+        'Keys: "people" (exactly six objects { "name", "role", "secret" } in the same order; name under 48 characters, role a few words, secret one sentence under 200 characters).',
+    ].join('\n'),
+    repair: 'Give exactly six people, each with a name, a role and a one-sentence secret.',
+    check(parsed, ctx, errors) {
+        const count = ctx.skeleton.cast.length;
+        if (!Array.isArray(parsed.people) || parsed.people.length !== count) {
+            errors.push('people:count');
+            return null;
+        }
+        const people = parsed.people.map((person, index) => {
+            const entry = { name: cleanLine(person?.name, 48), role: cleanLine(person?.role, 60), secret: cleanLine(person?.secret, 200) };
+            if (!entry.name || !entry.role || !entry.secret) errors.push(`person.${index + 1}:text`);
+            return entry;
+        });
+        if (new Set(people.map(person => person.name.toLowerCase())).size !== people.length) errors.push('people:duplicate');
+        return errors.length ? null : { people };
+    },
+});
+
+export const worldPlacesModule = part('places', {
+    maxTokens: 700,
+    task: ctx => [
+        'Write what the player can try at each place. Every line is one action under 120 characters, in the imperative, matching its skill.',
+        ...ctx.skeleton.locations.map((place, index) => `${index + 1}. ${place.name}: ${place.affordances.map(entry => `[${entry.skill}${entry.npc ? ` with ${ctx.skeleton.cast.find(person => person.id === entry.npc)?.name ?? 'someone'}` : ''}] ${entry.text}`).join(' | ')}`),
+        'Keys: "places" (exactly six objects { "actions": [one line per bracketed action, same order] }).',
+    ].join('\n'),
+    repair: 'Give exactly six places with the same number of actions as listed, in the same order.',
+    check(parsed, ctx, errors) {
+        const locations = ctx.skeleton.locations;
+        if (!Array.isArray(parsed.places) || parsed.places.length !== locations.length) {
+            errors.push('places:count');
+            return null;
+        }
+        const places = parsed.places.map((place, index) => cleanLines(place?.actions, locations[index].affordances.length, 120, errors, `place.${index + 1}`));
+        return errors.length ? null : { places };
+    },
+});
+
+export const worldLootModule = part('loot', {
+    task: ctx => [
+        'Name the things the player can find. Keep each name under 40 characters and fit its use.',
+        ...ctx.skeleton.loot.map((item, index) => `${index + 1}. ${item.consumable ? `consumable (${item.consumable})` : `tool for ${item.bonus.skill}`}: ${item.name}`),
+        `Keys: "items" (exactly ${ctx.skeleton.loot.length} names, same order).`,
+    ].join('\n'),
+    repair: 'Give one name per listed item, in the same order.',
+    check(parsed, ctx, errors) {
+        const items = cleanLines(parsed.items, ctx.skeleton.loot.length, 40, errors, 'items');
+        return items ? { items } : null;
+    },
+});
+
+export const worldCalamitiesModule = part('calamities', {
+    task: ctx => [
+        'Bind each complication card to this world: a title and what the narration must show when it strikes. The effects are fixed.',
+        ...ctx.skeleton.calamities.map((card, index) => `${index + 1}. ${card.minor ? 'minor' : 'major'} ${card.stake}: ${card.title}. ${card.mustDepict}`),
+        `Keys: "cards" (exactly ${ctx.skeleton.calamities.length} objects { "title" under 60 characters, "mustDepict" one sentence under 200 characters }, same order).`,
+    ].join('\n'),
+    repair: 'Give one title and one mustDepict sentence per card, in the same order.',
+    check(parsed, ctx, errors) {
+        const count = ctx.skeleton.calamities.length;
+        if (!Array.isArray(parsed.cards) || parsed.cards.length !== count) {
+            errors.push('cards:count');
+            return null;
+        }
+        const cards = parsed.cards.map((card, index) => {
+            const entry = { title: cleanLine(card?.title, 60), mustDepict: cleanLine(card?.mustDepict, 200) };
+            if (!entry.title || !entry.mustDepict) errors.push(`card.${index + 1}:text`);
+            return entry;
+        });
+        return errors.length ? null : { cards };
+    },
+});
+
+export const worldFinaleModule = part('finale', {
+    task: ctx => [
+        'Write the five ways the player can face the threat in the last scene. Each is one action under 140 characters matching its skills.',
+        ...ctx.skeleton.finale.map((entry, index) => `${index + 1}. [${entry.skills.join(' or ')}] ${entry.text}`),
+        'Keys: "actions" (exactly five lines, same order).',
+    ].join('\n'),
+    repair: 'Give exactly five action lines, in the same order.',
+    check(parsed, ctx, errors) {
+        const actions = cleanLines(parsed.actions, ctx.skeleton.finale.length, 140, errors, 'actions');
+        return actions ? { actions } : null;
+    },
+});
+
+export const worldEndingsModule = part('endings', {
+    task: ctx => [
+        'Write how each ending reads. Its trigger is fixed.',
+        ...ctx.skeleton.endings.map((ending, index) => `${index + 1}. ${ending.class}: ${ending.title}`),
+        `Keys: "endings" (exactly ${ctx.skeleton.endings.length} objects { "title" under 60 characters, "epilogue" one or two sentences under 200 characters }, same order).`,
+    ].join('\n'),
+    repair: 'Give one title and one epilogue per ending, in the same order.',
+    check(parsed, ctx, errors) {
+        const count = ctx.skeleton.endings.length;
+        if (!Array.isArray(parsed.endings) || parsed.endings.length !== count) {
+            errors.push('endings:count');
+            return null;
+        }
+        const endings = parsed.endings.map((ending, index) => {
+            const entry = { title: cleanLine(ending?.title, 60), epilogue: cleanLine(ending?.epilogue, 200) };
+            if (!entry.title || !entry.epilogue) errors.push(`ending.${index + 1}:text`);
+            return entry;
+        });
+        return errors.length ? null : { endings };
+    },
+});
+
+/** Fan-out modules run together once the core and the cast are settled. */
+export const FAN_OUT_MODULES = Object.freeze([
+    worldPlacesModule,
+    worldLootModule,
+    worldCalamitiesModule,
+    worldFinaleModule,
+    worldEndingsModule,
+]);
+
+export function isStockValue(value) {
+    return !value || value.stock === true;
+}

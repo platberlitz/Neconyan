@@ -150,6 +150,10 @@ export function drawLoot(ctx, draw) {
         const second = table[pickIndex(rollFor(ctx.seed, ctx.campaignId, ctx.turn, `${slotBase}-b`), table.length)];
         if (itemRank(second) > itemRank(first)) chosen = second;
     }
+    if (ctx.signature?.lootConsumables && !chosen.consumable) {
+        const extra = table[pickIndex(rollFor(ctx.seed, ctx.campaignId, ctx.turn, `${slotBase}-c`), table.length)];
+        if (extra.consumable) chosen = extra;
+    }
     const item = JSON.parse(JSON.stringify(chosen));
     item.key = `i${ctx.turn}s${ctx.set}c${ctx.index}-${draw}`;
     if (item.damaged === undefined) item.damaged = false;
@@ -209,6 +213,11 @@ function choiceModifiers(choice, ctx) {
     if (choice.kind === 'use-item') {
         const item = findItem(ctx.state, choice.item);
         if (item?.consumable === 'boost-15') extra.push({ source: `item:${item.key}`, value: 15 });
+    }
+    if (typeof ctx.signature?.modifiers === 'function') {
+        for (const entry of ctx.signature.modifiers(choice, ctx) || []) {
+            if (entry && Number.isFinite(entry.value) && entry.value !== 0) extra.push(entry);
+        }
     }
     return extra;
 }
@@ -332,7 +341,7 @@ export function validateChoice(choice, ctx) {
 /**
  * Checks a whole set against 04 §4.6.3. Returns a list of error codes.
  * @param {object[]} choices
- * @param {{tierId: string, finale?: boolean, burned?: object[]}} ctx
+ * @param {{tierId: string, finale?: boolean, burned?: object[], fatePerSet?: number}} ctx
  */
 export function validateChoiceSet(choices, ctx) {
     const errors = [];
@@ -348,7 +357,10 @@ export function validateChoiceSet(choices, ctx) {
         if (new Set(choices.map(choice => choice.band)).size < 2) errors.push('band_variety');
         if (ctx.tierId !== 'ironcat' && !choices.some(choice => RISK_INDEX[choice.risk] <= RISK_INDEX.medium)) errors.push('no_safe_choice');
         const special = choices.filter(choice => ['assist', 'use-item', 'fate'].includes(choice.kind || 'act'));
-        if (special.length > 1) errors.push('special_kinds');
+        const fates = special.filter(choice => choice.kind === 'fate').length;
+        const fateAllowance = Math.max(1, Math.min(2, ctx.fatePerSet || 1));
+        const overLimit = fates > 0 && fates === special.length ? fates > fateAllowance : special.length > 1;
+        if (overLimit) errors.push('special_kinds');
     }
     const shapes = choices.map(sameShapeKey);
     if (new Set(shapes).size !== shapes.length) errors.push('duplicate_shape');

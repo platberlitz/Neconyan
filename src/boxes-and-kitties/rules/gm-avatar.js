@@ -23,6 +23,40 @@ function clampSkill(value, fallback) {
     return Math.max(0, Math.min(RATING_CAP, number));
 }
 
+/**
+ * How each genre scales the avatar's skills (03 §3.8: 'scaled by genre').
+ * A sword-and-saddle world makes the avatar handier in a fight; a drawing
+ * room makes it sharper with people and clues. Missing entries stay at 1.
+ */
+export const GENRE_AVATAR_SCALE = Object.freeze({
+    'high-fantasy': Object.freeze({ melee: 1.2 }),
+    'dark-fantasy': Object.freeze({ melee: 1.2, persuade: 0.9 }),
+    'cosmic-horror': Object.freeze({ notice: 1.1, melee: 0.8 }),
+    'gothic-horror': Object.freeze({ notice: 1.1, melee: 0.9 }),
+    cyberpunk: Object.freeze({ notice: 1.1 }),
+    'space-opera': Object.freeze({ persuade: 1.1 }),
+    'post-apocalypse': Object.freeze({ melee: 1.2, persuade: 0.9 }),
+    'noir-detective': Object.freeze({ notice: 1.2, melee: 0.8 }),
+    'weird-west': Object.freeze({ melee: 1.2 }),
+    'pirate-seas': Object.freeze({ melee: 1.2 }),
+    steampunk: Object.freeze({ notice: 1.1 }),
+    'urban-fantasy': Object.freeze({ persuade: 1.1 }),
+    wuxia: Object.freeze({ melee: 1.3, persuade: 0.9 }),
+    'survival-wilderness': Object.freeze({ notice: 1.2, persuade: 0.9 }),
+    'heist-caper': Object.freeze({ notice: 1.1, persuade: 1.1, melee: 0.8 }),
+    'cosy-mystery': Object.freeze({ notice: 1.2, persuade: 1.2, melee: 0.5 }),
+});
+
+export function avatarSkillsFor(source, genreId = null) {
+    const scale = GENRE_AVATAR_SCALE[genreId] ?? {};
+    const skills = {};
+    for (const skill of AVATAR_SKILLS) {
+        const base = clampSkill(source?.[skill], DEFAULT_SKILLS[skill]);
+        skills[skill] = clampSkill(Math.round(base * (scale[skill] ?? 1)), base);
+    }
+    return skills;
+}
+
 function avatarName(gm) {
     const name = String(gm?.displayName ?? '').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
     return name || 'The House';
@@ -31,13 +65,11 @@ function avatarName(gm) {
 /**
  * Builds the avatar record frozen at Begin from the GM snapshot.
  * @param {{id?: string, displayName?: string, avatarNpc?: {skills?: object}}} gm
- * @param {{tierId: string}} options
+ * @param {{tierId: string, genreId?: string|null}} options
  */
-export function createAvatar(gm, { tierId }) {
+export function createAvatar(gm, { tierId, genreId = null }) {
     const tokens = TIERS[tierId]?.assistTokens ?? 0;
-    const source = gm?.avatarNpc?.skills ?? {};
-    const skills = {};
-    for (const skill of AVATAR_SKILLS) skills[skill] = clampSkill(source[skill], DEFAULT_SKILLS[skill]);
+    const skills = avatarSkillsFor(gm?.avatarNpc?.skills ?? {}, genreId);
     return {
         id: GM_AVATAR_ID,
         isGmAvatar: true,

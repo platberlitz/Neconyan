@@ -1,11 +1,13 @@
 // Balance simulation for Boxes & Kitties (spec 4.14). Plays whole campaigns of
-// The Lantern Below with zero model calls, one worker thread per tier.
+// The Lantern Below with zero model calls, one worker thread per tier, then
+// every genre's stock world under its own signature rule.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Worker } from 'node:worker_threads';
 
 import { LENGTHS, TIER_ORDER } from '../src/boxes-and-kitties/rules/tables/v1.js';
 import { WIN_CLASSES } from '../src/boxes-and-kitties/rules/endings.js';
+import { BUNDLED_GENRE_IDS } from '../src/boxes-and-kitties/genres.js';
 
 const GREEDY_CAMPAIGNS = 10_000;
 const SIDE_CAMPAIGNS = 1_000;
@@ -16,6 +18,22 @@ const SPEC_BANDS = Object.freeze({
     feral: [30, 45],
     ironcat: [10, 25],
 });
+
+const GENRE_GREEDY = 400;
+const GENRE_SIDE = 100;
+// Agreed band for a genre's stock world at the recommended tier: wider than
+// the Lantern band because each pack changes one rule on purpose.
+const GENRE_BAND = Object.freeze([30, 75]);
+const GENRE_WORKERS = 4;
+
+function genreJobs(genreId) {
+    return [
+        { tierId: 'alley-cat', lengthId: 'standard', player: 'greedy', count: GENRE_GREEDY, genreId },
+        { tierId: 'alley-cat', lengthId: 'standard', player: 'random', count: GENRE_SIDE, genreId },
+        { tierId: 'feral', lengthId: 'standard', player: 'greedy', count: GENRE_SIDE, genreId },
+        { tierId: 'housecat', lengthId: 'short', player: 'cautious', count: GENRE_SIDE, genreId },
+    ];
+}
 
 function jobsFor(tierId) {
     return [
@@ -47,14 +65,21 @@ function winRate(result) {
     return (100 * wins) / result.count;
 }
 
-const results = await Promise.all(TIER_ORDER.map(tierId => runWorker(jobsFor(tierId)))).then(lists => lists.flat());
+const genreSlices = Array.from({ length: GENRE_WORKERS }, (_, n) => BUNDLED_GENRE_IDS.filter((_, i) => i % GENRE_WORKERS === n).flatMap(genreJobs));
+const everything = await Promise.all([
+    ...TIER_ORDER.map(tierId => runWorker(jobsFor(tierId))),
+    ...genreSlices.map(jobs => runWorker(jobs)),
+]).then(lists => lists.flat());
+const results = everything.filter(r => r.genreId == null);
+const genreResults = everything.filter(r => r.genreId != null);
 const find = (tierId, lengthId, player, cosy = false) => results.find(r => r.tierId === tierId && r.lengthId === lengthId && r.player === player && r.cosy === cosy);
 const winsOf = result => WIN_CLASSES.reduce((sum, cls) => sum + (result.classes[cls] ?? 0), 0);
 
 test('every simulated campaign ends, within the turn cap plus the finale turn', () => {
-    for (const result of results) {
-        assert.equal(result.unfinished, 0, `${result.tierId} ${result.lengthId} ${result.player}`);
-        assert.ok(result.maxTurn <= LENGTHS[result.lengthId].turnCap + 1, `${result.tierId} ${result.lengthId} ${result.player} reached turn ${result.maxTurn}`);
+    for (const result of everything) {
+        const label = `${result.genreId ?? 'lantern'} ${result.tierId} ${result.lengthId} ${result.player}`;
+        assert.equal(result.unfinished, 0, label);
+        assert.ok(result.maxTurn <= LENGTHS[result.lengthId].turnCap + 1, `${label} reached turn ${result.maxTurn}`);
         const total = Object.values(result.classes).reduce((sum, n) => sum + n, 0);
         assert.equal(total, result.count);
     }
@@ -119,5 +144,33 @@ test('greedy campaign length stays within a quarter of the target at the recomme
         const result = find('alley-cat', lengthId, 'greedy');
         const target = LENGTHS[lengthId].targetTurns;
         assert.ok(Math.abs(result.medianTurn - target) <= target * 0.25, `alley-cat ${lengthId} median ${result.medianTurn} vs ${target}`);
+    }
+});
+
+test('all sixteen genres end cleanly on their stock worlds, inside the agreed band', (t) => {
+    assert.equal(new Set(genreResults.map(r => r.genreId)).size, BUNDLED_GENRE_IDS.length);
+    const [low, high] = GENRE_BAND;
+    for (const genreId of BUNDLED_GENRE_IDS) {
+        const runs = genreResults.filter(r => r.genreId === genreId);
+        assert.equal(runs.length, 4, genreId);
+        for (const result of runs) {
+            t.diagnostic(`${genreId} ${result.tierId} ${result.lengthId} ${result.player}: win ${winRate(result).toFixed(1)}% of ${result.count}, median turn ${result.medianTurn}, endings ${JSON.stringify(result.classes)}`);
+        }
+        const greedy = runs.find(r => r.tierId === 'alley-cat' && r.player === 'greedy');
+        const rate = winRate(greedy);
+        assert.ok(rate >= low && rate <= high, `${genreId} alley-cat greedy win ${rate.toFixed(1)}% outside ${low}-${high}%`);
+        const feral = runs.find(r => r.tierId === 'feral');
+        assert.ok(winRate(feral) < rate, `${genreId} feral should win less than alley-cat`);
+        const reached = new Set(runs.flatMap(r => Object.keys(r.classes)));
+        assert.ok(reached.has('defeat') || reached.has('death') || reached.has('broken'), `${genreId} never loses`);
+    }
+});
+
+test('Cosy Mystery stays non-lethal on its own stock world, and broken stays reachable', () => {
+    const cosy = genreResults.filter(r => r.genreId === 'cosy-mystery');
+    for (const result of cosy) assert.equal(result.classes.death ?? 0, 0, `${result.tierId} ${result.player}`);
+    assert.ok(cosy.some(result => (result.classes.broken ?? 0) > 0), 'broken unreachable');
+    for (const result of genreResults.filter(r => r.genreId !== 'cosy-mystery' && r.tierId === 'feral')) {
+        assert.ok(Object.keys(result.classes).length > 1, `${result.genreId} feral has a single outcome`);
     }
 });

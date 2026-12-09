@@ -125,7 +125,7 @@ export function restLimit(state) {
 // Effects applied at an act boundary, in the fixed order: marked penalty,
 // rest, then the healing part of the chosen advance. Training and max Health
 // travel in advance.chosen because they are not in the closed effects list.
-export function boundaryEffects(state, { tierId, offer, rest = 0 }) {
+export function boundaryEffects(state, { tierId, offer, rest = 0, restExtraSupplies = 0 }) {
     const tier = TIERS[tierId];
     if (!tier) throw new RangeError(`Unknown tier: ${tierId}`);
     const effects = [];
@@ -137,6 +137,7 @@ export function boundaryEffects(state, { tierId, offer, rest = 0 }) {
     const spend = Math.max(0, Math.min(Number.isInteger(rest) ? rest : 0, restLimit(state)));
     if (spend > 0) {
         effects.push({ type: 'supplies', value: -spend, source: 'rest' });
+        if (restExtraSupplies > 0) effects.push({ type: 'supplies', value: -restExtraSupplies, source: 'scarcity' });
         effects.push({ type: 'health', value: spend * tier.restHealthPerSupply, source: 'rest' });
         effects.push({ type: 'resolve', value: spend * REST.resolvePerSupply, source: 'rest' });
         if (statuses.some(status => status.id === 'wounded')) effects.push({ type: 'status.remove', id: 'wounded' });

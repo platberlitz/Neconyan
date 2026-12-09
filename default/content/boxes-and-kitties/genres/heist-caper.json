@@ -1,0 +1,536 @@
+{
+    "schema": "bk.genre/1",
+    "id": "heist-caper",
+    "label": "Heist Caper",
+    "pitch": "Gather the crew, case the vault and walk out with the prize before anyone notices the masterpiece on the wall is a fake.",
+    "toneWords": [
+        "slick",
+        "playful",
+        "tense",
+        "clever",
+        "stylish",
+        "banter"
+    ],
+    "narrationGuide": "Keep it brisk and stylish, like a caper film. Lay out the plan, then show exactly how it goes sideways. Reward cleverness, timing and preparation over brute force. Let the crew trade quips even while the alarm is ringing.",
+    "skills": [
+        {
+            "id": "safecracking",
+            "label": "Safecracking",
+            "attribute": "agility"
+        },
+        {
+            "id": "disguise",
+            "label": "Disguise",
+            "attribute": "presence"
+        },
+        {
+            "id": "planning",
+            "label": "Planning",
+            "attribute": "intelligence"
+        }
+    ],
+    "vitalLabels": {
+        "health": "Health",
+        "resolve": "Nerve",
+        "supplies": "Kit"
+    },
+    "clockLabels": {
+        "doom": "The Alarm",
+        "objective": "The Score"
+    },
+    "statusPool": [
+        "hidden",
+        "marked",
+        "cornered",
+        "advantage",
+        "inspired",
+        "wounded",
+        "frightened"
+    ],
+    "mechanics": {
+        "signatureRule": "the-plan",
+        "doomRate": 1.1,
+        "harmMix": {
+            "health": 0.4,
+            "resolve": 0.6
+        },
+        "startingSupplies": 2,
+        "prepMax": 3
+    },
+    "complicationDeck": [
+        {
+            "id": "bruised-in-the-ducts",
+            "stake": "harm",
+            "minor": true,
+            "title": "Bruised in the Ductwork",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "You crawl through the air duct and crack your elbow on a hidden bolt, swallowing a yelp."
+        },
+        {
+            "id": "guard-with-a-truncheon",
+            "stake": "harm",
+            "minor": false,
+            "title": "Guard With a Truncheon",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -4
+                },
+                {
+                    "type": "status.add",
+                    "id": "wounded"
+                }
+            ],
+            "mustDepict": "A guard steps out of the shadows and swings his truncheon before you can talk your way out."
+        },
+        {
+            "id": "shots-in-the-stairwell",
+            "stake": "harm",
+            "minor": false,
+            "title": "Shots in the Stairwell",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -6
+                },
+                {
+                    "type": "status.add",
+                    "id": "bleeding"
+                }
+            ],
+            "mustDepict": "Gunfire cracks off the concrete walls as you sprint for the roof, and one shot does not miss."
+        },
+        {
+            "id": "mark-looks-twice",
+            "stake": "nerve",
+            "minor": true,
+            "title": "The Mark Looks Twice",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "The target pauses mid-sentence and studies your face a little too long."
+        },
+        {
+            "id": "cold-feet",
+            "stake": "nerve",
+            "minor": false,
+            "title": "Cold Feet",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -3
+                },
+                {
+                    "type": "status.add",
+                    "id": "frightened"
+                }
+            ],
+            "mustDepict": "Your hands start to shake over the lock as you remember exactly how many years this job is worth."
+        },
+        {
+            "id": "interrogation-room",
+            "stake": "nerve",
+            "minor": false,
+            "title": "The Interrogation Room",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -5
+                },
+                {
+                    "type": "status.add",
+                    "id": "frightened"
+                }
+            ],
+            "mustDepict": "A detective slides a grainy photo across the table and waits, very patiently, for you to crack."
+        },
+        {
+            "id": "burned-the-float",
+            "stake": "resource",
+            "minor": true,
+            "title": "Burned Through the Float",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "A bribe, a taxi and a round of drinks later, the cash for the job looks very thin."
+        },
+        {
+            "id": "fence-wants-more",
+            "stake": "resource",
+            "minor": false,
+            "title": "The Fence Wants More",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -2
+                },
+                {
+                    "type": "resolve",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "Your fence smiles, names a new price, and makes it clear the old deal is off."
+        },
+        {
+            "id": "shift-change-early",
+            "stake": "time",
+            "minor": true,
+            "title": "Shift Change Comes Early",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "Footsteps echo down the corridor ten minutes before the schedule said they would."
+        },
+        {
+            "id": "buyer-moves-the-date",
+            "stake": "time",
+            "minor": false,
+            "title": "The Buyer Moves the Date",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 2
+                }
+            ],
+            "mustDepict": "A phone call: the buyer wants the piece tomorrow night, not next week."
+        },
+        {
+            "id": "caught-on-camera",
+            "stake": "exposure",
+            "minor": true,
+            "title": "Caught on Camera",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                }
+            ],
+            "mustDepict": "A security camera you missed swivels and stares straight at you."
+        },
+        {
+            "id": "face-on-the-news",
+            "stake": "exposure",
+            "minor": false,
+            "title": "Your Face on the Evening News",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "A blurry still of your face fills every television screen in the hotel bar."
+        },
+        {
+            "id": "crew-bickering",
+            "stake": "relationship",
+            "minor": true,
+            "title": "Crew Bickering",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "Two of the crew argue about the split in hissed whispers right outside the vault."
+        },
+        {
+            "id": "inside-man-wants-out",
+            "stake": "relationship",
+            "minor": false,
+            "title": "The Inside Man Wants Out",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -3
+                }
+            ],
+            "mustDepict": "Your inside contact will not meet your eye and says they cannot go through with it."
+        },
+        {
+            "id": "double-cross",
+            "stake": "relationship",
+            "minor": false,
+            "title": "Double-Cross",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -4
+                },
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "The crew member you trusted most drives away with the van, the plans and your share."
+        },
+        {
+            "id": "drill-bit-snaps",
+            "stake": "gear",
+            "minor": true,
+            "title": "Drill Bit Snaps",
+            "effects": [
+                {
+                    "type": "item.damage",
+                    "pick": "best-tool"
+                }
+            ],
+            "mustDepict": "The drill whines, bites, and snaps with a sad little ping against the hardened steel."
+        },
+        {
+            "id": "kit-left-in-the-van",
+            "stake": "gear",
+            "minor": false,
+            "title": "Left It in the Van",
+            "effects": [
+                {
+                    "type": "item.lose",
+                    "pick": "best-tool"
+                }
+            ],
+            "mustDepict": "You reach for your best tool and remember, with horror, exactly where you left it."
+        },
+        {
+            "id": "laser-grid-shifts",
+            "stake": "position",
+            "minor": true,
+            "title": "The Laser Grid Recalibrates",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                }
+            ],
+            "mustDepict": "The red beams flicker and settle into a brand new pattern around you."
+        },
+        {
+            "id": "locked-in-the-vault",
+            "stake": "position",
+            "minor": false,
+            "title": "Locked in the Vault",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "The great round door swings shut behind you with a heavy, final clunk."
+        },
+        {
+            "id": "rooftop-nowhere-to-run",
+            "stake": "position",
+            "minor": false,
+            "title": "Rooftop With Nowhere to Run",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                },
+                {
+                    "type": "doom",
+                    "value": 2
+                },
+                {
+                    "type": "health",
+                    "value": -3
+                }
+            ],
+            "mustDepict": "Searchlights pin you to the rooftop edge as sirens close in from every street below."
+        }
+    ],
+    "enemyArchetypes": [
+        {
+            "id": "security-guard",
+            "name": "Night Security Guard",
+            "template": "minion",
+            "about": "Bored, underpaid and much more alert than he looks."
+        },
+        {
+            "id": "police-patrol",
+            "name": "Police Patrol",
+            "template": "minion",
+            "about": "Two officers on a slow drive past, at the worst possible moment."
+        },
+        {
+            "id": "guard-dog",
+            "name": "Guard Dog",
+            "template": "skirmisher",
+            "about": "Cannot be bribed, though it can sometimes be distracted with sausages."
+        },
+        {
+            "id": "rival-crew",
+            "name": "Rival Crew",
+            "template": "skirmisher",
+            "about": "Professionals after the same prize, and happy to let you take the fall."
+        },
+        {
+            "id": "head-of-security",
+            "name": "Head of Security",
+            "template": "elite",
+            "about": "Ex-military, sleeps beside the monitors and has read every heist file ever written."
+        },
+        {
+            "id": "insurance-investigator",
+            "name": "Insurance Investigator",
+            "template": "elite",
+            "about": "Polite, relentless and always one question away from the truth."
+        }
+    ],
+    "allyArchetypes": [
+        {
+            "id": "the-forger",
+            "name": "The Forger",
+            "about": "Can copy a masterpiece, a passport or a signature before the coffee goes cold."
+        },
+        {
+            "id": "getaway-driver",
+            "name": "Getaway Driver",
+            "about": "Knows every back alley in the city and never, ever leaves the engine off."
+        },
+        {
+            "id": "tech-whiz",
+            "name": "Tech Whiz",
+            "about": "Loops the cameras, cracks the keypad and complains about your password habits."
+        },
+        {
+            "id": "retired-safecracker",
+            "name": "Retired Safecracker",
+            "about": "Swore off the life years ago, but cannot resist one last beautiful lock."
+        },
+        {
+            "id": "inside-contact",
+            "name": "Inside Contact",
+            "about": "Works at the target, knows the routines and is terrified of being found out."
+        }
+    ],
+    "lootTheme": [
+        "forged passes",
+        "lock picks",
+        "glass cutters",
+        "smoke pellets",
+        "tiny earpieces",
+        "rolled blueprints",
+        "diamond necklaces",
+        "bearer bonds",
+        "bundles of cash"
+    ],
+    "locationSeeds": [
+        "art museum gala",
+        "casino vault",
+        "private bank",
+        "auction house",
+        "penthouse suite",
+        "moving cargo train",
+        "harbour warehouse",
+        "embassy ball",
+        "jewellery exchange"
+    ],
+    "namingBank": {
+        "people": [
+            "Vivienne Marchetti",
+            "Lou Danvers",
+            "Rosa Kline",
+            "Teddy Okonkwo",
+            "Margot Hale",
+            "Sid Ferraro",
+            "Juno Park",
+            "Felix Ashdown",
+            "Dot Mercer",
+            "Ray Castellano"
+        ],
+        "places": [
+            "The Gilded Lily Casino",
+            "Halberd Private Bank",
+            "The Monroe Gallery",
+            "Sapphire Row",
+            "The Velvet Lounge",
+            "Kestrel Tower"
+        ]
+    },
+    "endingsFlavour": {
+        "triumph": "The prize is gone, the vault looks untouched, and the crew toasts on a beach far from any extradition treaty.",
+        "victory": "You walk out with the score, the alarm a few seconds too late, and split it fair and square.",
+        "pyrrhic": "You have the prize, but the crew is scattered and your face is on file somewhere now.",
+        "defeat": "The vault stays shut, the crew melts away, and the plan goes into the fire.",
+        "broken": "You get away clean, but you never trust anyone quite enough to plan another job.",
+        "death": "The crew raises a glass to an empty chair and never speaks of the last job again.",
+        "forfeit": "You call the whole thing off, and the prize stays behind the glass."
+    },
+    "art": {
+        "qigStyle": "comicbook",
+        "promptFragments": [
+            "stylish heist crew in sharp outfits",
+            "glittering vault and laser grids",
+            "night city skyline",
+            "dramatic split-panel composition"
+        ],
+        "negativeFragments": [
+            "gore",
+            "medieval armour",
+            "fantasy creatures"
+        ],
+        "backgroundSet": [
+            "bg-hc-casino-floor",
+            "bg-hc-vault",
+            "bg-hc-museum-gala",
+            "bg-hc-penthouse",
+            "bg-hc-city-rooftop",
+            "bg-hc-getaway-alley"
+        ],
+        "spriteSet": [
+            "sp-hc-mastermind",
+            "sp-hc-forger",
+            "sp-hc-driver",
+            "sp-hc-tech-whiz",
+            "sp-hc-guard",
+            "sp-hc-investigator"
+        ],
+        "atmosphere": {
+            "hue": 50,
+            "strength": 0.4
+        }
+    },
+    "content": {
+        "defaultIntensity": "mild",
+        "allowed": [
+            "mild",
+            "dark",
+            "grim"
+        ]
+    }
+}

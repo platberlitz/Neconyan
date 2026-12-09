@@ -5,6 +5,7 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 
 import { GENRES, genreFor } from './content/genres.js';
+import { genreSummaries, hasGenre } from './genres.js';
 import { DEFAULT_GM_ID, HOUSE_GMS, housePackFor, packHash, publicPack } from './content/gm-packs.js';
 import { LANTERN_BELOW_SCENARIO, LANTERN_BELOW_WORLD } from './content/the-lantern-below.js';
 import { createJobRunner } from './jobs.js';
@@ -12,6 +13,7 @@ import { rulesPromptTerms } from './prompts/rules-core.js';
 import { beginEvents, battleSummaryLine } from './rules/battle-flow.js';
 import { createAvatar } from './rules/gm-avatar.js';
 import { canonicalJson, clone, sha256Hex } from './rules/canonical.js';
+import { newSeedHex } from './rules/dice.js';
 import { buildCharacter, CharacterError } from './rules/character.js';
 import { JOB_ATTEMPTS, MAX_ACTIVE_CAMPAIGNS, SPEECH_MAX_CHARS } from './rules/constants.js';
 import { GM_MEMBER_IDS, partyChangeError } from './rules/party.js';
@@ -23,9 +25,20 @@ import * as tm from './rules/turn-machine.js';
 import { battleTerms, rulesTerms } from './rules/version.js';
 import { commitEvents, createCampaign, loadCampaign, readPersona, readWorld, saveVolatileState } from './store/campaign-store.js';
 import { crashPoint } from './store/crash-points.js';
+import {
+    MAX_DRAFTS,
+    dropDraftWorld,
+    listDraftIds,
+    readDraft,
+    readDraftWorld,
+    removeDraft,
+    requireDraft,
+    writeDraft,
+    writeDraftWorld,
+} from './store/drafts.js';
 import { readJson, writeJsonAtomic } from './store/files.js';
 import { accountLockKey, campaignLockKey, withLock } from './store/lock.js';
-import { StoreError, archiveDir, assertCampaignId, campaignDir, featureRoot, settingsPath } from './store/paths.js';
+import { StoreError, archiveDir, assertCampaignId, campaignDir, featureRoot, newId, settingsPath } from './store/paths.js';
 import { publicCampaign, publicTurn } from './store/public.js';
 import { ensureRecovered, resetRecoveryMemo } from './store/recover.js';
 import { reduce } from './store/reducer.js';
@@ -49,6 +62,8 @@ import {
 import gmVoiceModule from './modules/gm-voice.js';
 import { createStepContext, runBkModelStep } from './run-step.js';
 import { ORCHESTRATION_MODES, gmVoiceFor, narrateJobEvents } from './turn-job.js';
+import { WORLDGEN_TOTAL, runWorldgen, worldgenInput } from './worldgen/run.js';
+import { stockWorld } from './worldgen/stock.js';
 
 export const SCENARIOS = Object.freeze({
     [LANTERN_BELOW_SCENARIO.id]: Object.freeze({ scenario: LANTERN_BELOW_SCENARIO, world: LANTERN_BELOW_WORLD }),
@@ -236,6 +251,7 @@ function narrationInput(loaded, world) {
 async function executeJob(job) {
     if (job.kind === 'opening') return executeOpening(job);
     if (job.kind === 'gm-adapt') return executeGmAdapt(job);
+    if (job.kind === 'worldgen') return executeWorldgen(job);
     const { root, id } = job;
     const narrator = await narratorFor(root);
     const jobContext = createStepContext({ directories: narrator?.directories ?? null });
@@ -360,10 +376,73 @@ function settleGm(root, gmId, result) {
     });
 }
 
+function draftLockKey(root) {
+    return `${root}:bk-drafts`;
+}
+
+function draftJobKey(root, draftId) {
+    return `${root}:bk-draft:${draftId}`;
+}
+
+function draftWorldInput(draft) {
+    const scenario = draft.scenario;
+    return worldgenInput({
+        genreId: scenario.genre,
+        secondaryId: scenario.secondaryGenre ?? null,
+        premise: scenario.premise,
+        title: scenario.title,
+        pitch: scenario.pitch,
+        seed: draft.seed,
+        intensity: scenario.content?.intensity ?? null,
+        cover: scenario.cover ?? null,
+        seeds: scenario.seeds ? {
+            locations: scenario.seeds.locations ?? [],
+            cast: (scenario.seeds.cast ?? []).map(entry => (typeof entry === 'string' ? entry : entry?.name)).filter(Boolean),
+        } : null,
+    });
+}
+
+// Builds the world for a draft in stages; any part the model cannot write
+// comes from the genre's stock parts, so a draft always ends with a world.
+async function executeWorldgen(job) {
+    if (job.abandoned) return;
+    const fault = jobFaults.get(job.kind);
+    if (fault && fault.remaining > 0) {
+        fault.remaining -= 1;
+        throw new Error(fault.code);
+    }
+    const narrator = await narratorFor(job.root);
+    const result = await runWorldgen(createStepContext({ directories: narrator?.directories ?? null }), {
+        input: job.input,
+        binding: narrator?.binding ?? null,
+        generate: narrator?.generate ?? null,
+        namespace: `bk-world:${job.draftId}`,
+        progress: progress => {
+            job.progress = progress;
+        },
+    });
+    await settleWorld(job, job.input, result.world, result.stockUsed);
+}
+
+function settleWorld(job, input, world, stockUsed) {
+    return withLock(draftLockKey(job.root), () => {
+        const draft = readDraft(job.root, job.draftId);
+        if (!draft || draftWorldInput(draft).hash !== input.hash) return;
+        writeDraftWorld(job.root, draft.id, world);
+        writeDraft(job.root, { ...draft, worldReady: true, worldInputHash: input.hash, stockUsed: [...stockUsed], updatedAt: now() });
+        job.progress = { stage: 'done', completed: WORLDGEN_TOTAL, total: WORLDGEN_TOTAL };
+    });
+}
+
 async function handleJobFailure(job, error) {
     if (job.kind === 'opening') return;
     if (job.kind === 'gm-adapt') {
         await settleGm(job.root, job.gmId, { voiceSource: 'fallback' });
+        return;
+    }
+    if (job.kind === 'worldgen') {
+        // A crashed pipeline still leaves a playable world: the genre's stock one.
+        await settleWorld(job, job.input, stockWorld(job.input), ['all']);
         return;
     }
     const { root, id } = job;
@@ -613,6 +692,10 @@ export async function beginCampaign(accountRoot, body) {
     const root = await ready(accountRoot);
     const entry = SCENARIOS[body.scenarioId];
     if (!entry) throw new StoreError(404, 'unknown_scenario', 'No scenario has that id.');
+    return beginWith(root, body, entry);
+}
+
+async function beginWith(root, body, entry) {
     const tierId = body.tier ?? entry.scenario.recommendedTier;
     const lengthId = body.length ?? entry.scenario.length;
     const tier = TIERS[tierId];
@@ -628,6 +711,7 @@ export async function beginCampaign(accountRoot, body) {
     }
     const genre = genreFor(entry.scenario.genre);
     const signatureId = genre.mechanics?.signatureRule ?? 'none';
+    const title = entry.world.public?.title || entry.scenario.title;
     let companion = body.companion ?? null;
     if (companion !== null && !GM_MEMBER_IDS.includes(companion)) {
         throw new StoreError(400, 'bad_companion', 'Choose Beau or Bella to join you, or no one.');
@@ -669,12 +753,12 @@ export async function beginCampaign(accountRoot, body) {
             },
         };
         const initialState = createInitialState({ sheet, world, tierId, lengthId });
-        const created = createCampaign(root, { title: entry.scenario.title, frozen, world, initialState, at });
+        const created = createCampaign(root, { title, frozen, world, initialState, at });
         return withLock(campaignLockKey(root, created.id), () => {
             const loaded = { dir: created.dir, campaign: created.campaign, state: created.state };
             const game = gameFor(loaded, world, at);
             const joined = beginEvents(created.state, game, { powers: body.powers ?? null, companion });
-            if (inStory) joined.push({ type: 'avatar.joined', turn: 0, data: { avatar: createAvatar(frozen.gm, { tierId }) } });
+            if (inStory) joined.push({ type: 'avatar.joined', turn: 0, data: { avatar: createAvatar(frozen.gm, { tierId, genreId: genre.id }) } });
             const opening = tm.openingEvents(tm.applyPreview(created.state, joined, at), game);
             const state = commitEvents(root, created.id, created.state, [...joined, ...opening], { at, campaign: created.campaign });
             ensureOpeningJob(root, created.id);
@@ -682,6 +766,249 @@ export async function beginCampaign(accountRoot, body) {
             return { status: 201, body: { campaignId: created.id, state: view.state, campaign: view } };
         });
     });
+}
+
+const PREMISE_CAPS = Object.freeze({ setting: 300, playerRole: 200, objective: 200, threat: 200 });
+
+function scenarioEntry(root, scenarioId) {
+    return SCENARIOS[scenarioId] ?? null;
+}
+
+function checkGenres(genreId, secondaryId) {
+    if (!hasGenre(genreId)) throw new StoreError(400, 'unknown_genre', 'Choose a genre from the list.');
+    if (secondaryId !== null && (!hasGenre(secondaryId) || secondaryId === genreId)) {
+        throw new StoreError(400, 'unknown_genre', 'Choose a different second genre, or none.');
+    }
+}
+
+function checkIntensity(genreId, intensity) {
+    if (!genreFor(genreId).content.allowed.includes(intensity)) {
+        throw new StoreError(400, 'bad_intensity', 'That genre does not offer this content level.');
+    }
+}
+
+function cleanPremise(premise, base = {}) {
+    return Object.fromEntries(Object.entries(PREMISE_CAPS).map(([key, max]) => [key, String(premise?.[key] ?? base[key] ?? '').trim().slice(0, max)]));
+}
+
+// A scenario made in setup from a genre and four premise lines.
+function madeScenario(body) {
+    const genreId = body.genre;
+    const secondaryId = body.secondaryGenre ?? null;
+    checkGenres(genreId, secondaryId);
+    const genre = genreFor(genreId);
+    const intensity = body.intensity ?? genre.content.defaultIntensity;
+    checkIntensity(genreId, intensity);
+    return {
+        schema: 'bk.scenario/1',
+        id: 'draft',
+        source: 'draft',
+        title: String(body.title ?? '').trim().slice(0, 80) || genre.label,
+        cover: null,
+        genre: genreId,
+        secondaryGenre: secondaryId,
+        pitch: String(body.pitch ?? '').trim().slice(0, 300) || genre.pitch,
+        length: 'standard',
+        recommendedTier: 'alley-cat',
+        content: { intensity },
+        premise: cleanPremise(body.premise),
+        locks: { genre: false, length: false, tier: false },
+        seeds: null,
+        prebuiltWorld: null,
+        spoilerSealed: false,
+    };
+}
+
+function scenarioView(scenario) {
+    if (scenario.spoilerSealed) {
+        const { id, source, title, pitch, genre, length, cover } = scenario;
+        return { id, source, title, pitch, genre, length, cover, spoilerSealed: true };
+    }
+    return clone(scenario);
+}
+
+function draftWorld(root, draft) {
+    if (!draft.worldReady) return null;
+    if (draft.prebuilt) return scenarioEntry(root, draft.scenarioId)?.world ?? null;
+    return readDraftWorld(root, draft.id);
+}
+
+function draftView(root, draft) {
+    const job = draft.worldJobId ? runner.get(draft.worldJobId) : null;
+    const world = draftWorld(root, draft);
+    return {
+        draft: {
+            id: draft.id,
+            revision: draft.revision,
+            scenarioId: draft.scenarioId,
+            scenario: scenarioView(draft.scenario),
+            prebuilt: draft.prebuilt === true,
+            worldReady: Boolean(world),
+            stockUsed: draft.stockUsed ?? [],
+            updatedAt: draft.updatedAt,
+        },
+        world: world ? clone(world.public) : null,
+        job: job ? { id: job.id, status: job.status, progress: job.progress ?? null } : null,
+    };
+}
+
+function checkRevision(draft, revision) {
+    if (revision !== draft.revision) {
+        throw new StoreError(409, 'draft_changed', 'This setup changed on another screen. Reload it and try again.');
+    }
+}
+
+// Keeps at most MAX_DRAFTS: the oldest idle draft makes room for a new one.
+function makeRoomForDraft(root) {
+    const drafts = listDraftIds(root).map(id => readDraft(root, id)).filter(Boolean);
+    if (drafts.length < MAX_DRAFTS) return;
+    const idle = drafts
+        .filter(draft => !runner.liveFor(draftJobKey(root, draft.id)))
+        .sort((a, b) => String(a.updatedAt).localeCompare(String(b.updatedAt)));
+    const surplus = drafts.length - MAX_DRAFTS + 1;
+    if (idle.length < surplus) {
+        throw new StoreError(409, 'too_many_drafts', `Finish a setup first: ${MAX_DRAFTS} can be open at once.`);
+    }
+    for (const draft of idle.slice(0, surplus)) removeDraft(root, draft.id);
+}
+
+export async function createDraft(accountRoot, body) {
+    const root = await ready(accountRoot);
+    let scenario;
+    let prebuilt = false;
+    if (body.scenarioId !== undefined) {
+        const entry = scenarioEntry(root, body.scenarioId);
+        if (!entry) throw new StoreError(404, 'unknown_scenario', 'No scenario has that id.');
+        scenario = clone(entry.scenario);
+        prebuilt = Boolean(entry.world);
+    } else {
+        scenario = madeScenario(body);
+    }
+    return withLock(draftLockKey(root), () => {
+        makeRoomForDraft(root);
+        const at = now();
+        const draft = writeDraft(root, {
+            id: newId(),
+            revision: 1,
+            scenarioId: body.scenarioId ?? null,
+            scenario,
+            seed: newSeedHex(),
+            prebuilt,
+            worldReady: prebuilt,
+            worldInputHash: null,
+            worldJobId: null,
+            stockUsed: [],
+            createdAt: at,
+            updatedAt: at,
+        });
+        return { status: 201, body: draftView(root, draft) };
+    });
+}
+
+export async function getDraft(accountRoot, id) {
+    const root = await ready(accountRoot);
+    return draftView(root, requireDraft(root, id));
+}
+
+// Changes the draft's scenario. Changing the genre or premise drops any
+// pre-built world, so the world is built again from the new input.
+export async function putDraft(accountRoot, id, body) {
+    const root = await ready(accountRoot);
+    return withLock(draftLockKey(root), () => {
+        const draft = requireDraft(root, id);
+        checkRevision(draft, body.revision);
+        const scenario = clone(draft.scenario);
+        const locks = scenario.locks ?? {};
+        let reshaped = false;
+        if (body.genre !== undefined || body.secondaryGenre !== undefined) {
+            const genreId = body.genre ?? scenario.genre;
+            const secondaryId = body.secondaryGenre === undefined ? scenario.secondaryGenre ?? null : body.secondaryGenre;
+            if (locks.genre && genreId !== scenario.genre) {
+                throw new StoreError(409, 'locked_field', 'This scenario keeps its genre.');
+            }
+            checkGenres(genreId, secondaryId);
+            reshaped ||= genreId !== scenario.genre || secondaryId !== (scenario.secondaryGenre ?? null);
+            if (genreId !== scenario.genre && !genreFor(genreId).content.allowed.includes(scenario.content?.intensity)) {
+                scenario.content = { intensity: genreFor(genreId).content.defaultIntensity };
+            }
+            scenario.genre = genreId;
+            scenario.secondaryGenre = secondaryId;
+        }
+        if (body.premise !== undefined) {
+            const premise = cleanPremise(body.premise, scenario.premise);
+            reshaped ||= canonicalJson(premise) !== canonicalJson(cleanPremise(scenario.premise));
+            scenario.premise = premise;
+        }
+        if (body.intensity !== undefined) {
+            checkIntensity(scenario.genre, body.intensity);
+            scenario.content = { intensity: body.intensity };
+        }
+        const next = { ...draft, scenario, revision: draft.revision + 1, updatedAt: now() };
+        if (reshaped && draft.prebuilt) {
+            next.prebuilt = false;
+            scenario.prebuiltWorld = null;
+        }
+        if (!next.prebuilt && draftWorldInput(next).hash !== draft.worldInputHash) {
+            next.worldReady = false;
+            next.worldInputHash = null;
+            next.stockUsed = [];
+            dropDraftWorld(root, id);
+        }
+        writeDraft(root, next);
+        return draftView(root, next);
+    });
+}
+
+export async function deleteDraft(accountRoot, id) {
+    const root = await ready(accountRoot);
+    return withLock(draftLockKey(root), () => {
+        requireDraft(root, id);
+        const job = runner.liveFor(draftJobKey(root, id));
+        if (job) job.abandoned = true;
+        removeDraft(root, id);
+        return { removed: true, id };
+    });
+}
+
+// Starts (or joins) the worldgen job for a draft; a ready world answers at once.
+export async function requestWorld(accountRoot, id, body) {
+    const root = await ready(accountRoot);
+    return withLock(draftLockKey(root), () => {
+        const draft = requireDraft(root, id);
+        checkRevision(draft, body.revision);
+        if (draft.worldReady) return { status: 200, body: draftView(root, draft) };
+        const input = draftWorldInput(draft);
+        const live = runner.liveFor(draftJobKey(root, id));
+        const job = live && live.input?.hash === input.hash ? live : runner.accept({
+            key: draftJobKey(root, id),
+            kind: 'worldgen',
+            root,
+            draftId: id,
+            input,
+            progress: { stage: 'queued', completed: 0, total: WORLDGEN_TOTAL },
+        });
+        if (live && live !== job) live.abandoned = true;
+        const next = writeDraft(root, { ...draft, worldJobId: job.id });
+        return { status: 202, body: { jobId: job.id, ...draftView(root, next) } };
+    });
+}
+
+export async function beginDraft(accountRoot, id, body) {
+    const root = await ready(accountRoot);
+    const { draft, world } = await withLock(draftLockKey(root), () => {
+        const found = requireDraft(root, id);
+        checkRevision(found, body.revision);
+        const built = draftWorld(root, found);
+        if (!built) throw new StoreError(409, 'world_not_ready', 'The world is still being built.');
+        return { draft: found, world: built };
+    });
+    const result = await beginWith(root, body, { scenario: draft.scenario, world });
+    await withLock(draftLockKey(root), () => removeDraft(root, id));
+    return result;
+}
+
+export function listGenres() {
+    return { genres: genreSummaries() };
 }
 
 export async function overview(accountRoot) {

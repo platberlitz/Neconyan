@@ -1,0 +1,575 @@
+{
+    "schema": "bk.genre/1",
+    "id": "pirate-seas",
+    "label": "Pirate Seas",
+    "pitch": "Salt, sails and stolen gold. Captain a ragged crew across bright waters where every map lies a little and every port wants you hanged.",
+    "toneWords": [
+        "swashbuckling",
+        "salty",
+        "bold",
+        "roguish",
+        "sunlit",
+        "adventurous"
+    ],
+    "narrationGuide": "Keep the pace brisk and the dialogue colourful. Let the sea act like a character: weather, tide and wind change every plan. Show the crew reacting, cheering, grumbling and gambling. Danger is real, but the tone leans to adventure over cruelty.",
+    "skills": [
+        {
+            "id": "seamanship",
+            "label": "Seamanship",
+            "attribute": "agility"
+        },
+        {
+            "id": "navigation",
+            "label": "Navigation",
+            "attribute": "intelligence"
+        },
+        {
+            "id": "swagger",
+            "label": "Swagger",
+            "attribute": "presence"
+        }
+    ],
+    "vitalLabels": {
+        "health": "Health",
+        "resolve": "Crew Morale",
+        "supplies": "Ship's Stores"
+    },
+    "clockLabels": {
+        "doom": "The Navy Closes In",
+        "objective": "The Treasure"
+    },
+    "statusPool": [
+        "wounded",
+        "bleeding",
+        "exhausted",
+        "frightened",
+        "marked",
+        "cornered",
+        "advantage",
+        "inspired",
+        "hidden"
+    ],
+    "mechanics": {
+        "signatureRule": "crew-morale",
+        "doomRate": 0.9,
+        "harmMix": {
+            "health": 0.4,
+            "resolve": 0.6
+        },
+        "startingSupplies": 2,
+        "moraleOnPlunder": 1
+    },
+    "complicationDeck": [
+        {
+            "id": "rope-burn",
+            "stake": "harm",
+            "minor": true,
+            "title": "Rope Burn",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "A line snaps taut and tears through your hands as the boom swings wild."
+        },
+        {
+            "id": "cutlass-in-the-melee",
+            "stake": "harm",
+            "minor": false,
+            "title": "Cutlass in the Melee",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -4
+                },
+                {
+                    "type": "status.add",
+                    "id": "bleeding"
+                }
+            ],
+            "mustDepict": "In the crush of the boarding action a blade finds the gap in your guard."
+        },
+        {
+            "id": "splinters-fly",
+            "stake": "harm",
+            "minor": false,
+            "title": "Splinters Fly",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -5
+                },
+                {
+                    "type": "status.add",
+                    "id": "wounded"
+                },
+                {
+                    "type": "resolve",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "A cannonball smashes the rail beside you and the air fills with jagged oak."
+        },
+        {
+            "id": "grumbling-below-decks",
+            "stake": "nerve",
+            "minor": true,
+            "title": "Grumbling Below Decks",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "Muttering drifts up from the hold, and it stops a little too quickly when you pass."
+        },
+        {
+            "id": "the-ghost-ship",
+            "stake": "nerve",
+            "minor": false,
+            "title": "The Ghost Ship",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -3
+                },
+                {
+                    "type": "status.add",
+                    "id": "frightened"
+                }
+            ],
+            "mustDepict": "A ship with tattered sails and no crew glides past in the fog, ringing its bell."
+        },
+        {
+            "id": "shadow-beneath-the-keel",
+            "stake": "nerve",
+            "minor": false,
+            "title": "Shadow Beneath the Keel",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -4
+                },
+                {
+                    "type": "status.add",
+                    "id": "frightened"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "Something vast passes under the ship, and the whole hull groans as it goes by."
+        },
+        {
+            "id": "weevils-in-the-biscuit",
+            "stake": "resource",
+            "minor": true,
+            "title": "Weevils in the Biscuit",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "The cook holds up a ship's biscuit that is moving on its own."
+        },
+        {
+            "id": "spoiled-water-casks",
+            "stake": "resource",
+            "minor": false,
+            "title": "Spoiled Water Casks",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -2
+                },
+                {
+                    "type": "resolve",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "The water casks have turned green, and the crew watch you to see what you will do."
+        },
+        {
+            "id": "becalmed",
+            "stake": "time",
+            "minor": true,
+            "title": "Becalmed",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "The wind dies, the sails hang limp, and the sea goes flat as glass under a hard sun."
+        },
+        {
+            "id": "storm-front",
+            "stake": "time",
+            "minor": false,
+            "title": "Storm Front",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 2
+                },
+                {
+                    "type": "status.add",
+                    "id": "exhausted"
+                }
+            ],
+            "mustDepict": "Black clouds stack on the horizon, and the crew fight the rigging through a long, howling night."
+        },
+        {
+            "id": "navy-sails-on-the-horizon",
+            "stake": "exposure",
+            "minor": true,
+            "title": "Navy Sails on the Horizon",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                }
+            ],
+            "mustDepict": "A naval frigate breaks the horizon flying the crown's colours, and she has seen you."
+        },
+        {
+            "id": "loose-lips-in-port",
+            "stake": "exposure",
+            "minor": false,
+            "title": "Loose Lips in Port",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "A merry crewman boasts of your treasure map to a tavern full of strangers."
+        },
+        {
+            "id": "sour-dice",
+            "stake": "relationship",
+            "minor": true,
+            "title": "Sour Dice",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "A dice game in the forecastle turns sour, and now two of your crew are not speaking."
+        },
+        {
+            "id": "talk-of-mutiny",
+            "stake": "relationship",
+            "minor": false,
+            "title": "Talk of Mutiny",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -3
+                },
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                }
+            ],
+            "mustDepict": "The bosun gathers the crew at the mast and asks, quite reasonably, who made you captain."
+        },
+        {
+            "id": "an-old-rival",
+            "stake": "relationship",
+            "minor": false,
+            "title": "An Old Rival",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -2
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "A captain you once cheated raises her glass across the tavern, and her smile does not reach her eyes."
+        },
+        {
+            "id": "left-on-the-sandbar",
+            "stake": "relationship",
+            "minor": false,
+            "title": "Left on the Sandbar",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -4
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "In the chaos of the escape a loyal hand is left waving on a sandbar as the tide comes in."
+        },
+        {
+            "id": "wet-powder",
+            "stake": "gear",
+            "minor": true,
+            "title": "Wet Powder",
+            "effects": [
+                {
+                    "type": "item.damage",
+                    "pick": "best-tool"
+                }
+            ],
+            "mustDepict": "A wave swamps the deck and soaks the powder, and your pistol only hisses."
+        },
+        {
+            "id": "over-the-side",
+            "stake": "gear",
+            "minor": false,
+            "title": "Over the Side",
+            "effects": [
+                {
+                    "type": "item.lose",
+                    "pick": "best-tool"
+                }
+            ],
+            "mustDepict": "The ship lurches and your best tool slides across the deck and over the rail into the deep."
+        },
+        {
+            "id": "rocks-off-the-bow",
+            "stake": "position",
+            "minor": false,
+            "title": "Rocks Off the Bow",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "Breakers appear off the bow, and the only way out is a channel no chart shows."
+        },
+        {
+            "id": "trapped-in-the-cove",
+            "stake": "position",
+            "minor": false,
+            "title": "Trapped in the Cove",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                },
+                {
+                    "type": "doom",
+                    "value": 2
+                },
+                {
+                    "type": "resolve",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "Two warships anchor across the mouth of the cove at dawn, guns run out and waiting."
+        }
+    ],
+    "enemyArchetypes": [
+        {
+            "id": "navy-marines",
+            "name": "Navy Marines",
+            "template": "minion",
+            "about": "Red coats, polished buttons and orders to bring you in."
+        },
+        {
+            "id": "rival-buccaneers",
+            "name": "Rival Buccaneers",
+            "template": "minion",
+            "about": "Pirates very like your own crew, only less fond of you."
+        },
+        {
+            "id": "drowned-sailors",
+            "name": "Drowned Sailors",
+            "template": "minion",
+            "about": "Sea-green, dripping and still loyal to a captain long gone."
+        },
+        {
+            "id": "press-gang",
+            "name": "Press Gang",
+            "template": "skirmisher",
+            "about": "Dockside bruisers who recruit with a cudgel and a sack."
+        },
+        {
+            "id": "reef-sharks",
+            "name": "Reef Sharks",
+            "template": "skirmisher",
+            "about": "Quick, hungry and drawn to any splash."
+        },
+        {
+            "id": "bounty-hunter-captain",
+            "name": "Bounty Hunter Captain",
+            "template": "elite",
+            "about": "Commands a fast sloop and carries a long list of names, yours near the top."
+        },
+        {
+            "id": "the-admiral",
+            "name": "The Admiral",
+            "template": "elite",
+            "about": "Patient, proud and determined to see every pirate in irons."
+        },
+        {
+            "id": "sea-witch",
+            "name": "Sea Witch",
+            "template": "elite",
+            "about": "Trades in winds and drowned secrets, and always collects."
+        }
+    ],
+    "allyArchetypes": [
+        {
+            "id": "grizzled-quartermaster",
+            "name": "Grizzled Quartermaster",
+            "about": "Counts every coin and every cutlass, and fears nothing but an empty hold."
+        },
+        {
+            "id": "ships-cook",
+            "name": "Ship's Cook",
+            "about": "Keeps the crew fed and knows every rumour aboard."
+        },
+        {
+            "id": "runaway-cartographer",
+            "name": "Runaway Cartographer",
+            "about": "Draws maps of places nobody else has been, and some that may not exist."
+        },
+        {
+            "id": "port-tavern-keeper",
+            "name": "Port Tavern Keeper",
+            "about": "Hides pirates in the cellar for a fair share of the takings."
+        },
+        {
+            "id": "ships-cat",
+            "name": "Ship's Cat",
+            "about": "Keeps the rats down, the crew cheerful and the captain humble."
+        }
+    ],
+    "lootTheme": [
+        "pieces of eight",
+        "gold doubloons",
+        "treasure maps",
+        "spyglasses",
+        "flintlock pistols",
+        "cutlasses",
+        "barrels of rum",
+        "salted pork",
+        "pearl necklaces",
+        "brass compasses"
+    ],
+    "locationSeeds": [
+        "pirate haven",
+        "palm-fringed island",
+        "sunken wreck",
+        "smugglers' cove",
+        "naval fortress",
+        "busy colonial port",
+        "reef shallows",
+        "sea cave",
+        "merchant galleon",
+        "stormy open sea",
+        "island jungle",
+        "harbour tavern"
+    ],
+    "namingBank": {
+        "people": [
+            "Anne Blackwood",
+            "Barnaby Gull",
+            "Mary Redd",
+            "Isabela Cortez",
+            "Jonah Starling",
+            "Peg Hawkins",
+            "Silas Marlowe",
+            "Tobias Rook",
+            "Nell Saltmarsh",
+            "One-Eyed Morgan",
+            "Esperanza Vale",
+            "Finn Driscoll"
+        ],
+        "places": [
+            "Tortuga Reach",
+            "Skull Key",
+            "Port Mercy",
+            "the Siren Shoals",
+            "Blackwater Bay",
+            "Gull Rock",
+            "Isla Dorada",
+            "Hangman's Cay"
+        ]
+    },
+    "endingsFlavour": {
+        "triumph": "The treasure is yours, the crew sings all night, and your name is told in every port.",
+        "victory": "You sail off with gold in the hold and the navy far astern.",
+        "pyrrhic": "The treasure is won, but the ship and half the crew paid for it.",
+        "defeat": "The navy takes your ship, and the treasure sinks back into legend.",
+        "broken": "The crew put you ashore with a pistol and a bottle, and sail on without you.",
+        "death": "You go down with your ship, and sailors still swear they see your lantern on stormy nights.",
+        "forfeit": "You sell the map in a dockside tavern and sign on as a fisherman."
+    },
+    "art": {
+        "qigStyle": "oilpainting",
+        "promptFragments": [
+            "golden age of piracy",
+            "tall ships under full sail",
+            "turquoise tropical sea",
+            "dramatic sky and sea spray",
+            "weathered wood and rope"
+        ],
+        "negativeFragments": [
+            "modern boats",
+            "gore",
+            "text"
+        ],
+        "backgroundSet": [
+            "bg-ps-ship-deck",
+            "bg-ps-port",
+            "bg-ps-cove",
+            "bg-ps-island",
+            "bg-ps-wreck",
+            "bg-ps-storm"
+        ],
+        "spriteSet": [
+            "sp-ps-captain",
+            "sp-ps-quartermaster",
+            "sp-ps-marine",
+            "sp-ps-sea-witch",
+            "sp-ps-ships-cat",
+            "sp-ps-buccaneer"
+        ],
+        "atmosphere": {
+            "hue": 195,
+            "strength": 0.45
+        }
+    },
+    "content": {
+        "defaultIntensity": "mild",
+        "allowed": [
+            "mild",
+            "dark",
+            "grim"
+        ]
+    }
+}

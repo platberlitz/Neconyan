@@ -233,6 +233,7 @@ export const EFFECT_TYPES = [
     'scar.add',
     'secondWind.spend',
     'momentum',
+    'mark',
 ];
 
 export const ENDING_CLASSES = ['triumph', 'victory', 'pyrrhic', 'defeat', 'broken', 'death', 'forfeit'];

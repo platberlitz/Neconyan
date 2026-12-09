@@ -1,0 +1,562 @@
+{
+    "schema": "bk.genre/1",
+    "id": "post-apocalypse",
+    "label": "Post-Apocalypse",
+    "pitch": "The old world ended and the new one is dust, rust and long roads. Scavenge, survive and decide what is still worth saving.",
+    "toneWords": [
+        "scarcity",
+        "dust",
+        "grit",
+        "endurance",
+        "hope",
+        "ruin"
+    ],
+    "narrationGuide": "Make every tin of food and every drop of water matter. Show the ruins of the old world in small, human details. Strangers are a gamble, not automatic enemies. Let hope be quiet and hard won.",
+    "skills": [
+        {
+            "id": "scavenging",
+            "label": "Scavenging",
+            "attribute": "perception"
+        },
+        {
+            "id": "jury-rigging",
+            "label": "Jury-Rigging",
+            "attribute": "intelligence"
+        },
+        {
+            "id": "grit",
+            "label": "Grit",
+            "attribute": "endurance"
+        }
+    ],
+    "vitalLabels": {
+        "health": "Health",
+        "resolve": "Hope",
+        "supplies": "Rations"
+    },
+    "clockLabels": {
+        "doom": "The Wasteland Closes In",
+        "objective": "Safe Haven"
+    },
+    "statusPool": [
+        "wounded",
+        "bleeding",
+        "poisoned",
+        "exhausted",
+        "hidden",
+        "cornered",
+        "inspired"
+    ],
+    "mechanics": {
+        "signatureRule": "scarcity",
+        "doomRate": 1,
+        "harmMix": {
+            "health": 0.6,
+            "resolve": 0.4
+        },
+        "startingSupplies": 1,
+        "extraRestCost": 1
+    },
+    "complicationDeck": [
+        {
+            "id": "rusted-nail",
+            "stake": "harm",
+            "minor": true,
+            "title": "Rusted Nail",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -1
+                },
+                {
+                    "type": "status.add",
+                    "id": "wounded"
+                }
+            ],
+            "mustDepict": "A rusted nail punches through your boot sole as you step across a collapsed porch."
+        },
+        {
+            "id": "raider-ambush",
+            "stake": "harm",
+            "minor": false,
+            "title": "Raider Ambush",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -4
+                },
+                {
+                    "type": "status.add",
+                    "id": "bleeding"
+                }
+            ],
+            "mustDepict": "Raiders burst from behind a burnt-out bus, swinging pipes and yelling for your pack."
+        },
+        {
+            "id": "fallout-sickness",
+            "stake": "harm",
+            "minor": false,
+            "title": "Fallout Sickness",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -5
+                },
+                {
+                    "type": "status.add",
+                    "id": "poisoned"
+                }
+            ],
+            "mustDepict": "Your gums bleed and your skin prickles, and the counter on your wrist will not stop clicking."
+        },
+        {
+            "id": "tainted-water",
+            "stake": "harm",
+            "minor": true,
+            "title": "Tainted Water",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "poisoned"
+                }
+            ],
+            "mustDepict": "The water tastes of metal, and an hour later your stomach knots with cramps."
+        },
+        {
+            "id": "empty-town",
+            "stake": "nerve",
+            "minor": true,
+            "title": "Empty Town",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "Every house in the town has its table set for dinner, and nobody has eaten it in years."
+        },
+        {
+            "id": "old-photographs",
+            "stake": "nerve",
+            "minor": false,
+            "title": "Faded Photographs",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -3
+                },
+                {
+                    "type": "status.add",
+                    "id": "exhausted"
+                }
+            ],
+            "mustDepict": "A wall of faded photographs shows families who waited here for help that never came."
+        },
+        {
+            "id": "rations-spoiled",
+            "stake": "resource",
+            "minor": true,
+            "title": "Spoiled Rations",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "You open your last good tin and the smell tells you it went bad long ago."
+        },
+        {
+            "id": "cache-looted",
+            "stake": "resource",
+            "minor": false,
+            "title": "Cache Looted",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "The hidden cache you were counting on lies open and empty, with fresh boot prints around it."
+        },
+        {
+            "id": "water-runs-dry",
+            "stake": "resource",
+            "minor": false,
+            "title": "The Well Is Dry",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -3
+                }
+            ],
+            "mustDepict": "The bucket hits cracked mud at the bottom of the well with a hollow thump."
+        },
+        {
+            "id": "dust-storm",
+            "stake": "time",
+            "minor": false,
+            "title": "Dust Storm",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 1
+                },
+                {
+                    "type": "status.add",
+                    "id": "exhausted"
+                }
+            ],
+            "mustDepict": "A brown wall of dust rolls across the plain and swallows the road ahead."
+        },
+        {
+            "id": "engine-trouble",
+            "stake": "time",
+            "minor": true,
+            "title": "Engine Trouble",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "The truck engine coughs, sputters and dies in the middle of the empty highway."
+        },
+        {
+            "id": "signal-fire-seen",
+            "stake": "exposure",
+            "minor": false,
+            "title": "Signal Fire Seen",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "Your campfire smoke rises straight into the still air, visible for miles."
+        },
+        {
+            "id": "tracked-by-raiders",
+            "stake": "exposure",
+            "minor": false,
+            "title": "Tracked",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                },
+                {
+                    "type": "doom",
+                    "value": 2
+                }
+            ],
+            "mustDepict": "Painted markings on a road sign show that someone has been following your route for days."
+        },
+        {
+            "id": "stranger-steals",
+            "stake": "relationship",
+            "minor": false,
+            "title": "A Stranger's Theft",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -2
+                },
+                {
+                    "type": "supplies",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "The traveller you shared your fire with is gone before dawn, along with part of your food."
+        },
+        {
+            "id": "settlement-turns-away",
+            "stake": "relationship",
+            "minor": false,
+            "title": "Gates Barred",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -4
+                },
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                }
+            ],
+            "mustDepict": "The settlement guards raise their rifles and tell you outsiders are no longer welcome."
+        },
+        {
+            "id": "tool-snaps",
+            "stake": "gear",
+            "minor": true,
+            "title": "Tool Snaps",
+            "effects": [
+                {
+                    "type": "item.damage",
+                    "pick": "best-tool"
+                }
+            ],
+            "mustDepict": "Your crowbar bends and cracks with a sharp twang as you force a stuck door."
+        },
+        {
+            "id": "pack-torn",
+            "stake": "gear",
+            "minor": false,
+            "title": "Pack Torn Away",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "item.lose",
+                    "pick": "best-tool"
+                }
+            ],
+            "mustDepict": "A strap gives way as you scramble over the rubble, and your best kit tumbles into a sinkhole."
+        },
+        {
+            "id": "mutant-hounds",
+            "stake": "position",
+            "minor": false,
+            "title": "Hound Pack",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                },
+                {
+                    "type": "health",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "Lean, scarred dogs circle closer through the ruins, cutting off every way out."
+        },
+        {
+            "id": "collapse",
+            "stake": "position",
+            "minor": false,
+            "title": "Floor Collapse",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "The floor of the old mall gives way and drops you into the dark parking level below."
+        },
+        {
+            "id": "raider-warlord",
+            "stake": "harm",
+            "minor": false,
+            "title": "The Warlord's Wrath",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -6
+                },
+                {
+                    "type": "status.add",
+                    "id": "wounded"
+                }
+            ],
+            "mustDepict": "The warlord's war rig roars out of the dust, and the impact throws you across the road."
+        }
+    ],
+    "enemyArchetypes": [
+        {
+            "id": "raider",
+            "name": "Wasteland Raider",
+            "template": "minion",
+            "about": "Spiked leather, scrap weapons and a hunger for anything that is not nailed down."
+        },
+        {
+            "id": "feral-hound",
+            "name": "Feral Hound",
+            "template": "minion",
+            "about": "A half-starved dog that hunts in packs and never gives up a scent."
+        },
+        {
+            "id": "scav-sniper",
+            "name": "Scavenger Sniper",
+            "template": "skirmisher",
+            "about": "Watches the roads from high ruins and charges a toll in blood or bullets."
+        },
+        {
+            "id": "road-rider",
+            "name": "Road Warrior",
+            "template": "skirmisher",
+            "about": "Lives on a roaring motorbike and strikes fast before vanishing into the dust."
+        },
+        {
+            "id": "mutant-brute",
+            "name": "Irradiated Brute",
+            "template": "elite",
+            "about": "Huge, scarred and changed by the fallout into something strong and angry."
+        },
+        {
+            "id": "warlord",
+            "name": "Raider Warlord",
+            "template": "elite",
+            "about": "Rules the roads with fuel, fear and a war rig built from three trucks."
+        }
+    ],
+    "allyArchetypes": [
+        {
+            "id": "wandering-medic",
+            "name": "Wandering Medic",
+            "about": "Carries a battered bag of bandages and an oath that still means something."
+        },
+        {
+            "id": "trader",
+            "name": "Caravan Trader",
+            "about": "Trades fairly, mostly, and knows which roads are safe this week."
+        },
+        {
+            "id": "settlement-elder",
+            "name": "Settlement Elder",
+            "about": "Remembers the old world and wants the young ones to build a better one."
+        },
+        {
+            "id": "loyal-dog",
+            "name": "Loyal Dog",
+            "about": "Scruffy, brave and better at finding water than any map."
+        }
+    ],
+    "lootTheme": [
+        "tinned food",
+        "clean water",
+        "bandages",
+        "antibiotics",
+        "fuel",
+        "ammunition",
+        "batteries",
+        "scrap metal",
+        "water purification tablets",
+        "seeds"
+    ],
+    "locationSeeds": [
+        "ruined motorway",
+        "abandoned shopping mall",
+        "irradiated crater",
+        "walled settlement",
+        "dry riverbed",
+        "collapsed hospital",
+        "rusting rail yard",
+        "flooded subway tunnel",
+        "overgrown suburb",
+        "old military bunker",
+        "derelict petrol station",
+        "ghost town"
+    ],
+    "namingBank": {
+        "people": [
+            "Ash",
+            "Marrow",
+            "Jessa Kade",
+            "Old Tom",
+            "Rook",
+            "Dusty",
+            "Nell Harrow",
+            "Cinder",
+            "Bram Holt",
+            "Sparrow",
+            "Ezra Vale",
+            "Grit",
+            "Mae Lowry",
+            "Tallow",
+            "Silas Crane",
+            "Juniper",
+            "Wick",
+            "Ada Thorne",
+            "Scrap",
+            "Hollis Reed"
+        ],
+        "places": [
+            "Rustwater",
+            "The Glass Flats",
+            "Haven Gate",
+            "Dustbowl Junction",
+            "New Hope",
+            "The Burn",
+            "Cinder Creek",
+            "Ironhold",
+            "The Long Road",
+            "Salt Hollow",
+            "Fort Remnant",
+            "Ashfall"
+        ]
+    },
+    "endingsFlavour": {
+        "triumph": "You reach safe haven with full packs and clean water, and for the first time in years you sleep soundly.",
+        "victory": "You find a place to belong, battered but alive, and plant the first seeds of a new season.",
+        "pyrrhic": "You reach haven, but the road took too much, and the empty places at the fire speak loudly.",
+        "defeat": "The wasteland wins this round, and you turn back towards the ruins with empty hands.",
+        "broken": "You keep walking, but you have stopped hoping there is anything at the end of the road.",
+        "death": "The dust settles over your bones, and someone else will find your pack.",
+        "forfeit": "You trade your map for a seat on a caravan heading somewhere, anywhere, else."
+    },
+    "art": {
+        "qigStyle": "cinematic",
+        "promptFragments": [
+            "sun-bleached ruins",
+            "rusting vehicles in the dust",
+            "hazy amber sky",
+            "makeshift scrap armour",
+            "overgrown concrete",
+            "lonely desert roads"
+        ],
+        "negativeFragments": [
+            "lush pristine city",
+            "modern clean interiors",
+            "blurry",
+            "watermark",
+            "text artefacts"
+        ],
+        "backgroundSet": [
+            "bg-pa-motorway",
+            "bg-pa-mall",
+            "bg-pa-settlement",
+            "bg-pa-crater",
+            "bg-pa-rail-yard",
+            "bg-pa-bunker",
+            "bg-pa-ghost-town",
+            "bg-pa-petrol-station"
+        ],
+        "spriteSet": [
+            "sp-pa-wanderer",
+            "sp-pa-raider",
+            "sp-pa-hound",
+            "sp-pa-medic",
+            "sp-pa-trader",
+            "sp-pa-warlord",
+            "sp-pa-brute",
+            "sp-pa-dog"
+        ],
+        "atmosphere": {
+            "hue": 30,
+            "strength": 0.5
+        }
+    },
+    "content": {
+        "defaultIntensity": "dark",
+        "allowed": [
+            "mild",
+            "dark",
+            "grim"
+        ]
+    }
+}

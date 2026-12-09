@@ -1,0 +1,536 @@
+{
+    "schema": "bk.genre/1",
+    "id": "wuxia",
+    "label": "Wuxia",
+    "pitch": "Wandering swordsmen, sworn siblings and old debts of honour, settled on swaying bamboo and moonlit rooftops beneath a wide jade sky.",
+    "toneWords": [
+        "honour",
+        "grace",
+        "rivalry",
+        "loyalty",
+        "poetry",
+        "flow"
+    ],
+    "narrationGuide": "Narrate fights like flowing choreography: crisp, graceful, every blow answered. Let weather and landscape mirror the heart. Honour, debt and loyalty move people more than gold. Give techniques poetic names and let one good exchange carry into the next.",
+    "skills": [
+        {
+            "id": "lightness-skill",
+            "label": "Lightness Skill",
+            "attribute": "agility"
+        },
+        {
+            "id": "inner-energy",
+            "label": "Inner Energy",
+            "attribute": "endurance"
+        },
+        {
+            "id": "jianghu-ways",
+            "label": "Jianghu Ways",
+            "attribute": "presence"
+        }
+    ],
+    "vitalLabels": {
+        "health": "Health",
+        "resolve": "Spirit",
+        "supplies": "Provisions"
+    },
+    "clockLabels": {
+        "doom": "Vengeance Draws Near",
+        "objective": "The Oath Fulfilled"
+    },
+    "statusPool": [
+        "wounded",
+        "bleeding",
+        "poisoned",
+        "exhausted",
+        "frightened",
+        "advantage",
+        "inspired",
+        "hidden"
+    ],
+    "mechanics": {
+        "signatureRule": "momentum-flow",
+        "doomRate": 1,
+        "harmMix": {
+            "health": 0.6,
+            "resolve": 0.4
+        },
+        "startingSupplies": 2,
+        "momentumCap": 2
+    },
+    "complicationDeck": [
+        {
+            "id": "glancing-cut",
+            "stake": "harm",
+            "minor": true,
+            "title": "A Glancing Cut",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "A blade slips past your guard and opens a shallow line across your sleeve."
+        },
+        {
+            "id": "meridian-strike",
+            "stake": "harm",
+            "minor": false,
+            "title": "Palm Strike to the Meridians",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -5
+                },
+                {
+                    "type": "status.add",
+                    "id": "wounded"
+                }
+            ],
+            "mustDepict": "An open palm lands on your chest and your inner energy stutters like a snapped string."
+        },
+        {
+            "id": "poisoned-needle",
+            "stake": "harm",
+            "minor": false,
+            "title": "The Poisoned Needle",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -4
+                },
+                {
+                    "type": "status.add",
+                    "id": "poisoned"
+                }
+            ],
+            "mustDepict": "A sliver of steel glints in lamplight, and a cold numbness spreads from where it struck."
+        },
+        {
+            "id": "blood-on-snow",
+            "stake": "harm",
+            "minor": false,
+            "title": "Blood on the Snow",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -6
+                },
+                {
+                    "type": "status.add",
+                    "id": "bleeding"
+                }
+            ],
+            "mustDepict": "A sword finds its mark, and red spots the fresh snow as you stagger back."
+        },
+        {
+            "id": "masters-contempt",
+            "stake": "nerve",
+            "minor": true,
+            "title": "A Master's Contempt",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "An old master watches your form and turns away without a word."
+        },
+        {
+            "id": "teachers-sword-broken",
+            "stake": "nerve",
+            "minor": false,
+            "title": "Your Teacher's Sword, Broken",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -4
+                },
+                {
+                    "type": "status.add",
+                    "id": "frightened"
+                }
+            ],
+            "mustDepict": "The blade your teacher left you snaps clean, and the two halves ring on the stone."
+        },
+        {
+            "id": "inn-turns-you-away",
+            "stake": "resource",
+            "minor": true,
+            "title": "The Inn Will Not Serve You",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "The innkeeper sees the crest on your sash and quietly bars the kitchen door."
+        },
+        {
+            "id": "mountain-road-bandits",
+            "stake": "resource",
+            "minor": false,
+            "title": "Bandits on the Mountain Road",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -2
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "Bandits spill from the pines, and your travelling purse and rice are gone before the dust settles."
+        },
+        {
+            "id": "ferry-has-gone",
+            "stake": "time",
+            "minor": true,
+            "title": "The Ferry Has Gone",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "You reach the river just as the last ferry slides away into the mist."
+        },
+        {
+            "id": "rival-sect-first",
+            "stake": "time",
+            "minor": false,
+            "title": "The Rival Sect Arrives First",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 2
+                }
+            ],
+            "mustDepict": "Banners of a rival sect already fly over the gate you meant to reach by dawn."
+        },
+        {
+            "id": "wanted-at-the-gate",
+            "stake": "exposure",
+            "minor": true,
+            "title": "Wanted at the City Gate",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                }
+            ],
+            "mustDepict": "A painted likeness of your face hangs beside the gate, still wet with ink."
+        },
+        {
+            "id": "style-gives-you-away",
+            "stake": "exposure",
+            "minor": false,
+            "title": "Your Style Gives You Away",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "A watcher in the crowd recognises your sect's footwork and slips away to tell someone."
+        },
+        {
+            "id": "sworn-siblings-doubt",
+            "stake": "relationship",
+            "minor": true,
+            "title": "A Sworn Sibling's Doubt",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "Your sworn sibling hesitates before raising a cup to you."
+        },
+        {
+            "id": "betrayed-over-wine",
+            "stake": "relationship",
+            "minor": false,
+            "title": "Betrayed Over Wine",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -3
+                },
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                }
+            ],
+            "mustDepict": "A trusted friend smiles across the table as soldiers file in behind you."
+        },
+        {
+            "id": "blood-oath-broken",
+            "stake": "relationship",
+            "minor": false,
+            "title": "The Blood Oath Broken",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -5
+                },
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "Someone you swore brotherhood with burns the oath paper and names you a traitor before the whole hall."
+        },
+        {
+            "id": "notch-in-the-blade",
+            "stake": "gear",
+            "minor": true,
+            "title": "A Notch in the Blade",
+            "effects": [
+                {
+                    "type": "item.damage",
+                    "pick": "best-tool"
+                }
+            ],
+            "mustDepict": "A heavy parry leaves a bright notch in your edge."
+        },
+        {
+            "id": "sword-is-taken",
+            "stake": "gear",
+            "minor": false,
+            "title": "The Sword Is Taken",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "item.lose",
+                    "pick": "best-tool"
+                }
+            ],
+            "mustDepict": "A whip coils around your weapon and yanks it into the hands of a grinning stranger."
+        },
+        {
+            "id": "bamboo-gives-way",
+            "stake": "position",
+            "minor": true,
+            "title": "The Bamboo Gives Way",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                }
+            ],
+            "mustDepict": "The stalk you balanced on bends too far and drops you among your foes."
+        },
+        {
+            "id": "surrounded-in-teahouse",
+            "stake": "position",
+            "minor": false,
+            "title": "Surrounded in the Teahouse",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "Every guest in the teahouse sets down a cup and rises, hands on hidden blades."
+        },
+        {
+            "id": "the-cliff-edge",
+            "stake": "position",
+            "minor": false,
+            "title": "The Cliff Edge",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                },
+                {
+                    "type": "health",
+                    "value": -4
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "Driven back step by step, your heel finds nothing but wind above a thousand-foot drop."
+        }
+    ],
+    "enemyArchetypes": [
+        {
+            "id": "sect-disciple",
+            "name": "Rival Sect Disciple",
+            "template": "minion",
+            "about": "Eager, proud and drilled in one flashy form; they fight in threes."
+        },
+        {
+            "id": "yamen-runner",
+            "name": "Corrupt Yamen Runner",
+            "template": "minion",
+            "about": "A magistrate's enforcer with a cudgel, a warrant and a price."
+        },
+        {
+            "id": "masked-assassin",
+            "name": "Masked Assassin",
+            "template": "skirmisher",
+            "about": "Silent, quick and fond of rooftops and hidden darts."
+        },
+        {
+            "id": "rival-swordsman",
+            "name": "Rival Swordsman",
+            "template": "skirmisher",
+            "about": "A wanderer who wants to know whose sword is truly finer."
+        },
+        {
+            "id": "poison-master",
+            "name": "Poison Master",
+            "template": "elite",
+            "about": "A smiling herbalist whose remedies and venoms come from the same jar."
+        },
+        {
+            "id": "sect-elder",
+            "name": "Sect Elder",
+            "template": "elite",
+            "about": "Decades of inner cultivation, and a grudge older than you are."
+        }
+    ],
+    "allyArchetypes": [
+        {
+            "id": "wandering-monk",
+            "name": "Wandering Monk",
+            "about": "Speaks in riddles, fights with a staff, and shares his rice without asking."
+        },
+        {
+            "id": "drunken-master",
+            "name": "Drunken Master",
+            "about": "Always tipsy, never off balance, and full of useful lessons disguised as insults."
+        },
+        {
+            "id": "teahouse-keeper",
+            "name": "Teahouse Keeper",
+            "about": "Hears every rumour in the province and remembers who paid for the tea."
+        },
+        {
+            "id": "swordsmith",
+            "name": "Village Swordsmith",
+            "about": "Can mend a blade overnight and knows the history of every famous sword."
+        }
+    ],
+    "lootTheme": [
+        "jade pendants",
+        "healing pills",
+        "secret technique manuals",
+        "throwing darts",
+        "jars of rice wine",
+        "silk sashes",
+        "antidote powders",
+        "sword tassels"
+    ],
+    "locationSeeds": [
+        "bamboo forest",
+        "mountain monastery",
+        "riverside inn",
+        "capital market",
+        "misty waterfall",
+        "cliffside temple",
+        "sect training hall",
+        "ferry crossing",
+        "desert frontier outpost"
+    ],
+    "namingBank": {
+        "people": [
+            "Lin Feng",
+            "Bai Yue",
+            "Shen Lan",
+            "Mo Xiaoqing",
+            "Han Tie",
+            "Su Wanru",
+            "Gao Ming",
+            "Yan Qiu",
+            "Lu Jinghong",
+            "Zhao Ling",
+            "Wei Shou",
+            "Qiao Yun"
+        ],
+        "places": [
+            "Cloud Peak Sect",
+            "Willow Ford",
+            "Jade Gate Pass",
+            "Nine Bends River",
+            "Plum Blossom Inn",
+            "Iron Lotus Temple",
+            "Misty Reed Marsh"
+        ]
+    },
+    "endingsFlavour": {
+        "triumph": "Your oath is kept, your name is sung in teahouses, and your blade rests easy in its sheath.",
+        "victory": "The debt is paid, and you walk on down the mountain road as the mist lifts.",
+        "pyrrhic": "The oath is kept, but you carry the cost in every scar and every empty seat at the table.",
+        "defeat": "Your enemy's banner flies over the pass, and you must vanish into the jianghu to train again.",
+        "broken": "You lay your sword in the river and walk away from the martial world for good.",
+        "death": "Your last stance is remembered by those who saw it, and the wind carries the petals over your grave.",
+        "forfeit": "You leave the feud to others and take the quiet road home."
+    },
+    "art": {
+        "qigStyle": "watercolor",
+        "promptFragments": [
+            "wuxia martial artist in flowing robes",
+            "misty mountains and bamboo groves",
+            "ink wash brushwork",
+            "swords, silk banners and paper lanterns"
+        ],
+        "negativeFragments": [
+            "modern clothing",
+            "firearms",
+            "neon lights"
+        ],
+        "backgroundSet": [
+            "bg-wx-bamboo-forest",
+            "bg-wx-mountain-temple",
+            "bg-wx-riverside-inn",
+            "bg-wx-waterfall",
+            "bg-wx-capital-market"
+        ],
+        "spriteSet": [
+            "sp-wx-swordsman",
+            "sp-wx-monk",
+            "sp-wx-assassin",
+            "sp-wx-sect-elder",
+            "sp-wx-innkeeper"
+        ],
+        "atmosphere": {
+            "hue": 140,
+            "strength": 0.4
+        }
+    },
+    "content": {
+        "defaultIntensity": "mild",
+        "allowed": [
+            "mild",
+            "dark",
+            "grim"
+        ]
+    }
+}

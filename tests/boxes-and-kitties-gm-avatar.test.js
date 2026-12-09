@@ -15,8 +15,12 @@ import {
     avatarKnows,
     avatarMetaTalk,
     avatarRescues,
+    avatarSkillsFor,
     createAvatar,
+    GENRE_AVATAR_SCALE,
 } from '../src/boxes-and-kitties/rules/gm-avatar.js';
+import { RATING_CAP } from '../src/boxes-and-kitties/rules/constants.js';
+import { BUNDLED_GENRE_IDS } from '../src/boxes-and-kitties/genres.js';
 import { OUTCOMES } from '../src/boxes-and-kitties/rules/outcome.js';
 import { validateChoice, validateChoiceSet } from '../src/boxes-and-kitties/rules/stakes.js';
 import { EFFECT_TYPES, TIERS } from '../src/boxes-and-kitties/rules/tables/v1.js';
@@ -79,6 +83,21 @@ describe('the Game Master avatar record', () => {
         expect(avatar.name).toBe('The House');
         expect(avatar.skills.notice).toBeLessThanOrEqual(95);
         expect(avatar.skills.melee).toBe(25);
+    });
+
+    it('scales its skills for the chosen genre and stays within the rating cap', () => {
+        const skills = { notice: 50, persuade: 40, melee: 40 };
+        const plain = createAvatar({ avatarNpc: { skills } }, { tierId: 'alley-cat' }).skills;
+        expect(plain).toEqual(skills);
+        const wuxia = createAvatar({ avatarNpc: { skills } }, { tierId: 'alley-cat', genreId: 'wuxia' }).skills;
+        expect(wuxia.melee).toBe(Math.round(40 * GENRE_AVATAR_SCALE.wuxia.melee));
+        expect(wuxia.melee).toBeGreaterThan(plain.melee);
+        const cosy = createAvatar({ avatarNpc: { skills } }, { tierId: 'alley-cat', genreId: 'cosy-mystery' }).skills;
+        expect(cosy.melee).toBeLessThan(plain.melee);
+        expect(cosy.notice).toBeGreaterThan(plain.notice);
+        expect(avatarSkillsFor({ notice: 80, persuade: 80, melee: 80 }, 'wuxia').melee).toBe(RATING_CAP);
+        expect(avatarSkillsFor(skills, 'no-such-genre')).toEqual(skills);
+        for (const genreId of BUNDLED_GENRE_IDS) expect(GENRE_AVATAR_SCALE[genreId]).toBeDefined();
     });
 
     it('is logged by its own event type', () => {

@@ -179,7 +179,8 @@ export function applyEffect(state, effect) {
             return;
         case 'scar.add': {
             sheet.scars.push({ group: effect.group, source: effect.source || null, turn: state.turn });
-            sheet.health.max = Math.max(1, sheet.health.max - SCAR_MAX_HEALTH_COST);
+            const cost = Number.isInteger(effect.maxHealthCost) && effect.maxHealthCost > 0 ? effect.maxHealthCost : SCAR_MAX_HEALTH_COST;
+            sheet.health.max = Math.max(1, sheet.health.max - cost);
             sheet.health.now = Math.min(sheet.health.now, sheet.health.max);
             return;
         }
@@ -192,9 +193,22 @@ export function applyEffect(state, effect) {
                 sheet.health.now = 1;
             }
             return;
-        case 'momentum':
+        case 'momentum': {
+            const had = sheet.statuses.find(status => status.id === 'inspired');
             addStatus(state, 'inspired');
+            const stackMax = Number.isInteger(effect.stack) ? Math.max(1, Math.min(2, effect.stack)) : 1;
+            if (had && stackMax > 1) had.stacks = Math.min(stackMax, (had.stacks || 1) + 1);
             return;
+        }
+        case 'mark': {
+            // A signature rule's counter (Prep tokens, the noticed flag), kept with the clocks.
+            if (typeof effect.key !== 'string' || !/^[a-z][a-z-]{0,23}$/.test(effect.key)) throw new EffectError('mark needs a key');
+            const value = requireInteger(effect);
+            const max = Number.isInteger(effect.max) ? effect.max : 9;
+            const marks = (ensureExtra(state).marks ??= {});
+            marks[effect.key] = clamp((marks[effect.key] || 0) + value, 0, max);
+            return;
+        }
         default:
             throw new EffectError(`Unhandled effect: ${effect.type}`);
     }
@@ -267,9 +281,9 @@ export function drawCalamity(state, marker, ctx) {
 }
 
 function concreteCardEffect(state, effect) {
-    if (effect.type === 'item.lose' && effect.pick) {
+    if ((effect.type === 'item.lose' || effect.type === 'item.damage') && effect.pick) {
         const key = effect.pick === 'best-tool' ? bestToolKey(state) : null;
-        return key ? { type: 'item.lose', key, source: 'calamity' } : null;
+        return key ? { type: effect.type, key, source: 'calamity' } : null;
     }
     const out = { ...effect };
     if (out.type === 'health' && !out.source) out.source = 'calamity';
@@ -300,6 +314,13 @@ function stillMeaningful(state, effect) {
     }
 }
 
+// Whether the npc an effect touches is a living ally (friendly or better).
+function allyStanding(state, effect) {
+    if (effect.type !== 'npc.kill' && effect.type !== 'npc.disposition') return false;
+    const npc = state.npcs?.[effect.npc];
+    return Boolean(npc?.alive) && (npc.disposition || 0) >= 1;
+}
+
 /**
  * Turns a list of sealed effects into concrete ones, simulating on a copy.
  * Calamity markers become their card's effects, Health 0 spends a Second
@@ -317,8 +338,12 @@ export function resolveEffects(state, list, ctx) {
         // Death is final: nothing later in the same result may heal or revive.
         if (killedBy || !stillMeaningful(draft, effect)) return;
         const before = draft.sheet.health.now;
+        const wasAlly = allyStanding(draft, effect);
         applyEffect(draft, effect);
         effects.push(effect);
+        if (wasAlly && !allyStanding(draft, effect) && typeof ctx.signature?.onLoss === 'function') {
+            for (const loss of ctx.signature.onLoss(effect, ctx)) commit(loss);
+        }
         if (effect.type !== 'health' || effect.value >= 0) return;
         const lost = before - draft.sheet.health.now;
         if (lost > 0 && lost * 4 >= draft.sheet.health.max && draft.sheet.health.now > 0) {
@@ -331,7 +356,10 @@ export function resolveEffects(state, list, ctx) {
             if (draft.sheet.secondWinds > 0 && !ctx.noSecondWind) {
                 const group = scarGroupFor(source, ctx);
                 const spend = { type: 'secondWind.spend', source };
-                const scar = { type: 'scar.add', group, source };
+                const scarCost = ctx.signature?.scarMaxHealthCost;
+                const scar = Number.isInteger(scarCost) && scarCost !== SCAR_MAX_HEALTH_COST
+                    ? { type: 'scar.add', group, source, maxHealthCost: scarCost }
+                    : { type: 'scar.add', group, source };
                 applyEffect(draft, spend);
                 applyEffect(draft, scar);
                 effects.push(spend, scar);
@@ -383,7 +411,7 @@ export function consumedStatusEffects(state, skill) {
  * End-of-turn ticks: bleeding and poison damage, timed statuses running out
  * and overtime Doom once the act has gone past its turn budget.
  * @param {object} state state after the outcome effects
- * @param {{tierId: string, lengthId: string}} ctx
+ * @param {{tierId: string, lengthId: string, signature?: {turnTick?: Function}}} ctx
  */
 export function turnTickEffects(state, ctx) {
     const out = [];
@@ -402,6 +430,7 @@ export function turnTickEffects(state, ctx) {
     const actTurn = (state.clocks?.extra?.actTurns || 0) + 1;
     const over = actTurn - length.actBudget;
     if (over > 0 && over % tier.overtimeDoomEvery === 0) out.push({ type: 'doom', value: 1, source: 'overtime' });
+    if (typeof ctx.signature?.turnTick === 'function') out.push(...ctx.signature.turnTick(state, ctx));
     return out;
 }
 

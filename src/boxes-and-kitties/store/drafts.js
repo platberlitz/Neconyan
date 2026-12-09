@@ -1,0 +1,55 @@
+// Setup drafts: what the player is choosing before Begin, plus the world a
+// worldgen job built for it. A draft lives in drafts/<id>/ until Begin or
+// removal; nothing here is part of a campaign yet.
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { listDirectories, readJson, writeJsonAtomic } from './files.js';
+import { StoreError, draftDir, isCampaignId } from './paths.js';
+
+export const DRAFT_SCHEMA = 'bk.draft/1';
+export const MAX_DRAFTS = 5;
+
+function draftsRoot(root) {
+    return path.join(root, 'drafts');
+}
+
+export function listDraftIds(root) {
+    return listDirectories(draftsRoot(root)).filter(isCampaignId);
+}
+
+export function readDraft(root, id) {
+    return readJson(path.join(draftDir(root, id), 'draft.json'), DRAFT_SCHEMA, { optional: true });
+}
+
+export function requireDraft(root, id) {
+    const draft = readDraft(root, id);
+    if (!draft) throw new StoreError(404, 'unknown_draft', 'That setup has expired. Start again from the Hall.');
+    return draft;
+}
+
+export function writeDraft(root, draft) {
+    const dir = draftDir(root, draft.id);
+    fs.mkdirSync(dir, { recursive: true });
+    writeJsonAtomic(path.join(dir, 'draft.json'), { ...draft, schema: DRAFT_SCHEMA });
+    return draft;
+}
+
+export function readDraftWorld(root, id) {
+    return readJson(path.join(draftDir(root, id), 'world.json'), 'bk.world/1', { optional: true });
+}
+
+export function writeDraftWorld(root, id, world) {
+    const dir = draftDir(root, id);
+    fs.mkdirSync(dir, { recursive: true });
+    writeJsonAtomic(path.join(dir, 'world.json'), world);
+}
+
+export function dropDraftWorld(root, id) {
+    fs.rmSync(path.join(draftDir(root, id), 'world.json'), { force: true });
+}
+
+export function removeDraft(root, id) {
+    fs.rmSync(draftDir(root, id), { recursive: true, force: true });
+}

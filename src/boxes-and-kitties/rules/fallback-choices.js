@@ -266,7 +266,8 @@ function sealAll(proposals, state, world, ctx) {
  */
 export function buildFallbackChoices(state, world, ctx) {
     let proposals = proposeChoices(state, world, ctx);
-    if (validateChoiceSet(proposals, { tierId: ctx.tierId }).length) {
+    const fatePerSet = signatureFor(ctx.signatureId ?? 'none').fatePerSet;
+    if (validateChoiceSet(proposals, { tierId: ctx.tierId, fatePerSet }).length) {
         proposals = emergencySet(state, world, ctx);
     }
     return sealAll(proposals, state, world, ctx);

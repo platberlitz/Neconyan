@@ -1,0 +1,571 @@
+{
+    "schema": "bk.genre/1",
+    "id": "urban-fantasy",
+    "label": "Urban Fantasy",
+    "pitch": "Magic hides in plain sight: on the night bus, in the corner shop, in the flat upstairs. Keep the secret, keep your friends and keep the city in one piece.",
+    "toneWords": [
+        "hidden",
+        "streetwise",
+        "neon-lit",
+        "wry",
+        "uncanny",
+        "tense"
+    ],
+    "narrationGuide": "Ground the magic in ordinary city detail: rain on bus shelters, chip shop light, a phone on two per cent. Keep the voice wry and quick. Ordinary people never quite see what is happening, and the cost of being seen is always close.",
+    "skills": [
+        {
+            "id": "glamour",
+            "label": "Glamour",
+            "attribute": "presence"
+        },
+        {
+            "id": "streetwise",
+            "label": "Streetwise",
+            "attribute": "perception"
+        },
+        {
+            "id": "spellcraft",
+            "label": "Spellcraft",
+            "attribute": "intelligence"
+        }
+    ],
+    "vitalLabels": {
+        "health": "Health",
+        "resolve": "Nerve",
+        "supplies": "Charms and Cash"
+    },
+    "clockLabels": {
+        "doom": "The Veil Thins",
+        "objective": "The Job"
+    },
+    "statusPool": [
+        "wounded",
+        "bleeding",
+        "frightened",
+        "exhausted",
+        "marked",
+        "hidden",
+        "advantage",
+        "inspired",
+        "cornered"
+    ],
+    "mechanics": {
+        "signatureRule": "masquerade",
+        "doomRate": 1.1,
+        "harmMix": {
+            "health": 0.5,
+            "resolve": 0.5
+        },
+        "startingSupplies": 1
+    },
+    "complicationDeck": [
+        {
+            "id": "clipped-by-the-night-bus",
+            "stake": "harm",
+            "minor": true,
+            "title": "Clipped by the Night Bus",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "A night bus with no driver takes the corner far too fast and catches you with its mirror."
+        },
+        {
+            "id": "claws-in-the-alley",
+            "stake": "harm",
+            "minor": false,
+            "title": "Claws in the Alley",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "health",
+                    "value": -4
+                },
+                {
+                    "type": "status.add",
+                    "id": "bleeding"
+                }
+            ],
+            "mustDepict": "Something with too many joints lunges from behind the bins and rakes you before it vanishes."
+        },
+        {
+            "id": "bad-dreams",
+            "stake": "nerve",
+            "minor": true,
+            "title": "Bad Dreams",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -1
+                },
+                {
+                    "type": "status.add",
+                    "id": "exhausted"
+                }
+            ],
+            "mustDepict": "You wake at three in the morning certain that something was standing at the foot of the bed."
+        },
+        {
+            "id": "wrong-reflection",
+            "stake": "nerve",
+            "minor": false,
+            "title": "Wrong Reflection",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -3
+                },
+                {
+                    "type": "status.add",
+                    "id": "frightened"
+                }
+            ],
+            "mustDepict": "Your reflection in a shop window blinks a moment after you do, then smiles."
+        },
+        {
+            "id": "your-true-name",
+            "stake": "nerve",
+            "minor": false,
+            "title": "Your True Name",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -5
+                },
+                {
+                    "type": "status.add",
+                    "id": "frightened"
+                },
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                }
+            ],
+            "mustDepict": "A voice in the static of a dead radio says your true name, and you feel it take hold."
+        },
+        {
+            "id": "spent-charms",
+            "stake": "resource",
+            "minor": true,
+            "title": "Spent Charms",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "Your protective charms crumble to grey dust in your pocket, one after another."
+        },
+        {
+            "id": "the-price-comes-due",
+            "stake": "resource",
+            "minor": false,
+            "title": "The Price Comes Due",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "supplies",
+                    "value": -2
+                },
+                {
+                    "type": "resolve",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "A goblin market trader reminds you, sweetly, of the favour you agreed to last spring."
+        },
+        {
+            "id": "missed-the-last-train",
+            "stake": "time",
+            "minor": true,
+            "title": "Missed the Last Train",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "The doors slide shut and the last train pulls away, leaving you on an empty platform."
+        },
+        {
+            "id": "the-full-moon-rises",
+            "stake": "time",
+            "minor": false,
+            "title": "The Full Moon Rises",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "doom",
+                    "value": 2
+                }
+            ],
+            "mustDepict": "The full moon clears the tower blocks, and every dog in the city starts to howl."
+        },
+        {
+            "id": "caught-on-a-phone",
+            "stake": "exposure",
+            "minor": true,
+            "title": "Caught on a Phone",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                }
+            ],
+            "mustDepict": "A teenager on the night bus holds up a phone, and the little red light is on."
+        },
+        {
+            "id": "every-camera-turns",
+            "stake": "exposure",
+            "minor": false,
+            "title": "Every Camera Turns",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "The CCTV cameras along the high street swivel, one by one, to follow you."
+        },
+        {
+            "id": "gone-viral",
+            "stake": "exposure",
+            "minor": false,
+            "title": "Gone Viral",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                },
+                {
+                    "type": "doom",
+                    "value": 2
+                }
+            ],
+            "mustDepict": "A blurry clip of your spell is trending, and the comments are getting closer to the truth."
+        },
+        {
+            "id": "the-council-takes-note",
+            "stake": "exposure",
+            "minor": false,
+            "title": "The Council Takes Note",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                },
+                {
+                    "type": "doom",
+                    "value": 2
+                },
+                {
+                    "type": "resolve",
+                    "value": -2
+                }
+            ],
+            "mustDepict": "A letter arrives with no stamp and your name in silver ink: the Council has questions."
+        },
+        {
+            "id": "a-friend-sees-too-much",
+            "stake": "relationship",
+            "minor": true,
+            "title": "A Friend Sees Too Much",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -1
+                }
+            ],
+            "mustDepict": "Your flatmate walks in at exactly the wrong moment and quietly backs out again."
+        },
+        {
+            "id": "a-broken-pact",
+            "stake": "relationship",
+            "minor": false,
+            "title": "A Broken Pact",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -2
+                },
+                {
+                    "type": "status.add",
+                    "id": "marked"
+                }
+            ],
+            "mustDepict": "The wolf pack's elder hears you have been talking to the vampires, and stops returning your calls."
+        },
+        {
+            "id": "someone-wearing-a-friend",
+            "stake": "relationship",
+            "minor": false,
+            "title": "Someone Wearing a Friend",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "resolve",
+                    "value": -4
+                },
+                {
+                    "type": "status.add",
+                    "id": "frightened"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "Your oldest friend greets you warmly, but the voice is wrong and the eyes belong to someone else."
+        },
+        {
+            "id": "cracked-focus",
+            "stake": "gear",
+            "minor": true,
+            "title": "Cracked Focus",
+            "effects": [
+                {
+                    "type": "item.damage",
+                    "pick": "best-tool"
+                }
+            ],
+            "mustDepict": "Your focus stone cracks with a sound like a knuckle, and the spell fizzles out."
+        },
+        {
+            "id": "light-fingered-imp",
+            "stake": "gear",
+            "minor": false,
+            "title": "Light-Fingered Imp",
+            "effects": [
+                {
+                    "type": "item.lose",
+                    "pick": "best-tool"
+                }
+            ],
+            "mustDepict": "An imp the size of a pigeon snatches your best tool and is gone over the rooftops."
+        },
+        {
+            "id": "dead-end",
+            "stake": "position",
+            "minor": false,
+            "title": "Dead End",
+            "intensity": "dark",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                },
+                {
+                    "type": "doom",
+                    "value": 1
+                }
+            ],
+            "mustDepict": "The alley ends in a brick wall that was not there yesterday, and footsteps follow you in."
+        },
+        {
+            "id": "lost-between",
+            "stake": "position",
+            "minor": false,
+            "title": "Lost Between",
+            "intensity": "grim",
+            "effects": [
+                {
+                    "type": "status.add",
+                    "id": "cornered"
+                },
+                {
+                    "type": "status.add",
+                    "id": "frightened"
+                },
+                {
+                    "type": "doom",
+                    "value": 2
+                }
+            ],
+            "mustDepict": "You step through the wrong door, and the city outside is grey, silent and full of watchers."
+        }
+    ],
+    "enemyArchetypes": [
+        {
+            "id": "glamoured-heavies",
+            "name": "Glamoured Heavies",
+            "template": "minion",
+            "about": "Look like bouncers to everyone else; look like something with tusks to you."
+        },
+        {
+            "id": "underpass-ghouls",
+            "name": "Ghouls of the Underpass",
+            "template": "minion",
+            "about": "Pale, hungry and patient, they keep to the dark under the ring road."
+        },
+        {
+            "id": "shadow-courier",
+            "name": "Shadow Courier",
+            "template": "skirmisher",
+            "about": "Delivers curses on a bicycle and never needs a signature."
+        },
+        {
+            "id": "rogue-werewolf",
+            "name": "Rogue Werewolf",
+            "template": "skirmisher",
+            "about": "Cast out of the pack and angry about it, especially near the full moon."
+        },
+        {
+            "id": "hunter-of-the-order",
+            "name": "Hunter of the Order",
+            "template": "skirmisher",
+            "about": "Believes every hidden thing should stay hidden, permanently."
+        },
+        {
+            "id": "vampire-landlord",
+            "name": "Vampire Landlord",
+            "template": "elite",
+            "about": "Owns half the borough and all of its nights, and the rent is always overdue."
+        },
+        {
+            "id": "lady-of-the-hollow-court",
+            "name": "Lady of the Hollow Court",
+            "template": "elite",
+            "about": "A fae noble who keeps every bargain to the letter and enjoys the loopholes."
+        }
+    ],
+    "allyArchetypes": [
+        {
+            "id": "hedge-witch",
+            "name": "Hedge Witch",
+            "about": "Runs an allotment of very unusual herbs and a kettle that is never cold."
+        },
+        {
+            "id": "corner-shop-oracle",
+            "name": "Corner Shop Oracle",
+            "about": "Sells milk, lottery tickets and the occasional glimpse of tomorrow."
+        },
+        {
+            "id": "werewolf-cabbie",
+            "name": "Werewolf Cabbie",
+            "about": "Knows every shortcut in the city by scent, and never charges the meter."
+        },
+        {
+            "id": "retired-detective",
+            "name": "Retired Detective",
+            "about": "Saw something on a case in the eighties and has been quietly helping ever since."
+        },
+        {
+            "id": "talking-familiar",
+            "name": "Talking Familiar",
+            "about": "A cat with strong opinions and excellent night vision."
+        }
+    ],
+    "lootTheme": [
+        "charm bracelets",
+        "salt and iron filings",
+        "spell notes on a cracked phone",
+        "warded keys",
+        "enchanted travel cards",
+        "silver jewellery",
+        "bottled moonlight",
+        "favours owed",
+        "takeaway and energy drinks",
+        "tarot decks"
+    ],
+    "locationSeeds": [
+        "top deck of the night bus",
+        "abandoned tube station",
+        "rooftop garden",
+        "goblin market under the bridge",
+        "all-night launderette",
+        "tower block stairwell",
+        "overgrown cemetery",
+        "vampire nightclub",
+        "canal towpath",
+        "antique bookshop",
+        "hospital car park",
+        "hidden courtyard pub"
+    ],
+    "namingBank": {
+        "people": [
+            "Priya Holloway",
+            "Declan Moss",
+            "Saffron Achebe",
+            "Tom Wren",
+            "Marisol Grey",
+            "Kit Okafor",
+            "Nadia Blackthorn",
+            "Ollie Penhaligon",
+            "Rosa Lindqvist",
+            "Jonah Merriweather",
+            "Esme Varga",
+            "Felix Ashdown"
+        ],
+        "places": [
+            "Crowmarket",
+            "St Brigid's Row",
+            "the Underline",
+            "Lantern Wharf",
+            "Hollow Lane",
+            "Morrow Heath",
+            "Gallowgate"
+        ]
+    },
+    "endingsFlavour": {
+        "triumph": "The city never knew how close it came, and the hidden folk raise a glass to you.",
+        "victory": "The job is done, the secret holds, and you catch the first bus home.",
+        "pyrrhic": "The veil holds, but someone you love now knows, and cannot unknow it.",
+        "defeat": "The secret spills into the morning news, and the hidden city scatters.",
+        "broken": "You stop seeing the magic, and you tell yourself you are glad.",
+        "death": "Your name joins the others chalked under the railway arch, and the hidden folk leave flowers.",
+        "forfeit": "You move somewhere quiet with no magic in it, and keep the curtains shut at night."
+    },
+    "art": {
+        "qigStyle": "digitalart",
+        "promptFragments": [
+            "modern city at night",
+            "rain-slick streets",
+            "neon reflections in puddles",
+            "subtle magical glow",
+            "hidden supernatural world"
+        ],
+        "negativeFragments": [
+            "medieval castles",
+            "gore",
+            "text"
+        ],
+        "backgroundSet": [
+            "bg-uf-night-bus",
+            "bg-uf-tube-station",
+            "bg-uf-goblin-market",
+            "bg-uf-rooftop",
+            "bg-uf-nightclub",
+            "bg-uf-cemetery"
+        ],
+        "spriteSet": [
+            "sp-uf-hedge-witch",
+            "sp-uf-werewolf",
+            "sp-uf-vampire",
+            "sp-uf-fae-noble",
+            "sp-uf-familiar",
+            "sp-uf-hunter"
+        ],
+        "atmosphere": {
+            "hue": 260,
+            "strength": 0.5
+        }
+    },
+    "content": {
+        "defaultIntensity": "dark",
+        "allowed": [
+            "mild",
+            "dark",
+            "grim"
+        ]
+    }
+}
