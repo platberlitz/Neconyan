@@ -129,6 +129,7 @@ export const SCHEMAS = Object.freeze({
         character: { required: true, check: nested(characterShape), code: 'bad_character' },
         accept: { required: true, check: value => value === true, code: 'not_accepted' },
         companion: { check: value => value === null || value === 'beau' || value === 'bella', code: 'bad_companion' },
+        gm: { check: value => typeof value === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(value), code: 'unknown_gm' },
         powers: { check: value => value === null || nested(powersShape)(value), code: 'bad_powers' },
     }),
     choose: closed({

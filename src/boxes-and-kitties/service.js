@@ -5,6 +5,7 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 
 import { GENRES, genreFor } from './content/genres.js';
+import { DEFAULT_GM_ID, HOUSE_GMS, housePackFor, packHash, publicPack } from './content/gm-packs.js';
 import { LANTERN_BELOW_SCENARIO, LANTERN_BELOW_WORLD } from './content/the-lantern-below.js';
 import { createJobRunner } from './jobs.js';
 import { rulesPromptTerms } from './prompts/rules-core.js';
@@ -474,6 +475,30 @@ function campaignBudget(tier, lengthId) {
     return budget[lengthId] ?? 0;
 }
 
+// Resolves a GM id to its pack. Custom GMs (adapted cards) join in M2.3.
+async function gmPackFor(root, id) {
+    const pack = housePackFor(id);
+    if (pack) return pack;
+    throw new StoreError(400, 'unknown_gm', 'Choose a Game Master from the list.');
+}
+
+// The GM frozen into the campaign at Begin (INV-14): later edits to a pack
+// never reach a running campaign.
+function gmSnapshot(pack, extra) {
+    return {
+        id: pack.id,
+        kind: pack.kind,
+        hash: packHash(pack),
+        displayName: pack.displayName,
+        pronouns: pack.pronouns,
+        tagline: pack.tagline,
+        voiceSheet: clone(pack.voiceSheet),
+        avatarNpc: clone(pack.avatarNpc),
+        sprites: clone(pack.sprites),
+        ...extra,
+    };
+}
+
 export async function beginCampaign(accountRoot, body) {
     const root = await ready(accountRoot);
     const entry = SCENARIOS[body.scenarioId];
@@ -498,6 +523,7 @@ export async function beginCampaign(accountRoot, body) {
         throw new StoreError(400, 'bad_companion', 'Choose Beau or Bella to join you, or no one.');
     }
     const powers = freezePowers(clampPowerSheet(body.powers ?? null, budgetFor(tierId), { genreId: entry.scenario.genre }));
+    const gmPack = await gmPackFor(root, body.gm ?? DEFAULT_GM_ID);
     const at = now();
     return withLock(accountLockKey(root), async () => {
         const register = readRegister(root) ?? emptyRegister();
@@ -515,7 +541,7 @@ export async function beginCampaign(accountRoot, body) {
             signature: signatureId,
             content: clone(entry.scenario.content),
             scenario: { id: entry.scenario.id, source: entry.scenario.source, hash: scenarioHash(entry.scenario) },
-            gm: { id: 'house-gm', kind: 'bundled', hash: null, asNpc: Boolean(companion), companion },
+            gm: gmSnapshot(gmPack, { asNpc: Boolean(companion), companion }),
             battleRules: battleTerms(),
             powersHash: powers.hash,
             persona: null,
@@ -562,6 +588,7 @@ export async function overview(accountRoot) {
             recommendedTier: scenario.recommendedTier,
             cover: scenario.cover,
         })),
+        gms: { house: Object.values(HOUSE_GMS).map(publicPack), defaultId: DEFAULT_GM_ID },
     };
 }
 

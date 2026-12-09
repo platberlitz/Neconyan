@@ -30,9 +30,14 @@ export async function press(page, locator, phone) {
     else await locator.click();
 }
 
-export async function beginCampaign(page, { phone = false, name = 'Wren Ashdown', tier = 'alley-cat', length = 'short' } = {}) {
+export async function beginCampaign(page, { phone = false, name = 'Wren Ashdown', tier = 'alley-cat', length = 'short', gm = null, beforeBegin = null } = {}) {
     await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
     await expect(page.locator(`${ROOT} .bk-setup`)).toBeVisible();
+    if (gm) {
+        const card = page.locator(`${ROOT} .bk-gm-card[data-bk-gm='${gm}']`);
+        await press(page, card, phone);
+        await expect(card).toHaveAttribute('aria-checked', 'true');
+    }
     await page.locator('#bk-setup-name').fill(name);
     await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='tier'][data-bk-option='${tier}']`), phone);
     await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='length'][data-bk-option='${length}']`), phone);
@@ -40,6 +45,7 @@ export async function beginCampaign(page, { phone = false, name = 'Wren Ashdown'
     await expect(begin).toBeDisabled();
     await press(page, page.locator('#bk-setup-accept'), phone);
     await expect(begin).toBeEnabled();
+    if (beforeBegin) await beforeBegin();
     await press(page, begin, phone);
     await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
     await waitForChoices(page);

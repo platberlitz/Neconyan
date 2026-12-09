@@ -11,7 +11,7 @@ import narrationModule from './modules/narration.js';
 import openingModule from './modules/opening.js';
 import scenePlanModule from './modules/scene-plan.js';
 import { epilogueContext, openingContext, turnContext } from './prompts/context.js';
-import { PLAIN_VOICE } from './prompts/voice.js';
+import { clampVoiceSheet, PLAIN_VOICE, VOICE_SCHEMA } from './prompts/voice.js';
 import { createStepContext, runBkModelStep } from './run-step.js';
 
 export const ORCHESTRATION_MODES = Object.freeze(['auto', 'swift', 'careful']);
@@ -28,9 +28,13 @@ export function resolveProfile(setting) {
 
 const SOURCE_NAMES = Object.freeze({ model: 'model', repair: 'repaired', fallback: 'template' });
 
-/** The Voice Sheet a campaign narrates with; a plain voice until a GM is chosen. */
+/** The Voice Sheet frozen at Begin; a plain voice for campaigns that never chose a GM. */
 export function gmVoiceFor(campaign, packs = null) {
-    const gmId = campaign?.frozen?.gm?.id;
+    const frozen = campaign?.frozen?.gm;
+    const gmId = frozen?.id;
+    if (frozen?.voiceSheet?.schema === VOICE_SCHEMA) {
+        return { id: gmId, displayName: frozen.displayName ?? null, voiceSheet: clampVoiceSheet(frozen.voiceSheet) };
+    }
     const pack = typeof packs === 'function' ? packs(gmId, campaign) : null;
     return pack?.voiceSheet ? { id: gmId, voiceSheet: pack.voiceSheet } : { id: gmId ?? 'house-gm', voiceSheet: PLAIN_VOICE };
 }

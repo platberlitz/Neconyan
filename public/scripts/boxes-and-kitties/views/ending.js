@@ -37,7 +37,7 @@ export function colophon(result, { kittyless = false } = {}) {
     const chronicle = result?.chronicle || {};
     const rows = [
         ['Title', chronicle.title || chronicle.world?.title],
-        ['Game Master', 'The House'],
+        ['Game Master', chronicle.gm?.displayName || 'The House'],
         ['Scenario', chronicle.world?.title || chronicle.scenario?.id],
         ['Played on', tierLabel(chronicle.difficulty, { kittyless })],
         ['Length', lengthLabel(chronicle.length)],

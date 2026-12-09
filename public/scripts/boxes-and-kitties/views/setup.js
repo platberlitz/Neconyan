@@ -1,5 +1,6 @@
 import { button, h, heading, icon, sectionTitle } from '../ui.js';
 import { lengthLabel, tierLabel, tierNote } from '../shared/labels.js';
+import { createGmPicker } from './gm-picker.js';
 
 const TIER_ORDER = ['housecat', 'alley-cat', 'feral', 'ironcat'];
 const LENGTH_ORDER = ['short', 'standard', 'long', 'epic'];
@@ -47,6 +48,7 @@ export function renderSetup({ overview, rules, settings, kittyless = false, acti
 
     const error = h('p', { class: 'bk-error', role: 'alert', hidden: true });
     const terms = h('ul', { class: 'bk-terms' });
+    const picker = createGmPicker({ gms: overview?.gms, onPick: () => refreshTerms() });
     const begin = button('Begin', { variant: 'menu', iconName: 'fa-dice-d20', className: 'bk-begin', disabled: true });
 
     function refreshTerms() {
@@ -54,7 +56,7 @@ export function renderSetup({ overview, rules, settings, kittyless = false, acti
             h('li', { text: `Scenario: ${scenario?.title || 'None available'}` }),
             h('li', { text: `Difficulty: ${tierLabel(draft.tier, { kittyless })}` }),
             h('li', { text: `Length: ${lengthLabel(draft.length)}` }),
-            h('li', { text: 'Game Master: the house Game Master' }),
+            h('li', { text: `Game Master: ${picker.current()?.displayName || 'the house Game Master'}` }),
             h('li', { text: 'Every roll is final. Rerolls follow the difficulty you chose.' }),
         );
     }
@@ -103,6 +105,7 @@ export function renderSetup({ overview, rules, settings, kittyless = false, acti
                 length: draft.length,
                 character: { name: draft.name.trim().slice(0, 200), archetype: draft.archetype },
                 accept: true,
+                ...(picker.current() ? { gm: picker.current().id } : {}),
             });
         } catch (failure) {
             error.textContent = failure?.message || 'The campaign could not begin. Try again.';
@@ -131,6 +134,7 @@ export function renderSetup({ overview, rules, settings, kittyless = false, acti
         h('div', { class: 'bk-setup-body' }, [
             sectionTitle('Scenario'),
             scenarioCard,
+            picker.element,
             sectionTitle('Who are you playing?'),
             h('label', { class: 'bk-field', for: 'bk-setup-name' }, [h('span', { class: 'bk-field-label', text: 'Name' }), nameInput]),
             choiceGroup('archetype', 'Archetype', archetypes, draft.archetype, id => { draft.archetype = id; }),

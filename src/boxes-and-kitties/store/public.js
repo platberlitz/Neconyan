@@ -164,6 +164,28 @@ function publicFacts(state, world) {
     return (state.revealedFacts ?? []).map(id => ({ id, text: text(facts.get(id)?.text) }));
 }
 
+const SPRITE_PATH = /^img\/boxes-and-kitties\/[\w./-]{1,160}\.webp$|^api\/boxes-and-kitties\/gms\/[\w-]{1,64}\/[\w.-]{1,80}$/;
+
+function publicSprites(sprites) {
+    if (!sprites || typeof sprites !== 'object') return {};
+    return Object.fromEntries(Object.entries(sprites)
+        .filter(([key, value]) => /^[a-z]{1,24}$/.test(key) && typeof value === 'string' && SPRITE_PATH.test(value)));
+}
+
+// The GM the campaign froze at Begin: name and faces only. The Voice Sheet,
+// pack hash and any source card details stay on the server.
+function publicGm(gm) {
+    return {
+        id: gm.id ?? null,
+        kind: gm.kind ?? null,
+        companion: gm.companion ?? null,
+        displayName: typeof gm.displayName === 'string' ? gm.displayName : null,
+        pronouns: typeof gm.pronouns === 'string' ? gm.pronouns : null,
+        tagline: typeof gm.tagline === 'string' ? gm.tagline : null,
+        sprites: publicSprites(gm.sprites),
+    };
+}
+
 function publicFrozen(frozen = {}) {
     return {
         rulesVersion: frozen.rulesVersion ?? null,
@@ -174,7 +196,7 @@ function publicFrozen(frozen = {}) {
         genre: frozen.genre ?? null,
         secondaryGenre: frozen.secondaryGenre ?? null,
         scenario: frozen.scenario ? { id: frozen.scenario.id ?? null, source: frozen.scenario.source ?? null } : null,
-        gm: frozen.gm ? { id: frozen.gm.id ?? null, kind: frozen.gm.kind ?? null, companion: frozen.gm.companion ?? null } : null,
+        gm: frozen.gm ? publicGm(frozen.gm) : null,
         limits: frozen.limits ? clone(frozen.limits) : null,
         seedCommit: frozen.seedCommit ?? null,
     };

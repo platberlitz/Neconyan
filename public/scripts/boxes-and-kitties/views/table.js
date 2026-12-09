@@ -5,6 +5,8 @@ import { battlePanel } from '../components/battle.js';
 import { tray } from '../components/tray.js';
 import { sheetPanel } from '../components/sheet.js';
 import { paragraphs } from '../shared/narration-format.js';
+import { distinctSprites, expressionFor, gmName, spriteFor } from '../shared/gm-face.js';
+import { setImageSource } from '../../loaded-images.js';
 import {
     choiceCountLabel,
     chosenChoice,
@@ -107,16 +109,24 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
     const strip = h('div', { class: 'bk-strip', 'aria-label': 'At a glance' });
     const stageTitle = h('h2', { class: 'bk-scene-title bk-heading' });
     const stageLocation = h('span', { class: 'bk-scene-location' });
+    const gm = firstView.frozen?.gm || {};
+    // One image per drawing, all loaded up front: switching faces only toggles
+    // which one shows, so the portrait never blanks between expressions.
+    const faces = new Map(distinctSprites(gm.sprites).map((url) => {
+        const image = h('img', { class: 'bk-gm-face', alt: '', decoding: 'async', draggable: 'false', hidden: true });
+        setImageSource(image, url);
+        return [url, image];
+    }));
+    const crestDisc = h('span', { class: 'bk-crest-disc', dataset: { bkPortrait: String(faces.size > 0) } },
+        faces.size ? [...faces.values()] : [icon(kittyless ? 'fa-shield-halved' : 'fa-shield-cat')]);
     const stage = h('section', { class: 'bk-stage', 'aria-label': 'Scene' }, [
         h('div', { class: 'bk-plate' }, [
             h('div', { class: 'bk-stage-tint', 'aria-hidden': 'true' }),
             h('div', { class: 'bk-stage-plate' }, [stageTitle, stageLocation]),
         ]),
-        h('div', { class: 'bk-crest', 'aria-hidden': 'true' }, [
-            h('span', { class: 'bk-crest-disc' }, [icon(kittyless ? 'fa-shield-halved' : 'fa-shield-cat')]),
-        ]),
-        h('div', { class: 'bk-caption' }, [
-            h('strong', { text: 'The House' }),
+        h('div', { class: 'bk-crest', 'aria-hidden': 'true' }, [crestDisc]),
+        h('div', { class: 'bk-caption bk-gm-chip' }, [
+            h('strong', { class: 'bk-gm-name', text: gmName(gm) }),
             h('span', { text: 'Game Master' }),
         ]),
     ]);
@@ -145,7 +155,7 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
     const left = h('div', { class: 'bk-left' }, [stage, h('div', { class: 'bk-manuscript' }, [story, choicesBox])]);
     const sheetHolder = h('div', { class: 'bk-sheet-holder' });
     const journal = h('section', { class: 'bk-journal', 'aria-label': 'Journal', 'data-i18n-ignore': 'true' });
-    const right = h('div', { class: 'bk-right' }, [sheetHolder, journal]);
+    const right = h('div', { class: 'bk-right' }, [h('div', { class: 'bk-right-inner' }, [sheetHolder, journal])]);
     const folio = h('main', { class: 'bk-folio bk-table' }, [left, right]);
     const scroller = h('div', { class: 'bk-scroll' }, [folio]);
     const tabButtons = TABS.map(item => h('button', {
@@ -433,12 +443,20 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
         }
     }
 
+    function renderGm() {
+        const expression = expressionFor(view);
+        const shown = spriteFor(gm.sprites, expression);
+        for (const [url, image] of faces) image.hidden = url !== shown;
+        stage.dataset.bkExpression = expression;
+    }
+
     function update(next) {
         if (destroyed || !next?.state) return;
         if (next.state.seq < view.state.seq) return;
         view = next;
         element.dataset.bkPhase = view.state.phase || '';
         renderTop();
+        renderGm();
         renderStrip();
         const newest = latestTurn(view);
         if (newest && Number.isInteger(newest.roll)) announceRuling(newest.n, newest, chosenChoice(newest));

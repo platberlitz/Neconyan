@@ -99,7 +99,7 @@ export function buildChronicle({ campaign, world, records, seedReveal }) {
         campaignId: campaign.id,
         title: campaign.title,
         scenario: frozen.scenario ? { id: frozen.scenario.id ?? null, source: frozen.scenario.source ?? null } : null,
-        gm: frozen.gm ? { id: frozen.gm.id ?? null, kind: frozen.gm.kind ?? null } : null,
+        gm: frozen.gm ? { id: frozen.gm.id ?? null, kind: frozen.gm.kind ?? null, displayName: frozen.gm.displayName ?? null } : null,
         genre: frozen.genre ?? null,
         difficulty: frozen.tier ?? state.tierId ?? null,
         length: frozen.length ?? state.lengthId ?? null,
