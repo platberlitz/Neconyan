@@ -177,12 +177,14 @@ export const SCHEMAS = Object.freeze({
 
 const GM_ID = /^[a-z][a-z0-9-]{0,63}$/;
 const GM_FILE = /^[a-z][a-z0-9-]{0,40}\.(png|webp|jpe?g|gif)$/;
+const AVATAR_FILE = /^[^/\\]{1,200}\.png$/i;
 
 const QUERIES = Object.freeze({
     none: [],
     turns: ['before', 'limit'],
     archive: ['cursor', 'limit'],
     export: ['format'],
+    thumbnail: ['preset'],
 });
 
 function checkQuery(request, allowed) {
@@ -283,6 +285,18 @@ router.get('/gms/:gmId/:file', route(QUERIES.none, async (request, response) => 
     response.set('Cache-Control', 'private, max-age=86400');
     response.set('X-Content-Type-Options', 'nosniff');
     response.sendFile(found);
+}));
+
+// The picker shows character avatars through the host's own thumbnail route.
+router.get('/avatar-thumbnail/:avatar', route(QUERIES.thumbnail, async (request, response) => {
+    const { avatar } = request.params;
+    if (!AVATAR_FILE.test(avatar) || avatar.startsWith('.')) throw new RequestError(404, 'not_found', 'No such picture.');
+    const preset = request.query.preset;
+    if (preset !== undefined && preset !== 'mobile') throw new RequestError(400, 'bad_preset', 'That thumbnail size is not available.');
+    const query = new URLSearchParams({ type: 'avatar', file: avatar });
+    if (preset) query.set('preset', preset);
+    response.set('Cache-Control', 'private, max-age=300');
+    response.redirect(302, `/thumbnail?${query}`);
 }));
 
 router.post('/begin', route(QUERIES.none, async (request, response) => {
@@ -395,6 +409,7 @@ export const ROUTE_TABLE = Object.freeze([
     'POST /gms',
     'GET /gms/:gmId',
     'GET /gms/:gmId/:file',
+    'GET /avatar-thumbnail/:avatar',
     'POST /begin',
     'GET /campaigns/:id',
     'GET /campaigns/:id/turns',

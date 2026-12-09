@@ -82,6 +82,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'GET /archive',
         'GET /archive/:id',
         'GET /archive/:id/export',
+        'GET /avatar-thumbnail/:avatar',
         'GET /campaigns/:id',
         'GET /campaigns/:id/battle',
         'GET /campaigns/:id/stream',
@@ -123,6 +124,21 @@ test('play schemas are closed and carry no free-text or rewrite fields', () => {
     }
     assert.deepEqual([...SCHEMAS.choose.fields].sort(), ['choiceId', 'say', 'seq', 'stances']);
     assert.deepEqual([...SCHEMAS.reroll.fields], ['seq']);
+});
+
+test('character thumbnails redirect to the host thumbnail route', async t => {
+    const server = await startServer(t);
+    const thumb = (pathname) => fetch(server.url + pathname, { redirect: 'manual' });
+    const plain = await thumb(`/avatar-thumbnail/${encodeURIComponent('Marlowe Finch.png')}`);
+    assert.equal(plain.status, 302);
+    assert.equal(plain.headers.get('location'), '/thumbnail?type=avatar&file=Marlowe+Finch.png');
+    const phone = await thumb('/avatar-thumbnail/pip.png?preset=mobile');
+    assert.equal(phone.headers.get('location'), '/thumbnail?type=avatar&file=pip.png&preset=mobile');
+    assert.equal((await thumb('/avatar-thumbnail/pip.png?preset=huge')).status, 400);
+    assert.equal((await thumb('/avatar-thumbnail/pip.png?size=1')).status, 400);
+    assert.equal((await thumb('/avatar-thumbnail/.hidden.png')).status, 404);
+    assert.equal((await thumb('/avatar-thumbnail/pip.webp')).status, 404);
+    assert.equal((await thumb(`/avatar-thumbnail/${encodeURIComponent('../pip.png')}`)).status, 404);
 });
 
 test('requests without an account are refused', async t => {

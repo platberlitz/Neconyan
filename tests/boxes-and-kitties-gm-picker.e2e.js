@@ -115,6 +115,9 @@ for (const device of ['phone', 'desktop']) {
                 await press(page, picker.locator('.bk-gm-tab[data-bk-gm-tab=\'characters\']'), phone);
                 const choice = picker.locator(`.bk-gm-character[data-bk-avatar='${avatar}']`);
                 await expect(choice).toContainText(name);
+                const thumb = choice.locator('.bk-gm-character-thumb');
+                await expect(thumb).toHaveAttribute('src', `/api/boxes-and-kitties/avatar-thumbnail/${encodeURIComponent(avatar)}${phone ? '?preset=mobile' : ''}`);
+                await expect.poll(() => thumb.evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true);
                 await expect(picker.locator('.bk-gm-copy')).toContainText('The rules stay the same for every GM.');
                 // The Neconyan assistant and the Home character never appear in the list.
                 const offered = await picker.locator('.bk-gm-character').evaluateAll(buttons => buttons.map(button => button.dataset.bkAvatar));

@@ -31,15 +31,21 @@ function gmCard(gm, selected, onPick) {
     ]);
 }
 
+function avatarThumbnail(avatar, phone) {
+    const url = `/api/boxes-and-kitties/avatar-thumbnail/${encodeURIComponent(avatar)}`;
+    return phone ? `${url}?preset=mobile` : url;
+}
+
 function characterRow(character, onAdapt) {
-    const thumb = `/thumbnail?type=avatar&file=${encodeURIComponent(character.avatar)}`;
+    const phone = globalThis.document?.getElementById?.('bk-root')?.dataset?.bkLayout === 'phone';
+    const thumb = avatarThumbnail(character.avatar, phone);
     return h('button', {
         type: 'button',
         class: 'bk-gm-character',
         dataset: { bkAvatar: character.avatar },
         onclick: () => onAdapt(character),
     }, [
-        h('img', { class: 'bk-gm-character-thumb', src: thumb, alt: '', decoding: 'async', loading: 'lazy', draggable: 'false' }),
+        thumb ? h('img', { class: 'bk-gm-character-thumb', src: thumb, alt: '', decoding: 'async', loading: 'lazy', draggable: 'false' }) : null,
         h('span', { class: 'bk-gm-character-name', 'data-i18n-ignore': 'true', text: character.name }),
     ]);
 }
