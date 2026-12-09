@@ -48,7 +48,7 @@ describe('Boxes & Kitties stakes: costs', () => {
                 expect(harmAmount(risk, true, tierId)).toBe(Math.ceil(HARM[risk][1] * TIERS[tierId].harmMultiplier));
             }
         }
-        expect(harmAmount('deadly', true, 'ironcat')).toBe(42);
+        expect(harmAmount('deadly', true, 'ironcat')).toBe(33);
         expect(harmAmount('low', false, 'housecat')).toBe(2);
     });
 
@@ -93,7 +93,7 @@ describe('Boxes & Kitties stakes: costs', () => {
         expect(partialCost(proposal({ risk: 'high', stakes: ['harm', 'time'] }), ctx))
             .toEqual([{ type: 'health', value: -5, source: 'physical' }]);
         expect(partialCost(proposal({ risk: 'deadly', stakes: ['harm'] }), makeCtx(state, { tierId: 'ironcat' })))
-            .toEqual([{ type: 'health', value: -11, source: 'physical' }]);
+            .toEqual([{ type: 'health', value: -9, source: 'physical' }]);
         expect(partialCost(proposal({ stakes: ['nerve'] }), ctx)).toEqual([{ type: 'resolve', value: -1, source: 'nerve' }]);
         expect(partialCost(proposal({ stakes: ['resource'] }), ctx)).toEqual([{ type: 'supplies', value: -1 }]);
         expect(partialCost(proposal({ stakes: ['time', 'harm'] }), ctx)).toEqual([{ type: 'doom', value: 1, source: 'time' }]);
@@ -197,9 +197,9 @@ describe('Boxes & Kitties stakes: sealing', () => {
         expect(sealed.id).toBe('t7s0c2');
         expect(sealed.text).toBe('Slip along the sea wall');
         expect(sealed.kind).toBe('act');
-        expect(sealed.target).toBe(43);
-        expect(sealed.chance).toBe(53);
-        expect(sealed.modifiers).toEqual([]);
+        expect(sealed.target).toBe(45);
+        expect(sealed.chance).toBe(55);
+        expect(sealed.modifiers).toEqual([{ source: 'tier:alley-cat', value: 2 }]);
         expect(sealed.flagOnFailure).toBe('guards_alerted');
         expect(sealed.sealed).toEqual({
             criticalSuccess: [{ type: 'objective', value: 2 }, { type: 'momentum' }],
@@ -250,11 +250,11 @@ describe('Boxes & Kitties stakes: sealing', () => {
         const state = stateWithItems();
         const assist = sealChoice(proposal({ kind: 'assist', npc: 'ada' }), makeCtx(state));
         expect(assist.modifiers).toContainEqual({ source: 'assist', value: 10 });
-        expect(assist.target).toBe(53);
+        expect(assist.target).toBe(55);
         expect(assist.npc).toBe('ada');
         const boost = sealChoice(proposal({ kind: 'use-item', item: 'boost-1' }), makeCtx(state, { consumables: CONSUMABLES }));
         expect(boost.modifiers).toContainEqual({ source: 'item:boost-1', value: 15 });
-        expect(boost.target).toBe(58);
+        expect(boost.target).toBe(60);
         for (const row of Object.values(boost.sealed)) {
             expect(row[0]).toEqual({ type: 'item.use', key: 'boost-1' });
         }

@@ -4,12 +4,15 @@ import { parentPort, workerData } from 'node:worker_threads';
 
 import { PLAYERS, newGame, playCampaign } from './boxes-and-kitties-play-harness.js';
 
-export function simulate({ tierId, lengthId, player, count, archetype = 'scout' }) {
+const COSY_MYSTERY = Object.freeze({ signatureId: 'gentle-stakes', genreId: 'cosy-mystery' });
+
+export function simulate({ tierId, lengthId, player, count, archetype = 'scout', cosy = false }) {
     const classes = {};
     const lengths = [];
     let unfinished = 0;
     for (let i = 0; i < count; i++) {
-        const game = newGame({ tierId, lengthId, archetype, seedText: `balance|${tierId}|${lengthId}|${player}|${i}` });
+        const seedText = `balance|${cosy ? 'cosy|' : ''}${tierId}|${lengthId}|${player}|${i}`;
+        const game = newGame({ tierId, lengthId, archetype, seedText, ...(cosy ? COSY_MYSTERY : {}) });
         const state = playCampaign(game, PLAYERS[player]);
         if (state.status !== 'ending' || !state.ending || !state.epilogue) {
             unfinished++;
@@ -23,6 +26,7 @@ export function simulate({ tierId, lengthId, player, count, archetype = 'scout' 
         tierId,
         lengthId,
         player,
+        cosy,
         count,
         classes,
         unfinished,

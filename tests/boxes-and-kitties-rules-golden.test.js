@@ -16,9 +16,9 @@ import * as v1 from '../src/boxes-and-kitties/rules/tables/v1.js';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const tablesDir = path.join(here, '..', 'src', 'boxes-and-kitties', 'rules', 'tables');
 
-const PINNED_RULES_HASH = '5d96f2ebc449185a5171179b0262986c2f78782a73c9f154d581d39480c3eeb9';
+const PINNED_RULES_HASH = 'e9ade53eac84c2677299eadc152d6cf925e6266bc3f5dfff2f4971aedc387315';
 const PINNED_TABLE_FILES = {
-    'v1.js': '5aababed0aad75b8c3768986804c0dc5836b974560940b939c3f1e7a557e8599',
+    'v1.js': '7cb5b2e611e11778384a0cbc13b9713b0b5ce6d0f7f4c8e784609b8ec2b05b8e',
 };
 
 function fileHash(file) {
@@ -57,10 +57,10 @@ describe('Boxes & Kitties rules golden tables', () => {
                 tier.startSupplies, tier.restHealthPerSupply, tier.assistTokens, tier.overtimeDoomEvery];
         });
         expect(tiers).toEqual([
-            ['housecat', 10, 100, 3, 0.75, 2, 1, 0, 0, true, 1, 6, 10, 3, 2],
-            ['alley-cat', 0, 100, 1, 1, 1, 1, 0, 1, false, 1, 5, 8, 2, 1],
-            ['feral', -10, 98, 1, 1.25, 0, 1, 1, 1, false, 1, 4, 6, 1, 1],
-            ['ironcat', -15, 96, 1, 1.5, 0, 0, 2, 2, false, 2, 3, 6, 0, 1],
+            ['housecat', 18, 100, 3, 0.75, 2, 1, 0, 0, true, 1, 6, 10, 3, 2],
+            ['alley-cat', 2, 100, 1, 1, 1, 1, 0, 1, false, 1, 5, 8, 2, 2],
+            ['feral', -2, 98, 1, 1.1, 0, 1, 1, 1, false, 1, 5, 6, 1, 2],
+            ['ironcat', -6, 96, 1, 1.15, 0, 0, 2, 1, false, 1, 4, 6, 0, 2],
         ]);
         expect(v1.TIERS.housecat.rerollsPerCampaign).toBeNull();
         expect(v1.TIERS['alley-cat'].rerollsPerCampaign).toBeNull();

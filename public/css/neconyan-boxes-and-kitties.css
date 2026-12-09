@@ -692,8 +692,10 @@ body.bk-open #sheld { display: none; }
     place-items: center;
     align-content: center;
     gap: 0.125rem;
+    box-sizing: border-box;
     width: 8.5rem;
     height: 8.5rem;
+    padding-inline: 1.25rem;
     border-radius: 50%;
     background: var(--bk-accent);
     box-shadow: 0 0 0 2px var(--bk-accent-line), inset 0 -4px 0 color-mix(in oklch, var(--bk-dark) 18%, transparent), var(--bk-shadow);
@@ -701,8 +703,8 @@ body.bk-open #sheld { display: none; }
     text-align: center;
 }
 #bk-root .bk-wax i { font-size: 1.5rem; }
-#bk-root .bk-wax-class { font-size: 1.125rem; line-height: 1.1; }
-#bk-root .bk-wax-meta { max-width: 7rem; font-size: 0.6875rem; line-height: 1.25; }
+#bk-root .bk-wax-class { max-width: 100%; font-size: 1.125rem; line-height: 1.1; text-wrap: balance; }
+#bk-root .bk-wax-meta { max-width: 100%; font-size: 0.6875rem; line-height: 1.25; }
 #bk-root .bk-colophon { display: grid; justify-items: center; gap: 0.75rem; width: 100%; }
 #bk-root .bk-colophon-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.375rem 1rem; width: min(100%, 28rem); font-size: 0.9375rem; }
 #bk-root .bk-colophon-list dt { color: var(--bk-ink-quiet); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.06em; line-height: 1.6; text-transform: uppercase; }

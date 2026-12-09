@@ -105,17 +105,19 @@ describe('Boxes & Kitties character rules', () => {
 
     it('matches the worked target example in the rules', () => {
         const sheet = buildCharacter(WORKED_EXAMPLE, 'alley-cat');
-        expect(computeTarget({ sheet, skill: 'stealth', band: 'standard', tierId: 'alley-cat' }).target).toBe(39);
+        expect(computeTarget({ sheet, skill: 'stealth', band: 'standard', tierId: 'alley-cat' }).target).toBe(41);
         sheet.statuses.push({ id: 'wounded', since: 1 });
         const wounded = computeTarget({ sheet, skill: 'stealth', band: 'hard', tierId: 'alley-cat' });
-        expect(wounded.target).toBe(14);
+        expect(wounded.target).toBe(16);
         expect(wounded.rating).toBe(39);
         expect(wounded.modifiers).toEqual([
             { source: 'band:hard', value: -15 },
+            { source: 'tier:alley-cat', value: 2 },
             { source: 'status:wounded', value: -10 },
         ]);
-        expect(computeTarget({ sheet, skill: 'stealth', band: 'hard', tierId: 'ironcat' }).target).toBe(5);
-        expect(computeTarget({ sheet, skill: 'notice', band: 'trivial', tierId: 'housecat' }).target).toBe(89);
+        expect(computeTarget({ sheet, skill: 'stealth', band: 'hard', tierId: 'ironcat' }).target).toBe(8);
+        expect(computeTarget({ sheet, skill: 'stealth', band: 'desperate', tierId: 'ironcat' }).target).toBe(5);
+        expect(computeTarget({ sheet, skill: 'notice', band: 'easy', tierId: 'housecat' }).target).toBe(82);
         sheet.skills.notice = 40;
         expect(computeTarget({ sheet, skill: 'notice', band: 'trivial', tierId: 'housecat' }).target).toBe(95);
     });
@@ -134,15 +136,15 @@ describe('Boxes & Kitties character rules', () => {
         const result = computeTarget({ sheet, skill: 'athletics', band: 'standard', tierId: 'alley-cat', extra: [{ source: 'assist', value: 10 }] });
         // 24 + 20 rating, situational +45 clamped to +20.
         expect(result.rating).toBe(44);
-        expect(result.target).toBe(64);
+        expect(result.target).toBe(66);
         expect(result.modifiers.at(-1)).toEqual({ source: 'cap:situational', value: -25 });
         expect(() => computeTarget({ sheet, skill: 'athletics', band: 'impossible', tierId: 'alley-cat' })).toThrow(RangeError);
     });
 
-    it('scales harm by tier, Ironcat deadly critical hitting for 42', () => {
-        expect(harmAmount('deadly', true, 'ironcat')).toBe(42);
+    it('scales harm by tier, Ironcat deadly critical hitting for 33', () => {
+        expect(harmAmount('deadly', true, 'ironcat')).toBe(33);
         expect(harmAmount('low', false, 'housecat')).toBe(2);
-        expect(harmAmount('medium', false, 'feral')).toBe(7);
+        expect(harmAmount('medium', false, 'feral')).toBe(6);
         expect(harmAmount('high', true, 'alley-cat')).toBe(18);
     });
 });
@@ -414,9 +416,17 @@ describe('Boxes & Kitties effects', () => {
         expect(turnTickEffects(late, { tierId: 'alley-cat', lengthId: 'standard' })).toEqual([]);
         late.clocks.extra.actTurns = budget;
         expect(isOverBudget(late, 'standard')).toBe(true);
-        expect(turnTickEffects(late, { tierId: 'alley-cat', lengthId: 'standard' })).toEqual([{ type: 'doom', value: 1, source: 'overtime' }]);
-        expect(turnTickEffects(late, { tierId: 'housecat', lengthId: 'standard' })).toEqual([]);
+        for (const tierId of Object.keys(TIERS)) {
+            const every = TIERS[tierId].overtimeDoomEvery;
+            for (let over = 1; over <= 6; over += 1) {
+                late.clocks.extra.actTurns = budget + over - 1;
+                const expected = over % every === 0 ? [{ type: 'doom', value: 1, source: 'overtime' }] : [];
+                expect(turnTickEffects(late, { tierId, lengthId: 'standard' })).toEqual(expected);
+            }
+        }
+        late.clocks.extra.actTurns = budget;
+        expect(turnTickEffects(late, { tierId: 'alley-cat', lengthId: 'standard' })).toEqual([]);
         late.clocks.extra.actTurns = budget + 1;
-        expect(turnTickEffects(late, { tierId: 'housecat', lengthId: 'standard' })).toEqual([{ type: 'doom', value: 1, source: 'overtime' }]);
+        expect(turnTickEffects(late, { tierId: 'alley-cat', lengthId: 'standard' })).toEqual([{ type: 'doom', value: 1, source: 'overtime' }]);
     });
 });
