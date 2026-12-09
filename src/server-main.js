@@ -532,7 +532,7 @@ app.use('/api/device-sync/import', express.json({ limit: '60mb', inflate: false 
 app.use('/api/device-sync', express.json({ limit: '32kb', inflate: false }));
 app.use('/api/in-chat-agents', express.json({ limit: AGENT_STORAGE_LIMITS.presetBytes }), express.urlencoded({ extended: false, limit: AGENT_STORAGE_LIMITS.presetBytes }));
 // A job intent is bounded before the general parser so one account cannot feed
-// the dispatcher a ledger-sized body that would later break the read limit.
+// the dispatcher a store-sized body that would later break the read limit.
 app.use('/api/jobs', express.json({ limit: JOB_INTENT_LIMIT_BYTES }), express.urlencoded({ extended: false, limit: JOB_INTENT_LIMIT_BYTES }));
 // A named Roleplay workflow carries one instruction, one Story or Guided prompt
 // and the chat revisions it answers, so it stays far below the job intent size.

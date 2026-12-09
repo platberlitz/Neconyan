@@ -1,0 +1,398 @@
+// The closed effects list (INV-06) and how a sealed outcome row becomes the
+// concrete effects committed to the log (INV-05).
+//
+// resolve* functions may use the campaign dice (calamity draws, scar ties);
+// applyEffect never does, so state can always be rebuilt from the log.
+
+import {
+    INVENTORY_SLOTS,
+    MAX_STATUSES,
+    SCAR_MAX_HEALTH_COST,
+    SUPPLIES_MAX,
+} from './constants.js';
+import { clone } from './canonical.js';
+import { pickIndex, rollFor } from './dice.js';
+import { itemBonusValue } from './character.js';
+import {
+    DISPOSITION_MAX,
+    DISPOSITION_MIN,
+    EFFECT_TYPES,
+    LENGTHS,
+    STATUSES,
+    TIERS,
+} from './tables/v1.js';
+
+const EFFECT_TYPE_SET = new Set(EFFECT_TYPES);
+
+export class EffectError extends Error {
+    constructor(message) {
+        super(message);
+        this.name = 'EffectError';
+        this.code = 'bad_effect';
+    }
+}
+
+function clamp(value, min, max) {
+    return Math.min(max, Math.max(min, value));
+}
+
+function requireInteger(effect, key = 'value') {
+    if (!Number.isInteger(effect[key])) throw new EffectError(`${effect.type} needs an integer ${key}`);
+    return effect[key];
+}
+
+function ensureExtra(state) {
+    state.clocks ??= {};
+    state.clocks.extra ??= {};
+    return state.clocks.extra;
+}
+
+export function isKnownEffect(type) {
+    return EFFECT_TYPE_SET.has(type);
+}
+
+function addStatus(state, id) {
+    if (!STATUSES[id]) throw new EffectError(`Unknown status: ${id}`);
+    const statuses = state.sheet.statuses;
+    const existing = statuses.find(status => status.id === id);
+    if (existing) {
+        existing.since = state.turn;
+        return;
+    }
+    statuses.push({ id, since: state.turn });
+    while (statuses.length > MAX_STATUSES) statuses.shift();
+}
+
+function removeStatus(state, id) {
+    state.sheet.statuses = state.sheet.statuses.filter(status => status.id !== id);
+}
+
+function findItemIndex(state, key) {
+    return state.sheet.inventory.findIndex(item => item.key === key);
+}
+
+/**
+ * Applies one concrete effect to a state, in place. No dice, no clock reads:
+ * the same log always rebuilds the same state.
+ */
+export function applyEffect(state, effect) {
+    if (!effect || !isKnownEffect(effect.type)) {
+        throw new EffectError(`Unknown effect: ${effect?.type}`);
+    }
+    const sheet = state.sheet;
+    switch (effect.type) {
+        case 'health': {
+            const value = requireInteger(effect);
+            sheet.health.now = clamp(sheet.health.now + value, 0, sheet.health.max);
+            return;
+        }
+        case 'resolve': {
+            const value = requireInteger(effect);
+            sheet.resolve.now = clamp(sheet.resolve.now + value, 0, sheet.resolve.max);
+            return;
+        }
+        case 'supplies': {
+            const value = requireInteger(effect);
+            sheet.supplies = clamp(sheet.supplies + value, 0, SUPPLIES_MAX);
+            if (sheet.supplies === 0) addStatus(state, 'exhausted');
+            else removeStatus(state, 'exhausted');
+            return;
+        }
+        case 'doom': {
+            const value = requireInteger(effect);
+            if (value < 0) {
+                if (effect.rule !== 'time-crit' || value !== -1) {
+                    throw new EffectError('Doom only lowers by one, through the time-crit rule');
+                }
+                ensureExtra(state).timeCritAct = state.act;
+            }
+            const doom = state.clocks.doom;
+            doom.now = clamp(doom.now + value, 0, doom.max);
+            return;
+        }
+        case 'objective': {
+            const value = requireInteger(effect);
+            if (value < 0) throw new EffectError('Objective progress never goes backwards');
+            const objective = state.clocks.objective;
+            objective.now = clamp(objective.now + value, 0, objective.max);
+            return;
+        }
+        case 'status.add':
+            addStatus(state, effect.id);
+            return;
+        case 'status.remove':
+            removeStatus(state, effect.id);
+            return;
+        case 'item.add': {
+            if (!effect.item?.key) throw new EffectError('item.add needs an item with a key');
+            if (sheet.inventory.length >= INVENTORY_SLOTS) return;
+            if (findItemIndex(state, effect.item.key) !== -1) return;
+            sheet.inventory.push(clone(effect.item));
+            return;
+        }
+        case 'item.use': {
+            const index = findItemIndex(state, effect.key);
+            if (index === -1) return;
+            const item = sheet.inventory[index];
+            if (Number.isInteger(item.uses)) {
+                item.uses -= 1;
+                if (item.uses <= 0) sheet.inventory.splice(index, 1);
+            } else {
+                item.damaged = true;
+            }
+            return;
+        }
+        case 'item.damage': {
+            const index = findItemIndex(state, effect.key);
+            if (index !== -1) sheet.inventory[index].damaged = true;
+            return;
+        }
+        case 'item.lose': {
+            const index = findItemIndex(state, effect.key);
+            if (index !== -1) sheet.inventory.splice(index, 1);
+            return;
+        }
+        case 'npc.disposition': {
+            const npc = state.npcs?.[effect.npc];
+            const value = requireInteger(effect);
+            if (!npc || !npc.alive) return;
+            npc.disposition = clamp((npc.disposition || 0) + value, DISPOSITION_MIN, DISPOSITION_MAX);
+            return;
+        }
+        case 'npc.kill': {
+            const npc = state.npcs?.[effect.npc];
+            if (npc) npc.alive = false;
+            if (state.scene?.npcsPresent) state.scene.npcsPresent = state.scene.npcsPresent.filter(id => id !== effect.npc);
+            return;
+        }
+        case 'fact.reveal':
+            state.revealedFacts ??= [];
+            if (!state.revealedFacts.includes(effect.id)) state.revealedFacts.push(effect.id);
+            return;
+        case 'flag.set':
+            state.flags ??= {};
+            state.flags[effect.id] = true;
+            return;
+        case 'scene.move':
+            if (typeof effect.location !== 'string' || !effect.location) throw new EffectError('scene.move needs a location');
+            state.scene.location = effect.location;
+            return;
+        case 'scar.add': {
+            sheet.scars.push({ group: effect.group, source: effect.source || null, turn: state.turn });
+            sheet.health.max = Math.max(1, sheet.health.max - SCAR_MAX_HEALTH_COST);
+            sheet.health.now = Math.min(sheet.health.now, sheet.health.max);
+            return;
+        }
+        case 'secondWind.spend':
+            if (!(sheet.secondWinds > 0)) throw new EffectError('No Second Wind left');
+            sheet.secondWinds -= 1;
+            sheet.health.now = 1;
+            return;
+        case 'momentum':
+            addStatus(state, 'inspired');
+            return;
+        default:
+            throw new EffectError(`Unhandled effect: ${effect.type}`);
+    }
+}
+
+/**
+ * Applies a list of effects to a copy of the state and returns the copy.
+ */
+export function applyEffects(state, effects) {
+    const next = clone(state);
+    for (const effect of effects) applyEffect(next, effect);
+    return next;
+}
+
+const HARM_SOURCE_GROUPS = {
+    physical: 'combat',
+    calamity: 'combat',
+    critical: 'combat',
+    bleeding: 'utility',
+    poisoned: 'utility',
+    nerve: 'social',
+    resolve: 'social',
+};
+
+/**
+ * The skill group a Scar lands in, from what dealt the blow. An unknown
+ * source is settled with the campaign dice.
+ */
+export function scarGroupFor(source, ctx) {
+    if (HARM_SOURCE_GROUPS[source]) return HARM_SOURCE_GROUPS[source];
+    const groups = ['combat', 'utility', 'social'];
+    return groups[pickIndex(rollFor(ctx.seed, ctx.campaignId, ctx.turn, 'scar'), groups.length)];
+}
+
+function bestToolKey(state) {
+    let best = null;
+    for (const item of state.sheet.inventory) {
+        const value = itemBonusValue(item);
+        if (value > 0 && (!best || value > best.value)) best = { key: item.key, value };
+    }
+    return best?.key || null;
+}
+
+/**
+ * Picks a Calamity card for a marker, or null when the deck has none left.
+ */
+export function drawCalamity(state, marker, ctx) {
+    const tier = TIERS[ctx.tierId];
+    const used = new Set(state.clocks?.extra?.calamitiesUsed || []);
+    let deck = (ctx.world?.sealed?.calamities || []).filter(card => !used.has(card.id));
+    if (tier.calamity.minorOnly) deck = deck.filter(card => card.minor);
+    if (!deck.length) return null;
+    const stakes = new Set(marker.stakes || []);
+    const matching = deck.filter(card => stakes.has(card.stake));
+    const pool = matching.length ? matching : deck;
+    const roll = rollFor(ctx.seed, ctx.campaignId, ctx.turn, marker.slot);
+    return pool[pickIndex(roll, pool.length)];
+}
+
+function concreteCardEffect(state, effect) {
+    if (effect.type === 'item.lose' && effect.pick) {
+        const key = effect.pick === 'best-tool' ? bestToolKey(state) : null;
+        return key ? { type: 'item.lose', key, source: 'calamity' } : null;
+    }
+    const out = { ...effect };
+    if (out.type === 'health' && !out.source) out.source = 'calamity';
+    return out;
+}
+
+function stillMeaningful(state, effect) {
+    switch (effect.type) {
+        case 'item.use':
+        case 'item.damage':
+        case 'item.lose':
+            return findItemIndex(state, effect.key) !== -1;
+        case 'item.add':
+            return state.sheet.inventory.length < INVENTORY_SLOTS;
+        case 'npc.disposition':
+            return Boolean(state.npcs?.[effect.npc]?.alive);
+        case 'npc.kill':
+            return Boolean(state.npcs?.[effect.npc]?.alive);
+        case 'fact.reveal':
+            return !(state.revealedFacts || []).includes(effect.id);
+        case 'doom':
+            if (effect.value < 0) return state.clocks?.extra?.timeCritAct !== state.act && state.clocks.doom.now > 0;
+            return true;
+        case 'scene.move':
+            return state.scene?.location !== effect.location;
+        default:
+            return true;
+    }
+}
+
+/**
+ * Turns a list of sealed effects into concrete ones, simulating on a copy.
+ * Calamity markers become their card's effects, Health 0 spends a Second
+ * Wind (and leaves a Scar) when one is left, a heavy hit leaves the hero
+ * Wounded, and effects with nothing left to act on are dropped.
+ * @returns {{effects: object[], events: {type: string, data: object}[], state: object, killedBy: string|null}}
+ */
+export function resolveEffects(state, list, ctx) {
+    const draft = clone(state);
+    const effects = [];
+    const events = [];
+    let killedBy = null;
+
+    const commit = effect => {
+        if (!stillMeaningful(draft, effect)) return;
+        const before = draft.sheet.health.now;
+        applyEffect(draft, effect);
+        effects.push(effect);
+        if (effect.type !== 'health' || effect.value >= 0) return;
+        const lost = before - draft.sheet.health.now;
+        if (lost > 0 && lost * 4 >= draft.sheet.health.max && draft.sheet.health.now > 0) {
+            const wounded = { type: 'status.add', id: 'wounded' };
+            applyEffect(draft, wounded);
+            effects.push(wounded);
+        }
+        if (draft.sheet.health.now === 0) {
+            const source = effect.source || 'physical';
+            if (draft.sheet.secondWinds > 0 && !ctx.noSecondWind) {
+                const group = scarGroupFor(source, ctx);
+                const spend = { type: 'secondWind.spend', source };
+                const scar = { type: 'scar.add', group, source };
+                applyEffect(draft, spend);
+                applyEffect(draft, scar);
+                effects.push(spend, scar);
+                events.push({ type: 'secondwind.spent', data: { source, group, left: draft.sheet.secondWinds } });
+            } else {
+                killedBy = source;
+            }
+        }
+    };
+
+    for (const effect of list) {
+        if (effect.type === 'calamity') {
+            const card = drawCalamity(draft, effect, ctx);
+            if (!card) continue;
+            const extra = ensureExtra(draft);
+            extra.calamitiesUsed = [...(extra.calamitiesUsed || []), card.id];
+            events.push({
+                type: 'calamity.drawn',
+                data: { cardId: card.id, slot: effect.slot, stake: card.stake, title: card.title, mustDepict: card.mustDepict || '' },
+            });
+            for (const cardEffect of card.effects || []) {
+                const concrete = concreteCardEffect(draft, cardEffect);
+                if (concrete && concrete.type !== 'calamity') commit(concrete);
+            }
+            continue;
+        }
+        commit({ ...effect });
+    }
+    return { effects, events, state: draft, killedBy };
+}
+
+/**
+ * Next-check statuses used by this check: they were in the sealed target,
+ * so they go before the outcome effects (which may add fresh ones).
+ */
+export function consumedStatusEffects(state, skill) {
+    const out = [];
+    for (const status of state.sheet.statuses) {
+        const definition = STATUSES[status.id];
+        if (!definition?.nextCheck) continue;
+        const appliesToSkill = !definition.modifiers?.length
+            || definition.modifiers.some(modifier => modifier.all || modifier.skills?.includes(skill));
+        if (appliesToSkill) out.push({ type: 'status.remove', id: status.id });
+    }
+    return out;
+}
+
+/**
+ * End-of-turn ticks: bleeding and poison damage, timed statuses running out
+ * and overtime Doom once the act has gone past its turn budget.
+ * @param {object} state state after the outcome effects
+ * @param {{tierId: string, lengthId: string}} ctx
+ */
+export function turnTickEffects(state, ctx) {
+    const out = [];
+    for (const status of state.sheet.statuses) {
+        const definition = STATUSES[status.id];
+        if (definition?.tick?.health) out.push({ type: 'health', value: definition.tick.health, source: status.id });
+    }
+    for (const status of state.sheet.statuses) {
+        const definition = STATUSES[status.id];
+        if (definition?.turns && state.turn - status.since + 1 >= definition.turns) {
+            out.push({ type: 'status.remove', id: status.id });
+        }
+    }
+    const tier = TIERS[ctx.tierId];
+    const length = LENGTHS[ctx.lengthId];
+    const actTurn = (state.clocks?.extra?.actTurns || 0) + 1;
+    const over = actTurn - length.actBudget;
+    if (over > 0 && over % tier.overtimeDoomEvery === 0) out.push({ type: 'doom', value: 1, source: 'overtime' });
+    return out;
+}
+
+/**
+ * Whether this turn already runs past the act's turn budget (a failure then
+ * also costs one Doom, sealed when the choices are offered).
+ */
+export function isOverBudget(state, lengthId) {
+    const actTurn = (state.clocks?.extra?.actTurns || 0) + 1;
+    return actTurn > LENGTHS[lengthId].actBudget;
+}
