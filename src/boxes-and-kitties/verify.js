@@ -3,6 +3,7 @@
 // template. A critical failure or a death is never allowed to soften.
 
 import { NARRATION_LIMITS } from './prompts/narration-format.js';
+import { avatarMetaTalk, avatarRescues } from './rules/gm-avatar.js';
 
 const PROMPT_ECHO = /\b(?:rules of the table|rules core|authoritative_roll|player_spoken_dialogue|chosen_action|battle_round_outcome)\b|<\/?data\b|^\s*(?:system|assistant|user)\s*:/im;
 const PROMPT_ECHO_CAPS = /\b(?:RULING|MUST SHOW|MUST DEPICT)\b/;
@@ -43,6 +44,11 @@ export function verifyNarration(parsed, ctx = {}) {
     if (parsed?.flags?.includes('dead-speaker')) errors.push('dead-speaker');
     if (ctx.bad && SOFTENING.some(pattern => pattern.test(text))) errors.push('softened');
     if (ctx.death && DEATH_DENIAL.some(pattern => pattern.test(text))) errors.push('death-denied');
+    if (ctx.avatar?.id) {
+        const said = (parsed?.lines ?? []).filter(line => line.tag === 'say' && line.speaker === ctx.avatar.id);
+        if (said.some(line => avatarMetaTalk(line.text))) errors.push('avatar-meta');
+        if (ctx.bad && avatarRescues(text, ctx.avatar.name)) errors.push('avatar-rescue');
+    }
     for (const phrase of ctx.gm?.voiceSheet?.tabooPhrases ?? []) {
         if (phrase && text.toLowerCase().includes(String(phrase).toLowerCase())) advisories.push('taboo-phrase');
     }
@@ -60,6 +66,8 @@ const HINTS = {
     'dead-speaker': 'A dead character cannot speak. Remove every line they say.',
     softened: 'The RULING is a failure. Show it failing on the page, with its full cost. No last-second escape, no lucky save.',
     'death-denied': 'The player character dies in this scene and stays dead. Show the death plainly. Nobody saves them.',
+    'avatar-meta': 'The Game Master\'s character talks like a person in the story. No numbers, odds, skill names or rules in their lines.',
+    'avatar-rescue': 'The RULING is a failure. The Game Master\'s character does not save the player character or undo the result.',
     'no-epitaph': 'End with one line that starts @epitaph: and holds a single short sentence.',
 };
 

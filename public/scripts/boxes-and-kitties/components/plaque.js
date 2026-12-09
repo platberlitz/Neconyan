@@ -1,6 +1,8 @@
 import { h, icon } from '../ui.js';
 import { oddsLine, riskLabel, riskPips, skillIcon, skillLabel, stakesLine } from '../shared/labels.js';
 
+const ASSIST_NOTE = 'Uses one help from your Game Master';
+
 export function seal(choice) {
     const pips = h('span', { class: 'bk-pips', 'aria-hidden': 'true' });
     const count = riskPips(choice.risk);
@@ -15,11 +17,12 @@ export function seal(choice) {
 
 export function plaque(choice, { state = 'rest', onChoose } = {}) {
     const deadly = choice.risk === 'deadly';
+    const assist = choice.kind === 'assist';
     const node = h('button', {
         type: 'button',
         class: 'bk-plaque',
-        dataset: { bkRisk: choice.risk || 'low', bkState: state, choiceId: choice.id },
-        'aria-label': [choice.text, oddsLine(choice), stakesLine(choice), riskLabel(choice.risk)].join('. '),
+        dataset: { bkRisk: choice.risk || 'low', bkState: state, bkKind: choice.kind || 'act', choiceId: choice.id },
+        'aria-label': [choice.text, oddsLine(choice), stakesLine(choice), riskLabel(choice.risk), assist ? ASSIST_NOTE : ''].filter(Boolean).join('. '),
         disabled: state !== 'rest',
         onclick: () => onChoose?.(choice),
     }, [
@@ -30,6 +33,7 @@ export function plaque(choice, { state = 'rest', onChoose } = {}) {
             deadly ? h('span', { class: 'bk-deadly', text: 'Deadly' }) : null,
         ]),
         h('span', { class: 'bk-stakes', text: stakesLine(choice) }),
+        assist ? h('span', { class: 'bk-assist-tag', text: ASSIST_NOTE }) : null,
         state === 'locked' ? h('span', { class: 'bk-locked', text: 'Locked' }) : null,
     ]);
     node.title = `${skillLabel(choice.skill)}: ${riskLabel(choice.risk)}`;

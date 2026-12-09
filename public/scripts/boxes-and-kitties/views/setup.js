@@ -44,6 +44,7 @@ export function renderSetup({ overview, rules, settings, kittyless = false, api 
         archetype: 'scout',
         name: '',
         accepted: false,
+        gmInStory: false,
     };
 
     const error = h('p', { class: 'bk-error', role: 'alert', hidden: true });
@@ -52,13 +53,14 @@ export function renderSetup({ overview, rules, settings, kittyless = false, api 
     const begin = button('Begin', { variant: 'menu', iconName: 'fa-dice-d20', className: 'bk-begin', disabled: true });
 
     function refreshTerms() {
-        terms.replaceChildren(
+        terms.replaceChildren(...[
             h('li', { text: `Scenario: ${scenario?.title || 'None available'}` }),
             h('li', { text: `Difficulty: ${tierLabel(draft.tier, { kittyless })}` }),
             h('li', { text: `Length: ${lengthLabel(draft.length)}` }),
             h('li', { text: `Game Master: ${picker.current()?.displayName || 'the house Game Master'}` }),
+            draft.gmInStory ? h('li', { text: 'Your Game Master travels with you and can fall like anyone else.' }) : null,
             h('li', { text: 'Every roll is final. Rerolls follow the difficulty you chose.' }),
-        );
+        ].filter(Boolean));
     }
 
     function refreshBegin() {
@@ -90,6 +92,23 @@ export function renderSetup({ overview, rules, settings, kittyless = false, api 
         },
     });
 
+    const inStory = h('input', {
+        type: 'checkbox',
+        id: 'bk-setup-gm-story',
+        class: 'bk-accept-box',
+        onchange: event => {
+            draft.gmInStory = event.target.checked;
+            refreshTerms();
+        },
+    });
+    const inStoryField = h('div', { class: 'bk-gm-story' }, [
+        h('label', { class: 'bk-accept', for: 'bk-setup-gm-story' }, [
+            inStory,
+            h('span', { text: 'Put your Game Master in the story' }),
+        ]),
+        h('p', { class: 'bk-quiet bk-gm-story-note', text: 'They walk beside you and can lend a hand a few times. They get hurt, and they can die. They know only what you know.' }),
+    ]);
+
     const archetypes = ordered(rules?.archetypes, ARCHETYPE_ORDER).map(id => ({ id, label: rules.archetypes[id]?.label || id }));
     const tiers = ordered(rules?.tiers, TIER_ORDER).map(id => ({ id, label: tierLabel(id, { kittyless }), note: tierNote(id) }));
     const lengths = ordered(rules?.lengths, LENGTH_ORDER).map(id => ({ id, label: lengthLabel(id) }));
@@ -106,6 +125,7 @@ export function renderSetup({ overview, rules, settings, kittyless = false, api 
                 character: { name: draft.name.trim().slice(0, 200), archetype: draft.archetype },
                 accept: true,
                 ...(picker.current() ? { gm: picker.current().id } : {}),
+                ...(draft.gmInStory ? { gmInStory: true } : {}),
             });
         } catch (failure) {
             error.textContent = failure?.message || 'The campaign could not begin. Try again.';
@@ -135,6 +155,7 @@ export function renderSetup({ overview, rules, settings, kittyless = false, api 
             sectionTitle('Scenario'),
             scenarioCard,
             picker.element,
+            inStoryField,
             sectionTitle('Who are you playing?'),
             h('label', { class: 'bk-field', for: 'bk-setup-name' }, [h('span', { class: 'bk-field-label', text: 'Name' }), nameInput]),
             choiceGroup('archetype', 'Archetype', archetypes, draft.archetype, id => { draft.archetype = id; }),

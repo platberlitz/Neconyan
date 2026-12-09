@@ -10,6 +10,7 @@ import { LANTERN_BELOW_SCENARIO, LANTERN_BELOW_WORLD } from './content/the-lante
 import { createJobRunner } from './jobs.js';
 import { rulesPromptTerms } from './prompts/rules-core.js';
 import { beginEvents, battleSummaryLine } from './rules/battle-flow.js';
+import { createAvatar } from './rules/gm-avatar.js';
 import { canonicalJson, clone, sha256Hex } from './rules/canonical.js';
 import { buildCharacter, CharacterError } from './rules/character.js';
 import { JOB_ATTEMPTS, MAX_ACTIVE_CAMPAIGNS, SPEECH_MAX_CHARS } from './rules/constants.js';
@@ -627,12 +628,15 @@ export async function beginCampaign(accountRoot, body) {
     }
     const genre = genreFor(entry.scenario.genre);
     const signatureId = genre.mechanics?.signatureRule ?? 'none';
-    const companion = body.companion ?? null;
+    let companion = body.companion ?? null;
     if (companion !== null && !GM_MEMBER_IDS.includes(companion)) {
         throw new StoreError(400, 'bad_companion', 'Choose Beau or Bella to join you, or no one.');
     }
     const powers = freezePowers(clampPowerSheet(body.powers ?? null, budgetFor(tierId), { genreId: entry.scenario.genre }));
     const gmPack = await gmPackFor(root, body.gm ?? DEFAULT_GM_ID);
+    const inStory = body.gmInStory === true;
+    // A house GM in the story also fights beside you; its fall in battle is its death in the story.
+    if (inStory && companion === null && GM_MEMBER_IDS.includes(gmPack.id)) companion = gmPack.id;
     const at = now();
     return withLock(accountLockKey(root), async () => {
         const register = readRegister(root) ?? emptyRegister();
@@ -650,7 +654,7 @@ export async function beginCampaign(accountRoot, body) {
             signature: signatureId,
             content: clone(entry.scenario.content),
             scenario: { id: entry.scenario.id, source: entry.scenario.source, hash: scenarioHash(entry.scenario) },
-            gm: gmSnapshot(gmPack, { asNpc: Boolean(companion), companion }),
+            gm: gmSnapshot(gmPack, { asNpc: inStory, companion }),
             battleRules: battleTerms(),
             powersHash: powers.hash,
             persona: null,
@@ -670,6 +674,7 @@ export async function beginCampaign(accountRoot, body) {
             const loaded = { dir: created.dir, campaign: created.campaign, state: created.state };
             const game = gameFor(loaded, world, at);
             const joined = beginEvents(created.state, game, { powers: body.powers ?? null, companion });
+            if (inStory) joined.push({ type: 'avatar.joined', turn: 0, data: { avatar: createAvatar(frozen.gm, { tierId }) } });
             const opening = tm.openingEvents(tm.applyPreview(created.state, joined, at), game);
             const state = commitEvents(root, created.id, created.state, [...joined, ...opening], { at, campaign: created.campaign });
             ensureOpeningJob(root, created.id);

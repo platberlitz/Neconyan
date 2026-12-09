@@ -77,7 +77,8 @@ function dropNumberSentences(text, flags) {
  * Parses model output into typed lines.
  * @param {string} text
  * @param {{speakers?: Record<string, {alive?: boolean}>, kaomoji?: 'none'|'sparing'|'frequent',
- *   asidesPerTurn?: number, maxChars?: number, epilogue?: boolean}} [options]
+ *   asidesPerTurn?: number, maxChars?: number, epilogue?: boolean,
+ *   aliases?: Record<string, string>, silenced?: string[]}} [options]
  * @returns {{lines: {tag: string, speaker?: string, expression?: string, text: string}[], epitaph: string|null, flags: string[], ok: boolean, chars: number}}
  */
 export function parseNarration(text, options = {}) {
@@ -87,6 +88,8 @@ export function parseNarration(text, options = {}) {
         asidesPerTurn = NARRATION_LIMITS.asidesPerTurn,
         maxChars = NARRATION_LIMITS.maxChars,
         epilogue = false,
+        aliases = {},
+        silenced = [],
     } = options;
     const flags = [];
     const stripped = stripReasoning(text);
@@ -118,9 +121,14 @@ export function parseNarration(text, options = {}) {
         }
         if (tag === 'say') {
             const say = head.match(SAY_HEAD);
-            const speaker = say ? say[1].toLowerCase() : '';
+            const named = say ? say[1].toLowerCase() : '';
+            const speaker = Object.hasOwn(aliases, named) ? aliases[named] : named;
             if (speaker === 'pc') {
                 flags.push('pc-say');
+                continue;
+            }
+            if (silenced.includes(speaker)) {
+                flags.push('silenced-speaker');
                 continue;
             }
             const known = Object.hasOwn(speakers, speaker) ? speakers[speaker] : null;

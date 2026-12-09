@@ -70,6 +70,8 @@ export function narrativeModule({ id, maxTokens, task, epilogue = false }) {
                 kaomoji: ctx.gm?.voiceSheet?.kaomoji ?? 'sparing',
                 asidesPerTurn: Math.min(NARRATION_LIMITS.asidesPerTurn, ctx.gm?.voiceSheet?.asides?.maxPerTurn ?? 1),
                 epilogue,
+                aliases: ctx.speakerAliases ?? {},
+                silenced: ctx.silenced ?? [],
             });
             if (!parsed.ok) throw new StepParseError(['no-narrate']);
             return parsed;

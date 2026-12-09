@@ -2,6 +2,7 @@
 // nothing. Only what is on screen or already revealed reaches a prompt;
 // sealed facts and cast the hero has not met stay out.
 
+import { GM_AVATAR_ALIAS, avatarKnows } from '../rules/gm-avatar.js';
 import { OUTCOMES } from '../rules/outcome.js';
 import { ARCHETYPES, STATUSES } from '../rules/tables/v1.js';
 import { plainNarration } from './narration-format.js';
@@ -89,6 +90,13 @@ export function mustShowFor(state, world) {
         const line = effectLine(effect, { world, state });
         if (line && !lines.includes(line)) lines.push(line);
     }
+    const avatar = state?.avatar;
+    const turn = current.avatar;
+    if (avatar && turn) {
+        if (turn.dead) lines.push(`${avatar.name} dies in this scene and stays dead.`);
+        else if (turn.harm) lines.push(`${avatar.name} is hurt helping.`);
+        if (turn.assisted) lines.push(`${avatar.name} helps with this attempt, and the result above already counts that help.`);
+    }
     if (isDeath(state)) lines.push('The player character dies in this scene and stays dead.');
     return lines;
 }
@@ -128,7 +136,35 @@ export function speakersFor(state, world) {
         speakers[id] = { alive: npc?.alive !== false };
         names[id] = cast.get(id)?.name ?? npc?.name ?? humanise(id);
     }
+    const avatar = state?.avatar;
+    if (avatar?.id) {
+        speakers[avatar.id] = { alive: avatar.alive !== false };
+        names[avatar.id] = avatar.name;
+    }
     return { speakers, names };
+}
+
+/** Speaker rules for the GM's own character: alias, and silence once fallen. */
+export function avatarSpeech(state) {
+    const avatar = state?.avatar;
+    if (!avatar?.id) return { avatar: null, speakerAliases: {}, silenced: [] };
+    return {
+        avatar: { id: avatar.id, name: avatar.name, alive: avatar.alive !== false },
+        speakerAliases: { [GM_AVATAR_ALIAS]: avatar.id },
+        silenced: avatar.alive === false || state?.mode === 'battle' ? [avatar.id] : [],
+    };
+}
+
+function avatarText(state, world) {
+    const avatar = state?.avatar;
+    if (!avatar) return '';
+    if (avatar.alive === false) return `The Game Master's character, ${avatar.name}, is dead. ${avatar.name} does not speak or act.`;
+    const known = avatarKnows(state, world).map(fact => fact.text).filter(Boolean).slice(-6);
+    return [
+        `The Game Master's character: ${avatar.name} (speaker id ${avatar.id}), travelling with the player character.`,
+        `${avatar.name} knows only what the player character has seen or learned${known.length ? `: ${known.join(' ')}` : '.'}`,
+        `${avatar.name} helps only when the RULING says so, and never changes an outcome.`,
+    ].join('\n');
 }
 
 function sceneText(state, world) {
@@ -145,6 +181,8 @@ function sceneText(state, world) {
     lines.push(present.length ? `Present: ${present.join('; ')}` : 'Present: nobody else');
     const facts = (state?.revealedFacts ?? []).map(id => factText(world, id)).filter(Boolean);
     if (facts.length) lines.push(`Known so far: ${facts.slice(-6).join(' ')}`);
+    const avatar = avatarText(state, world);
+    if (avatar) lines.push(avatar);
     return lines.join('\n');
 }
 
@@ -172,6 +210,7 @@ export function baseContext({ campaign, world, state, persona = null, gm = null 
         gm,
         speakers,
         names,
+        ...avatarSpeech(state),
         history: {
             summary: state?.summary?.text ?? '',
             recent: recentTurns(state, names),

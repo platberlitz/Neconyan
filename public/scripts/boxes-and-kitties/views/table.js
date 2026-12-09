@@ -428,9 +428,26 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
         choicesBox.append(actBreak);
     }
 
+    function avatarPanel(avatar) {
+        const name = String(avatar.name || gmName(gm));
+        const rows = avatar.alive
+            ? [
+                h('li', { text: `Health ${avatar.health.now} of ${avatar.health.max}` }),
+                h('li', { text: avatar.assist.max ? `Help left: ${avatar.assist.left} of ${avatar.assist.max}` : 'Cannot help on this difficulty' }),
+            ]
+            : [h('li', { text: 'Fallen. They will not return.' })];
+        return h('section', { class: 'bk-avatar', 'aria-label': 'Your Game Master in the story', dataset: { bkAlive: String(Boolean(avatar.alive)) } }, [
+            sectionTitle('Beside you'),
+            h('strong', { class: 'bk-avatar-name', text: name, 'data-i18n-ignore': 'true' }),
+            h('ul', { class: 'bk-avatar-stats' }, rows),
+        ]);
+    }
+
     function renderSide() {
         clear(sheetHolder);
         sheetHolder.append(sheetPanel(view, { kittyless }));
+        const avatar = view.state.avatar;
+        if (avatar) sheetHolder.append(avatarPanel(avatar));
         clear(journal);
         const entries = Array.isArray(view.state.journal) ? view.state.journal : [];
         const facts = Array.isArray(view.state.revealedFacts) ? view.state.revealedFacts : [];

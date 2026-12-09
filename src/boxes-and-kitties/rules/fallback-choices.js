@@ -7,6 +7,7 @@ import { isOverBudget } from './effects.js';
 import { actFor, finaleBand } from './arc.js';
 import { skillRating } from './character.js';
 import { intentKey, sealChoice, validateChoice, validateChoiceSet } from './stakes.js';
+import { assistAvailable, assistProposal } from './gm-avatar.js';
 import { signatureFor } from './signature.js';
 import { CONSUMABLES, GENERIC_SKILL_LINES, SKILLS, STATUSES } from './tables/v1.js';
 
@@ -47,7 +48,8 @@ function proposalFrom(line, extra = {}) {
 }
 
 function shapeKey(choice) {
-    return `${intentKey(choice)}|${[...choice.stakes].sort().join('+')}`;
+    const assist = choice.kind === 'assist' ? '|assist' : '';
+    return `${intentKey(choice)}|${[...(choice.stakes || [])].sort().join('+')}${assist}`;
 }
 
 /**
@@ -131,7 +133,7 @@ function progressLines(band = 'standard') {
  */
 export function proposeChoices(state, world, ctx) {
     const burned = ctx.burnedIntents ?? burnedIntents(state);
-    const validation = { state, world, tierId: ctx.tierId };
+    const validation = { state, world, tierId: ctx.tierId, assistAvailable: assistAvailable(state) };
     const usable = proposal => validateChoice(proposal, validation).length === 0 && !burned.has(intentKey(proposal));
     const recent = recentlyChosenTexts(state);
     const location = (world.sealed?.locations ?? []).find(entry => entry.id === state.scene?.location);
@@ -208,6 +210,14 @@ export function proposeChoices(state, world, ctx) {
             text: `Take a moment to use the ${String(item.name || 'item').toLowerCase()}`.slice(0, 140),
         });
         if (usable(useItem) && !shapes.has(shapeKey(useItem))) picked.push(useItem);
+    }
+
+    const special = picked.some(choice => ['assist', 'use-item', 'fate'].includes(choice.kind || 'act'));
+    const base = picked.find(choice => choice.reward.includes('progress'));
+    if (validation.assistAvailable && !special && base && picked.length < 5) {
+        const assist = assistProposal(base, state.avatar);
+        const set = [...picked, assist];
+        if (usable(assist) && validateChoiceSet(set, { tierId: ctx.tierId }).length === 0) picked.push(assist);
     }
     return picked;
 }

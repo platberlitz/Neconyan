@@ -47,7 +47,8 @@ export function intentKey(choice) {
 }
 
 function sameShapeKey(choice) {
-    return `${intentKey(choice)}|${[...(choice.stakes || [])].sort().join('+')}`;
+    const assist = choice.kind === 'assist' ? '|assist' : '';
+    return `${intentKey(choice)}|${[...(choice.stakes || [])].sort().join('+')}${assist}`;
 }
 
 export function harmAmount(risk, critical, tierId) {
@@ -284,6 +285,7 @@ export function sealChoice(choice, ctx) {
 
 function presentLivingNpc(state, npcId) {
     if (!npcId) return false;
+    if (state.avatar && npcId === state.avatar.id) return Boolean(state.avatar.alive) && state.mode !== 'battle';
     const npc = state.npcs?.[npcId];
     return Boolean(npc?.alive) && (state.scene?.npcsPresent || []).includes(npcId);
 }

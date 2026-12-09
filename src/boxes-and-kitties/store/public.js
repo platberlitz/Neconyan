@@ -290,7 +290,21 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
             battles: (state.battles ?? []).map(publicBattleSummary),
             party: publicParty(state.party),
             powers: publicPowers(state.powers),
+            avatar: publicAvatar(state.avatar),
         },
+    };
+}
+
+// The GM's character as the player sees it: never its skills or what it knows.
+function publicAvatar(avatar) {
+    if (!avatar?.id) return null;
+    return {
+        id: avatar.id,
+        name: text(avatar.name),
+        role: avatar.role ?? 'companion',
+        health: { now: avatar.health?.now ?? 0, max: avatar.health?.max ?? 0 },
+        alive: avatar.alive !== false,
+        assist: { left: avatar.assist?.left ?? 0, max: avatar.assist?.max ?? 0 },
     };
 }
 

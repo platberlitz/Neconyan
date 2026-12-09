@@ -1,0 +1,89 @@
+/* global document */
+import { expect } from '@playwright/test';
+import { test } from './neconyan-conversation-durable-fixture.js';
+import { ROOT, beginCampaign, layoutProblems, openAccount, openMode, press, screenshot, tableState } from './boxes-and-kitties-e2e-helpers.js';
+
+// The Game Master in the story: an opt-in companion with visible health and a
+// small, never-refilled number of helps. Spending one is an ordinary choice.
+
+test.describe.configure({ mode: 'serial' });
+
+function avatarPanel(page) {
+    return page.evaluate(() => {
+        const panel = document.querySelector('#bk-root .bk-avatar');
+        if (!panel) return null;
+        return {
+            alive: panel.dataset.bkAlive,
+            name: panel.querySelector('.bk-avatar-name')?.textContent || '',
+            stats: [...panel.querySelectorAll('.bk-avatar-stats li')].map(item => item.textContent),
+        };
+    });
+}
+
+async function showSheet(page, phone) {
+    if (!phone) return;
+    await press(page, page.locator(`${ROOT} .bk-tab[data-bk-tab='sheet']`), phone);
+}
+
+async function showStory(page, phone) {
+    if (!phone) return;
+    await press(page, page.locator(`${ROOT} .bk-tab[data-bk-tab='story']`), phone);
+}
+
+for (const device of ['phone', 'desktop']) {
+    test(`Bella walks beside you on ${device}`, async ({ app }, info) => {
+        test.setTimeout(180000);
+        const phone = device === 'phone';
+        const { page } = await openAccount(app, { phone });
+        await openMode(page);
+
+        await beginCampaign(page, {
+            phone,
+            gm: 'bella',
+            tier: 'housecat',
+            length: 'short',
+            beforeBegin: async () => {
+                const box = page.locator(`${ROOT} #bk-setup-gm-story`);
+                await expect(box).not.toBeChecked();
+                await expect(page.locator(`${ROOT} .bk-gm-story-note`)).toContainText('they can die');
+                await box.scrollIntoViewIfNeeded();
+                await press(page, page.locator(`${ROOT} .bk-gm-story label`), phone);
+                await expect(box).toBeChecked();
+                await expect(page.locator(`${ROOT} .bk-terms`)).toContainText('can fall like anyone else');
+                expect(await layoutProblems(page)).toEqual([]);
+                await screenshot(page, info, `${device}-gm-story-setup`);
+            },
+        });
+
+        await showSheet(page, phone);
+        await expect.poll(() => avatarPanel(page)).toEqual({ alive: 'true', name: 'Bella', stats: ['Health 18 of 18', 'Help left: 3 of 3'] });
+        await page.locator(`${ROOT} .bk-avatar`).scrollIntoViewIfNeeded();
+        expect(await layoutProblems(page)).toEqual([]);
+        await screenshot(page, info, `${device}-gm-story-sheet`);
+
+        await showStory(page, phone);
+        const assist = page.locator(`${ROOT} .bk-plaque[data-bk-kind='assist']`);
+        await expect(assist).toHaveCount(1);
+        await expect(assist.locator('.bk-assist-tag')).toHaveText('Uses one help from your Game Master');
+        await expect(assist).toContainText('Bella');
+        await assist.scrollIntoViewIfNeeded();
+        await screenshot(page, info, `${device}-gm-story-assist`);
+
+        await press(page, assist, phone);
+        if (await assist.getAttribute('data-bk-confirm') === 'true') await press(page, assist, phone);
+        await expect.poll(async () => (await tableState(page)).phase, { timeout: 30000 }).not.toBe('narrating');
+
+        await showSheet(page, phone);
+        await expect.poll(async () => (await avatarPanel(page))?.stats?.[1]).toBe('Help left: 2 of 3');
+        expect(await layoutProblems(page)).toEqual([]);
+    });
+}
+
+test('the Game Master stays behind the screen unless asked', async ({ app }) => {
+    test.setTimeout(120000);
+    const { page } = await openAccount(app, { phone: false });
+    await openMode(page);
+    await beginCampaign(page, { phone: false, tier: 'housecat', length: 'short' });
+    expect(await avatarPanel(page)).toBeNull();
+    await expect(page.locator(`${ROOT} .bk-plaque[data-bk-kind='assist']`)).toHaveCount(0);
+});

@@ -34,7 +34,21 @@ function ensureShape(state) {
     state.battles ??= [];
     state.party ??= emptyParty();
     state.powers ??= null;
+    state.avatar ??= null;
     return state;
+}
+
+function avatarLearns(state) {
+    if (state.avatar?.alive) {
+        state.avatar.knows = [...new Set([...state.avatar.knows, ...(state.revealedFacts ?? [])])];
+    }
+}
+
+function avatarDies(state, turn) {
+    if (!state.avatar?.alive) return;
+    state.avatar.alive = false;
+    state.avatar.health.now = 0;
+    state.avatar.diedOnTurn = turn ?? state.turn;
 }
 
 function leaveParty(state, memberId) {
@@ -136,6 +150,28 @@ const HANDLERS = {
         }
         if (state.current && data.stage !== 'advance') {
             state.current.effects.push(...clone(data.effects ?? []));
+        }
+        avatarLearns(state);
+        return state;
+    },
+    'avatar.joined'(state, data) {
+        state.avatar = clone(data.avatar);
+        avatarLearns(state);
+        return state;
+    },
+    'avatar.assisted'(state, data) {
+        if (!state.avatar) return state;
+        state.avatar.assist.left = Math.max(0, Math.min(state.avatar.assist.left, Number(data.left) || 0));
+        if (state.current) state.current.avatar = { ...(state.current.avatar ?? {}), assisted: true };
+        return state;
+    },
+    'avatar.harmed'(state, data) {
+        if (!state.avatar?.alive) return state;
+        state.avatar.health.now = Math.max(0, Math.min(state.avatar.health.now, Number(data.now) || 0));
+        if (state.current) state.current.avatar = { ...(state.current.avatar ?? {}), harm: Number(data.amount) || 0 };
+        if (state.avatar.health.now === 0 || data.alive === false) {
+            avatarDies(state, data.turn);
+            if (state.current) state.current.avatar.dead = true;
         }
         return state;
     },
@@ -255,6 +291,7 @@ const HANDLERS = {
     },
     'ally.died'(state, data) {
         const member = leaveParty(state, data.memberId);
+        if (member?.gm && member.gm === state.avatar?.gmId) avatarDies(state, data.turn);
         if (member && !state.party.fallen.some(entry => entry.id === data.memberId)) {
             state.party.fallen.push({
                 id: member.id,

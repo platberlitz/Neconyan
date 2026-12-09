@@ -17,6 +17,7 @@ import {
 } from './arc.js';
 import { evaluateEnding, causeText, pickEnding } from './endings.js';
 import { buildFallbackChoices, buildFinaleChoices, burnedIntents } from './fallback-choices.js';
+import { avatarEvents } from './gm-avatar.js';
 import { SKILLS, TIERS } from './tables/v1.js';
 import { genreFor } from '../content/genres.js';
 import {
@@ -158,6 +159,7 @@ function rulingFrom(current, choice) {
             outcome: current.outcome,
         }) : null,
         effects: current.effects ?? [],
+        ...(current.avatar ? { avatar: { ...current.avatar } } : {}),
     };
 }
 
@@ -251,6 +253,7 @@ export function choose(state, game, body = {}) {
         ...calamities.map(entry => event('calamity.drawn', state.turn, entry.data)),
         event('effects.applied', state.turn, { effects, stage: 'outcome' }),
         ...winds.map(entry => event('secondwind.spent', state.turn, entry.data)),
+        ...avatarEvents(state, choice, { outcome, tierId: game.tierId, turn: state.turn }),
     ];
 
     let after = applyPreview(state, events, game.at);
@@ -295,6 +298,12 @@ export function templateNarration(state) {
         default: break;
     }
     if (current.calamity?.title) parts.push(`${current.calamity.title}.`);
+    if (current.avatar && state.avatar) {
+        const name = state.avatar.name;
+        if (current.avatar.dead) parts.push(`${name} falls and does not get up again.`);
+        else if (current.avatar.harm) parts.push(`${name} is hurt in the attempt.`);
+        else if (current.avatar.assisted) parts.push(`${name} lends a hand.`);
+    }
     if (current.spoken) parts.push(`You say: '${current.spoken}'`);
     return parts.join(' ');
 }
