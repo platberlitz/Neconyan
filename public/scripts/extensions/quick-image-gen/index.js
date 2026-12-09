@@ -162,9 +162,12 @@ import {
     buildNovelAIProxyRequestUrl,
     buildCivitaiWorkflowBody,
     createHostedProviderDeadline,
+    describeCivitaiSupportedEcosystems,
+    describeCivitaiSupportedUrnPrefixes,
     extractCivitaiFailureReason,
     fetchCivitaiOutput,
     findEmbeddedPngRange,
+    getCivitaiModelProblem,
     getCivitaiWorkflowImageUrls,
     getRetryAfterMs,
     HOSTED_PROVIDER_IDS,
@@ -976,6 +979,10 @@ function getProviderKeyValue(s = getSettings(), provider = s?.provider) {
     return field ? String(s?.[field] || "").trim() : "";
 }
 
+function getCivitaiEcosystemHint() {
+    return `Supported ecosystems: ${describeCivitaiSupportedEcosystems()}. Pony and Illustrious checkpoints count as SDXL. The URN must start with ${describeCivitaiSupportedUrnPrefixes()}`;
+}
+
 function collectQigStatus(s = getSettings()) {
     const items = [];
     const warnings = [];
@@ -1009,6 +1016,8 @@ function collectQigStatus(s = getSettings()) {
     if (s.provider === "local" && !String(s.localUrl || "").trim()) {
         warnings.push("Local server URL is not set. Open More settings → Image Provider & Output to configure it.");
     }
+    const civitaiModelProblem = s.provider === "civitai" ? getCivitaiModelProblem(s.civitaiModel) : "";
+    if (civitaiModelProblem) warnings.push(civitaiModelProblem);
     if (s.injectEnabled && !s.autoGenerate) {
         warnings.push("AI-tagged source needs Auto-generate on. Tags will not fire until it is re-enabled.");
     }
@@ -18955,8 +18964,9 @@ function createUI() {
                     <label>CivitAI API Key</label>
                     <input id="qig-civitai-key" type="password" value="${esc(s.civitaiKey)}">
                     <label>Model URN</label>
-                    <input id="qig-civitai-model" type="text" value="${esc(s.civitaiModel)}" placeholder="urn:air:sd1:checkpoint:civitai:4201@130072">
+                    <input id="qig-civitai-model" type="text" value="${esc(s.civitaiModel)}" placeholder="urn:air:sd1:checkpoint:civitai:4201@130072" aria-describedby="qig-civitai-ecosystem-hint">
                     <small>Find this on the model page → API tab → copy the URN</small>
+                    <small id="qig-civitai-ecosystem-hint">${esc(getCivitaiEcosystemHint())}</small>
                     <label>Scheduler</label>
                     <select id="qig-civitai-scheduler">
                         <option value="EulerA" ${s.civitaiScheduler === "EulerA" ? "selected" : ""}>Euler A</option>

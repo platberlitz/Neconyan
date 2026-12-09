@@ -730,6 +730,21 @@ test('PixAI refuses an invalid LoRA weight before paid submission', async () => 
     assert.equal(readArtifact(directories, context.job.id, 'input:quick-image:pixai:bad-lora:queued'), undefined);
 });
 
+test('CivitAI names an unsupported ecosystem and the supported ones before paid submission', async () => {
+    const directories = tempRoot();
+    const context = jobContext(directories);
+    const settings = { provider: 'civitai', civitaiKey: 'civitai-private-key', sampler: 'euler_a', seed: 3,
+        civitaiModel: 'urn:air:mossimage:checkpoint:civitai:3015644@3473330+3378062' };
+    saveImageSettings(directories, settings);
+    await assert.rejects(generateQuickImageGenJobImage(context, { effectId: 'civitai:mossimage', prompt: 'harbour',
+        settingsFingerprint: quickImageGenSettingsFingerprint(settings), wait: async () => {},
+        fetch: async () => assert.fail('CivitAI was called with an unsupported ecosystem') }),
+    { code: 'QIG_INVALID_INPUT', status: 409, message: 'CivitAI ecosystem "mossimage" is not supported. Quick Image Gen supports SD 1.5 (sd1) '
+        + 'and SDXL (sdxl) checkpoints: use a model URN that starts with urn:air:sd1: or urn:air:sdxl:.' });
+    assert.equal(readArtifact(directories, context.job.id, 'input:quick-image:civitai:mossimage:queued'), undefined);
+    assert.notEqual(getJob(directories, context.job.id).recoverability, 'unknown-outcome');
+});
+
 test('unsupported queued model and workflow settings refuse before paid submission', async () => {
     for (const settings of [
         { provider: 'replicate', replicateKey: 'key', replicateModel: 'black-forest-labs/flux-schnell' },

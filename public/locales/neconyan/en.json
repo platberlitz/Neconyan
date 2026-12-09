@@ -10465,6 +10465,7 @@
   "CivitAI API Key": "CivitAI API Key",
   "Model URN": "Model URN",
   "Find this on the model page → API tab → copy the URN": "Find this on the model page → API tab → copy the URN",
+  "Supported ecosystems: ${0}. Pony and Illustrious checkpoints count as SDXL. The URN must start with ${1}": "Supported ecosystems: ${0}. Pony and Illustrious checkpoints count as SDXL. The URN must start with ${1}",
   "Euler A": "Euler A",
   "DPM++ 2M Karras": "DPM++ 2M Karras",
   "DDIM": "DDIM",
