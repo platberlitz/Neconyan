@@ -1,1 +1,0 @@
-Replies rewritten by several **Agents** at once no longer come back with backslashes before every quote, which also broke **Dialogue Colors** and painted each speaker in the wrong colour instead of the one locked in the panel.
