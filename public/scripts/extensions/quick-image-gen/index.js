@@ -151,7 +151,9 @@ import {
     getNanoGptReferenceConstraints,
     getNanoGptStrengthParameter,
     getProviderGenerationCapabilities,
+    getProviderNegativePrompt,
     pollinationsModelRequiresAuth,
+    providerSupportsNegativePrompt,
     registerPollinationsModelMetadata,
     validateReplicateSdxlVersion,
 } from "./lib/provider-capabilities.js";
@@ -2325,6 +2327,8 @@ const PROVIDER_KEYS = {
     proxy: ["proxyUrl", "proxyKey", "proxyModel", "proxyLoras", "proxyFacefix", "proxyExtraInstructions", "proxyRefImages", "proxyTimeout", "proxyComfyMode", "proxyComfyTimeout", "proxyComfyNodeId", "proxyComfyWorkflow"],
     custom: ["customApiUrl", "customApiKey", "customApiAuthType", "customApiAuthName", "customApiModel", "customApiPollUrl", "customApiRefImages"]
 };
+
+const NEGATIVE_PROMPT_HINT = "Things to avoid in the image, for example bad hands, blur, watermarks.";
 
 const PROVIDERS = {
     pollinations: { name: "Pollinations (Free + Paid)", needsKey: false },
@@ -6766,7 +6770,7 @@ async function prepareQigFinalPrompt({
         if (signal?.aborted) throw getAbortError(signal);
         pipelineState = updatePromptPipelineState(pipelineState, {
             positive: dedupePromptTags(contextualApplied.prompt),
-            negative: dedupePromptTags(contextualApplied.negative),
+            negative: dedupePromptTags(getProviderNegativePrompt(settings.provider, contextualApplied.negative)),
             finalPromptEdited: false,
         });
 
@@ -6775,13 +6779,13 @@ async function prepareQigFinalPrompt({
                 pipelineState.positive,
                 pipelineState.negative,
                 signal,
-                { canGoBack: !!settings.useLLMPrompt },
+                { canGoBack: !!settings.useLLMPrompt, provider: settings.provider },
             );
             if (!reviewed) throw getAbortError(signal, "Prompt review cancelled");
             if (reviewed.action === "back" && settings.useLLMPrompt) continue;
             pipelineState = setAuthoritativeFinalPrompt(pipelineState, {
                 positive: reviewed.prompt,
-                negative: reviewed.negative,
+                negative: getProviderNegativePrompt(settings.provider, reviewed.negative),
             });
         }
 
@@ -8154,7 +8158,7 @@ async function materializeReferenceDataUrl(source, signal, maxEncodedBytes = NAN
     return dataUrl;
 }
 
-async function genNanoGPT(prompt, negative, s, signal) {
+async function genNanoGPT(prompt, _negative, s, signal) {
     const model = String(s.nanogptModel || "flux-schnell").trim() || "flux-schnell";
     const metadata = await getNanoGptModelMetadata(model, signal);
     s.__qigNanoGptModelMetadata = metadata;
@@ -8164,7 +8168,7 @@ async function genNanoGPT(prompt, negative, s, signal) {
     const { resolution } = effectiveResolution;
     const body = {
         model,
-        prompt: negative ? `${prompt}\n\nAvoid in the image: ${negative}` : prompt,
+        prompt,
         resolution,
         n: 1,
     };
@@ -12260,6 +12264,15 @@ function commitSuccessfulPrompt(run, {
     }
 }
 
+// Regenerate uses the current provider, so a provider without a negative prompt locks the result editor's box.
+function syncNegativePromptSupport(textarea, provider = getSettings().provider) {
+    if (!textarea) return;
+    const supported = providerSupportsNegativePrompt(provider);
+    textarea.disabled = !supported;
+    if (supported) textarea.removeAttribute("title");
+    else textarea.title = getNegativePromptUnsupportedNote(provider);
+}
+
 function displayImage(entryOrUrl, skipGallery, returnFocusElement = null) {
     const entry = normalizeGenerationEntry(entryOrUrl);
     if (!entry.url) return;
@@ -12320,6 +12333,7 @@ function displayImage(entryOrUrl, skipGallery, returnFocusElement = null) {
         const editorDiv = popup.querySelector(".qig-prompt-editor");
         if (promptTextarea) promptTextarea.value = imagePrompt;
         if (negativeTextarea) negativeTextarea.value = imageNegative;
+        syncNegativePromptSupport(negativeTextarea);
         const sourceLabel = popup.querySelector("#qig-result-prompt-source-label");
         if (sourceLabel) sourceLabel.textContent = imagePromptWasLLM ? "AI-enhanced prompt" : "Direct prompt";
         toggleBtn.onclick = (e) => {
@@ -12490,6 +12504,7 @@ function displayBatchResults(results, returnFocusElement = null) {
         const batchResetBtn = document.getElementById("qig-batch-reset-prompt");
         const batchEditorDiv = popup.querySelector(".qig-prompt-editor");
         const batchSourceLabel = document.getElementById("qig-batch-prompt-source-label");
+        syncNegativePromptSupport(batchNegativeTextarea);
         syncPromptEditor(entries[0]);
         batchToggleBtn.onclick = (e) => {
             e.stopPropagation();
@@ -13048,6 +13063,7 @@ async function showPromptReviewStage({
     result = "",
     prompt = "",
     negative = "",
+    negativeUnsupportedNote = "",
     canGoBack = false,
     signal = null,
 }) {
@@ -13073,7 +13089,8 @@ async function showPromptReviewStage({
                 <label for="qig-review-positive">Positive prompt</label>
                 <textarea id="qig-review-positive" rows="10" spellcheck="false" aria-describedby="qig-review-error"></textarea>
                 <label for="qig-review-negative">Negative prompt</label>
-                <textarea id="qig-review-negative" rows="5" spellcheck="false"></textarea>
+                <textarea id="qig-review-negative" rows="5" spellcheck="false"${negativeUnsupportedNote ? ` disabled aria-describedby="qig-review-negative-note"` : ""}></textarea>
+                ${negativeUnsupportedNote ? `<p id="qig-review-negative-note" class="qig-review-field-note">${escapeHtml(negativeUnsupportedNote)}</p>` : ""}
             </div>`
         : `<div class="qig-review-fields">
                 <label for="qig-review-text">${isRequest ? "Exact request sent to Text AI" : "Scene summary result"}</label>
@@ -13232,13 +13249,20 @@ async function reviewSceneSummaryResult(result, signal) {
     });
 }
 
-async function reviewFinalImagePrompt(prompt, negative, signal, { canGoBack = false } = {}) {
+function getNegativePromptUnsupportedNote(provider) {
+    const name = PROVIDERS[provider]?.name || "This provider";
+    return `${name} has no negative prompt, so QIG leaves it out. Describe what you want in the positive prompt instead.`;
+}
+
+async function reviewFinalImagePrompt(prompt, negative, signal, { canGoBack = false, provider = "" } = {}) {
+    const negativeSupported = providerSupportsNegativePrompt(provider);
     return await showPromptReviewStage({
         mode: "final",
         title: "Review Image Prompt",
         description: "This is the QIG-final prompt after styles, quality tags, Neconyan Style, and Contextual Filters. Wildcards and provider wrappers are applied later.",
         prompt,
-        negative,
+        negative: negativeSupported ? negative : "",
+        negativeUnsupportedNote: negativeSupported ? "" : getNegativePromptUnsupportedNote(provider),
         canGoBack,
         signal,
     });
@@ -14049,7 +14073,7 @@ async function generateForProvider(prompt, negative, settings, signal, options =
     const runSignal = deadline?.signal || signal;
     let result;
     try {
-        result = await generator(prompt, negative, settings, runSignal, { ...options, reserveOutput });
+        result = await generator(prompt, getProviderNegativePrompt(settings.provider, negative), settings, runSignal, { ...options, reserveOutput });
         let normalized;
         try {
             normalized = normalizeProviderResult(result, settings, {
@@ -14184,6 +14208,7 @@ async function executeExternalImageGeneration(prompt, negative, settings, contex
                 setGenerationSeedValue(settings, contextual.seedOverride);
             }
         }
+        finalNegative = getProviderNegativePrompt(settings.provider, finalNegative);
 
         const commitGuard = () => assertExternalGenerationRun(run);
         try {
@@ -14268,7 +14293,7 @@ function reportPartialBatchErrors(label, outcome) {
 async function regenerateImage(effectiveRequest = lastEffectiveRequest, returnFocusElement = null, sourceEntry = null, promptCandidate = null) {
     if (isGenerating) return;
     const regenerationPrompt = String(promptCandidate?.prompt ?? lastPrompt ?? "");
-    const regenerationNegative = String(promptCandidate?.negative ?? lastNegative ?? "");
+    const storedRegenerationNegative = String(promptCandidate?.negative ?? lastNegative ?? "");
     const regenerationPromptWasLLM = promptCandidate && Object.hasOwn(promptCandidate, "promptWasLLM")
         ? !!promptCandidate.promptWasLLM
         : lastPromptWasLLM;
@@ -14301,6 +14326,7 @@ async function regenerateImage(effectiveRequest = lastEffectiveRequest, returnFo
         || reproducibleSettings?.provider
         || sourceEntry?.provider
         || liveSettings.provider;
+    const regenerationNegative = getProviderNegativePrompt(provider, storedRegenerationNegative);
     const referenceLookup = sourceEntry
         ? regenerationReferenceStore.lookup(sourceEntry, { scopeId: getRegenerationReferenceScopeId(getContextMediaChatId(ctx)) })
         : { found: false, referencesRetained: false, references: null };
@@ -18227,6 +18253,12 @@ function updateGenerationCapabilitiesUI(settings = getSettings()) {
                 : "Reference URLs and files are checked when generation starts.";
         }
     }
+    const negativeSupported = providerSupportsNegativePrompt(settings.provider);
+    const negativeField = document.getElementById("qig-negative");
+    // Disable rather than clear, so the saved negative comes back with a provider that uses it.
+    if (negativeField) negativeField.disabled = !negativeSupported;
+    const negativeHint = document.getElementById("qig-negative-hint");
+    if (negativeHint) negativeHint.textContent = negativeSupported ? NEGATIVE_PROMPT_HINT : getNegativePromptUnsupportedNote(settings.provider);
     const seqSeeds = document.getElementById("qig-seq-seeds-wrap");
     if (seqSeeds) seqSeeds.style.display = !capabilities.sequentialSeeds
         ? "none"
@@ -19656,8 +19688,8 @@ function createUI() {
                     <div class="qig-control-grid qig-control-grid--stack">
                         <div class="qig-field">
                             <label>Negative Prompt</label>
-                            <textarea id="qig-negative" rows="2">${esc(s.negativePrompt)}</textarea>
-                            <small>Things to avoid in the image, for example bad hands, blur, watermarks.</small>
+                            <textarea id="qig-negative" rows="2" aria-describedby="qig-negative-hint">${esc(s.negativePrompt)}</textarea>
+                            <small id="qig-negative-hint">${NEGATIVE_PROMPT_HINT}</small>
                         </div>
                         <div class="qig-field">
                             <label>Quality Tags</label>

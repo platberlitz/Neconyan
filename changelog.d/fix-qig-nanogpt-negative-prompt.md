@@ -1,0 +1,1 @@
+**Quick Image Gen** no longer adds your **Negative Prompt** to **NanoGPT** requests, where models such as WAI Illustrious drew those words into the picture; the field is greyed out with a note while NanoGPT is selected and comes back for other providers.

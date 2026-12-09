@@ -295,6 +295,17 @@ export function getProviderGenerationCapabilities(provider, settings = {}, custo
     return PROVIDER_GENERATION_CAPABILITIES[provider] || ALL_CONTROLS;
 }
 
+// NanoGPT has no negative prompt field, and diffusion models read negative words added to the prompt as things to draw.
+const PROVIDERS_WITHOUT_NEGATIVE_PROMPT = new Set(["nanogpt"]);
+
+export function providerSupportsNegativePrompt(provider) {
+    return !PROVIDERS_WITHOUT_NEGATIVE_PROMPT.has(String(provider || ""));
+}
+
+export function getProviderNegativePrompt(provider, negative) {
+    return providerSupportsNegativePrompt(provider) ? negative : "";
+}
+
 export function getFalEffectiveSteps(model, steps) {
     const configured = Number(steps);
     const fallback = /(?:^|\/)flux\/schnell(?:$|\/)/i.test(String(model || "")) ? 12 : 25;

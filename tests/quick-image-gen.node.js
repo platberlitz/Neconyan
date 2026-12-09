@@ -1233,6 +1233,9 @@ test('NanoGPT saves model controls and reference bytes before its one paid reque
     ]);
     const body = JSON.parse(calls[2].options.body);
     assert.equal(body.model, 'model-x');
+    // NanoGPT has no negative field; adding it to the prompt makes diffusion models draw it (#1178).
+    assert.equal(body.prompt, 'mountains');
+    assert.ok(!('negative_prompt' in body));
     assert.equal(body.steps, 31);
     assert.equal(body.guidance, 5);
     assert.equal(body.strength, 0.65);
