@@ -7,6 +7,7 @@ import path from 'node:path';
 
 import { listDirectories, readJson, writeJsonAtomic } from './files.js';
 import { StoreError, draftDir, isCampaignId } from './paths.js';
+import { POWERS_SCHEMA } from './schemas.js';
 
 export const DRAFT_SCHEMA = 'bk.draft/1';
 export const MAX_DRAFTS = 5;
@@ -48,6 +49,18 @@ export function writeDraftWorld(root, id, world) {
 
 export function dropDraftWorld(root, id) {
     fs.rmSync(path.join(draftDir(root, id), 'world.json'), { force: true });
+}
+
+export function readDraftPowers(root, id) {
+    return readJson(path.join(draftDir(root, id), 'powers.json'), POWERS_SCHEMA, { optional: true });
+}
+
+export function writeDraftPowers(root, id, powers) {
+    const dir = draftDir(root, id);
+    fs.mkdirSync(dir, { recursive: true });
+    const saved = { ...powers, schema: POWERS_SCHEMA };
+    writeJsonAtomic(path.join(dir, 'powers.json'), saved);
+    return saved;
 }
 
 export function removeDraft(root, id) {

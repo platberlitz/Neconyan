@@ -9,7 +9,7 @@ import { readJson, writeJsonAtomic, fsyncDirectory } from './files.js';
 import { StoreError, assertCampaignId, campaignAsset, campaignDir, campaignFile, campaignsDir, newId } from './paths.js';
 import { reduceAll } from './reducer.js';
 import { readRegister, registerRowFor, updateRow, writeRegister, emptyRegister } from './register.js';
-import { CAMPAIGN_SCHEMA, PERSONA_SCHEMA, WORLD_SCHEMA } from './schemas.js';
+import { CAMPAIGN_SCHEMA, PERSONA_SCHEMA, POWERS_SCHEMA, WORLD_SCHEMA } from './schemas.js';
 import { createSecret } from './secret.js';
 import { eventsPath, loadState, writeState } from './state.js';
 
@@ -29,6 +29,10 @@ export function readCampaignMeta(dir) {
 
 export function readWorld(dir) {
     return readJson(campaignFile(dir, 'world.json'), WORLD_SCHEMA);
+}
+
+export function readPowers(dir) {
+    return readJson(campaignFile(dir, 'powers.json'), POWERS_SCHEMA, { optional: true });
 }
 
 export function readPersona(dir) {
@@ -90,7 +94,7 @@ export function syncRegisterRow(root, id, state, campaign, { shadowDir } = {}) {
  * staging folder, then renamed into place in one step. A crash part-way
  * leaves only the staging folder, which recovery deletes.
  */
-export function createCampaign(root, { id = newId(), title, frozen, world, persona = null, assets = [], initialState, at = new Date().toISOString(), shadowDir } = {}) {
+export function createCampaign(root, { id = newId(), title, frozen, world, persona = null, powers = null, assets = [], initialState, at = new Date().toISOString(), shadowDir } = {}) {
     assertCampaignId(id);
     if (!initialState || typeof initialState !== 'object') {
         throw new StoreError(400, 'bad_state', 'A campaign needs a starting state.');
@@ -124,6 +128,9 @@ export function createCampaign(root, { id = newId(), title, frozen, world, perso
     writeJsonAtomic(campaignFile(staging, 'world.json'), { ...clone(world), schema: WORLD_SCHEMA });
     if (persona) {
         writeJsonAtomic(campaignFile(staging, 'persona.json'), { ...clone(persona), schema: PERSONA_SCHEMA });
+    }
+    if (powers) {
+        writeJsonAtomic(campaignFile(staging, 'powers.json'), { ...clone(powers), schema: POWERS_SCHEMA });
     }
     for (const asset of assets ?? []) {
         const file = campaignAsset(staging, asset.name);

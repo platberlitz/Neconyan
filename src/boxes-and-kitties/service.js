@@ -19,7 +19,8 @@ import { buildCharacter, CharacterError } from './rules/character.js';
 import { JOB_ATTEMPTS, MAX_ACTIVE_CAMPAIGNS, SPEECH_MAX_CHARS } from './rules/constants.js';
 import { GM_MEMBER_IDS, partyChangeError } from './rules/party.js';
 import { PlayError } from './rules/play-error.js';
-import { budgetFor, clampPowerSheet, freezePowers } from './rules/powers.js';
+import { budgetFor, clampPowerSheet, freezePowers, powersHash, sheetFits, sheetPoints, stockOptions, swapPower } from './rules/powers.js';
+import { POWER_COMPILE_LIMIT, POWER_TEXT_MAX, cleanTyped, compilePowerSheet } from './jobs/power-compile.js';
 import { checkSay } from './rules/speech.js';
 import { ARCHETYPES, LENGTHS, RULES_TABLES, TIERS } from './rules/tables/v1.js';
 import * as tm from './rules/turn-machine.js';
@@ -40,10 +41,12 @@ import {
     dropDraftWorld,
     listDraftIds,
     readDraft,
+    readDraftPowers,
     readDraftWorld,
     removeDraft,
     requireDraft,
     writeDraft,
+    writeDraftPowers,
     writeDraftWorld,
 } from './store/drafts.js';
 import { readJson, writeJsonAtomic } from './store/files.js';
@@ -308,6 +311,7 @@ async function executeJob(job) {
     if (job.kind === 'gm-adapt') return executeGmAdapt(job);
     if (job.kind === 'worldgen') return executeWorldgen(job);
     if (job.kind === 'scenario-surprise') return executeSurprise(job);
+    if (job.kind === 'power-compile') return executePowerCompile(job);
     const { root, id } = job;
     const narrator = await narratorFor(root);
     const jobContext = createStepContext({ directories: narrator?.directories ?? null });
@@ -465,6 +469,11 @@ function draftJobKey(root, draftId) {
     return `${root}:bk-draft:${draftId}`;
 }
 
+// Powers compile beside the world, so the two jobs never cancel each other.
+function powersJobKey(root, draftId) {
+    return `${draftJobKey(root, draftId)}:powers`;
+}
+
 function draftWorldInput(draft) {
     const scenario = draft.scenario;
     return worldgenInput({
@@ -603,6 +612,52 @@ async function executeSurprise(job) {
     await settleWorld(job, input, result.world, result.stockUsed);
 }
 
+async function executePowerCompile(job) {
+    if (job.abandoned) return;
+    const fault = jobFaults.get(job.kind);
+    if (fault && fault.remaining > 0) {
+        fault.remaining -= 1;
+        throw new Error(fault.code);
+    }
+    const draft = readDraft(job.root, job.draftId);
+    if (!draft?.scenario) return;
+    const narrator = await narratorFor(job.root);
+    const out = await compilePowerSheet({
+        typed: job.typed,
+        fit: job.fit,
+        persona: job.persona,
+        scenario: draft.scenario,
+        genreId: draft.scenario.genre,
+        tierId: job.tierId,
+        seed: `${draft.seed}:${job.compile}`,
+        loreEntries: draft.lore?.entries ?? [],
+        narrator,
+        namespace: `bk-powers:${job.draftId}:${job.compile}`,
+    });
+    await settlePowers(job, out);
+}
+
+async function settlePowers(job, out) {
+    if (job.abandoned) return;
+    await withLock(draftLockKey(job.root), () => {
+        const draft = readDraft(job.root, job.draftId);
+        const powers = draft ? readDraftPowers(job.root, job.draftId) : null;
+        if (!powers || powers.jobId !== job.id) return;
+        writeDraftPowers(job.root, job.draftId, {
+            ...powers,
+            status: 'ready',
+            jobId: null,
+            cards: out.result.cards,
+            notes: out.result.notes,
+            points: out.result.points,
+            budget: out.result.budget,
+            source: out.source,
+            sources: out.sources,
+            updatedAt: now(),
+        });
+    });
+}
+
 async function handleJobFailure(job, error) {
     if (job.kind === 'opening') return;
     if (job.kind === 'gm-adapt') {
@@ -618,6 +673,21 @@ async function handleJobFailure(job, error) {
         // Template words and the stock world: the surprise still arrives.
         const input = job.input ?? await settleSurprise(job, templateSurprise(job.draws), 'template');
         if (input) await settleWorld(job, input, stockWorld(input), ['all']);
+        return;
+    }
+    if (job.kind === 'power-compile') {
+        // A failed compile still leaves a legal sheet: the setting's own powers.
+        const draft = readDraft(job.root, job.draftId);
+        if (!draft?.scenario) return;
+        const out = await compilePowerSheet({
+            fit: true,
+            persona: job.persona,
+            scenario: draft.scenario,
+            genreId: draft.scenario.genre,
+            tierId: job.tierId,
+            seed: `${draft.seed}:${job.compile}`,
+        });
+        await settlePowers(job, out);
         return;
     }
     const { root, id } = job;
@@ -1025,10 +1095,14 @@ export async function beginCampaign(accountRoot, body) {
     const entry = scenarioEntry(root, body.scenarioId);
     if (!entry) throw new StoreError(404, 'unknown_scenario', 'No scenario has that id.');
     if (!entry.world) throw new StoreError(409, 'world_not_ready', 'This scenario needs its world built first.');
-    return beginWith(root, body, entry);
+    const powersDraftId = body.powersDraftId ?? null;
+    if (powersDraftId) await withLock(draftLockKey(root), () => requireDraft(root, powersDraftId));
+    const result = await beginWith(root, body, entry, { powersDraftId });
+    if (powersDraftId) await dropPowersDraft(root, powersDraftId);
+    return result;
 }
 
-async function beginWith(root, body, entry) {
+async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
     const tierId = body.tier ?? entry.scenario.recommendedTier;
     const lengthId = body.length ?? entry.scenario.length;
     const tier = TIERS[tierId];
@@ -1053,7 +1127,7 @@ async function beginWith(root, body, entry) {
     if (companion !== null && !GM_MEMBER_IDS.includes(companion)) {
         throw new StoreError(400, 'bad_companion', 'Choose Beau or Bella to join you, or no one.');
     }
-    const powers = freezePowers(clampPowerSheet(body.powers ?? null, budgetFor(tierId), { genreId: entry.scenario.genre }));
+    const { frozen: powers, saved: savedPowers } = powersForBegin(root, powersDraftId, tierId, entry.scenario.genre, body.powers);
     const gmPack = await gmPackFor(root, body.gm ?? DEFAULT_GM_ID);
     const inStory = body.gmInStory === true;
     // A house GM in the story also fights beside you; its fall in battle is its death in the story.
@@ -1094,12 +1168,25 @@ async function beginWith(root, body, entry) {
             title, frozen, world, initialState, at,
             persona: snapshot?.persona ?? null,
             assets: snapshot?.assets ?? [],
+            powers: {
+                tier: tierId,
+                genreId: entry.scenario.genre,
+                budget: powers.budget,
+                cards: powers.cards,
+                hash: powers.hash,
+                clampNotes: powers.notes,
+                typed: savedPowers?.typed ?? '',
+                compiles: savedPowers?.compiles ?? 0,
+                source: savedPowers?.source ?? (body.powers ? 'custom' : 'fit'),
+                sources: savedPowers?.sources ?? null,
+                frozenAt: at,
+            },
         });
         if (snapshot) rememberPersona(root, snapshot.persona.personaId);
         return withLock(campaignLockKey(root, created.id), () => {
             const loaded = { dir: created.dir, campaign: created.campaign, state: created.state };
             const game = { ...gameFor(loaded, world, at), persona: snapshot?.persona ?? null };
-            const joined = beginEvents(created.state, game, { powers: body.powers ?? null, companion });
+            const joined = beginEvents(created.state, game, { frozenPowers: powers, companion });
             if (inStory) joined.push({ type: 'avatar.joined', turn: 0, data: { avatar: createAvatar(frozen.gm, { tierId, genreId: genre.id }) } });
             const opening = tm.openingEvents(tm.applyPreview(created.state, joined, at), game);
             const state = commitEvents(root, created.id, created.state, [...joined, ...opening], { at, campaign: created.campaign });
@@ -1191,7 +1278,7 @@ function makeRoomForDraft(root) {
     const drafts = listDraftIds(root).map(id => readDraft(root, id)).filter(Boolean);
     if (drafts.length < MAX_DRAFTS) return;
     const idle = drafts
-        .filter(draft => !runner.liveFor(draftJobKey(root, draft.id)))
+        .filter(draft => !runner.liveFor(draftJobKey(root, draft.id)) && !runner.liveFor(powersJobKey(root, draft.id)))
         .sort((a, b) => String(a.updatedAt).localeCompare(String(b.updatedAt)));
     const surplus = drafts.length - MAX_DRAFTS + 1;
     if (idle.length < surplus) {
@@ -1339,8 +1426,10 @@ export async function deleteDraft(accountRoot, id) {
     const root = await ready(accountRoot);
     return withLock(draftLockKey(root), () => {
         requireDraft(root, id);
-        const job = runner.liveFor(draftJobKey(root, id));
-        if (job) job.abandoned = true;
+        for (const key of [draftJobKey(root, id), powersJobKey(root, id)]) {
+            const job = runner.liveFor(key);
+            if (job) job.abandoned = true;
+        }
         removeDraft(root, id);
         return { removed: true, id };
     });
@@ -1375,6 +1464,174 @@ export async function requestWorld(accountRoot, id, body) {
     });
 }
 
+function powersView(draft, powers) {
+    const genreId = draft.scenario?.genre ?? null;
+    const tier = powers?.tier ?? draft.scenario?.recommendedTier ?? 'alley-cat';
+    const budget = TIERS[tier] ? budgetFor(tier) : null;
+    return {
+        draftId: draft.id,
+        revision: powers?.revision ?? 0,
+        status: powers ? powers.status : 'none',
+        tier,
+        budget: powers?.budget ?? budget,
+        cards: powers?.cards ?? [],
+        notes: powers?.notes ?? [],
+        points: powers?.points ?? 0,
+        compiles: powers?.compiles ?? 0,
+        compileLimit: POWER_COMPILE_LIMIT,
+        typed: powers?.typed ?? '',
+        source: powers?.source ?? null,
+        genreId,
+        stock: genreId ? stockOptions(genreId) : [],
+    };
+}
+
+function checkPowersRevision(powers, revision) {
+    if (revision !== (powers?.revision ?? 0)) {
+        throw new StoreError(409, 'draft_changed', 'Your powers changed on another screen. Reload them and try again.');
+    }
+}
+
+function powersTier(draft, powers, tier) {
+    const tierId = tier ?? powers?.tier ?? draft.scenario?.recommendedTier ?? 'alley-cat';
+    if (!TIERS[tierId]) throw new StoreError(400, 'bad_tier', 'Choose a difficulty from the list.');
+    return tierId;
+}
+
+// Compiles the player's description (or fits the setting) into a Power Sheet.
+// The job writes the sheet into the draft; the browser polls GET for it.
+export async function compilePowers(accountRoot, id, body) {
+    const root = await ready(accountRoot);
+    const typed = body.fit === true ? '' : cleanTyped(body.typed ?? '');
+    if (typed.length > POWER_TEXT_MAX) {
+        throw new StoreError(400, 'power_text_too_long', `Keep your powers to ${POWER_TEXT_MAX} characters.`);
+    }
+    const snapshot = body.persona ? await personaSnapshotFor(root, body.persona) : null;
+    return withLock(draftLockKey(root), () => {
+        const draft = requireDraft(root, id);
+        if (!draft.scenario?.genre) throw new StoreError(409, 'world_not_ready', 'Pick a setting before your powers.');
+        const powers = readDraftPowers(root, id);
+        checkPowersRevision(powers, body.revision);
+        const compiles = powers?.compiles ?? 0;
+        if (compiles >= POWER_COMPILE_LIMIT) {
+            throw new StoreError(409, 'too_many_compiles', `Powers can be compiled ${POWER_COMPILE_LIMIT} times per setup. Swap cards instead.`);
+        }
+        const tierId = powersTier(draft, powers, body.tier);
+        const live = runner.liveFor(powersJobKey(root, id));
+        if (live) live.abandoned = true;
+        const job = runner.accept({
+            key: powersJobKey(root, id),
+            kind: 'power-compile',
+            root,
+            draftId: id,
+            typed,
+            fit: body.fit === true || !typed,
+            persona: snapshot?.persona ?? null,
+            tierId,
+            compile: compiles + 1,
+        });
+        const at = now();
+        const next = writeDraftPowers(root, id, {
+            revision: (powers?.revision ?? 0) + 1,
+            status: 'compiling',
+            jobId: job.id,
+            tier: tierId,
+            genreId: draft.scenario.genre,
+            budget: budgetFor(tierId),
+            cards: powers?.cards ?? [],
+            notes: powers?.notes ?? [],
+            points: powers?.points ?? 0,
+            compiles: compiles + 1,
+            typed,
+            fit: body.fit === true || !typed,
+            source: powers?.source ?? null,
+            sources: powers?.sources ?? null,
+            frozenAt: null,
+            createdAt: powers?.createdAt ?? at,
+            updatedAt: at,
+        });
+        return { status: 202, body: { jobId: job.id, powers: powersView(draft, next) } };
+    });
+}
+
+export async function getPowers(accountRoot, id) {
+    const root = await ready(accountRoot);
+    const draft = requireDraft(root, id);
+    return powersView(draft, readDraftPowers(root, id));
+}
+
+// Swaps one card for a stock power, or fits the sheet to a new difficulty.
+export async function putPowers(accountRoot, id, body) {
+    const root = await ready(accountRoot);
+    return withLock(draftLockKey(root), () => {
+        const draft = requireDraft(root, id);
+        const powers = readDraftPowers(root, id);
+        checkPowersRevision(powers, body.revision);
+        if (!powers || powers.status !== 'ready') {
+            throw new StoreError(409, 'draft_changed', 'Your powers are still being compiled.');
+        }
+        const genreId = draft.scenario.genre;
+        const tierId = powersTier(draft, powers, body.tier);
+        const budget = budgetFor(tierId);
+        let cards = powers.cards;
+        let notes = powers.notes ?? [];
+        if (tierId !== powers.tier && !sheetFits(cards, budget)) {
+            const refit = clampPowerSheet({ mode: 'custom', cards }, budget, { genreId, seed: draft.seed });
+            // Notes the player already read stay with the card they belong to.
+            const earlier = new Map(cards.map(card => [card.name, card.clampNotes ?? []]));
+            cards = refit.cards.map(card => ({
+                ...card,
+                clampNotes: [...new Set([...(earlier.get(card.name) ?? []), ...(card.clampNotes ?? [])])],
+            }));
+            notes = [...new Set([...notes, ...refit.notes])];
+        }
+        if (body.swap) {
+            const swapped = swapPower(cards, body.swap, budget, genreId);
+            if (!swapped.ok && swapped.code === 'unknown_power') {
+                throw new StoreError(400, 'unknown_power', 'Pick a power from the list for this setting.');
+            }
+            if (!swapped.ok) {
+                throw new StoreError(409, 'power_budget', 'That power does not fit the starting budget.');
+            }
+            cards = swapped.cards;
+        }
+        const next = writeDraftPowers(root, id, {
+            ...powers,
+            revision: powers.revision + 1,
+            tier: tierId,
+            budget,
+            cards,
+            notes,
+            points: sheetPoints(cards),
+            updatedAt: now(),
+        });
+        return { status: 200, body: powersView(draft, next) };
+    });
+}
+
+// The sheet frozen at Begin: a ready draft sheet that still fits is used as
+// it stands, so its hash is the one the player saw; anything else is clamped.
+function powersForBegin(root, draftId, tierId, genreId, typedPowers) {
+    const budget = budgetFor(tierId);
+    const saved = draftId ? readDraftPowers(root, draftId) : null;
+    const cards = Array.isArray(saved?.cards) ? saved.cards : [];
+    if (cards.length > 0) {
+        if (saved.status === 'ready' && saved.tier === tierId && saved.genreId === genreId && sheetFits(cards, budget)) {
+            return { frozen: { cards: clone(cards), hash: powersHash(cards), budget, notes: saved.notes ?? [] }, saved };
+        }
+        return { frozen: freezePowers(clampPowerSheet({ mode: 'custom', cards }, budget, { genreId })), saved };
+    }
+    return { frozen: freezePowers(clampPowerSheet(typedPowers ?? null, budget, { genreId })), saved: null };
+}
+
+function dropPowersDraft(root, draftId) {
+    return withLock(draftLockKey(root), () => {
+        const job = runner.liveFor(powersJobKey(root, draftId));
+        if (job) job.abandoned = true;
+        if (readDraft(root, draftId)) removeDraft(root, draftId);
+    });
+}
+
 export async function beginDraft(accountRoot, id, body) {
     const root = await ready(accountRoot);
     const { draft, world } = await withLock(draftLockKey(root), () => {
@@ -1387,8 +1644,10 @@ export async function beginDraft(accountRoot, id, body) {
     // Picks the player handed to the surprise stand, whatever the form says.
     const picks = draft.surprise?.draws ?? {};
     const settled = { ...body, ...(picks.tier ? { tier: picks.tier } : {}), ...(picks.gm ? { gm: picks.gm } : {}) };
-    const result = await beginWith(root, settled, { scenario: draft.scenario, world });
-    await withLock(draftLockKey(root), () => removeDraft(root, id));
+    const powersDraftId = body.powersDraftId ?? id;
+    const result = await beginWith(root, settled, { scenario: draft.scenario, world }, { powersDraftId });
+    await dropPowersDraft(root, id);
+    if (powersDraftId !== id) await dropPowersDraft(root, powersDraftId);
     return result;
 }
 

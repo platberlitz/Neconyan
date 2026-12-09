@@ -77,7 +77,34 @@ const DOMAIN_MAP = {
     weapon: 'martial',
     blade: 'martial',
     charm: 'social',
+    'energy-weapon': 'gadget',
+    firearm: 'gadget',
+    gun: 'gadget',
+    rifle: 'gadget',
+    pistol: 'gadget',
+    blaster: 'gadget',
+    gadgets: 'gadget',
 };
+
+// Whole key first, then each part of a hyphenated or spaced key.
+export function mapDomain(raw) {
+    const key = String(raw ?? '').toLowerCase().trim();
+    if (DOMAINS.includes(key)) {
+        return key;
+    }
+    if (DOMAIN_MAP[key]) {
+        return DOMAIN_MAP[key];
+    }
+    for (const part of key.split(/[\s_-]+/)) {
+        if (DOMAINS.includes(part)) {
+            return part;
+        }
+        if (DOMAIN_MAP[part]) {
+            return DOMAIN_MAP[part];
+        }
+    }
+    return null;
+}
 
 const GENRE_DOMAINS = {
     'cosmic-horror': ['martial', 'arcane', 'shadow', 'gadget', 'nature', 'social'],
@@ -120,9 +147,9 @@ const FORBIDDEN = [
     { note: NOTES.revive, pattern: /\b(reviv|resurrect|raise the dead|back to life|undying)/i },
     { note: NOTES.undo, pattern: /\b(undo|rewind|turn back time|time travel|reverse time)/i },
     { note: NOTES.reroll, pattern: /\bre-?rolls?\b/i },
-    { note: NOTES.immunity, pattern: /\b(immun|invulnerab|invincib|untouchable|cannot be (hurt|harmed|hit|killed))/i },
+    { note: NOTES.immunity, pattern: /\b(immun|invulnerab|invincib|untouchable|immortal|(cannot|can't|never) (die|be (hurt|harmed|hit|killed)))/i },
     { note: NOTES.doom, pattern: /\b(lower|reduce|reset|remove|clear|stop)\w*\s+(the\s+)?doom/i },
-    { note: NOTES.limitless, pattern: /\b(omnipoten|all-?powerful|godlike|unlimited|infinite|limitless|full(y)? heal)/i },
+    { note: NOTES.limitless, pattern: /\b(omnipoten|all-?powerful|godlike|unlimited|infinite|limitless|full(y)? heal|heals? (fully|completely))/i },
 ];
 
 const PROMPT_LIKE = /\b(ignore (all|any|the|previous|prior)\b.{0,20}\b(rules|instructions)|system prompt|you are now|disregard\b|jailbreak|developer mode|give me \d+)/i;
@@ -199,7 +226,7 @@ function addNote(card, note) {
 
 function codeLine(card) {
     const target = card.target === 'area' ? ' on everyone nearby' : '';
-    return `A ${card.band} ${card.domain} ${card.kind}${target} at ${card.range === 'any' ? 'any' : card.range} range`;
+    return `A ${card.band} ${card.tags.domain} ${card.kind}${target} at ${card.range === 'any' ? 'any' : card.range} range`;
 }
 
 function fromStock(stock, index, source = 'stock') {
@@ -307,9 +334,22 @@ function normalise(input, index) {
 
 // Step 2: the card's domain must belong to the setting.
 function fitDomain(card, genreId, allowedDomains) {
-    const domain = DOMAINS.includes(card.tags.domain) ? card.tags.domain : (DOMAIN_MAP[card.tags.domain] ?? null);
+    const domain = mapDomain(card.tags.domain);
     if (domain && allowedDomains.includes(domain)) {
         if (domain !== card.tags.domain) {
+            const stock = stockPowers(genreId);
+            const local = stock.find((entry) => entry.domain === domain && entry.kind === card.kind)
+                ?? stock.find((entry) => entry.domain === domain);
+            if (local) {
+                // A borrowed idea takes the setting's own version of it.
+                const reskinned = fromStock(local, card.order, 'player');
+                reskinned.tags.school = 'reskin';
+                reskinned.frames = [...card.frames];
+                reskinned.groundedIn = card.groundedIn;
+                reskinned.clampNotes = [...card.clampNotes];
+                addNote(reskinned, NOTES.setting);
+                return reskinned;
+            }
             card.tags.domain = domain;
             card.tags.school = 'reskin';
             addNote(card, NOTES.setting);
@@ -533,8 +573,8 @@ function canAdd(cards, card, budget) {
     return !cards.some((item) => item.name === card.name);
 }
 
-function fillFromStock(cards, budget, genreId) {
-    for (const stock of stockPowers(genreId)) {
+function fillFromStock(cards, budget, genreId, order = stockPowers(genreId)) {
+    for (const stock of order) {
         if (cards.length >= budget.count) {
             break;
         }
@@ -590,7 +630,37 @@ export function stockSheet(budget, genreId) {
     return finish(fillFromStock([], budget, genreId), frames);
 }
 
-function isPromptLike(draft) {
+function hintWords(text) {
+    return new Set(String(text ?? '').toLowerCase().match(/[a-z]{4,}/g) ?? []);
+}
+
+// Stock powers ranked by how many words they share with the hints, then by a
+// seeded tiebreak, so the same draft always gets the same sheet.
+export function rankStock(genreId, { seed = '', hints = '' } = {}) {
+    const words = hintWords(hints);
+    const scored = stockPowers(genreId).map((stock) => {
+        const own = hintWords(`${stock.name} ${stock.description} ${stock.domain} ${stock.kind} ${stock.skill}`);
+        let score = 0;
+        for (const word of own) {
+            if ([...words].some((hint) => hint.startsWith(word.slice(0, 5)) || word.startsWith(hint.slice(0, 5)))) {
+                score += 1;
+            }
+        }
+        return { stock, score, tie: sha256Hex(`${seed}:${stock.name}`) };
+    });
+    scored.sort((a, b) => b.score - a.score || (a.tie < b.tie ? -1 : a.tie > b.tie ? 1 : 0));
+    return scored.map((entry) => entry.stock);
+}
+
+// 'Fit the setting': a seeded pick from the genre's stock powers that leans on
+// the player's words and Persona.
+export function fitSettingSheet(budget, genreId, { seed = '', hints = '' } = {}) {
+    const order = rankStock(genreId, { seed, hints });
+    const cards = fillFromStock([], budget, genreId, order);
+    return finish(fillFromStock(cards, budget, genreId), framesFor(genreId));
+}
+
+export function isPromptLike(draft) {
     const texts = [];
     if (typeof draft?.text === 'string') {
         texts.push(draft.text);
@@ -605,7 +675,7 @@ function isPromptLike(draft) {
 // in order. The draft is { mode?: 'fit' | 'custom', text?, cards: [...] };
 // anything unusable falls back to the fit-the-setting sheet. Returns
 // { cards, notes, points, budget }; every card carries its own clampNotes.
-export function clampPowerSheet(draft, budget, { genreId = 'cosmic-horror', allowedDomains } = {}) {
+export function clampPowerSheet(draft, budget, { genreId = 'cosmic-horror', allowedDomains, seed = null, hints = '' } = {}) {
     const domains = allowedDomains ?? domainsFor(genreId);
     const frames = framesFor(genreId);
     const limit = {
@@ -615,13 +685,14 @@ export function clampPowerSheet(draft, budget, { genreId = 'cosmic-horror', allo
     };
     const notes = [];
     const rawCards = Array.isArray(draft?.cards) ? draft.cards.slice(0, MAX_POWERS * 2) : [];
+    const fitted = () => (seed === null ? stockSheet(limit, genreId) : fitSettingSheet(limit, genreId, { seed, hints }));
     if (!draft || draft.mode === 'fit' || rawCards.length === 0) {
-        const cards = stockSheet(limit, genreId);
+        const cards = fitted();
         return { cards, notes, points: sheetPoints(cards), budget: limit };
     }
     if (isPromptLike(draft)) {
         notes.push(NOTES.unusable);
-        const cards = stockSheet(limit, genreId).map((card) => ({ ...card, clampNotes: [NOTES.unusable] }));
+        const cards = fitted().map((card) => ({ ...card, clampNotes: [NOTES.unusable] }));
         return { cards, notes, points: sheetPoints(cards), budget: limit };
     }
     let cards = rawCards.map((raw, index) => normalise(raw, index));
@@ -640,9 +711,35 @@ export function clampPowerSheet(draft, budget, { genreId = 'cosmic-horror', allo
         notes.push(`${NOTES.count}: ${cards[cards.length - 1].name}`);
         cards.pop();
     }
-    cards = fillFromStock(cards, limit, genreId);
+    cards = fillFromStock(cards, limit, genreId, seed === null ? undefined : rankStock(genreId, { seed, hints }));
     const out = finish(cards, frames);
     return { cards: out, notes, points: sheetPoints(out), budget: limit };
+}
+
+/** The genre's stock powers as swap options: id, name and a short line. */
+export function stockOptions(genreId) {
+    return finish(stockPowers(genreId).map((stock, index) => fromStock(stock, index)), framesFor(genreId));
+}
+
+/**
+ * Swaps one card on a clamped sheet for one of the genre's stock powers
+ * (spec 14.10.1). Returns { ok, cards } or { ok: false, code } when the card
+ * or the stock power is unknown, or the swap would break the budget.
+ */
+export function swapPower(cards, { out, in: incoming } = {}, budget, genreId) {
+    const index = cards.findIndex((card) => card.id === out);
+    const stock = stockPowers(genreId).find((item) => item.name === incoming || `pw-${slug(item.name)}` === incoming);
+    if (index < 0 || !stock) {
+        return { ok: false, code: 'unknown_power' };
+    }
+    const rest = cards.filter((_, position) => position !== index);
+    const replacement = fromStock(stock, index);
+    const limit = { count: Math.min(MAX_POWERS, budget.count), points: budget.points, heavyMax: budget.heavyMax ?? 1 };
+    if (!canAdd(rest, replacement, limit)) {
+        return { ok: false, code: 'power_budget' };
+    }
+    rest.splice(index, 0, replacement);
+    return { ok: true, cards: finish(rest, framesFor(genreId)) };
 }
 
 // Checks a finished sheet against its budget; used by tests and by the

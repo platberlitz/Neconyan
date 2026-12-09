@@ -124,6 +124,7 @@ const stancesShape = value => isPlainObject(value)
 
 const GENRE_ID = value => typeof value === 'string' && /^[a-z][a-z0-9-]{1,39}$/.test(value);
 const SETTINGS_REVISION = { required: true, check: value => Number.isInteger(value) && value >= 0, code: 'bad_revision' };
+const DRAFT_ID = /^[a-z2-7]{20}$/;
 const REVISION = { required: true, check: value => Number.isInteger(value) && value >= 1, code: 'bad_revision' };
 
 const premiseShape = closed({
@@ -155,7 +156,14 @@ const BEGIN_FIELDS = {
     powers: { check: value => value === null || nested(powersShape)(value), code: 'bad_powers' },
     intensity: { check: value => value === 'mild' || value === 'dark' || value === 'grim', code: 'bad_intensity' },
     persona: { check: value => nested(personaChoiceShape)(value), code: 'bad_persona' },
+    powersDraftId: { check: value => typeof value === 'string' && DRAFT_ID.test(value), code: 'unknown_draft' },
 };
+
+const POWERS_TIER = { check: value => typeof value === 'string' && Object.hasOwn(TIERS, value), code: 'bad_tier' };
+const powerSwapShape = closed({
+    out: { required: true, check: isString(80), code: 'unknown_power' },
+    in: { required: true, check: isString(80), code: 'unknown_power' },
+});
 
 // The scenario body itself is checked field by field in the service (strict
 // schema, unknown fields dropped, text capped); here it only has to be an object.
@@ -192,6 +200,18 @@ export const SCHEMAS = Object.freeze({
         premise: { check: nested(premiseShape), code: 'bad_premise' },
     }),
     draftWorld: closed({ revision: REVISION }),
+    powersCompile: closed({
+        revision: SETTINGS_REVISION,
+        typed: { check: isString(4000), code: 'power_text_too_long' },
+        fit: { check: value => value === true, code: 'bad_request' },
+        tier: POWERS_TIER,
+        persona: { check: value => nested(personaChoiceShape)(value), code: 'bad_persona' },
+    }),
+    powersPut: closed({
+        revision: SETTINGS_REVISION,
+        swap: { check: value => nested(powerSwapShape)(value), code: 'unknown_power' },
+        tier: POWERS_TIER,
+    }),
     scenario: closed({ scenario: scenarioBody }),
     putScenario: closed({ revision: REVISION, scenario: scenarioBody }),
     beginDraft: closed({ revision: REVISION, ...BEGIN_FIELDS }),
@@ -570,6 +590,11 @@ router.post('/drafts/:id/world', playRoute(SCHEMAS.draftWorld, bk.requestWorld))
 router.post('/drafts/:id/begin', playRoute(SCHEMAS.beginDraft, bk.beginDraft));
 
 router.post('/drafts/:id/surprise', playRoute(SCHEMAS.surprise, bk.rerollSurprise));
+router.post('/drafts/:id/powers/compile', playRoute(SCHEMAS.powersCompile, bk.compilePowers));
+router.get('/drafts/:id/powers', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.getPowers(accountRoot(request), request.params.id));
+}));
+router.put('/drafts/:id/powers', playRoute(SCHEMAS.powersPut, bk.putPowers));
 
 router.get('/campaigns/:id', route(QUERIES.none, async (request, response) => {
     response.json(await bk.getCampaign(accountRoot(request), request.params.id));
@@ -711,6 +736,9 @@ export const ROUTE_TABLE = Object.freeze([
     'POST /drafts/:id/world',
     'POST /drafts/:id/begin',
     'POST /drafts/:id/surprise',
+    'POST /drafts/:id/powers/compile',
+    'GET /drafts/:id/powers',
+    'PUT /drafts/:id/powers',
     'GET /campaigns/:id',
     'GET /campaigns/:id/portrait',
     'GET /campaigns/:id/turns',

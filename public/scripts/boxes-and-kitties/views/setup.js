@@ -2,6 +2,7 @@ import { button, h, heading, sectionTitle } from '../ui.js';
 import { lengthLabel, tierLabel, tierNote } from '../shared/labels.js';
 import { createGmPicker } from './gm-picker.js';
 import { createPersonaPicker } from './persona-picker.js';
+import { createPowersPanel } from './powers-panel.js';
 import { createScenarioGallery } from './scenario-gallery.js';
 
 const TIER_ORDER = ['housecat', 'alley-cat', 'feral', 'ironcat'];
@@ -102,6 +103,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         const allowed = allowedIntensities();
         const preferred = card?.content?.intensity || genreById.get(card?.genre)?.content?.defaultIntensity;
         draft.intensity = allowed.includes(preferred) ? preferred : allowed[0];
+        powersPanel.reset();
         renderRules();
         refreshTerms();
         refreshBegin();
@@ -113,7 +115,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         const lengthOptions = locks.length ? lengths.filter(item => item.id === draft.length) : lengths;
         const intensityOptions = allowedIntensities().map(id => ({ id, label: INTENSITIES[id].label, note: INTENSITIES[id].note }));
         rulesHost.replaceChildren(
-            choiceGroup('tier', 'Choose a difficulty', tierOptions, draft.tier, id => { draft.tier = id; refreshTerms(); }),
+            choiceGroup('tier', 'Choose a difficulty', tierOptions, draft.tier, id => { draft.tier = id; refreshTerms(); powersPanel.setTier(id); }),
             choiceGroup('length', 'Length', lengthOptions, draft.length, id => { draft.length = id; refreshTerms(); }),
             choiceGroup('intensity', 'Content level', intensityOptions, draft.intensity, id => { draft.intensity = id; refreshTerms(); }),
         );
@@ -164,6 +166,18 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         },
         onSuggest: id => archetypeControl.select?.(id),
     });
+    const powersPanel = createPowersPanel({
+        api,
+        kittyless,
+        context: () => {
+            const chosen = personaPicker.current();
+            return {
+                card,
+                tier: draft.tier,
+                persona: chosen ? { id: chosen.id, noteIds: chosen.noteIds, ...(chosen.campaignNotes ? { campaignNotes: chosen.campaignNotes } : {}) } : null,
+            };
+        },
+    });
     const nameField = h('label', { class: 'bk-field', for: 'bk-setup-name', hidden: Boolean(personaPicker.current()) }, [
         h('span', { class: 'bk-field-label', text: 'Name' }),
         nameInput,
@@ -211,6 +225,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             accept: true,
             ...(picker.current() ? { gm: picker.current().id } : {}),
             ...(draft.gmInStory ? { gmInStory: true } : {}),
+            ...(powersPanel.draftId() ? { powersDraftId: powersPanel.draftId() } : {}),
         };
         try {
             if (card.source === 'bundled' || card.prebuilt) {
@@ -243,6 +258,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         personaPicker.element,
         nameField,
         choiceGroup('archetype', 'Archetype', archetypes, draft.archetype, id => { draft.archetype = id; }, archetypeControl),
+        powersPanel.element,
         rulesHost,
         sectionTitle('The terms'),
         terms,

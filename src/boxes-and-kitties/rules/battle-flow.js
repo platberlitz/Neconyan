@@ -19,9 +19,9 @@ function rollCtx(state, game) {
  * Events that set up the party and the frozen power sheet at Begin (spec 14.9, 14.11).
  * The sheet is clamped and hashed once here and never changes afterwards (INV-20).
  */
-export function beginEvents(state, game, { powers = null, companion = null } = {}) {
+export function beginEvents(state, game, { powers = null, frozenPowers = null, companion = null } = {}) {
     const genreId = game.genreId ?? 'cosmic-horror';
-    const frozen = freezePowers(clampPowerSheet(powers, budgetFor(game.tierId), { genreId }));
+    const frozen = frozenPowers ?? freezePowers(clampPowerSheet(powers, budgetFor(game.tierId), { genreId }));
     const events = [event('powers.frozen', state.turn, {
         powersHash: frozen.hash,
         cardIds: frozen.cards.map(card => card.id),

@@ -101,6 +101,7 @@ describe('compilePrompt layers', () => {
             surprise: ['L0', 'L1', 'L6'],
             'pc-card': ['L0', 'L3b', 'L1', 'L6'],
             'pc-suggest': ['L0', 'L3b', 'L1', 'L6'],
+            'power-draft': ['L0', 'L3b', 'L4', 'L1', 'L6'],
         };
         expect(Object.keys(LAYER_TABLE).sort()).toEqual(Object.keys(expected).sort());
         for (const [moduleId, ids] of Object.entries(expected)) {
