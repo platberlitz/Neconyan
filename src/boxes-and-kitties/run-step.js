@@ -1,0 +1,137 @@
+// One model step of a Boxes & Kitties job (plan 5.6). The step either returns
+// a checked value from the model, a repaired value after one specific repair
+// request, or the module's deterministic fallback. It never throws for a bad
+// reply; only an aborted job stops it.
+
+const REFUSAL = /^\s*(?:I'm sorry|I am sorry|I can(?:not|'t) (?:help|continue|write|do that)|As an AI\b)/i;
+
+export function createStepContext({ directories = null, signal = null, artifacts = new Map(), usage = null } = {}) {
+    return {
+        directories,
+        signal,
+        artifacts,
+        usage: usage ?? { requests: 0, repairs: 0, fallbacks: 0, tokensIn: 0, tokensOut: 0 },
+    };
+}
+
+function isAbort(error, signal) {
+    return Boolean(signal?.aborted) || error?.name === 'AbortError';
+}
+
+function messageTokens(messages) {
+    return Math.ceil(messages.reduce((sum, message) => sum + String(message.content ?? '').length, 0) / 4);
+}
+
+/** Request options that switch model reasoning off for every binding kind. */
+export function reasoningOptions(binding) {
+    if (binding?.kind === 'active') return { rawOptions: { reasoningEffort: 'none' } };
+    if (binding?.backend === 'text') return {};
+    return { overridePayload: { reasoning_effort: 'none' } };
+}
+
+async function callModel(jobContext, { generate, binding, messages, maxTokens, stepNamespace }) {
+    const usage = jobContext.usage;
+    usage.requests += 1;
+    usage.tokensIn += messageTokens(messages);
+    const result = await generate({
+        context: { directories: jobContext.directories },
+        binding,
+        messages,
+        maxTokens,
+        signal: jobContext.signal ?? undefined,
+        jobContext,
+        stepNamespace,
+        generationType: 'quiet',
+        ...reasoningOptions(binding),
+    });
+    if (jobContext.signal?.aborted) {
+        const error = new Error('aborted');
+        error.name = 'AbortError';
+        throw error;
+    }
+    const text = typeof result?.text === 'string' ? result.text : '';
+    usage.tokensOut += Math.ceil(text.length / 4);
+    if (result?.outcome || !text.trim()) return { text: '', failed: true, model: result?.model ?? null };
+    return { text, failed: false, model: result?.model ?? result?.response?.model ?? null };
+}
+
+function check(module, text, ctx) {
+    if (REFUSAL.test(text)) return { ok: false, errors: ['refusal'] };
+    let parsed;
+    try {
+        parsed = module.parse(text, ctx);
+    } catch (error) {
+        return { ok: false, errors: Array.isArray(error?.errors) ? error.errors : ['malformed'] };
+    }
+    const verdict = module.validate(parsed, ctx);
+    return verdict.ok ? { ok: true, value: verdict.value ?? parsed, advisories: verdict.advisories ?? [] } : { ok: false, errors: verdict.errors ?? ['invalid'] };
+}
+
+function withoutPrefill(messages) {
+    const last = messages[messages.length - 1];
+    return last?.role === 'assistant' ? messages.slice(0, -1) : messages;
+}
+
+/**
+ * Runs one module as a model step.
+ * @param {{directories?: object, signal?: AbortSignal, artifacts: Map, usage: object}} jobContext
+ * @param {{module: object, ctx: object, binding?: object|null, namespace: string, generate?: Function|null}} step
+ * @returns {Promise<{value: object, source: 'model'|'repair'|'fallback', model: string|null, errors: string[], advisories: string[]}>}
+ */
+export async function runBkModelStep(jobContext, { module, ctx, binding = null, namespace, generate = null }) {
+    const key = `bk-step:${namespace}:${module.id}`;
+    if (jobContext.artifacts?.has(key)) return jobContext.artifacts.get(key);
+
+    const save = artifact => {
+        jobContext.artifacts?.set(key, artifact);
+        return artifact;
+    };
+    const fallback = errors => {
+        jobContext.usage.fallbacks += 1;
+        return save({ value: module.fallback(ctx), source: 'fallback', model: null, errors, advisories: [] });
+    };
+
+    if (!binding || typeof generate !== 'function') return save({ value: module.fallback(ctx), source: 'fallback', model: null, errors: ['no-model'], advisories: [] });
+
+    let built;
+    try {
+        built = module.buildMessages(ctx);
+    } catch (error) {
+        return fallback([error?.code ?? 'prompt']);
+    }
+
+    let first;
+    try {
+        first = await callModel(jobContext, { generate, binding, messages: built.messages, maxTokens: module.maxTokens, stepNamespace: `${namespace}:${module.id}` });
+    } catch (error) {
+        if (isAbort(error, jobContext.signal)) throw error;
+        return fallback(['provider']);
+    }
+    let errors = ['empty'];
+    if (!first.failed) {
+        const verdict = check(module, first.text, ctx);
+        if (verdict.ok) return save({ value: verdict.value, source: 'model', model: first.model, errors: [], advisories: verdict.advisories });
+        errors = verdict.errors;
+    }
+
+    jobContext.usage.repairs += 1;
+    const repairMessages = [
+        ...withoutPrefill(built.messages),
+        ...(first.text ? [{ role: 'assistant', content: `${built.prefill ?? ''}${first.text}`.slice(0, 4000) }] : []),
+        { role: 'user', content: module.repairHint(errors) },
+        ...(built.prefill ? [{ role: 'assistant', content: built.prefill }] : []),
+    ];
+    let second;
+    try {
+        second = await callModel(jobContext, { generate, binding, messages: repairMessages, maxTokens: module.maxTokens, stepNamespace: `${namespace}:${module.id}:repair` });
+    } catch (error) {
+        if (isAbort(error, jobContext.signal)) throw error;
+        return fallback([...errors, 'provider']);
+    }
+    if (!second.failed) {
+        const verdict = check(module, second.text, ctx);
+        if (verdict.ok) return save({ value: verdict.value, source: 'repair', model: second.model, errors, advisories: verdict.advisories });
+        errors = [...new Set([...errors, ...verdict.errors])];
+    }
+    return fallback(errors);
+}

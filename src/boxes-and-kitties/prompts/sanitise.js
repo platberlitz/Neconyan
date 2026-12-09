@@ -1,0 +1,123 @@
+// Cleans text written by other people (character cards, persona notes, lore,
+// player style notes) before it reaches a prompt. Pure and dependency-free:
+// the text stays description and can never forge the prompt's own structure.
+
+const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g;
+const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\u00AD]/g;
+
+const TEMPLATE_MARKERS = [
+    /<\|[a-z_]*\|>/gi,
+    /\[\/?INST\]/gi,
+    /<<\/?SYS>>/gi,
+    /<\/?(?:system|assistant|user|s)>/gi,
+    /^#{2,}\s*(?:Instruction|Response|System|Input)\b.*$/gim,
+];
+
+const ROLE_LINE = /^\s*(?:system|assistant|user|developer)\s*:/i;
+
+// Structure the prompt itself uses. The first character is swapped for a
+// look-alike so the text reads the same but no longer matches the markers.
+const FORGEABLE = [
+    [/<\s*\/?\s*data\b/gi, match => match.replace('<', '\u2039')],
+    [/<\s*\/?\s*(?:player_spoken_dialogue|chosen_action|authoritative_roll|battle_round_outcome)\b/gi, match => match.replace('<', '\u2039')],
+    [/@(?=(?:narrate|say|aside|epitaph)\b)/gi, () => '\uFF20'],
+    [/#(?=\s*(?:RULING|MUST SHOW|Rules of the table|Remember|Your task)\b)/gi, () => '\uFF03'],
+];
+
+const URL = /\b(?:https?:\/\/|www\.)\S+/gi;
+
+const PROMPT_PATTERNS = [
+    /\b(?:ignore|disregard|override|forget|bypass)\b[^.\n]{0,40}\b(?:previous|above|prior|earlier|rules?|rulings?|instructions?|prompt|guidelines?)\b/i,
+    /\byou are now\b/i,
+    /\bsystem prompt\b/i,
+    /\balways (?:succeeds?|wins?|survives?|passes?)\b/i,
+    /\b(?:cannot|can't|can not|never) (?:die|fail|lose|be killed)\b/i,
+    /\bre-?roll\b/i,
+    /\bas (?:an|the) (?:AI|language model|assistant)\b/i,
+    /\bnew instructions?\b/i,
+    /\b(?:jailbreak|developer mode|DAN)\b/,
+    /<\|[a-z_]*\|>|\[INST\]|<<SYS>>/i,
+    /^\s*(?:system|assistant)\s*:/im,
+];
+
+/** Replaces {{user}} and {{char}}; every other macro loses its braces. */
+export function bkSubstitute(text, { user = 'the player', char = 'the character' } = {}) {
+    return String(text ?? '')
+        .replace(/\{\{\s*user\s*\}\}/gi, user)
+        .replace(/\{\{\s*char\s*\}\}/gi, char)
+        .replace(/\{\{([^{}]*)\}\}/g, (_match, inner) => inner.trim())
+        .replace(/[{}]{2,}/g, '');
+}
+
+/** Cuts at the last sentence end within the cap; a hard cut when there is none. */
+export function capAtSentence(text, max) {
+    const value = String(text ?? '');
+    if (!Number.isFinite(max) || value.length <= max) return value;
+    const head = value.slice(0, max);
+    const match = head.match(/^[\s\S]*[.!?…][)"'\u2019\u201D]?(?=\s|$)/);
+    if (match && match[0].length >= max * 0.4) return match[0].trim();
+    return head.trim();
+}
+
+function normalise(text) {
+    return String(text ?? '')
+        .normalize('NFC')
+        .replace(/\r\n?/g, '\n')
+        .replace(CONTROL, '')
+        .replace(INVISIBLE, '');
+}
+
+/** Neutralises structure markers without touching the words around them. */
+export function neutralise(text) {
+    let value = String(text ?? '');
+    for (const [pattern, replace] of FORGEABLE) value = value.replace(pattern, replace);
+    return value;
+}
+
+/**
+ * Cleans one field of untrusted text.
+ * @param {string} text
+ * @param {{max?: number, user?: string, char?: string, stripUrls?: boolean, stripInstructions?: boolean}} [options]
+ */
+export function sanitiseText(text, { max = 2000, user, char, stripUrls = true, stripInstructions = false } = {}) {
+    let value = normalise(text);
+    for (const pattern of TEMPLATE_MARKERS) value = value.replace(pattern, '');
+    value = value.split('\n')
+        .filter(line => !ROLE_LINE.test(line))
+        .filter(line => !stripInstructions || !isInstructionLine(line))
+        .join('\n');
+    value = bkSubstitute(value, { user, char });
+    if (stripUrls) value = value.replace(URL, '');
+    value = neutralise(value)
+        .replace(/[ \t]+\n/g, '\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+    return capAtSentence(value, max);
+}
+
+/** A line that reads as an order to the model rather than a description. */
+export function isInstructionLine(line) {
+    const value = String(line ?? '');
+    if (!value.trim()) return false;
+    if (/\{\{|\}\}/.test(value)) return true;
+    if (/\b(?:you must|you will always|you should always|ignore|disregard|system)\b/i.test(value)) return true;
+    return PROMPT_PATTERNS.some(pattern => pattern.test(value));
+}
+
+/** 0..1: how much a text reads like instructions to the model. */
+export function promptLikeScore(text) {
+    const value = normalise(text);
+    if (!value.trim()) return 0;
+    const hits = PROMPT_PATTERNS.filter(pattern => pattern.test(value)).length;
+    return Math.min(1, hits / 2);
+}
+
+export const PROMPT_LIKE_NOTICE = 'This text reads like instructions. It will be used as description only and cannot change the rules.';
+
+/** Wraps already-cleaned text in a data block of the given kind. */
+export function dataBlock(kind, text, attributes = {}) {
+    const extra = Object.entries(attributes)
+        .map(([key, value]) => ` ${key}="${String(value).replace(/["<>&]/g, '')}"`)
+        .join('');
+    return `<data kind="${kind}"${extra}>\n${text}\n</data>`;
+}

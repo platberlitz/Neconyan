@@ -52,6 +52,7 @@ const HANDLERS = {
     },
     'opening.narrated'(state, data) {
         state.opening = { text: String(data.narration ?? ''), source: data.source ?? 'template' };
+        if (Array.isArray(data.lines)) state.opening.lines = clone(data.lines);
         return state;
     },
     'choices.offered'(state, data) {
@@ -167,6 +168,7 @@ const HANDLERS = {
             effects: current.effects ?? [],
             narration: String(data.narration ?? ''),
             narrationSource: data.source ?? 'template',
+            ...(Array.isArray(data.lines) ? { lines: clone(data.lines) } : {}),
             ...(current.battle ? { battle: clone(current.battle) } : {}),
         });
         if (state.turns.length > RECENT_TURNS_KEPT) {
@@ -393,6 +395,7 @@ const HANDLERS = {
     },
     'epilogue.narrated'(state, data) {
         state.epilogue = { text: String(data.text ?? ''), source: data.source ?? 'template', epitaph: data.epitaph ?? '' };
+        if (Array.isArray(data.lines)) state.epilogue.lines = clone(data.lines);
         state.pending = null;
         return state;
     },

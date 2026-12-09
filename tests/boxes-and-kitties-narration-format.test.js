@@ -1,0 +1,125 @@
+import { describe, expect, it } from '@jest/globals';
+
+import {
+    cutAtSentence,
+    EXPRESSIONS,
+    parseNarration,
+    plainNarration,
+    renderLines,
+    stripReasoning,
+} from '../src/boxes-and-kitties/prompts/narration-format.js';
+
+const SPEAKERS = { 'npc-mira': { alive: true }, 'npc-hob': { alive: false }, 'gm-avatar': { alive: true } };
+
+describe('parseNarration', () => {
+    it('parses the worked example into typed lines', () => {
+        const text = [
+            '@narrate: The lock gives with a click that sounds far too loud. Then the floor gives as well.',
+            '@say npc-mira (shocked): "Rope! Take the rope!"',
+            '@narrate: You catch it one-handed. Your lantern does not make the trip.',
+            '@aside: I did mention the floor, my lord. Twice. (;´∀`)',
+        ].join('\n');
+        const parsed = parseNarration(text, { speakers: SPEAKERS });
+        expect(parsed.ok).toBe(true);
+        expect(parsed.flags).toEqual([]);
+        expect(parsed.lines).toEqual([
+            { tag: 'narrate', text: 'The lock gives with a click that sounds far too loud. Then the floor gives as well.' },
+            { tag: 'say', speaker: 'npc-mira', expression: 'shocked', text: '"Rope! Take the rope!"' },
+            { tag: 'narrate', text: 'You catch it one-handed. Your lantern does not make the trip.' },
+            { tag: 'aside', text: 'I did mention the floor, my lord. Twice. (;´∀`)' },
+        ]);
+        expect(renderLines(parsed.lines)).toBe(text);
+    });
+
+    it('joins untagged lines to the previous line and starts with narration', () => {
+        const parsed = parseNarration('The door creaks.\nIt keeps creaking.\n@say npc-mira: Quiet.\nShe means it.', { speakers: SPEAKERS });
+        expect(parsed.lines).toEqual([
+            { tag: 'narrate', text: 'The door creaks. It keeps creaking.' },
+            { tag: 'say', speaker: 'npc-mira', expression: 'neutral', text: 'Quiet. She means it.' },
+        ]);
+    });
+
+    it('turns unknown tags and unknown or dead speakers into narration', () => {
+        const parsed = parseNarration('@shout: Run!\n@say npc-nobody (grim): Hello.\n@say npc-hob (pleased): I live.', { speakers: SPEAKERS });
+        expect(parsed.lines.map(line => line.tag)).toEqual(['narrate', 'narrate', 'narrate']);
+        expect(parsed.flags).toEqual(expect.arrayContaining(['unknown-tag', 'unknown-speaker', 'dead-speaker']));
+    });
+
+    it('removes lines spoken for the player character', () => {
+        const parsed = parseNarration('@narrate: The rope holds.\n@say pc: I am the best.', { speakers: SPEAKERS });
+        expect(parsed.lines).toEqual([{ tag: 'narrate', text: 'The rope holds.' }]);
+        expect(parsed.flags).toContain('pc-say');
+    });
+
+    it('falls back to neutral for an unknown expression', () => {
+        const parsed = parseNarration('@narrate: Fine.\n@say npc-mira (furious): No.', { speakers: SPEAKERS });
+        expect(parsed.lines[1].expression).toBe('neutral');
+        expect(EXPRESSIONS).toHaveLength(12);
+    });
+
+    it('drops asides over the limit and kaomoji outside asides', () => {
+        const parsed = parseNarration('@narrate: You step in (・_・;) quietly.\n@aside: One.\n@aside: Two.', { speakers: SPEAKERS });
+        expect(parsed.lines).toEqual([
+            { tag: 'narrate', text: 'You step in quietly.' },
+            { tag: 'aside', text: 'One.' },
+        ]);
+        expect(parsed.flags).toEqual(expect.arrayContaining(['kaomoji', 'aside-over-limit']));
+        const none = parseNarration('@narrate: Fine.\n@aside: Oh dear (・_・;)', { kaomoji: 'none' });
+        expect(none.lines[1].text).toBe('Oh dear');
+    });
+
+    it('strips leaked reasoning', () => {
+        const parsed = parseNarration('<think>The user wants a twist.</think>\n@narrate: The bell rings.');
+        expect(parsed.lines).toEqual([{ tag: 'narrate', text: 'The bell rings.' }]);
+        expect(parsed.flags).toContain('reasoning');
+        expect(stripReasoning('Okay, the user wants narration.\n@narrate: Rain.')).toBe('@narrate: Rain.');
+        expect(stripReasoning('<think>never closed')).toBe('');
+    });
+
+    it('cuts a list of choices and the closing question', () => {
+        const parsed = parseNarration('@narrate: The hall is dark. What do you do?\n1. Light a match\n2. Wait\n3. Run');
+        expect(parsed.lines).toEqual([{ tag: 'narrate', text: 'The hall is dark.' }]);
+        expect(parsed.flags).toEqual(expect.arrayContaining(['choice-list', 'what-next']));
+    });
+
+    it('removes sentences that state the numbers', () => {
+        const parsed = parseNarration('@narrate: You rolled a 71 against 45. The pick snaps in the lock.');
+        expect(parsed.lines).toEqual([{ tag: 'narrate', text: 'The pick snaps in the lock.' }]);
+        expect(parsed.flags).toContain('numbers');
+    });
+
+    it('cuts an overlong reply at the last complete sentence', () => {
+        const sentence = 'The water climbs another stair. ';
+        const parsed = parseNarration(`@narrate: ${sentence.repeat(10)}`, { maxChars: 100 });
+        expect(parsed.flags).toContain('too-long');
+        expect(parsed.chars).toBeLessThanOrEqual(125);
+        expect(parsed.lines[0].text.endsWith('.')).toBe(true);
+        expect(cutAtSentence('One. Two three four', 10)).toBe('One.');
+    });
+
+    it('fails when nothing narrates', () => {
+        expect(parseNarration('').ok).toBe(false);
+        expect(parseNarration('@aside: Only an aside.').ok).toBe(false);
+        expect(parseNarration('@say pc: Me.').ok).toBe(false);
+    });
+
+    it('reads the epitaph only in epilogues', () => {
+        const text = '@narrate: The lantern goes out.\n@epitaph: Here lies Pip, who checked the floor.';
+        expect(parseNarration(text, { epilogue: true }).epitaph).toBe('Here lies Pip, who checked the floor.');
+        const stray = parseNarration(text);
+        expect(stray.epitaph).toBeNull();
+        expect(stray.flags).toContain('stray-epitaph');
+        expect(parseNarration(`@narrate: End.\n@epitaph: ${'x'.repeat(300)}`, { epilogue: true }).epitaph).toHaveLength(120);
+    });
+});
+
+describe('plainNarration', () => {
+    it('names speakers and brackets asides', () => {
+        const lines = [
+            { tag: 'narrate', text: 'Rain.' },
+            { tag: 'say', speaker: 'npc-mira', expression: 'grim', text: 'Inside.' },
+            { tag: 'aside', text: 'I brought an umbrella.' },
+        ];
+        expect(plainNarration(lines, { 'npc-mira': 'Mira' })).toBe('Rain.\n\nMira: Inside.\n\n(I brought an umbrella.)');
+    });
+});

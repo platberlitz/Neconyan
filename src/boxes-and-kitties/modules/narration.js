@@ -1,0 +1,27 @@
+// Narrates one resolved turn in the Game Master's voice (plan 9.3, 9.5).
+
+import { narrativeModule } from './narrative.js';
+
+const FORMAT = [
+    'Write every line with a tag:',
+    '@narrate: story text in the second person',
+    '@say speakerId (expression): a line spoken by someone in the PRESENT list',
+    '@aside: one short remark in your own voice, at most one',
+    'Example:',
+    '@narrate: The lock gives with a click that sounds far too loud. Then the floor gives as well.',
+    '@say npc-mira (shocked): "Rope! Take the rope!"',
+    '@narrate: You catch it one-handed. Your lantern does not make the trip.',
+].join('\n');
+
+function task(ctx) {
+    const lines = [
+        'Narrate this turn: what the player character did as chosen, then the result the RULING states.',
+        'Two to four short paragraphs, about 120 to 200 words. Stop at the moment the next decision is needed.',
+        FORMAT,
+    ];
+    if (ctx.critical) lines.splice(1, 0, 'This is a critical failure. Make it a disaster on the page.');
+    if (ctx.death) lines.splice(1, 0, 'The player character dies in this scene. Show it plainly; nobody comes to save them.');
+    return lines.join('\n');
+}
+
+export default narrativeModule({ id: 'narration', maxTokens: 260, task });

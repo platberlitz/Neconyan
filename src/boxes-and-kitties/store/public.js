@@ -94,6 +94,18 @@ function publicTurnSet(set) {
     };
 }
 
+const LINE_TAGS = new Set(['narrate', 'say', 'aside']);
+
+/** Typed narration lines for the browser; null when the entry has none. */
+function publicLines(lines) {
+    if (!Array.isArray(lines)) return null;
+    return lines.filter(line => LINE_TAGS.has(line?.tag)).map(line => ({
+        tag: line.tag,
+        ...(line.tag === 'say' ? { speaker: text(line.speaker), expression: text(line.expression) || 'neutral' } : {}),
+        text: text(line.text),
+    }));
+}
+
 function publicTurn(turn) {
     const view = {
         n: turn.n,
@@ -109,6 +121,7 @@ function publicTurn(turn) {
         effects: clone(turn.effects ?? []),
         narration: text(turn.narration),
         narrationSource: turn.narrationSource ?? null,
+        lines: publicLines(turn.lines),
     };
     if (turn.battle) {
         view.battle = publicBattleSummary(turn.battle);
@@ -236,7 +249,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
             advance: state.advance ? { act: state.advance.act, offers: clone(state.advance.offers ?? []) } : null,
             journal: (state.journal ?? []).map(String),
             revealedFacts: publicFacts(state, world),
-            opening: state.opening ? { text: text(state.opening.text), source: state.opening.source ?? null } : null,
+            opening: state.opening ? { text: text(state.opening.text), source: state.opening.source ?? null, lines: publicLines(state.opening.lines) } : null,
             turns: (state.turns ?? []).slice(-RECENT_TURNS_KEPT).map(publicTurn),
             pending: state.pending ? { jobId: state.pending.jobId ?? null, kind: state.pending.kind ?? null } : null,
             ending: state.ending ? {
@@ -246,7 +259,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
                 cause: text(state.ending.cause),
                 turn: state.ending.turn ?? null,
             } : null,
-            epilogue: state.epilogue ? { text: text(state.epilogue.text), source: state.epilogue.source ?? null, epitaph: text(state.epilogue.epitaph) } : null,
+            epilogue: state.epilogue ? { text: text(state.epilogue.text), source: state.epilogue.source ?? null, epitaph: text(state.epilogue.epitaph), lines: publicLines(state.epilogue.lines) } : null,
             counters: { ...(state.counters ?? {}) },
             table: { voice: state.table?.voice ?? null, art: state.table?.art ?? null },
             mode: state.mode ?? 'exploration',

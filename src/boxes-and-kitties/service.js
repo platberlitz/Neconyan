@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import { GENRES, genreFor } from './content/genres.js';
 import { LANTERN_BELOW_SCENARIO, LANTERN_BELOW_WORLD } from './content/the-lantern-below.js';
 import { createJobRunner } from './jobs.js';
+import { rulesPromptTerms } from './prompts/rules-core.js';
 import { beginEvents, battleSummaryLine } from './rules/battle-flow.js';
 import { canonicalJson, clone, sha256Hex } from './rules/canonical.js';
 import { buildCharacter, CharacterError } from './rules/character.js';
@@ -31,6 +32,8 @@ import { SETTINGS_SCHEMA } from './store/schemas.js';
 import { readArchive, sealCampaign, verifyArchive } from './store/seal.js';
 import { campaignSeed } from './store/secret.js';
 import { createInitialState } from './store/state.js';
+import { createStepContext } from './run-step.js';
+import { ORCHESTRATION_MODES, gmVoiceFor, narrateJobEvents } from './turn-job.js';
 
 export const SCENARIOS = Object.freeze({
     [LANTERN_BELOW_SCENARIO.id]: Object.freeze({ scenario: LANTERN_BELOW_SCENARIO, world: LANTERN_BELOW_WORLD }),
@@ -42,6 +45,9 @@ bus.setMaxListeners(0);
 
 const jobFaults = new Map();
 const processedReports = new WeakSet();
+const accountDirectories = new Map();
+const NARRATION_PASSES = 3;
+let narratorOverride = null;
 
 const runner = createJobRunner({ execute: executeJob, onFailure: handleJobFailure });
 
@@ -159,37 +165,152 @@ function jobEvents(state, game) {
     return null;
 }
 
+/** Remembers an account's folders so background jobs can reach its saved connection profiles. */
+export function rememberDirectories(accountRoot, directories) {
+    if (typeof accountRoot !== 'string' || !directories || typeof directories !== 'object') return;
+    accountDirectories.set(rootFor(accountRoot), directories);
+}
+
+function narratorSetting(root) {
+    if (narratorOverride) return narratorOverride;
+    const values = readSettings(root).values ?? {};
+    const narrator = values.narrator;
+    if (narrator?.kind !== 'profile' || typeof narrator.profileId !== 'string' || !narrator.profileId) return null;
+    return { profileId: narrator.profileId, orchestration: values.orchestration ?? 'auto' };
+}
+
+// The model connection a job narrates with, or null for template narration.
+async function narratorFor(root) {
+    if (narratorOverride) return narratorOverride;
+    const setting = narratorSetting(root);
+    const directories = accountDirectories.get(root);
+    if (!setting || !directories) return null;
+    try {
+        const [{ captureGenerationBinding }, { runChatProfile }] = await Promise.all([
+            import('../generation/profiles.js'),
+            import('../generation/service.js'),
+        ]);
+        const binding = captureGenerationBinding(directories, { kind: 'profile', profileId: setting.profileId });
+        return { binding, generate: runChatProfile, directories, orchestration: setting.orchestration };
+    } catch {
+        return null;
+    }
+}
+
+function finishJob(root, id, loaded, world, events, at) {
+    let state = loaded.state;
+    if (events.length) {
+        crashPoint('job:before-commit');
+        state = commitEvents(root, id, state, events, { at, campaign: loaded.campaign });
+        crashPoint('job:after-commit');
+        publish(root, id, { type: 'state', view: viewOf(root, id, { ...loaded, state }, world) });
+    }
+    if (state.status === 'ending') {
+        sealCampaign(root, id, { at });
+        publish(root, id, { type: 'sealed', id });
+    }
+}
+
+function narrationInput(loaded, world) {
+    return { campaign: loaded.campaign, world, state: loaded.state, persona: readPersona(loaded.dir) };
+}
+
+// Rulings are sealed under the lock; the model narrates outside it, and the
+// narrated events commit only when nothing moved the campaign meanwhile.
 async function executeJob(job) {
+    if (job.kind === 'opening') return executeOpening(job);
     const { root, id } = job;
-    await withLock(campaignLockKey(root, id), async () => {
-        if (job.abandoned) return;
-        crashPoint('job:start');
-        if (!fs.existsSync(campaignDir(root, id))) return;
+    const narrator = await narratorFor(root);
+    const jobContext = createStepContext({ directories: narrator?.directories ?? null });
+    for (let pass = 0; pass < NARRATION_PASSES; pass += 1) {
+        const prepared = await withLock(campaignLockKey(root, id), () => {
+            if (job.abandoned) return null;
+            if (pass === 0) crashPoint('job:start');
+            if (!fs.existsSync(campaignDir(root, id))) return null;
+            const loaded = loadCampaign(root, id);
+            const world = readWorld(loaded.dir);
+            const game = gameFor(loaded, world);
+            const events = jobEvents(loaded.state, game);
+            if (events === null) return null;
+            const fault = jobFaults.get(job.kind);
+            if (fault && fault.remaining > 0 && loaded.state.status === 'active') {
+                fault.remaining -= 1;
+                throw new Error(fault.code);
+            }
+            if (!narrator || !events.length || pass === NARRATION_PASSES - 1) {
+                finishJob(root, id, loaded, world, events, game.at);
+                return null;
+            }
+            return { loaded, world, game, events };
+        });
+        if (!prepared) return;
+        const { loaded, world, game } = prepared;
+        const narrated = await narrateJobEvents({
+            loaded: narrationInput(loaded, world),
+            events: prepared.events,
+            gm: gmVoiceFor(loaded.campaign),
+            binding: narrator.binding,
+            generate: narrator.generate,
+            orchestration: narrator.orchestration,
+            jobContext,
+            at: game.at,
+        });
+        const done = await withLock(campaignLockKey(root, id), () => {
+            if (job.abandoned || !fs.existsSync(campaignDir(root, id))) return true;
+            const fresh = loadCampaign(root, id);
+            if (fresh.state.seq !== loaded.state.seq) return false;
+            finishJob(root, id, fresh, world, narrated.events, game.at);
+            return true;
+        });
+        if (done) return;
+    }
+}
+
+function ensureOpeningJob(root, id) {
+    if (!narratorSetting(root)) return;
+    const key = `${streamKey(root, id)}:opening`;
+    if (runner.liveFor(key)) return;
+    runner.accept({ key, kind: 'opening', root, id, attempt: 1 });
+}
+
+// Swaps the template opening for the GM's, unless play has already moved on.
+async function executeOpening(job) {
+    const { root, id } = job;
+    const narrator = await narratorFor(root);
+    if (!narrator) return;
+    const prepared = await withLock(campaignLockKey(root, id), () => {
+        if (job.abandoned || !fs.existsSync(campaignDir(root, id))) return null;
         const loaded = loadCampaign(root, id);
+        const { state } = loaded;
+        if (state.status !== 'active' || state.turns?.length || state.opening?.source !== 'template') return null;
         const world = readWorld(loaded.dir);
-        const game = gameFor(loaded, world);
-        let state = loaded.state;
-        const events = jobEvents(state, game);
-        if (events === null) return;
-        const fault = jobFaults.get(job.kind);
-        if (fault && fault.remaining > 0 && state.status === 'active') {
-            fault.remaining -= 1;
-            throw new Error(fault.code);
-        }
-        if (events.length) {
-            crashPoint('job:before-commit');
-            state = commitEvents(root, id, state, events, { at: game.at, campaign: loaded.campaign });
-            crashPoint('job:after-commit');
-            publish(root, id, { type: 'state', view: viewOf(root, id, { ...loaded, state }, world) });
-        }
-        if (state.status === 'ending') {
-            sealCampaign(root, id, { at: game.at });
-            publish(root, id, { type: 'sealed', id });
-        }
+        const events = [{ type: 'opening.narrated', turn: state.turn, data: { narration: state.opening.text, source: 'template' } }];
+        return { loaded, world, game: gameFor(loaded, world), events };
+    });
+    if (!prepared) return;
+    const { loaded, world, game } = prepared;
+    const narrated = await narrateJobEvents({
+        loaded: narrationInput(loaded, world),
+        events: prepared.events,
+        gm: gmVoiceFor(loaded.campaign),
+        binding: narrator.binding,
+        generate: narrator.generate,
+        orchestration: narrator.orchestration,
+        jobContext: createStepContext({ directories: narrator.directories ?? null }),
+        at: game.at,
+    });
+    if (narrated.events[0]?.data?.source === 'template') return;
+    await withLock(campaignLockKey(root, id), () => {
+        if (job.abandoned || !fs.existsSync(campaignDir(root, id))) return;
+        const fresh = loadCampaign(root, id);
+        if (fresh.state.seq !== loaded.state.seq) return;
+        const state = commitEvents(root, id, fresh.state, narrated.events, { at: game.at, campaign: fresh.campaign });
+        publish(root, id, { type: 'state', view: viewOf(root, id, { ...fresh, state }, world) });
     });
 }
 
 async function handleJobFailure(job, error) {
+    if (job.kind === 'opening') return;
     const { root, id } = job;
     await withLock(campaignLockKey(root, id), () => {
         if (!fs.existsSync(campaignDir(root, id))) return;
@@ -386,8 +507,7 @@ export async function beginCampaign(accountRoot, body) {
         const world = clone(entry.world);
         const frozen = {
             ...rulesTerms(),
-            rulesPromptVersion: null,
-            rulesPromptHash: null,
+            ...rulesPromptTerms(),
             tier: tierId,
             length: lengthId,
             genre: entry.scenario.genre,
@@ -417,6 +537,7 @@ export async function beginCampaign(accountRoot, body) {
             const joined = beginEvents(created.state, game, { powers: body.powers ?? null, companion });
             const opening = tm.openingEvents(tm.applyPreview(created.state, joined, at), game);
             const state = commitEvents(root, created.id, created.state, [...joined, ...opening], { at, campaign: created.campaign });
+            ensureOpeningJob(root, created.id);
             const view = viewOf(root, created.id, { ...loaded, state }, world);
             return { status: 201, body: { campaignId: created.id, state: view.state, campaign: view } };
         });
@@ -457,7 +578,14 @@ export function rules() {
     };
 }
 
-export const SETTINGS_DEFAULTS = Object.freeze({ defaultTier: 'alley-cat', defaultLength: 'standard', showOdds: true });
+export const SETTINGS_DEFAULTS = Object.freeze({
+    defaultTier: 'alley-cat',
+    defaultLength: 'standard',
+    showOdds: true,
+    narrator: null,
+    orchestration: 'auto',
+});
+export { ORCHESTRATION_MODES };
 
 function readSettings(root) {
     const saved = readJson(settingsPath(root), SETTINGS_SCHEMA, { optional: true });
@@ -599,6 +727,10 @@ export const testing = Object.freeze({
     },
     clearFaults() {
         jobFaults.clear();
+    },
+    // Narrates with a scripted provider: { binding, generate, orchestration }; null restores settings.
+    setNarrator(narrator) {
+        narratorOverride = narrator ? { directories: null, orchestration: 'auto', ...narrator } : null;
     },
     idle() {
         return runner.idle();

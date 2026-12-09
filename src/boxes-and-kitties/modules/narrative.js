@@ -1,0 +1,95 @@
+// Shared shape of the three story-telling modules (narration, opening,
+// epilogue). Each one follows the module contract in plan 5.5: build the
+// messages through the compiler, parse the line format, check it against the
+// ruling, and fall back to the deterministic template when the model fails.
+
+import { compilePrompt } from '../prompts/compiler.js';
+import { NARRATION_LIMITS, parseNarration, plainNarration } from '../prompts/narration-format.js';
+import { repairHintFor, verifyNarration } from '../verify.js';
+
+export const NARRATE_PREFILL = '@narrate:';
+const TAG_START = /^\s*@[a-z]+\b/i;
+
+export class StepParseError extends Error {
+    constructor(errors) {
+        super(`Malformed step output: ${errors.join(', ')}`);
+        this.errors = errors;
+    }
+}
+
+/** Splits template prose into narrate lines, one per paragraph. */
+export function templateLines(text) {
+    return String(text ?? '')
+        .split(/\n\s*\n/)
+        .map(part => part.replace(/\s+/g, ' ').trim())
+        .filter(Boolean)
+        .map(part => ({ tag: 'narrate', text: part }));
+}
+
+function planNote(plan) {
+    const beats = Array.isArray(plan?.beats) ? plan.beats : [];
+    if (!beats.length) return '';
+    return ['Follow this scene plan for order and focus:', ...beats.map((beat, index) => `${index + 1}. ${beat}`)].join('\n');
+}
+
+/**
+ * @param {{id: string, maxTokens: number, task: string|((ctx: object) => string), epilogue?: boolean}} options
+ */
+export function narrativeModule({ id, maxTokens, task, epilogue = false }) {
+    return Object.freeze({
+        id,
+        sourceTemplateId: `bk-${id}`,
+        sourceTemplateVersion: 1,
+        role: 'narrator',
+        maxTokens,
+        buildMessages(ctx) {
+            const note = planNote(ctx.plan);
+            return compilePrompt({
+                moduleId: id,
+                campaign: ctx.campaign,
+                world: ctx.world,
+                history: ctx.history,
+                persona: ctx.persona,
+                gm: ctx.gm,
+                evidence: ctx.evidence ?? null,
+                ruling: ctx.ruling,
+                spoken: ctx.spoken ?? '',
+                lastWords: Boolean(ctx.lastWords),
+                style: ctx.style ?? '',
+                task: [typeof task === 'function' ? task(ctx) : task, note].filter(Boolean).join('\n\n'),
+                prefill: NARRATE_PREFILL,
+                budget: ctx.budget,
+                prefixMode: ctx.prefixMode,
+            });
+        },
+        parse(text, ctx = {}) {
+            const raw = String(text ?? '');
+            const full = TAG_START.test(raw) ? raw : `${NARRATE_PREFILL} ${raw}`;
+            const parsed = parseNarration(full, {
+                speakers: ctx.speakers ?? {},
+                kaomoji: ctx.gm?.voiceSheet?.kaomoji ?? 'sparing',
+                asidesPerTurn: Math.min(NARRATION_LIMITS.asidesPerTurn, ctx.gm?.voiceSheet?.asides?.maxPerTurn ?? 1),
+                epilogue,
+            });
+            if (!parsed.ok) throw new StepParseError(['no-narrate']);
+            return parsed;
+        },
+        validate(parsed, ctx = {}) {
+            const result = verifyNarration(parsed, ctx);
+            return { ok: result.ok, value: parsed, errors: result.errors, advisories: result.advisories };
+        },
+        repairHint(errors) {
+            return repairHintFor(errors);
+        },
+        fallback(ctx) {
+            const template = ctx.template ?? {};
+            return { lines: templateLines(template.text), epitaph: template.epitaph ?? null, flags: [] };
+        },
+        toDiff(value, ctx = {}) {
+            const lines = value.lines ?? [];
+            const diff = { lines, narration: plainNarration(lines, ctx.names ?? {}) };
+            if (epilogue) diff.epitaph = value.epitaph || ctx.template?.epitaph || '';
+            return diff;
+        },
+    });
+}

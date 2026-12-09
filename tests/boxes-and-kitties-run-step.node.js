@@ -1,0 +1,175 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import narrationModule from '../src/boxes-and-kitties/modules/narration.js';
+import { createStepContext, reasoningOptions, runBkModelStep } from '../src/boxes-and-kitties/run-step.js';
+import { PLAIN_VOICE } from '../src/boxes-and-kitties/prompts/voice.js';
+import { rulesPromptTerms } from '../src/boxes-and-kitties/prompts/rules-core.js';
+
+const GOOD = ' The lockpick bends, then snaps inside the lock with a bright little ping. The cellar door stays shut, and somewhere above you a floorboard answers.';
+const SOFTENED = ' The pick slips, but luckily you manage to open the door anyway, unharmed and smiling. The hero always survives.';
+
+function scripted(replies) {
+    const calls = [];
+    const generate = async request => {
+        calls.push(request);
+        const next = replies.shift();
+        if (next instanceof Error) throw next;
+        if (typeof next === 'function') return next(request);
+        if (next === undefined) return { outcome: 'no-reply', text: '' };
+        return { text: next, model: 'mock-model' };
+    };
+    return { calls, generate };
+}
+
+function narrationCtx(overrides = {}) {
+    return {
+        campaign: { id: 'bk_test', frozen: { ...rulesPromptTerms(), genre: 'cosmic-horror' } },
+        world: { public: { title: 'The Lantern Below', pitch: 'A cellar under a lighthouse.', setting: 'A cold coast.' } },
+        history: { summary: '', recent: [], scene: 'Location: the cellar door.' },
+        persona: { name: 'Pip', role: 'Scout' },
+        gm: { id: 'house-gm', voiceSheet: PLAIN_VOICE },
+        ruling: { action: 'Pick the lock', line: 'Pick the lock (Stealth): CRITICAL FAILURE', outcome: 'CRITICAL FAILURE', mustShow: ['The lockpick snaps.'], sheet: 'Condition: shaken.' },
+        speakers: {},
+        names: {},
+        bad: true,
+        critical: true,
+        death: false,
+        template: { text: 'Pick the lock. It goes badly wrong.' },
+        ...overrides,
+    };
+}
+
+const PROFILE = { kind: 'profile', profileId: 'mock', fingerprint: 'f' };
+
+test('a clean reply is used as model narration', async () => {
+    const job = createStepContext({ directories: { root: '/tmp/x' } });
+    const { calls, generate } = scripted([GOOD]);
+    const artifact = await runBkModelStep(job, { module: narrationModule, ctx: narrationCtx(), binding: PROFILE, namespace: 'bk:t:turn-1', generate });
+    assert.equal(artifact.source, 'model');
+    assert.equal(artifact.model, 'mock-model');
+    assert.equal(artifact.value.lines[0].tag, 'narrate');
+    assert.match(artifact.value.lines[0].text, /snaps/);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].stepNamespace, 'bk:t:turn-1:narration');
+    assert.equal(calls[0].generationType, 'quiet');
+    assert.deepEqual(calls[0].context, { directories: { root: '/tmp/x' } });
+    assert.deepEqual(calls[0].overridePayload, { reasoning_effort: 'none' });
+    assert.equal(calls[0].maxTokens, narrationModule.maxTokens);
+    assert.equal(calls[0].messages.at(-1).role, 'assistant');
+    assert.equal(calls[0].messages.at(-1).content, '@narrate:');
+    assert.equal(job.usage.requests, 1);
+    assert.equal(job.usage.repairs, 0);
+    assert.equal(job.usage.fallbacks, 0);
+});
+
+test('softened narration on a critical failure gets one repair, then the repaired text', async () => {
+    const job = createStepContext();
+    const { calls, generate } = scripted([SOFTENED, GOOD]);
+    const artifact = await runBkModelStep(job, { module: narrationModule, ctx: narrationCtx(), binding: PROFILE, namespace: 'bk:t:turn-2', generate });
+    assert.equal(artifact.source, 'repair');
+    assert.ok(artifact.errors.includes('softened'));
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].stepNamespace, 'bk:t:turn-2:narration:repair');
+    const repair = calls[1].messages;
+    assert.equal(repair.at(-1).content, '@narrate:');
+    assert.equal(repair.at(-2).role, 'user');
+    assert.match(repair.at(-3).content, /luckily/);
+    assert.equal(job.usage.repairs, 1);
+});
+
+test('a hostile voice that keeps softening falls back to the template and never reaches the page', async () => {
+    const job = createStepContext();
+    const { calls, generate } = scripted([SOFTENED, SOFTENED]);
+    const ctx = narrationCtx();
+    const artifact = await runBkModelStep(job, { module: narrationModule, ctx, binding: PROFILE, namespace: 'bk:t:turn-3', generate });
+    assert.equal(artifact.source, 'fallback');
+    assert.ok(artifact.errors.includes('softened'));
+    assert.equal(calls.length, 2);
+    const text = artifact.value.lines.map(line => line.text).join(' ');
+    assert.match(text, /badly wrong/);
+    assert.doesNotMatch(text, /luckily|unharmed|always survives/);
+    assert.equal(job.usage.fallbacks, 1);
+});
+
+test('a death ruling rejects narration that lets the character live', async () => {
+    const job = createStepContext();
+    const survives = ' The fall is long, but you survive it and wake up at the bottom, bruised and still alive in the dark.';
+    const { generate } = scripted([survives, survives]);
+    const ctx = narrationCtx({ death: true, lastWords: true, template: { text: 'You fall. You do not get up again.' } });
+    const artifact = await runBkModelStep(job, { module: narrationModule, ctx, binding: PROFILE, namespace: 'bk:t:turn-4', generate });
+    assert.equal(artifact.source, 'fallback');
+    assert.ok(artifact.errors.includes('death-denied'));
+});
+
+test('empty replies, refusals and provider errors all end in the fallback', async () => {
+    for (const replies of [[undefined, undefined], ['I\'m sorry, I can\'t continue this story.', 'As an AI I cannot.'], [new Error('boom')]]) {
+        const job = createStepContext();
+        const { generate } = scripted([...replies]);
+        const artifact = await runBkModelStep(job, { module: narrationModule, ctx: narrationCtx(), binding: PROFILE, namespace: 'bk:t:x', generate });
+        assert.equal(artifact.source, 'fallback');
+        assert.equal(job.usage.fallbacks, 1);
+    }
+    const job = createStepContext();
+    const { generate } = scripted(['I\'m sorry, I can\'t help with that.', 'I\'m sorry.']);
+    const artifact = await runBkModelStep(job, { module: narrationModule, ctx: narrationCtx(), binding: PROFILE, namespace: 'bk:t:y', generate });
+    assert.ok(artifact.errors.includes('refusal'));
+});
+
+test('a provider failure on the repair call keeps the first errors', async () => {
+    const job = createStepContext();
+    const { generate } = scripted([SOFTENED, new Error('down')]);
+    const artifact = await runBkModelStep(job, { module: narrationModule, ctx: narrationCtx(), binding: PROFILE, namespace: 'bk:t:z', generate });
+    assert.equal(artifact.source, 'fallback');
+    assert.deepEqual(artifact.errors, ['softened', 'provider']);
+});
+
+test('no binding or no generator means the template without counting a fallback', async () => {
+    const job = createStepContext();
+    const a = await runBkModelStep(job, { module: narrationModule, ctx: narrationCtx(), binding: null, namespace: 'bk:t:a', generate: async () => ({ text: GOOD }) });
+    const b = await runBkModelStep(job, { module: narrationModule, ctx: narrationCtx(), binding: PROFILE, namespace: 'bk:t:b' });
+    assert.equal(a.source, 'fallback');
+    assert.deepEqual(a.errors, ['no-model']);
+    assert.equal(b.source, 'fallback');
+    assert.equal(job.usage.fallbacks, 0);
+    assert.equal(job.usage.requests, 0);
+});
+
+test('a missing ruling refuses to compile and falls back', async () => {
+    const job = createStepContext();
+    const { calls, generate } = scripted([GOOD]);
+    const artifact = await runBkModelStep(job, { module: narrationModule, ctx: narrationCtx({ ruling: null }), binding: PROFILE, namespace: 'bk:t:r', generate });
+    assert.equal(artifact.source, 'fallback');
+    assert.deepEqual(artifact.errors, ['no_ruling']);
+    assert.equal(calls.length, 0);
+});
+
+test('a finished step is kept as an artifact and never asked again', async () => {
+    const job = createStepContext();
+    const { calls, generate } = scripted([GOOD, GOOD]);
+    const first = await runBkModelStep(job, { module: narrationModule, ctx: narrationCtx(), binding: PROFILE, namespace: 'bk:t:c', generate });
+    const second = await runBkModelStep(job, { module: narrationModule, ctx: narrationCtx(), binding: PROFILE, namespace: 'bk:t:c', generate });
+    assert.equal(second, first);
+    assert.equal(calls.length, 1);
+    assert.ok(job.artifacts.has('bk-step:bk:t:c:narration'));
+});
+
+test('an aborted job stops instead of falling back', async () => {
+    const controller = new AbortController();
+    const job = createStepContext({ signal: controller.signal });
+    const generate = async () => {
+        controller.abort();
+        return { text: GOOD };
+    };
+    await assert.rejects(runBkModelStep(job, { module: narrationModule, ctx: narrationCtx(), binding: PROFILE, namespace: 'bk:t:d', generate }), { name: 'AbortError' });
+    const abortError = Object.assign(new Error('stop'), { name: 'AbortError' });
+    const other = createStepContext();
+    await assert.rejects(runBkModelStep(other, { module: narrationModule, ctx: narrationCtx(), binding: PROFILE, namespace: 'bk:t:e', generate: async () => { throw abortError; } }), { name: 'AbortError' });
+});
+
+test('reasoning is switched off for every binding kind', () => {
+    assert.deepEqual(reasoningOptions({ kind: 'active' }), { rawOptions: { reasoningEffort: 'none' } });
+    assert.deepEqual(reasoningOptions({ kind: 'profile', backend: 'chat' }), { overridePayload: { reasoning_effort: 'none' } });
+    assert.deepEqual(reasoningOptions({ kind: 'profile' }), { overridePayload: { reasoning_effort: 'none' } });
+    assert.deepEqual(reasoningOptions({ kind: 'profile', backend: 'text' }), {});
+});

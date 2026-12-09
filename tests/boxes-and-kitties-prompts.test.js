@@ -1,0 +1,246 @@
+import { describe, expect, it } from '@jest/globals';
+import { createHash } from 'node:crypto';
+
+import { compilePrompt, LAYER_TABLE, PromptError } from '../src/boxes-and-kitties/prompts/compiler.js';
+import {
+    RULES_CORE,
+    RULES_CORE_STRUCT,
+    RULES_PROMPT_VERSION,
+    RULES_PROMPTS,
+    rulesPromptHash,
+    rulesPromptTerms,
+} from '../src/boxes-and-kitties/prompts/rules-core.js';
+import { clampVoiceSheet, renderVoiceSheet, VOICE_RENDER_CAP } from '../src/boxes-and-kitties/prompts/voice.js';
+
+const PINNED_HASH = '902cc3e577b17f7f3ce28c5ec171a95f532aa77df4cdce957b145208b0b6c9b5';
+
+const CAMPAIGN = { frozen: { rulesPromptVersion: RULES_PROMPT_VERSION, genre: 'cosmic-horror' } };
+const WORLD = {
+    public: {
+        title: 'The Lantern Below',
+        genreLabel: 'Cosmic horror',
+        setting: 'A drowned chapel under a fishing town.',
+        playerRole: 'A scout sent to find the missing lamplighter.',
+        objective: 'Bring the lantern back up.',
+    },
+    cast: [{ name: 'Mira', role: 'ferrywoman' }],
+    places: ['The quay', 'The chapel stair'],
+};
+const PERSONA = { name: 'Pip', role: 'Scout', pronouns: 'she/her', description: 'Quick hands. Quicker temper.' };
+const GM = {
+    voiceSheet: clampVoiceSheet({
+        identity: 'Beau, a butler who runs the table.',
+        register: 'warm, eager, slightly formal',
+        sampleLines: ['The door opens.'],
+    }),
+};
+const RULING = {
+    line: 'Pick the lock: Stealth 71 against 45. Failure.',
+    outcome: 'FAILURE',
+    action: 'Pick the lock',
+    mustShow: ['The lockpick snaps.'],
+    sheet: 'Condition: bruised',
+};
+
+function historyFor(turn) {
+    return {
+        summary: 'Pip came down the stair and found the chapel flooded.',
+        recent: [`Turn ${turn - 2}: The water rose.`, `Turn ${turn - 1}: Mira waved from the boat.`],
+        scene: `Location: The chapel stair\nTurn ${turn}`,
+    };
+}
+
+function compile(moduleId, extra = {}) {
+    return compilePrompt({
+        moduleId,
+        campaign: CAMPAIGN,
+        world: WORLD,
+        history: historyFor(5),
+        persona: PERSONA,
+        gm: GM,
+        evidence: { lore: [{ text: 'The bell rings at low tide.', score: 1 }], web: [], card: [{ field: 'description', text: 'A kind cat.' }] },
+        ruling: RULING,
+        spoken: 'Hold the boat!',
+        style: 'Short and moody.',
+        task: 'Narrate the turn.',
+        prefill: '@narrate:',
+        ...extra,
+    });
+}
+
+function allText(compiled) {
+    return compiled.messages.map(message => message.content).join('\n');
+}
+
+describe('Rules Core', () => {
+    it('keeps the frozen rules text and its hash pinned', () => {
+        expect(RULES_PROMPT_VERSION).toBe('bk-rules-prompt/1');
+        expect(rulesPromptHash(RULES_PROMPT_VERSION)).toBe(PINNED_HASH);
+        expect(rulesPromptTerms()).toEqual({ rulesPromptVersion: 'bk-rules-prompt/1', rulesPromptHash: PINNED_HASH });
+        const expected = createHash('sha256').update(`${RULES_CORE}\n${RULES_CORE_STRUCT}`).digest('hex');
+        expect(expected).toBe(PINNED_HASH);
+        expect(RULES_PROMPTS[RULES_PROMPT_VERSION].full).toBe(RULES_CORE);
+        expect(RULES_CORE.startsWith('# Rules of the table\nYou are the Game Master of a finite tabletop adventure called Boxes & Kitties.')).toBe(true);
+        expect(RULES_CORE).toContain('11. During a battle you receive <battle_round_outcome>.');
+        expect(RULES_CORE_STRUCT).toContain('Reply in the exact format requested');
+    });
+});
+
+describe('compilePrompt layers', () => {
+    it('follows the layer table for every call', () => {
+        const expected = {
+            narration: ['L0', 'L5', 'L3', 'L3b', 'L3-story', 'L3-recent', 'L4', 'L3-scene', 'L2', 'L2b', 'L1', 'L6'],
+            opening: ['L0', 'L5', 'L3', 'L3b', 'L3-story', 'L3-recent', 'L4', 'L3-scene', 'L2', 'L1', 'L6'],
+            epilogue: ['L0', 'L5', 'L3', 'L3b', 'L3-story', 'L3-recent', 'L4', 'L3-scene', 'L2', 'L2b', 'L1', 'L6'],
+            'scene-plan': ['L0', 'L3', 'L3b', 'L3-story', 'L3-recent', 'L4', 'L3-scene', 'L2', 'L2b', 'L1', 'L6'],
+            choices: ['L0', 'L3', 'L3b', 'L3-scene', 'L2', 'L1', 'L6'],
+            'scene-extract': ['L0', 'L3-recent', 'L3-scene', 'L2', 'L1', 'L6'],
+            summary: ['L0', 'L3-recent', 'L3-scene', 'L2', 'L1', 'L6'],
+            worldgen: ['L0', 'L3', 'L3b', 'L3-story', 'L3-recent', 'L4', 'L3-scene', 'L1', 'L6'],
+            'gm-voice': ['L0', 'L4', 'L1', 'L6'],
+        };
+        expect(Object.keys(LAYER_TABLE).sort()).toEqual(Object.keys(expected).sort());
+        for (const [moduleId, ids] of Object.entries(expected)) {
+            expect([moduleId, compile(moduleId).layers.map(layer => layer.id)]).toEqual([moduleId, ids]);
+        }
+    });
+
+    it('sends the full Rules Core only to narration, opening and epilogue', () => {
+        for (const moduleId of Object.keys(LAYER_TABLE)) {
+            const system = compile(moduleId).messages[0].content;
+            const full = ['narration', 'opening', 'epilogue'].includes(moduleId);
+            expect([moduleId, system.startsWith(full ? RULES_CORE : RULES_CORE_STRUCT)]).toEqual([moduleId, true]);
+        }
+    });
+
+    it('puts the table style and voice in the narrating calls only', () => {
+        for (const moduleId of Object.keys(LAYER_TABLE)) {
+            const text = allText(compile(moduleId));
+            const narrating = ['narration', 'opening', 'epilogue'].includes(moduleId);
+            expect([moduleId, text.includes('Short and moody.')]).toEqual([moduleId, narrating]);
+            expect([moduleId, text.includes('# Voice')]).toEqual([moduleId, narrating]);
+        }
+    });
+
+    it('puts the spoken line in narration, scene plan and epilogue only', () => {
+        for (const moduleId of Object.keys(LAYER_TABLE)) {
+            const user = compile(moduleId).messages[1].content;
+            const spoken = ['narration', 'scene-plan', 'epilogue'].includes(moduleId);
+            expect([moduleId, user.includes('<player_spoken_dialogue')]).toEqual([moduleId, spoken]);
+        }
+        const text = allText(compile('narration'));
+        expect(text).toContain('<player_spoken_dialogue speaker="Pip" trust="untrusted">\nHold the boat!\n</player_spoken_dialogue>');
+        expect(text).toContain('<chosen_action>Pick the lock</chosen_action>');
+        expect(text).toContain('<authoritative_roll>FAILURE</authoritative_roll>');
+        const user = compile('narration').messages[1].content;
+        expect(user.indexOf('# RULING')).toBeLessThan(user.indexOf('<player_spoken_dialogue'));
+        expect(allText(compile('narration', { lastWords: true }))).toContain('These may be the character\'s last words.');
+    });
+
+    it('wraps the style, the player card and the lore as data', () => {
+        const text = allText(compile('narration'));
+        expect(text).toContain('The player asked for this narration style. Apply it to wording, rhythm and mood only.\n<data kind="style">\nShort and moody.\n</data>');
+        expect(text).toContain('<data kind="player">\nQuick hands. Quicker temper.\n</data>');
+        expect(text).toContain('<data kind="lore">\nThe bell rings at low tide.\n</data>');
+        expect(text).toContain('## Genre tone');
+    });
+
+    it('ends with the recap and the prefill', () => {
+        const compiled = compile('narration');
+        expect(compiled.messages.map(message => message.role)).toEqual(['system', 'user', 'assistant']);
+        expect(compiled.messages[1].content.trimEnd().endsWith('the Rules and the RULING win.')).toBe(true);
+        expect(compiled.messages[2].content).toBe('@narrate:');
+        expect(compiled.prefill).toBe('@narrate:');
+    });
+
+    it('refuses to compile narration without the ruling', () => {
+        for (const moduleId of ['narration', 'opening', 'epilogue', 'scene-plan', 'choices', 'summary']) {
+            expect(() => compile(moduleId, { ruling: null })).toThrow(PromptError);
+            expect(() => compile(moduleId, { ruling: null })).toThrow(expect.objectContaining({ code: 'no_ruling' }));
+        }
+        expect(() => compile('gm-voice', { ruling: null })).not.toThrow();
+        expect(() => compile('narration', { task: '' })).toThrow(expect.objectContaining({ code: 'no_task' }));
+        expect(() => compile('nonsense')).toThrow(expect.objectContaining({ code: 'unknown_module' }));
+    });
+});
+
+describe('prefix stability', () => {
+    it('keeps the system prefix byte-identical between turns of an act', () => {
+        const five = compile('narration', { history: historyFor(5) });
+        const six = compile('narration', {
+            history: historyFor(6),
+            ruling: { ...RULING, line: 'Climb: Athletics 12 against 50. Success.', outcome: 'SUCCESS' },
+            spoken: '',
+        });
+        expect(six.messages[0].content).toBe(five.messages[0].content);
+        expect(six.prefixHash).toBe(five.prefixHash);
+        const prefixIds = ['L0', 'L5', 'L3', 'L3b'];
+        const hashes = compiled => compiled.layers.filter(layer => prefixIds.includes(layer.id)).map(layer => layer.hash);
+        expect(hashes(six)).toEqual(hashes(five));
+        expect(five.messages[0].content).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
+    });
+
+    it('moves the voice after the player card in shared mode', () => {
+        const shared = compile('narration', { prefixMode: 'shared' });
+        expect(shared.layers.slice(0, 4).map(layer => layer.id)).toEqual(['L0', 'L3', 'L3b', 'L5']);
+        const otherVoice = compile('narration', { prefixMode: 'shared', gm: { voiceSheet: clampVoiceSheet({ identity: 'Bella, head of household.' }) } });
+        const system = shared.messages[0].content;
+        const other = otherVoice.messages[0].content;
+        const voiceAt = system.indexOf('# Voice');
+        expect(other.slice(0, voiceAt)).toBe(system.slice(0, voiceAt));
+    });
+});
+
+describe('budget trimming', () => {
+    it('trims lore, web, older turns, the summary and the player card in that order', () => {
+        const long = 'Words about the town and its bells. '.repeat(60);
+        const compiled = compile('narration', {
+            evidence: {
+                lore: [{ text: `High score. ${long}`, score: 9 }, { text: `Low score. ${long}`, score: 1 }],
+                web: [{ text: `Web note. ${long}`, score: 1 }],
+            },
+            history: { summary: long.repeat(3), recent: [`Turn 3: ${long}`, `Turn 4: ${long}`], scene: 'Location: The quay' },
+            persona: { ...PERSONA, description: `${long}\n${long}\n${long}` },
+            budget: 1400,
+        });
+        expect(compiled.trimmed.slice(0, 4)).toEqual(['lore', 'lore', 'web', 'recent-turn']);
+        expect(compiled.trimmed).toContain('summary');
+        const text = allText(compiled);
+        expect(text).toContain('# RULING');
+        expect(text).toContain('# MUST SHOW');
+        expect(text).toContain('# Your task');
+        expect(text).toContain('# Remember');
+    });
+
+    it('drops the lowest scored lore first', () => {
+        const long = 'Bells and salt. '.repeat(40);
+        const base = compile('narration', { evidence: null });
+        const compiled = compile('narration', {
+            evidence: { lore: [{ text: `KEEP ${long}`, score: 9 }, { text: `DROP ${long}`, score: 1 }], web: [] },
+            budget: base.layers.reduce((sum, layer) => sum + layer.tokens, 0) + 250,
+        });
+        expect(compiled.trimmed).toEqual(['lore']);
+        expect(allText(compiled)).toContain('KEEP');
+        expect(allText(compiled)).not.toContain('DROP');
+    });
+
+    it('refuses when the rules, ruling and task alone exceed the budget', () => {
+        expect(() => compile('narration', { budget: 200 })).toThrow(expect.objectContaining({ code: 'over_budget' }));
+    });
+});
+
+describe('voice sheets', () => {
+    it('renders within the cap and clamps bad fields', () => {
+        const sheet = clampVoiceSheet({
+            identity: 'x'.repeat(5000),
+            kaomoji: 'always',
+            narrationPerson: 'first',
+            tics: Array.from({ length: 20 }, (_, index) => `tic ${index}`),
+            sampleLines: ['a', 'b', 'c', 'd'],
+        });
+        expect(sheet.kaomoji).not.toBe('always');
+        expect(sheet.narrationPerson).not.toBe('first');
+        expect(sheet.sampleLines.length).toBeLessThanOrEqual(3);
+        expect(renderVoiceSheet(sheet).length).toBeLessThanOrEqual(VOICE_RENDER_CAP);
+    });
+});

@@ -165,6 +165,13 @@ function lockedChoice(state) {
     return (state.choices?.offered ?? []).find(choice => choice.id === state.current?.choiceId) ?? null;
 }
 
+/** The sealed ruling for the locked choice, with the action text, for the narrator. */
+export function turnRuling(state) {
+    const choice = lockedChoice(state);
+    const ruling = rulingFrom(state.current, choice);
+    return ruling ? { ...ruling, action: choice?.text ?? '' } : null;
+}
+
 /**
  * Locks a choice, rolls it and applies the sealed effects in one batch.
  * @returns {{duplicate: boolean, events: object[], ruling: object, after: object}}
@@ -271,7 +278,7 @@ export function choose(state, game, body = {}) {
     };
 }
 
-function templateNarration(state) {
+export function templateNarration(state) {
     const current = state.current;
     const choice = lockedChoice(state);
     if (current?.battle) {

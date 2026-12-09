@@ -60,10 +60,18 @@ const characterShape = closed({
     look: { check: isString(2000), code: 'bad_character' },
 });
 
+function narratorShape(value) {
+    if (!isPlainObject(value)) return false;
+    const keys = Object.keys(value).sort().join(',');
+    return keys === 'kind,profileId' && value.kind === 'profile' && typeof value.profileId === 'string' && /^[\w-]{1,128}$/.test(value.profileId);
+}
+
 const settingsPatch = closed({
     defaultTier: { check: value => typeof value === 'string' && Object.hasOwn(TIERS, value), code: 'bad_tier' },
     defaultLength: { check: value => typeof value === 'string' && Object.hasOwn(LENGTHS, value), code: 'bad_length' },
     showOdds: { check: value => typeof value === 'boolean' },
+    narrator: { check: value => value === null || narratorShape(value), code: 'bad_narrator' },
+    orchestration: { check: value => bk.ORCHESTRATION_MODES.includes(value), code: 'bad_orchestration' },
 });
 
 function nested(validator) {
@@ -186,6 +194,7 @@ function intQuery(value, { min, max, fallback, code }) {
 function accountRoot(request) {
     const root = request.user?.directories?.root;
     if (typeof root !== 'string' || !root) throw new RequestError(401, 'no_account', 'Sign in to play Boxes & Kitties.');
+    bk.rememberDirectories(root, request.user.directories);
     return root;
 }
 
