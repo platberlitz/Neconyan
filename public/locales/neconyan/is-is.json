@@ -7349,6 +7349,7 @@
   "The director text is injected into the provider request after the final QIG prompt. It works with manual prompts, chat-message prompts, and LLM prompt rewriting.": "Texti leikstjórans er settur inn í beiðni veitandans á eftir lokatexta QIG. Virkar með handvirkum skipunum, spjallskilaboðaskipunum og LLM-umorðunum á skipunum.",
   "Extra Instructions": "Auka leiðbeiningar",
   "Reference Images (up to 15)": "Viðmiðunarmyndir (allt að 15)",
+  "Reference Images (up to 14)": "Viðmiðunarmyndir (allt að 14)",
   "Stability AI API Key": "Stability AI API-lykill",
   "Uses SDXL 1.0": "Notar SDXL 1.0",
   "Replicate API Key": "Replicate API-lykill",

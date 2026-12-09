@@ -7400,6 +7400,7 @@
   "The director text is injected into the provider request after the final QIG prompt. It works with manual prompts, chat-message prompts, and LLM prompt rewriting.": "Il testo del regista viene inserito nella richiesta al provider dopo il prompt QIG finale. Funziona con prompt manuali, prompt dai messaggi di chat e riscrittura prompt tramite LLM.",
   "Extra Instructions": "Istruzioni aggiuntive",
   "Reference Images (up to 15)": "Immagini di riferimento (fino a 15)",
+  "Reference Images (up to 14)": "Immagini di riferimento (fino a 14)",
   "Stability AI API Key": "Chiave API Stability AI",
   "Uses SDXL 1.0": "Usa SDXL 1.0",
   "Replicate API Key": "Chiave API Replicate",

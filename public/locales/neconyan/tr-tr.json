@@ -8791,6 +8791,7 @@
   "The director text is injected into the provider request after the final QIG prompt. It works with manual prompts, chat-message prompts, and LLM prompt rewriting.": "Yönetmen metni, nihai QIG prompt'undan sonra sağlayıcı isteğine eklenir. Elle yazılan prompt'larla, sohbet mesajı prompt'larıyla ve LLM prompt yeniden yazımıyla çalışır.",
   "Extra Instructions": "Ek Yönergeler",
   "Reference Images (up to 15)": "Referans Görselleri (en fazla 15)",
+  "Reference Images (up to 14)": "Referans Görselleri (en fazla 14)",
   "Stability AI API Key": "Stability AI API Anahtarı",
   "Uses SDXL 1.0": "SDXL 1.0 kullanır",
   "Replicate API Key": "Replicate API Anahtarı",

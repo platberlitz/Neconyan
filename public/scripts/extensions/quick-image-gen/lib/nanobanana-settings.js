@@ -1,4 +1,7 @@
 // Shared browser and server settings for the configured Gemini image provider.
+// Google documents up to 14 reference images per request for its Gemini image models.
+export const NANOBANANA_MAX_REFERENCE_IMAGES = 14;
+
 export const NBP_DIRECTOR_PROMPTS = {
     house: {
         name: 'TLD House Anime',

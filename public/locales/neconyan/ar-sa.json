@@ -7348,6 +7348,7 @@
   "The director text is injected into the provider request after the final QIG prompt. It works with manual prompts, chat-message prompts, and LLM prompt rewriting.": "يُحقن نص المخرج في طلب المزود بعد مطالبة Quick Image Gen النهائية. يعمل مع المطالبات اليدوية، ومطالبات رسائل الدردشة، وإعادة كتابة المطالبة عبر LLM.",
   "Extra Instructions": "تعليمات إضافية",
   "Reference Images (up to 15)": "الصور المرجعية (حتى 15)",
+  "Reference Images (up to 14)": "الصور المرجعية (حتى 14)",
   "Stability AI API Key": "مفتاح Stability AI API",
   "Uses SDXL 1.0": "يستخدم SDXL 1.0",
   "Replicate API Key": "مفتاح Replicate API",

@@ -5,8 +5,8 @@ import { readArtifact, writeArtifact } from '../jobs/artifacts.js';
 import { roleplayHash } from '../roleplay-store.js';
 import { getNanobananaApiUrl, buildNanobananaPayload } from '../../public/scripts/extensions/quick-image-gen/lib/provider-adapters.js';
 import { assertSafeConfigurableEndpoint } from '../../public/scripts/extensions/quick-image-gen/lib/network-runtime.js';
-import { buildNbpDirectorInstruction, getNanobananaAspectRatio,
-    getNanobananaImageSize } from '../../public/scripts/extensions/quick-image-gen/lib/nanobanana-settings.js';
+import { buildNbpDirectorInstruction, getNanobananaAspectRatio, getNanobananaImageSize,
+    NANOBANANA_MAX_REFERENCE_IMAGES } from '../../public/scripts/extensions/quick-image-gen/lib/nanobanana-settings.js';
 import { MAX_IMAGE_BYTES, MAX_PROVIDER_RESPONSE_BYTES } from '../../public/scripts/extensions/quick-image-gen/lib/security.js';
 import { prepareQuickImageReference } from './quick-image-gen-reference.js';
 
@@ -26,8 +26,9 @@ export function nanobananaEndpoint(settings) {
 export async function prepareNanobananaPayload(context, { effectId, settings, fingerprint, prompt, negative,
     fetchImpl, readSettings, readSettingsLocked, withAccount } = {}) {
     const sources = settings.nanobananaRefImages || [];
-    if (!Array.isArray(sources) || sources.length > 15 || sources.some(source => typeof source !== 'string')) {
-        throw invalid('Nanobanana accepts at most fifteen saved reference images.');
+    if (!Array.isArray(sources) || sources.length > NANOBANANA_MAX_REFERENCE_IMAGES
+        || sources.some(source => typeof source !== 'string')) {
+        throw invalid(`Nanobanana accepts at most ${NANOBANANA_MAX_REFERENCE_IMAGES} saved reference images.`);
     }
     const inputHash = roleplayHash({ fingerprint, prompt, negative, sources: sources.map(digest) });
     const manifestName = `input:quick-image:${effectId}:nanobanana`;

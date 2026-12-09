@@ -7348,6 +7348,7 @@
   "The director text is injected into the provider request after the final QIG prompt. It works with manual prompts, chat-message prompts, and LLM prompt rewriting.": "Текст режисера додається до запиту провайдера після фінального промпту QIG. Це працює з ручними промптами, промптами з повідомлень чату та переписуванням промптів через LLM.",
   "Extra Instructions": "Додаткові інструкції",
   "Reference Images (up to 15)": "Зображення-зразки (до 15)",
+  "Reference Images (up to 14)": "Зображення-зразки (до 14)",
   "Stability AI API Key": "Ключ API Stability AI",
   "Uses SDXL 1.0": "Використовує SDXL 1.0",
   "Replicate API Key": "Ключ API Replicate",

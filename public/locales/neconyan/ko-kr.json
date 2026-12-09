@@ -7175,6 +7175,7 @@
   "The director text is injected into the provider request after the final QIG prompt. It works with manual prompts, chat-message prompts, and LLM prompt rewriting.": "디렉터 텍스트는 최종 QIG 프롬프트 뒤에 제공업체 요청으로 삽입됩니다. 직접 입력한 프롬프트, 채팅 메시지 프롬프트, LLM 프롬프트 재작성에 모두 적용됩니다.",
   "Extra Instructions": "추가 지시사항",
   "Reference Images (up to 15)": "참조 이미지 (최대 15개)",
+  "Reference Images (up to 14)": "참조 이미지 (최대 14개)",
   "Stability AI API Key": "Stability AI API 키",
   "Uses SDXL 1.0": "SDXL 1.0 사용",
   "Replicate API Key": "Replicate API 키",
