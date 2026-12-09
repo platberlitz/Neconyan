@@ -1,0 +1,1 @@
+Turn on **Let the AI generate images** in Quick Image Gen's **Automation** tab and Roleplay and Conversation replies can send a picture by themselves when the story calls for one, drawn with your current Quick Image Gen settings.

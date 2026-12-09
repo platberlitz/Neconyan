@@ -18,6 +18,8 @@ import { captureQuickImageReferenceSources } from './quick-image-gen-reference.j
 import { assertQuickImageGenConfigured } from './quick-image-gen.js';
 import { buildSavedProxyImageContext } from './quick-image-gen-proxy.js';
 import { getCharacterChatName } from '../character-names.js';
+import { QIG_FUNCTION_TOOL_NAME, readQigFunctionToolPrompt } from '../../public/scripts/extensions/quick-image-gen/lib/function-tool.js';
+import { generatedImageInputPreference } from '../../public/scripts/prompt-media-policy.js';
 
 const fail = message => roleplayError('QIG_INPUT_INVALID', message, 409);
 const copyText = value => typeof value === 'string' ? value : '';
@@ -56,7 +58,13 @@ function selectedIndices(range, count) {
 
 /** Capture only owner-selected input, saved source context and private-configuration fingerprints. */
 export function captureQuickImageRequest(base, account, source, { avatar, mode, messageIndex, selectedText,
-    connection, acknowledgement, confirmed = false, reviewed = null } = {}) {
+    connection, acknowledgement, confirmed = false, reviewed = null, tool = null } = {}) {
+    const toolPrompt = tool ? readQigFunctionToolPrompt(tool.args) : null;
+    if (tool && (typeof tool.callId !== 'string' || !tool.callId || tool.callId.length > 256 || !tool.binding?.fingerprint)) throw fail('The image tool call is invalid.');
+    if (tool) {
+        mode = 'manual';
+        reviewed = null;
+    }
     const request = withRoleplayAccount(base, account, lease => {
         const saved = assertRoleplaySourceLocked(lease, source);
         if (!source.dependencies?.some(item => item.kind === 'character' && item.locator.avatar === avatar)) throw fail('The image character is not in the accepted source.');
@@ -69,7 +77,7 @@ export function captureQuickImageRequest(base, account, source, { avatar, mode, 
         const sd = settings.extension_settings?.sd || settings.extension_settings?.['stable-diffusion'] || {};
         mode ??= qig.useLastMessage === false ? 'manual' : 'scene';
         if (!['manual', 'scene'].includes(mode)) throw fail('The image source mode is invalid.');
-        if (qig.confirmBeforeGenerate && !confirmed || qig.reviewBeforeGenerate && !reviewed) throw fail('Complete the configured image review before accepting generation.');
+        if (!tool && (qig.confirmBeforeGenerate && !confirmed || qig.reviewBeforeGenerate && !reviewed)) throw fail('Complete the configured image review before accepting generation.');
         if (reviewed && (typeof reviewed.positive !== 'string' || !reviewed.positive.trim() || typeof reviewed.negative !== 'string')) throw fail('The reviewed image prompts are invalid.');
         const persona = selectSavedRoleplayPersona(settings, saved, source, avatar, base.directories);
         const name = getCharacterChatName(card) || path.parse(avatar).name;
@@ -102,8 +110,8 @@ export function captureQuickImageRequest(base, account, source, { avatar, mode, 
         if (messageIndex !== undefined && (mode !== 'scene' || !Number.isSafeInteger(messageIndex) || messageIndex < 0
             || messageIndex >= saved.records.length - 1 || source.message?.index !== messageIndex)) throw fail('The requested image message needs its exact saved anchor.');
         const selected = indices.map(index => ({ index, record: saved.records[index + 1], text: imageSceneMessage(saved.records[index + 1]) })).filter(entry => entry.text);
-        let scene = mode === 'manual' ? evaluate(copyText(qig.prompt)) : selected.length === 1 ? selected[0].text
-            : selected.map(entry => `${entry.record.name || (entry.record.is_user ? user : name)}: ${entry.text}`).join('\n\n');
+        let scene = toolPrompt ?? (mode === 'manual' ? evaluate(copyText(qig.prompt)) : selected.length === 1 ? selected[0].text
+            : selected.map(entry => `${entry.record.name || (entry.record.is_user ? user : name)}: ${entry.text}`).join('\n\n'));
         if (selectedText !== undefined) {
             if (mode !== 'scene' || typeof selectedText !== 'string' || !selectedText.trim() || !scene.includes(selectedText)) throw fail('The selected image paragraph is outside the saved scene.');
             scene = selectedText;
@@ -115,7 +123,8 @@ export function captureQuickImageRequest(base, account, source, { avatar, mode, 
         assertQuickImageGenConfigured({ ...qig, __qigProxyContext: buildSavedProxyImageContext(snapshot) });
         const filters = resolveSavedImageFilters(qig, snapshot, scene, environment);
         const needsText = !reviewed && (qig.useLLMPrompt || filters.llm.length);
-        const binding = needsText && !qig.llmOverrideEnabled ? captureGenerationBinding(base.directories, connection, acknowledgement) : null;
+        const binding = !needsText || qig.llmOverrideEnabled ? null
+            : tool ? tool.binding : captureGenerationBinding(base.directories, connection, acknowledgement);
         if (needsText) {
             snapshot.quickImageGenTextAI = captureQuickImageTextSettings(base.directories, qig, binding, saved.records,
                 selected.length ? Math.max(...selected.map(entry => entry.index)) : null);
@@ -141,7 +150,8 @@ export function captureQuickImageRequest(base, account, source, { avatar, mode, 
             negative: evaluate(copyText(qig.negativePrompt)), batchCount: normalizeBatchCount(qig.batchCount),
             reviewed: reviewed ? { positive: reviewed.positive.trim(), negative: reviewed.negative } : null,
             seed: qig.provider === 'proxy' ? qig.proxySeed ?? -1 : qig.seed ?? -1, proxyReferences,
-            relativeDirectory, parents, binding, account: { accountId: account.accountId, dataEpoch: account.dataEpoch } };
+            relativeDirectory, parents, binding, account: { accountId: account.accountId, dataEpoch: account.dataEpoch },
+            ...(tool ? { tool: QIG_FUNCTION_TOOL_NAME, callId: tool.callId, chatImageInput: generatedImageInputPreference(qig, false) } : {}) };
     });
     if (request.options.useWorldInfo && request.options.useLLMPrompt && !request.reviewed) {
         const limit = withRoleplayAccount(base, account, () => getChatProfileContextLimit(base.directories, request.snapshot.quickImageGenTextAI.binding)) ?? 8192;
@@ -151,4 +161,17 @@ export function captureQuickImageRequest(base, account, source, { avatar, mode, 
     }
     if (Buffer.byteLength(JSON.stringify(request)) > 2 * 1024 * 1024) throw fail('The accepted image inputs exceed their saved limit.');
     return request;
+}
+
+/** A model's generate_image call. Settings that block the picture become its answer, so the reply carries on without one. */
+export function captureQuickImageToolRequest(base, account, source, { avatar, callId, args, binding } = {}) {
+    if (typeof callId !== 'string' || !callId || callId.length > 256) throw fail('The image tool call is invalid.');
+    try {
+        return captureQuickImageRequest(base, account, source, { avatar, tool: { callId, args, binding } });
+    } catch (error) {
+        if (/^(ROLEPLAY|MEDIA|JOB)_/.test(error?.code ?? '')) throw error;
+        return { version: 1, tool: QIG_FUNCTION_TOOL_NAME, callId, avatar,
+            failure: String(error?.message || 'Quick Image Gen is not ready.').slice(0, 300),
+            account: { accountId: account.accountId, dataEpoch: account.dataEpoch } };
+    }
 }

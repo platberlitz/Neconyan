@@ -4,6 +4,7 @@ import { EDITABLE_AGENT_FIELDS, EDITABLE_CHARACTER_FIELDS } from './assistant-to
 import { NOTE_TOOL_DEFINITIONS } from '../../public/scripts/notebooks/assistant-note-tools.js';
 import { CREATE_AGENT_GUIDE, CREATE_AGENT_SCHEMA } from '../../public/scripts/neconyan-assistant-agent.js';
 import { BROWSER_MACRO_TOOL } from '../../public/scripts/neconyan-assistant-macro-schema.js';
+import { QIG_FUNCTION_TOOL_DESCRIPTION, QIG_FUNCTION_TOOL_NAME, QIG_FUNCTION_TOOL_PARAMETERS } from '../../public/scripts/extensions/quick-image-gen/lib/function-tool.js';
 
 const invalid = message => roleplayError('ROLEPLAY_TOOL_INVALID', message, 409);
 const string = { type: 'string' };
@@ -77,17 +78,23 @@ const pathfinder = Object.freeze({
         enum: ['read', 'write', 'delete'] }, key: string, content: string })],
 });
 
+const image = Object.freeze({
+    [QIG_FUNCTION_TOOL_NAME]: [QIG_FUNCTION_TOOL_DESCRIPTION, QIG_FUNCTION_TOOL_PARAMETERS],
+});
+
 export const ASSISTANT_TOOL_NAMES = Object.freeze(Object.keys(assistant));
 export const PATHFINDER_TOOL_NAMES = Object.freeze(Object.keys(pathfinder));
+export const IMAGE_TOOL_NAMES = Object.freeze(Object.keys(image));
 
 /** Only registered native actions may be offered to a model; never trust browser-supplied schemas. */
 export function nativeToolDefinitions(names) {
-    if (!Array.isArray(names) || names.length > 64 || names.some(name => !Object.hasOwn(assistant, name) && !Object.hasOwn(pathfinder, name))) {
+    if (!Array.isArray(names) || names.length > 64 || names.some(name => !Object.hasOwn(assistant, name)
+        && !Object.hasOwn(pathfinder, name) && !Object.hasOwn(image, name))) {
         throw invalid('The accepted native tool list is invalid.');
     }
     if (new Set(names).size !== names.length) throw invalid('A native tool name was repeated.');
     return names.map(name => {
-        const [description, parameters] = assistant[name] ?? pathfinder[name];
+        const [description, parameters] = assistant[name] ?? pathfinder[name] ?? image[name];
         const askFirst = assistantGuides[name];
         return { type: 'function', function: { name, description: askFirst ? `${description} ${CONFIRM_PROTOCOL}` : description,
             parameters: structuredClone(parameters) } };

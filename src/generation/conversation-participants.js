@@ -29,6 +29,7 @@ import { getCastNames } from '../../public/scripts/character-cast.js';
 import { validateActiveGenerationContext } from './service.js';
 import { quickImageGenSettingsFingerprint } from './quick-image-gen-job.js';
 import { resolveCharacterImageSettings } from '../../public/scripts/extensions/quick-image-gen/lib/character-settings.js';
+import { isQigFunctionToolEnabled } from '../../public/scripts/extensions/quick-image-gen/lib/function-tool.js';
 import { captureBoundSpeechPolicy } from './speech-config.js';
 import { resolveSavedImageFilters } from './quick-image-gen-filters.js';
 import { captureQuickImageTextSettings } from './quick-image-gen-text.js';
@@ -304,6 +305,18 @@ export async function captureConversationParticipantBindings(request, current, t
     return bindings;
 }
 
+// Messages that may carry a picture: chimes and character chat stay text only.
+const IMAGE_TOOL_PURPOSES = Object.freeze(['reply', 'reminder', 'schedule', 'idle-followup', 'idle-spontaneous', 'proactive']);
+
+/** Quick Image Gen's 'Let the AI generate images' offers generate_image to ordinary Chat Completion replies. */
+function conversationImageToolAllowed(settings, plan, avatar, character, material, directories) {
+    if (!IMAGE_TOOL_PURPOSES.includes(plan.purpose || 'reply')) return false;
+    if (isNeconyanAssistant(character) || (material.backend && material.backend !== 'chat')) return false;
+    if (settings.extension_settings?.disabledExtensions?.includes('quick-image-gen')) return false;
+    const imageSettings = resolveCharacterImageSettings(settings.extension_settings?.['quick-image-gen'] || {}, { avatar });
+    return isQigFunctionToolEnabled(imageSettings) && Boolean(roleplayAccountBase(directories));
+}
+
 /** Build one participant's frozen request. The native target stays the thread's, only the speaker changes. */
 export async function buildConversationParticipantSnapshot(request, current, target, plan, { directive, timeZone, binding, force = false, now = Date.now(), extra = {}, automation = null, referenceMessageId = '', image = false } = {}) {
     const directories = request.user.directories;
@@ -360,8 +373,10 @@ export async function buildConversationParticipantSnapshot(request, current, tar
     }))) : [];
     const groupNames = groupMembers.map(member => member.name);
     const castNames = getCastNames({ data: character });
-    // A manual selfie asks for an image even when automatic images are off.
-    const imageEnabled = Boolean(settings.image_gen_enabled || image);
+    const imageTool = conversationImageToolAllowed(current.settings, plan, avatar, character, material, directories);
+    // A manual selfie asks for an image even when automatic images are off,
+    // and so does the generate_image tool when Quick Image Gen offers it.
+    const imageEnabled = Boolean(settings.image_gen_enabled || image || imageTool);
     const imageSettings = imageEnabled
         ? resolveCharacterImageSettings(current.settings.extension_settings?.['quick-image-gen'] || {}, { avatar }) : null;
     const snapshot = {
@@ -407,6 +422,7 @@ export async function buildConversationParticipantSnapshot(request, current, tar
         if (!base) throw Object.assign(new Error('Assistant tools require a protected account.'), { status: 409 });
         snapshot.assistantTools = { id: character.extensions.neconyan_assistant.id, account: roleplayAccountStamp(base) };
     }
+    if (imageTool) snapshot.imageTool = true;
     if (imageSettings && Array.isArray(imageSettings._backupContextualFilters)
         && imageSettings._backupContextualFilters.some(filter => filter?.enabled !== false && filter?.matchMode === 'LLM')) {
         const environment = createMacroEnvironment(snapshot.macros, {}, { readOnly: true });

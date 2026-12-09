@@ -104,9 +104,12 @@ export async function renderConversationImage(context, snapshot, { effectName, p
  * The image itself always comes from the account's configured Quick Image Gen provider.
  */
 export function createConversationImageGenerator({ fetchImpl } = {}) {
-    return async function generateConversationImage(context, snapshot, requestText, speaker, delivery = {}, { narrate } = {}) {
+    return async function generateConversationImage(context, snapshot, requestText, speaker, delivery = {}, { narrate, toolPrompt = null, renderOnly = false } = {}) {
         const settings = snapshot?.settings || {};
-        if (!settings.image_gen_enabled) return false;
+        // A generate_image tool call is the model asking for this picture, so it
+        // needs neither chatroom images nor their cooldown to be switched on.
+        const tool = typeof toolPrompt === 'string' && toolPrompt.trim() !== '';
+        if (!settings.image_gen_enabled && !tool) return false;
         const directories = context.directories;
         const effectName = `image:${delivery.chunk ?? 0}:${delivery.image ?? 0}`;
         const request = { user: { directories } };
@@ -123,7 +126,7 @@ export function createConversationImageGenerator({ fetchImpl } = {}) {
         // their image account stamp was not captured until the first image step.
         const assertSource = () => withRoleplayAccount(base, snapshot.quickImageGenAccount ?? null, assertSourceLocked);
         assertSource();
-        if (readConversationEffectReceipt(context, snapshot.target, effectName) !== undefined) return true;
+        if (!renderOnly && readConversationEffectReceipt(context, snapshot.target, effectName) !== undefined) return true;
         const cached = readArtifact(directories, context.job.id, effectName);
         let imageUrl = typeof cached?.url === 'string' ? cached.url : '';
         let prompt = typeof cached?.prompt === 'string' ? cached.prompt : '';
@@ -131,24 +134,29 @@ export function createConversationImageGenerator({ fetchImpl } = {}) {
             const branch = readConversationTarget(request, snapshot.target).branch;
             const savedInput = readArtifact(directories, context.job.id, `input:quick-image:${effectName}`);
             const savedResult = readArtifact(directories, context.job.id, `provider:quick-image:${effectName}`);
-            if (!savedInput && !savedResult && cooldownRemainingMs(branch, settings, Date.now()) > 0) return false;
+            if (!tool && !savedInput && !savedResult && cooldownRemainingMs(branch, settings, Date.now()) > 0) return false;
             const character = snapshot.macros?.extra?.character;
             if (!character || snapshot.speaker?.avatar !== speaker.avatar) {
                 throw Object.assign(new Error('The character for this image is no longer available.'), { status: 409 });
             }
-            const scene = String(requestText || '').trim() || SELFIE_SCENE;
-            const template = buildSelfieImagePromptTemplate(
-                '',
-                settings.selfie_prompt || DEFAULT_SETTINGS.selfie_prompt,
-                scene,
-            );
-            prompt = buildConversationImagePrompt(template, scene, character);
+            if (tool) {
+                prompt = toolPrompt.trim();
+            } else {
+                const scene = String(requestText || '').trim() || SELFIE_SCENE;
+                const template = buildSelfieImagePromptTemplate(
+                    '',
+                    settings.selfie_prompt || DEFAULT_SETTINGS.selfie_prompt,
+                    scene,
+                );
+                prompt = buildConversationImagePrompt(template, scene, character);
+            }
             imageUrl = await renderConversationImage(context, snapshot, { effectName, prompt, speaker, assertSourceLocked, fetchImpl });
             await commitConversationEffect(context, snapshot.target, `image-mark:${effectName}`, branchState => {
                 branchState.sessionMarkers = { ...(branchState.sessionMarkers || {}), image_at: Date.now() };
                 return true;
             });
         }
+        if (renderOnly) return { url: imageUrl, prompt };
         const partner = speaker.avatar !== snapshot.target.avatar;
         const narration = narrate ? await narrate(context, snapshot, 'Here, I can show you.', speaker, { ...delivery, effectId: effectName }) : null;
         assertSource();

@@ -16,8 +16,11 @@ import { runQuickImageTextStep } from './quick-image-gen-text.js';
 import { prepareRoleplayWorldInfo } from './world-info.js';
 import { buildSavedProxyImageContext } from './quick-image-gen-proxy.js';
 import { freezeQuickImageReferenceSources } from './quick-image-gen-reference.js';
+import { QIG_FUNCTION_TOOL_NAME } from '../../public/scripts/extensions/quick-image-gen/lib/function-tool.js';
 
 const fail = (message, code = 'QIG_RESULT_RECOVERY') => roleplayError(code, message, 409);
+// A changed chat or settings stops the reply that asked for the picture; only the picture itself may fail quietly.
+const stopsReply = error => /^(ROLEPLAY|MEDIA|JOB)_/.test(error?.code ?? '') || ['QIG_SOURCE_CHANGED', 'QIG_SETTINGS_CHANGED', 'QIG_RESULT_RECOVERY'].includes(error?.code);
 
 export function admitQuickImageJob(base, account, { operationKey, source, request }) {
     if (request?.version !== 1 || roleplayHash(request.account) !== roleplayHash({ accountId: account.accountId, dataEpoch: account.dataEpoch })) {
@@ -25,6 +28,15 @@ export function admitQuickImageJob(base, account, { operationKey, source, reques
     }
     return admitNativeMediaJob(base, account, { operationKey, source, request, kind: 'images',
         target: { kind: 'images', id: source.instanceId, branchId: request.avatar } });
+}
+
+export function admitQuickImageToolJob(base, account, { operationKey, source, request }) {
+    if (request?.version !== 1 || request.tool !== QIG_FUNCTION_TOOL_NAME || typeof request.callId !== 'string' || !request.callId
+        || roleplayHash(request.account) !== roleplayHash({ accountId: account.accountId, dataEpoch: account.dataEpoch })) {
+        throw fail('The image tool request is invalid.', 'QIG_INPUT_INVALID');
+    }
+    return admitNativeMediaJob(base, account, { operationKey, source, request, kind: 'image-tool',
+        target: { kind: 'image-tool', id: source.instanceId, branchId: operationKey } });
 }
 
 function draw(random, length) {
@@ -46,16 +58,20 @@ function expandWildcards(value, random) {
     });
 }
 
-/** Full prompt passes, saved lore, styling and per-image choices finish independently of any page. */
-export async function runQuickImageJob(context, { generateText, fetchImpl = fetch, random = Math.random,
-    wait, afterPublication } = {}) {
+function acceptedImageRequest(context, kind) {
     const request = context.job.intent?.request;
-    if (context.job.intent?.kind !== 'images' || request?.version !== 1 || !request.snapshot || !request.scene
-        || !Number.isSafeInteger(request.batchCount) || request.batchCount < 1 || request.batchCount > 10) {
+    if (context.job.intent?.kind !== kind || request?.version !== 1 || !request.snapshot || !request.scene
+        || !Number.isSafeInteger(request.batchCount) || request.batchCount < 1 || request.batchCount > 10
+        || (kind === 'image-tool') !== (request.tool === QIG_FUNCTION_TOOL_NAME)
+        || kind === 'image-tool' && (typeof request.callId !== 'string' || !request.callId)) {
         throw fail('The accepted image workflow is invalid.', 'QIG_INPUT_INVALID');
     }
-    const prior = withNativeMediaReceipt(context, ({ value }) => value.state === 'closed' ? value.result : null, { checkSource: false });
-    if (prior) return { result: prior };
+    return request;
+}
+
+/** Full prompt passes, saved lore, styling and per-image choices finish independently of any page. */
+async function renderQuickImages(context, request, { generateText, fetchImpl = fetch, random = Math.random,
+    wait, afterPublication } = {}) {
     const base = { owner: context.owner, directories: context.directories };
     const account = request.account;
     const identity = roleplayHash(context.job.intent);
@@ -171,7 +187,39 @@ export async function runQuickImageJob(context, { generateText, fetchImpl = fetc
         await afterPublication?.(item.index);
     }
     save('image:result', { outputs });
+    return { outputs, prompt };
+}
+
+const savedResult = context => withNativeMediaReceipt(context, ({ value }) => value.state === 'closed' ? value.result : null, { checkSource: false });
+
+export async function runQuickImageJob(context, options = {}) {
+    const request = acceptedImageRequest(context, 'images');
+    const prior = savedResult(context);
+    if (prior) return { result: prior };
+    const { outputs } = await renderQuickImages(context, request, options);
     return finishNativeMediaJob(context, { outputs, promptArtifact: 'image:prompt', batchArtifact: 'image:batch' });
 }
 
+/** A model's generate_image call: the parent reply waits for this saved answer, so a failed picture still finishes. */
+export async function runQuickImageToolJob(context, options = {}) {
+    const declined = context.job.intent?.request;
+    const request = context.job.intent?.kind === 'image-tool' && typeof declined?.failure === 'string'
+        && declined.tool === QIG_FUNCTION_TOOL_NAME && typeof declined.callId === 'string' ? declined : acceptedImageRequest(context, 'image-tool');
+    const prior = savedResult(context);
+    if (prior) return { result: prior };
+    const answer = result => finishNativeMediaJob(context, { tool: QIG_FUNCTION_TOOL_NAME, callId: request.callId, result });
+    if (typeof request.failure === 'string') return answer({ status: 'failed', message: request.failure });
+    let rendered;
+    try {
+        rendered = await renderQuickImages(context, request, options);
+    } catch (error) {
+        if (context.signal?.aborted || stopsReply(error)) throw error;
+        return answer({ status: 'failed', message: String(error?.message || error || 'Image generation failed.').slice(0, 300) });
+    }
+    return answer({ status: 'success', prompt: rendered.prompt.positive.slice(0, 4000),
+        chatImageInput: request.chatImageInput ?? 'display-only',
+        images: rendered.outputs.map(output => ({ url: output.url, seed: output.seed })) });
+}
+
 registerHandler('media.images', runQuickImageJob);
+registerHandler('media.image-tool', runQuickImageToolJob);

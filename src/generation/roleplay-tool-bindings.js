@@ -1,7 +1,9 @@
 import { isNeconyanAssistant } from '../../public/scripts/neconyan-assistant-knowledge.js';
 import { readAgentRecordLocked } from '../in-chat-agent-storage.js';
 import { roleplayError, roleplayHash } from '../roleplay-store.js';
-import { nativeToolDefinitions, ASSISTANT_TOOL_NAMES, PATHFINDER_TOOL_NAMES } from './native-tool-definitions.js';
+import { nativeToolDefinitions, ASSISTANT_TOOL_NAMES, IMAGE_TOOL_NAMES, PATHFINDER_TOOL_NAMES } from './native-tool-definitions.js';
+import { resolveCharacterImageSettings } from '../../public/scripts/extensions/quick-image-gen/lib/character-settings.js';
+import { isQigFunctionToolEnabled } from '../../public/scripts/extensions/quick-image-gen/lib/function-tool.js';
 import { capturePathfinderToolOwnerLocked } from './pathfinder-tool-jobs.js';
 
 const invalid = message => roleplayError('ROLEPLAY_TOOL_INVALID', message, 409);
@@ -37,8 +39,12 @@ export function captureRoleplayToolBindings(lease, source, avatar, character, ag
             names.push(...available);
         }
     }
+    const image = settings.extension_settings?.disabledExtensions?.includes('quick-image-gen') ? null
+        : isQigFunctionToolEnabled(resolveCharacterImageSettings(settings.extension_settings?.['quick-image-gen'] ?? {}, { avatar }))
+            ? { avatar } : null;
+    if (image) names.push(...IMAGE_TOOL_NAMES);
     if (!names.length) return null;
     const definitions = nativeToolDefinitions(names);
     if (Buffer.byteLength(JSON.stringify(definitions)) > 1024 * 1024) throw invalid('The saved native tool definitions exceed their limit.');
-    return { version: 1, assistant, pathfinder, definitions };
+    return { version: 1, assistant, pathfinder, ...(image ? { image } : {}), definitions };
 }

@@ -10,6 +10,9 @@ import { roleplayPromptContentHash } from './roleplay-prompt-proof.js';
 import { captureAssistantToolRequest, admitAssistantToolJob } from './assistant-tool-jobs.js';
 import { capturePathfinderToolRequest, admitPathfinderToolJob } from './pathfinder-tool-jobs.js';
 import { capturePathfinderNotebookRequest, admitPathfinderNotebookJob } from './pathfinder-notebook-jobs.js';
+import { captureQuickImageToolRequest } from './quick-image-gen-request.js';
+import { admitQuickImageToolJob } from './quick-image-gen-workflow.js';
+import { QIG_FUNCTION_TOOL_NAME } from '../../public/scripts/extensions/quick-image-gen/lib/function-tool.js';
 
 const invalid = message => roleplayError('ROLEPLAY_TOOL_RECOVERY', message, 409);
 const STEP = /^provider:[a-f0-9]{64}$/u;
@@ -119,18 +122,23 @@ export function admitBoundModelToolCall(context, index, { lineageIndex } = {}) {
         return captured.source;
     }) : boundSource;
     const input = { avatar: (advanced?.worldInfo ?? request.worldInfo).avatar, callId: call.id, args: call.arguments };
-    const childRequest = call.name.startsWith('Neconyan_Assistant_')
-        ? captureAssistantToolRequest(base, account, childSource, { ...input, name: call.name })
-        : call.name === 'Pathfinder_Notebook'
-            ? capturePathfinderNotebookRequest(base, account, childSource,
-                { ...input, agentId: request.worldInfo.tools.pathfinder?.agentId })
-            : capturePathfinderToolRequest(base, account, childSource,
-                { ...input, name: call.name, agentId: request.worldInfo.tools.pathfinder?.agentId });
-    const admitted = call.name.startsWith('Neconyan_Assistant_')
-        ? admitAssistantToolJob(base, account, { operationKey, source: childSource, request: childRequest })
-        : call.name === 'Pathfinder_Notebook'
-            ? admitPathfinderNotebookJob(base, account, { operationKey, source: childSource, request: childRequest })
-            : admitPathfinderToolJob(base, account, { operationKey, source: childSource, request: childRequest });
+    const image = call.name === QIG_FUNCTION_TOOL_NAME;
+    const childRequest = image
+        ? captureQuickImageToolRequest(base, account, childSource, { ...input, binding: request.binding })
+        : call.name.startsWith('Neconyan_Assistant_')
+            ? captureAssistantToolRequest(base, account, childSource, { ...input, name: call.name })
+            : call.name === 'Pathfinder_Notebook'
+                ? capturePathfinderNotebookRequest(base, account, childSource,
+                    { ...input, agentId: request.worldInfo.tools.pathfinder?.agentId })
+                : capturePathfinderToolRequest(base, account, childSource,
+                    { ...input, name: call.name, agentId: request.worldInfo.tools.pathfinder?.agentId });
+    const admitted = image
+        ? admitQuickImageToolJob(base, account, { operationKey, source: childSource, request: childRequest })
+        : call.name.startsWith('Neconyan_Assistant_')
+            ? admitAssistantToolJob(base, account, { operationKey, source: childSource, request: childRequest })
+            : call.name === 'Pathfinder_Notebook'
+                ? admitPathfinderNotebookJob(base, account, { operationKey, source: childSource, request: childRequest })
+                : admitPathfinderToolJob(base, account, { operationKey, source: childSource, request: childRequest });
     const child = getJob(directories, admitted.jobId);
     if (!child || child.owner !== context.owner || child.intent?.request?.callId !== call.id
         || roleplayHash(child.intent.source) !== roleplayHash(childSource)

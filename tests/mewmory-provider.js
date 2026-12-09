@@ -8,6 +8,11 @@ export async function createMewmoryProvider(port = 0) {
     const held = new Set();
     const server = createServer(async (request, response) => {
         response.setHeader('Content-Type', 'application/json');
+        // Browser image providers call this fixture directly from the page and probe it with HEAD first.
+        response.setHeader('Access-Control-Allow-Origin', '*');
+        response.setHeader('Access-Control-Allow-Headers', '*');
+        response.setHeader('Access-Control-Allow-Methods', 'GET, POST, HEAD, OPTIONS');
+        if (request.method === 'HEAD' || request.method === 'OPTIONS') return response.end();
         if (request.method === 'GET') {
             if (request.url === '/fixture/calls') return response.end(JSON.stringify(calls));
             return response.end(JSON.stringify({ object: 'list', model_name: 'mewmory-writer', result: 'mewmory-writer', data: [{ id: 'mewmory-writer', object: 'model' }] }));
