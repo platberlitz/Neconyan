@@ -1,0 +1,288 @@
+{
+    "schema": "bk.bundled-scenario/1",
+    "scenario": {
+        "schema": "bk.scenario/1",
+        "id": "salt-and-thunder",
+        "source": "bundled",
+        "title": "Salt and Thunder",
+        "cover": "bk-art/cover-salt-and-thunder",
+        "genre": "pirate-seas",
+        "secondaryGenre": null,
+        "pitch": "A mutinous crew, a cursed chart and a rival flag on the horizon. Hold the ship together long enough to reach the gold the chart promises, or lose it all to the sea.",
+        "length": "long",
+        "recommendedTier": "alley-cat",
+        "content": {
+            "intensity": "mild"
+        },
+        "premise": {
+            "setting": "The storm-bright waters around the Siren Shoals, where the sloop Thunder carries a chart inked in salt that redraws its own coastlines every night.",
+            "playerRole": "The newly elected captain of the Thunder, voted in by a crew already wondering if they chose wrong.",
+            "objective": "Follow the cursed chart to the lost treasure of Isla Dorada and keep the crew aboard and loyal until the gold is in the hold.",
+            "threat": "Captain Silas Marlowe and his bounty sloop, closing in under a red flag, and a mutiny brewing below decks."
+        },
+        "notes": "",
+        "locks": {
+            "genre": true,
+            "length": false,
+            "tier": false
+        },
+        "seeds": null,
+        "prebuiltWorld": "salt-and-thunder",
+        "spoilerSealed": false,
+        "basedOn": null
+    },
+    "words": {
+        "core": {
+            "digest": "Twenty years ago Silas Marlowe, first mate of the Merry Lark, blew up his own ship for her gold and buried it on Isla Dorada. The drowned crew cursed his chart: it redraws itself and only runs true for a captain whose crew stays loyal. Marlowe has paid quartermaster Barnaby Gull to stir a mutiny so the chart fails and Marlowe can follow the Thunder in. Nell Saltmarsh, the Lark's cook, survived on Skull Key and saw it all. Winning means landing the gold with a loyal crew and naming Marlowe's crime before his own men.",
+            "places": [
+                "Port Mercy",
+                "The Drowned Anchor",
+                "The Siren Shoals",
+                "Skull Key",
+                "The Thunder's Lower Deck",
+                "Isla Dorada"
+            ],
+            "acts": [
+                {
+                    "title": "The Salt Chart",
+                    "goal": "Win a wary tavern keeper's help, make sense of the cursed chart and get the Thunder out of Port Mercy before Marlowe arrives.",
+                    "beats": [
+                        "The chart's coastline has shifted again by morning, and the crew mutters about curses.",
+                        "Peg Hawkins knows more about the chart than she lets on, and wants a promise first.",
+                        "A red-flagged sloop drops anchor at the mouth of the harbour."
+                    ]
+                },
+                {
+                    "title": "Through the Shoals",
+                    "goal": "Thread the Siren Shoals, reach the castaway on Skull Key and learn why the chart keeps lying.",
+                    "beats": [
+                        "Reefs shift under a calm sea, and the chart only shows them when the crew is singing.",
+                        "Barnaby Gull counts the powder kegs twice and meets nobody's eye.",
+                        "Nell Saltmarsh has waited twenty years on Skull Key to tell somebody what she saw."
+                    ]
+                },
+                {
+                    "title": "Thunder on Isla Dorada",
+                    "goal": "Hold the crew together, land on Isla Dorada and take the gold from under Silas Marlowe's guns.",
+                    "beats": [
+                        "Below decks the crew votes in whispers, and the ship's cat picks a side.",
+                        "Marlowe's sloop rounds the point with every gun run out.",
+                        "The sand of Isla Dorada glitters, and the drowned crew seems to watch from the surf."
+                    ]
+                }
+            ]
+        },
+        "cast": {
+            "people": [
+                {
+                    "name": "Peg Hawkins",
+                    "role": "Keeper of the Drowned Anchor tavern",
+                    "secret": "Her brother sailed on the Merry Lark and never came home, and she sold you the chart to keep it out of Marlowe's hands."
+                },
+                {
+                    "name": "Mister Barnacle",
+                    "role": "Ship's cat and the crew's lucky charm",
+                    "secret": "He sleeps on the chart every night, and its coastline runs truest wherever he has curled up."
+                },
+                {
+                    "name": "Silas Marlowe",
+                    "role": "Bounty hunter captain of the Red Gannet",
+                    "secret": "He was first mate of the Merry Lark and sank her himself for the gold he buried on Isla Dorada."
+                },
+                {
+                    "name": "Esperanza Vale",
+                    "role": "Runaway cartographer selling maps on the quay",
+                    "secret": "She once traced the chart, and her copy changed overnight too; she knows it lies whenever the crew is unhappy."
+                },
+                {
+                    "name": "Barnaby Gull",
+                    "role": "Quartermaster of the Thunder",
+                    "secret": "Marlowe paid him a purse of doubloons to stir up the mutiny, and he regrets it more every night."
+                },
+                {
+                    "name": "Nell Saltmarsh",
+                    "role": "Marooned cook of the lost Merry Lark",
+                    "secret": "She survived the sinking and saw who lit the fuse in the powder room."
+                }
+            ]
+        },
+        "places": {
+            "places": [
+                {
+                    "actions": [
+                        "Watch the harbourmaster's board for ships that sailed after the Merry Lark",
+                        "Scramble up the rigging and free the fouled mainsail before the tide turns",
+                        "Pass as a navy clerk and ask the dockhands about the red-flagged sloop",
+                        "Buy water, biscuit and salt pork for a long voyage with a thin purse",
+                        "Mend a battered brass instrument from the chandler's bargain bin"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Win Peg Hawkins over with a fair share of the treasure and an honest promise",
+                        "Read the old wreck notices pinned behind the bar while drowned men's names stare back",
+                        "Copy the cursed chart onto oilcloth before its coastline shifts again",
+                        "Press Peg Hawkins to tell you where she really got the chart",
+                        "Take a seat by the back door with a clear view of every stranger who walks in"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Haul on the sheets through a sudden squall to keep the Thunder off the reef",
+                        "Read the shoals' old wreck markers as the chart's ink shivers in your hands",
+                        "Slip below decks unseen to hear what the grumblers say about their new captain",
+                        "Prise open a sea chest from a wreck wedged in the coral",
+                        "Ride out the long calm on short rations until the wind returns"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Climb the cliff path above the surf to the old lookout on Skull Key",
+                        "Search the beached wreck for scorched timbers around the powder room",
+                        "Duel a rival buccaneer for the high ground above the cove",
+                        "Decipher the drowned crew's names written in salt along the chart's margin",
+                        "Make camp under the palms, roast fish and let the crew rest"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Coax Mister Barnacle out from under the gun carriage with a scrap of salted fish",
+                        "Wrestle a loose cannon back into its lashings as the ship rolls",
+                        "Creep to the arms locker and pocket the key before the mutineers reach it",
+                        "Spin the crew a tale of a second treasure, enough to keep them loyal until landfall",
+                        "Count the new doubloons in a mutineer's sea bag and work out who paid them"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Rig the longboat's pulleys to haul the treasure chests up from the sand",
+                        "Stare down Silas Marlowe on the beach and name the ship he sank",
+                        "Fire the Thunder's swivel gun at the longboats to keep them off the beach",
+                        "Hold the dunes against the bounty hunters' charge with cutlass and barricade",
+                        "Sit with the crew round a driftwood fire and sing until hearts steady"
+                    ]
+                }
+            ]
+        },
+        "loot": {
+            "items": [
+                "Brass spyglass",
+                "Oilskin coat",
+                "Pot of whale-fat salve",
+                "Sailmaker's palm and needle",
+                "Tot of rum",
+                "Grappling hook",
+                "Fishing line and hooks",
+                "Clean sailcloth bandage",
+                "Barrel of salt pork",
+                "Carved whalebone charm",
+                "Captain's night glass",
+                "Boarding cutlass",
+                "Loaded flintlock pistol",
+                "Ship's doctor's tonic"
+            ]
+        },
+        "calamities": {
+            "cards": [
+                {
+                    "title": "Spoiled Water Casks",
+                    "mustDepict": "Two water casks have gone green and foul, and the crew grumbles as you pour the stores over the side."
+                },
+                {
+                    "title": "An Old Rival",
+                    "mustDepict": "A captain you once cheated hails the Thunder, mocks you in front of the crew and signals your heading to Marlowe's sloop."
+                },
+                {
+                    "title": "Over the Side",
+                    "mustDepict": "A rogue wave sweeps the deck and your finest tool goes over the side into deep water, lost for good."
+                },
+                {
+                    "title": "Sour Dice",
+                    "mustDepict": "A dice game below decks ends in shouting, and half the crew blames the captain's luck."
+                },
+                {
+                    "title": "Weevils in the Biscuit",
+                    "mustDepict": "A sack of ship's biscuit turns out to be crawling with weevils, and the stores run a little thinner."
+                },
+                {
+                    "title": "Salt Spray",
+                    "mustDepict": "Salt spray soaks your best tool overnight, and by morning it is rusted, stiff and half as useful."
+                },
+                {
+                    "title": "Rope Burn",
+                    "mustDepict": "A line snaps taut and tears through your hands as the boom swings wild."
+                },
+                {
+                    "title": "Becalmed",
+                    "mustDepict": "The wind dies and the sails hang slack, while somewhere astern Marlowe's sloop keeps coming on its oars."
+                },
+                {
+                    "title": "Grumbling Below Decks",
+                    "mustDepict": "Muttering drifts up from the hold, and it stops a little too quickly when you pass."
+                },
+                {
+                    "title": "Navy Sails on the Horizon",
+                    "mustDepict": "A navy frigate spots the Thunder's flag and fires a signal gun, and now every port knows your heading."
+                }
+            ]
+        },
+        "finale": {
+            "actions": [
+                "Ride out Marlowe's broadside behind the dunes and outlast his landing party",
+                "Spot the chart's last true line and rig the longboats to carry the gold off before the tide turns",
+                "Face Silas Marlowe blade to blade, or out-bluff him in front of his own crew",
+                "Name Marlowe's old crime before his sailors until they lower their pistols",
+                "Cut out Marlowe's sloop by night, by rope, pistol or silence, and leave him stranded on the sand"
+            ]
+        },
+        "endings": {
+            "endings": [
+                {
+                    "title": "The Drowned Crew Rests",
+                    "epilogue": "The gold is aboard, Marlowe's crime is known in every port, and the chart's ink at last lies still."
+                },
+                {
+                    "title": "A Glass at the Drowned Anchor",
+                    "epilogue": "Peg Hawkins pours the first round at the Drowned Anchor, and the whole crew of the Thunder drinks to its captain."
+                },
+                {
+                    "title": "Gold and Splinters",
+                    "epilogue": "The treasure is won, but the Thunder limps home with a cracked mast and empty hammocks."
+                },
+                {
+                    "title": "Back into Legend",
+                    "epilogue": "Marlowe takes the chart, the crew scatters, and the gold of Isla Dorada sinks back into tavern stories."
+                }
+            ]
+        },
+        "facts": [
+            "The Thunder carries a chart inked in salt that redraws its coastlines every night, and a crew not yet sure of its new captain.",
+            "The Merry Lark vanished twenty years ago carrying a governor's fortune in gold.",
+            "Peg Hawkins's brother sailed on the Merry Lark and never came home.",
+            "The chart's coastline runs truest on the nights the crew is content.",
+            "Barnaby Gull has a purse of new doubloons he cannot explain.",
+            "The Merry Lark did not strike a reef; she blew apart from her own powder room.",
+            "Nell Saltmarsh, the Lark's cook, survived on Skull Key and saw who lit the fuse.",
+            "Every name of the Lark's crew is written in salt on the chart's margin, except her first mate's.",
+            "The Lark's first mate was Silas Marlowe, who sank her and buried her gold on Isla Dorada."
+        ],
+        "ally": {
+            "name": "Finn Driscoll",
+            "about": "Bosun of the Thunder, quick with a cutlass and quicker with a shanty when spirits sag."
+        },
+        "encounters": [
+            {
+                "title": "Marines on the Quay",
+                "prompt": "Silas Marlowe strolls down the Port Mercy quay with two navy marines and a warrant with your name on it."
+            },
+            {
+                "title": "The Admiral Comes Ashore",
+                "prompt": "A navy admiral lands on Skull Key with marines at his back, sent on Marlowe's word to seize the chart."
+            },
+            {
+                "title": "Sharks in the Shoals",
+                "prompt": "A longboat run through the Siren Shoals turns into a race as reef sharks circle the splashing oars."
+            }
+        ]
+    }
+}

@@ -1,0 +1,288 @@
+{
+    "schema": "bk.bundled-scenario/1",
+    "scenario": {
+        "schema": "bk.scenario/1",
+        "id": "last-train-to-perdition",
+        "source": "bundled",
+        "title": "Last Train to Perdition",
+        "cover": "bk-art/cover-last-train-to-perdition",
+        "genre": "weird-west",
+        "secondaryGenre": "gothic-horror",
+        "pitch": "One night, one train, one passenger who is not alive. The overnight line runs until dawn, and something aboard means to reach the end of it.",
+        "length": "short",
+        "recommendedTier": "alley-cat",
+        "content": {
+            "intensity": "dark"
+        },
+        "premise": {
+            "setting": "The overnight train from Dry Fork to Perdition, crossing a hundred miles of salt flat in the autumn of 1879: six carriages, a coal tender and a sealed mail car nobody remembers loading.",
+            "playerRole": "A deputy marshal escorting a prisoner to the circuit court at Perdition, with a ticket, a revolver and six silver-cut rounds.",
+            "objective": "Find the passenger who is not alive and put them off the train before it pulls into Perdition at sunrise.",
+            "threat": "The dead passenger feeds on the living one carriage at a time, and at sunrise it means to step down into a sleeping town."
+        },
+        "notes": "",
+        "locks": {
+            "genre": true,
+            "length": false,
+            "tier": false
+        },
+        "seeds": null,
+        "prebuiltWorld": "last-train-to-perdition",
+        "spoilerSealed": false,
+        "basedOn": null
+    },
+    "words": {
+        "core": {
+            "digest": "Absalom Grey built the Perdition line and died on the salt flats in 1869, then bargained with something out there to ride his railroad for ever. Each year the overnight train carries his coffin in the sealed mail car. He wakes and feeds on passengers, and the railroad board, Judge Amos Thorne among them, keeps him fed with convicts. This year he has fed enough to step down at Perdition at sunrise as a living man, and the marshal's prisoner was meant to be his last meal. Cutting the mail car loose on the flats before dawn ends him.",
+            "places": [
+                "The Dining Car",
+                "The Locomotive Footplate",
+                "The Pullman Sleeper",
+                "The Prisoner Car",
+                "The Baggage Car",
+                "The Sealed Mail Car"
+            ],
+            "acts": [
+                {
+                    "title": "All Aboard",
+                    "goal": "Learn who aboard is not alive and win the trust of the fireman who has seen it before.",
+                    "beats": [
+                        "The train pulls out of Dry Fork at dusk, and the dining car falls quiet whenever the mail car door rattles.",
+                        "A preacher in an iron collar and two hollow-eyed deputies walk the carriages asking for your prisoner.",
+                        "On the footplate, Hattie Moss shovels coal and will not look back down the train."
+                    ]
+                },
+                {
+                    "title": "Sleepers",
+                    "goal": "Search the sleeping cars for the drained passengers and learn what the railroad has been hiding.",
+                    "beats": [
+                        "A passenger in the Pullman sleeper is found cold and white, with no wound on him.",
+                        "Railroad Enforcers chase you along the carriage roofs at sixty miles an hour.",
+                        "Names scratched into the prisoner car walls tell of every convict who never reached Perdition."
+                    ]
+                },
+                {
+                    "title": "Sunrise at Perdition",
+                    "goal": "Get into the sealed mail car and stop Absalom Grey before the train reaches Perdition at dawn.",
+                    "beats": [
+                        "In the baggage car, Abel Pruitt opens a trunk of grave salt and old memories.",
+                        "The mail car door slides open on its own, and cold air breathes out of it.",
+                        "The eastern sky turns grey, and the lights of Perdition show on the horizon."
+                    ]
+                }
+            ]
+        },
+        "cast": {
+            "people": [
+                {
+                    "name": "Hattie Moss",
+                    "role": "Fireman on the locomotive footplate",
+                    "secret": "Rode this same night train a year ago and was the only one in her carriage who reached Perdition alive."
+                },
+                {
+                    "name": "Abel Pruitt",
+                    "role": "Old prospector riding in the baggage car",
+                    "secret": "Helped bury Absalom Grey on the salt flats in 1869, and saw him sit up in the coffin before the lid went on."
+                },
+                {
+                    "name": "Absalom Grey",
+                    "role": "The pale passenger in the sealed mail car",
+                    "secret": "Built this railroad, died building it and made a bargain with the salt flats to ride it for ever."
+                },
+                {
+                    "name": "Dolly Reese",
+                    "role": "Keeper of the dining car bar",
+                    "secret": "Is paid by the railroad each year to pour laudanum into the passengers' coffee on this one night."
+                },
+                {
+                    "name": "Judge Amos Thorne",
+                    "role": "Circuit judge travelling in the Pullman sleeper",
+                    "secret": "Sits on the railroad board and signs the convict transfers that put prisoners on this train every year."
+                },
+                {
+                    "name": "Dr Clara Voss",
+                    "role": "Frontier doctor tending your prisoner",
+                    "secret": "Has signed three years of death certificates for passengers drained of blood with no wound on them."
+                }
+            ]
+        },
+        "places": {
+            "places": [
+                {
+                    "actions": [
+                        "Watch which passengers flinch every time the mail car door rattles",
+                        "Shoulder through the crowded aisle to the rear carriage door before it locks",
+                        "Play cards with the railroad men and bluff them into talking about the mail car",
+                        "Trade your provisions for a spare carriage key from the bar",
+                        "Jimmy the lock on the dining car's liquor cabinet"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Win Hattie Moss's trust by shovelling coal beside her through the night",
+                        "Read the old engineer's notes scratched inside the cab",
+                        "Rig the throttle so the train runs slower across the flats",
+                        "Push Hattie Moss to tell you what she saw on last year's run",
+                        "Watch the line ahead from the cab for the trestle and the water tower"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Climb along the outside of the swaying sleeper to the next carriage",
+                        "Examine the drained passenger in berth six for the marks of what fed on him",
+                        "Slip past the judge's curtained berth without waking him",
+                        "Pry open the luggage racks for anything useful",
+                        "Wrap up against the cold and cross the open platform between carriages"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Haul yourself up through the roof hatch while the car sways",
+                        "Search the cells for the source of the scratching under the floor",
+                        "Beat back the hollow deputies at the cell door with the butt of your rifle",
+                        "Read the convicts' names scratched into the cell walls by lantern light",
+                        "Rest on the prisoner car bench while Dr Clara Voss checks your wounds"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Persuade Abel Pruitt to share what he saw at Absalom Grey's burial",
+                        "Climb through the baggage car roof hatch towards the mail car",
+                        "Creep between the stacked trunks to the mail car coupling",
+                        "Pose as a railroad agent to get the mail car key from the baggage master",
+                        "Search the freight labels for where the coffin was shipped from"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Work the rusted coupling pin loose to cut the mail car free",
+                        "Stand before Absalom Grey and tell him the board has sold him out",
+                        "Fire silver-cut rounds into the coffin through the slats",
+                        "Brace the connecting door shut against the hollow deputies",
+                        "Hold on to the rail in the cold dawn wind and steady your nerve"
+                    ]
+                }
+            ]
+        },
+        "loot": {
+            "items": [
+                "Brass railway lantern",
+                "Buffalo-hide coat",
+                "Carbolic dressing",
+                "Brakeman's spanner",
+                "Hip flask of rye",
+                "Coupling hook and rope",
+                "Prospector's canteen",
+                "Strip of clean linen",
+                "Beans and hardtack",
+                "Rosary of salt beads",
+                "Surveyor's spyglass",
+                "Railroad spike",
+                "Pouch of grave salt",
+                "Dr Voss's medicine bag"
+            ]
+        },
+        "calamities": {
+            "cards": [
+                {
+                    "title": "The Larder Is Emptied",
+                    "mustDepict": "The dining car stores are found torn open and bare, and the train's whistle sounds an hour earlier than it should."
+                },
+                {
+                    "title": "Lost Hours",
+                    "mustDepict": "Every watch on the train stops at once, and when they start again two hours of the night are gone."
+                },
+                {
+                    "title": "Faces in the Window",
+                    "mustDepict": "Pale faces of the drained dead press against the window glass from outside the speeding train."
+                },
+                {
+                    "title": "Bad Water",
+                    "mustDepict": "The water tank has gone foul, and the coffee you drank tastes of iron and grave dirt."
+                },
+                {
+                    "title": "The Empty Seat",
+                    "mustDepict": "Someone you buried sits across from you in the carriage, dealing a hand of cards for you."
+                },
+                {
+                    "title": "Rattler in the Luggage",
+                    "mustDepict": "A rattlesnake strikes from a passenger's carpet bag, and the bite burns like a brand."
+                },
+                {
+                    "title": "The Lamp Gutters",
+                    "mustDepict": "Your lamp gutters out in the dark carriage, and you burn through spare oil to light it again."
+                },
+                {
+                    "title": "Leaking Canteen",
+                    "mustDepict": "Your canteen splits along the seam, and good water runs away across the carriage floor."
+                },
+                {
+                    "title": "Whispers in the Carriage",
+                    "mustDepict": "Passengers whisper that the marshal brought death aboard, and every eye follows you down the aisle."
+                },
+                {
+                    "title": "A Voice on the Wind",
+                    "mustDepict": "The wind through the carriage gaps says your name, clear as a church bell, though nobody is there."
+                }
+            ]
+        },
+        "finale": {
+            "actions": [
+                "Hold the connecting door against Grey's hollow deputies until first light touches the car",
+                "Find the weak coupling pin and knock it free so the mail car rolls back into the flats",
+                "Drive Absalom Grey back into his coffin with steel, threats or a lie about the board",
+                "Recite the terms of Grey's bargain back to him and break it with his own words",
+                "Leap, shoot or creep across to the coffin and put a silver round in it"
+            ]
+        },
+        "endings": {
+            "endings": [
+                {
+                    "title": "The Line Runs Clean",
+                    "epilogue": "The mail car rolls back into the flats at sunrise, and you step down in Perdition knowing exactly who fed Absalom Grey."
+                },
+                {
+                    "title": "Fireman's Whistle",
+                    "epilogue": "Hattie Moss blows the whistle as the train pulls into Perdition at dawn, with every living passenger still aboard."
+                },
+                {
+                    "title": "Salt in the Wounds",
+                    "epilogue": "Grey never reaches Perdition, but the night on the train leaves marks on you that will not fade."
+                },
+                {
+                    "title": "Arrival",
+                    "epilogue": "The train pulls into Perdition at sunrise, and a pale man in a good coat steps down into the sleeping town."
+                }
+            ]
+        },
+        "facts": [
+            "You are escorting a prisoner on the overnight train to Perdition, and the porters whisper that one passenger aboard is not alive.",
+            "The sealed mail car was loaded at Dry Fork by railroad men who would not say what was in it.",
+            "Every year on this night, a passenger or two reach Perdition pale, cold and drained, with no wound on them.",
+            "The railroad's passenger lists for this train were altered: convicts who boarded never appear on arrival.",
+            "Absalom Grey is not acting alone: the railroad board knows what rides in the mail car and keeps him fed.",
+            "There is a hidden way into the sealed mail car through a hatch in the baggage car roof.",
+            "Hattie Moss saw the mail car door open on last year's run and told the company, and they called her a drunk.",
+            "Absalom Grey, who built this line, died on the salt flats in 1869 and bargained to ride his railroad for ever.",
+            "Grey is bound to his rails: cut his car loose on the flats before sunrise and it rolls back into the salt, taking anyone still aboard."
+        ],
+        "ally": {
+            "name": "Eli Tolliver",
+            "about": "The prisoner in your custody, a quick-handed horse thief who would rather fight beside you than be eaten in his chains."
+        },
+        "encounters": [
+            {
+                "title": "The Iron Preacher",
+                "prompt": "A preacher in an iron collar and two hollow deputies march into the dining car to claim your prisoner for the mail car."
+            },
+            {
+                "title": "Judgement in the Prisoner Car",
+                "prompt": "The Iron Preacher returns with two hollow deputies, and this time he means to open every cell."
+            },
+            {
+                "title": "Enforcers on the Roof",
+                "prompt": "Two Railroad Enforcers chase you over the sleeper car roofs as the train thunders across the flats."
+            }
+        ]
+    }
+}

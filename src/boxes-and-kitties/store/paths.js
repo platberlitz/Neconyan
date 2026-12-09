@@ -115,6 +115,14 @@ export function draftDir(root, id) {
     return inside(root, 'drafts', assertCampaignId(id));
 }
 
+export function userScenariosDir(root) {
+    return inside(root, 'scenarios');
+}
+
+export function userScenarioPath(root, id) {
+    return inside(root, 'scenarios', `${assertCampaignId(id)}.json`);
+}
+
 export function campaignFile(dir, name) {
     if (!/^[a-z0-9-]{1,40}\.(json|jsonl)$/.test(name)) {
         throw new StoreError(400, 'bad_id', 'That file name is not valid.');

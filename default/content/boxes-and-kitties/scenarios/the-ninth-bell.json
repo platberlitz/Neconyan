@@ -1,0 +1,288 @@
+{
+    "schema": "bk.bundled-scenario/1",
+    "scenario": {
+        "schema": "bk.scenario/1",
+        "id": "the-ninth-bell",
+        "source": "bundled",
+        "title": "The Ninth Bell",
+        "cover": "bk-art/cover-the-ninth-bell",
+        "genre": "dark-fantasy",
+        "secondaryGenre": null,
+        "pitch": "A plague city rings one bell per dead district; eight have rung. When the ninth sounds, the last living quarter will be sealed and burned.",
+        "length": "long",
+        "recommendedTier": "alley-cat",
+        "content": {
+            "intensity": "dark"
+        },
+        "premise": {
+            "setting": "Vessmoor, a walled river city under quarantine. Nine bell towers stand over nine districts, and each tolls once when its district is declared dead. Eight have rung. Only the Low Quarter still lives.",
+            "playerRole": "A hired plague-warden with a beaked mask, a shuttered lantern and a writ that lets you walk where others are barred.",
+            "objective": "Learn what is truly spreading the rot and stop the ninth bell before the Low Quarter is sealed and burned.",
+            "threat": "The Bell Council burns every district it declares dead, and something in the towers seems eager for the last bell to ring."
+        },
+        "notes": "",
+        "locks": {
+            "genre": true,
+            "length": false,
+            "tier": false
+        },
+        "seeds": null,
+        "prebuiltWorld": "the-ninth-bell",
+        "spoilerSealed": false,
+        "basedOn": null
+    },
+    "words": {
+        "core": {
+            "digest": "The rot of Vessmoor is made, not caught. Provost Sabeth Mourne, head of the Bell Council, is a carrion witch who steeps the dead in the great cistern under Saint Drogo's and lets the poison flow to every tower well. Each district the council declares dead is burned, and its smoke feeds her years. Eight bells have rung. When the ninth rings and the Low Quarter burns, the city's dead are hers for good. Ilse Varrow's rainwater cure is the proof; silencing the ninth bell and breaking Mourne's rite at the Ninth Tower ends it.",
+            "places": [
+                "The Plague Gate",
+                "The Low Quarter Hospice",
+                "The Burned Districts",
+                "The Cisterns Under Saint Drogo's",
+                "The Chapter House of Bells",
+                "The Ninth Tower"
+            ],
+            "acts": [
+                {
+                    "title": "The Last Living Quarter",
+                    "goal": "Get through the Plague Gate and earn the trust of the Low Quarter's hedge-surgeon.",
+                    "beats": [
+                        "Smoke from the eighth district still hangs over the Plague Gate when you show your warden's writ.",
+                        "A carrion witch and her rot ghouls are feeding on the unburied dead beside the gate.",
+                        "Ilse Varrow's hospice is full to the rafters, and some of her patients are getting better."
+                    ]
+                },
+                {
+                    "title": "Ash and Water",
+                    "goal": "Search the burned districts and the cisterns beneath them for the true source of the rot.",
+                    "beats": [
+                        "Among the ashes, Brother Hobb leads you to survivors the bells declared dead.",
+                        "Tithe Collectors hunt you through the burned streets for breaking quarantine.",
+                        "Under Saint Drogo's, a hollow knight guards a cistern that stinks of the grave."
+                    ]
+                },
+                {
+                    "title": "The Ninth Bell",
+                    "goal": "Expose the Bell Council and stop the ninth bell before the Low Quarter burns.",
+                    "beats": [
+                        "At the Chapter House, the council votes to ring the ninth bell at dawn.",
+                        "Aubert Lisle climbs the Ninth Tower with the rope in his hands and doubt in his face.",
+                        "Provost Mourne waits at the top of the tower, years younger than she was a week ago."
+                    ]
+                }
+            ]
+        },
+        "cast": {
+            "people": [
+                {
+                    "name": "Ilse Varrow",
+                    "role": "Hedge-surgeon of the Low Quarter Hospice",
+                    "secret": "Has proof that her patients recover on rainwater alone, and hides it because the last surgeon who spoke up was burned."
+                },
+                {
+                    "name": "Aubert Lisle",
+                    "role": "Defrocked priest who keeps the bell ropes",
+                    "secret": "Rang all eight bells on the Provost's order, even when he heard voices behind the sealed district walls."
+                },
+                {
+                    "name": "Provost Sabeth Mourne",
+                    "role": "Head of the Bell Council",
+                    "secret": "Is a carrion witch who seeds the rot through the cisterns and grows younger with every district that burns."
+                },
+                {
+                    "name": "Nettle Crane",
+                    "role": "Orphan guide at the Plague Gate",
+                    "secret": "Saw masked council men pour something into a well the night before the first bell rang."
+                },
+                {
+                    "name": "Brother Hobb",
+                    "role": "Mendicant who buries the dead of the burned districts",
+                    "secret": "Has found survivors hiding in cellars under the ash, and keeps them fed in secret."
+                },
+                {
+                    "name": "Marta Kell",
+                    "role": "Bone-setter who lives in the cistern tunnels",
+                    "secret": "Has drawn the old cistern maps and knows every tower well is fed from one poisoned spring."
+                }
+            ]
+        },
+        "places": {
+            "places": [
+                {
+                    "actions": [
+                        "Watch the gate guards to see which carts leave the city and which never come back",
+                        "Climb the corpse-cart ramp over the barricade into the city",
+                        "Pose as a council clerk to read the gate's list of sealed districts",
+                        "Find a clean path through the plague pits beside the walls",
+                        "Pick the lock on an abandoned warden's chest by the gatehouse"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Earn Ilse Varrow's trust by helping her through a night of fevers",
+                        "Study the hospice sickbed records to see who is recovering and why",
+                        "Rig rain barrels on the hospice roof to catch clean water for the sick",
+                        "Press Ilse Varrow to tell you what she has been hiding about her patients",
+                        "Watch the quarter from the hospice roof to learn where the watch patrols"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Cross the collapsed rooftops of the Chandlers' District",
+                        "Read the soot-blackened parish rolls in the ruined chapel",
+                        "Creep past the Tithe Collectors' patrol through the ash-choked alleys",
+                        "Dig through a burned apothecary's cellar for usable stock",
+                        "Follow the drainage gutters through the ash towards Saint Drogo's"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Climb down the broken well shaft into the great cistern",
+                        "Search the cistern walls for the source of the black water",
+                        "Fight your way past the rot-swollen dead on the cistern steps",
+                        "Decipher the witch-marks carved around the cistern's poisoned spring",
+                        "Rest in Marta Kell's dry tunnel and share her small fire"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Persuade Aubert Lisle to leave the ninth bell rope untouched at dawn",
+                        "Climb the Chapter House roof to reach the bridge to the Ninth Tower",
+                        "Slip into the council chamber behind the mourners' procession",
+                        "Forge a council seal to order the watch away from the tower",
+                        "Listen at the council chamber door as the Provost calls the vote"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Jam the ninth bell's clapper with chain and iron wedges",
+                        "Confront Provost Sabeth Mourne with proof of the poisoned wells",
+                        "Cut the bell rope with a crossbow bolt from the stair below",
+                        "Hold the narrow tower stair against the Provost's hollow knights",
+                        "Catch your breath on the windy landing and steady your hands"
+                    ]
+                }
+            ]
+        },
+        "loot": {
+            "items": [
+                "Shuttered warden's lantern",
+                "Vinegar-soaked mask",
+                "Yarrow poultice",
+                "Gravedigger's lockpicks",
+                "Flask of bitter cordial",
+                "Knotted bell rope",
+                "Rain flask and filter cloth",
+                "Boiled linen bandages",
+                "Sack of hard rye bread",
+                "Saint Drogo's medal",
+                "Marta's cistern map",
+                "Watchman's halberd",
+                "Vial of witch-bane",
+                "Clean field dressing"
+            ]
+        },
+        "calamities": {
+            "cards": [
+                {
+                    "title": "Wound Fever",
+                    "mustDepict": "A scratch from a plague cart festers, and fever creeps up your arm by nightfall."
+                },
+                {
+                    "title": "Torn Open",
+                    "mustDepict": "A rot ghoul's claws open a deep gash in your side that will not stop bleeding on its own."
+                },
+                {
+                    "title": "Sealed In",
+                    "mustDepict": "Watchmen nail a district gate shut behind you, and you lose precious hours trapped while the council moves."
+                },
+                {
+                    "title": "The Gatekeeper Wants More",
+                    "mustDepict": "A gate guard takes bread for passage and still makes you wait while the bell-ringers prepare."
+                },
+                {
+                    "title": "Thrown on the Pyre",
+                    "mustDepict": "A watch sergeant seizes your best tool as plague-tainted and throws it on the pyre."
+                },
+                {
+                    "title": "Crows on the Bell Tower",
+                    "mustDepict": "Crows lift from a silent bell tower and wheel over you, and your nerve frays."
+                },
+                {
+                    "title": "A Warden's Name Posted",
+                    "mustDepict": "Your name is nailed to the council door as a quarantine breaker, and every watchman knows it."
+                },
+                {
+                    "title": "A Rusty Nick",
+                    "mustDepict": "A rusted barricade spike bites your forearm, shallow but dirty."
+                },
+                {
+                    "title": "Backed Against the Pyre",
+                    "mustDepict": "Tithe Collectors trap you against a smouldering pyre with no way out."
+                },
+                {
+                    "title": "Notched and Dulled",
+                    "mustDepict": "Your best tool grinds against cistern stone and comes away chipped and less reliable."
+                }
+            ]
+        },
+        "finale": {
+            "actions": [
+                "Endure the smoke and hold the tower stair until the dawn bell hour passes",
+                "Find the weak joint in the bell frame and wedge it so the ninth bell cannot swing",
+                "Break the Provost's hold with a blade, a threat or a false confession",
+                "Read the witch's rite aloud before the council and turn them against her",
+                "Reach the bell rope first by climbing, shooting or creeping, and cut it"
+            ]
+        },
+        "endings": {
+            "endings": [
+                {
+                    "title": "The Bell That Never Rang",
+                    "epilogue": "The ninth bell stays silent, the cistern is sealed, and all Vessmoor learns what its Provost truly was."
+                },
+                {
+                    "title": "Rainwater and Mercy",
+                    "epilogue": "With Ilse Varrow at your side, the Low Quarter is spared and her rainwater cure spreads through the city."
+                },
+                {
+                    "title": "Ash on Your Hands",
+                    "epilogue": "The Low Quarter lives, but the night in the tower leaves scars you carry long after the smoke clears."
+                },
+                {
+                    "title": "Nine Bells",
+                    "epilogue": "The ninth bell rings at dawn, the Low Quarter burns, and Vessmoor's dead belong to the Provost."
+                }
+            ]
+        },
+        "facts": [
+            "Eight of Vessmoor's nine bells have rung, eight districts have burned, and the Low Quarter is the last one living.",
+            "The rot appeared in the Chandlers' District the week after the Bell Council took control of the city's wells.",
+            "Ilse Varrow's patients who drink only rainwater recover; those who drink from the wells do not.",
+            "The parish death rolls were altered: districts were declared dead while people inside them still lived.",
+            "Provost Mourne is not acting alone: Tithe Collectors and hollow knights in council pay guard the cisterns.",
+            "There is a hidden way into the Ninth Tower through the dry cistern beneath Saint Drogo's.",
+            "Nettle Crane saw masked council men pour something into a well before the first bell, and nobody believed her.",
+            "Every tower well is fed from one cistern, where Provost Mourne steeps the rot from the bodies of the dead.",
+            "Sabeth Mourne grows younger with each district that burns; a ninth burning would bind the city's dead to her for good."
+        ],
+        "ally": {
+            "name": "Gerrit Holm",
+            "about": "A deserter from the quarantine watch who carries a halberd and a grudge, and fights for the Low Quarter where he was born."
+        },
+        "encounters": [
+            {
+                "title": "Carrion at the Gate",
+                "prompt": "A carrion witch and two rot ghouls are stripping the dead by the Plague Gate, and they turn on your lantern."
+            },
+            {
+                "title": "The Hollow Knight's Cistern",
+                "prompt": "A hollow knight in council colours stands at the cistern steps with two rot ghouls and will not let you near the water."
+            },
+            {
+                "title": "Tithe Collectors in the Ash",
+                "prompt": "Two Tithe Collectors spot you leaving a sealed district and chase you through the burned streets."
+            }
+        ]
+    }
+}

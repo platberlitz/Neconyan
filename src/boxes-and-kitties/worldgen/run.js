@@ -60,11 +60,11 @@ export function worldgenInput({ genreId, secondaryId = null, premise = {}, title
     return { ...input, hash: sha256Hex(canonicalJson(input)) };
 }
 
-function withPlaceNames(ctx, names) {
+export function withPlaceNames(ctx, names) {
     return { ...ctx, places: ctx.places.map((place, index) => ({ ...place, name: names[index] ?? place.name })) };
 }
 
-function skeletonOf(ctx, cast) {
+export function skeletonOf(ctx, cast) {
     const flags = stockFlags(cast);
     const locations = stockLocations(ctx, cast, flags);
     const loot = stockLoot(ctx);
@@ -85,17 +85,17 @@ function skeletonOf(ctx, cast) {
     };
 }
 
-function applyCast(cast, value) {
+export function applyCast(cast, value) {
     if (isStockValue(value)) return cast;
     return cast.map((person, index) => ({ ...person, ...value.people[index] }));
 }
 
-function applyCore(acts, value) {
+export function applyCore(acts, value) {
     if (isStockValue(value)) return acts;
     return acts.map((act, index) => ({ ...act, ...value.acts[index] }));
 }
 
-function applyParts(skeleton, values) {
+export function applyParts(skeleton, values) {
     const locations = isStockValue(values.places) ? skeleton.locations : skeleton.locations.map((place, index) => ({
         ...place,
         affordances: place.affordances.map((entry, at) => ({ ...entry, text: values.places.places[index][at] })),

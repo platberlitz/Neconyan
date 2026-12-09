@@ -7,7 +7,7 @@
 
 import { GENRES } from '../genres.js';
 import { sha256Hex } from '../rules/canonical.js';
-import { RULES_PROMPT_VERSION, RULES_RECAP, rulesCoreFor } from './rules-core.js';
+import { RULES_PROMPT_VERSION, RULES_RECAP, intensityLine, rulesCoreFor } from './rules-core.js';
 import { capAtSentence, dataBlock, sanitiseText } from './sanitise.js';
 import { PLAIN_VOICE, renderVoiceSheet } from './voice.js';
 
@@ -224,7 +224,7 @@ export function compilePrompt(input) {
     if (!String(task ?? '').trim()) throw new PromptError('no_task', 'Every call needs its call contract.');
 
     const version = campaign?.frozen?.rulesPromptVersion ?? RULES_PROMPT_VERSION;
-    const rules = rulesCoreFor(version, table.rules);
+    const rules = [rulesCoreFor(version, table.rules), intensityLine(campaign?.frozen?.content?.intensity)].filter(Boolean).join('\n');
     const truth = truthBlocks(ruling, table.truth);
     const spokenText = table.spoken ? spokenBlock(spoken, ruling, persona, { last: lastWords }) : '';
     const voice = table.voice ? voiceBlock(gm, campaign?.frozen?.genre ?? campaign?.frozen?.genreId ?? null, style, prefixMode) : null;

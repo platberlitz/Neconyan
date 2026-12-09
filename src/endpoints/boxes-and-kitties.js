@@ -140,7 +140,12 @@ const BEGIN_FIELDS = {
     gmInStory: { check: value => typeof value === 'boolean', code: 'bad_gm_in_story' },
     gm: { check: value => typeof value === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(value), code: 'unknown_gm' },
     powers: { check: value => value === null || nested(powersShape)(value), code: 'bad_powers' },
+    intensity: { check: value => value === 'mild' || value === 'dark' || value === 'grim', code: 'bad_intensity' },
 };
+
+// The scenario body itself is checked field by field in the service (strict
+// schema, unknown fields dropped, text capped); here it only has to be an object.
+const scenarioBody = { required: true, check: isPlainObject, code: 'bad_scenario' };
 
 export const SCHEMAS = Object.freeze({
     draft: closed({
@@ -160,6 +165,8 @@ export const SCHEMAS = Object.freeze({
         premise: { check: nested(premiseShape), code: 'bad_premise' },
     }),
     draftWorld: closed({ revision: REVISION }),
+    scenario: closed({ scenario: scenarioBody }),
+    putScenario: closed({ revision: REVISION, scenario: scenarioBody }),
     beginDraft: closed({ revision: REVISION, ...BEGIN_FIELDS }),
     begin: closed({
         scenarioId: { required: true, check: value => typeof value === 'string' && BUNDLED_ID.test(value), code: 'unknown_scenario' },
@@ -250,6 +257,7 @@ function sendError(response, error) {
     const body = { error: error.code ?? 'bad_request', message: error.message };
     if (error.state !== undefined) body.state = error.state;
     if (error.settings !== undefined) body.settings = error.settings;
+    if (Array.isArray(error.problems)) body.problems = error.problems;
     if (!response.headersSent) response.status(status).json(body);
 }
 
@@ -334,6 +342,44 @@ router.get('/avatar-thumbnail/:avatar', route(QUERIES.thumbnail, async (request,
 router.post('/begin', route(QUERIES.none, async (request, response) => {
     const body = SCHEMAS.begin(request.body);
     sendResult(response, await bk.beginCampaign(accountRoot(request), body));
+}));
+
+router.get('/scenarios', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.listScenarios(accountRoot(request)));
+}));
+
+router.post('/scenarios', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.scenario(request.body);
+    sendResult(response, await bk.createScenario(accountRoot(request), body));
+}));
+
+router.post('/scenarios/import', route(QUERIES.none, async (request, response) => {
+    if (!isPlainObject(request.body)) throw new RequestError(400, 'bad_scenario', 'That file is not a scenario.');
+    sendResult(response, await bk.importScenario(accountRoot(request), request.body));
+}));
+
+router.get('/scenarios/:id', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.getScenario(accountRoot(request), request.params.id));
+}));
+
+router.put('/scenarios/:id', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.putScenario(request.body);
+    response.json(await bk.putScenario(accountRoot(request), request.params.id, body));
+}));
+
+router.delete('/scenarios/:id', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.deleteScenario(accountRoot(request), request.params.id));
+}));
+
+router.post('/scenarios/:id/copy', route(QUERIES.none, async (request, response) => {
+    sendResult(response, await bk.copyScenario(accountRoot(request), request.params.id));
+}));
+
+router.get('/scenarios/:id/export', route(QUERIES.none, async (request, response) => {
+    const file = await bk.exportScenario(accountRoot(request), request.params.id);
+    const name = String(file.title || 'scenario').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'scenario';
+    response.setHeader('Content-Disposition', `attachment; filename="${name}.bk-scenario.json"`);
+    response.json(file);
 }));
 
 router.get('/genres', route(QUERIES.none, async (request, response) => {
@@ -477,6 +523,14 @@ export const ROUTE_TABLE = Object.freeze([
     'GET /gms/:gmId/:file',
     'GET /avatar-thumbnail/:avatar',
     'POST /begin',
+    'GET /scenarios',
+    'POST /scenarios',
+    'POST /scenarios/import',
+    'GET /scenarios/:id',
+    'PUT /scenarios/:id',
+    'DELETE /scenarios/:id',
+    'POST /scenarios/:id/copy',
+    'GET /scenarios/:id/export',
     'GET /genres',
     'POST /drafts',
     'GET /drafts/:id',

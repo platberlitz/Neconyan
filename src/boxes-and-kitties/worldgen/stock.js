@@ -371,6 +371,7 @@ export function stockCalamities(ctx) {
         title: card.title,
         effects: card.effects.map(effect => ({ ...effect })),
         mustDepict: card.mustDepict,
+        intensity: card.intensity ?? 'mild',
     }));
 }
 

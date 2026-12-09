@@ -1,10 +1,17 @@
-import { button, h, heading, icon, sectionTitle } from '../ui.js';
+import { button, h, heading, sectionTitle } from '../ui.js';
 import { lengthLabel, tierLabel, tierNote } from '../shared/labels.js';
 import { createGmPicker } from './gm-picker.js';
+import { createScenarioGallery } from './scenario-gallery.js';
 
 const TIER_ORDER = ['housecat', 'alley-cat', 'feral', 'ironcat'];
 const LENGTH_ORDER = ['short', 'standard', 'long', 'epic'];
 const ARCHETYPE_ORDER = ['bruiser', 'scout', 'scholar', 'face', 'tinkerer', 'survivor', 'trickster', 'guardian'];
+const INTENSITY_ORDER = ['mild', 'dark', 'grim'];
+const INTENSITIES = Object.freeze({
+    mild: { label: 'Mild', note: 'Peril and loss, kept off the page' },
+    dark: { label: 'Dark', note: 'Death and cruelty, shown with care' },
+    grim: { label: 'Grim', note: 'Nothing held back' },
+});
 
 function choiceGroup(name, label, options, selected, onPick) {
     const group = h('div', { class: 'bk-options', role: 'radiogroup', 'aria-label': label, dataset: { bkGroup: name } });
@@ -34,29 +41,80 @@ function ordered(table, order) {
     return [...order.filter(id => ids.includes(id)), ...ids.filter(id => !order.includes(id))];
 }
 
-export function renderSetup({ overview, rules, settings, kittyless = false, api = null, actions }) {
-    const scenarios = Array.isArray(overview?.scenarios) ? overview.scenarios : [];
-    const scenario = scenarios[0] || null;
+function progressText(progress) {
+    if (!progress || progress.stage === 'queued') return 'Writing the world for this scenario...';
+    if (progress.stage === 'done') return 'The world is ready. Setting the table...';
+    const total = Number(progress.total) || 0;
+    const done = Math.min(total, Number(progress.completed) || 0);
+    return total ? `Writing the world: ${done} of ${total} parts done` : 'Writing the world for this scenario...';
+}
+
+export function renderSetup({ overview, rules, scenarios = null, genres = [], settings, kittyless = false, api = null, actions }) {
+    const listed = scenarios || { bundled: Array.isArray(overview?.scenarios) ? overview.scenarios : [], mine: [] };
+    const genreById = new Map(genres.map(genre => [genre.id, genre]));
     const draft = {
-        scenarioId: scenario?.id || '',
-        tier: settings?.defaultTier || scenario?.recommendedTier || 'alley-cat',
-        length: settings?.defaultLength || scenario?.length || 'standard',
+        scenarioId: '',
+        tier: settings?.defaultTier || 'alley-cat',
+        length: settings?.defaultLength || 'standard',
+        intensity: '',
         archetype: 'scout',
         name: '',
         accepted: false,
         gmInStory: false,
     };
+    let card = null;
+    let beginning = false;
 
     const error = h('p', { class: 'bk-error', role: 'alert', hidden: true });
+    const progress = h('p', { class: 'bk-quiet bk-world-progress', role: 'status', 'aria-live': 'polite', hidden: true });
     const terms = h('ul', { class: 'bk-terms' });
+    const rulesHost = h('div', { class: 'bk-setup-rules' });
     const picker = createGmPicker({ gms: overview?.gms, api, onPick: () => refreshTerms() });
     const begin = button('Begin', { variant: 'menu', iconName: 'fa-dice-d20', className: 'bk-begin', disabled: true });
+    const gallery = createScenarioGallery({ scenarios: listed, genres, api, onPick: picked => pickScenario(picked), onEdit: scenario => void openEditor(scenario) });
+
+    const tiers = ordered(rules?.tiers, TIER_ORDER).map(id => ({ id, label: tierLabel(id, { kittyless }), note: tierNote(id) }));
+    const lengths = ordered(rules?.lengths, LENGTH_ORDER).map(id => ({ id, label: lengthLabel(id) }));
+    const archetypes = ordered(rules?.archetypes, ARCHETYPE_ORDER).map(id => ({ id, label: rules.archetypes[id]?.label || id }));
+
+    function allowedIntensities() {
+        const allowed = genreById.get(card?.genre)?.content?.allowed;
+        const list = Array.isArray(allowed) && allowed.length ? allowed : INTENSITY_ORDER;
+        return INTENSITY_ORDER.filter(id => list.includes(id));
+    }
+
+    function pickScenario(picked) {
+        card = picked || null;
+        draft.scenarioId = card?.id || '';
+        const locks = card?.locks || {};
+        if (card && locks.tier && card.recommendedTier) draft.tier = card.recommendedTier;
+        if (card && locks.length && card.length) draft.length = card.length;
+        const allowed = allowedIntensities();
+        const preferred = card?.content?.intensity || genreById.get(card?.genre)?.content?.defaultIntensity;
+        draft.intensity = allowed.includes(preferred) ? preferred : allowed[0];
+        renderRules();
+        refreshTerms();
+        refreshBegin();
+    }
+
+    function renderRules() {
+        const locks = card?.locks || {};
+        const tierOptions = locks.tier ? tiers.filter(item => item.id === draft.tier) : tiers;
+        const lengthOptions = locks.length ? lengths.filter(item => item.id === draft.length) : lengths;
+        const intensityOptions = allowedIntensities().map(id => ({ id, label: INTENSITIES[id].label, note: INTENSITIES[id].note }));
+        rulesHost.replaceChildren(
+            choiceGroup('tier', 'Choose a difficulty', tierOptions, draft.tier, id => { draft.tier = id; refreshTerms(); }),
+            choiceGroup('length', 'Length', lengthOptions, draft.length, id => { draft.length = id; refreshTerms(); }),
+            choiceGroup('intensity', 'Content level', intensityOptions, draft.intensity, id => { draft.intensity = id; refreshTerms(); }),
+        );
+    }
 
     function refreshTerms() {
         terms.replaceChildren(...[
-            h('li', { text: `Scenario: ${scenario?.title || 'None available'}` }),
+            h('li', { text: `Scenario: ${card?.title || 'None chosen'}` }),
             h('li', { text: `Difficulty: ${tierLabel(draft.tier, { kittyless })}` }),
             h('li', { text: `Length: ${lengthLabel(draft.length)}` }),
+            h('li', { text: `Content level: ${INTENSITIES[draft.intensity]?.label || 'Mild'}` }),
             h('li', { text: `Game Master: ${picker.current()?.displayName || 'the house Game Master'}` }),
             draft.gmInStory ? h('li', { text: 'Your Game Master travels with you and can fall like anyone else.' }) : null,
             h('li', { text: 'Every roll is final. Rerolls follow the difficulty you chose.' }),
@@ -64,7 +122,7 @@ export function renderSetup({ overview, rules, settings, kittyless = false, api 
     }
 
     function refreshBegin() {
-        const ready = Boolean(draft.scenarioId && draft.name.trim() && draft.accepted);
+        const ready = Boolean(!beginning && draft.scenarioId && draft.name.trim() && draft.accepted);
         begin.disabled = !ready;
         begin.setAttribute('aria-disabled', String(!ready));
     }
@@ -109,66 +167,98 @@ export function renderSetup({ overview, rules, settings, kittyless = false, api 
         h('p', { class: 'bk-quiet bk-gm-story-note', text: 'They walk beside you and can lend a hand a few times. They get hurt, and they can die. They know only what you know.' }),
     ]);
 
-    const archetypes = ordered(rules?.archetypes, ARCHETYPE_ORDER).map(id => ({ id, label: rules.archetypes[id]?.label || id }));
-    const tiers = ordered(rules?.tiers, TIER_ORDER).map(id => ({ id, label: tierLabel(id, { kittyless }), note: tierNote(id) }));
-    const lengths = ordered(rules?.lengths, LENGTH_ORDER).map(id => ({ id, label: lengthLabel(id) }));
-
     begin.addEventListener('click', async () => {
-        if (begin.disabled) return;
+        if (begin.disabled || !card) return;
         error.hidden = true;
-        begin.disabled = true;
+        beginning = true;
+        refreshBegin();
+        const body = {
+            tier: draft.tier,
+            length: draft.length,
+            ...(draft.intensity ? { intensity: draft.intensity } : {}),
+            character: { name: draft.name.trim().slice(0, 200), archetype: draft.archetype },
+            accept: true,
+            ...(picker.current() ? { gm: picker.current().id } : {}),
+            ...(draft.gmInStory ? { gmInStory: true } : {}),
+        };
         try {
-            await actions.begin({
-                scenarioId: draft.scenarioId,
-                tier: draft.tier,
-                length: draft.length,
-                character: { name: draft.name.trim().slice(0, 200), archetype: draft.archetype },
-                accept: true,
-                ...(picker.current() ? { gm: picker.current().id } : {}),
-                ...(draft.gmInStory ? { gmInStory: true } : {}),
-            });
+            if (card.source === 'bundled' || card.prebuilt) {
+                await actions.begin({ scenarioId: draft.scenarioId, ...body });
+            } else {
+                progress.textContent = progressText(null);
+                progress.hidden = false;
+                await actions.beginDraft(draft.scenarioId, body, step => { progress.textContent = progressText(step); });
+            }
         } catch (failure) {
+            progress.hidden = true;
             error.textContent = failure?.message || 'The campaign could not begin. Try again.';
             error.hidden = false;
+        } finally {
+            beginning = false;
             refreshBegin();
         }
     });
 
-    refreshTerms();
+    const setupBody = h('div', { class: 'bk-setup-body' }, [
+        sectionTitle('Scenario'),
+        gallery.element,
+        picker.element,
+        inStoryField,
+        sectionTitle('Who are you playing?'),
+        h('label', { class: 'bk-field', for: 'bk-setup-name' }, [h('span', { class: 'bk-field-label', text: 'Name' }), nameInput]),
+        choiceGroup('archetype', 'Archetype', archetypes, draft.archetype, id => { draft.archetype = id; }),
+        rulesHost,
+        sectionTitle('The terms'),
+        terms,
+        h('label', { class: 'bk-accept', for: 'bk-setup-accept' }, [
+            tick,
+            h('span', { text: 'I understand this campaign cannot be rewound, edited or restarted' }),
+        ]),
+        error,
+        progress,
+        h('div', { class: 'bk-setup-actions' }, [begin]),
+    ]);
+    const editorHost = h('div', { class: 'bk-setup-body', hidden: true });
 
-    const scenarioCard = scenario
-        ? h('div', { class: 'bk-scenario', dataset: { scenarioId: scenario.id } }, [
-            h('span', { class: 'bk-card-icon' }, [icon('fa-book-open')]),
-            h('div', { class: 'bk-card-body' }, [
-                h('strong', { class: 'bk-card-title', text: scenario.title }),
-                scenario.pitch ? h('span', { class: 'bk-card-meta', text: scenario.pitch }) : null,
-            ]),
-        ])
-        : h('p', { class: 'bk-quiet bk-empty', text: 'No scenarios are available.' });
+    function closeEditor() {
+        editorHost.hidden = true;
+        editorHost.replaceChildren();
+        setupBody.hidden = false;
+        gallery.element.scrollIntoView?.({ block: 'start' });
+    }
+
+    async function openEditor(scenario) {
+        if (!api) return;
+        const { renderScenarioEditor } = await import('./scenario-editor.js');
+        const editor = renderScenarioEditor({
+            scenario,
+            genres,
+            rules,
+            api,
+            onCancel: closeEditor,
+            onSaved: async detail => {
+                closeEditor();
+                const saved = detail?.scenario;
+                if (!saved?.id) return;
+                await gallery.showMine(saved.id);
+                gallery.setStatus(`${saved.title} was saved.`);
+            },
+        });
+        editorHost.replaceChildren(editor);
+        setupBody.hidden = true;
+        editorHost.hidden = false;
+        editorHost.scrollIntoView?.({ block: 'start' });
+        editor.querySelector('[data-bk-scn-field="title"]')?.focus({ preventScroll: true });
+    }
+
+    pickScenario(gallery.current());
 
     return h('section', { class: 'bk-setup', 'aria-label': 'New game' }, [
         h('header', { class: 'bk-page-head' }, [
             button('Back', { iconName: 'fa-arrow-left', className: 'bk-back', onclick: () => actions.back() }),
             heading('New game', 2, 'bk-heading bk-page-title'),
         ]),
-        h('div', { class: 'bk-setup-body' }, [
-            sectionTitle('Scenario'),
-            scenarioCard,
-            picker.element,
-            inStoryField,
-            sectionTitle('Who are you playing?'),
-            h('label', { class: 'bk-field', for: 'bk-setup-name' }, [h('span', { class: 'bk-field-label', text: 'Name' }), nameInput]),
-            choiceGroup('archetype', 'Archetype', archetypes, draft.archetype, id => { draft.archetype = id; }),
-            choiceGroup('tier', 'Choose a difficulty', tiers, draft.tier, id => { draft.tier = id; refreshTerms(); }),
-            choiceGroup('length', 'Length', lengths, draft.length, id => { draft.length = id; refreshTerms(); }),
-            sectionTitle('The terms'),
-            terms,
-            h('label', { class: 'bk-accept', for: 'bk-setup-accept' }, [
-                tick,
-                h('span', { text: 'I understand this campaign cannot be rewound, edited or restarted' }),
-            ]),
-            error,
-            h('div', { class: 'bk-setup-actions' }, [begin]),
-        ]),
+        setupBody,
+        editorHost,
     ]);
 }

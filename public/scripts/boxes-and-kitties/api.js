@@ -41,6 +41,18 @@ function campaignPath(id, suffix = '') {
     return `/campaigns/${id}${suffix}`;
 }
 
+const SCENARIO_ID = /^(?:[a-z2-7]{20}|[a-z0-9-]{3,48})$/;
+
+function scenarioPath(id, suffix = '') {
+    if (!SCENARIO_ID.test(String(id))) throw new BkRequestError(400, 'bad_id', 'That scenario id is not valid.');
+    return `/scenarios/${id}${suffix}`;
+}
+
+function draftPath(id, suffix = '') {
+    if (!isCampaignId(id)) throw new BkRequestError(400, 'bad_id', 'That setup id is not valid.');
+    return `/drafts/${id}${suffix}`;
+}
+
 function archivePath(id, suffix = '') {
     if (!isCampaignId(id)) throw new BkRequestError(400, 'bad_id', 'That campaign id is not valid.');
     return `/archive/${id}${suffix}`;
@@ -80,6 +92,19 @@ export function createApi({ signal } = {}) {
         rules: () => request('GET', '/rules'),
         settings: () => request('GET', '/settings'),
         begin: body => request('POST', '/begin', body),
+        genres: () => request('GET', '/genres'),
+        scenarios: () => request('GET', '/scenarios'),
+        scenario: id => request('GET', scenarioPath(id)),
+        createScenario: scenario => request('POST', '/scenarios', { scenario }),
+        putScenario: (id, revision, scenario) => request('PUT', scenarioPath(id), { revision, scenario }),
+        deleteScenario: id => request('DELETE', scenarioPath(id)),
+        copyScenario: id => request('POST', scenarioPath(id, '/copy')),
+        importScenario: scenario => request('POST', '/scenarios/import', scenario),
+        scenarioExportUrl: id => `${BASE}${scenarioPath(id, '/export')}`,
+        createDraft: body => request('POST', '/drafts', body),
+        draft: id => request('GET', draftPath(id)),
+        requestWorld: (id, body) => request('POST', draftPath(id, '/world'), body),
+        beginDraft: (id, body) => request('POST', draftPath(id, '/begin'), body),
         campaign: id => request('GET', campaignPath(id)),
         turns: (id, limit = 20) => request('GET', campaignPath(id, `/turns?limit=${Number(limit) || 20}`)),
         choose: (id, body) => request('POST', campaignPath(id, '/choose'), body),

@@ -1,0 +1,214 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { setConfigFilePath } from '../src/util.js';
+import {
+    beginCampaign,
+    beginDraft,
+    copyScenario,
+    createDraft,
+    createScenario,
+    deleteScenario,
+    exportScenario,
+    getScenario,
+    importScenario,
+    listScenarios,
+    putScenario,
+    requestWorld,
+    testing,
+} from '../src/boxes-and-kitties/service.js';
+import { BUNDLED_SCENARIO_IDS, IMPORT_MAX_BYTES, bundledEntry } from '../src/boxes-and-kitties/scenarios.js';
+import { loadCampaign, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
+import { campaignDir, featureRoot, userScenarioPath } from '../src/boxes-and-kitties/store/paths.js';
+
+setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
+
+const BEGIN = Object.freeze({ tier: 'alley-cat', length: 'standard', character: { name: 'Pip', archetype: 'scout' }, accept: true });
+
+function setup(t) {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-bk-scenarios-'));
+    const accountRoot = path.join(base, 'default-user');
+    fs.mkdirSync(accountRoot, { recursive: true });
+    t.after(async () => {
+        await testing.idle();
+        testing.clearFaults();
+        testing.restart();
+        fs.rmSync(base, { recursive: true, force: true });
+    });
+    return { accountRoot, root: featureRoot(accountRoot) };
+}
+
+async function rejects(promise, status, code) {
+    await assert.rejects(promise, error => error.status === status && error.code === code);
+}
+
+function ownScenario(overrides = {}) {
+    return {
+        title: 'The Tin Lighthouse',
+        pitch: 'A keeper who never sleeps.',
+        genre: 'steampunk',
+        secondaryGenre: null,
+        length: 'short',
+        recommendedTier: 'housecat',
+        content: { intensity: 'mild' },
+        premise: { setting: 'A rusted coast', playerRole: 'A tinker', objective: 'Wake the keeper', threat: 'The tide engine' },
+        notes: 'Keep it brisk.',
+        locks: { genre: false, length: false, tier: false },
+        seeds: { locations: ['Gearwright Pier'], cast: [{ name: 'Ottoline Brass', role: 'keeper' }] },
+        ...overrides,
+    };
+}
+
+test('the gallery lists the twelve bundled scenarios and none of the player\'s yet', async t => {
+    const { accountRoot } = setup(t);
+    const listed = await listScenarios(accountRoot);
+    assert.deepEqual(listed.bundled.map(card => card.id), BUNDLED_SCENARIO_IDS);
+    assert.deepEqual(listed.mine, []);
+    assert.equal(listed.limits.importBytes, IMPORT_MAX_BYTES);
+    for (const card of listed.bundled) {
+        assert.equal(card.source, 'bundled');
+        assert.equal(card.prebuilt, true);
+        assert.equal('sealed' in card, false);
+    }
+    const detail = await getScenario(accountRoot, 'the-glass-vault');
+    assert.equal(detail.worldReady, true);
+    assert.equal(detail.editable, false);
+    await rejects(getScenario(accountRoot, 'no-such-scenario'), 404, 'unknown_scenario');
+});
+
+test('every bundled scenario begins with its own pre-built world', async t => {
+    const { accountRoot, root } = setup(t);
+    for (const scenarioId of ['murder-at-wren-cottage', 'neon-wake']) {
+        const begun = await beginCampaign(accountRoot, { ...BEGIN, scenarioId });
+        assert.equal(begun.status, 201);
+        const { campaignId } = begun.body;
+        const world = readWorld(campaignDir(root, campaignId));
+        assert.equal(world.public.title, bundledEntry(scenarioId).world.public.title);
+        const { campaign } = loadCampaign(root, campaignId);
+        assert.equal(campaign.frozen.scenario.id, scenarioId);
+        assert.equal(campaign.frozen.genre, bundledEntry(scenarioId).scenario.genre);
+        await testing.idle();
+    }
+});
+
+test('bundled scenarios are read-only, and Customise copies one into Mine with its world', async t => {
+    const { accountRoot, root } = setup(t);
+    await rejects(putScenario(accountRoot, 'crown-of-thistles', { revision: 1, scenario: ownScenario() }), 409, 'bundled_read_only');
+    await rejects(deleteScenario(accountRoot, 'crown-of-thistles'), 409, 'bundled_read_only');
+
+    const copied = await copyScenario(accountRoot, 'crown-of-thistles');
+    assert.equal(copied.status, 201);
+    const copy = copied.body.scenario;
+    assert.match(copy.id, /^[a-z2-7]{20}$/);
+    assert.equal(copy.source, 'user');
+    assert.equal(copy.basedOn, 'crown-of-thistles');
+    assert.equal(copy.prebuiltWorld, 'crown-of-thistles');
+    assert.equal(copy.title, 'Crown of Thistles (copy)');
+    assert.equal(copy.revision, 1);
+    assert.equal(copied.body.worldReady, true);
+    assert.equal(copied.body.editable, true);
+    assert.ok(fs.existsSync(userScenarioPath(root, copy.id)));
+    assert.equal(bundledEntry('crown-of-thistles').scenario.title, 'Crown of Thistles');
+
+    const listed = await listScenarios(accountRoot);
+    assert.deepEqual(listed.mine.map(card => card.id), [copy.id]);
+
+    const retitled = await putScenario(accountRoot, copy.id, { revision: 1, scenario: { ...copy, title: 'My Crown', notes: 'Play it slow.' } });
+    assert.equal(retitled.scenario.revision, 2);
+    assert.equal(retitled.scenario.prebuiltWorld, 'crown-of-thistles');
+    assert.equal(retitled.worldReady, true);
+
+    const begun = await beginCampaign(accountRoot, { ...BEGIN, scenarioId: copy.id });
+    assert.equal(begun.status, 201);
+    assert.equal(readWorld(campaignDir(root, begun.body.campaignId)).public.title, bundledEntry('crown-of-thistles').world.public.title);
+    assert.equal(loadCampaign(root, begun.body.campaignId).campaign.frozen.scenario.source, 'user');
+});
+
+test('editing the premise lets go of the bundled world and the draft writes a new one', async t => {
+    const { accountRoot, root } = setup(t);
+    const copy = (await copyScenario(accountRoot, 'ashfall-road')).body.scenario;
+    await rejects(putScenario(accountRoot, copy.id, { revision: 9, scenario: copy }), 409, 'scenario_changed');
+    const premise = { ...copy.premise, objective: 'Bring the well-digger home before the ash storm' };
+    const edited = await putScenario(accountRoot, copy.id, { revision: 1, scenario: { ...copy, premise } });
+    assert.equal(edited.scenario.prebuiltWorld, null);
+    assert.equal(edited.worldReady, false);
+    await rejects(beginCampaign(accountRoot, { ...BEGIN, scenarioId: copy.id }), 409, 'world_not_ready');
+
+    const made = await createDraft(accountRoot, { scenarioId: copy.id });
+    const draft = made.body.draft;
+    assert.equal(draft.worldReady, false);
+    const queued = await requestWorld(accountRoot, draft.id, { revision: draft.revision });
+    assert.equal(queued.status, 202);
+    await testing.idle();
+    const begun = await beginDraft(accountRoot, draft.id, { ...BEGIN, revision: draft.revision });
+    assert.equal(begun.status, 201);
+    const { campaign } = loadCampaign(root, begun.body.campaignId);
+    assert.equal(campaign.frozen.scenario.id, copy.id);
+    assert.equal(campaign.frozen.genre, 'post-apocalypse');
+    const world = readWorld(campaignDir(root, begun.body.campaignId));
+    assert.notEqual(world.madeBy.kind, 'bundled');
+});
+
+test('a scenario of the player\'s own is saved strictly and needs a world before it begins', async t => {
+    const { accountRoot } = setup(t);
+    const made = await createScenario(accountRoot, { scenario: { ...ownScenario(), surprise: 'dropped', prebuiltWorld: 'the-lantern-below' } });
+    assert.equal(made.status, 201);
+    const { scenario } = made.body;
+    assert.equal(scenario.prebuiltWorld, null);
+    assert.equal(scenario.basedOn, null);
+    assert.equal('surprise' in scenario, false);
+    assert.ok(made.body.advisories.includes('surprise:dropped'));
+    assert.equal(made.body.worldReady, false);
+
+    await rejects(createScenario(accountRoot, { scenario: ownScenario({ genre: 'opera-buffa' }) }), 400, 'bad_scenario');
+    await assert.rejects(
+        createScenario(accountRoot, { scenario: ownScenario({ premise: { setting: 'Somewhere' } }) }),
+        error => error.code === 'bad_scenario' && error.problems.includes('premise.objective:missing'),
+    );
+    await rejects(createScenario(accountRoot, { scenario: ownScenario({ content: { intensity: 'grim' }, genre: 'cosy-mystery' }) }), 400, 'bad_scenario');
+
+    const removed = await deleteScenario(accountRoot, scenario.id);
+    assert.deepEqual(removed, { removed: true, id: scenario.id });
+    await rejects(getScenario(accountRoot, scenario.id), 404, 'unknown_scenario');
+});
+
+test('export gives the scenario without any world, and import takes it back as a new one', async t => {
+    const { accountRoot } = setup(t);
+    const copy = (await copyScenario(accountRoot, 'salt-and-thunder')).body.scenario;
+    const exported = await exportScenario(accountRoot, copy.id);
+    assert.equal(exported.schema, 'bk.scenario/1');
+    assert.equal(exported.prebuiltWorld, null);
+    assert.equal(exported.spoilerSealed, false);
+    for (const key of ['revision', 'createdAt', 'updatedAt', 'seed', 'sealed', 'world', 'words']) assert.equal(key in exported, false, key);
+    const bundledExport = await exportScenario(accountRoot, 'the-jade-stair');
+    assert.equal(bundledExport.prebuiltWorld, null);
+    assert.equal(bundledExport.source, 'user');
+
+    const imported = await importScenario(accountRoot, { ...exported, extra: { deep: true } });
+    assert.equal(imported.status, 201);
+    assert.notEqual(imported.body.scenario.id, copy.id);
+    assert.equal(imported.body.scenario.title, copy.title);
+    assert.equal(imported.body.scenario.prebuiltWorld, null);
+    assert.equal(imported.body.scenario.basedOn, 'salt-and-thunder');
+    assert.ok(imported.body.advisories.includes('extra:dropped'));
+
+    await rejects(importScenario(accountRoot, { ...exported, notes: 'x'.repeat(IMPORT_MAX_BYTES) }), 413, 'too_large');
+    await rejects(importScenario(accountRoot, { ...exported, schema: 'bk.scenario/9' }), 400, 'bad_scenario');
+    await rejects(exportScenario(accountRoot, 'aaaaaaaaaaaaaaaaaaaa'), 404, 'unknown_scenario');
+});
+
+test('the content level chosen at Begin is frozen and keeps harsher Calamity cards out', async t => {
+    const { accountRoot, root } = setup(t);
+    const begun = await beginCampaign(accountRoot, { ...BEGIN, scenarioId: 'the-ninth-bell', intensity: 'mild' });
+    const { campaign } = loadCampaign(root, begun.body.campaignId);
+    assert.deepEqual(campaign.frozen.content, { intensity: 'mild' });
+    const world = readWorld(campaignDir(root, begun.body.campaignId));
+    assert.ok(world.sealed.calamities.length >= 4);
+    for (const card of world.sealed.calamities) assert.equal(card.intensity ?? 'mild', 'mild', card.id);
+
+    await rejects(beginCampaign(accountRoot, { ...BEGIN, scenarioId: 'murder-at-wren-cottage', intensity: 'grim' }), 400, 'bad_intensity');
+});

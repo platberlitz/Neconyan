@@ -55,6 +55,19 @@ export function rulesPromptTerms() {
     return { rulesPromptVersion: RULES_PROMPT_VERSION, rulesPromptHash: rulesPromptHash() };
 }
 
+// One extra Rules Core line per content level (section 7.4). It sits below the
+// numbered rules and is not part of the hashed core text, so every campaign
+// keeps the same core whatever level it plays at.
+export const INTENSITY_LINES = Object.freeze({
+    mild: 'Content level: mild. Danger stays mostly off the page: injuries and fear are implied, never described in detail.',
+    dark: 'Content level: dark. Danger, loss and fear are real and shown with weight; keep wounds brief and never linger on gore.',
+    grim: 'Content level: grim. Cruelty and death may be shown plainly when the story needs them, never for their own sake.',
+});
+
+export function intensityLine(intensity) {
+    return Object.hasOwn(INTENSITY_LINES, intensity ?? '') ? INTENSITY_LINES[intensity] : '';
+}
+
 export function rulesCoreFor(version = RULES_PROMPT_VERSION, kind = 'full') {
     const entry = RULES_PROMPTS[version] ?? RULES_PROMPTS[RULES_PROMPT_VERSION];
     return kind === 'struct' ? entry.struct : entry.full;

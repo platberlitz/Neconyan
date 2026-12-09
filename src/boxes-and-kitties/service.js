@@ -7,7 +7,6 @@ import fs from 'node:fs';
 import { GENRES, genreFor } from './content/genres.js';
 import { genreSummaries, hasGenre } from './genres.js';
 import { DEFAULT_GM_ID, HOUSE_GMS, housePackFor, packHash, publicPack } from './content/gm-packs.js';
-import { LANTERN_BELOW_SCENARIO, LANTERN_BELOW_WORLD } from './content/the-lantern-below.js';
 import { createJobRunner } from './jobs.js';
 import { rulesPromptTerms } from './prompts/rules-core.js';
 import { beginEvents, battleSummaryLine } from './rules/battle-flow.js';
@@ -61,13 +60,21 @@ import {
 } from './gms.js';
 import gmVoiceModule from './modules/gm-voice.js';
 import { createStepContext, runBkModelStep } from './run-step.js';
+import {
+    IMPORT_MAX_BYTES,
+    MAX_USER_SCENARIOS,
+    bundledEntry,
+    bundledScenarios,
+    exportScenario as exportedScenario,
+    fitIntensity,
+    sanitiseScenario,
+    scenarioCard,
+    worldShape,
+} from './scenarios.js';
+import { listUserScenarios, readUserScenario, removeUserScenario, requireUserScenario, writeUserScenario } from './store/user-scenarios.js';
 import { ORCHESTRATION_MODES, gmVoiceFor, narrateJobEvents } from './turn-job.js';
 import { WORLDGEN_TOTAL, runWorldgen, worldgenInput } from './worldgen/run.js';
 import { stockWorld } from './worldgen/stock.js';
-
-export const SCENARIOS = Object.freeze({
-    [LANTERN_BELOW_SCENARIO.id]: Object.freeze({ scenario: LANTERN_BELOW_SCENARIO, world: LANTERN_BELOW_WORLD }),
-});
 
 const JOB_PHASES = new Set(['narrating', 'rerolling']);
 const bus = new EventEmitter();
@@ -690,8 +697,9 @@ function gmSnapshot(pack, extra) {
 
 export async function beginCampaign(accountRoot, body) {
     const root = await ready(accountRoot);
-    const entry = SCENARIOS[body.scenarioId];
+    const entry = scenarioEntry(root, body.scenarioId);
     if (!entry) throw new StoreError(404, 'unknown_scenario', 'No scenario has that id.');
+    if (!entry.world) throw new StoreError(409, 'world_not_ready', 'This scenario needs its world built first.');
     return beginWith(root, body, entry);
 }
 
@@ -711,6 +719,8 @@ async function beginWith(root, body, entry) {
     }
     const genre = genreFor(entry.scenario.genre);
     const signatureId = genre.mechanics?.signatureRule ?? 'none';
+    const intensity = body.intensity ?? entry.scenario.content?.intensity ?? genre.content.defaultIntensity;
+    checkIntensity(genre.id, intensity);
     const title = entry.world.public?.title || entry.scenario.title;
     let companion = body.companion ?? null;
     if (companion !== null && !GM_MEMBER_IDS.includes(companion)) {
@@ -727,7 +737,7 @@ async function beginWith(root, body, entry) {
         if (countActive(register) >= MAX_ACTIVE_CAMPAIGNS) {
             throw new StoreError(409, 'too_many_active', `Finish or forfeit a campaign first: ${MAX_ACTIVE_CAMPAIGNS} can be open at once.`);
         }
-        const world = clone(entry.world);
+        const world = fitIntensity(clone(entry.world), entry.scenario, intensity);
         const frozen = {
             ...rulesTerms(),
             ...rulesPromptTerms(),
@@ -736,7 +746,7 @@ async function beginWith(root, body, entry) {
             genre: entry.scenario.genre,
             secondaryGenre: entry.scenario.secondaryGenre ?? null,
             signature: signatureId,
-            content: clone(entry.scenario.content),
+            content: { intensity },
             scenario: { id: entry.scenario.id, source: entry.scenario.source, hash: scenarioHash(entry.scenario) },
             gm: gmSnapshot(gmPack, { asNpc: inStory, companion }),
             battleRules: battleTerms(),
@@ -770,8 +780,16 @@ async function beginWith(root, body, entry) {
 
 const PREMISE_CAPS = Object.freeze({ setting: 300, playerRole: 200, objective: 200, threat: 200 });
 
+// A bundled scenario, or one of the player's own. A copy keeps the bundled
+// world it came from for as long as its genre, premise and seeds match.
 function scenarioEntry(root, scenarioId) {
-    return SCENARIOS[scenarioId] ?? null;
+    const bundled = bundledEntry(scenarioId);
+    if (bundled) return bundled;
+    const own = readUserScenario(root, scenarioId);
+    if (!own) return null;
+    const base = own.prebuiltWorld ? bundledEntry(own.prebuiltWorld) : null;
+    const world = base && worldShape(base.scenario) === worldShape(own) ? base.world : null;
+    return { scenario: own, world };
 }
 
 function checkGenres(genreId, secondaryId) {
@@ -1007,6 +1025,156 @@ export async function beginDraft(accountRoot, id, body) {
     return result;
 }
 
+function scenariosLockKey(root) {
+    return `${root}:bk-scenarios`;
+}
+
+function badScenario(checked) {
+    return new StoreError(400, 'bad_scenario', 'That scenario is missing something it needs.', { problems: checked.errors });
+}
+
+function sealedScenario() {
+    return new StoreError(409, 'sealed_scenario', 'This scenario keeps its secrets until the campaign ends.');
+}
+
+function readOnlyScenario() {
+    return new StoreError(409, 'bundled_read_only', 'Bundled scenarios stay as they are. Customise one to change it.');
+}
+
+function checkScenarioRoom(root) {
+    if (listUserScenarios(root).length >= MAX_USER_SCENARIOS) {
+        throw new StoreError(409, 'too_many_scenarios', `Remove a scenario first: you can keep ${MAX_USER_SCENARIOS}.`);
+    }
+}
+
+function scenarioDetail(root, entry) {
+    const { scenario } = entry;
+    const shown = scenario.spoilerSealed ? scenarioCard(scenario) : clone(scenario);
+    return { scenario: shown, worldReady: Boolean(entry.world), editable: scenario.source === 'user' && !scenario.spoilerSealed };
+}
+
+function storeNewScenario(root, scenario, extra) {
+    const at = now();
+    const record = { ...scenario, ...extra, id: newId(), source: 'user', revision: 1, createdAt: at, updatedAt: at };
+    writeUserScenario(root, record);
+    return record;
+}
+
+function byNewest(a, b) {
+    return String(b.updatedAt ?? '').localeCompare(String(a.updatedAt ?? ''));
+}
+
+export async function listScenarios(accountRoot) {
+    const root = await ready(accountRoot);
+    return {
+        bundled: Object.values(bundledScenarios().entries).map(({ scenario }) => scenarioCard(scenario)),
+        mine: listUserScenarios(root).sort(byNewest).map(scenarioCard),
+        limits: { maxScenarios: MAX_USER_SCENARIOS, importBytes: IMPORT_MAX_BYTES },
+    };
+}
+
+export async function getScenario(accountRoot, id) {
+    const root = await ready(accountRoot);
+    const entry = scenarioEntry(root, id);
+    if (!entry) throw new StoreError(404, 'unknown_scenario', 'No scenario has that id.');
+    return scenarioDetail(root, entry);
+}
+
+export async function createScenario(accountRoot, body) {
+    const root = await ready(accountRoot);
+    const checked = sanitiseScenario({ ...body.scenario, schema: 'bk.scenario/1' }, { source: 'user', keepId: false });
+    if (!checked.ok) throw badScenario(checked);
+    return withLock(scenariosLockKey(root), () => {
+        checkScenarioRoom(root);
+        const record = storeNewScenario(root, checked.scenario, { prebuiltWorld: null, spoilerSealed: false, basedOn: null });
+        return { status: 201, body: { ...scenarioDetail(root, scenarioEntry(root, record.id)), advisories: checked.advisories } };
+    });
+}
+
+// Saves an edit to one of the player's scenarios. Changing the genre, premise
+// or seeds lets go of the bundled world, so a new one is built at setup.
+export async function putScenario(accountRoot, id, body) {
+    const root = await ready(accountRoot);
+    if (bundledEntry(id)) throw readOnlyScenario();
+    const checked = sanitiseScenario({ ...body.scenario, schema: 'bk.scenario/1' }, { source: 'user', keepId: false });
+    if (!checked.ok) throw badScenario(checked);
+    return withLock(scenariosLockKey(root), () => {
+        const existing = requireUserScenario(root, id);
+        if (existing.spoilerSealed) throw sealedScenario();
+        if (body.revision !== existing.revision) {
+            throw new StoreError(409, 'scenario_changed', 'This scenario changed on another screen. Reload it and try again.');
+        }
+        const next = {
+            ...checked.scenario,
+            id,
+            source: 'user',
+            basedOn: existing.basedOn ?? null,
+            spoilerSealed: false,
+            revision: existing.revision + 1,
+            createdAt: existing.createdAt,
+            updatedAt: now(),
+        };
+        next.prebuiltWorld = existing.prebuiltWorld && worldShape(next) === worldShape(existing) ? existing.prebuiltWorld : null;
+        writeUserScenario(root, next);
+        return { ...scenarioDetail(root, scenarioEntry(root, id)), advisories: checked.advisories };
+    });
+}
+
+export async function deleteScenario(accountRoot, id) {
+    const root = await ready(accountRoot);
+    if (bundledEntry(id)) throw readOnlyScenario();
+    return withLock(scenariosLockKey(root), () => {
+        requireUserScenario(root, id);
+        removeUserScenario(root, id);
+        return { removed: true, id };
+    });
+}
+
+const COPY_SUFFIX = ' (copy)';
+
+// Customise: a bundled (or own) scenario becomes a new scenario of the player's.
+export async function copyScenario(accountRoot, id) {
+    const root = await ready(accountRoot);
+    const entry = scenarioEntry(root, id);
+    if (!entry) throw new StoreError(404, 'unknown_scenario', 'No scenario has that id.');
+    if (entry.scenario.spoilerSealed) throw sealedScenario();
+    const source = entry.scenario;
+    const title = `${source.title.slice(0, 80 - COPY_SUFFIX.length).trimEnd()}${COPY_SUFFIX}`;
+    const checked = sanitiseScenario({ ...clone(source), schema: 'bk.scenario/1', title }, { source: 'user', keepId: false });
+    if (!checked.ok) throw badScenario(checked);
+    const prebuiltWorld = source.source === 'bundled' ? source.id : entry.world ? source.prebuiltWorld : null;
+    return withLock(scenariosLockKey(root), () => {
+        checkScenarioRoom(root);
+        const record = storeNewScenario(root, checked.scenario, { prebuiltWorld, spoilerSealed: false, basedOn: source.id });
+        return { status: 201, body: scenarioDetail(root, scenarioEntry(root, record.id)) };
+    });
+}
+
+// Import takes an exported file: strict schema, unknown fields dropped, text
+// capped, and never a pre-built world.
+export async function importScenario(accountRoot, body) {
+    const root = await ready(accountRoot);
+    if (Buffer.byteLength(JSON.stringify(body ?? null), 'utf8') > IMPORT_MAX_BYTES) {
+        throw new StoreError(413, 'too_large', 'That file is too large to be a scenario.');
+    }
+    const checked = sanitiseScenario(body, { source: 'user', keepId: false });
+    if (!checked.ok) throw badScenario(checked);
+    const basedOn = checked.scenario.basedOn && bundledEntry(checked.scenario.basedOn) ? checked.scenario.basedOn : null;
+    return withLock(scenariosLockKey(root), () => {
+        checkScenarioRoom(root);
+        const record = storeNewScenario(root, checked.scenario, { prebuiltWorld: null, spoilerSealed: false, basedOn });
+        return { status: 201, body: { ...scenarioDetail(root, scenarioEntry(root, record.id)), advisories: checked.advisories } };
+    });
+}
+
+export async function exportScenario(accountRoot, id) {
+    const root = await ready(accountRoot);
+    const entry = scenarioEntry(root, id);
+    if (!entry) throw new StoreError(404, 'unknown_scenario', 'No scenario has that id.');
+    if (entry.scenario.spoilerSealed) throw sealedScenario();
+    return exportedScenario(entry.scenario);
+}
+
 export function listGenres() {
     return { genres: genreSummaries() };
 }
@@ -1020,15 +1188,7 @@ export async function overview(accountRoot) {
         active: visible.filter(row => row.status === 'active' || row.status === 'ending'),
         archivedCount: visible.filter(row => row.status === 'archived').length,
         limits: { maxActiveCampaigns: MAX_ACTIVE_CAMPAIGNS },
-        scenarios: Object.values(SCENARIOS).map(({ scenario }) => ({
-            id: scenario.id,
-            title: scenario.title,
-            pitch: scenario.pitch,
-            genre: scenario.genre,
-            length: scenario.length,
-            recommendedTier: scenario.recommendedTier,
-            cover: scenario.cover,
-        })),
+        scenarios: Object.values(bundledScenarios().entries).map(({ scenario }) => scenarioCard(scenario)),
         gms: {
             house: Object.values(HOUSE_GMS).map(publicPack),
             custom: listCustomGms(root).map(pack => gmView(root, pack)),

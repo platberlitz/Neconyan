@@ -1,0 +1,288 @@
+{
+    "schema": "bk.bundled-scenario/1",
+    "scenario": {
+        "schema": "bk.scenario/1",
+        "id": "crown-of-thistles",
+        "source": "bundled",
+        "title": "Crown of Thistles",
+        "cover": "bk-art/cover-crown-of-thistles",
+        "genre": "high-fantasy",
+        "secondaryGenre": null,
+        "pitch": "Carry a stolen crown across a border before the coronation. Every ford on the river is watched, and the crown itself seems to know where it wants to go.",
+        "length": "standard",
+        "recommendedTier": "alley-cat",
+        "content": {
+            "intensity": "mild"
+        },
+        "premise": {
+            "setting": "The hill kingdom of Brannoch at the end of summer: heather moors, ruined watchtowers and a capital hung with banners for a coronation three days away. The old Thistle Crown has vanished from the treasury.",
+            "playerRole": "A courier sworn to the late queen, carrying the crown wrapped in a saddle blanket with a tired horse and a forged pass.",
+            "objective": "Cross the River Tarne into free Ellasmere and put the crown in the hands of the true heir before the regent is crowned.",
+            "threat": "The regent needs the crown back for his coronation, and his thorn-cloaked riders are closing every road to the river."
+        },
+        "notes": "",
+        "locks": {
+            "genre": true,
+            "length": false,
+            "tier": false
+        },
+        "seeds": null,
+        "prebuiltWorld": "crown-of-thistles",
+        "spoilerSealed": false,
+        "basedOn": null
+    },
+    "words": {
+        "core": {
+            "digest": "Regent Malvern Corse poisoned Queen Isolde and will be crowned at Highcairn in three days. The Thistle Crown blooms only for the rightful heir, so he has paid the wizard Aldous Fenn to fake the bloom with a glamour. The queen's son was not stillborn: a midwife carried him out of the castle, and he grew up as Wil Harrow, a squire at Saint Ailsa's Waystation. Carry the crown, and Wil with it, across Duskwater Ford into Ellasmere; if the crown blooms on his head before the hill lords, the regent's claim collapses.",
+            "places": [
+                "Greyheather Moor",
+                "Saint Ailsa's Waystation",
+                "The Silverrun Forge",
+                "The Thornwood Barrow",
+                "Bellwether Tower",
+                "Duskwater Ford"
+            ],
+            "acts": [
+                {
+                    "title": "Over the Moor",
+                    "goal": "Shake off the first riders on Greyheather Moor and find shelter and help at Saint Ailsa's Waystation.",
+                    "beats": [
+                        "Thorn-cloaked riders crest the moor at dawn, and a hill troll lumbers out of the heather ahead of them.",
+                        "At Saint Ailsa's, a wary young squire notices how the bundled crown hums whenever he walks past.",
+                        "Word reaches the waystation that the regent has offered a hundred gold crowns for the courier, alive."
+                    ]
+                },
+                {
+                    "title": "Iron and Barrow",
+                    "goal": "Learn what the regent is planning at the Silverrun Forge and uncover the crown's old secret in the Thornwood Barrow.",
+                    "beats": [
+                        "Brokk Ironmantle shows you a clumsy copy of the crown, ordered by the regent's steward.",
+                        "Wolf riders pick up your scent along the river path below the forge.",
+                        "Deep in the barrow, old carvings show the crown blooming white on a hidden child's head."
+                    ]
+                },
+                {
+                    "title": "The Last Ford",
+                    "goal": "Get past the wizard's tower and cross Duskwater Ford before the regent closes it for good.",
+                    "beats": [
+                        "The lamp in Bellwether Tower marks the last stretch of the river road.",
+                        "Lord Malvern Corse rides to the ford himself, with his Thornguard and a chained troll.",
+                        "Across the water, the green banners of free Ellasmere wait on the far bank."
+                    ]
+                }
+            ]
+        },
+        "cast": {
+            "people": [
+                {
+                    "name": "Wil Harrow",
+                    "role": "Squire at Saint Ailsa's Waystation",
+                    "secret": "Has a thistle-shaped birthmark on his shoulder and was told by his foster mother never to show it to anyone."
+                },
+                {
+                    "name": "Aldous Fenn",
+                    "role": "Wandering wizard in the regent's pay",
+                    "secret": "Was paid to fake the crown's bloom with a glamour, and fears what Lord Corse does to people who fail him."
+                },
+                {
+                    "name": "Lord Malvern Corse",
+                    "role": "Regent of Brannoch and would-be king",
+                    "secret": "Poisoned Queen Isolde over a long winter, and once pricked his hand on the crown and watched it stay dead."
+                },
+                {
+                    "name": "Seren Ashbough",
+                    "role": "Elf ranger of Greyheather Moor",
+                    "secret": "Guided a midwife and a newborn across the moor eighteen years ago and promised never to speak of it."
+                },
+                {
+                    "name": "Brokk Ironmantle",
+                    "role": "Dwarf smith at the Silverrun Forge",
+                    "secret": "Was ordered to forge a copy of the Thistle Crown for the regent, and made it badly on purpose."
+                },
+                {
+                    "name": "Maddy Tull",
+                    "role": "Young keeper of the Thornwood Barrow",
+                    "secret": "Keeps her grandmother's diary, which tells of a living royal baby carried out of Highcairn by night."
+                }
+            ]
+        },
+        "places": {
+            "places": [
+                {
+                    "actions": [
+                        "Watch the dawn horizon for the glint of Thornguard spears",
+                        "Ride hard down the steep gully towards the old drovers' road",
+                        "Pass yourself off as a shepherd and question the regent's scouts",
+                        "Cross the bog by the old peat-cutters' marker stones",
+                        "Search the abandoned shepherd's hut for anything useful"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Win Wil Harrow's trust by telling him the truth about the crown",
+                        "Read the saint's carvings about the thistle kings by candlelight",
+                        "Mend the cracked axle of the waystation cart for the river road",
+                        "Press Wil Harrow to show you the shepherds' back road to the river",
+                        "Climb the bell loft and mark where the riders make camp"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Wade the fast shallows of the Silverrun below the forge",
+                        "Study the regent's forged copy of the crown on the forge bench",
+                        "Slip past the steward's men watching the forge door",
+                        "Trade scrap iron for gear from the forge racks",
+                        "Follow the otter paths along the river towards the Thornwood"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Climb the thorn-choked barrow mound to the hidden upper door",
+                        "Search the dark barrow passages for the newest footprints",
+                        "Cut a path through the living briars that guard the inner chamber",
+                        "Read the old carvings of the crown blooming on a hidden child's head",
+                        "Rest by Maddy Tull's fire in the shelter of the barrow stones"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Convince Aldous Fenn to abandon the regent and his false glamour",
+                        "Scale the crumbling tower stair to reach the river beacon",
+                        "Slip along the reed beds beneath the tower lamp towards the ford",
+                        "Pose as the regent's messenger to send the Thornguard downriver",
+                        "Read the river from the tower window to find the hour of low water"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Raise the sunken causeway stones to make a crossing at low water",
+                        "Face down Lord Malvern Corse in front of his own riders",
+                        "Shoot down the Thornguard's signal banner on the near bank",
+                        "Hold the narrow causeway against the regent's charging riders",
+                        "Shelter in the reeds and steady yourself for the last crossing"
+                    ]
+                }
+            ]
+        },
+        "loot": {
+            "items": [
+                "Ranger's spyglass",
+                "Oilskin riding cloak",
+                "Healer's honey salve",
+                "Dwarf-made tinker's kit",
+                "Saint Ailsa's calming tea",
+                "Elven climbing rope",
+                "Fire-steel and tinder",
+                "Moss bandages",
+                "Bundle of waybread",
+                "Thistle-down charm",
+                "Fenn's seeing stone",
+                "Old queen's guard sword",
+                "Phial of starlight",
+                "Green healing draught"
+            ]
+        },
+        "calamities": {
+            "cards": [
+                {
+                    "title": "The Watchtower Gate Falls",
+                    "mustDepict": "An iron gate crashes down behind you and leaves you trapped while the regent's riders gain ground."
+                },
+                {
+                    "title": "Spoiled Waybread",
+                    "mustDepict": "River water soaks your saddlebags, and two days of food turn to grey paste."
+                },
+                {
+                    "title": "Pinned in the Heather",
+                    "mustDepict": "Archers on the ridge pin you down behind a boulder with no way forward."
+                },
+                {
+                    "title": "The Bridge Is Out",
+                    "mustDepict": "The old bridge has been burned, and the long way round gives the regent's riders time to close in."
+                },
+                {
+                    "title": "A Horn on the Moor",
+                    "mustDepict": "A Thornguard war horn sounds close behind you, and your courage wavers."
+                },
+                {
+                    "title": "A Glancing Blow",
+                    "mustDepict": "A goblin's blade slips past your guard and leaves a shallow, stinging cut."
+                },
+                {
+                    "title": "A Companion's Doubt",
+                    "mustDepict": "Sir Hesketh asks aloud whether the crown is worth all this, and the question gnaws at your resolve."
+                },
+                {
+                    "title": "A Torn Pack",
+                    "mustDepict": "A thorn snags your pack, and a bundle of food spills into the river."
+                },
+                {
+                    "title": "Bent on the Stones",
+                    "mustDepict": "Your most trusted tool strikes rock hard and comes away bent and chipped."
+                },
+                {
+                    "title": "A Watchful Raven",
+                    "mustDepict": "A raven with a red ribbon on its leg follows you, and the regent now knows where you are."
+                }
+            ]
+        },
+        "finale": {
+            "actions": [
+                "Stand firm in the cold current and hold the causeway against the Thornguard charge",
+                "Spot the drowned causeway under the water and lever its stones up for the crossing",
+                "Break the regent's line with steel, a fierce threat or a false surrender",
+                "Speak the old crowning words so the hill lords see the crown bloom for its true heir",
+                "Get the crown across the river by swimming, shooting your way clear or slipping through the reeds"
+            ]
+        },
+        "endings": {
+            "endings": [
+                {
+                    "title": "The Crown Blooms",
+                    "epilogue": "On the Ellasmere bank the crown blooms white on Wil Harrow's head, and the hill lords kneel to the queen's lost son."
+                },
+                {
+                    "title": "Across the Tarne",
+                    "epilogue": "Wil Harrow rides beside you into Ellasmere, trusting you with his life, and the coronation is called off for want of a crown."
+                },
+                {
+                    "title": "Thorns and Scars",
+                    "epilogue": "The crown crosses the river, but you carry the ford's wounds for the rest of your days."
+                },
+                {
+                    "title": "A Crown for the Regent",
+                    "epilogue": "The Thornguard take the crown at the water's edge, and Lord Malvern Corse is crowned under dead briar."
+                }
+            ]
+        },
+        "facts": [
+            "Queen Isolde is dead, Regent Malvern Corse is to be crowned at Highcairn in three days, and the Thistle Crown rides in your saddle blanket.",
+            "The Thistle Crown blooms with white flowers on the rightful heir's head; on anyone else it stays a ring of dead briar.",
+            "The hill lords will kneel only to a ruler whose crown blooms, so the regent cannot be crowned without it.",
+            "The royal physician's records at Highcairn were rewritten: Queen Isolde died of slow poison, not a winter cough.",
+            "Lord Corse is not acting alone: the wizard Aldous Fenn was paid to make dead briar look as if it blooms.",
+            "An old drowned causeway lies under Duskwater Ford and can be walked at low water; the Thornguard do not know of it.",
+            "Seren Ashbough guided a midwife across the moor eighteen years ago, carrying a newborn wrapped in royal linen.",
+            "The queen's son was reported stillborn, but he lived and was raised in secret as a squire.",
+            "The crown grows warm whenever Wil Harrow is near: he is the queen's son and has never been told."
+        ],
+        "ally": {
+            "name": "Sir Hesketh Marr",
+            "about": "A grey-bearded knight of the late queen's guard who rides at your side, quick with a sword and slow to forgive the regent."
+        },
+        "encounters": [
+            {
+                "title": "Troll on the Moor",
+                "prompt": "A hill troll and two goblin raiders in the regent's pay burst out of the heather to take the crown."
+            },
+            {
+                "title": "Showdown at the Barrow",
+                "prompt": "The same hill troll, now in a thorn collar, blocks the barrow mouth while two goblin raiders circle behind the stones."
+            },
+            {
+                "title": "Wolf Riders on the Silverrun",
+                "prompt": "Two wolf riders run you down along the river path below the forge, howling for the crown."
+            }
+        ]
+    }
+}

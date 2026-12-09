@@ -8,9 +8,26 @@ import { renderHall } from './views/hall.js';
 import { cleanRoute, isCampaignId } from './shared/ids.js';
 import { craftFor } from './shared/ui-schema.js';
 
-const STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties.css?v=20261209-boxes-and-kitties';
+const STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties.css?v=20261210-bk-scenarios';
 const PHONE_QUERY = '(max-width: 768px)';
-const GENRE_HUES = Object.freeze({ 'cosmic-horror': 262, 'cosy-mystery': 32 });
+const GENRE_HUES = Object.freeze({
+    'cosmic-horror': 262,
+    'cosy-mystery': 32,
+    'high-fantasy': 45,
+    'dark-fantasy': 5,
+    'gothic-horror': 280,
+    'cyberpunk': 300,
+    'space-opera': 220,
+    'post-apocalypse': 30,
+    'noir-detective': 210,
+    'weird-west': 25,
+    'pirate-seas': 195,
+    'steampunk': 35,
+    'urban-fantasy': 260,
+    'wuxia': 140,
+    'survival-wilderness': 100,
+    'heist-caper': 50,
+});
 
 let session = null;
 
@@ -228,15 +245,19 @@ function showHall(state) {
 
 function showSetup(state, overview) {
     return load(state, async isCurrent => {
-        const [{ renderSetup }, rules, settings] = await Promise.all([
+        const [{ renderSetup }, rules, settings, scenarios, genres] = await Promise.all([
             import('./views/setup.js'),
             state.api.rules(),
             state.api.settings().catch(() => null),
+            state.api.scenarios(),
+            state.api.genres(),
         ]);
         if (!isCurrent()) return;
         show(state, 'setup', renderSetup({
             overview,
             rules,
+            scenarios,
+            genres: genres?.genres || [],
             settings: settings?.values || null,
             kittyless: isKittyless(),
             api: state.api,
@@ -251,9 +272,51 @@ function showSetup(state, overview) {
                         setBusy(state, false);
                     }
                 },
+                beginDraft: async (scenarioId, body, onProgress) => {
+                    setBusy(state, true);
+                    try {
+                        const result = await beginThroughDraft(state, scenarioId, body, onProgress);
+                        if (session === state) await showTable(state, result.campaign);
+                    } finally {
+                        setBusy(state, false);
+                    }
+                },
             },
         }));
     });
+}
+
+const WORLD_POLL_MS = 700;
+
+function pause(ms, signal) {
+    return new Promise((resolve, reject) => {
+        const timer = setTimeout(resolve, ms);
+        signal?.addEventListener('abort', () => {
+            clearTimeout(timer);
+            reject(new DOMException('Aborted', 'AbortError'));
+        }, { once: true });
+    });
+}
+
+// A scenario without a ready world goes through a setup draft: the server writes
+// the world in the background, then the campaign begins from that draft.
+async function beginThroughDraft(state, scenarioId, body, onProgress) {
+    let view = await state.api.createDraft({ scenarioId });
+    const id = view.draft.id;
+    if (!view.draft.worldReady) {
+        view = await state.api.requestWorld(id, { revision: view.draft.revision });
+        // A failed job still settles a stock world, so only a missing job stops the wait.
+        let missing = 0;
+        while (!view.draft.worldReady) {
+            onProgress?.(view.job?.progress || null);
+            missing = view.job ? 0 : missing + 1;
+            if (missing > 3) throw new Error('The world could not be written. Try again.');
+            await pause(WORLD_POLL_MS, state.signal);
+            view = await state.api.draft(id);
+        }
+    }
+    onProgress?.({ stage: 'done' });
+    return state.api.beginDraft(id, { revision: view.draft.revision, ...body });
 }
 
 async function showTable(state, view) {

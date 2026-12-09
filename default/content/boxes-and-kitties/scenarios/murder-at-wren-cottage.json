@@ -1,0 +1,288 @@
+{
+    "schema": "bk.bundled-scenario/1",
+    "scenario": {
+        "schema": "bk.scenario/1",
+        "id": "murder-at-wren-cottage",
+        "source": "bundled",
+        "title": "Murder at Wren Cottage",
+        "cover": "bk-art/cover-murder-at-wren-cottage",
+        "genre": "cosy-mystery",
+        "secondaryGenre": null,
+        "pitch": "The village fete has a body in the marrow tent. Find out who did it before the prize-giving ends and the culprit slips away with a rosette and a clear conscience.",
+        "length": "short",
+        "recommendedTier": "housecat",
+        "content": {
+            "intensity": "mild"
+        },
+        "premise": {
+            "setting": "Little Wyncombe on fete day: bunting, a brass band, a tombola and a giant-marrow contest judged in the garden of Wren Cottage.",
+            "playerRole": "A retired schoolteacher and keen amateur sleuth who entered the jam contest and found a mystery instead.",
+            "objective": "Work out who killed the marrow judge, Bertie Ashcombe, and why, before the fete packs up at dusk.",
+            "threat": "A pleasant, helpful culprit somewhere at the fete, and a trail that grows colder with every slice of cake."
+        },
+        "notes": "",
+        "locks": {
+            "genre": true,
+            "length": false,
+            "tier": false
+        },
+        "seeds": null,
+        "prebuiltWorld": "murder-at-wren-cottage",
+        "spoilerSealed": false,
+        "basedOn": null
+    },
+    "words": {
+        "core": {
+            "digest": "Doreen Plum, the fete organiser who lives at Wren Cottage, has quietly taken money from the church roof fund for years to keep her cottage from the bank. Bertie Ashcombe, the marrow judge, spotted the shortfall and planned to read the figures out at the prize-giving. Doreen chopped foxglove from her garden into a jug of elderflower cordial and served him a glass in the marrow tent. Winifred Crane saw her carry the jug and has kept quiet out of loyalty. The case closes when the cordial, the accounts and the foxglove are laid before Doreen at Wren Cottage.",
+            "places": [
+                "The Tea Tent",
+                "The Reading Room",
+                "St Bride's Church",
+                "The Allotments",
+                "The Copper Kettle",
+                "Wren Cottage"
+            ],
+            "acts": [
+                {
+                    "title": "A Body Among the Marrows",
+                    "goal": "Gather the first clues at the fete and win Winifred Crane's confidence before the constable closes the marrow tent.",
+                    "beats": [
+                        "The constable says it was Bertie Ashcombe's heart, and nobody wants to spoil the fete by arguing.",
+                        "One cordial jug on the tea table has a pattern nobody recognises.",
+                        "Winifred Crane knows something, and is far too polite to say it."
+                    ]
+                },
+                {
+                    "title": "Hymns and Herb Beds",
+                    "goal": "Follow the money to St Bride's and the cordial to the allotments, and work out what Bertie had discovered.",
+                    "beats": [
+                        "The vicar dabs his forehead whenever the roof fund comes up.",
+                        "Somebody has been tidying the church accounts with a different pen.",
+                        "Freshly cut stems in the herb beds point to a plant that does not belong in cordial."
+                    ]
+                },
+                {
+                    "title": "Tea at Wren Cottage",
+                    "goal": "Gather the last proof at the Copper Kettle and set the whole truth before the culprit at Wren Cottage before dusk.",
+                    "beats": [
+                        "The tea shop cat is sitting on something important and will not move for just anybody.",
+                        "Doreen Plum offers another cup of tea, very kindly, and watches you drink it.",
+                        "The prize-giving bell rings, and the whole village gathers on the cottage lawn."
+                    ]
+                }
+            ]
+        },
+        "cast": {
+            "people": [
+                {
+                    "name": "Winifred Crane",
+                    "role": "Village librarian and editor of the parish newsletter",
+                    "secret": "She saw Doreen Plum carry a cordial jug into the marrow tent and has told nobody, because Doreen is her oldest friend."
+                },
+                {
+                    "name": "Marmalade",
+                    "role": "The Copper Kettle's ginger shop cat",
+                    "secret": "He naps every afternoon on the cushion where the missing page of the roof fund book is tucked away."
+                },
+                {
+                    "name": "Doreen Plum",
+                    "role": "Fete organiser of Wren Cottage",
+                    "secret": "She has taken from the church roof fund for years and put foxglove in Bertie's cordial to stop him telling."
+                },
+                {
+                    "name": "Hettie Pennywhistle",
+                    "role": "Owner of the Copper Kettle, running the tea tent",
+                    "secret": "She noticed one of her cordial jugs missing and a strange one, from Wren Cottage, left in its place."
+                },
+                {
+                    "name": "Reverend Alder",
+                    "role": "Vicar of St Bride's",
+                    "secret": "He let Doreen keep the roof fund books for years and is dreadfully afraid the shortfall will be blamed on him."
+                },
+                {
+                    "name": "Arthur Finch",
+                    "role": "Local historian and champion marrow grower",
+                    "secret": "Bertie marked his marrow down last year and the village whispers about him, but he never left the allotments all afternoon."
+                }
+            ]
+        },
+        "places": {
+            "places": [
+                {
+                    "actions": [
+                        "Count the cordial jugs on the tea table and spot the one with a different pattern",
+                        "Squeeze behind the trestle tables to reach the marrow tent's back flap before it is tied shut",
+                        "Pretend to be from the parish magazine and ask the tea ladies what they saw",
+                        "Keep the tea urn going and the volunteers fed so the fete does not pack up early",
+                        "Fix the jammed tombola drum and claim a prize from the bottom of the barrel"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Win Winifred Crane's confidence over a pot of tea and a shared love of detective novels",
+                        "Search the parish newsletters for Bertie Ashcombe's last letter to the editor",
+                        "Coax the reading room's ancient photocopier into copying the fete committee minutes",
+                        "Tell Winifred Crane firmly that keeping quiet is no longer the kind thing to do",
+                        "Take the window seat that looks straight down the lane to Wren Cottage"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Climb the bell tower's narrow stairs to look down on the whole fete",
+                        "Read the roof fund donation board in the porch while the churchwardens hover",
+                        "Tiptoe into the vestry while the choir rehearses",
+                        "Ease open the vestry's sticking drawer and see what has been tucked inside",
+                        "Sit through the whole of evensong to catch the churchwardens' gossip afterwards"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Hop the allotment fence and dash between the bean rows after a fleeing witness",
+                        "Inspect the herb beds for freshly cut stems while the scarecrows look on",
+                        "Wrestle the shed key back from a very territorial goose",
+                        "Compare the leaves from the cordial jug with a gardening book until the foxglove stands out",
+                        "Share a flask and a slice of fruit cake on the potting bench and gather your wits"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Win Marmalade over with a saucer of cream until he shifts off his cushion",
+                        "Climb onto the tea shop's back wall to peer into the Wren Cottage garden",
+                        "Slip through the tea shop kitchen and out of the back gate unseen",
+                        "Spread a gentle fib round the tea shop that the constable has found the cordial jug",
+                        "Read the cake orders pinned by the till to see who bought what for the fete"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Piece the torn pages of the roof fund book together on the cottage kitchen table",
+                        "Look Doreen Plum in the eye over her best china and tell her the foxglove has been found",
+                        "Lob the cordial jug over the hedge to safety before it can be rinsed out",
+                        "Stand firm in the cottage doorway as the busybodies try to bustle you out",
+                        "Sit among the bees in the cottage garden, breathe in the lavender and steady yourself"
+                    ]
+                }
+            ]
+        },
+        "loot": {
+            "items": [
+                "Magnifying glass",
+                "Sensible walking shoes",
+                "Pot of arnica balm",
+                "Hatpin and hairgrips",
+                "Flask of sweet tea",
+                "Bicycle with a basket",
+                "Waxed rain jacket",
+                "Tin of sticking plasters",
+                "Picnic hamper",
+                "Knitted lucky mascot",
+                "Opera glasses",
+                "Sturdy umbrella",
+                "Lemon drizzle cake",
+                "Bag of frozen peas"
+            ]
+        },
+        "calamities": {
+            "cards": [
+                {
+                    "title": "Rain Washes Out the Footprints",
+                    "mustDepict": "A sudden shower sends everyone under the marquee, washes the footprints off the lawn and leaves you damp and downcast."
+                },
+                {
+                    "title": "A Tumble Down the Cellar Steps",
+                    "mustDepict": "The cellar light flickers out and you bump down the last few steps onto a sack of potatoes, bruised and worn out."
+                },
+                {
+                    "title": "Footsteps in the Fog",
+                    "mustDepict": "Walking back through the evening mist, you hear footsteps that stop whenever yours do, and your nerves jangle."
+                },
+                {
+                    "title": "Caught in the Rectory Study",
+                    "mustDepict": "The rectory study door clicks shut behind you while you are reading the vicar's letters, and voices coming down the hall turn your cheeks scarlet."
+                },
+                {
+                    "title": "The Witness Takes the Afternoon Train",
+                    "mustDepict": "The one person who saw the cordial jug waves from the window of the afternoon train, and the trail grows much colder."
+                },
+                {
+                    "title": "Sat On by the Organist",
+                    "mustDepict": "The organist plumps down on your best tool by mistake, and it is never quite the same again."
+                },
+                {
+                    "title": "Stung by the Vicar's Bees",
+                    "mustDepict": "You lean too close to the hives and a cross little bee stings you on the thumb."
+                },
+                {
+                    "title": "The Shop Is Shut for Lunch",
+                    "mustDepict": "The village shop has a sign on the door saying back at two, and you go without what you needed."
+                },
+                {
+                    "title": "The Postmistress Saw You Snooping",
+                    "mustDepict": "The postmistress spots you peering through a letterbox, and by teatime the whole village knows your face."
+                },
+                {
+                    "title": "The Church Bell Rings Six",
+                    "mustDepict": "The church bell strikes six, stalls start packing away, and another hour of the fete is gone."
+                }
+            ]
+        },
+        "finale": {
+            "actions": [
+                "Weather Doreen Plum's flood of tea, cake and wounded feelings until she runs out of excuses",
+                "Spot the missing page and piece it back into the roof fund book before the prize-giving begins",
+                "Grab the cordial jug before it is emptied, face Doreen down, or bluff that the constable has it already",
+                "Lay out the foxglove, the cordial and the accounts so kindly that Doreen confesses over tea",
+                "Reach the constable with the evidence first, by bicycle, well-thrown parcel or quiet back lane"
+            ]
+        },
+        "endings": {
+            "endings": [
+                {
+                    "title": "Case Closed by Teatime",
+                    "epilogue": "The whole truth is out over Sunday lunch, the roof fund is restored, and your name goes on the fete committee."
+                },
+                {
+                    "title": "A Friend at the Reading Room",
+                    "epilogue": "Winifred Crane tells the constable what she saw, the case is solved and the kettle is on."
+                },
+                {
+                    "title": "Mended with Cake",
+                    "epilogue": "The truth comes out, but a few friendships in Little Wyncombe will need a great deal of cake to mend."
+                },
+                {
+                    "title": "Another Tale for the Pub",
+                    "epilogue": "The trail goes cold, Doreen keeps her rosette, and the mystery becomes another tale told in the pub."
+                }
+            ]
+        },
+        "facts": [
+            "Bertie Ashcombe, the marrow judge, has been found dead in the marrow tent, and the constable says it was his heart.",
+            "Bertie drank a glass of elderflower cordial in the marrow tent just before he collapsed.",
+            "The cordial jug in the marrow tent came from Wren Cottage, not from the tea tent.",
+            "Bertie asked the vicar for the church roof fund accounts the week before the fete.",
+            "The roof fund accounts do not add up, and someone has tidied them with a different pen.",
+            "Foxglove leaves were chopped in among the mint in the cordial jug.",
+            "Only one garden in Little Wyncombe grows foxgloves beside its mint: Wren Cottage.",
+            "Bertie planned to read the roof fund figures aloud at the prize-giving.",
+            "Doreen Plum has quietly taken from the roof fund for years to keep Wren Cottage from the bank."
+        ],
+        "ally": {
+            "name": "Lettie Moss",
+            "about": "Your bright, nosy niece and cub reporter for the parish magazine, who notices everything and writes it all down."
+        },
+        "encounters": [
+            {
+                "title": "Cornered by the Tea Urn",
+                "prompt": "Doreen Plum and two village busybodies surround you at the tea urn and insist, very sweetly, that you are upsetting everybody."
+            },
+            {
+                "title": "Words Among the Bean Rows",
+                "prompt": "Doreen Plum arrives at the allotments with two busybodies in tow just as you find the cut foxglove stems."
+            },
+            {
+                "title": "The Pemberton Sisters Bolt",
+                "prompt": "Two sharp-tongued Pemberton sisters snatch the vestry papers and hurry off through the churchyard with them."
+            }
+        ]
+    }
+}

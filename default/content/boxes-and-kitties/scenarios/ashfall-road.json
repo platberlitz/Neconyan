@@ -1,0 +1,288 @@
+{
+    "schema": "bk.bundled-scenario/1",
+    "scenario": {
+        "schema": "bk.scenario/1",
+        "id": "ashfall-road",
+        "source": "bundled",
+        "title": "Ashfall Road",
+        "cover": "bk-art/cover-ashfall-road",
+        "genre": "post-apocalypse",
+        "secondaryGenre": null,
+        "pitch": "Escort the last well-digger across the grey country. New Hope is dying of thirst, and the only man who knows how to find deep water is old, stubborn and wanted by every raider on the road.",
+        "length": "standard",
+        "recommendedTier": "alley-cat",
+        "content": {
+            "intensity": "dark"
+        },
+        "premise": {
+            "setting": "The grey country, a long road of ash-choked towns and dry riverbeds between the ruins of Ashfall and the thirsty settlement of New Hope.",
+            "playerRole": "A road-hardened escort hired with the last clean water New Hope could spare.",
+            "objective": "Bring Old Tom the well-digger and his drilling kit safely to New Hope before its cisterns run dry.",
+            "threat": "Cinder, a fallout-scarred raider warlord who wants the well-digger for himself so he can own every drop of water in the grey country."
+        },
+        "notes": "",
+        "locks": {
+            "genre": true,
+            "length": false,
+            "tier": false
+        },
+        "seeds": null,
+        "prebuiltWorld": "ashfall-road",
+        "spoilerSealed": false,
+        "basedOn": null
+    },
+    "words": {
+        "core": {
+            "digest": "New Hope's wells did not fail by chance: Hollis Reed, the caravan trader who now sells it water, salted them on Cinder's orders. Before the bombs, Old Tom built a sealed pumphouse to a great reservoir under the grey country, and it runs beneath New Hope itself. Cinder has found the pumphouse hatch under Haven Gate but cannot open it, so he blockades the gate and hunts Tom. Salt Hollow sold Tom's old maps to Cinder for peace. Winning means breaking the blockade and getting Tom to the hatch or a new well before Cinder takes him.",
+            "places": [
+                "The Ruins of Ashfall",
+                "Rustwater Dam",
+                "Salt Hollow",
+                "The Glass Flats",
+                "Dustbowl Junction",
+                "Haven Gate"
+            ],
+            "acts": [
+                {
+                    "title": "The Last Well-Digger",
+                    "goal": "Gather Old Tom's kit, win the trust of a stray water-dog and leave Ashfall before Cinder's scouts close in.",
+                    "beats": [
+                        "Old Tom refuses to leave without his rusted drilling rig, every last piece of it.",
+                        "A scruffy dog at Rustwater Dam growls at everyone, then leads you straight to a patch of damp mud.",
+                        "Motorbike engines echo across the ash from the direction of the old motorway."
+                    ]
+                },
+                {
+                    "title": "Across the Grey Country",
+                    "goal": "Cross Salt Hollow and the Glass Flats, learn why the wells failed and keep Old Tom alive on the open road.",
+                    "beats": [
+                        "Salt Hollow's elder welcomes you a little too warmly.",
+                        "Goats drink clean water on the Glass Flats, where nothing should be wet at all.",
+                        "Old Tom finally admits what he built under the grey country before the bombs."
+                    ]
+                },
+                {
+                    "title": "Haven Gate",
+                    "goal": "Get through Dustbowl Junction, break Cinder's blockade at Haven Gate and bring Old Tom home to New Hope.",
+                    "beats": [
+                        "Water carts roll south from the junction with Cinder's mark painted on the barrels.",
+                        "Cinder's war rig sits across the road to New Hope, its engine idling.",
+                        "Under the gate an old steel hatch waits for the one man who knows how to open it."
+                    ]
+                }
+            ]
+        },
+        "cast": {
+            "people": [
+                {
+                    "name": "Sparrow",
+                    "role": "Stray water-finding dog",
+                    "secret": "She can smell water through ten feet of rock, and Cinder's raiders have spent a month trying to catch her."
+                },
+                {
+                    "name": "Hollis Reed",
+                    "role": "Caravan water trader",
+                    "secret": "He salted New Hope's wells on Cinder's orders, and the guilt has started to keep him awake."
+                },
+                {
+                    "name": "Cinder",
+                    "role": "Fallout-scarred raider warlord",
+                    "secret": "He found the sealed pumphouse under Haven Gate but cannot open it, and he needs Old Tom alive to do it."
+                },
+                {
+                    "name": "Mae Lowry",
+                    "role": "Wandering medic",
+                    "secret": "She stitched up Cinder's raiders last winter and heard them talk of a well-digger worth more than fuel."
+                },
+                {
+                    "name": "Ada Thorne",
+                    "role": "Elder of Salt Hollow",
+                    "secret": "She traded Old Tom's old survey maps to Cinder for a season of peace, and hopes nobody ever finds out."
+                },
+                {
+                    "name": "Juniper",
+                    "role": "Goat-herder of the Glass Flats",
+                    "secret": "Her goats drink from a seep on the flats that should not exist, fed from deep water far below the ash."
+                }
+            ]
+        },
+        "places": {
+            "places": [
+                {
+                    "actions": [
+                        "Read the scratched warnings on the Ashfall water tower for news of the road ahead",
+                        "Haul Old Tom's drilling rig out of his collapsed workshop",
+                        "Pass yourself off as a raider to the scouts drinking in the old bus depot",
+                        "Stretch the last of the water into enough rations for the first leg of the road",
+                        "Strip a dead pickup truck for anything still worth carrying"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Win Sparrow's trust with patience, a low voice and your last strip of jerky",
+                        "Read the flood marks on the dry dam wall while the wind howls through the spillway",
+                        "Get the dam's rusted hand pump working long enough to fill every canteen",
+                        "Stand your ground until Sparrow stops growling and leads you to the buried spring",
+                        "Spot the raider scouts on the ridge before they spot you"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Push the handcart with Old Tom's rig up the crumbling salt bank",
+                        "Read the trade tallies scratched on Salt Hollow's gate while the guards watch you",
+                        "Slip past the Hollow's sentries at night to scout the road south",
+                        "Repair a trader's broken scales in exchange for the pick of his scrap pile",
+                        "March through the salt wind at night to save water in the heat of the day"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Cross the cracked, glassy ground where one wrong step cuts to the bone",
+                        "Follow the goat tracks to a patch of damp ground that should not exist",
+                        "Drive off the feral hounds that circle the goat pens after dark",
+                        "Match the seep on the flats against Old Tom's memory of the reservoir he built",
+                        "Rest in the shade of the goat pens and share a little water with the herders"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Convince Hollis Reed to hide Old Tom in one of his water carts",
+                        "Jump aboard a moving water cart as it pulls out of the junction",
+                        "Sneak through the trading post's back lots past the raiders guarding the fuel",
+                        "Sell the junction's raiders a false rumour that the well-digger died on the flats",
+                        "Watch which barrels the raiders mark with Cinder's sign before the carts roll out"
+                    ]
+                },
+                {
+                    "actions": [
+                        "Jam the war rig's fuel line while its crew argues about the night watch",
+                        "Stare down Cinder across the barricade and tell him the pumphouse will never open for him",
+                        "Shoot out the raider spotlights from the ruined overpass",
+                        "Hold the gap in New Hope's wall against the raiders' rush",
+                        "Crouch behind the old concrete barriers and listen to New Hope's children singing on the wall"
+                    ]
+                }
+            ]
+        },
+        "loot": {
+            "items": [
+                "Cracked binoculars",
+                "Dust mask",
+                "Medic's kit",
+                "Socket wrench set",
+                "Tin of real coffee",
+                "Climbing rope",
+                "Solar water still",
+                "Clean cotton bandage",
+                "Crate of tinned food",
+                "Wind-up music box",
+                "Hunting scope",
+                "Rebar club",
+                "Flare gun",
+                "Antibiotics"
+            ]
+        },
+        "calamities": {
+            "cards": [
+                {
+                    "title": "Cache Looted",
+                    "mustDepict": "The water cache you buried on the way out has been dug up and emptied, and two days of rations are gone."
+                },
+                {
+                    "title": "Raider Ambush",
+                    "mustDepict": "Raiders burst from behind a burnt-out bus swinging pipes, and one blow opens a bleeding gash before you break free."
+                },
+                {
+                    "title": "The Well Is Dry",
+                    "mustDepict": "The well on the old map is a dry hole, so the party drinks deep from the packs and three days of water are gone."
+                },
+                {
+                    "title": "Pack Torn Away",
+                    "mustDepict": "A raider on a motorbike snatches your pack strap and drags your best tool away into the dust for good."
+                },
+                {
+                    "title": "Floor Collapse",
+                    "mustDepict": "The floor of a ruined petrol station gives way, dropping you into a pit you cannot easily climb while Cinder's scouts draw closer."
+                },
+                {
+                    "title": "Tainted Water",
+                    "mustDepict": "The water tastes of metal, and an hour later your stomach knots with poisonous cramps."
+                },
+                {
+                    "title": "Rusted Nail",
+                    "mustDepict": "A rusted nail punches through your boot sole as you step across a collapsed porch."
+                },
+                {
+                    "title": "A Wall of Dust",
+                    "mustDepict": "A grey dust storm pins you in place for a day, and Cinder's riders gain the ground you lost."
+                },
+                {
+                    "title": "Tool Snaps",
+                    "mustDepict": "Your best tool cracks on a seized bolt and will never be quite the same."
+                },
+                {
+                    "title": "Empty Town",
+                    "mustDepict": "Every house in the town has its table set for dinner, and nobody has eaten it in years."
+                }
+            ]
+        },
+        "finale": {
+            "actions": [
+                "Dig in behind the old wall and endure Cinder's charge until his raiders lose heart",
+                "Find the hidden hatch and help Old Tom open the pumphouse before Cinder's men reach it",
+                "Face Cinder hand to hand, stare him down, or out-bluff him with a tale of poisoned water",
+                "Tell Cinder's thirsty raiders the truth about the reservoir until they choose New Hope over him",
+                "Get Old Tom through the gate by sprint, covering fire or a quiet crawl under the war rig"
+            ]
+        },
+        "endings": {
+            "endings": [
+                {
+                    "title": "Deep Water",
+                    "epilogue": "Old Tom opens the old reservoir beneath New Hope, the salted wells are named for what they were, and the grey country drinks clean."
+                },
+                {
+                    "title": "Sparrow Leads the Way",
+                    "epilogue": "Sparrow trots ahead of you into New Hope with Old Tom close behind, and the first new well strikes water by dusk."
+                },
+                {
+                    "title": "The Price of Water",
+                    "epilogue": "Old Tom reaches New Hope and the water flows, but the road left marks on you that no well can wash away."
+                },
+                {
+                    "title": "Dust on the Road",
+                    "epilogue": "Cinder takes the well-digger, and New Hope's cisterns echo empty in the wind."
+                }
+            ]
+        },
+        "facts": [
+            "New Hope's cisterns will be dry within a fortnight, and Old Tom is the only digger left who can find deep water.",
+            "Raiders have been asking at every settlement on the road about an old man who digs wells.",
+            "New Hope's wells tasted of salt a month before they ran dry.",
+            "Salt Hollow traded Old Tom's old survey maps to Cinder for a season of peace.",
+            "Hollis Reed's water carts began selling to New Hope the same week its wells turned.",
+            "A seep on the Glass Flats runs clean, fed from a reservoir far below the ash.",
+            "Before the bombs, Old Tom built a sealed pumphouse to the great reservoir under the grey country.",
+            "Cinder has found that pumphouse hatch under Haven Gate, and he cannot open it without Tom.",
+            "The old reservoir runs beneath New Hope itself: one new well would free the settlement for good."
+        ],
+        "ally": {
+            "name": "Old Tom",
+            "about": "The last well-digger, seventy and stubborn, who walks with a drill rod for a stick and swings it hard when raiders come close."
+        },
+        "encounters": [
+            {
+                "title": "The Brute of Ashfall",
+                "prompt": "A huge, fallout-scarred raider with two half-starved hounds corners you in the ruins of Ashfall, asking for the old man."
+            },
+            {
+                "title": "Cinder on the Flats",
+                "prompt": "Cinder's war rig grinds onto the Glass Flats with his hounds loose, and the warlord demands Old Tom."
+            },
+            {
+                "title": "Snipers over Salt Hollow",
+                "prompt": "Snipers on Salt Hollow's old grain silos open fire as you run the handcart for the salt bank."
+            }
+        ]
+    }
+}

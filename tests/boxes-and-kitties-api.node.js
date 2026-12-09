@@ -80,6 +80,7 @@ test('the router exposes exactly the reviewed route table', () => {
     assert.deepEqual(routeTableFromRouter(), expected);
     assert.deepEqual(expected, [
         'DELETE /drafts/:id',
+        'DELETE /scenarios/:id',
         'GET /archive',
         'GET /archive/:id',
         'GET /archive/:id/export',
@@ -95,6 +96,9 @@ test('the router exposes exactly the reviewed route table', () => {
         'GET /gms/:gmId/:file',
         'GET /overview',
         'GET /rules',
+        'GET /scenarios',
+        'GET /scenarios/:id',
+        'GET /scenarios/:id/export',
         'GET /settings',
         'POST /archive/:id/remove',
         'POST /begin',
@@ -109,8 +113,12 @@ test('the router exposes exactly the reviewed route table', () => {
         'POST /drafts/:id/begin',
         'POST /drafts/:id/world',
         'POST /gms',
+        'POST /scenarios',
+        'POST /scenarios/:id/copy',
+        'POST /scenarios/import',
         'PUT /campaigns/:id/table',
         'PUT /drafts/:id',
+        'PUT /scenarios/:id',
         'PUT /settings',
     ]);
     for (const route of routeTableFromRouter()) {
@@ -297,6 +305,42 @@ test('a campaign plays through the routes, rerolls once per turn and seals', asy
     }
     const listed = await call(server.url, 'GET', '/archive');
     assert.deepEqual(listed.data.items, []);
+});
+
+test('scenario and draft routes answer with the right status and body', async t => {
+    const server = await startServer(t);
+    const listed = await call(server.url, 'GET', '/scenarios');
+    assert.equal(listed.status, 200);
+    assert.equal(listed.data.bundled.length, 12);
+    const copied = await call(server.url, 'POST', '/scenarios/crown-of-thistles/copy');
+    assert.equal(copied.status, 201);
+    const scenario = copied.data.scenario;
+    const renamed = await call(server.url, 'PUT', `/scenarios/${scenario.id}`, { revision: scenario.revision, scenario: { ...scenario, title: 'Thistles Retold' } });
+    assert.equal(renamed.status, 200);
+    assert.equal(renamed.data.scenario.title, 'Thistles Retold');
+    assert.equal(renamed.data.scenario.revision, 2);
+    assert.equal(renamed.data.worldReady, true);
+    const stale = await call(server.url, 'PUT', `/scenarios/${scenario.id}`, { revision: 1, scenario });
+    assert.equal(stale.status, 409);
+    assert.equal(stale.data.error, 'scenario_changed');
+    const bundled = await call(server.url, 'PUT', '/scenarios/crown-of-thistles', { revision: 1, scenario });
+    assert.equal(bundled.status, 409);
+    assert.equal(bundled.data.error, 'bundled_read_only');
+    const created = await call(server.url, 'POST', '/scenarios', { scenario: { ...scenario, id: undefined, title: 'Made here', prebuiltWorld: null } });
+    assert.equal(created.status, 201);
+    const exported = await call(server.url, 'GET', `/scenarios/${created.data.scenario.id}/export`);
+    assert.equal(exported.status, 200);
+    assert.match(exported.headers.get('content-disposition'), /made-here\.bk-scenario\.json/);
+    const imported = await call(server.url, 'POST', '/scenarios/import', exported.data);
+    assert.equal(imported.status, 201);
+    const draft = await call(server.url, 'POST', '/drafts', { scenarioId: created.data.scenario.id });
+    assert.equal(draft.status, 201);
+    assert.equal(draft.data.draft.worldReady, false);
+    const world = await call(server.url, 'POST', `/drafts/${draft.data.draft.id}/world`, { revision: draft.data.draft.revision });
+    assert.equal(world.status, 202);
+    const removed = await call(server.url, 'DELETE', `/scenarios/${scenario.id}`);
+    assert.equal(removed.status, 200);
+    assert.deepEqual(removed.data, { removed: true, id: scenario.id });
 });
 
 test('settings are revision guarded', async t => {
