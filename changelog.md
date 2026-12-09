@@ -63,6 +63,7 @@
 - **Quick Image Gen**'s **Nanobanana (Gemini)** backend now lists **Nano Banana 3**, Google's newest image model, at the top of the model picker with 8K output and the extra-wide and extra-tall shapes; it needs a paid Gemini API key, so **Nano Banana Pro** stays the default.
 - **Quick Image Gen** now stops Nanobanana **Reference Images** at 14, the most Google's Gemini image models take, instead of 15.
 - **Quick Image Gen** no longer adds your **Negative Prompt** to **NanoGPT** requests, where models such as WAI Illustrious drew those words into the picture; the field is greyed out with a note while NanoGPT is selected and comes back for other providers.
+- **Quick Image Gen** now lists the CivitAI ecosystems it supports (SD 1.5 and SDXL, including Pony and Illustrious) under **Model URN**, warns as soon as you paste a checkpoint from another ecosystem, and its error names the rejected ecosystem instead of a vague 'unsupported' message.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -134,6 +135,7 @@
 - PR #1182 (2026-12-09) `fix(agents): keep quotes unescaped when combining parallel Agent edits`
 - PR #1183 (2026-12-09) `feat(quick-image-gen): add Nano Banana 3 to the Nanobanana backend`
 - PR #1184 (2026-12-09) `fix(quick-image-gen): stop sending the negative prompt to NanoGPT`
+- PR #1185 (2026-12-09) `fix(qig): name the rejected CivitAI ecosystem and list supported ones`
 - PR #1186 (2026-12-09) `fix(dialogue-colors): repair escaped quotes when recolouring a chat`
 - PR #1188 (2026-12-09) `fix(quick-image-gen): cap Nanobanana reference images at 14`
 
