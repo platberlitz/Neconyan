@@ -1,4 +1,4 @@
-import { clone } from './canonical.js';
+import { clone, sha256Hex } from './canonical.js';
 import { resourceFor } from './frames.js';
 import { budgetFor, clampPowerSheet } from './powers.js';
 import {
@@ -17,6 +17,7 @@ import {
 // the permanence of death and desertion. Every function here is pure.
 
 export const MEMBER_SCHEMA = 'bk.member/1';
+export const MEMBER_ID_MAX = 24;
 export const MEMBER_ID_PATTERN = /^[a-z][a-z0-9-]{0,23}$/;
 export const INJURY_HP_COST = 4;
 export const INJURY_RATING_COST = 5;
@@ -30,6 +31,25 @@ function clamp(value, min, max) {
 
 export function isMemberId(id) {
     return typeof id === 'string' && MEMBER_ID_PATTERN.test(id) && !RESERVED_IDS.has(id) && !id.startsWith('e-');
+}
+
+/**
+ * A valid member id from a name of any length. Short slugs stay as they are;
+ * a slug too long for the id pattern is cut and given a short hash of the
+ * whole slug, so two long names that share a start still differ.
+ */
+export function memberIdFor(text, fallback = 'ally') {
+    const slug = String(text ?? '')
+        .normalize('NFKD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '');
+    const base = /^[a-z]/.test(slug) ? slug : [fallback, slug].filter(Boolean).join('-');
+    if (isMemberId(base)) return base;
+    const tag = sha256Hex(base).slice(0, 4);
+    const cut = `${base.slice(0, MEMBER_ID_MAX - tag.length - 1).replace(/-+$/, '')}-${tag}`;
+    return isMemberId(cut) ? cut : `${fallback}-${tag}`;
 }
 
 export function startMorale(member) {
@@ -107,7 +127,7 @@ export function gmMember(gmId, { tierId = 'alley-cat', genreId = 'cosmic-horror'
 export function allyMember(entry, { tierId = 'alley-cat', genreId = 'cosmic-horror' } = {}) {
     const sheet = clampPowerSheet(entry.powers ?? null, budgetFor(tierId, { member: true }), { genreId });
     return buildMember({
-        id: entry.id,
+        id: isMemberId(entry.id) ? entry.id : memberIdFor(entry.id ?? entry.name, 'ally'),
         npcId: entry.npcId ?? null,
         name: entry.name,
         role: entry.role,

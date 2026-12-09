@@ -7,6 +7,7 @@ import { cardEffectErrors } from '../genres.js';
 import { BANDS, CONSUMABLES, DISPOSITIONS, REWARDS, RISKS, SKILLS, STAKES } from '../rules/tables/v1.js';
 import { WORLD_FLAGS_MAX } from '../rules/constants.js';
 import { clone } from '../rules/canonical.js';
+import { isMemberId } from '../rules/party.js';
 
 export const CAST_MIN = 6;
 export const CAST_MAX = 8;
@@ -270,6 +271,7 @@ export function checkWorld(world, { minCast = CAST_MIN } = {}) {
 
     for (const ally of list(sealed.allies)) {
         textOk(errors, `ally.${ally.id}`, ally.name, TEXT_CAPS.name);
+        if (!isMemberId(ally.id)) errors.push(`ally.${ally.id}:id`);
         if (!Number.isInteger(ally.joinsAct) || ally.joinsAct < 1 || ally.joinsAct > 3) errors.push(`ally.${ally.id}:joins`);
     }
 

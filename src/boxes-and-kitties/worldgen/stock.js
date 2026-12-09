@@ -5,6 +5,7 @@
 // balance suite measures, so a stock world plays in the same bands.
 
 import { canonicalJson, deepFreeze, sha256Hex } from '../rules/canonical.js';
+import { memberIdFor } from '../rules/party.js';
 import { complicationPool, genreFor } from '../genres.js';
 
 export const STOCK_LOCATIONS = 6;
@@ -510,7 +511,7 @@ export function stockAllies(ctx) {
     const archetype = archetypes.at(-1);
     const name = cap(ctx.people[STOCK_CAST] ?? capital(archetype.name), 48);
     return [{
-        id: slugify(`ally-${name}`, 'ally-striker'),
+        id: memberIdFor(`ally-${name}`, 'ally-striker'),
         name,
         role: 'striker',
         joinsAct: 1,

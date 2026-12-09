@@ -10,8 +10,10 @@ import {
     gmMember,
     injuryFor,
     joinParty,
+    isMemberId,
     leftBehindDies,
     memberAtZero,
+    memberIdFor,
     partyChangeError,
     standingMembers,
     startMorale,
@@ -20,6 +22,10 @@ import { budgetFor, sheetFits } from '../src/boxes-and-kitties/rules/powers.js';
 import { LANTERN_BELOW_WORLD } from '../src/boxes-and-kitties/content/the-lantern-below.js';
 import { ROLES } from '../src/boxes-and-kitties/rules/tables/battle-v1.js';
 import { TIER_ORDER } from '../src/boxes-and-kitties/rules/tables/v1.js';
+import { GENRES } from '../src/boxes-and-kitties/genres.js';
+import { bundledScenarios } from '../src/boxes-and-kitties/scenarios.js';
+import { STOCK_CAST, stockAllies, stockContext } from '../src/boxes-and-kitties/worldgen/stock.js';
+import { checkWorld } from '../src/boxes-and-kitties/worldgen/checks.js';
 
 function member(id, extra = {}) {
     return { ...buildMember({ id, name: id, role: 'striker' }), ...extra };
@@ -144,5 +150,72 @@ describe('party: a member at 0 (spec 14.8)', () => {
         expect(desertsAfterBreak('feral', 2)).toBe(true);
         expect(desertsAfterBreak('ironcat', 3)).toBe(true);
         expect(desertsAfterBreak('ironcat', 4)).toBe(false);
+    });
+});
+
+describe('ally ids from names of any length', () => {
+    const LONG_NAMES = [
+        'Lady Evangeline Rooke',
+        'Brother Bartholomew Ashgrove-Pennington',
+        'Captain Maximiliana Wolfenstein-Hargreaves the Third',
+        'Élodie Fairweather-Ångström',
+        '9 Lives Larkspur',
+        'E Smith',
+        'Pc',
+        '!!!',
+        'x'.repeat(200),
+    ];
+
+    function everyName() {
+        const names = new Set(LONG_NAMES);
+        for (const genre of Object.values(GENRES)) {
+            for (const name of genre.namingBank.people) names.add(name);
+            for (const archetype of genre.allyArchetypes) names.add(archetype.name);
+        }
+        for (const { world } of Object.values(bundledScenarios().entries)) {
+            for (const person of world.sealed.cast) names.add(person.name);
+            for (const ally of world.sealed.allies) names.add(ally.name);
+        }
+        return [...names];
+    }
+
+    it('turns a 26 character ally slug into a valid id that stays the same', () => {
+        const id = memberIdFor('ally-Lady Evangeline Rooke', 'ally-striker');
+        expect(isMemberId(id)).toBe(true);
+        expect(id).toMatch(/^ally-lady-evangelin-[0-9a-f]{4}$/);
+        expect(memberIdFor('ally-Lady Evangeline Rooke', 'ally-striker')).toBe(id);
+        expect(memberIdFor('ally-Sir Hesketh Marr')).toBe('ally-sir-hesketh-marr');
+    });
+
+    it('keeps two long names that share a start apart', () => {
+        expect(memberIdFor('ally-Lady Evangeline Rooke')).not.toBe(memberIdFor('ally-Lady Evangeline Rookwood'));
+    });
+
+    it('builds a member from every genre, scenario and Surprise Me name in every tier', () => {
+        for (const genreId of Object.keys(GENRES)) {
+            for (const name of everyName()) {
+                const ctx = stockContext({ genreId, seed: `ids:${name}`, seeds: { cast: Array.from({ length: STOCK_CAST + 1 }, () => name) } });
+                const [ally] = stockAllies(ctx);
+                expect(isMemberId(ally.id)).toBe(true);
+                for (const tierId of TIER_ORDER) expect(allyMember(ally, { tierId, genreId }).id).toBe(ally.id);
+            }
+        }
+    });
+
+    it('still builds a member from a world saved with an over-long ally id', () => {
+        const entry = { id: 'ally-lady-evangeline-rooke', name: 'Lady Evangeline Rooke', role: 'striker', joinsAct: 1 };
+        const first = allyMember(entry);
+        expect(isMemberId(first.id)).toBe(true);
+        expect(allyMember(entry).id).toBe(first.id);
+        expect(allyMember({ ...entry, id: undefined }).id).toBe(memberIdFor(entry.name, 'ally'));
+    });
+
+    it('every bundled scenario seals allies with valid ids and the checker refuses a bad one', () => {
+        for (const { world } of Object.values(bundledScenarios().entries)) {
+            for (const ally of world.sealed.allies) expect(isMemberId(ally.id)).toBe(true);
+            const broken = structuredClone(world);
+            broken.sealed.allies = [{ ...broken.sealed.allies[0], id: 'ally-lady-evangeline-rooke' }];
+            expect(checkWorld(broken).errors).toContain('ally.ally-lady-evangeline-rooke:id');
+        }
     });
 });
