@@ -59,6 +59,7 @@
 - In **Scratchpad**, the **Full screen** button now fills with your accent colour while full screen is on, in every Shell Style, instead of showing a dark icon on a dark button outside Calico.
 - When a model cannot accept an assistant prefill, Neconyan now leaves it out, writes the reply without it and shows a short notice, instead of failing the reply. This covers **Start Reply With**, the **Assistant Prefill** field and partial prefills.
 - Replies rewritten by several **Agents** at once no longer come back with backslashes before every quote, which also broke **Dialogue Colors** and painted each speaker in the wrong colour instead of the one locked in the panel.
+- Dialogue Colors' **Recolor entire chat** and **Refresh rendered dialogue** now also fix replies that were saved with a stray backslash before every quote, so the quotes and colours come back right in one click, and you can undo it from the toast.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -128,6 +129,7 @@
 - PR #1177 (2026-12-08) `fix(scratchpad): fill the pressed full screen button with the accent`
 - PR #1181 (2026-12-08) `feat(chat): skip assistant prefills the model cannot accept`
 - PR #1182 (2026-12-09) `fix(agents): keep quotes unescaped when combining parallel Agent edits`
+- PR #1186 (2026-12-09) `fix(dialogue-colors): repair escaped quotes when recolouring a chat`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
