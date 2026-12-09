@@ -1,1 +1,0 @@
-**Quick Image Gen**'s **Nanobanana (Gemini)** backend now lists **Nano Banana 3**, Google's newest image model, at the top of the model picker with 8K output and the extra-wide and extra-tall shapes; it needs a paid Gemini API key, so **Nano Banana Pro** stays the default.

@@ -60,6 +60,9 @@
 - When a model cannot accept an assistant prefill, Neconyan now leaves it out, writes the reply without it and shows a short notice, instead of failing the reply. This covers **Start Reply With**, the **Assistant Prefill** field and partial prefills.
 - Replies rewritten by several **Agents** at once no longer come back with backslashes before every quote, which also broke **Dialogue Colors** and painted each speaker in the wrong colour instead of the one locked in the panel.
 - Dialogue Colors' **Recolor entire chat** and **Refresh rendered dialogue** now also fix replies that were saved with a stray backslash before every quote, so the quotes and colours come back right in one click, and you can undo it from the toast.
+- **Quick Image Gen**'s **Nanobanana (Gemini)** backend now lists **Nano Banana 3**, Google's newest image model, at the top of the model picker with 8K output and the extra-wide and extra-tall shapes; it needs a paid Gemini API key, so **Nano Banana Pro** stays the default.
+- **Quick Image Gen** now stops Nanobanana **Reference Images** at 14, the most Google's Gemini image models take, instead of 15.
+- **Quick Image Gen** no longer adds your **Negative Prompt** to **NanoGPT** requests, where models such as WAI Illustrious drew those words into the picture; the field is greyed out with a note while NanoGPT is selected and comes back for other providers.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -129,7 +132,10 @@
 - PR #1177 (2026-12-08) `fix(scratchpad): fill the pressed full screen button with the accent`
 - PR #1181 (2026-12-08) `feat(chat): skip assistant prefills the model cannot accept`
 - PR #1182 (2026-12-09) `fix(agents): keep quotes unescaped when combining parallel Agent edits`
+- PR #1183 (2026-12-09) `feat(quick-image-gen): add Nano Banana 3 to the Nanobanana backend`
+- PR #1184 (2026-12-09) `fix(quick-image-gen): stop sending the negative prompt to NanoGPT`
 - PR #1186 (2026-12-09) `fix(dialogue-colors): repair escaped quotes when recolouring a chat`
+- PR #1188 (2026-12-09) `fix(quick-image-gen): cap Nanobanana reference images at 14`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
