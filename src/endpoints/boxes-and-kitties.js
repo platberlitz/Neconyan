@@ -147,6 +147,17 @@ const BEGIN_FIELDS = {
 // schema, unknown fields dropped, text capped); here it only has to be an object.
 const scenarioBody = { required: true, check: isPlainObject, code: 'bad_scenario' };
 
+// Surprise Me options: which genres to draw from, and whether the draw may
+// also pick the Game Master and the difficulty (Ironcat only when ticked).
+const isBoolean = value => typeof value === 'boolean';
+const SURPRISE_FIELDS = {
+    genres: { check: value => Array.isArray(value) && value.length <= 16 && value.every(GENRE_ID), code: 'unknown_genre' },
+    gm: { check: isBoolean, code: 'bad_surprise' },
+    tier: { check: isBoolean, code: 'bad_surprise' },
+    ironcat: { check: isBoolean, code: 'bad_surprise' },
+};
+const surpriseShape = closed(SURPRISE_FIELDS);
+
 export const SCHEMAS = Object.freeze({
     draft: closed({
         scenarioId: { check: value => typeof value === 'string' && BUNDLED_ID.test(value), code: 'unknown_scenario' },
@@ -156,7 +167,9 @@ export const SCHEMAS = Object.freeze({
         premise: { check: nested(premiseShape), code: 'bad_premise' },
         title: { check: isString(80), code: 'bad_title' },
         pitch: { check: isString(300), code: 'bad_pitch' },
+        surprise: { check: nested(surpriseShape), code: 'bad_surprise' },
     }),
+    surprise: closed({ revision: REVISION, ...SURPRISE_FIELDS }),
     putDraft: closed({
         revision: REVISION,
         genre: { check: GENRE_ID, code: 'unknown_genre' },
@@ -390,11 +403,12 @@ router.get('/genres', route(QUERIES.none, async (request, response) => {
 // Setup drafts: the choices before Begin and the world built for them.
 router.post('/drafts', route(QUERIES.none, async (request, response) => {
     const body = SCHEMAS.draft(request.body);
-    if ((body.scenarioId === undefined) === (body.genre === undefined)) {
-        throw new RequestError(400, 'bad_request', 'Start from a scenario or from a genre, not both.');
+    const starts = ['scenarioId', 'genre', 'surprise'].filter(key => body[key] !== undefined);
+    if (starts.length !== 1) {
+        throw new RequestError(400, 'bad_request', 'Start from a scenario, a genre or a surprise, and only one of them.');
     }
-    if (body.scenarioId !== undefined && Object.keys(body).length > 1) {
-        throw new RequestError(400, 'bad_request', 'A scenario draft starts from the scenario alone.');
+    if ((body.scenarioId !== undefined || body.surprise !== undefined) && Object.keys(body).length > 1) {
+        throw new RequestError(400, 'bad_request', 'A scenario or surprise draft starts from that alone.');
     }
     sendResult(response, await bk.createDraft(accountRoot(request), body));
 }));
@@ -415,6 +429,8 @@ router.delete('/drafts/:id', route(QUERIES.none, async (request, response) => {
 router.post('/drafts/:id/world', playRoute(SCHEMAS.draftWorld, bk.requestWorld));
 
 router.post('/drafts/:id/begin', playRoute(SCHEMAS.beginDraft, bk.beginDraft));
+
+router.post('/drafts/:id/surprise', playRoute(SCHEMAS.surprise, bk.rerollSurprise));
 
 router.get('/campaigns/:id', route(QUERIES.none, async (request, response) => {
     response.json(await bk.getCampaign(accountRoot(request), request.params.id));
@@ -538,6 +554,7 @@ export const ROUTE_TABLE = Object.freeze([
     'DELETE /drafts/:id',
     'POST /drafts/:id/world',
     'POST /drafts/:id/begin',
+    'POST /drafts/:id/surprise',
     'GET /campaigns/:id',
     'GET /campaigns/:id/turns',
     'GET /campaigns/:id/stream',

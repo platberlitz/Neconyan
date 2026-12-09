@@ -334,6 +334,18 @@ body.bk-open #sheld { display: none; }
 #bk-root .bk-scn-empty { grid-column: 1 / -1; margin: 0; padding: 0.5rem 0; }
 #bk-root .bk-scn-status { min-height: 1.25rem; margin: 0; font-size: 0.875rem; }
 #bk-root .bk-world-progress { margin: 0; font-size: 0.9375rem; }
+#bk-root .bk-srp { display: grid; gap: 0.875rem; }
+#bk-root .bk-srp-set { display: grid; gap: 0.375rem; min-width: 0; margin: 0; padding: 0; border: 0; }
+#bk-root .bk-srp-ticks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr)); gap: 0.25rem 0.75rem; }
+#bk-root .bk-srp-tick { display: flex; align-items: center; gap: 0.5rem; min-height: 44px; font-size: 0.9375rem; cursor: pointer; }
+#bk-root .bk-srp-tick:has(.bk-srp-box:disabled) { color: var(--bk-ink-quiet); cursor: default; }
+#bk-root .bk-srp-box { flex: none; width: 1.125rem; height: 1.125rem; margin: 0; accent-color: var(--bk-accent); }
+#bk-root .bk-srp-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+#bk-root .bk-srp-draw { min-height: 44px; }
+#bk-root .bk-srp-result { display: grid; max-width: 26rem; }
+#bk-root .bk-srp-pending { margin: 0; padding: 0.5rem 0; }
+#bk-root .bk-srp-card { border-color: var(--bk-accent-line); box-shadow: inset 0 0 0 2px var(--bk-accent-line); }
+#bk-root .bk-srp-sealed { cursor: default; }
 #bk-root .bk-scn-editor { display: grid; gap: 1rem; }
 #bk-root .bk-scn-editor-title { margin: 0; font-family: var(--sb-font-display, inherit); font-size: 1.5rem; font-weight: 400; }
 #bk-root .bk-scn-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); align-items: start; gap: 0.75rem 1rem; }
@@ -1023,6 +1035,8 @@ body.reduced-motion #bk-root :is(.bk-plaque, .bk-card, .bk-spine):hover { transl
     #bk-root .bk-gm-tab { padding-inline: 0.375rem; }
     #bk-root .bk-scn-toolbar > * { flex: 1 1 auto; }
     #bk-root .bk-scn-art { height: 4.5rem; }
+    #bk-root .bk-srp-ticks { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 0.5rem; }
+    #bk-root .bk-srp-set + .bk-srp-set .bk-srp-ticks { grid-template-columns: minmax(0, 1fr); }
     #bk-root .bk-table-view:not([data-bk-tab='story']) .bk-left,
     #bk-root .bk-table-view[data-bk-tab='story'] .bk-right,
     #bk-root .bk-table-view[data-bk-tab='sheet'] .bk-journal,

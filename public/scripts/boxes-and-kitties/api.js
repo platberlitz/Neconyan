@@ -105,6 +105,7 @@ export function createApi({ signal } = {}) {
         draft: id => request('GET', draftPath(id)),
         requestWorld: (id, body) => request('POST', draftPath(id, '/world'), body),
         beginDraft: (id, body) => request('POST', draftPath(id, '/begin'), body),
+        rerollSurprise: (id, body) => request('POST', draftPath(id, '/surprise'), body),
         campaign: id => request('GET', campaignPath(id)),
         turns: (id, limit = 20) => request('GET', campaignPath(id, `/turns?limit=${Number(limit) || 20}`)),
         choose: (id, body) => request('POST', campaignPath(id, '/choose'), body),

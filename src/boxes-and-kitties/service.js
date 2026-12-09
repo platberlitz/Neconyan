@@ -59,6 +59,8 @@ import {
     writeGmPack,
 } from './gms.js';
 import gmVoiceModule from './modules/gm-voice.js';
+import surpriseModule from './modules/surprise.js';
+import { publicDraftView } from './draft-view.js';
 import { createStepContext, runBkModelStep } from './run-step.js';
 import {
     IMPORT_MAX_BYTES,
@@ -71,6 +73,7 @@ import {
     scenarioCard,
     worldShape,
 } from './scenarios.js';
+import { drawSurprise, surpriseOptions, surpriseScenario, templateSurprise } from './surprise.js';
 import { listUserScenarios, readUserScenario, removeUserScenario, requireUserScenario, writeUserScenario } from './store/user-scenarios.js';
 import { ORCHESTRATION_MODES, gmVoiceFor, narrateJobEvents } from './turn-job.js';
 import { WORLDGEN_TOTAL, runWorldgen, worldgenInput } from './worldgen/run.js';
@@ -259,6 +262,7 @@ async function executeJob(job) {
     if (job.kind === 'opening') return executeOpening(job);
     if (job.kind === 'gm-adapt') return executeGmAdapt(job);
     if (job.kind === 'worldgen') return executeWorldgen(job);
+    if (job.kind === 'scenario-surprise') return executeSurprise(job);
     const { root, id } = job;
     const narrator = await narratorFor(root);
     const jobContext = createStepContext({ directories: narrator?.directories ?? null });
@@ -441,6 +445,94 @@ function settleWorld(job, input, world, stockUsed) {
     });
 }
 
+// Game Masters a surprise may pick: the house GMs and every ready custom one.
+function surpriseGmIds(root) {
+    const custom = listCustomGms(root).filter(pack => pack.status === 'ready').map(pack => pack.id);
+    return [...Object.keys(HOUSE_GMS), ...custom];
+}
+
+// A fresh draw on the same draft: new ingredients, template words until the
+// Architect call settles, and no world until the new premise is written.
+function drawnDraft(draft, roll, options, gmIds) {
+    const draws = drawSurprise({ seed: draft.seed, draftId: draft.id, roll, options, gmIds });
+    return {
+        ...draft,
+        scenarioId: null,
+        scenario: surpriseScenario(draws, templateSurprise(draws)),
+        surprise: { roll, options, draws, ready: false, source: 'template' },
+        prebuilt: false,
+        worldReady: false,
+        worldInputHash: null,
+        stockUsed: [],
+    };
+}
+
+function startSurpriseJob(root, draft) {
+    const key = draftJobKey(root, draft.id);
+    const live = runner.liveFor(key);
+    if (live) live.abandoned = true;
+    return runner.accept({
+        key,
+        kind: 'scenario-surprise',
+        root,
+        draftId: draft.id,
+        roll: draft.surprise.roll,
+        draws: draft.surprise.draws,
+        input: null,
+        progress: { stage: 'surprise', completed: 0, total: WORLDGEN_TOTAL },
+    });
+}
+
+// Writes the words for one draw, unless the player has drawn again since.
+// Returns the world input for the settled premise, or null when stale.
+function settleSurprise(job, words, source) {
+    return withLock(draftLockKey(job.root), () => {
+        const draft = readDraft(job.root, job.draftId);
+        if (!draft?.surprise || draft.surprise.roll !== job.roll) return null;
+        const next = writeDraft(job.root, {
+            ...draft,
+            scenario: surpriseScenario(draft.surprise.draws, words),
+            surprise: { ...draft.surprise, ready: true, source },
+            updatedAt: now(),
+        });
+        return draftWorldInput(next);
+    });
+}
+
+// One Architect call names the surprise; the world is then written in the
+// same job, so the sealed premise never has to wait on a second request.
+async function executeSurprise(job) {
+    if (job.abandoned) return;
+    const fault = jobFaults.get(job.kind);
+    if (fault && fault.remaining > 0) {
+        fault.remaining -= 1;
+        throw new Error(fault.code);
+    }
+    const narrator = await narratorFor(job.root);
+    const jobContext = createStepContext({ directories: narrator?.directories ?? null });
+    const step = await runBkModelStep(jobContext, {
+        module: surpriseModule,
+        ctx: { draws: job.draws },
+        binding: narrator?.binding ?? null,
+        generate: narrator?.generate ?? null,
+        namespace: `bk-surprise:${job.draftId}:${job.roll}`,
+    });
+    const input = await settleSurprise(job, step.value, step.source === 'fallback' ? 'template' : 'model');
+    if (!input || job.abandoned) return;
+    job.input = input;
+    job.progress = { stage: 'core', completed: 0, total: WORLDGEN_TOTAL };
+    const result = await runWorldgen(jobContext, {
+        input,
+        binding: narrator?.binding ?? null,
+        generate: narrator?.generate ?? null,
+        namespace: `bk-world:${job.draftId}:${job.roll}`,
+        progress: progress => {
+            job.progress = progress;
+        },
+    });
+    await settleWorld(job, input, result.world, result.stockUsed);
+}
+
 async function handleJobFailure(job, error) {
     if (job.kind === 'opening') return;
     if (job.kind === 'gm-adapt') {
@@ -450,6 +542,12 @@ async function handleJobFailure(job, error) {
     if (job.kind === 'worldgen') {
         // A crashed pipeline still leaves a playable world: the genre's stock one.
         await settleWorld(job, job.input, stockWorld(job.input), ['all']);
+        return;
+    }
+    if (job.kind === 'scenario-surprise') {
+        // Template words and the stock world: the surprise still arrives.
+        const input = job.input ?? await settleSurprise(job, templateSurprise(job.draws), 'template');
+        if (input) await settleWorld(job, input, stockWorld(input), ['all']);
         return;
     }
     const { root, id } = job;
@@ -837,14 +935,6 @@ function madeScenario(body) {
     };
 }
 
-function scenarioView(scenario) {
-    if (scenario.spoilerSealed) {
-        const { id, source, title, pitch, genre, length, cover } = scenario;
-        return { id, source, title, pitch, genre, length, cover, spoilerSealed: true };
-    }
-    return clone(scenario);
-}
-
 function draftWorld(root, draft) {
     if (!draft.worldReady) return null;
     if (draft.prebuilt) return scenarioEntry(root, draft.scenarioId)?.world ?? null;
@@ -853,21 +943,7 @@ function draftWorld(root, draft) {
 
 function draftView(root, draft) {
     const job = draft.worldJobId ? runner.get(draft.worldJobId) : null;
-    const world = draftWorld(root, draft);
-    return {
-        draft: {
-            id: draft.id,
-            revision: draft.revision,
-            scenarioId: draft.scenarioId,
-            scenario: scenarioView(draft.scenario),
-            prebuilt: draft.prebuilt === true,
-            worldReady: Boolean(world),
-            stockUsed: draft.stockUsed ?? [],
-            updatedAt: draft.updatedAt,
-        },
-        world: world ? clone(world.public) : null,
-        job: job ? { id: job.id, status: job.status, progress: job.progress ?? null } : null,
-    };
+    return publicDraftView(draft, draftWorld(root, draft), job);
 }
 
 function checkRevision(draft, revision) {
@@ -890,8 +966,53 @@ function makeRoomForDraft(root) {
     for (const draft of idle.slice(0, surplus)) removeDraft(root, draft.id);
 }
 
+// A Surprise Me draft: code draws the ingredients now, and one job names the
+// surprise and writes its world. The browser polls the draft for the result.
+function createSurpriseDraft(root, body) {
+    return withLock(draftLockKey(root), () => {
+        makeRoomForDraft(root);
+        const gmIds = surpriseGmIds(root);
+        const at = now();
+        const base = {
+            id: newId(),
+            revision: 1,
+            seed: newSeedHex(),
+            worldJobId: null,
+            createdAt: at,
+            updatedAt: at,
+        };
+        const draft = drawnDraft(base, 0, surpriseOptions(body.surprise, gmIds), gmIds);
+        const job = startSurpriseJob(root, draft);
+        const saved = writeDraft(root, { ...draft, worldJobId: job.id });
+        return { status: 201, body: { jobId: job.id, ...draftView(root, saved) } };
+    });
+}
+
+// Surprise me again: the next press on the same seed, with new options if
+// the player changed them. Any world for the old draw is thrown away.
+export async function rerollSurprise(accountRoot, id, body) {
+    const root = await ready(accountRoot);
+    return withLock(draftLockKey(root), () => {
+        const draft = requireDraft(root, id);
+        if (!draft.surprise) throw new StoreError(409, 'not_a_surprise', 'This setup is not a surprise.');
+        checkRevision(draft, body.revision);
+        const gmIds = surpriseGmIds(root);
+        const picked = { ...body };
+        delete picked.revision;
+        const options = Object.keys(picked).length > 0
+            ? surpriseOptions({ ...draft.surprise.options, ...picked }, gmIds)
+            : draft.surprise.options;
+        dropDraftWorld(root, id);
+        const next = drawnDraft({ ...draft, revision: draft.revision + 1, updatedAt: now() }, draft.surprise.roll + 1, options, gmIds);
+        const job = startSurpriseJob(root, next);
+        const saved = writeDraft(root, { ...next, worldJobId: job.id });
+        return { status: 202, body: { jobId: job.id, ...draftView(root, saved) } };
+    });
+}
+
 export async function createDraft(accountRoot, body) {
     const root = await ready(accountRoot);
+    if (body.surprise !== undefined) return createSurpriseDraft(root, body);
     let scenario;
     let prebuilt = false;
     if (body.scenarioId !== undefined) {
@@ -935,6 +1056,9 @@ export async function putDraft(accountRoot, id, body) {
     return withLock(draftLockKey(root), () => {
         const draft = requireDraft(root, id);
         checkRevision(draft, body.revision);
+        if (draft.surprise && (body.genre !== undefined || body.secondaryGenre !== undefined || body.premise !== undefined)) {
+            throw sealedScenario();
+        }
         const scenario = clone(draft.scenario);
         const locks = scenario.locks ?? {};
         let reshaped = false;
@@ -995,8 +1119,14 @@ export async function requestWorld(accountRoot, id, body) {
         const draft = requireDraft(root, id);
         checkRevision(draft, body.revision);
         if (draft.worldReady) return { status: 200, body: draftView(root, draft) };
-        const input = draftWorldInput(draft);
         const live = runner.liveFor(draftJobKey(root, id));
+        if (draft.surprise && (!draft.surprise.ready || live?.kind === 'scenario-surprise')) {
+            // The surprise job writes the world itself once it has named it.
+            const job = live ?? startSurpriseJob(root, draft);
+            const next = live ? draft : writeDraft(root, { ...draft, worldJobId: job.id });
+            return { status: 202, body: { jobId: job.id, ...draftView(root, next) } };
+        }
+        const input = draftWorldInput(draft);
         const job = live && live.input?.hash === input.hash ? live : runner.accept({
             key: draftJobKey(root, id),
             kind: 'worldgen',
@@ -1020,7 +1150,10 @@ export async function beginDraft(accountRoot, id, body) {
         if (!built) throw new StoreError(409, 'world_not_ready', 'The world is still being built.');
         return { draft: found, world: built };
     });
-    const result = await beginWith(root, body, { scenario: draft.scenario, world });
+    // Picks the player handed to the surprise stand, whatever the form says.
+    const picks = draft.surprise?.draws ?? {};
+    const settled = { ...body, ...(picks.tier ? { tier: picks.tier } : {}), ...(picks.gm ? { gm: picks.gm } : {}) };
+    const result = await beginWith(root, settled, { scenario: draft.scenario, world });
     await withLock(draftLockKey(root), () => removeDraft(root, id));
     return result;
 }

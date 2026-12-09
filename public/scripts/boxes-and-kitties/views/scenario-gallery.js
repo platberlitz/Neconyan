@@ -1,5 +1,6 @@
 import { button, h, icon } from '../ui.js';
 import { lengthLabel } from '../shared/labels.js';
+import { createSurprisePanel } from './surprise-panel.js';
 
 const ART = Object.freeze({
     'cosy-mystery': 'bg-cm-tea-shop',
@@ -15,6 +16,7 @@ const ART = Object.freeze({
 const TABS = Object.freeze([
     { id: 'bundled', label: 'Bundled' },
     { id: 'mine', label: 'Mine' },
+    { id: 'surprise', label: 'Surprise Me' },
 ]);
 
 function artFor(genreId) {
@@ -39,11 +41,13 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
     let selected = bundled[0]?.id || mine[0]?.id || '';
     let confirming = '';
     let busy = false;
+    let surpriseCard = null;
+    const tabs = TABS.filter(item => api || item.id !== 'surprise');
 
     const list = h('div', { class: 'bk-scn-list', role: 'radiogroup', 'aria-label': 'Scenario' });
     const status = h('p', { class: 'bk-quiet bk-scn-status', role: 'status', 'aria-live': 'polite' });
-    const tabLabels = TABS.map(item => h('span', { text: item.label }));
-    const tabButtons = TABS.map((item, index) => h('button', {
+    const tabLabels = tabs.map(item => h('span', { text: item.label }));
+    const tabButtons = tabs.map((item, index) => h('button', {
         type: 'button',
         class: 'bk-gm-tab',
         role: 'tab',
@@ -70,6 +74,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
     }
 
     function current() {
+        if (surpriseCard && selected === surpriseCard.id) return surpriseCard;
         return all().find(card => card.id === selected) || null;
     }
 
@@ -83,6 +88,34 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         return [secondary ? `${genre} with ${secondary}` : genre, lengthLabel(card.length)].filter(Boolean).join(' · ');
     }
 
+    function hueStyle(genreId) {
+        const hue = genreLabels.get(genreId)?.atmosphere?.hue;
+        return Number.isFinite(hue) ? `--bk-scn-hue: ${hue}` : null;
+    }
+
+    function artImage(genreId) {
+        const art = artFor(genreId);
+        return art ? h('img', { class: 'bk-scn-art-img', src: art, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' }) : null;
+    }
+
+    const surprise = api ? createSurprisePanel({
+        genres,
+        api,
+        setStatus,
+        describe: { hue: hueStyle, art: artImage, meta: genreText },
+        onCard: drawn => {
+            const wasSurprise = Boolean(surpriseCard) && selected === surpriseCard.id;
+            surpriseCard = drawn;
+            if (drawn) {
+                selected = drawn.id;
+                onPick?.(drawn);
+            } else if (wasSurprise) {
+                selected = '';
+                onPick?.(null);
+            }
+        },
+    }) : null;
+
     function pick(id) {
         selected = id;
         confirming = '';
@@ -95,6 +128,10 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         confirming = '';
         for (const other of tabButtons) other.setAttribute('aria-selected', String(other.dataset.bkScnTab === tab));
         render();
+        if (tab === 'surprise' && surpriseCard && selected !== surpriseCard.id) {
+            selected = surpriseCard.id;
+            onPick?.(surpriseCard);
+        }
     }
 
     async function refresh(keepId = selected) {
@@ -102,7 +139,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         const fresh = await api.scenarios();
         bundled = Array.isArray(fresh?.bundled) ? fresh.bundled : bundled;
         mine = Array.isArray(fresh?.mine) ? fresh.mine : [];
-        selected = all().some(card => card.id === keepId) ? keepId : (bundled[0]?.id || '');
+        selected = all().some(card => card.id === keepId) || (surpriseCard && keepId === surpriseCard.id) ? keepId : (bundled[0]?.id || '');
         render();
         onPick?.(current());
     }
@@ -182,8 +219,6 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
     }
 
     function card(entry) {
-        const art = artFor(entry.genre);
-        const hue = genreLabels.get(entry.genre)?.atmosphere?.hue;
         const mineCard = entry.source === 'user';
         const note = mineCard
             ? (entry.prebuilt ? 'World ready' : 'The world is written when you begin')
@@ -214,12 +249,10 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
                 role: 'radio',
                 'aria-checked': String(entry.id === selected),
                 dataset: { bkScenario: entry.id },
-                style: Number.isFinite(hue) ? `--bk-scn-hue: ${hue}` : null,
+                style: hueStyle(entry.genre),
                 onclick: () => pick(entry.id),
             }, [
-                h('span', { class: 'bk-scn-art', 'aria-hidden': 'true' }, [
-                    art ? h('img', { class: 'bk-scn-art-img', src: art, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' }) : null,
-                ]),
+                h('span', { class: 'bk-scn-art', 'aria-hidden': 'true' }, [artImage(entry.genre)]),
                 h('span', { class: 'bk-scn-body' }, [
                     h('strong', { class: 'bk-scn-title', 'data-i18n-ignore': mineCard ? 'true' : null, text: entry.title }),
                     h('span', { class: 'bk-scn-meta', text: genreText(entry) }),
@@ -232,6 +265,11 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
     }
 
     function render() {
+        const surprising = tab === 'surprise';
+        list.hidden = surprising;
+        if (toolbar) toolbar.hidden = surprising;
+        if (surprise) surprise.element.hidden = !surprising;
+        if (surprising) return;
         const items = tab === 'mine' ? mine : bundled;
         tabLabels[1].textContent = mine.length ? `Mine (${mine.length})` : 'Mine';
         list.replaceChildren(...(items.length
@@ -239,14 +277,14 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
             : [h('p', { class: 'bk-quiet bk-scn-empty', text: 'Nothing here yet. Customise a bundled scenario, make your own or import a file.' })]));
     }
 
-    render();
-
     const element = h('div', { class: 'bk-scn-gallery' }, [
         h('div', { class: 'bk-gm-tabs', role: 'tablist', 'aria-label': 'Scenarios' }, tabButtons),
         toolbar,
         list,
+        surprise?.element,
         status,
     ]);
+    render();
 
     return {
         element,

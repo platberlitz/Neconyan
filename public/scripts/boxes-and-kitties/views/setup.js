@@ -88,7 +88,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], se
         draft.scenarioId = card?.id || '';
         const locks = card?.locks || {};
         if (card && locks.tier && card.recommendedTier) draft.tier = card.recommendedTier;
-        if (card && locks.length && card.length) draft.length = card.length;
+        if (card && (locks.length || card.source === 'surprise') && card.length) draft.length = card.length;
         const allowed = allowedIntensities();
         const preferred = card?.content?.intensity || genreById.get(card?.genre)?.content?.defaultIntensity;
         draft.intensity = allowed.includes(preferred) ? preferred : allowed[0];
@@ -115,7 +115,9 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], se
             h('li', { text: `Difficulty: ${tierLabel(draft.tier, { kittyless })}` }),
             h('li', { text: `Length: ${lengthLabel(draft.length)}` }),
             h('li', { text: `Content level: ${INTENSITIES[draft.intensity]?.label || 'Mild'}` }),
-            h('li', { text: `Game Master: ${picker.current()?.displayName || 'the house Game Master'}` }),
+            h('li', { text: card?.picks?.gm
+                ? 'Game Master: chosen by the surprise'
+                : `Game Master: ${picker.current()?.displayName || 'the house Game Master'}` }),
             draft.gmInStory ? h('li', { text: 'Your Game Master travels with you and can fall like anyone else.' }) : null,
             h('li', { text: 'Every roll is final. Rerolls follow the difficulty you chose.' }),
         ].filter(Boolean));
@@ -184,6 +186,10 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], se
         try {
             if (card.source === 'bundled' || card.prebuilt) {
                 await actions.begin({ scenarioId: draft.scenarioId, ...body });
+            } else if (card.source === 'surprise') {
+                progress.textContent = progressText(null);
+                progress.hidden = false;
+                await actions.beginSurprise(card.draftId, body, step => { progress.textContent = progressText(step); });
             } else {
                 progress.textContent = progressText(null);
                 progress.hidden = false;

@@ -8,7 +8,7 @@ import { renderHall } from './views/hall.js';
 import { cleanRoute, isCampaignId } from './shared/ids.js';
 import { craftFor } from './shared/ui-schema.js';
 
-const STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties.css?v=20261210-bk-scenarios';
+const STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties.css?v=20261210-bk-surprise';
 const PHONE_QUERY = '(max-width: 768px)';
 const GENRE_HUES = Object.freeze({
     'cosmic-horror': 262,
@@ -281,6 +281,15 @@ function showSetup(state, overview) {
                         setBusy(state, false);
                     }
                 },
+                beginSurprise: async (draftId, body, onProgress) => {
+                    setBusy(state, true);
+                    try {
+                        const result = await waitAndBegin(state, await state.api.draft(draftId), body, onProgress);
+                        if (session === state) await showTable(state, result.campaign);
+                    } finally {
+                        setBusy(state, false);
+                    }
+                },
             },
         }));
     });
@@ -301,7 +310,11 @@ function pause(ms, signal) {
 // A scenario without a ready world goes through a setup draft: the server writes
 // the world in the background, then the campaign begins from that draft.
 async function beginThroughDraft(state, scenarioId, body, onProgress) {
-    let view = await state.api.createDraft({ scenarioId });
+    return waitAndBegin(state, await state.api.createDraft({ scenarioId }), body, onProgress);
+}
+
+async function waitAndBegin(state, start, body, onProgress) {
+    let view = start;
     const id = view.draft.id;
     if (!view.draft.worldReady) {
         view = await state.api.requestWorld(id, { revision: view.draft.revision });
