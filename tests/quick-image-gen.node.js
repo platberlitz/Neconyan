@@ -1336,6 +1336,28 @@ test('Nanobanana saves reference bytes and director settings before its one Gemi
     assert.equal(calls.length, 2);
 });
 
+test('Nanobanana sends Nano Banana 3 requests to its own model with an 8K size and wide ratio', async () => {
+    const directories = tempRoot();
+    const context = jobContext(directories);
+    const settings = { provider: 'nanobanana', nanobananaKey: 'gemini-private-key',
+        nanobananaModel: 'gemini-nano-banana-3', width: 8192, height: 2048 };
+    saveImageSettings(directories, settings);
+    const calls = [];
+    const result = await generateQuickImageGenJobImage(context, { effectId: 'banana:three', prompt: 'a long harbour skyline',
+        settingsFingerprint: quickImageGenSettingsFingerprint(settings), fetch: async (url, options) => {
+            calls.push({ url, options });
+            return jsonResponse({ candidates: [{ finishReason: 'STOP', content: {
+                parts: [{ inlineData: { mimeType: 'image/png', data: PNG_BASE64 } }],
+            } }] });
+        } });
+    assert.equal(result.base64, PNG_BASE64);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:generateContent');
+    const payload = JSON.parse(calls[0].options.body);
+    assert.equal(payload.generationConfig.imageConfig.aspectRatio, '4:1');
+    assert.equal(payload.generationConfig.imageConfig.imageSize, '8K');
+});
+
 test('Nanobanana proxy scopes its key to the configured origin and rejects other output hosts', async () => {
     const directories = tempRoot();
     const settings = { provider: 'nanobanana', nanobananaProxyUrl: 'https://proxy.example.com/v1/chat/completions',

@@ -39,7 +39,18 @@ export const NBP_DIRECTOR_PROMPTS = {
 
 const NBP_NEGATIVE_GUIDANCE = 'Avoid wet-looking skin, oily shine, greasy gloss, plastic skin, blown white highlight patches, exaggerated redness, extra toes, fused toes, missing toes, malformed feet, broken ankles, extra limbs, missing limbs, stronger contrast than the source image, photorealistic face drift, flat cartoon simplification, text, watermark, and signature.';
 const NANOBANANA_ASPECT_RATIOS = ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9'];
-const NANOBANANA_FLASH31_EXTRA_RATIOS = ['1:4', '1:8', '4:1', '8:1'];
+const NANOBANANA_EXTENDED_RATIOS = ['1:4', '1:8', '4:1', '8:1'];
+const NANOBANANA_3_MODEL = /gemini-nano-banana-3(?![\d.])/i;
+const NANOBANANA_FLASH31_MODEL = /3\.1.*flash/i;
+
+// Newest first. Nano Banana 3 needs a paid-tier key, so it is offered without replacing the saved default.
+export const NANOBANANA_MODEL_OPTIONS = Object.freeze([
+    Object.freeze({ id: 'gemini-nano-banana-3', name: 'Nano Banana 3 (newest)' }),
+    Object.freeze({ id: 'gemini-3-pro-image', name: 'Nano Banana Pro (Gemini 3 Pro Image)' }),
+    Object.freeze({ id: 'gemini-3.1-flash-image', name: 'Nano Banana 2 (Gemini 3.1 Flash Image)' }),
+    Object.freeze({ id: 'gemini-2.5-flash-image', name: 'Nano Banana (Gemini 2.5 Flash Image)' }),
+    Object.freeze({ id: 'gemini-2.0-flash-exp', name: 'Gemini 2.0 Flash Exp' }),
+]);
 
 export function normalizeNbpDirectorPreset(value) {
     return Object.hasOwn(NBP_DIRECTOR_PROMPTS, value) ? value : 'house';
@@ -64,8 +75,9 @@ function dimension(value) {
 
 export function getNanobananaAspectRatio(settings) {
     const ratio = dimension(settings?.width) / dimension(settings?.height);
-    const options = /3\.1.*flash/i.test(settings?.nanobananaModel || '')
-        ? [...NANOBANANA_ASPECT_RATIOS, ...NANOBANANA_FLASH31_EXTRA_RATIOS] : NANOBANANA_ASPECT_RATIOS;
+    const model = settings?.nanobananaModel || '';
+    const options = NANOBANANA_FLASH31_MODEL.test(model) || NANOBANANA_3_MODEL.test(model)
+        ? [...NANOBANANA_ASPECT_RATIOS, ...NANOBANANA_EXTENDED_RATIOS] : NANOBANANA_ASPECT_RATIOS;
     return options.reduce((best, option) => {
         const [width, height] = option.split(':').map(Number);
         const score = Math.abs(Math.log(ratio / (width / height)));
@@ -74,9 +86,12 @@ export function getNanobananaAspectRatio(settings) {
 }
 
 export function getNanobananaImageSize(settings) {
-    if (!/gemini-3/i.test(settings?.nanobananaModel || '')) return null;
+    const model = settings?.nanobananaModel || '';
+    const isNanoBanana3 = NANOBANANA_3_MODEL.test(model);
+    if (!isNanoBanana3 && !/gemini-3/i.test(model)) return null;
     const maxSide = Math.max(dimension(settings?.width), dimension(settings?.height));
-    if (/3\.1.*flash/i.test(settings?.nanobananaModel || '') && maxSide <= 512) return '512';
+    if (NANOBANANA_FLASH31_MODEL.test(model) && maxSide <= 512) return '512';
+    if (isNanoBanana3 && maxSide >= 6144) return '8K';
     if (maxSide >= 3072) return '4K';
     if (maxSide >= 1536) return '2K';
     return '1K';
