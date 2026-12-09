@@ -296,8 +296,9 @@ function finishJob(root, id, loaded, world, events, at) {
     }
 }
 
-function narrationInput(loaded, world) {
-    return { campaign: loaded.campaign, world, state: loaded.state, persona: readPersona(loaded.dir) };
+function narrationInput(root, loaded, world) {
+    const lore = { spokenLinesWakeLore: readSettings(root).values?.spokenLinesWakeLore !== false };
+    return { campaign: loaded.campaign, world, state: loaded.state, persona: readPersona(loaded.dir), lore };
 }
 
 // Rulings are sealed under the lock; the model narrates outside it, and the
@@ -334,7 +335,7 @@ async function executeJob(job) {
         if (!prepared) return;
         const { loaded, world, game } = prepared;
         const narrated = await narrateJobEvents({
-            loaded: narrationInput(loaded, world),
+            loaded: narrationInput(root, loaded, world),
             events: prepared.events,
             gm: gmVoiceFor(loaded.campaign),
             binding: narrator.binding,
@@ -380,7 +381,7 @@ async function executeOpening(job) {
     const jobContext = createStepContext({ directories: narrator.directories ?? null });
     await refinePlayerCard(job, narrator, jobContext);
     const narrated = await narrateJobEvents({
-        loaded: narrationInput(loaded, world),
+        loaded: narrationInput(root, loaded, world),
         events: prepared.events,
         gm: gmVoiceFor(loaded.campaign),
         binding: narrator.binding,
@@ -749,9 +750,26 @@ export async function setTable(accountRoot, id, body) {
     return { status: 200, body: { seq: view.state.seq, state: view.state } };
 }
 
-export function sayCheck(body) {
-    const { spoken, speechGuard } = checkSay(body.say);
-    return { status: 200, body: { ok: true, spoken, speechGuard, maxChars: SPEECH_MAX_CHARS } };
+// Checks a spoken line before the player taps a card. Writes nothing.
+export async function sayCheck(accountRoot, id, body) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    return withLock(campaignLockKey(root, id), () => {
+        const loaded = openLive(root, id);
+        const state = loaded.state;
+        try {
+            if (state.status !== 'active') throw new PlayError(409, 'campaign_sealed', 'That campaign has ended and is sealed.');
+            if (body.seq !== state.seq) throw new PlayError(409, 'stale_seq', 'The table moved on. Here is the latest state.');
+            if (state.phase !== 'awaiting-choice') throw new PlayError(409, 'wrong_phase', 'A spoken line goes with a choice.');
+        } catch (error) {
+            throw staleState(error, root, id, loaded);
+        }
+        const { spoken, speechGuard } = checkSay(body.say);
+        return {
+            status: 200,
+            body: { ok: true, flags: speechGuard?.flags ?? [], nudge: null, spoken, speechGuard, maxChars: SPEECH_MAX_CHARS },
+        };
+    });
 }
 
 export async function campaignTurns(accountRoot, id, { before = null, limit = 20 } = {}) {
@@ -1566,6 +1584,7 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     showOdds: true,
     narrator: null,
     orchestration: 'auto',
+    spokenLinesWakeLore: true,
 });
 export { ORCHESTRATION_MODES };
 

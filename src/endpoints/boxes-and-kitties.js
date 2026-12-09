@@ -72,6 +72,7 @@ const settingsPatch = closed({
     showOdds: { check: value => typeof value === 'boolean' },
     narrator: { check: value => value === null || narratorShape(value), code: 'bad_narrator' },
     orchestration: { check: value => bk.ORCHESTRATION_MODES.includes(value), code: 'bad_orchestration' },
+    spokenLinesWakeLore: { check: value => typeof value === 'boolean' },
 });
 
 function nested(validator) {
@@ -310,6 +311,7 @@ function sendError(response, error) {
     const body = { error: error.code ?? 'bad_request', message: error.message };
     if (error.state !== undefined) body.state = error.state;
     if (error.settings !== undefined) body.settings = error.settings;
+    if (typeof error.reason === 'string') body.reason = error.reason;
     if (Array.isArray(error.problems)) body.problems = error.problems;
     if (!response.headersSent) response.status(status).json(body);
 }
@@ -633,11 +635,7 @@ router.get('/campaigns/:id/battle', route(QUERIES.none, async (request, response
 
 router.post('/campaigns/:id/party', playRoute(SCHEMAS.party, bk.setParty));
 
-router.post('/campaigns/:id/say-check', route(QUERIES.none, async (request, response) => {
-    const body = SCHEMAS.sayCheck(request.body);
-    await bk.getCampaign(accountRoot(request), request.params.id);
-    sendResult(response, bk.sayCheck(body));
-}));
+router.post('/campaigns/:id/say-check', playRoute(SCHEMAS.sayCheck, bk.sayCheck));
 
 router.post('/campaigns/:id/reroll', playRoute(SCHEMAS.reroll, bk.reroll));
 router.post('/campaigns/:id/advance', playRoute(SCHEMAS.advance, bk.advance));

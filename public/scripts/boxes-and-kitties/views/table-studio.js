@@ -3,6 +3,7 @@ import { button, clear, h, icon, sectionTitle } from '../ui.js';
 import { plaque } from '../components/plaque.js';
 import { tray } from '../components/tray.js';
 import { secondWinds } from '../components/sheet.js';
+import { speechPill } from '../components/speech.js';
 import {
     PRESET_LABELS,
     UI_FIELDS,
@@ -242,6 +243,39 @@ export async function renderTableStudio({ api, look, perf = 'full', kittyless = 
         await saving;
     }
 
+    async function setSpokenLore(next) {
+        await flush();
+        try {
+            look.adopt(await api.putSettings(look.get().revision, { spokenLinesWakeLore: next }));
+            say(next ? 'Spoken lines can wake lore entries.' : 'Spoken lines no longer wake lore entries.');
+        } catch (error) {
+            if (error?.name === 'AbortError') return;
+            if (error?.code === 'settings_conflict' && error.data?.settings) {
+                look.adopt(error.data.settings);
+                say('Your settings changed on another device. Showing the latest.');
+            } else {
+                say(error?.message || 'That setting could not be saved.');
+            }
+        }
+        groupSections();
+    }
+
+    function loreField() {
+        const value = look.get().values?.spokenLinesWakeLore !== false;
+        return h('div', { class: 'bk-studio-field', dataset: { bkField: 'lore.spokenLinesWakeLore', bkCapped: 'false' } }, [
+            h('span', { class: 'bk-studio-label', text: 'Spoken lines can wake lore entries' }),
+            h('button', {
+                type: 'button',
+                class: 'bk-studio-flag',
+                role: 'switch',
+                'aria-checked': value ? 'true' : 'false',
+                'aria-label': 'Spoken lines can wake lore entries',
+                onclick: () => void setSpokenLore(!value),
+            }, [h('span', { class: 'bk-studio-flag-knob', 'aria-hidden': 'true' }), h('span', { text: value ? 'On' : 'Off' })]),
+            h('p', { class: 'bk-quiet bk-studio-note', text: 'A name you say aloud can bring up a lore entry. The line itself never goes into the lore.' }),
+        ]);
+    }
+
     async function leave() {
         await flush();
         actions.back?.();
@@ -362,7 +396,10 @@ export async function renderTableStudio({ api, look, perf = 'full', kittyless = 
                         onclick: () => { apply(resetGroup(ui, group)); say(`${GROUP_LABELS[group]} reset.`); },
                     }),
                 ]),
-                h('div', { class: 'bk-studio-fields' }, Object.entries(UI_FIELDS[group]).map(([key, rule]) => field(group, key, rule, values[group][key], capped))),
+                h('div', { class: 'bk-studio-fields' }, [
+                    ...Object.entries(UI_FIELDS[group]).map(([key, rule]) => field(group, key, rule, values[group][key], capped)),
+                    group === 'plaques' ? loreField() : null,
+                ].filter(Boolean)),
             ]));
         }
     }
@@ -388,7 +425,10 @@ export async function renderTableStudio({ api, look, perf = 'full', kittyless = 
                 h('p', { class: 'bk-voice', text: '\'Who goes there?\' he calls, too late and too loud.' }),
             ]),
             h('div', { class: 'bk-plaques', role: 'group', 'aria-label': 'Sample choices' }, SAMPLE_CHOICES.map(choice => plaque(choice, { state: 'rest' }))),
-            h('div', { class: 'bk-reroll-row' }, [button('Reroll choices', { iconName: 'fa-rotate', className: 'bk-reroll', disabled: true })]),
+            h('div', { class: 'bk-reroll-row' }, [
+                button('Reroll choices', { iconName: 'fa-rotate', className: 'bk-reroll', disabled: true }),
+                speechPill({ disabled: true }),
+            ]),
             tray(SAMPLE_TURN),
             h('div', { class: 'bk-studio-sheet' }, [secondWinds({ secondWinds: 2 }, 'standard', { secondWinds: 3 })]),
         ]);

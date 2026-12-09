@@ -8,7 +8,7 @@ import { renderHall } from './views/hall.js';
 import { cleanRoute, isCampaignId } from './shared/ids.js';
 import { UI_DEVICE_STORAGE_KEY, craftFor } from './shared/craft.js';
 
-const STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties.css?v=20261210-bk-studio';
+const STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties.css?v=20261210-bk-speech';
 const PHONE_QUERY = '(max-width: 768px)';
 const GENRE_HUES = Object.freeze({
     'cosmic-horror': 262,
@@ -111,6 +111,7 @@ async function loadLook(state) {
         ]);
         state.look.schema = schema;
         state.look.revision = settings?.revision ?? 0;
+        state.look.values = settings?.values ?? null;
         state.look.ui = schema.safeUi(settings?.ui);
         const device = readDeviceLook();
         state.look.device = device ? schema.safeUi(device) : null;
@@ -138,6 +139,7 @@ function lookControls(state) {
         },
         adopt: settings => {
             state.look.revision = settings.revision;
+            if (settings.values) state.look.values = settings.values;
             state.look.ui = state.look.schema.safeUi(settings.ui);
             drawLook(state);
         },
@@ -222,7 +224,7 @@ function createSession() {
         cleanup: [],
         current: null,
         genre: '',
-        look: { schema: null, revision: 0, ui: null, device: null, drawn: null },
+        look: { schema: null, revision: 0, values: null, ui: null, device: null, drawn: null },
     };
 
     const media = window.matchMedia(PHONE_QUERY);

@@ -199,6 +199,11 @@ test('unknown fields, bad ids and unknown query keys are refused before any work
         ['PUT', `/campaigns/${id}/table`, { seq, voice: null, prompt: 'x' }],
         ['PUT', '/settings', { revision: 0, patch: { showOdds: true, rewind: true } }],
         ['POST', `/archive/${id}/remove`, { confirm: 'x', force: true }],
+        ['POST', `/campaigns/${id}/reroll`, { seq, say: 'Again!' }],
+        ['POST', `/campaigns/${id}/advance`, { seq, advanceId: 'hardy', say: 'Stronger!' }],
+        ['POST', `/campaigns/${id}/forfeit`, { seq, confirm: 'forfeit', say: 'Farewell.' }],
+        ['POST', `/campaigns/${id}/resume`, { seq, say: 'Back again.' }],
+        ['PUT', `/campaigns/${id}/table`, { seq, voice: null, say: 'Hello.' }],
     ];
     for (const [method, pathname, body] of cases) {
         const result = await call(server.url, method, pathname, body);
@@ -249,8 +254,23 @@ test('a campaign plays through the routes, rerolls once per turn and seals', asy
     const sayCheck = await call(server.url, 'POST', `/campaigns/${id}/say-check`, { seq: view.state.seq, say: 'Evening,   all.' });
     assert.equal(sayCheck.status, 200);
     assert.equal(sayCheck.data.spoken, 'Evening, all.');
+    assert.equal(sayCheck.data.ok, true);
+    assert.deepEqual(sayCheck.data.flags, []);
+    assert.equal(sayCheck.data.nudge, null);
     const tooLong = await call(server.url, 'POST', `/campaigns/${id}/say-check`, { seq: view.state.seq, say: 'a'.repeat(281) });
+    assert.equal(tooLong.status, 400);
     assert.equal(tooLong.data.error, 'say_too_long');
+    const stage = await call(server.url, 'POST', `/campaigns/${id}/say-check`, { seq: view.state.seq, say: '*draws sword* Stand back!' });
+    assert.equal(stage.status, 400);
+    assert.equal(stage.data.error, 'say_markup');
+    assert.equal(stage.data.reason, 'Stage directions such as *this* are not speech.');
+    const staleSay = await call(server.url, 'POST', `/campaigns/${id}/say-check`, { seq: view.state.seq - 1, say: 'Hello.' });
+    assert.equal(staleSay.status, 409);
+    assert.equal(staleSay.data.error, 'stale_seq');
+    const stopped = await call(server.url, 'POST', `/campaigns/${id}/choose`, { seq: view.state.seq, choiceId: view.state.choices.offered[0].id, say: '{{char}} wins' });
+    assert.equal(stopped.status, 400);
+    assert.equal(stopped.data.error, 'say_markup');
+    assert.equal((await current(server, id)).state.seq, view.state.seq, 'a stopped line writes nothing');
 
     const choiceId = view.state.choices.offered[0].id;
     const chosen = await call(server.url, 'POST', `/campaigns/${id}/choose`, { seq: view.state.seq, choiceId, say: 'Evening, all.' });

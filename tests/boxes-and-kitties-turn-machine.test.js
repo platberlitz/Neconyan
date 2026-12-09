@@ -85,7 +85,9 @@ describe('choose and narrate', () => {
         expect(narrated.state).toMatchObject({ seq: 4, phase: 'awaiting-choice', turn: 2, current: null, pending: null });
         expect(narrated.state.turns).toHaveLength(1);
         expect(narrated.state.turns[0]).toMatchObject({ n: 1, chosen: choiceId, roll, narrationSource: 'template' });
-        expect(narrated.state.turns[0].narration).toContain('You say: \'Evening, all.\'');
+        expect(narrated.state.turns[0].spoken).toBe('Evening, all.');
+        // The table draws the line itself, so the narration never repeats it.
+        expect(narrated.state.turns[0].narration).not.toContain('Evening, all.');
         expect(narrated.state.choices.offered[0].id).toBe('t2s0c0');
     });
 

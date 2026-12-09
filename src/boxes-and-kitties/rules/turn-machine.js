@@ -321,7 +321,6 @@ export function templateNarration(state) {
         else if (current.avatar.harm) parts.push(`${name} is hurt in the attempt.`);
         else if (current.avatar.assisted) parts.push(`${name} lends a hand.`);
     }
-    if (current.spoken) parts.push(`You say: '${current.spoken}'`);
     return parts.join(' ');
 }
 

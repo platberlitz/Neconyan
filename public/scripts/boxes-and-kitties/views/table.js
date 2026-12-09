@@ -4,6 +4,7 @@ import { plaque } from '../components/plaque.js';
 import { battlePanel } from '../components/battle.js';
 import { tray } from '../components/tray.js';
 import { sheetPanel } from '../components/sheet.js';
+import { createSpeech, spokenLine } from '../components/speech.js';
 import { paragraphs } from '../shared/narration-format.js';
 import { distinctSprites, expressionFor, gmName, spriteFor } from '../shared/gm-face.js';
 import { setImageSource } from '../../loaded-images.js';
@@ -38,11 +39,17 @@ function narrationBlock(text, className = 'bk-narration') {
     return h('div', { class: className, 'data-i18n-ignore': 'true' }, parts.map(part => h('p', { text: part })));
 }
 
-function turnEntry(turn, names) {
+function speakerFor(view) {
+    return view.persona?.name || view.state?.sheet?.name || '';
+}
+
+// The player's own words are drawn by code from the saved turn, before the narration.
+function turnEntry(turn, names, speaker) {
     return h('article', { class: 'bk-entry', dataset: { turn: String(turn.n) } }, [
         tray(turn, names),
+        spokenLine(speaker, turn.spoken),
         narrationBlock(turn.narration),
-    ]);
+    ].filter(Boolean));
 }
 
 function latestTurn(view) {
@@ -83,6 +90,7 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
     let tab = 'story';
     let follower = null;
     let announcedTurn = Number(latestTurn(firstView)?.n) || 0;
+    const speech = createSpeech({ root: document.getElementById('bk-root'), onChange: () => renderChoices() });
 
     const announcer = h('p', { class: 'bk-announce', role: 'status', 'aria-live': 'polite' });
     const topTitle = h('strong', { class: 'bk-topbar-title' });
@@ -237,23 +245,32 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
             choicesBox.querySelector(`[data-choice-id="${CSS.escape(choice.id)}"]`)?.focus();
             return;
         }
+        const said = speech.take();
+        if (!said.ok) {
+            announcer.textContent = said.reason;
+            choicesBox.querySelector('#bk-say-input')?.focus();
+            return;
+        }
         confirmId = '';
         for (const node of choicesBox.querySelectorAll('.bk-plaque')) {
             const chosen = node.dataset.choiceId === choice.id;
             node.dataset.bkState = chosen ? 'chosen' : 'locked';
             node.disabled = true;
         }
-        const result = await intent(() => api.choose(view.id, { seq: view.state.seq, choiceId: choice.id }));
+        const body = { seq: view.state.seq, choiceId: choice.id };
+        if (said.spoken) body.say = said.spoken;
+        const result = await intent(() => api.choose(view.id, body));
         if (!result) {
             renderChoices();
             return;
         }
+        speech.sent();
         if (choice.kind === 'battle' || choice.kind === 'encounter') {
             if (result.battle?.report) announcer.textContent = result.battle.result ? `The battle is over: ${result.battle.result.replace(/-/g, ' ')}.` : 'Round resolved.';
             return;
         }
         if (result.ruling) {
-            pendingRuling = { ...result.ruling, n: result.ruling.turn, chosen: choice.id, choiceSets: [{ choices: [choice] }] };
+            pendingRuling = { ...result.ruling, n: result.ruling.turn, chosen: choice.id, spoken: said.spoken, choiceSets: [{ choices: [choice] }] };
             announceRuling(result.ruling.turn, result.ruling, choice);
             renderStory();
         }
@@ -316,7 +333,10 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
         const limits = view.frozen?.limits || {};
         const label = rerollLabel(state.choices, { tier: view.frozen?.tier, rerollsPerTurn: limits.rerollsPerTurn ?? 1 });
         if (label === 'Ironcat: no rerolls') {
-            return h('p', { class: 'bk-reroll-row' }, [h('span', { class: 'bk-badge bk-reroll-badge', text: label })]);
+            return h('div', { class: 'bk-reroll-row' }, [
+                h('span', { class: 'bk-badge bk-reroll-badge', text: label }),
+                speech.control({ disabled: state.phase !== 'awaiting-choice' }),
+            ].filter(Boolean));
         }
         const spent = label === 'Reroll spent' || label === 'No rerolls left';
         const control = button(label, {
@@ -327,6 +347,7 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
         });
         return h('div', { class: 'bk-reroll-row' }, [
             control,
+            speech.control({ disabled: state.phase !== 'awaiting-choice' }),
             spent && label === 'Reroll spent' ? h('p', { class: 'bk-quiet bk-reroll-note', text: 'Reroll spent. These are your choices this turn.' }) : null,
         ]);
     }
@@ -360,12 +381,13 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
         if (state.opening?.text && (!turns.length || turns[0].n === 1)) {
             story.append(narrationBlock(state.opening.text, 'bk-narration bk-opening'));
         }
-        for (const turn of turns) story.append(turnEntry(turn, names));
+        const speaker = speakerFor(view);
+        for (const turn of turns) story.append(turnEntry(turn, names, speaker));
         if (pendingRuling && !turns.some(turn => turn.n === pendingRuling.n)) {
             const ruling = tray(pendingRuling, names);
             if (rolledShown !== pendingRuling.n) ruling.dataset.bkFresh = 'true';
             rolledShown = pendingRuling.n;
-            story.append(h('article', { class: 'bk-entry is-pending' }, [ruling]));
+            story.append(h('article', { class: 'bk-entry is-pending' }, [ruling, spokenLine(speaker, pendingRuling.spoken)].filter(Boolean)));
         } else {
             pendingRuling = null;
         }
@@ -381,6 +403,7 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
     function renderChoices() {
         const state = view.state;
         const offered = state.phase === 'awaiting-choice' ? (state.choices?.offered || []) : [];
+        const sayFocused = document.activeElement?.id === 'bk-say-input';
         pillWanted = false;
         syncPill();
         if (state.phase === 'awaiting-advance') {
@@ -429,6 +452,7 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
             : null;
         choicesBox.append(...[
             sectionTitle(inBattle ? 'Your move' : 'What do you do?'),
+            speech.chip(),
             group,
             more,
             encounter,
@@ -437,6 +461,7 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
         pillWanted = true;
         syncPill();
         pill.textContent = choiceCountLabel(offered.length);
+        if (sayFocused) choicesBox.querySelector('#bk-say-input')?.focus({ preventScroll: true });
         if (setKey !== lastSetKey) {
             lastSetKey = setKey;
             confirmId = '';
@@ -521,6 +546,7 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
             menuButton.focus();
             return;
         }
+        if (event.target instanceof HTMLInputElement) return;
         const plaques = [...choicesBox.querySelectorAll('.bk-plaques .bk-plaque:not([disabled])')];
         if (!plaques.length) return;
         if (/^[1-5]$/.test(event.key) && window.matchMedia('(min-width: 769px)').matches) {
@@ -560,6 +586,7 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
             destroyed = true;
             choicesWatch?.disconnect();
             follower?.close();
+            speech.close();
         },
     });
 }

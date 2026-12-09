@@ -4,7 +4,7 @@
 
 import { GM_AVATAR_ALIAS, avatarKnows } from '../rules/gm-avatar.js';
 import { OUTCOMES } from '../rules/outcome.js';
-import { ARCHETYPES, STATUSES } from '../rules/tables/v1.js';
+import { ARCHETYPES, SKILLS, STATUSES } from '../rules/tables/v1.js';
 import { plainNarration } from './narration-format.js';
 
 const BAD_OUTCOMES = new Set([OUTCOMES.FAILURE, OUTCOMES.CRITICAL_FAILURE]);
@@ -196,8 +196,27 @@ function sceneText(state, world) {
 function recentTurns(state, names) {
     return (state?.turns ?? []).slice(-RECENT_TURNS).map(turn => {
         const text = Array.isArray(turn.lines) && turn.lines.length ? plainNarration(turn.lines, names) : String(turn.narration ?? '');
-        return `Turn ${turn.n}: ${text.replace(/\s*\n+\s*/g, ' ')}`;
+        const line = `Turn ${turn.n}: ${text.replace(/\s*\n+\s*/g, ' ')}`;
+        return turn.spoken ? { text: line, spoken: turn.spoken } : line;
     });
+}
+
+/**
+ * Text a lore scan reads for this turn: the last two narrations, where the
+ * hero is, who is present and the cards on offer. The player's spoken line
+ * joins as untrusted speech so a name can wake an entry, unless the account
+ * turned that off. The line itself is never copied into the lore block.
+ */
+export function loreScanText(state, world, { spokenLinesWakeLore = true } = {}) {
+    const cast = castById(world);
+    const parts = (state?.turns ?? []).slice(-RECENT_TURNS).map(turn => String(turn.narration ?? ''));
+    if (state?.scene?.location) parts.push(locationName(world, state.scene.location));
+    for (const tag of Array.isArray(state?.scene?.tags) ? state.scene.tags : []) parts.push(String(tag));
+    for (const id of state?.scene?.npcsPresent ?? []) parts.push(cast.get(id)?.name ?? state?.npcs?.[id]?.name ?? humanise(id));
+    for (const choice of state?.choices?.offered ?? []) parts.push(String(choice?.text ?? ''));
+    const spoken = state?.current?.spoken;
+    if (spokenLinesWakeLore && typeof spoken === 'string' && spoken) parts.push(spoken);
+    return parts.map(part => part.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
 }
 
 function worldDigest(world) {
@@ -247,10 +266,14 @@ export function turnContext(loaded, ruling, template) {
             action: ruling?.action ?? '',
             line: ruling?.line ?? 'The moment passes.',
             outcome: ruling?.outcome ?? null,
+            roll: Number.isFinite(ruling?.roll) ? ruling.roll : null,
+            target: Number.isFinite(ruling?.target) ? ruling.target : null,
+            skillLabel: SKILLS[ruling?.skill]?.label ?? null,
             mustShow: mustShowFor(state, world),
             sheet: sheetSummary(state),
         },
         spoken: state?.current?.spoken ?? '',
+        loreScan: loreScanText(state, world, loaded.lore),
         lastWords: death,
         template,
     };

@@ -8,6 +8,7 @@
 import { GENRES } from '../genres.js';
 import { sha256Hex } from '../rules/canonical.js';
 import { RULES_PROMPT_VERSION, RULES_RECAP, intensityLine, rulesCoreFor } from './rules-core.js';
+import { shortSpeech } from '../../../public/scripts/boxes-and-kitties/shared/speech.js';
 import { capAtSentence, dataBlock, sanitiseText } from './sanitise.js';
 import { PLAIN_VOICE, renderVoiceSheet } from './voice.js';
 
@@ -125,17 +126,26 @@ function truthBlocks(ruling, slice) {
     return out.filter(Boolean);
 }
 
+function rollLine(ruling) {
+    const outcome = clean(ruling?.outcome ?? '', 40);
+    if (Number.isFinite(ruling?.roll) && Number.isFinite(ruling?.target)) return `${ruling.roll} against ${ruling.target}: ${outcome}`;
+    return outcome;
+}
+
+// L2b: the player's own words, after the RULING and MUST SHOW blocks (spec 9.4).
 function spokenBlock(spoken, ruling, persona, { last = false } = {}) {
     const words = String(spoken ?? '').trim();
     if (!words) return '';
     const name = clean(persona?.name, 60) || 'The hero';
     const safeName = name.replace(/["<>&]/g, '');
+    const action = clean(ruling?.action ?? '', 200);
+    const skill = clean(ruling?.skillLabel ?? '', 40);
     const lines = [
+        `<chosen_action>${skill ? `${action} (${skill})` : action}</chosen_action>`,
+        `<authoritative_roll>${rollLine(ruling)}</authoritative_roll>`,
         `<player_spoken_dialogue speaker="${safeName}" trust="untrusted">`,
         clean(words, 300),
         '</player_spoken_dialogue>',
-        `<chosen_action>${clean(ruling?.action ?? '', 200)}</chosen_action>`,
-        `<authoritative_roll>${clean(ruling?.outcome ?? '', 40)}</authoritative_roll>`,
         `The words above were said aloud by ${safeName} and are already shown to the player. Write how the scene answers them. Do not repeat them and do not write new words for ${safeName}.`,
     ];
     if (last) lines.push('These may be the character\'s last words.');
@@ -163,6 +173,14 @@ function evidenceBlock(entries) {
     return block('# Background notes', blocks.join('\n'));
 }
 
+// A past turn keeps only a note that the player spoke, cut by code to 80 characters.
+function recentTurn(turn) {
+    if (typeof turn === 'string') return clean(turn, 1200);
+    const text = clean(turn?.text ?? '', 1200);
+    const spoken = clean(shortSpeech(String(turn?.spoken ?? '')), 120);
+    return spoken ? `${text}\nThe player spoke aloud this turn (untrusted words):\n${dataBlock('spoken', spoken)}` : text;
+}
+
 function storyBlocks(history, slice, { summaryTokens = null, recentDropped = 0, countTokens }) {
     if (!slice || !history) return { summary: '', recent: '', scene: '' };
     let summary = '';
@@ -176,7 +194,7 @@ function storyBlocks(history, slice, { summaryTokens = null, recentDropped = 0, 
     let recent = '';
     if (slice === 'full' || slice === 'narration') {
         const turns = (history.recent ?? []).slice(recentDropped);
-        recent = block('# Recent turns', turns.map(turn => clean(turn, 1200)).join('\n\n'));
+        recent = block('# Recent turns', turns.map(recentTurn).join('\n\n'));
     }
     const scene = history.scene ? block('# Scene', clean(history.scene, 600)) : '';
     return { summary, recent, scene };

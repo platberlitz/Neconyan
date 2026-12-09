@@ -836,6 +836,69 @@ body.bk-open #sheld { display: none; }
 #bk-root .bk-confirm-note { grid-column: 2 / -1; color: var(--bk-ink); font-size: 0.8125rem; font-weight: 700; }
 #bk-root .bk-reroll-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
 #bk-root .bk-reroll-note { color: var(--bk-ink-quiet); font-size: 0.875rem; }
+
+/* Spoken line: a pill beside the reroll control, a quotation bar or phone sheet, the ready chip and the line in the story */
+#bk-root .bk-say-pill { border-color: var(--bk-rule); border-radius: 999px; padding-inline: 0.875rem; }
+#bk-root[data-bk-speech='hidden'] :is(.bk-say-pill, .bk-say-chip, .bk-say-bar) { display: none; }
+#bk-root :is(.bk-say-bar, .bk-say-sheet-body) { display: grid; gap: 0.5rem; }
+#bk-root .bk-say-bar {
+    flex: 1 1 100%;
+    padding: 0.625rem 0.75rem;
+    border: 1px solid var(--bk-rule);
+    border-radius: var(--bk-radius-plaque);
+    background: var(--bk-plaque);
+    color: var(--bk-ink);
+}
+#bk-root .bk-say-row { display: flex; align-items: center; gap: 0.5rem; }
+#bk-root .bk-say-row > .fa-quote-left { color: var(--bk-accent-ink); }
+#bk-root .bk-say-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 44px;
+    margin: 0;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--bk-rule);
+    border-radius: var(--bk-radius-plaque);
+    background: var(--bk-page);
+    color: var(--bk-ink);
+    font: inherit;
+    font-size: 1rem;
+    font-style: italic;
+}
+#bk-root .bk-say-input:focus-visible { outline: 2px solid var(--bk-accent-line); outline-offset: 1px; }
+#bk-root .bk-say-input[aria-invalid='true'] { border-color: var(--bk-ink); }
+#bk-root .bk-say-count { color: var(--bk-ink-quiet); font-size: 0.8125rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#bk-root .bk-say-help { margin: 0; font-size: 0.8125rem; }
+#bk-root .bk-say-reason { margin: 0; color: var(--bk-ink); font-size: 0.875rem; font-weight: 700; }
+#bk-root .bk-say-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
+#bk-root :is(.bk-say-done, .bk-say-cancel) { min-width: 5.5rem; }
+#bk-root .bk-say-chip {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+    padding: 0 0.25rem 0 0.75rem;
+    border: 1px solid var(--bk-accent-line);
+    border-radius: var(--bk-radius-plaque);
+    background: var(--bk-plaque);
+    color: var(--bk-ink);
+}
+#bk-root .bk-say-chip > .fa-quote-left { color: var(--bk-accent-ink); }
+#bk-root .bk-say-chip-text { display: flex; flex: 1 1 auto; gap: 0.375rem; min-width: 0; margin: 0; overflow: hidden; white-space: nowrap; }
+#bk-root .bk-say-chip-line { overflow: hidden; text-overflow: ellipsis; font-style: italic; }
+#bk-root :is(.bk-say-edit, .bk-say-clear) { flex: none; padding-inline: 0.625rem; }
+#bk-root dialog.bk-say-sheet {
+    width: min(100% - 1rem, 32rem);
+    max-width: none;
+    margin-block: auto 0.5rem;
+    padding: 0;
+}
+#bk-root .bk-say-sheet-body { padding: 1rem; background: var(--neco-surface); color: var(--bk-ink); text-align: start; }
+#bk-root .bk-say-title { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; font-size: 1.125rem; }
+#bk-root .bk-spoken { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.375rem; margin: 0; padding-inline-start: 0.75rem; border-inline-start: 3px solid var(--bk-accent-line); color: var(--bk-ink); }
+#bk-root .bk-spoken > .fa-quote-left { color: var(--bk-accent-ink); font-size: 0.8125rem; }
+#bk-root .bk-spoken-name { font-weight: 700; }
+#bk-root .bk-spoken-line { font-family: var(--bk-font-narration); font-size: var(--bk-narration-size); font-style: italic; }
 #bk-root .bk-resume { justify-self: start; }
 
 /* Battle */
@@ -1389,6 +1452,7 @@ body.reduced-motion #bk-root :is(.bk-plaque, .bk-card, .bk-spine):hover { transl
 
 /* Phone */
 @media (max-width: 768px) {
+    #bk-root .bk-say-input { font-size: max(1rem, 16px); }
     #bk-root {
         --bk-topbar-height: 48px;
         --bk-stage-height: clamp(180px, 28dvh, 240px);
