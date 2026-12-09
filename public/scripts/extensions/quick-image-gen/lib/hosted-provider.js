@@ -145,10 +145,53 @@ export function mapCivitaiSdcppSampler(value) {
     throw new Error(`Unsupported CivitAI sampler: ${String(value || "(empty)")}`);
 }
 
+/**
+ * The CivitAI ecosystems Quick Image Gen can build an sdcpp imageGen request for, the only list the settings hint,
+ * the status warning and every error read. CivitAI files Pony and Illustrious checkpoints under sdxl.
+ */
+export const CIVITAI_SUPPORTED_ECOSYSTEMS = Object.freeze([
+    Object.freeze({ id: "sd1", label: "SD 1.5" }),
+    Object.freeze({ id: "sdxl", label: "SDXL" }),
+]);
+
+function joinCivitaiList(items, conjunction) {
+    if (items.length < 2) return items.join("");
+    return `${items.slice(0, -1).join(", ")} ${conjunction} ${items[items.length - 1]}`;
+}
+
+/** 'SD 1.5 (sd1) and SDXL (sdxl)' */
+export function describeCivitaiSupportedEcosystems() {
+    return joinCivitaiList(CIVITAI_SUPPORTED_ECOSYSTEMS.map(({ id, label }) => `${label} (${id})`), "and");
+}
+
+/** 'urn:air:sd1: or urn:air:sdxl:' */
+export function describeCivitaiSupportedUrnPrefixes() {
+    return joinCivitaiList(CIVITAI_SUPPORTED_ECOSYSTEMS.map(({ id }) => `urn:air:${id}:`), "or");
+}
+
+/** The ecosystem named by a CivitAI AIR such as urn:air:sdxl:checkpoint:civitai:1@2, lower-cased, or "" when it has none. */
+export function parseCivitaiAirEcosystem(air) {
+    return String(air ?? "").trim().match(/^urn:air:([^:\s]+):/i)?.[1]?.toLowerCase() || "";
+}
+
+/** Why a model URN cannot run on CivitAI through Quick Image Gen, or "" when it can. */
+export function getCivitaiModelProblem(air) {
+    const text = String(air ?? "").trim();
+    const supported = `Quick Image Gen supports ${describeCivitaiSupportedEcosystems()} checkpoints: use a model URN that starts with ${describeCivitaiSupportedUrnPrefixes()}`;
+    if (!text) return `No CivitAI model URN is set. ${supported}.`;
+    const ecosystem = parseCivitaiAirEcosystem(text);
+    if (!ecosystem) {
+        const shown = text.length > 80 ? `${text.slice(0, 77)}...` : text;
+        return `CivitAI model URN "${shown}" does not name an ecosystem. ${supported}, copied from the model page's API tab.`;
+    }
+    if (CIVITAI_SUPPORTED_ECOSYSTEMS.some(({ id }) => id === ecosystem)) return "";
+    return `CivitAI ecosystem "${ecosystem}" is not supported. ${supported}.`;
+}
+
 export function inferCivitaiEcosystem(air) {
-    const ecosystem = String(air || "").match(/^urn:air:([^:]+):/i)?.[1]?.toLowerCase();
-    if (ecosystem === "sd1" || ecosystem === "sdxl") return ecosystem;
-    throw new Error(`Unsupported CivitAI AIR ecosystem: ${ecosystem || "unknown"}`);
+    const problem = getCivitaiModelProblem(air);
+    if (problem) throw new Error(problem);
+    return parseCivitaiAirEcosystem(air);
 }
 
 export function extractCivitaiFailureReason(workflow) {
@@ -243,14 +286,15 @@ export function buildCivitaiWorkflowBody({
     loras,
 }) {
     const { sampleMethod, schedule } = mapCivitaiSdcppSampler(sampler);
+    const ecosystem = inferCivitaiEcosystem(model);
     return {
         steps: [{
             $type: "imageGen",
             input: {
                 engine: "sdcpp",
-                ecosystem: inferCivitaiEcosystem(model),
+                ecosystem,
                 operation: "createImage",
-                model,
+                model: String(model).trim(),
                 prompt,
                 negativePrompt,
                 sampleMethod,

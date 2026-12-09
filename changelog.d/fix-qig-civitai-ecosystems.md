@@ -1,0 +1,1 @@
+**Quick Image Gen** now lists the CivitAI ecosystems it supports (SD 1.5 and SDXL, including Pony and Illustrious) under **Model URN**, warns as soon as you paste a checkpoint from another ecosystem, and its error names the rejected ecosystem instead of a vague 'unsupported' message.

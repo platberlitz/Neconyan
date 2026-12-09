@@ -40,10 +40,14 @@ export function buildQueuedImageRequest(provider, settings, prompt, negative) {
         } };
     }
     if (provider === 'civitai') {
-        return buildCivitaiWorkflowBody({ model: settings.civitaiModel, prompt, negativePrompt: negative,
-            sampler: settings.civitaiScheduler || settings.sampler, steps: Number(settings.steps) || 25,
-            cfgScale: Number(settings.cfgScale) || 7, width: Number(settings.width) || 1024,
-            height: Number(settings.height) || 1024, seed, loras: parseCivitaiLoras(settings.civitaiLoras) });
+        try {
+            return buildCivitaiWorkflowBody({ model: settings.civitaiModel, prompt, negativePrompt: negative,
+                sampler: settings.civitaiScheduler || settings.sampler, steps: Number(settings.steps) || 25,
+                cfgScale: Number(settings.cfgScale) || 7, width: Number(settings.width) || 1024,
+                height: Number(settings.height) || 1024, seed, loras: parseCivitaiLoras(settings.civitaiLoras) });
+        } catch (error) {
+            throw fail(error.message, 'QIG_INVALID_INPUT');
+        }
     }
     if (provider === 'pixai') {
         try {
