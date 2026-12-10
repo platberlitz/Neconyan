@@ -1,0 +1,1 @@
+Server Roleplay replies that use **Let the AI generate images** or an Assistant or Pathfinder tool now show their words live while they are written, instead of appearing all at once when the reply is finished.

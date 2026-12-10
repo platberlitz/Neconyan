@@ -5,6 +5,7 @@ import path from 'node:path';
 import http from 'node:http';
 import test from 'node:test';
 import express from 'express';
+import { Readable } from 'node:stream';
 import { fixture, png } from './roleplay-transactions-fixture.js';
 
 const { write: writeCard } = await import('../src/character-card-parser.js');
@@ -26,6 +27,8 @@ const { readNativeMediaJobResult, readNativeMediaJobResultForOwner, withNativeMe
 const { releaseStoppedRoleplayWorkflow } = await import('../src/generation/roleplay-workflow-cancellation.js');
 const { requestRoleplayAgentStop, roleplayAgentsFailed } = await import('../src/generation/roleplay-agent-stop.js');
 const { publishRoleplayPreview } = await import('../src/generation/roleplay-preview.js');
+const { subscribeRoleplayPreview } = await import('../src/generation/roleplay-preview.js');
+const { runChatProfile } = await import('../src/generation/service.js');
 const { KEPT_REPLY_ARTIFACT, keepRoleplayReply, preserveInterruptedRoleplayReply, preserveRoleplayWorkflowReply, readWorkflowReplyText, recordWorkflowReplyText } = await import('../src/generation/roleplay-kept-reply.js');
 const { roleplayHash, withRoleplayAccount } = await import('../src/roleplay-store.js');
 const { saveBlockedContinuationProof, verifyBlockedOutputProof } = await import('../src/generation/blocked-output-proof.js');
@@ -38,7 +41,7 @@ const controls = { prompts: [{ identifier: 'main', role: 'system', content: '', 
 prompt_order: [{ character_id: 100001, order: [{ identifier: 'main', enabled: true }, { identifier: 'chatHistory', enabled: true }] }],
 function_calling: true };
 
-function prepared(t, effect = 'append', { assistant = false, pathfinder = false, pathfinderSettings = {}, agents = false, recovery = false, rewrite = true, tracker = false, autoSwipe = false, autoContinue = false, continueTarget = 30, bundledMacros = null, history = 0, qig = null } = {}) {
+function prepared(t, effect = 'append', { assistant = false, pathfinder = false, pathfinderSettings = {}, agents = false, recovery = false, rewrite = true, tracker = false, autoSwipe = false, autoContinue = false, continueTarget = 30, bundledMacros = null, history = 0, qig = null, stream = false } = {}) {
     const f = fixture(t);
     const dirs = f.scope.directories;
     if (qig) {
@@ -91,7 +94,7 @@ function prepared(t, effect = 'append', { assistant = false, pathfinder = false,
         ...(autoSwipe || autoContinue ? { power_user: { ...(autoSwipe ? { auto_swipe: true,
             auto_swipe_minimum_length: 15, auto_swipe_blacklist: ['forbidden'], auto_swipe_blacklist_threshold: 2 } : {}),
         ...(autoContinue ? { auto_continue: { enabled: true, allow_chat_completions: true, target_length: continueTarget } } : {}) } } : {}),
-        oai_settings: { chat_completion_source: 'custom', custom_url: 'http://127.0.0.1:18000/v1', function_calling: true },
+        oai_settings: { chat_completion_source: 'custom', custom_url: 'http://127.0.0.1:18000/v1', function_calling: true, ...(stream ? { stream_openai: true } : {}) },
         extension_settings: { connectionManager: { profiles: [{ id: 'main', api: 'custom', model: 'fixture', preset: 'Main',
             'api-url': 'http://127.0.0.1:18000/v1' }] },
         ...(qig ? { 'quick-image-gen': qig } : {}),
@@ -1193,6 +1196,124 @@ test('a generate_image tool turn shows the picture on the final reply and tells 
     assert.ok(fs.existsSync(path.join(f.dirs.userImages, path.basename(reply.extra.media[0].url))));
     assert.equal(calls.count, 2);
     assert.doesNotMatch(fs.readFileSync(f.f.filename, 'utf8'), /workflow-image-secret/);
+});
+
+test('a server Roleplay workflow with the generate_image tool streams each turn and saves the same reply as JSON', async t => {
+    const event = value => `data: ${JSON.stringify(value)}\n\n`;
+    const picture = { id: 'call-picture', type: 'function', function: { name: 'generate_image',
+        arguments: JSON.stringify({ prompt: 'Nova waving from the observatory' }) } };
+    const toolReply = { choices: [{ index: 0, message: { role: 'assistant', content: 'Let me draw that.', tool_calls: [picture] }, finish_reason: 'tool_calls' }] };
+    const staged = {};
+    for (const stream of [false, true]) await t.test(stream ? 'stream' : 'JSON', async t => {
+        const f = prepared(t, 'append', { stream, qig: { functionTool: true, provider: 'together', togetherKey: 'workflow-image-secret',
+            togetherModel: 'image-model', seed: 3, style: 'none', appendQuality: false, useSTStyle: false, batchCount: 1 } });
+        assert.equal(f.request.stream, stream);
+        updateJob(f.dirs, f.jobId, { state: 'running' });
+        await runRoleplayWorkflowJob(f.context());
+        const requests = [];
+        const frames = [];
+        let sawLiveWords;
+        const liveWords = new Promise(resolve => { sawLiveWords = resolve; });
+        let release;
+        const held = new Promise(resolve => { release = resolve; });
+        const fetchImpl = async (_url, init) => {
+            const body = JSON.parse(init.body);
+            requests.push(body);
+            if (!body.messages.some(message => message.role === 'tool')) {
+                const asked = [event({ choices: [{ index: 0, delta: { content: 'Let me ' } }] }),
+                    event({ choices: [{ index: 0, delta: { content: 'draw that.', tool_calls: [{ index: 0, ...picture, function: { name: picture.function.name, arguments: '{"prompt":"Nova ' } }] } }] }),
+                    event({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: 'waving from the observatory"}' } }] }, finish_reason: 'tool_calls' }] }),
+                    'data: [DONE]\n\n'];
+                if (!stream) return new Response(JSON.stringify(toolReply));
+                // The words pause long enough for the preview to count them before the tool call arrives.
+                return { ok: true, status: 200, statusText: 'OK', body: Readable.from((async function* () {
+                    yield asked[0];
+                    await new Promise(resolve => setTimeout(resolve, 700));
+                    yield* asked.slice(1);
+                })()) };
+            }
+            // The final answer waits so its first words can be read before the provider finishes.
+            return stream ? { ok: true, status: 200, statusText: 'OK', body: Readable.from((async function* () {
+                yield event({ choices: [{ index: 0, delta: { reasoning_content: 'A short thought.' } }] });
+                yield event({ choices: [{ index: 0, delta: { content: 'She waves' } }] });
+                await held;
+                yield event({ choices: [{ index: 0, delta: { content: ' back, grinning.' }, finish_reason: 'stop' }] });
+                yield 'data: [DONE]\n\n';
+            })()) } : new Response(JSON.stringify({ choices: [{ index: 0, message: { content: 'She waves back, grinning.' }, finish_reason: 'stop' }] }));
+        };
+        const runTurn = async turn => {
+            const child = f.childJob(turn);
+            const result = await f.runChild(child, { generate: options => runChatProfile({ ...options, fetch: fetchImpl }) });
+            setJobState(f.dirs, child.id, 'completed');
+            return result;
+        };
+        const unsubscribe = subscribeRoleplayPreview(f.f.scope.owner, f.jobId, value => {
+            frames.push(value);
+            if (value.text === 'She waves') sawLiveWords();
+        });
+        try {
+            await runTurn(0);
+            assert.equal(requests.length, 1);
+            // The tool no longer switches the paid request to a single late answer.
+            assert.equal(requests[0].stream, stream);
+            assert.deepEqual(requests[0].tools.map(tool => tool.function.name), ['generate_image']);
+            const first = f.childJob(0);
+            assert.equal(readArtifact(f.dirs, first.id, 'roleplay-candidate').kind, 'tool-turn');
+            staged[stream] = readArtifact(f.dirs, first.id, 'roleplay-native-tool-calls');
+            const shown = frames.filter(frame => frame.childId === first.id);
+            assert.equal(shown.at(-1).text, '', 'words written beside the tool call are not left on screen');
+            assert.equal(shown.at(-1).reasoning, '');
+            // The counts of words the model wrote beside its tool call do not outlive them.
+            if (stream) {
+                assert.ok(shown.some(frame => frame.token_count > 0), 'the words are counted while they stream');
+                assert.equal(shown.at(-1).token_count, 0);
+                assert.equal(shown.at(-1).reasoning_tokens, 0);
+            }
+            // The preview's first words go out at once; the rest may land inside its 33 ms text interval.
+            if (stream) assert.ok(shown.some(frame => frame.text === 'Let me '), 'the tool turn streams like any other');
+            const waiting = await runRoleplayWorkflowJob(f.context());
+            assert.equal(waiting.waiting, true);
+            const toolJob = getJob(f.dirs, waiting.childJobId);
+            assert.equal(toolJob.type, 'media.image-tool');
+            setJobState(f.dirs, toolJob.id, 'running');
+            await runQuickImageToolJob({ owner: f.f.scope.owner, directories: f.dirs, job: getJob(f.dirs, toolJob.id),
+                signal: new AbortController().signal }, { fetchImpl: async (_url, init) => {
+                assert.match(JSON.parse(init.body).prompt, /Nova waving from the observatory/);
+                return new Response(JSON.stringify({ data: [{ b64_json: png.toString('base64') }] }), { headers: { 'Content-Type': 'application/json' } });
+            } });
+            setJobState(f.dirs, toolJob.id, 'completed');
+            recoverWaitingRoleplayWorkflow({ directories: f.dirs, owner: f.f.scope.owner, job: getJob(f.dirs, f.jobId) });
+            setJobState(f.dirs, f.jobId, 'running');
+            assert.equal((await runRoleplayWorkflowJob(f.context())).waiting, true);
+            assert.deepEqual(readArtifact(f.dirs, f.jobId, 'roleplay-workflow-history:0').history.map(message => message.role), ['assistant', 'tool']);
+            const final = runTurn(1);
+            if (stream) {
+                await Promise.race([liveWords, new Promise((_, reject) => setTimeout(() => reject(
+                    new Error('live words never reached the preview while the provider was still sending')), 20000))]);
+                assert.equal(getJob(f.dirs, f.childJob(1).id).state, 'running');
+            }
+            release();
+            await final;
+            assert.equal(requests.length, 2);
+            assert.equal(requests[1].stream, stream);
+            assert.deepEqual(requests[1].tools.map(tool => tool.function.name), ['generate_image']);
+            assert.ok(requests[1].messages.some(message => message.role === 'tool' && message.tool_call_id === 'call-picture'));
+            assert.equal(JSON.stringify(requests[1].messages).includes('Let me draw that.'), false, 'the discarded words are not sent back');
+            if (stream) assert.ok(frames.some(frame => frame.childId === f.childJob(1).id && frame.text === 'She waves'));
+            const done = await runRoleplayWorkflowJob(f.context());
+            assert.equal(done.result.status, 'completed');
+            const reply = f.records().at(-1);
+            assert.equal(reply.mes, 'She waves back, grinning.');
+            assert.equal(reply.extra.media.length, 1);
+            assert.equal(reply.extra.media[0].source, 'generated');
+            assert.doesNotMatch(fs.readFileSync(f.f.filename, 'utf8'), /Let me draw that\./);
+            assert.equal(frames.at(-1).text, 'She waves back, grinning.');
+        } finally {
+            release();
+            unsubscribe();
+        }
+    });
+    assert.deepEqual(staged.true.calls, staged.false.calls, 'a streamed tool call is staged exactly like a JSON one');
 });
 
 test('a tool turn advances its lineage with the same captured page instruction', async t => {

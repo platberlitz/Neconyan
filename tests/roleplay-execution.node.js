@@ -364,6 +364,73 @@ test('thinking-only provider results are kept once without successful delivery o
     }
 });
 
+test('a server reply that offers the image tool still streams its words and saves one complete reply', async t => {
+    for (const stream of [false, true]) await t.test(stream ? 'stream' : 'JSON', async t => {
+        const f = fixture(t);
+        fs.writeFileSync(path.join(f.scope.directories.root, 'settings.json'), JSON.stringify({ _settingsRevision: 1,
+            main_api: 'openai', active_generation: { api: 'openai', source: 'custom', model: 'fixture' },
+            oai_settings: { chat_completion_source: 'custom', custom_url: 'http://127.0.0.1:6000', custom_model: 'fixture', function_calling: true, show_thoughts: true },
+            power_user: { custom_stopping_strings: '[]' } }));
+        const binding = captureGenerationBinding(f.scope.directories, { kind: 'active' }, { settingsRevision: 1 });
+        const account = { accountId: f.scope.accountId, dataEpoch: f.scope.dataEpoch };
+        const { jobId } = admitRoleplayJob(f.scope, account, { operationKey: 'tooled-stream', effect: 'append',
+            source: captureRoleplaySource(f.scope, { locator: f.locator }),
+            request: { binding, messages: [{ role: 'user', content: 'Hi' }], maxTokens: 32, characterName: 'Nova', stream } });
+        releaseJob(f.scope.directories, jobId);
+        const context = { job: getJob(f.scope.directories, jobId), directories: f.scope.directories, owner: f.scope.owner,
+            signal: new AbortController().signal };
+        const tool = { type: 'function', function: { name: 'generate_image', description: 'Draw a picture.',
+            parameters: { type: 'object', properties: { prompt: { type: 'string' } }, required: ['prompt'] } } };
+        const requests = [];
+        const live = [];
+        const event = value => `data: ${JSON.stringify(value)}\n\n`;
+        const generate = options => {
+            assert.equal(options.stream, stream);
+            return runChatProfile({ ...options, functionTools: [tool], onStream: value => live.push(value.text), fetch: async (_url, init) => {
+                const body = JSON.parse(init.body);
+                requests.push(body);
+                return stream ? { ok: true, status: 200, statusText: 'OK', body: Readable.from([
+                    event({ choices: [{ index: 0, delta: { reasoning_content: 'A thought.' } }] }),
+                    event({ choices: [{ index: 0, delta: { content: 'No picture ' } }] }),
+                    event({ choices: [{ index: 0, delta: { content: 'is needed.' }, finish_reason: 'stop' }] }),
+                    'data: [DONE]\n\n',
+                ]) } : new Response(JSON.stringify({ choices: [{ index: 0, message: { content: 'No picture is needed.',
+                    reasoning_content: 'A thought.' }, finish_reason: 'stop' }] }));
+            } });
+        };
+        await runRoleplayReplyJob(context, { generate });
+        assert.equal(requests[0].stream, stream);
+        assert.deepEqual(requests[0].tools, [tool]);
+        assert.equal(requests[0].tool_choice, 'auto');
+        const saved = readRoleplayChat(f.scope, f.locator).records.at(-1);
+        assert.equal(saved.mes, 'No picture is needed.');
+        assert.equal(saved.extra.reasoning, 'A thought.');
+        assert.deepEqual(live.at(-1), stream ? 'No picture is needed.' : undefined);
+        // A tool call that arrives in pieces is the same reviewable call as a JSON one.
+        live.length = 0;
+        const turn = { choices: [{ index: 0, message: { role: 'assistant', content: '', tool_calls: [{ id: 'call-picture', type: 'function',
+            function: { name: 'generate_image', arguments: JSON.stringify({ prompt: 'Nova waving' }) } }] }, finish_reason: 'tool_calls' }] };
+        const { jobId: pending } = admitRoleplayJob(f.scope, account, { operationKey: 'tooled-turn', effect: 'append',
+            source: captureRoleplaySource(f.scope, { locator: f.locator }),
+            request: { binding, messages: [{ role: 'user', content: 'Hi again' }], maxTokens: 32, characterName: 'Nova', stream } });
+        releaseJob(f.scope.directories, pending);
+        await assert.rejects(runRoleplayReplyJob({ ...context, job: getJob(f.scope.directories, pending) }, { generate: options => runChatProfile({ ...options,
+            functionTools: [tool], fetch: async (_url, init) => {
+                requests.push(JSON.parse(init.body));
+                return stream ? { ok: true, status: 200, statusText: 'OK', body: Readable.from([
+                    event({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'call-picture', type: 'function',
+                        function: { name: 'generate_image', arguments: '{"prompt":"Nova ' } }] } }] }),
+                    event({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: 'waving"}' } }] }, finish_reason: 'tool_calls' }] }),
+                    'data: [DONE]\n\n',
+                ]) } : new Response(JSON.stringify(turn));
+            } }) }), { code: 'ROLEPLAY_TOOLS_PENDING' });
+        assert.equal(readRoleplayChat(f.scope, f.locator).records.length, f.records.length + 1, 'a tool turn outside a workflow writes nothing');
+        await assert.rejects(runRoleplayReplyJob({ ...context, job: getJob(f.scope.directories, pending) }, { generate: async () => {
+            throw new Error('the saved provider result must be reused');
+        } }), { code: 'ROLEPLAY_TOOLS_PENDING' });
+    });
+});
+
 test('a bound reply respects disabled reasoning while retaining the generated text', async t => {
     const { f, context } = accepted(t);
     await runRoleplayReplyJob(context, { generate: async () => ({ text: 'Visible',
