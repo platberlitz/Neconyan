@@ -371,6 +371,11 @@ function codeLine(card) {
     return `A ${card.band} ${card.tags.domain} ${card.kind}${target} at ${card.range === 'any' ? 'any' : card.range} range`;
 }
 
+/** The code-written description of a card, made from its fields alone. */
+export function powerLine(card) {
+    return codeLine(card);
+}
+
 function fromStock(stock, index, source = 'stock') {
     return {
         schema: POWER_SCHEMA,

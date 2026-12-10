@@ -98,7 +98,8 @@ export function legalMoves(battle, actor) {
     return moves;
 }
 
-function moveKey(move) {
+/** A move's stable key, shared with the J15 decision answers. */
+export function moveKey(move) {
     return `${move.type}|${move.powerId ?? ''}|${move.targetId ?? ''}`;
 }
 
@@ -195,17 +196,55 @@ export function scoreMove(battle, actor, move, tierId) {
     return Math.round(score * 100) / 100;
 }
 
+function scoredMoves(battle, actor, tierId) {
+    return legalMoves(battle, actor)
+        .map(move => ({ move, score: scoreMove(battle, actor, move, tierId) }))
+        .sort((a, b) => b.score - a.score || (moveKey(a.move) < moveKey(b.move) ? -1 : 1));
+}
+
+/**
+ * The moves J15 may ask about: the member's top three by the code's own score.
+ * @returns {{move: object, key: string, score: number}[]}
+ */
+export function tacticCandidates(battle, actor, tierId) {
+    return scoredMoves(battle, actor, tierId).slice(0, AI_WEIGHTS.keepTop).map(entry => ({ ...entry, key: moveKey(entry.move) }));
+}
+
+/** The J15 share of a move's score: at most a quarter of the score range (spec 14.12.2). */
+export const TACTIC_SHARE = 0.25;
+
+// Final scores for the top moves when the decision answers fit this member now:
+// the same stance and an answer for every top move. Otherwise null, and the
+// code's score decides alone.
+function tacticScores(scored, top, actor, tactic) {
+    if (!tactic || tactic.stance !== actor.stance || !tactic.scores) return null;
+    const range = scored[0].score - scored[scored.length - 1].score;
+    const finals = [];
+    for (const entry of top) {
+        const jev = tactic.scores[moveKey(entry.move)];
+        if (typeof jev !== 'number' || !Number.isFinite(jev) || jev < 0 || jev > 1) return null;
+        finals.push({ ...entry, final: Math.round((entry.score + TACTIC_SHARE * range * jev) * 100) / 100 });
+    }
+    return finals;
+}
+
 /**
  * Picks the member's move: score every legal move, keep the top three,
  * take the best; equal best scores are split by the seeded ally roll.
+ * A J15 tactic (decision scores for those same three moves, taken while the
+ * player thought) can nudge the order among them, never add a move.
  */
-export function pickMove(battle, actor, ctx) {
-    const moves = legalMoves(battle, actor);
-    if (!moves.length) return { move: { type: 'guard', targetId: actor.id }, score: 0, top: [] };
-    const scored = moves
-        .map(move => ({ move, score: scoreMove(battle, actor, move, ctx.tierId) }))
-        .sort((a, b) => b.score - a.score || (moveKey(a.move) < moveKey(b.move) ? -1 : 1));
+export function pickMove(battle, actor, ctx, tactic = null) {
+    const scored = scoredMoves(battle, actor, ctx.tierId);
+    if (!scored.length) return { move: { type: 'guard', targetId: actor.id }, score: 0, top: [] };
     const top = scored.slice(0, AI_WEIGHTS.keepTop);
+    const nudged = tacticScores(scored, top, actor, tactic);
+    if (nudged) {
+        const high = Math.max(...nudged.map(entry => entry.final));
+        const best = nudged.filter(entry => entry.final === high);
+        const chosen = best.length > 1 ? best[pickIndex(battleRoll(ctx, battle.round, 'ally', `${actor.id}-pick`), best.length)] : best[0];
+        return { move: chosen.move, score: chosen.final, top: top.map(entry => ({ ...entry.move, score: entry.score })), tactic: true };
+    }
     const best = top.filter(entry => entry.score === top[0].score);
     const chosen = best.length > 1 ? best[pickIndex(battleRoll(ctx, battle.round, 'ally', `${actor.id}-pick`), best.length)] : best[0];
     return { move: chosen.move, score: chosen.score, top: top.map(entry => ({ ...entry.move, score: entry.score })) };

@@ -10,7 +10,7 @@ import { applyPreview, event } from './rules/preview.js';
 import { battleSummaryLine } from './rules/battle-flow.js';
 import { choiceCtx, turnRuling } from './rules/turn-machine.js';
 import battleNarrationModule from './modules/battle-narration.js';
-import choicesModule from './modules/choices.js';
+import choicesModule, { composeSet } from './modules/choices.js';
 import epilogueModule from './modules/epilogue.js';
 import narrationModule from './modules/narration.js';
 import openingModule from './modules/opening.js';
@@ -21,7 +21,9 @@ import { baseContext, battleContext, epilogueContext, openingContext, sheetSumma
 import { battleTemplate } from './templates/battle-narration.js';
 import { clampVoiceSheet, PLAIN_VOICE, VOICE_SCHEMA } from './prompts/voice.js';
 import { mergeSoftIntoScene, softScenePatch } from './soft-state.js';
-import { createStepContext, runBkModelStep } from './run-step.js';
+import { createStepContext, runBkModelStep, runBkRewrite } from './run-step.js';
+import { checkNarration, narrationHint, reviewChoices } from './decision-sites.js';
+import { sealChoices } from './rules/fallback-choices.js';
 
 export const ORCHESTRATION_MODES = Object.freeze(['auto', 'swift', 'careful']);
 
@@ -61,6 +63,83 @@ function report(artifact) {
     return { errors: artifact.errors ?? [], advisories: artifact.advisories ?? [] };
 }
 
+function taggedText(lines) {
+    return (lines ?? []).map(line => (line.tag === 'say'
+        ? `@say ${line.speaker} (${line.expression || 'neutral'}): ${line.text}`
+        : `@${line.tag}: ${line.text}`)).join('\n');
+}
+
+function templateArtifact(jobContext, module, ctx, errors) {
+    jobContext.usage.fallbacks += 1;
+    return { value: module.fallback(ctx), source: 'fallback', model: null, errors, advisories: [] };
+}
+
+/**
+ * J3 (plan 6.8.2 and 6.9 Layer B): the decision model checks narration that
+ * passed the code checks. A failed hard question earns one rewrite, which is
+ * checked again; a second failure takes the template. A model that is off,
+ * slow or unsure leaves the code checks alone in charge.
+ */
+async function checkedNarration(jobContext, options, ctx, namespace, artifact) {
+    const { decision, binding, generate } = options;
+    if (!decision || artifact.source === 'fallback') return artifact;
+    const memo = `bk-j3:${namespace}`;
+    if (jobContext.artifacts?.has(memo)) return jobContext.artifacts.get(memo);
+    const save = value => {
+        jobContext.artifacts?.set(memo, value);
+        return value;
+    };
+    const signal = jobContext.signal;
+    const plain = value => narrationModule.toDiff(value, ctx).narration;
+    const first = await checkNarration(decision, ctx, plain(artifact.value), { signal });
+    if (!first.ok) return save(artifact);
+    if (!first.failed.length) return save({ ...artifact, advisories: [...(artifact.advisories ?? []), ...first.advisories] });
+    const errors = first.failed.map(key => `j3:${key}`);
+    const rewrite = await runBkRewrite(jobContext, {
+        module: narrationModule,
+        ctx,
+        binding,
+        generate,
+        namespace,
+        previous: taggedText(artifact.value.lines),
+        hint: narrationHint(first.failed, ctx),
+        tag: 'j3',
+    });
+    if (rewrite.source === 'fallback') return save({ ...rewrite, errors: [...errors, ...rewrite.errors] });
+    const second = await checkNarration(decision, ctx, plain(rewrite.value), { signal });
+    if (second.ok && second.failed.length) {
+        return save(templateArtifact(jobContext, narrationModule, ctx, [...errors, ...second.failed.map(key => `j3:${key}`)]));
+    }
+    return save({ ...rewrite, errors, advisories: [...(rewrite.advisories ?? []), ...(second.ok ? second.advisories : [])] });
+}
+
+/**
+ * J4: the decision model reads the model-written cards of a set that already
+ * passed code validation. A card that cannot be attempted, or a second card
+ * for the same action, is dropped and the set is topped up and sealed again
+ * by code. Null keeps the set as it is.
+ */
+async function reviewedChoices(jobContext, options, ctx, namespace, artifact) {
+    const { decision } = options;
+    const value = artifact.value ?? {};
+    if (!decision || artifact.source === 'fallback' || !(value.modelCount > 0) || !Array.isArray(value.proposals)) return null;
+    const memo = `bk-j4:${namespace}`;
+    if (jobContext.artifacts?.has(memo)) return jobContext.artifacts.get(memo);
+    const save = result => {
+        jobContext.artifacts?.set(memo, result);
+        return result;
+    };
+    const written = value.proposals.slice(0, value.modelCount);
+    const verdict = await reviewChoices(decision, { scene: ctx.history?.scene ?? '', proposals: written }, { signal: jobContext.signal });
+    if (!verdict.ok || !verdict.drop.size) return save(null);
+    const offer = ctx.offer;
+    const kept = written.filter((_proposal, index) => !verdict.drop.has(index));
+    const set = kept.length ? composeSet(kept, offer) : null;
+    if (!set) return save(choicesModule.toDiff(choicesModule.fallback(ctx), ctx));
+    const choices = sealChoices(set.proposals, offer.state, offer.world, offer.seal);
+    return save(choicesModule.toDiff({ choices, source: 'model', modelCount: set.modelCount }, ctx));
+}
+
 /**
  * Narrates one resolved turn. With `offers`, the turn also yields a soft
  * scene diff: from the plan on Careful, from a scene report on Swift.
@@ -78,7 +157,8 @@ async function narrateTurn(jobContext, options, state, data, { offers = false } 
         ctx.plan = plan.value;
         if (offers) soft = scenePlanModule.toDiff(plan.value).soft;
     }
-    const artifact = await runBkModelStep(jobContext, { module: narrationModule, ctx, binding, namespace, generate });
+    const drafted = await runBkModelStep(jobContext, { module: narrationModule, ctx, binding, namespace, generate });
+    const artifact = await checkedNarration(jobContext, options, ctx, namespace, drafted);
     const diff = narrationModule.toDiff(artifact.value, ctx);
     if (offers && !profile.plan) {
         const extractCtx = { ...ctx, narration: diff.narration, bounds };
@@ -101,7 +181,7 @@ async function offerChoices(jobContext, options, state, data) {
     };
     const namespace = `bk:${loaded.campaign.id}:offer-${data.turn}-${data.set}`;
     const artifact = await runBkModelStep(jobContext, { module: choicesModule, ctx, binding, namespace, generate });
-    const diff = choicesModule.toDiff(artifact.value, ctx);
+    const diff = await reviewedChoices(jobContext, options, ctx, namespace, artifact) ?? choicesModule.toDiff(artifact.value, ctx);
     return { ...data, choices: diff.choices, source: diff.source };
 }
 
@@ -179,7 +259,8 @@ async function narrateOpening(jobContext, options, state, data) {
  * the next ordinary set's cards, sealed exactly as the code-made set would be.
  * @param {{loaded: {campaign: object, world: object, state: object, persona?: object},
  *   events: object[], gm?: object, binding?: object|null, generate?: Function|null,
- *   orchestration?: string, jobContext?: object, at?: string, game?: object|null}} options
+ *   orchestration?: string, jobContext?: object, at?: string, game?: object|null, decision?: object|null}} options
+ *   decision: the Decision role (J3 narration check, J4 choice quality); null keeps the code checks alone
  * @returns {Promise<{events: object[], usage: object}>}
  */
 export async function narrateJobEvents(options) {
@@ -192,6 +273,7 @@ export async function narrateJobEvents(options) {
         generate: options.generate ?? null,
         profile: resolveProfile(options.orchestration),
         game: options.game ?? null,
+        decision: options.decision ?? jobContext.decision ?? null,
     };
     if (!settings.binding || typeof settings.generate !== 'function') return { events, usage: jobContext.usage };
     let state = loaded.state;

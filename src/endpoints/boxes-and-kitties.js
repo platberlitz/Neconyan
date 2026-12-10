@@ -7,6 +7,7 @@ import express from 'express';
 import * as bk from '../boxes-and-kitties/service.js';
 import { ARCHETYPES, LENGTHS, TIERS } from '../boxes-and-kitties/rules/tables/v1.js';
 import { TRACKER_VIEWS } from '../boxes-and-kitties/rules/constants.js';
+import { decisionSettingProblem } from '../boxes-and-kitties/decision.js';
 
 export const router = express.Router();
 
@@ -74,6 +75,8 @@ const settingsPatch = closed({
     narrator: { check: value => value === null || narratorShape(value), code: 'bad_narrator' },
     orchestration: { check: value => bk.ORCHESTRATION_MODES.includes(value), code: 'bad_orchestration' },
     spokenLinesWakeLore: { check: value => typeof value === 'boolean' },
+    // The Decision role: { source, presetId, endpoint, model, threshold, profileId }, closed.
+    decision: { check: value => decisionSettingProblem(value) === null, code: 'bad_decision' },
 });
 
 function nested(validator) {
@@ -233,6 +236,8 @@ export const SCHEMAS = Object.freeze({
     sayCheck: closed({
         seq: SEQ,
         say: { required: true, check: value => value === null || typeof value === 'string', code: 'bad_say' },
+        // The card the player has highlighted, so J13 can read the line beside it.
+        choiceId: { check: isString(40), code: 'unknown_choice' },
     }),
     reroll: closed({ seq: SEQ }),
     advance: closed({

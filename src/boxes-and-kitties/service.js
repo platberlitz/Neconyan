@@ -110,6 +110,15 @@ import {
 import { publicDraftView } from './draft-view.js';
 import { createStepContext, runBkModelStep } from './run-step.js';
 import {
+    DECISION_DEFAULTS,
+    DECISION_SOURCES,
+    decisionPresetOptions,
+    decisionSettingProblem,
+    normaliseDecisionSetting,
+    resolveDecision,
+} from './decision.js';
+import { askTactics, checkVoiceSheet, guardSpeech, speechNudge } from './decision-sites.js';
+import {
     IMPORT_MAX_BYTES,
     MAX_USER_SCENARIOS,
     bundledEntry,
@@ -134,7 +143,11 @@ const jobFaults = new Map();
 const processedReports = new WeakSet();
 const accountDirectories = new Map();
 const NARRATION_PASSES = 3;
+// J15 answers asked while the player thinks, one battle round per campaign.
+const tacticJobs = new Map();
+const NO_OVERRIDE = Symbol('no-override');
 let narratorOverride = null;
+let decisionOverride = NO_OVERRIDE;
 let spriteListerOverride = null;
 
 const runner = createJobRunner({ execute: executeJob, onFailure: handleJobFailure });
@@ -285,6 +298,22 @@ async function narratorFor(root) {
     }
 }
 
+/**
+ * The Decision role connection for a job or a check, or null when it is off,
+ * unconfigured or unreadable. Keys are read now and never saved in a job.
+ */
+async function decisionFor(root) {
+    if (decisionOverride !== NO_OVERRIDE) return decisionOverride;
+    const setting = readSettings(root).values?.decision;
+    if (normaliseDecisionSetting(setting).source === 'off') return null;
+    const { decision } = await resolveDecision(accountDirectories.get(root), setting);
+    return decision;
+}
+
+async function stepContext(root, narrator) {
+    return createStepContext({ directories: narrator?.directories ?? null, decision: await decisionFor(root) });
+}
+
 function finishJob(root, id, loaded, world, events, at) {
     let state = loaded.state;
     if (events.length) {
@@ -314,7 +343,7 @@ async function executeJob(job) {
     if (job.kind === 'power-compile') return executePowerCompile(job);
     const { root, id } = job;
     const narrator = await narratorFor(root);
-    const jobContext = createStepContext({ directories: narrator?.directories ?? null });
+    const jobContext = await stepContext(root, narrator);
     for (let pass = 0; pass < NARRATION_PASSES; pass += 1) {
         const prepared = await withLock(campaignLockKey(root, id), () => {
             if (job.abandoned) return null;
@@ -383,7 +412,7 @@ async function executeOpening(job) {
     });
     if (!prepared) return;
     const { loaded, world, game } = prepared;
-    const jobContext = createStepContext({ directories: narrator.directories ?? null });
+    const jobContext = await stepContext(root, narrator);
     await refinePlayerCard(job, narrator, jobContext);
     const narrated = await narrateJobEvents({
         loaded: narrationInput(root, loaded, world),
@@ -434,7 +463,9 @@ function gmLockKey(root) {
 }
 
 // Reads the copied card fields as data and replaces the fallback Voice Sheet.
-// Without a model, or when both attempts fail, the fallback sheet stays.
+// Without a model, or when both attempts fail, the fallback sheet stays. With
+// a Decision role, J9 sends a sheet that talks rules or overrides back to the
+// fallback; string checks alone decide when it cannot answer.
 async function executeGmAdapt(job) {
     const { root, gmId } = job;
     const pack = readGmPack(root, gmId);
@@ -443,14 +474,17 @@ async function executeGmAdapt(job) {
     const narrator = await narratorFor(root);
     let result = { voiceSource: 'fallback' };
     if (source && narrator) {
-        const artifact = await runBkModelStep(createStepContext({ directories: narrator.directories ?? null }), {
+        const jobContext = await stepContext(root, narrator);
+        const artifact = await runBkModelStep(jobContext, {
             module: gmVoiceModule,
             ctx: { card: cardEvidence(source.fields ?? {}), fallback: pack.voiceSheet, name: pack.displayName },
             binding: narrator.binding,
             generate: narrator.generate,
             namespace: `bk-gm:${gmId}`,
         });
-        result = { voiceSheet: gmVoiceModule.toDiff(artifact.value).voiceSheet, voiceSource: artifact.source };
+        const voiceSheet = gmVoiceModule.toDiff(artifact.value).voiceSheet;
+        const safety = artifact.source === 'fallback' ? null : await checkVoiceSheet(jobContext.decision, voiceSheet);
+        result = safety?.ok && safety.unsafe ? { voiceSource: 'fallback' } : { voiceSheet, voiceSource: artifact.source };
     }
     await settleGm(root, gmId, result);
 }
@@ -504,7 +538,7 @@ async function executeWorldgen(job) {
         throw new Error(fault.code);
     }
     const narrator = await narratorFor(job.root);
-    const result = await runWorldgen(createStepContext({ directories: narrator?.directories ?? null }), {
+    const result = await runWorldgen(await stepContext(job.root, narrator), {
         input: job.input,
         binding: narrator?.binding ?? null,
         generate: narrator?.generate ?? null,
@@ -590,7 +624,7 @@ async function executeSurprise(job) {
         throw new Error(fault.code);
     }
     const narrator = await narratorFor(job.root);
-    const jobContext = createStepContext({ directories: narrator?.directories ?? null });
+    const jobContext = await stepContext(job.root, narrator);
     const step = await runBkModelStep(jobContext, {
         module: surpriseModule,
         ctx: { draws: job.draws },
@@ -635,6 +669,7 @@ async function executePowerCompile(job) {
         loreEntries: draft.lore?.entries ?? [],
         narrator,
         namespace: `bk-powers:${job.draftId}:${job.compile}`,
+        decision: await decisionFor(job.root),
     });
     await settlePowers(job, out);
 }
@@ -645,8 +680,10 @@ async function settlePowers(job, out) {
         const draft = readDraft(job.root, job.draftId);
         const powers = draft ? readDraftPowers(job.root, job.draftId) : null;
         if (!powers || powers.jobId !== job.id) return;
+        const kept = { ...powers };
+        delete kept.fits;
         writeDraftPowers(job.root, job.draftId, {
-            ...powers,
+            ...kept,
             status: 'ready',
             jobId: null,
             cards: out.result.cards,
@@ -655,6 +692,8 @@ async function settlePowers(job, out) {
             budget: out.result.budget,
             source: out.source,
             sources: out.sources,
+            // J14's 'Fits the setting' marks, only when the decision model answered.
+            ...(out.fits ? { fits: [...out.fits] } : {}),
             updatedAt: now(),
         });
     });
@@ -741,8 +780,58 @@ async function play(accountRoot, id, command, body) {
         const jobId = ensureJob(root, id, state) ?? runner.liveFor(streamKey(root, id))?.id ?? null;
         const view = viewOf(root, id, { ...loaded, state }, world);
         if (result.events?.length) publish(root, id, { type: 'state', view });
+        prefetchTactics(root, id, state, game.tierId);
         return { result, view, jobId };
     });
+}
+
+/**
+ * J15 while the player thinks: once a battle round is waiting, the decision
+ * model is asked about each member's top three moves for that round. The
+ * answer waits here, capped at its 2 s limit, and counts only for that round.
+ */
+function prefetchTactics(root, id, state, tierId) {
+    const key = streamKey(root, id);
+    const battle = state.mode === 'battle' && state.status === 'active' ? state.battle : null;
+    if (!battle || battle.result) {
+        tacticJobs.delete(key);
+        return;
+    }
+    const current = tacticJobs.get(key);
+    if (current && current.encounterId === battle.encounterId && current.round === battle.round) return;
+    const snapshot = clone(battle);
+    const entry = { encounterId: battle.encounterId, round: battle.round, promise: null };
+    entry.promise = decisionFor(root)
+        .then(decision => (decision ? askTactics(decision, snapshot, { tierId }) : null))
+        .catch(() => null);
+    tacticJobs.set(key, entry);
+}
+
+async function waitForTactics(root, id) {
+    const entry = tacticJobs.get(streamKey(root, id));
+    return entry ? entry.promise : null;
+}
+
+// The spoken line's choice text and scene title for J13, read without a lock.
+function speechContext(root, id, choiceId) {
+    try {
+        const loaded = loadCampaign(root, id);
+        const state = loaded.state;
+        const choice = (state.choices?.offered ?? []).find(entry => entry.id === choiceId)
+            ?? (state.choices?.encounter?.id === choiceId ? state.choices.encounter : null);
+        return { choiceText: choice?.text ?? '', sceneTitle: state.scene?.title ?? '', campaign: loaded.campaign };
+    } catch {
+        return null;
+    }
+}
+
+function guardedLine(say) {
+    try {
+        return checkSay(say).spoken;
+    } catch {
+        // The command refuses a bad line itself, under the lock.
+        return null;
+    }
 }
 
 export async function getCampaign(accountRoot, id) {
@@ -751,13 +840,40 @@ export async function getCampaign(accountRoot, id) {
     return withLock(campaignLockKey(root, id), () => {
         const loaded = openLive(root, id);
         ensureJob(root, id, loaded.state);
+        prefetchTactics(root, id, loaded.state, loaded.campaign.frozen?.tier);
         return viewOf(root, id, loaded);
     });
 }
 
+/**
+ * Locks a choice. With a Decision role, two answers are gathered first, outside
+ * the lock: J13 for the spoken line (the say-check answer when cached, else a
+ * 2.5 s call) and the J15 tactics prefetched for this battle round. Neither can
+ * refuse the choice, and neither reaches a roll, a target or an effect: J13
+ * only labels the line, and J15 only reorders the code's own top three moves.
+ */
 export async function choose(accountRoot, id, body) {
-    const { result, view, jobId } = await play(accountRoot, id, tm.choose, body);
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    const decision = await decisionFor(root);
+    let speechVerdict = null;
+    let tactics = null;
+    let speechVoice = null;
+    if (decision) {
+        const spoken = guardedLine(body.say);
+        const context = spoken ? speechContext(root, id, body.choiceId) : null;
+        speechVoice = context ? gmVoiceFor(context.campaign).voiceSheet : null;
+        [speechVerdict, tactics] = await Promise.all([
+            context ? guardSpeech(decision, { spoken, choiceText: context.choiceText, sceneTitle: context.sceneTitle, limit: 'choose' }) : null,
+            waitForTactics(root, id),
+        ]);
+    }
+    const command = (state, game, input) => tm.choose(state, { ...game, speechVerdict, tactics }, input);
+    const { result, view, jobId } = await play(accountRoot, id, command, body);
     const extra = result.battle ? { battle: result.battle } : {};
+    if (!result.duplicate && speechVerdict?.status === 'flagged') {
+        extra.speechWarning = { code: 'say_flagged', flags: [...speechVerdict.flags], nudge: speechNudge(speechVoice, speechVerdict.spoken) };
+    }
     return { status: 202, body: { seq: view.state.seq, ruling: result.ruling, duplicate: Boolean(result.duplicate), ...extra, state: view.state, jobId } };
 }
 
@@ -822,11 +938,13 @@ export async function setTable(accountRoot, id, body) {
     return { status: 200, body: { seq: view.state.seq, state: view.state } };
 }
 
-// Checks a spoken line before the player taps a card. Writes nothing.
+// Checks a spoken line before the player taps a card. Writes nothing and locks
+// nothing. With a Decision role, J13 (3 s limit) may flag the line: the reply
+// then carries a warning and the GM's nudge, and the line can still be sent.
 export async function sayCheck(accountRoot, id, body) {
     assertCampaignId(id);
     const root = await ready(accountRoot);
-    return withLock(campaignLockKey(root, id), () => {
+    const checked = await withLock(campaignLockKey(root, id), () => {
         const loaded = openLive(root, id);
         const state = loaded.state;
         try {
@@ -836,12 +954,23 @@ export async function sayCheck(accountRoot, id, body) {
         } catch (error) {
             throw staleState(error, root, id, loaded);
         }
-        const { spoken, speechGuard } = checkSay(body.say);
-        return {
-            status: 200,
-            body: { ok: true, flags: speechGuard?.flags ?? [], nudge: null, spoken, speechGuard, maxChars: SPEECH_MAX_CHARS },
-        };
+        const choice = body.choiceId ? (state.choices?.offered ?? []).find(entry => entry.id === body.choiceId)
+            ?? (state.choices?.encounter?.id === body.choiceId ? state.choices.encounter : null) : null;
+        return { ...checkSay(body.say), choiceText: choice?.text ?? '', sceneTitle: state.scene?.title ?? '', campaign: loaded.campaign };
     });
+    const { spoken } = checked;
+    let speechGuard = checked.speechGuard;
+    let nudge = null;
+    if (spoken) {
+        const verdict = await guardSpeech(await decisionFor(root), { spoken, choiceText: checked.choiceText, sceneTitle: checked.sceneTitle, limit: 'sayCheck' });
+        speechGuard = { status: verdict.status, flags: verdict.flags };
+        if (verdict.status === 'flagged') nudge = speechNudge(gmVoiceFor(checked.campaign).voiceSheet, spoken);
+    }
+    const warning = speechGuard?.status === 'flagged' ? 'say_flagged' : null;
+    return {
+        status: 200,
+        body: { ok: true, flags: speechGuard?.flags ?? [], nudge, warning, spoken, speechGuard, maxChars: SPEECH_MAX_CHARS },
+    };
 }
 
 export async function campaignTurns(accountRoot, id, { before = null, limit = 20 } = {}) {
@@ -1486,6 +1615,7 @@ function powersView(draft, powers) {
         source: powers?.source ?? null,
         genreId,
         stock: genreId ? stockOptions(genreId) : [],
+        ...(Array.isArray(powers?.fits) ? { fits: powers.fits.filter(id => (powers.cards ?? []).some(card => card.id === id)) } : {}),
     };
 }
 
@@ -1837,6 +1967,7 @@ export function rules() {
         bands: RULES_TABLES.BANDS,
         statuses: RULES_TABLES.STATUSES,
         jobAttempts: JOB_ATTEMPTS,
+        decision: { sources: [...DECISION_SOURCES], presets: decisionPresetOptions() },
     };
 }
 
@@ -1847,6 +1978,7 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     narrator: null,
     orchestration: 'auto',
     spokenLinesWakeLore: true,
+    decision: DECISION_DEFAULTS,
 });
 export { ORCHESTRATION_MODES };
 
@@ -1856,7 +1988,8 @@ function readSettings(root) {
 }
 
 function settingsView(settings) {
-    return { revision: settings.revision, values: { ...SETTINGS_DEFAULTS, ...settings.values }, ui: safeUi(settings.ui) };
+    const values = { ...SETTINGS_DEFAULTS, ...settings.values };
+    return { revision: settings.revision, values: { ...values, decision: normaliseDecisionSetting(values.decision) }, ui: safeUi(settings.ui) };
 }
 
 export async function getSettings(accountRoot) {
@@ -1881,9 +2014,16 @@ async function writeSettings(accountRoot, revision, change) {
 }
 
 export async function putSettings(accountRoot, body) {
+    const patch = { ...body.patch };
+    if (patch.decision !== undefined) {
+        const problem = decisionSettingProblem(patch.decision);
+        if (problem) throw new StoreError(400, problem, 'That Decision role setting is not valid.');
+        // The whole role is saved at once, every key present.
+        patch.decision = normaliseDecisionSetting(patch.decision);
+    }
     return writeSettings(accountRoot, body.revision, settings => ({
         ...settings,
-        values: { ...SETTINGS_DEFAULTS, ...settings.values, ...body.patch },
+        values: { ...SETTINGS_DEFAULTS, ...settings.values, ...patch },
     }));
 }
 
@@ -2143,6 +2283,14 @@ export const testing = Object.freeze({
     setSpriteLister(lister) {
         spriteListerOverride = lister;
     },
+    // Uses this Decision role connection (createDecision) or null for off; undefined restores settings.
+    setDecision(decision) {
+        decisionOverride = decision === undefined ? NO_OVERRIDE : decision;
+    },
+    // The J15 answer waiting for a campaign's current battle round, if any.
+    tactics(accountRoot, id) {
+        return waitForTactics(rootFor(accountRoot), id);
+    },
     idle() {
         return runner.idle();
     },
@@ -2151,5 +2299,6 @@ export const testing = Object.freeze({
         runner.reset();
         resetRecoveryMemo();
         jobFaults.clear();
+        tacticJobs.clear();
     },
 });

@@ -54,7 +54,7 @@ function seal(className, iconName, text, label) {
     ]);
 }
 
-function powerSeals(card) {
+function powerSeals(card, fits = false) {
     const cost = Number(card.cost) || 0;
     const cooldown = Number(card.cooldown) || 0;
     return h('div', { class: 'bk-power-seals' }, [
@@ -62,6 +62,7 @@ function powerSeals(card) {
         seal('bk-power-cooldown', 'fa-hourglass-half', String(cooldown), cooldown === 1 ? 'Rests for 1 round' : `Rests for ${cooldown} rounds`),
         seal('bk-power-band', null, BAND_LABELS[card.band] || 'Solid', `Strength: ${BAND_LABELS[card.band] || 'Solid'}`),
         card.drawback?.kind ? seal('bk-power-drawback', 'fa-triangle-exclamation', card.drawback.kind, `Drawback: ${card.drawback.kind}`) : null,
+        fits ? seal('bk-power-fits', 'fa-check', 'Fits the setting', 'The decision model found this power fits the setting and its lore') : null,
     ]);
 }
 
@@ -182,7 +183,7 @@ export function createPowersPanel({ api, kittyless = false, context }) {
         return h('li', { class: 'bk-power', dataset: { bkKind: card.kind || 'attack', bkPower: card.id } }, [
             h('div', { class: 'bk-power-top' }, [
                 h('h3', { class: 'bk-power-name', text: card.name, 'data-i18n-ignore': card.source === 'stock' ? null : 'true' }),
-                powerSeals(card),
+                powerSeals(card, Array.isArray(view?.fits) && view.fits.includes(card.id)),
             ]),
             h('p', { class: 'bk-power-meta', text: cardMeta(card) }),
             card.description ? h('p', { class: 'bk-power-text', text: card.description, 'data-i18n-ignore': 'true' }) : null,

@@ -386,7 +386,8 @@ export default Object.freeze({
         const set = composeSet(proposals, offer);
         if (!set) return { ok: false, value: null, errors: ['set-invalid', ...new Set(errors)] };
         const choices = sealChoices(set.proposals, offer.state, offer.world, offer.seal);
-        return { ok: true, value: { choices, source: 'model', modelCount: set.modelCount }, errors: [], advisories };
+        // The proposals stay beside the sealed cards so J4 can drop one and seal the set again.
+        return { ok: true, value: { choices, source: 'model', modelCount: set.modelCount, proposals: set.proposals }, errors: [], advisories };
     },
     repairHint(errors) {
         const list = Array.isArray(errors) ? errors : [];

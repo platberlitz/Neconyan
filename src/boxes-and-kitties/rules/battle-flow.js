@@ -179,6 +179,12 @@ function pcRuling(state, choice, res, effects) {
     };
 }
 
+// J15 answers count only for the round they were asked about.
+function tacticsFor(battle, tactics) {
+    if (!tactics || tactics.encounterId !== battle.encounterId || tactics.round !== battle.round) return null;
+    return tactics.members ?? null;
+}
+
 /**
  * Resolves one battle round from the chosen card (spec 14.4). The spoken line
  * is recorded but never read by the maths (INV-19).
@@ -191,6 +197,7 @@ export function battleRound(state, game, choice, say, stances) {
         tierId: game.tierId,
         stances,
         ctx: rollCtx(state, game),
+        tactics: tacticsFor(battle, game.tactics),
     });
     const pool = poolEffects(state, res.pc);
     const effects = [...pool.effects];

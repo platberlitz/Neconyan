@@ -172,6 +172,31 @@ for (const device of ['phone', 'desktop']) {
     });
 }
 
+test('the Decision checks picker is off by default, saves a preset and fits a phone', async ({ app }, info) => {
+    test.setTimeout(180000);
+    const { page } = await openAccount(app, { phone: true });
+    await openMode(page);
+    await press(page, page.locator(`${ROOT} .bk-hall .bk-studio-open`), true);
+    await expect(page.locator(`${ROOT} .bk-studio`)).toBeVisible({ timeout: 30000 });
+    const picker = page.locator(`${ROOT} .bk-studio-field[data-bk-field='checks.decision'] select`);
+    await expect(picker).toHaveValue('off');
+    await expect(picker.locator('option[value="mewmory"]')).toHaveCount(1);
+    await expect(picker.locator('option[value="preset:nanogpt-kev-9b"]')).toHaveCount(1);
+    await picker.selectOption('preset:nanogpt-kev-9b');
+    await expect(page.locator(`${ROOT} .bk-studio-status`)).toContainText('Decision checks now use');
+    const preset = { source: 'preset', presetId: 'nanogpt-kev-9b', endpoint: '', model: '', threshold: null, profileId: '' };
+    await expect.poll(async () => (await savedLook(page)).values.decision).toEqual(preset);
+    const box = await picker.evaluate(node => {
+        const rect = node.getBoundingClientRect();
+        return { inside: rect.left >= 0 && rect.right <= window.innerWidth, tall: rect.height >= 44 };
+    });
+    expect(box).toEqual({ inside: true, tall: true });
+    await picker.scrollIntoViewIfNeeded();
+    await screenshot(page, info, 'phone-studio-decision');
+    await picker.selectOption('off');
+    await expect.poll(async () => (await savedLook(page)).values.decision.source).toBe('off');
+});
+
 test('a customised look is named, resettable and shows the Second Winds in a row', async ({ app }, info) => {
     test.setTimeout(240000);
     const { page } = await openAccount(app, { phone: false });

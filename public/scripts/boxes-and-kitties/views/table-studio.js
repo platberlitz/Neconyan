@@ -149,6 +149,7 @@ export async function renderTableStudio({ api, look, perf = 'full', kittyless = 
     let profiles = [];
     let saveTimer = 0;
     let saving = Promise.resolve();
+    let decisionRules = null;
 
     const status = h('p', { class: 'bk-quiet bk-studio-status', role: 'status', 'aria-live': 'polite' });
     const lookName = h('strong', { class: 'bk-studio-look-name' });
@@ -290,6 +291,60 @@ export async function renderTableStudio({ api, look, perf = 'full', kittyless = 
         ]);
     }
 
+    async function setDecision(decision, done) {
+        await flush();
+        try {
+            look.adopt(await api.putSettings(look.get().revision, { decision }));
+            say(done);
+        } catch (error) {
+            if (error?.name === 'AbortError') return;
+            if (error?.code === 'settings_conflict' && error.data?.settings) {
+                look.adopt(error.data.settings);
+                say('Your settings changed on another device. Showing the latest.');
+            } else {
+                say(error?.message || 'That setting could not be saved.');
+            }
+        }
+        groupSections();
+    }
+
+    // The Decision role (plan 6.8): off, Mewmory's decision model, or a preset.
+    // A custom endpoint is set through the settings route and only shown here.
+    function decisionField() {
+        const saved = look.get().values?.decision || { source: 'off' };
+        const presets = Array.isArray(decisionRules?.presets) ? decisionRules.presets : [];
+        const current = saved.source === 'preset' ? `preset:${saved.presetId}` : saved.source === 'mewmory' ? 'mewmory' : 'off';
+        const option = (value, text) => h('option', { value, text, selected: value === current });
+        const families = [...new Set(presets.map(preset => preset.family))];
+        const select = h('select', {
+            id: 'bk-studio-decision',
+            class: 'text_pole bk-input bk-studio-decision',
+            onchange: event => {
+                const value = event.target.value;
+                const presetId = value.startsWith('preset:') ? value.slice('preset:'.length) : '';
+                if (value === 'off') {
+                    void setDecision({ source: 'off' }, 'Decision checks are off.');
+                } else if (value === 'mewmory') {
+                    void setDecision({ source: 'mewmory' }, 'Decision checks now use the Mewmory decision model.');
+                } else if (presetId && presetId !== 'custom') {
+                    const label = presets.find(preset => preset.id === presetId)?.label || presetId;
+                    void setDecision({ source: 'preset', presetId }, `Decision checks now use ${label}.`);
+                }
+            },
+        }, [
+            option('off', 'Off'),
+            option('mewmory', 'Use the Mewmory decision model'),
+            saved.source === 'preset' && saved.presetId === 'custom' ? option('preset:custom', 'Custom endpoint') : null,
+            ...families.map(family => h('optgroup', { label: family, 'data-i18n-ignore': 'true' },
+                presets.filter(preset => preset.family === family).map(preset => option(`preset:${preset.id}`, preset.label)))),
+        ].filter(Boolean));
+        return h('div', { class: 'bk-studio-field', dataset: { bkField: 'checks.decision', bkCapped: 'false' } }, [
+            h('label', { class: 'bk-studio-label', for: 'bk-studio-decision', text: 'Decision checks' }),
+            select,
+            h('p', { class: 'bk-quiet bk-studio-note', text: 'A yes-or-no model checks the story, the cards, spoken lines, powers and party tactics. It never touches a roll, and the table plays the same without it.' }),
+        ]);
+    }
+
     async function leave() {
         await flush();
         actions.back?.();
@@ -413,6 +468,7 @@ export async function renderTableStudio({ api, look, perf = 'full', kittyless = 
                 h('div', { class: 'bk-studio-fields' }, [
                     ...Object.entries(UI_FIELDS[group]).map(([key, rule]) => field(group, key, rule, values[group][key], capped)),
                     group === 'plaques' ? loreField() : null,
+                    group === 'plaques' ? decisionField() : null,
                 ].filter(Boolean)),
             ]));
         }
@@ -583,7 +639,10 @@ export async function renderTableStudio({ api, look, perf = 'full', kittyless = 
     }
 
     signal?.addEventListener('abort', () => window.clearTimeout(saveTimer), { once: true });
-    await loadProfiles();
+    [decisionRules] = await Promise.all([
+        Promise.resolve(api.rules?.()).then(rules => rules?.decision ?? null).catch(() => null),
+        loadProfiles(),
+    ]);
     render();
     if (perf === 'lite' && ui.preset === 'storybook-folio' && !isCustomised(ui)) {
         say(`This device runs Boxes & Kitties in Lite. ${PRESET_LABELS['tactical-minimal']} is the lightest look.`);

@@ -1282,7 +1282,8 @@ export function finishBattle(battle, { result, noCost = false, holds = null, obj
 // ---------------------------------------------------------------- round
 
 /**
- * Resolves one round. input: { card, sheet, tierId, ctx: { seed, campaignId, turn } }.
+ * Resolves one round. input: { card, sheet, tierId, ctx: { seed, campaignId, turn }, tactics? }.
+ * tactics (J15, optional) maps a member id to decision scores for its top moves.
  * Returns { battle, log, report, reportHash, narration, end }.
  */
 export function resolveRound(previous, input) {
@@ -1306,7 +1307,7 @@ export function resolveRound(previous, input) {
     if (!end) {
         const plans = new Map();
         for (const member of standingSide(battle, 'party').filter(actor => actor.kind === 'member')) {
-            plans.set(member.id, { ...pickMove(battle, member, ctx).move });
+            plans.set(member.id, { ...pickMove(battle, member, ctx, input.tactics?.[member.id] ?? null).move });
         }
         guardPhase(battle, plans, card, log, run);
         const pcActs = !['defend', 'coordinate', 'retreat'].includes(card.type);

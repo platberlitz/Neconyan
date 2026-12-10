@@ -197,7 +197,7 @@ export function turnRuling(state) {
  * @returns {{duplicate: boolean, events: object[], ruling: object, after: object}}
  */
 export function choose(state, game, body = {}) {
-    const say = checkSay(body.say);
+    const say = checkSay(body.say, game.speechVerdict ?? null);
     if (state.current && state.current.turn === state.turn && state.current.choiceId) {
         if (state.current.choiceId === body.choiceId) {
             return { duplicate: true, events: [], ruling: rulingFrom(state.current, lockedChoice(state)), after: state };

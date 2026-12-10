@@ -317,6 +317,23 @@ function tagList(text) {
     return String(text ?? '').split(/[,;/]|\band\b/).map(entry => entry.trim().toLowerCase()).filter(entry => entry && entry !== 'none' && entry !== '-');
 }
 
+/** Tags a foe may carry, before any grounding: known, unique, at most four for J16 to judge. */
+export function candidateTags(list, { max = 4, exclude = [] } = {}) {
+    const kept = [];
+    for (const raw of list) {
+        const tag = String(raw ?? '').trim().toLowerCase();
+        if (!FOE_TAGS.includes(tag) || kept.includes(tag) || exclude.includes(tag)) continue;
+        kept.push(tag);
+        if (kept.length === max) break;
+    }
+    return kept;
+}
+
+/** The world's own words a weakness may be grounded in (the J16 lore snapshot). */
+export function worldLoreText(skeleton) {
+    return loreTextOf(skeleton);
+}
+
 function loreTextOf(skeleton) {
     const pub = skeleton.public ?? {};
     return [skeleton.genreLabel, skeleton.tone, pub.setting, pub.pitch, pub.objective, skeleton.ctx?.premise?.threat, skeleton.digest].filter(Boolean).join(' ');
@@ -376,7 +393,9 @@ export const worldBestiaryModule = linePart('bestiary', {
             if (!look) errors.push(`foe.${index + 1}:look`);
             const weak = groundedTags(tagList(row.weak), lore);
             const resist = groundedTags(tagList(row.resist), lore, { exclude: weak });
-            return { look, weak, resist };
+            // The keyword-grounded tags stand unless J16 judges the proposed ones.
+            const proposed = { weak: candidateTags(tagList(row.weak)), resist: candidateTags(tagList(row.resist)) };
+            return { look, weak, resist, proposed };
         });
         return errors.length ? null : { bestiary };
     },

@@ -417,6 +417,36 @@ test('settings are revision guarded', async t => {
     assert.equal(conflict.data.error, 'settings_conflict');
 });
 
+test('the Decision role setting is a closed shape, off by default', async t => {
+    const server = await startServer(t);
+    const first = await call(server.url, 'GET', '/settings');
+    assert.deepEqual(first.data.values.decision, { source: 'off', presetId: '', endpoint: '', model: '', threshold: null, profileId: '' });
+    const rules = await call(server.url, 'GET', '/rules');
+    assert.deepEqual(rules.data.decision.sources, ['off', 'mewmory', 'preset']);
+    assert.ok(rules.data.decision.presets.some(preset => preset.id === 'nanogpt-jev-latest'));
+    assert.ok(rules.data.decision.presets.every(preset => Object.keys(preset).sort().join(',') === 'family,id,label'), 'no endpoint or model leaves the server');
+    const refused = [
+        { source: 'on' },
+        { source: 'preset' },
+        { source: 'preset', presetId: 'no-such-preset' },
+        { source: 'preset', presetId: 'custom', endpoint: 'https://user:pass@decision.test/v1', model: 'jev' },
+        { source: 'preset', presetId: 'custom', endpoint: 'ftp://decision.test/v1', model: 'jev' },
+        { source: 'preset', presetId: 'custom', endpoint: 'https://decision.test/v1' },
+        { source: 'off', threshold: 2 },
+        { source: 'off', profileId: '../secrets' },
+        { source: 'off', key: 'sk-secret' },
+        'off',
+    ];
+    for (const decision of refused) {
+        const result = await call(server.url, 'PUT', '/settings', { revision: first.data.revision, patch: { decision } });
+        assert.equal(result.status, 400, JSON.stringify(decision));
+        assert.equal(result.data.error, 'bad_decision', JSON.stringify(decision));
+    }
+    const saved = await call(server.url, 'PUT', '/settings', { revision: first.data.revision, patch: { decision: { source: 'preset', presetId: 'nanogpt-kev-9b', threshold: 0.6 } } });
+    assert.equal(saved.status, 200, JSON.stringify(saved.data));
+    assert.deepEqual(saved.data.values.decision, { source: 'preset', presetId: 'nanogpt-kev-9b', endpoint: '', model: '', threshold: 0.6, profileId: '' });
+});
+
 test('the stream sends the saved state first and the narrated turn after a choice', async t => {
     const server = await startServer(t);
     const created = await begin(server);

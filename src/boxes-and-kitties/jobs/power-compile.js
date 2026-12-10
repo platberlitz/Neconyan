@@ -7,7 +7,19 @@ import { powerDigest } from '../lore.js';
 import powerDraftModule from '../modules/power-draft.js';
 import { sanitiseText } from '../prompts/sanitise.js';
 import { POWER_TEXT_MAX, readPowerText } from '../rules/power-reader.js';
-import { DOMAINS, budgetFor, clampPowerSheet, domainsFor, isPromptLike, mapDomain } from '../rules/powers.js';
+import {
+    DOMAINS,
+    budgetFor,
+    clampPowerSheet,
+    domainsFor,
+    isPromptLike,
+    mapDomain,
+    powerLine,
+    sheetPoints,
+    stockOptions,
+    swapPower,
+} from '../rules/powers.js';
+import { groundPowers } from '../decision-sites.js';
 import { createStepContext, runBkModelStep } from '../run-step.js';
 
 export const POWER_COMPILE_LIMIT = 8;
@@ -47,8 +59,9 @@ export function allowedDomainsFor(scenario, genreId, loreDomains = []) {
 }
 
 /**
- * Runs the compile pipeline once.
- * @returns {Promise<{result: {cards, notes, points, budget}, source: 'model'|'code'|'fit', sources: object}>}
+ * Runs the compile pipeline once. With a Decision role, J14 checks the
+ * clamped cards and `fits` lists the ids that earned 'Fits the setting'.
+ * @returns {Promise<{result: {cards, notes, points, budget}, source: 'model'|'code'|'fit', sources: object, fits?: string[]}>}
  */
 export async function compilePowerSheet({
     typed = '',
@@ -62,6 +75,7 @@ export async function compilePowerSheet({
     narrator = null,
     namespace = 'bk-power-draft',
     countTokens = null,
+    decision = null,
 }) {
     const budget = budgetFor(tierId);
     const text = fit ? '' : cleanTyped(typed).slice(0, POWER_TEXT_MAX);
@@ -104,13 +118,93 @@ export async function compilePowerSheet({
         seed,
         hints,
     };
-    const step = await runBkModelStep(createStepContext({ directories: narrator?.directories ?? null }), {
+    const jobContext = createStepContext({ directories: narrator?.directories ?? null });
+    const step = await runBkModelStep(jobContext, {
         module: powerDraftModule,
         ctx,
         binding: narrator?.binding ?? null,
         generate: narrator?.generate ?? null,
         namespace,
     });
-    const result = clampPowerSheet(step.value, budget, { genreId, allowedDomains: allowed, seed, hints });
-    return { result, source: step.source === 'fallback' ? 'code' : 'model', sources };
+    const clampOptions = { genreId, allowedDomains: allowed, seed, hints };
+    const result = clampPowerSheet(step.value, budget, clampOptions);
+    const source = step.source === 'fallback' ? 'code' : 'model';
+    if (!decision) return { result, source, sources };
+    const grounded = await groundSheet({ decision, result, ctx, scenario, narrator, jobContext, namespace, budget, clampOptions, genreId });
+    return { result: grounded.result, source, sources, ...(grounded.fits ? { fits: grounded.fits } : {}) };
+}
+
+export const GROUNDING_NOTES = Object.freeze({
+    overclaim: 'Description rewritten to match what the card does',
+    taboo: 'Swapped for a power of this setting: the drafted one broke its limits',
+});
+
+function settingText(scenario) {
+    return [scenario?.title, scenario?.pitch, scenario?.premise?.setting].filter(Boolean).join(' ');
+}
+
+/**
+ * J14 power_grounding, after the clamp (spec 14.10.3 stage P4). A card that
+ * breaks a stated limit is redrafted once, then swapped for a stock power;
+ * a description that promises more than its card is rewritten from the card's
+ * fields; a grounded card earns the 'Fits the setting' mark. The clamp has
+ * already settled every number, and the sheet stays inside the budget.
+ * Without an answer the clamped sheet stays exactly as it was.
+ */
+async function groundSheet({ decision, result, ctx, scenario, narrator, jobContext, namespace, budget, clampOptions, genreId }) {
+    const ask = cards => groundPowers(decision, {
+        cards,
+        loreText: ctx.lore.text,
+        allowedDomains: ctx.allowedDomains,
+        setting: settingText(scenario),
+        powerNote: ctx.powerNote,
+        signal: jobContext.signal,
+    });
+    let sheet = result;
+    let verdict = await ask(sheet.cards);
+    if (!verdict.ok) return { result, fits: null };
+    if (verdict.taboo.size && narrator?.binding && typeof narrator.generate === 'function') {
+        const names = sheet.cards.filter(card => verdict.taboo.has(card.id)).map(card => card.name);
+        const note = `These powers break the limits of this setting; draft replacements that keep to the lore: ${names.join(', ')}.`;
+        const step = await runBkModelStep(jobContext, {
+            module: powerDraftModule,
+            ctx: { ...ctx, powerNote: [ctx.powerNote, note].filter(Boolean).join('\n') },
+            binding: narrator.binding,
+            generate: narrator.generate,
+            namespace: `${namespace}:j14`,
+        });
+        if (step.source !== 'fallback') {
+            const redrafted = clampPowerSheet(step.value, budget, clampOptions);
+            const again = await ask(redrafted.cards);
+            if (again.ok) {
+                sheet = redrafted;
+                verdict = again;
+            }
+        }
+    }
+    let cards = sheet.cards.map(card => {
+        if (!verdict.overclaim.has(card.id)) return card;
+        const notes = card.clampNotes.includes(GROUNDING_NOTES.overclaim) ? card.clampNotes : [...card.clampNotes, GROUNDING_NOTES.overclaim];
+        return { ...card, description: powerLine(card), clampNotes: notes };
+    });
+    const groundedNames = new Set(cards.filter(card => verdict.grounded.has(card.id)).map(card => card.name));
+    for (const id of verdict.taboo) {
+        const out = cards.find(card => card.id === id);
+        if (!out) continue;
+        let swapped = null;
+        for (const option of stockOptions(genreId)) {
+            const attempt = swapPower(cards, { out: out.id, in: option.name }, budget, genreId);
+            if (attempt.ok) {
+                swapped = { cards: attempt.cards, name: option.name };
+                break;
+            }
+        }
+        if (swapped) {
+            cards = swapped.cards.map(card => (card.name === swapped.name ? { ...card, clampNotes: [GROUNDING_NOTES.taboo] } : card));
+        } else {
+            cards = cards.filter(card => card.id !== out.id);
+        }
+    }
+    const fits = cards.filter(card => card.source !== 'stock' && groundedNames.has(card.name)).map(card => card.id);
+    return { result: { ...sheet, cards, points: sheetPoints(cards) }, fits };
 }

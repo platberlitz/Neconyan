@@ -5,10 +5,12 @@
 
 const REFUSAL = /^\s*(?:I'm sorry|I am sorry|I can(?:not|'t) (?:help|continue|write|do that)|As an AI\b)/i;
 
-export function createStepContext({ directories = null, signal = null, artifacts = new Map(), usage = null } = {}) {
+export function createStepContext({ directories = null, signal = null, artifacts = new Map(), usage = null, decision = null } = {}) {
     return {
         directories,
         signal,
+        // The Decision role connection (decision.js), or null when it is off.
+        decision,
         artifacts,
         usage: usage ?? { requests: 0, repairs: 0, fallbacks: 0, tokensIn: 0, tokensOut: 0 },
     };
@@ -70,6 +72,53 @@ function check(module, text, ctx) {
 function withoutPrefill(messages) {
     const last = messages[messages.length - 1];
     return last?.role === 'assistant' ? messages.slice(0, -1) : messages;
+}
+
+/**
+ * One rewrite of a value that passed the code checks but failed a later
+ * check (the J3 narration check): the model sees its own reply and the hint,
+ * and the rewrite is checked by the module again. The module's fallback
+ * comes back when the rewrite cannot be used.
+ * @param {{module: object, ctx: object, binding?: object|null, namespace: string, generate?: Function|null,
+ *   previous: string, hint: string, tag?: string}} step
+ * @returns {Promise<{value: object, source: 'repair'|'fallback', model: string|null, errors: string[], advisories: string[]}>}
+ */
+export async function runBkRewrite(jobContext, { module, ctx, binding = null, namespace, generate = null, previous, hint, tag = 'rewrite' }) {
+    const key = `bk-step:${namespace}:${module.id}:${tag}`;
+    if (jobContext.artifacts?.has(key)) return jobContext.artifacts.get(key);
+    const save = artifact => {
+        jobContext.artifacts?.set(key, artifact);
+        return artifact;
+    };
+    const fallback = errors => {
+        jobContext.usage.fallbacks += 1;
+        return save({ value: module.fallback(ctx), source: 'fallback', model: null, errors, advisories: [] });
+    };
+    if (!binding || typeof generate !== 'function') return fallback(['no-model']);
+    let built;
+    try {
+        built = module.buildMessages(ctx);
+    } catch (error) {
+        return fallback([error?.code ?? 'prompt']);
+    }
+    jobContext.usage.repairs += 1;
+    const messages = [
+        ...withoutPrefill(built.messages),
+        { role: 'assistant', content: String(previous ?? '').slice(0, 4000) },
+        { role: 'user', content: hint },
+        ...(built.prefill ? [{ role: 'assistant', content: built.prefill }] : []),
+    ];
+    let reply;
+    try {
+        reply = await callModel(jobContext, { generate, binding, messages, maxTokens: module.maxTokens, stepNamespace: `${namespace}:${module.id}:${tag}` });
+    } catch (error) {
+        if (isAbort(error, jobContext.signal)) throw error;
+        return fallback(['provider']);
+    }
+    if (reply.failed) return fallback(['empty']);
+    const verdict = check(module, reply.text, ctx);
+    if (!verdict.ok) return fallback(verdict.errors);
+    return save({ value: verdict.value, source: 'repair', model: reply.model, errors: [], advisories: verdict.advisories });
 }
 
 /**

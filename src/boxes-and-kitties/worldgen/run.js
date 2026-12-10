@@ -11,7 +11,9 @@ import {
     isStockValue,
     worldCastModule,
     worldCoreModule,
+    worldLoreText,
 } from '../modules/worldgen.js';
+import { checkWeaknesses, checkWorldFit } from '../decision-sites.js';
 import { checkWorld } from './checks.js';
 import {
     assembleWorld,
@@ -160,6 +162,53 @@ export function applyParts(skeleton, values) {
 }
 
 /**
+ * J16 lore_weakness: with a decision model, the bestiary's proposed weak and
+ * resist tags are judged against the world's own words instead of keywords.
+ * Unsupported tags are dropped; without an answer the keyword tags stand.
+ */
+async function groundBestiary(decision, skeleton, values, signal) {
+    if (isStockValue(values.bestiary) || !Array.isArray(values.bestiary?.bestiary)) return values.bestiary;
+    const words = values.bestiary.bestiary;
+    const foes = skeleton.bestiary.map((entry, index) => ({
+        name: entry.name,
+        look: words[index]?.look ?? entry.look,
+        weak: words[index]?.proposed?.weak ?? words[index]?.weak ?? [],
+        resist: words[index]?.proposed?.resist ?? words[index]?.resist ?? [],
+    }));
+    const verdict = await checkWeaknesses(decision, { foes, loreText: worldLoreText(skeleton), signal });
+    if (!verdict.ok) return values.bestiary;
+    return { ...values.bestiary, bestiary: words.map((entry, index) => ({ ...entry, weak: verdict.keep[index].weak, resist: verdict.keep[index].resist })) };
+}
+
+const RERUN_PARTS = Object.freeze(['places', 'endings']);
+
+/**
+ * J16, then J7 world consistency (plan 6.5 stage 4): a location or ending that
+ * does not fit the premise sends its part back for one more try; the new words
+ * are kept only when the model manages them. Cast secrets are not asked
+ * about: the other parts were written from the cast, so it is never re-run.
+ */
+async function decidedParts(jobContext, { skeleton, values, binding, generate, namespace, evidence, budget, sources }) {
+    const { decision, signal } = jobContext;
+    values.bestiary = await groundBestiary(decision, skeleton, values, signal);
+    const premise = [skeleton.genreLabel, skeleton.public?.pitch, skeleton.public?.setting, skeleton.public?.objective, skeleton.ctx?.premise?.threat]
+        .filter(Boolean).join(' ');
+    const current = applyParts(skeleton, values);
+    const verdict = await checkWorldFit(decision, { premise, locations: current.locations, endings: current.endings, signal });
+    if (!verdict.ok) return current;
+    for (const part of RERUN_PARTS) {
+        if (!verdict.failed.has(part)) continue;
+        const module = FAN_OUT_MODULES.find(entry => entry.part === part);
+        const again = await runBkModelStep(jobContext, { module, ctx: { skeleton, evidence, budget }, binding, generate, namespace: `${namespace}:j7` });
+        if (!isStockValue(again.value) && again.source !== 'fallback') {
+            values[part] = again.value;
+            sources[part] = again.source;
+        }
+    }
+    return applyParts(skeleton, values);
+}
+
+/**
  * Builds a world for a draft or a campaign.
  * @param {object} jobContext from createStepContext
  * @param {object} options
@@ -200,7 +249,11 @@ export async function runWorldgen(jobContext, { input, binding = null, generate 
     skeleton.acts = applyCore(skeleton.acts, core);
     skeleton.digest = core?.digest ?? '';
     const fanned = await Promise.all(FAN_OUT_MODULES.map(module => step(module, skeleton).then(value => [module.part, value])));
-    const parts = applyParts(skeleton, Object.fromEntries(fanned));
+    const values = Object.fromEntries(fanned);
+    let parts = applyParts(skeleton, values);
+    if (jobContext.decision) {
+        parts = await decidedParts(jobContext, { skeleton, values, binding, generate, namespace, evidence, budget, sources });
+    }
     report('checks');
 
     const stockUsed = WORLDGEN_PARTS.filter(name => sources[name] === 'stock');
