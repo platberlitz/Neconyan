@@ -160,6 +160,24 @@ async function directSend(app, account, text) {
     return calls.at(-1).body;
 }
 
+/**
+ * A regenerated reply that ends the thread adds a last bubble, and the open page then saves its read marker,
+ * which moves the settings version. A route given that version has to read it after the page's save has landed.
+ */
+async function settleOpenPageSaves(account, page) {
+    const flush = () => page.evaluate(async () => (await import('/scripts/neconyan-conversation/store-sync.js')).flushConversationStore());
+    let version = (await account.post(`${CONFIG}/store/get`)).version;
+    await expect.poll(async () => {
+        await flush();
+        const settled = (await account.post(`${CONFIG}/store/get`)).version;
+        const quiet = settled === version;
+        version = settled;
+        // Longer than the page's read-marker save delay, so a save it had not asked for yet is caught too.
+        await page.waitForTimeout(700);
+        return quiet;
+    }, { timeout: 20000, message: 'The open page stops saving the Conversation store' }).toBe(true);
+}
+
 const seedReplies = (account, text) => account.changeStore(store => store.characters[account.threadKey].branches.main.messages.push(
     { id: 'zephyr-user', role: 'user', name: 'User', mes: text, timestamp: 1700000000001 },
     { id: 'old-reply', role: 'character', name: 'Durable Nova', mes: 'Original reply.', timestamp: 1700000000002 },
@@ -311,6 +329,7 @@ for (const phone of [true, false]) {
         expect(regenText).toContain('CONSTANT-LORE');
         lacks(regenText, [OTHER, CARD, EXTRA]);
 
+        await settleOpenPageSaves(account, page);
         const directText = JSON.stringify(keep(await directSend(app, account, 'Direct route and the zephyr.'), `${device}-direct-route`));
         expect(directText).toContain('ZEPHYR-LORE');
         expect(directText).toContain('CONSTANT-LORE');
@@ -324,6 +343,7 @@ for (const phone of [true, false]) {
         const page = await account.open();
         const regenerated = keep(await regenerate(app, account, page), `${device}-default-regenerate`);
         expectCardBooks(regenerated);
+        await settleOpenPageSaves(account, page);
         const direct = keep(await directSend(app, account, 'Direct route, the zephyr and the harbour.'), `${device}-default-direct-route`);
         expectCardBooks(direct, { presence: false });
         expect(JSON.stringify(direct)).toContain('Direct route, the zephyr and the harbour.');

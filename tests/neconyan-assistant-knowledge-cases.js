@@ -922,4 +922,6 @@ export const refreshedKnowledgeCases = [
     ['How do I add aliases to a duo card member?', 'characters.cast', 'up to four comma-separated aliases'],
     ['What does Refresh cast colours do?', 'characters.cast', 'Refresh cast colours copies them again'],
     ['Where do Relationship Tracker portraits come from on a duo card?', 'characters.cast', 'come from its solo card, never from the cast card'],
+    ['Why did a character reply in Conversation arrive as several separate messages?', 'conversation.composer', 'one for each line of its text'],
+    ['Does a code block in a Conversation reply get split across messages?', 'conversation.composer', 'stays whole in one message'],
 ];

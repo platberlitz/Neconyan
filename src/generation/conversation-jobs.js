@@ -975,7 +975,7 @@ async function runConversationParticipantJob(context, deps) {
     const keepGeneratedReply = { keepGeneratedReply: true };
     const metadata = snapshot.extra && typeof snapshot.extra === 'object' ? snapshot.extra : {};
     const result = await deliverConversationReply(response.text, settings, {
-        fallbackSpeaker: speaker, groupId: target.groupId, splitEveryLine: speaker.avatar !== target.avatar,
+        fallbackSpeaker: speaker, groupId: target.groupId,
         getSpeakers: () => snapshot.speakers,
         validateTarget: () => assertDeliverable(speaker.avatar, keepGeneratedReply),
         append: async (text, author, delivery) => {
