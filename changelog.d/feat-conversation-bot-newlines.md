@@ -1,1 +1,0 @@
-Conversation replies now send each line of a character's reply as its own message in **Conversation**, in direct messages and group messages, **Regenerate message** and **Rewrite reply with AI** included, while a code block stays in one message and a line break you type with Shift+Enter stays inside your own message.
