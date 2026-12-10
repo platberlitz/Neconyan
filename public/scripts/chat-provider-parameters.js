@@ -238,19 +238,22 @@ export function applyChatProviderParameters(data, settings, {
             }
         }
     }
-    const reasoningCapabilities = getChatReasoningCapabilities({
-        source: data.chat_completion_source, model: data.model, metadata: samplerMetadata, route: reasoningRoute,
-    });
-    const declaredOpenRouterReasoning = data.chat_completion_source === 'openrouter'
-        && (reasoningCapabilities.state === 'effort-list' || reasoningCapabilities.forbiddenEfforts.length > 0);
-    // NanoGPT's catalogue declares efforts per exact model, like OpenRouter's; keep that choice for the final server guard.
-    const declaredNanoGptReasoning = data.chat_completion_source === 'nanogpt' && reasoningCapabilities.state === 'effort-list';
-    // Missing browser version evidence is not a route claim; retain intent for the authoritative server guard.
-    const pendingMakerRoute = data.chat_completion_source === 'makersuite' && !reasoningRoute.reverseProxy
-        && reasoningRoute.googleApiVersion == null;
-    applyClaudeModelParameterConstraints(data, { preserveReasoning: ['claude', 'linkapi'].includes(source) || declaredOpenRouterReasoning || reasoningCapabilities.nativeFallback || pendingMakerRoute || declaredNanoGptReasoning || source === 'custom' });
+    applyClaudeModelParameterConstraints(data, { preserveReasoning: preserveClaudeReasoning(source, data.model, samplerMetadata, reasoningRoute) });
     if (['custom', 'moonshot', 'nanogpt', 'openrouter'].includes(source) && isKimiK3Model(model)) applyKimiK3ModelParameterConstraints(data);
     if (samplerMetadata) data.model_sampler_metadata = structuredClone(samplerMetadata);
     filterChatCompletionSamplingParameters(data, { source, model, metadata: samplerMetadata, stripMetadata: false });
     return data;
+}
+
+/** Retain a restricted Claude model's effort only when the request route can carry it. */
+export function preserveClaudeReasoning(source, model, metadata, route) {
+    const reasoningCapabilities = getChatReasoningCapabilities({ source, model, metadata, route });
+    const declaredOpenRouterReasoning = source === 'openrouter'
+        && (reasoningCapabilities.state === 'effort-list' || reasoningCapabilities.forbiddenEfforts.length > 0);
+    // NanoGPT's catalogue declares efforts per exact model, like OpenRouter's; keep that choice for the final server guard.
+    const declaredNanoGptReasoning = source === 'nanogpt' && reasoningCapabilities.state === 'effort-list';
+    // Missing browser version evidence is not a route claim; retain intent for the authoritative server guard.
+    const pendingMakerRoute = source === 'makersuite' && !route.reverseProxy && route.googleApiVersion == null;
+    return ['claude', 'linkapi', 'custom'].includes(source) || declaredOpenRouterReasoning || reasoningCapabilities.nativeFallback
+        || pendingMakerRoute || declaredNanoGptReasoning;
 }

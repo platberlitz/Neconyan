@@ -6,30 +6,31 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { setConfigFilePath } from '../src/util.js';
 import { createChatGenerationParameters } from '../public/scripts/chat-provider-parameters.js';
+import { resolveChatReasoningEffort } from '../public/scripts/chat-request-controls.js';
+import { buildChatCompletionSamplerMetadata } from '../public/scripts/openai-model-capabilities.js';
 import { textgen_types } from '../public/scripts/text-provider-parameters.js';
 import { providerSettings, instructSettings, promptMessages, expectedPrompts } from './fixtures/text-generation-baseline.js';
 
 setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
 const { captureChatProfile, captureGenerationBinding, buildChatProfileRequest, resolveGenerationProfile } = await import('../src/generation/profiles.js');
-const { runChatProfile, runTextGeneration, validateActiveGenerationContext } = await import('../src/generation/service.js');
+const { fetchChatProfileModels, runChatProfile, runTextGeneration, validateActiveGenerationContext } = await import('../src/generation/service.js');
 const { acceptJob, getJob, markProviderUncertain, recoverJobs, setJobState } = await import('../src/jobs/store.js');
 const { buildTextProfileRequest, resolveTextTokenizer } = await import('../src/generation/text-request.js');
 const { createMacroEnvironment } = await import('../src/macros/index.js');
 const { readArtifact, writeArtifact } = await import('../src/jobs/artifacts.js');
 const { hash } = await import('../src/mewmory/core.js');
 
-function nanoReasoningFixture(t, { metadata = false, preset = false, tier = 'default' } = {}) {
+function catalogueReasoningFixture(t, { source = 'nanogpt', metadata = false, preset = false, tier = 'default', model = 'z-ai/glm-5.2:thinking' } = {}) {
     const fixture = textFixture(t);
-    const model = 'z-ai/glm-5.2:thinking';
     const declaration = { source: 'nanogpt', model, reasoning_efforts: ['high', 'max'] };
-    Object.assign(fixture.profile, { id: 'nano', api: 'nanogpt', mode: 'cc', model, 'secret-id': 'nano-fixture-key',
+    Object.assign(fixture.profile, { id: source === 'nanogpt' ? 'nano' : source, api: source, mode: 'cc', model, 'secret-id': 'nano-fixture-key',
         'reasoning-effort': 'low', 'service-tier': tier });
     Object.assign(fixture.settings, { _settingsRevision: 7, main_api: 'openai',
-        active_generation: { api: 'openai', source: 'nanogpt', model },
-        oai_settings: { chat_completion_source: 'nanogpt', nanogpt_model: model, reasoning_effort: 'low',
+        active_generation: { api: 'openai', source, model },
+        oai_settings: { chat_completion_source: source, [`${source}_model`]: model, reasoning_effort: 'low',
             nanogpt_service_tier: tier, temp_openai: 1, top_p_openai: 1, n: 1,
             ...(metadata ? { model_sampler_metadata: declaration } : {}) } });
-    fs.writeFileSync(path.join(fixture.root, 'secrets.json'), JSON.stringify({ api_key_nanogpt: [
+    fs.writeFileSync(path.join(fixture.root, 'secrets.json'), JSON.stringify({ [`api_key_${source}`]: [
         { id: 'nano-fixture-key', value: 'nano-fixture-not-a-real-key', active: true },
     ] }));
     if (preset) {
@@ -45,6 +46,410 @@ function nanoReasoningFixture(t, { metadata = false, preset = false, tier = 'def
         options: { context: { owner: 'tester', directories: fixture.directories }, messages: [{ role: 'user', content: 'Owned reasoning probe.' }], maxTokens: 128 } };
 }
 
+function catalogueTransport(readCatalogue) {
+    const bodies = [];
+    let lookups = 0;
+    return { bodies, get lookups() { return lookups; }, fetch: async (url, request) => {
+        if (request.method === 'GET') {
+            lookups++;
+            assert.match(String(url), /\/models/);
+            return readCatalogue();
+        }
+        assert.equal(request.method.toUpperCase(), 'POST');
+        bodies.push(JSON.parse(request.body));
+        return Response.json({ choices: [{ message: { content: 'Scratchpad reply.' } }] });
+    } };
+}
+
+for (const [route, model] of [
+    ['active', 'z-ai/glm-5.3'], ['profile', 'z-ai/glm-5.4'], ['preset', 'fixture/new-reasoner'],
+]) test(`Scratchpad omits unsupported saved None from the ${route} on the exact NanoGPT model`, async t => {
+    const fixture = catalogueReasoningFixture(t, { model, preset: route === 'preset' });
+    const active = fixture.settings.oai_settings;
+    const presetPath = route === 'preset' ? path.join(fixture.directories.openAI_Settings, 'reasoning.json') : null;
+    if (route === 'active') active.reasoning_effort = 'none';
+    if (route === 'profile') fixture.profile['reasoning-effort'] = 'none';
+    if (presetPath) {
+        delete fixture.profile['reasoning-effort'];
+        fs.writeFileSync(presetPath, JSON.stringify({ reasoning_effort: 'none', temperature: 0.45 }));
+    }
+    fixture.save();
+    const wire = catalogueTransport(() => Response.json({ data: [
+        { id: model + ':other', reasoning_efforts: ['none', 'low'] },
+        { id: model, reasoning_efforts: ['high', 'max'], supported_parameters: [] },
+    ] }));
+    const send = () => runChatProfile({ ...fixture.options, generationType: 'quiet',
+        binding: route === 'active' ? captureGenerationBinding(fixture.directories, { kind: 'active' }, { settingsRevision: 7 })
+            : captureChatProfile(fixture.directories, 'nano'),
+        fetchReasoningModels: fetchChatProfileModels, fetch: wire.fetch });
+    const settingsPath = path.join(fixture.root, 'settings.json'); // Includes the named connection profile.
+    const settingsBytes = fs.readFileSync(settingsPath);
+    const presetBytes = presetPath && fs.readFileSync(presetPath);
+    const result = await send();
+    assert.deepEqual(fs.readFileSync(settingsPath), settingsBytes);
+    if (presetPath) assert.deepEqual(fs.readFileSync(presetPath), presetBytes);
+    assert.equal(result.text, 'Scratchpad reply.');
+    assert.equal(result.generation.model, model);
+    assert.ok(!Object.hasOwn(result.generation, 'reasoning_effort'));
+    assert.equal(wire.lookups, 1);
+    const [body] = wire.bodies;
+    assert.equal(body.model, model);
+    assert.ok(!Object.hasOwn(body, 'reasoning'));
+    assert.ok(!Object.hasOwn(body, 'model_sampler_metadata'));
+
+    delete active.reasoning_effort;
+    delete fixture.profile['reasoning-effort'];
+    if (presetPath) fs.writeFileSync(presetPath, JSON.stringify({ temperature: 0.45 }));
+    fixture.save();
+    await send();
+    assert.equal(wire.lookups, 1, 'absent effort does not need a catalogue');
+    assert.deepEqual(wire.bodies, [body, body], 'every other wire field matches the absent-effort control');
+});
+
+test('Scratchpad resolves NanoGPT None from captured declarations before optional exact-model discovery', async t => {
+    const model = 'fixture/arbitrary-reasoner';
+    const fixture = catalogueReasoningFixture(t, { model });
+    fixture.profile['reasoning-effort'] = 'none';
+    fixture.save();
+    const binding = captureChatProfile(fixture.directories, 'nano');
+    const declared = efforts => ({ source: 'nanogpt', model, reasoning_efforts: efforts });
+    for (const [name, captured, records, lookups, expected] of [
+        ['captured permits', declared(['none']), [{ id: model, reasoning_efforts: ['high'] }], 0, 'none'],
+        ['captured forbids', declared(['high']), [{ id: model, reasoning_efforts: ['none'] }], 0, undefined],
+        ['wrong source', { ...declared(['none']), source: 'openrouter' }, [{ id: model, reasoning_efforts: ['high'] }], 1, undefined],
+        ['wrong model', { ...declared(['none']), model: 'different' }, [{ id: model, reasoning_efforts: ['high'] }], 1, undefined],
+        ['incomplete declaration', declared([]), [{ id: model, reasoning_efforts: ['high'] }], 1, undefined],
+        ['exact match permits', {}, [{ id: model, reasoning_efforts: ['high', 'none'] }], 1, 'none'],
+        ['missing model', undefined, [{ id: model + ':other', reasoning_efforts: ['high'] }], 1, 'none'],
+        ['malformed efforts', undefined, [{ id: model, reasoning_efforts: ['high', null] }], 1, 'none'],
+        ['future efforts only', undefined, [{ id: model, reasoning_efforts: ['future'] }], 1, 'none'],
+        ['unavailable catalogue', undefined, null, 1, 'none'],
+    ]) {
+        const wire = catalogueTransport(() => records ? Response.json({ data: records }) : new Response('Unavailable', { status: 503 }));
+        let reads = 0;
+        const fetchReasoningModels = options => {
+            reads++;
+            return lookups ? fetchChatProfileModels(options) : records;
+        };
+        const result = await runChatProfile({ ...fixture.options, binding, fetch: wire.fetch,
+            fetchReasoningModels, overridePayload: captured ? { model_sampler_metadata: captured } : {} });
+        assert.equal(reads, lookups, name);
+        assert.equal(wire.lookups, lookups, name);
+        assert.equal(wire.bodies.length, 1, name);
+        assert.equal(wire.bodies[0].reasoning?.effort, expected, name);
+        assert.equal(result.generation.reasoning_effort, expected, name);
+    }
+});
+
+test('Scratchpad cancellation during NanoGPT model discovery stops before completion even with an empty catalogue', async t => {
+    const fixture = catalogueReasoningFixture(t, { model: 'fixture/cancel' });
+    fixture.profile['reasoning-effort'] = 'none';
+    fixture.save();
+    const controller = new AbortController();
+    const cancellation = new Error('Scratchpad job cancelled during discovery');
+    const wire = catalogueTransport(() => {
+        controller.abort(cancellation);
+        return Response.json({ data: [] });
+    });
+    // Model a status handler that completes successfully despite the caller cancelling.
+    let discoverySignal, returnedRecords;
+    const fetchReasoningModels = async options => {
+        discoverySignal = options.signal;
+        returnedRecords = await fetchChatProfileModels({ ...options, signal: undefined });
+        return returnedRecords;
+    };
+    await assert.rejects(runChatProfile({ ...fixture.options, binding: captureChatProfile(fixture.directories, 'nano'),
+        signal: controller.signal, fetch: wire.fetch, fetchReasoningModels }), error => error === cancellation);
+    assert.equal(wire.lookups, 1);
+    assert.equal(wire.bodies.length, 0);
+    assert.equal(discoverySignal, controller.signal);
+    assert.deepEqual(returnedRecords, []);
+});
+
+test('Scratchpad checks final NanoGPT High and skips discovery for thinking None and unconfigured quiet profiles', async t => {
+    const fixture = catalogueReasoningFixture(t, { model: 'fixture/model:thinking:fast' });
+    fixture.profile['reasoning-effort'] = 'none';
+    const wire = catalogueTransport(() => Response.json({ data: [] }));
+    const send = overridePayload => {
+        fixture.save();
+        return runChatProfile({ ...fixture.options, binding: captureChatProfile(fixture.directories, 'nano'),
+            overridePayload, fetch: wire.fetch, fetchReasoningModels: fetchChatProfileModels });
+    };
+    assert.equal((await send()).generation.reasoning_effort, undefined);
+    assert.equal(wire.lookups, 0);
+    fixture.profile.model = 'fixture/model';
+    assert.equal((await send({ reasoning_effort: 'high' })).generation.reasoning_effort, 'high');
+    assert.equal(wire.lookups, 1);
+    delete fixture.profile['reasoning-effort'];
+    assert.equal((await send()).generation.reasoning_effort, undefined);
+    assert.deepEqual(wire.bodies.map(body => body.reasoning?.effort), [undefined, 'high', undefined]);
+    assert.equal(wire.lookups, 1);
+});
+
+test('Scratchpad uses the required NanoGPT tier catalogue once for billing and None', async t => {
+    const fixture = catalogueReasoningFixture(t, { model: 'fixture/tiered', tier: 'flex' });
+    fixture.profile['reasoning-effort'] = 'none';
+    fixture.save();
+    const record = { id: fixture.model, reasoning_efforts: ['high'], subscription: { included: false }, supported_service_tiers: ['flex'] };
+    const wire = catalogueTransport(() => Response.json({ data: [record] }));
+    let optionalReads = 0;
+    const send = () => runChatProfile({ ...fixture.options, binding: captureChatProfile(fixture.directories, 'nano'), fetch: wire.fetch,
+        fetchReasoningModels: async () => { optionalReads++; return []; } });
+    assert.equal((await send()).generation.reasoning_effort, undefined);
+    assert.equal(wire.lookups, 1);
+    assert.equal(wire.bodies[0].service_tier, 'flex');
+    assert.ok(!Object.hasOwn(wire.bodies[0], 'reasoning'));
+    fixture.profile['service-tier'] = 'priority';
+    fixture.save();
+    await assert.rejects(send(), /does not support this service tier/);
+    assert.equal(wire.lookups, 2);
+    assert.equal(optionalReads, 0);
+    assert.equal(wire.bodies.length, 1);
+});
+
+function scratchpadSend(fixture, wire, { active = false, ...options } = {}) {
+    const binding = active ? captureGenerationBinding(fixture.directories, { kind: 'active' }, { settingsRevision: 7 })
+        : captureChatProfile(fixture.directories, fixture.profile.id);
+    return runChatProfile({ ...fixture.options, binding, fetch: wire.fetch, fetchReasoningModels: fetchChatProfileModels, ...options });
+}
+
+const routerRecords = [
+    { id: 'z-ai/glm-5.4', reasoning: { mandatory: true, supported_efforts: ['max', 'high', 'low'] } },
+    { id: 'openai/gpt-5.1', reasoning: { mandatory: false, supported_efforts: ['high', 'medium', 'low', 'none'] } },
+];
+for (const { id: model } of routerRecords) for (const active of [true, false]) {
+    test(`Scratchpad OpenRouter saved None on ${model} via ${active ? 'current' : 'named quiet'}`, async t => {
+        const fixture = catalogueReasoningFixture(t, { source: 'openrouter', model });
+        fixture.settings.oai_settings.reasoning_effort = 'none';
+        fixture.settings.oai_settings.show_thoughts = true;
+        fixture.profile['reasoning-effort'] = 'none';
+        fixture.profile['request-reasoning'] = false;
+        fixture.save();
+        const settingsPath = path.join(fixture.root, 'settings.json');
+        const saved = fs.readFileSync(settingsPath);
+        const wire = catalogueTransport(() => Response.json({ data: routerRecords }));
+        const result = await scratchpadSend(fixture, wire, { active });
+        const expected = model === 'openai/gpt-5.1' ? 'none' : undefined;
+        assert.equal(wire.bodies.length, 1);
+        const [body] = wire.bodies;
+        assert.equal(body.model, model);
+        assert.equal(body.reasoning.effort, expected);
+        assert.equal(body.reasoning.exclude, !active);
+        assert.equal(body.reasoning_effort, undefined);
+        assert.equal(body.model_sampler_metadata, undefined);
+        assert.equal(result.generation.reasoning_effort, expected);
+        assert.equal(wire.lookups, 1);
+        assert.deepEqual(fs.readFileSync(settingsPath), saved);
+    });
+}
+
+test('Scratchpad OpenRouter preserves preset, profile, final effort and exact variant precedence', async t => {
+    const model = 'fixture/base';
+    const fixture = catalogueReasoningFixture(t, { source: 'openrouter', model, preset: true });
+    const presetPath = path.join(fixture.directories.openAI_Settings, 'reasoning.json');
+    const preset = JSON.stringify({ reasoning_effort: 'none' });
+    fs.writeFileSync(presetPath, preset);
+    delete fixture.profile['reasoning-effort'];
+    fixture.save();
+    const wire = catalogueTransport(() => Response.json({ data: [
+        { id: model, reasoning: { supported_efforts: ['none', 'high'] } },
+        { id: model + ':free', reasoning: { supported_efforts: ['high'] } },
+    ] }));
+    await scratchpadSend(fixture, wire);
+    fixture.profile['reasoning-effort'] = 'high';
+    fixture.save();
+    await scratchpadSend(fixture, wire);
+    await scratchpadSend(fixture, wire, { overridePayload: { reasoning_effort: 'none' } });
+    await scratchpadSend(fixture, wire, { modelOverride: model + ':free', overridePayload: { reasoning_effort: 'none' } });
+    assert.deepEqual(wire.bodies.map(body => [body.model, body.reasoning.effort]), [
+        [model, 'none'], [model, 'high'], [model, 'none'], [model + ':free', undefined],
+    ]);
+    assert.equal(wire.lookups, 4);
+    assert.equal(fs.readFileSync(presetPath, 'utf8'), preset);
+});
+
+for (const source of ['openrouter', 'nanogpt']) test(`Scratchpad validates declared ${source} levels without changing other samplers`, async t => {
+    const model = 'fixture/sampler-control';
+    const fixture = catalogueReasoningFixture(t, { source, model });
+    const declaration = source === 'openrouter' ? { reasoning: { supported_efforts: ['high'] } } : { reasoning_efforts: ['high'] };
+    const wire = catalogueTransport(() => Response.json({ data: [{ id: model, ...declaration, supported_parameters: [], open_weights: false }] }));
+    fixture.settings.oai_settings.temp_openai = 0.42;
+    fixture.save();
+    await assert.rejects(scratchpadSend(fixture, wire, { active: true }), error => error.body?.error?.code === 'UNSUPPORTED_REASONING_EFFORT');
+    assert.equal(wire.bodies.length, 0);
+    assert.equal(wire.lookups, 1);
+    const options = { active: true, overridePayload: { reasoning_effort: 'high' } };
+    const result = await scratchpadSend(fixture, wire, options);
+    assert.equal(result.generation.reasoning_effort, 'high');
+    assert.equal(wire.bodies.length, 1);
+    assert.equal(wire.bodies[0].reasoning.effort, 'high');
+    assert.equal(wire.bodies[0].temperature, 0.42);
+    assert.equal(wire.lookups, 2);
+    await scratchpadSend(fixture, wire, { ...options, fetchReasoningModels: undefined });
+    assert.equal(wire.lookups, 2);
+    assert.deepEqual(wire.bodies[0], wire.bodies[1]);
+});
+
+test('Scratchpad OpenRouter uses explicit, captured and partial declarations before optional discovery', async t => {
+    const model = 'fixture/declared';
+    const fixture = catalogueReasoningFixture(t, { source: 'openrouter', model });
+    const declared = { source: 'openrouter', model, reasoning: { supported_efforts: ['none', 'high'] } };
+    const mandatory = { ...declared, reasoning: { mandatory: true, supported_efforts: 'malformed' } };
+    const active = fixture.settings.oai_settings;
+    active.reasoning_effort = 'none';
+    active.model_sampler_metadata = mandatory;
+    fixture.save();
+    const wire = catalogueTransport(() => Response.json({ data: [{ id: model, reasoning: declared.reasoning }] }));
+    await scratchpadSend(fixture, wire, { active: true, overridePayload: { model_sampler_metadata: declared } });
+    await scratchpadSend(fixture, wire, { active: true });
+    assert.deepEqual(wire.bodies.map(body => body.reasoning.effort), ['none', undefined]);
+    assert.equal(wire.lookups, 0);
+    active.model_sampler_metadata = { ...mandatory, model: model + ':other', supported_parameters: [] };
+    fixture.save();
+    await scratchpadSend(fixture, wire, { active: true });
+    assert.equal(wire.bodies[2].reasoning.effort, 'none');
+    assert.equal(wire.bodies[2].temperature, 1);
+    assert.equal(wire.lookups, 1);
+    active.model_sampler_metadata = { source: 'openrouter', model, supported_parameters: 'malformed' };
+    fixture.save();
+    await scratchpadSend(fixture, wire, { active: true });
+    assert.equal(wire.bodies[3].reasoning.effort, 'none');
+    assert.equal(wire.bodies[3].temperature, undefined);
+    assert.equal(wire.lookups, 2);
+});
+
+test('Scratchpad OpenRouter falls back on unavailable data and skips discovery for Auto, unset and website default', async t => {
+    const fixture = catalogueReasoningFixture(t, { source: 'openrouter', model: 'fixture/unknown' });
+    const wire = catalogueTransport(() => new Response('Unavailable', { status: 503 }));
+    const active = fixture.settings.oai_settings;
+    active.reasoning_effort = 'none';
+    fixture.save();
+    await scratchpadSend(fixture, wire, { active: true });
+    active.reasoning_effort = 'low';
+    fixture.save();
+    await scratchpadSend(fixture, wire, { active: true });
+    assert.equal(wire.lookups, 2, 'even a failed catalogue is read only once per preparation');
+    await scratchpadSend(fixture, wire, { active: true, overridePayload: { reasoning_effort: 'auto' } });
+    delete active.reasoning_effort;
+    fixture.save();
+    await scratchpadSend(fixture, wire, { active: true });
+    active.reasoning_effort = 'none';
+    active.openrouter_model = 'OR_Website';
+    fixture.settings.active_generation.model = null;
+    fixture.save();
+    await scratchpadSend(fixture, wire, { active: true });
+    assert.deepEqual(wire.bodies.map(body => body.reasoning.effort), [undefined, 'low', undefined, undefined, undefined]);
+    assert.equal(wire.lookups, 2);
+});
+
+test('Scratchpad OpenRouter discovers a no-selector model for saved Low and deliberate High', async t => {
+    const fixture = catalogueReasoningFixture(t, { source: 'openrouter', model: 'fixture/no-selector' });
+    const wire = catalogueTransport(() => Response.json({ data: [{ id: fixture.model, reasoning: { mandatory: true } }] }));
+    const result = await scratchpadSend(fixture, wire);
+    assert.equal(wire.lookups, 1);
+    assert.equal(wire.bodies.length, 1);
+    assert.equal(wire.bodies[0].reasoning.effort, undefined);
+    assert.equal(result.generation.reasoning_effort, undefined);
+    await assert.rejects(scratchpadSend(fixture, wire, { overridePayload: { reasoning_effort: 'high' } }),
+        error => error.body?.error?.code === 'UNSUPPORTED_REASONING_EFFORT');
+    assert.equal(wire.lookups, 2);
+    assert.equal(wire.bodies.length, 1);
+});
+
+test('Scratchpad ElectronHub quiet reasoning follows the exact catalogue and skips None discovery', async t => {
+    const source = 'electronhub';
+    const fixture = catalogueReasoningFixture(t, { source, model: 'fixture/electron' });
+    const records = [
+        { id: fixture.model + ':other', metadata: { supported_reasoning_efforts: ['low'] } },
+        { id: fixture.model, metadata: { supported_reasoning_efforts: ['none', 'high', 'minimal'] } },
+    ];
+    for (const [effort, available, expected, lookups] of [
+        ['high', true, 'high', 1], ['low', true, undefined, 1], ['min', true, 'minimal', 1],
+        ['high', false, undefined, 1], ['none', true, undefined, 0],
+    ]) {
+        fixture.profile['reasoning-effort'] = effort;
+        fixture.save();
+        const wire = catalogueTransport(() => available ? Response.json({ data: records }) : new Response('Unavailable', { status: 503 }));
+        const result = await scratchpadSend(fixture, wire);
+        const shared = resolveChatReasoningEffort({ chat_completion_source: source, reasoning_effort: effort }, fixture.model, available ? records : []);
+        assert.equal(shared, expected);
+        assert.equal(wire.bodies.length, 1);
+        assert.equal(wire.bodies[0].reasoning_effort, shared);
+        assert.equal(result.generation.reasoning_effort, shared);
+        assert.equal(wire.lookups, lookups);
+    }
+});
+
+for (const [source, declared, expected] of [
+    ['electronhub', true, undefined], ['nanogpt', false, undefined], ['nanogpt', true, 'high'],
+    ['openrouter', false, undefined], ['openrouter', true, 'high'],
+]) test(`Scratchpad quiet and overridden Claude effort matches the main formatter on ${source}, declared=${declared}`, async t => {
+    const model = 'claude-opus-5';
+    const fixture = catalogueReasoningFixture(t, { source, model });
+    const record = { id: model };
+    if (declared && source === 'openrouter') record.reasoning = { supported_efforts: ['high'] };
+    if (declared && source === 'nanogpt') record.reasoning_efforts = ['high'];
+    if (source === 'electronhub') record.metadata = { supported_reasoning_efforts: ['high'] };
+    const metadata = buildChatCompletionSamplerMetadata(source, model, record);
+    const settings = { ...fixture.settings.oai_settings, reasoning_effort: 'high' };
+    const { generate_data: main } = await createChatGenerationParameters(settings, model, 'normal', fixture.options.messages, {
+        appendReasoning: value => value, getGroupNames: () => [], getStoppingStrings: () => [],
+        getIncludeReasoning: () => false, getVerbosity: () => undefined, canPerformToolCalls: () => false,
+        getSamplerMetadata: () => metadata, getServiceTier: () => undefined,
+        getReasoningEffort: supplied => resolveChatReasoningEffort(settings, model, [record], supplied),
+    });
+    assert.equal(main.reasoning_effort, expected);
+    fixture.profile['reasoning-effort'] = 'high';
+    fixture.save();
+    const wire = catalogueTransport(() => Response.json({ data: [record] }));
+    for (const options of [{}, { active: true }, { active: true, overridePayload: { reasoning_effort: 'high' } }]) {
+        fixture.settings.oai_settings.reasoning_effort = 'high';
+        fixture.save();
+        const result = await scratchpadSend(fixture, wire, options);
+        const body = wire.bodies.at(-1);
+        assert.equal(source === 'electronhub' ? body.reasoning_effort : body.reasoning?.effort, main.reasoning_effort);
+        assert.equal(result.generation.reasoning_effort, main.reasoning_effort);
+    }
+    assert.equal(wire.lookups, 3);
+    assert.equal(wire.bodies.length, 3);
+});
+
+test('Scratchpad shares a required late NanoGPT tier lookup with reasoning and keeps billing failures strict', async t => {
+    const fixture = catalogueReasoningFixture(t, { model: 'fixture/late-tier' });
+    fixture.settings.oai_settings.reasoning_effort = 'none';
+    fixture.save();
+    const wire = catalogueTransport(() => Response.json({ data: [{ id: fixture.model, subscription: { included: false },
+        supported_service_tiers: ['flex'], reasoning_efforts: ['high'], supported_parameters: [] }] }));
+    let optionalReads = 0;
+    const send = tier => scratchpadSend(fixture, wire, { active: true, overridePayload: { service_tier: tier },
+        fetchReasoningModels: () => { optionalReads++; return []; } });
+    await send('flex');
+    assert.equal(wire.lookups, 1);
+    assert.equal(wire.bodies[0].service_tier, 'flex');
+    assert.equal(wire.bodies[0].reasoning, undefined);
+    assert.equal(wire.bodies[0].temperature, 1);
+    await assert.rejects(send('priority'), /does not support this service tier/);
+    assert.equal(wire.lookups, 2);
+    assert.equal(wire.bodies.length, 1);
+    assert.equal(optionalReads, 0);
+});
+
+test('Scratchpad cannot use a captured OpenRouter catalogue for ElectronHub reasoning or NanoGPT billing', async t => {
+    const fixture = catalogueReasoningFixture(t, { source: 'openrouter', model: 'fixture/shared-id', preset: true });
+    const secretsPath = path.join(fixture.root, 'secrets.json');
+    const secrets = JSON.parse(fs.readFileSync(secretsPath, 'utf8'));
+    for (const source of ['electronhub', 'nanogpt']) secrets[`api_key_${source}`] = secrets.api_key_openrouter;
+    fs.writeFileSync(secretsPath, JSON.stringify(secrets));
+    const wire = catalogueTransport(() => Response.json({ data: [{ id: fixture.model, metadata: { supported_reasoning_efforts: ['high'] },
+        subscription: { included: false }, supported_service_tiers: ['priority'] }] }));
+    await scratchpadSend(fixture, wire, { overridePayload: { chat_completion_source: 'electronhub', reasoning_effort: 'high' } });
+    assert.equal(wire.bodies[0].reasoning_effort, undefined);
+    await assert.rejects(scratchpadSend(fixture, wire, { overridePayload: { chat_completion_source: 'nanogpt', service_tier: 'priority' } }),
+        /absent from the profile/);
+    assert.equal(wire.bodies.length, 1);
+    assert.equal(wire.lookups, 0);
+});
+
 test('Meower inherits Custom documented levels only when the profile is silent', async () => {
     const { meowerReasoningOverrides } = await import('../public/scripts/extensions/third-party/Neconyan-Hopper/src/core.js');
     const preset = { reasoning_effort: 'high', custom_reasoning_documented_levels: 'true', stop: ['ROLEPLAY STOP'] };
@@ -58,7 +463,7 @@ test('Meower inherits Custom documented levels only when the profile is silent',
 
 test('existing Meower inheritance reaches final NanoGPT wire bodies for active, profile, preset and omitted effort', async t => {
     const { reasoningOverridesFrom } = await import('../public/scripts/extensions/third-party/Neconyan-Hopper/src/core.js');
-    const fixture = nanoReasoningFixture(t, { preset: true });
+    const fixture = catalogueReasoningFixture(t, { preset: true });
     fixture.settings.oai_settings.reasoning_effort = 'xhigh';
     fs.writeFileSync(path.join(fixture.directories.openAI_Settings, 'reasoning.json'), JSON.stringify({ reasoning_effort: 'xhigh', stop: ['ROLEPLAY STOP'] }));
     fixture.save();
@@ -86,7 +491,7 @@ test('existing Meower inheritance reaches final NanoGPT wire bodies for active, 
 
 test('Meower local effort overrides final NanoGPT wire output without mutating active controls or a saved profile/preset', async t => {
     const { meowerReasoningOverrides } = await import('../public/scripts/extensions/third-party/Neconyan-Hopper/src/core.js');
-    const fixture = nanoReasoningFixture(t, { preset: true });
+    const fixture = catalogueReasoningFixture(t, { preset: true });
     fixture.settings.oai_settings.reasoning_effort = 'xhigh';
     fs.writeFileSync(path.join(fixture.directories.openAI_Settings, 'reasoning.json'), JSON.stringify({ reasoning_effort: 'xhigh', stop: ['ROLEPLAY STOP'] }));
     fixture.save();
@@ -129,7 +534,7 @@ test('Meower local effort overrides final NanoGPT wire output without mutating a
 });
 
 test('captured active NanoGPT declarations reject Low and retain deliberate final overrides without catalogue calls', async t => {
-    const fixture = nanoReasoningFixture(t, { metadata: true });
+    const fixture = catalogueReasoningFixture(t, { metadata: true });
     const binding = captureGenerationBinding(fixture.directories, { kind: 'active' }, { settingsRevision: 7 });
     const before = fs.readFileSync(path.join(fixture.root, 'settings.json'), 'utf8');
     let calls = 0;
@@ -149,7 +554,7 @@ test('captured active NanoGPT declarations reject Low and retain deliberate fina
 });
 
 test('already required NanoGPT tier catalogue transports its declaration through a saved preset', async t => {
-    const fixture = nanoReasoningFixture(t, { preset: true, tier: 'flex' });
+    const fixture = catalogueReasoningFixture(t, { preset: true, tier: 'flex' });
     const binding = captureChatProfile(fixture.directories, 'nano');
     const before = fs.readFileSync(path.join(fixture.root, 'settings.json'), 'utf8');
     let catalogues = 0;
@@ -176,7 +581,7 @@ test('already required NanoGPT tier catalogue transports its declaration through
 });
 
 test('prepared quiet NanoGPT requests retain explicit metadata and reject Low after recovery without fetching', async t => {
-    const fixture = nanoReasoningFixture(t);
+    const fixture = catalogueReasoningFixture(t);
     const binding = captureChatProfile(fixture.directories, 'nano');
     const before = fs.readFileSync(path.join(fixture.root, 'settings.json'), 'utf8');
     const job = acceptJob(fixture.directories, { owner: 'tester', type: 'test.profile', submissionKey: 'nano-prepared', intent: {} }).job;
@@ -191,7 +596,7 @@ test('prepared quiet NanoGPT requests retain explicit metadata and reject Low af
 });
 
 test('metadata-free default-tier quiet NanoGPT profiles retain legacy Low without adding catalogue requests', async t => {
-    const fixture = nanoReasoningFixture(t);
+    const fixture = catalogueReasoningFixture(t);
     const binding = captureChatProfile(fixture.directories, 'nano');
     let calls = 0;
     const before = fs.readFileSync(path.join(fixture.root, 'settings.json'), 'utf8');
@@ -209,7 +614,7 @@ test('metadata-free default-tier quiet NanoGPT profiles retain legacy Low withou
 });
 
 function nativeGroqFixture(t, { preset = false } = {}) {
-    const fixture = nanoReasoningFixture(t, { preset });
+    const fixture = catalogueReasoningFixture(t, { preset });
     const model = 'openai/gpt-oss-20b';
     Object.assign(fixture.profile, { id: 'groq', api: 'groq', model, 'secret-id': 'groq-fixture-key', 'reasoning-effort': 'high' });
     Object.assign(fixture.settings, { active_generation: { api: 'openai', source: 'groq', model },
@@ -266,7 +671,7 @@ test('metadata-free captured active Groq rejects an unavailable effort before di
 });
 
 test('Nano thinking omits known-invalid None while an unknown model keeps an explicit override', async t => {
-    const fixture = nanoReasoningFixture(t);
+    const fixture = catalogueReasoningFixture(t);
     for (const scenario of [
         { name: 'local None over profile High', kind: 'profile', local: 'none', profile: 'high', active: 'high' },
         { name: 'inherited profile None', kind: 'profile', local: '', profile: 'none', active: 'high' },
@@ -423,7 +828,7 @@ test('prepared future Groq replay retains a deliberate Minimum', async t => {
 });
 
 function openRouterReasoningFixture(t, { preset = false, activeMetadata = false } = {}) {
-    const fixture = nanoReasoningFixture(t, { preset });
+    const fixture = catalogueReasoningFixture(t, { preset });
     const model = 'example/model:free';
     const declaration = { source: 'openrouter', model, reasoning: { mandatory: true } };
     Object.assign(fixture.profile, { id: 'openrouter', api: 'openrouter', model, 'secret-id': 'router-fixture-key', 'reasoning-effort': 'low' });

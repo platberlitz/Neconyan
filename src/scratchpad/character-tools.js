@@ -12,20 +12,20 @@ const NAME = 'Neconyan_Assistant_CreateCharacter';
 const CATALOGUE_TTL = 10 * 60 * 1000;
 const catalogues = new Map();
 
-/** Model lists only decide tool support, so a short reuse keeps every Scratchpad message from waiting on one. */
-function cachedCatalogue(fetchModels) {
-    return async options => {
-        const { context, material } = options;
-        const key = JSON.stringify([context.owner, material.source, material.profile?.id, material.profile?.['secret-id'],
-            material.profile?.['api-url'], material.proxy?.reverse_proxy, material.active?.custom_url, material.active?.azure_base_url]);
-        const saved = catalogues.get(key);
-        if (saved && Date.now() - saved.at < CATALOGUE_TTL) return saved.models;
-        const models = await fetchModels(options);
+/** Scratchpad shares a connection's full model records between tool and reasoning checks. */
+export async function fetchScratchpadModels(options, fetchModels = fetchChatProfileModels) {
+    const { context, material } = options;
+    const key = JSON.stringify([context.directories.root, context.owner, material.source, material.profile?.id, material.profile?.['secret-id'],
+        material.profile?.['api-url'], material.proxy?.reverse_proxy, material.active?.custom_url, material.active?.azure_base_url]);
+    const saved = catalogues.get(key);
+    if (saved && Date.now() - saved.at < CATALOGUE_TTL) return saved.models;
+    const models = await fetchModels(options);
+    if (Array.isArray(models) && models.some(model => typeof model?.id === 'string' && model.id.trim())) {
         catalogues.delete(key);
         catalogues.set(key, { at: Date.now(), models });
         if (catalogues.size > 64) catalogues.delete(catalogues.keys().next().value);
-        return models;
-    };
+    }
+    return models;
 }
 
 /**
@@ -39,7 +39,7 @@ export async function scratchpadToolsFor(context, binding, tools, { artifactName
         const material = resolveProfile(context.directories, binding);
         if (material.backend && material.backend !== 'chat') return [];
         const { settings, models } = await prepareRoleplayCapabilities(context, material, binding,
-            { artifactName, fetchModels: cachedCatalogue(fetchModels) });
+            { artifactName, fetchModels: options => fetchScratchpadModels(options, fetchModels) });
         return supportsChatTools(settings, material.profile?.model, { model_list: models }) ? tools : [];
     } catch (error) {
         if (context.signal?.aborted) throw error;

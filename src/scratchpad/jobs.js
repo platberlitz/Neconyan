@@ -42,7 +42,7 @@ import {
 import { buildScratchpadMessages, buildScratchpadSystemPrompt } from './prompt.js';
 import { instructionsForAssistant, readInstructionsLocked } from './instructions.js';
 import { readAssistantsLocked, refreshSessionAssistants, resolveAssistant } from './assistants.js';
-import { characterToolReply, scratchpadCharacterTools, scratchpadToolsFor } from './character-tools.js';
+import { characterToolReply, fetchScratchpadModels, scratchpadCharacterTools, scratchpadToolsFor } from './character-tools.js';
 import { clearScratchpadPreview, publishScratchpadPreview } from './preview.js';
 import { scratchpadMacroEnvironment } from './macros.js';
 import { notebookContextLocked, withNotebookPreparation, captureReplyNotebookProposalsLocked, notifyScratchpadNotebookResult } from './notebooks.js';
@@ -953,7 +953,10 @@ export function finalizeScratchpadSubmission(context) {
 }
 
 export function registerScratchpadJobs({ generate = runChatProfile, searchFetch, pageFetch, pageLookup, sourceOptions } = {}) {
-    registerHandler(SCRATCHPAD_JOB_TYPE, context => runScratchpadReply(context, { generate, searchFetch, pageFetch, pageLookup, sourceOptions }));
+    registerHandler(SCRATCHPAD_JOB_TYPE, context => runScratchpadReply(context, {
+        generate: options => generate({ ...options, fetchReasoningModels: fetchScratchpadModels }),
+        searchFetch, pageFetch, pageLookup, sourceOptions,
+    }));
 }
 
 registerScratchpadJobs();

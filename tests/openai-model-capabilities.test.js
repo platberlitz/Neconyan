@@ -2,6 +2,9 @@ import { describe, expect, test } from '@jest/globals';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+import { createChatGenerationParameters } from '../public/scripts/chat-provider-parameters.js';
+import { getNativeReasoningRoute } from '../public/scripts/chat-reasoning-capabilities.js';
+import { REVERSE_PROXY_SUPPORTED_SOURCES, resolveChatReasoningEffort } from '../public/scripts/chat-request-controls.js';
 import {
     applyClaudeModelParameterConstraints,
     applyGrokModelParameterConstraints,
@@ -59,10 +62,34 @@ describe('OpenAI-compatible Claude model capabilities', () => {
         }
     });
 
-    test('applies Claude model constraints while building generation parameters', () => {
+    test('the browser delegates to the shared generation parameter builder', () => {
         expect(openAiSource).toContain('return createChatGenerationParameters(');
-        expect(providerSource).toContain('|| declaredOpenRouterReasoning || reasoningCapabilities.nativeFallback || pendingMakerRoute');
-        expect(providerSource).toContain('reasoningCapabilities.state === \'effort-list\' || reasoningCapabilities.forbiddenEfforts.length > 0');
+    });
+
+    test.each([
+        { name: 'OpenRouter declared High', source: 'openrouter', reasoning: { supported_efforts: ['high'] }, preserves: true },
+        { name: 'OpenRouter mandatory reasoning', source: 'openrouter', reasoning: { mandatory: true, supported_efforts: [] }, preserves: true },
+        { name: 'undeclared OpenRouter model', source: 'openrouter', preserves: false },
+        { name: 'direct OpenAI', source: 'openai', preserves: true },
+        { name: 'proxied OpenAI', source: 'openai', proxy: 'https://proxy.example', preserves: false },
+        { name: 'MakerSuite pending version', source: 'makersuite', preserves: true },
+        { name: 'MakerSuite v1', source: 'makersuite', googleApiVersion: 'v1', preserves: false },
+    ])('builds restricted Claude generation parameters for $name', async ({ source, reasoning, proxy, googleApiVersion, preserves }) => {
+        const model = 'anthropic/claude-opus-5';
+        const settings = { chat_completion_source: source, reasoning_effort: 'high', temp_openai: 0.8, reverse_proxy: proxy };
+        const metadata = reasoning && { source, model, reasoning };
+        const route = getNativeReasoningRoute(settings, { googleApiVersion });
+        const { generate_data: payload } = await createChatGenerationParameters(settings, model, 'normal', [{ role: 'user', content: 'Hello' }], {
+            appendReasoning: messages => messages, getGroupNames: () => [], getStoppingStrings: () => [],
+            getIncludeReasoning: () => true, getVerbosity: () => undefined, canPerformToolCalls: () => false,
+            getSamplerMetadata: () => metadata, getReasoningRoute: () => route,
+            getReasoningEffort: supplied => resolveChatReasoningEffort(settings, model, undefined, supplied, route),
+            reverseProxySources: REVERSE_PROXY_SUPPORTED_SOURCES, validateReverseProxy: () => {},
+        });
+        expect(payload.model).toBe(model);
+        expect(payload).not.toHaveProperty('temperature');
+        expect(Object.hasOwn(payload, 'reasoning_effort')).toBe(preserves);
+        expect(payload.reasoning_effort).toBe(preserves ? 'high' : undefined);
     });
 });
 
