@@ -235,7 +235,7 @@ test('server proposals merge with answers, notes and accepted fields made while 
 test('Design a display and the Simple Mode library restore respect newer choices', () => {
     const regex = source('../public/scripts/creator/regex.js');
     assert.match(regex, /requestCreatorReply\(workspace, source, \[[\s\S]*?\], \{ signal: controller\.signal, isCurrent \}\)/);
-    assert.match(regex, /if \(!isCurrent\(\)\) throw new Error\('The display changed while Catelier was designing it\./);
+    assert.match(regex, /if \(!isCurrent\(\)\) throw new Error\(uiText\('The display changed while Catelier was designing it\./);
     const tabs = source('../public/scripts/neconyan-tabs.js');
     const list = tabs.slice(tabs.indexOf('async function showCharacterListView('), tabs.indexOf('async function showCharacterListView(') + 3000);
     assert.match(list, /await setCharacterListEntityView\(normalizedView\);\s+\/\/[^\n]*\n\s+if \(panel instanceof HTMLElement && panel\.dataset\.menuType !== normalizedView\) \{\s+return false;/);

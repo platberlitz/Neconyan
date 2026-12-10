@@ -84,7 +84,7 @@ async function askWritingPartner(creator, instruction) {
     await expect(creator.page().locator('[data-creator-reference-lore]')).toHaveCount(1);
     await creator.getByLabel('What would you like to work on?', { exact: true }).fill(instruction);
     const choices = creator.getByRole('group', { name: 'Fields to propose', exact: true });
-    for (const field of ['first mes', 'mes example', 'personality', 'scenario']) await choices.getByRole('checkbox', { name: field, exact: true }).uncheck();
+    for (const field of ['First greeting', 'Interviewer examples', 'Personality', 'Scenario']) await choices.getByRole('checkbox', { name: field, exact: true }).uncheck();
     await creator.getByRole('button', { name: 'Ask for a proposal', exact: true }).click();
 }
 

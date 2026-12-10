@@ -2,10 +2,12 @@ import { getExtensionCapability } from '../neconyan-conversation/extension-capab
 import { element, button, textField } from './fields.js';
 import { creatorPortraitPrompt, buildCreatorImagePromptRequest, parseCreatorImagePrompt } from './portrait-prompt.js';
 import { isSafeCreatorImageDataUrl } from './media-url.js';
+import { translate } from './captions.js';
+import { uiText } from '../ui-text.js';
 
 /** Decodes a stored portrait without fetching, so a restored draft cannot point the crop at any address. */
 export function creatorDataUrlBlob(dataUrl) {
-    if (!isSafeCreatorImageDataUrl(dataUrl)) throw new Error('Choose a PNG, JPEG or WebP smaller than 20 MiB.');
+    if (!isSafeCreatorImageDataUrl(dataUrl)) throw new Error(uiText('Choose a PNG, JPEG or WebP smaller than 20 MiB.'));
     const comma = dataUrl.indexOf(',');
     const type = dataUrl.slice(5, dataUrl.indexOf(';')).toLowerCase().replace('image/jpg', 'image/jpeg');
     const binary = atob(dataUrl.slice(comma + 1));
@@ -27,7 +29,7 @@ export async function creatorPortraitBytes(blob, square = false) {
         canvas.height = Math.max(1, Math.round(height * scale));
         canvas.getContext('2d').drawImage(bitmap, square ? (bitmap.width - side) / 2 : 0, square ? (bitmap.height - side) / 2 : 0, width, height, 0, 0, canvas.width, canvas.height);
         const dataUrl = canvas.toDataURL('image/png');
-        if (dataUrl.length > 2 * 1024 * 1024) throw new Error('This portrait is too large for draft recovery. Choose a smaller image.');
+        if (dataUrl.length > 2 * 1024 * 1024) throw new Error(uiText('This portrait is too large for draft recovery. Choose a smaller image.'));
         return dataUrl;
     } finally { bitmap.close(); }
 }
@@ -38,8 +40,8 @@ export function renderPortrait(workspace, main) {
     const add = async (blob, label) => {
         const dataUrl = await creatorPortraitBytes(blob);
         workspace.session.assertOwner();
-        if (workspace.session.draft.id !== draft.id) throw new Error('Return to the original draft to add this portrait.');
-        if (workspace.session.draft.media.length >= 4) throw new Error('Remove a candidate before adding another portrait.');
+        if (workspace.session.draft.id !== draft.id) throw new Error(uiText('Return to the original draft to add this portrait.'));
+        if (workspace.session.draft.media.length >= 4) throw new Error(uiText('Remove a candidate before adding another portrait.'));
         workspace.edit(next => {
             const id = crypto.randomUUID();
             next.media.push({ id, label, dataUrl });
@@ -74,7 +76,7 @@ export function renderPortrait(workspace, main) {
         const { requestCreatorReply } = await import('./assistant.js');
         const output = (await requestCreatorReply(workspace, source, messages, { isCurrent: current })).trim();
         const result = parseCreatorImagePrompt(output, source.portraitSupportsNegative === true);
-        if (!current()) throw new Error('The card or image prompt changed. Generate a fresh prompt.');
+        if (!current()) throw new Error(uiText('The card or image prompt changed. Generate a fresh prompt.'));
         if (!workspace.edit(next => {
             next.portraitPrompt = result.prompt;
             if (source.portraitSupportsNegative === true) next.portraitNegativePrompt = result.negativePrompt;
@@ -87,24 +89,24 @@ export function renderPortrait(workspace, main) {
     cancel.hidden = true;
     const actionBar = element('div', 'creator-actions creator-actions--equal-wide');
     actionBar.append(button('Generate portrait candidate', () => workspace.run(async () => {
-        if (controller) throw new Error('An image request is already running.');
+        if (controller) throw new Error(uiText('An image request is already running.'));
         const source = workspace.session.draft;
         const prompt = creatorPortraitPrompt(source).trim();
-        if (!prompt) throw new Error('Describe the portrait first.');
-        if (source.media.length >= 4) throw new Error('Remove a candidate before generating another portrait.');
+        if (!prompt) throw new Error(uiText('Describe the portrait first.'));
+        if (source.media.length >= 4) throw new Error(uiText('Remove a candidate before generating another portrait.'));
         const qig = getExtensionCapability('quick-image-gen');
-        if (!qig?.generateImage) throw new Error('Enable Quick Image Gen and configure an image provider first.');
+        if (!qig?.generateImage) throw new Error(uiText('Enable Quick Image Gen and configure an image provider first.'));
         controller = new AbortController(); cancel.hidden = false;
         try {
             const name = source.card.data.name;
             const negative = source.portraitSupportsNegative === true ? String(source.portraitNegativePrompt ?? '').trim() : '';
             const image = await qig.generateImage(prompt, negative, { character: { name, data: { name } }, characterName: name, signal: controller.signal });
             if (controller.signal.aborted) return;
-            if (!image?.url) throw new Error('No image was returned. Your text draft is still saved.');
+            if (!image?.url) throw new Error(uiText('No image was returned. Your text draft is still saved.'));
             const url = new URL(image.url, location.href);
             if (!['data:', 'blob:'].includes(url.protocol) && url.origin !== location.origin) throw new Error('The image provider must return a local image.');
             const response = await fetch(url, { signal: controller.signal });
-            if (!response.ok) throw new Error('The generated portrait could not be loaded.');
+            if (!response.ok) throw new Error(uiText('The generated portrait could not be loaded.'));
             await add(await response.blob(), 'Generated portrait');
         } finally { controller = null; cancel.hidden = true; }
     }), true), uploadWrap, cancel);
@@ -112,7 +114,7 @@ export function renderPortrait(workspace, main) {
     const gallery = element('div', 'creator-portraits');
     for (const media of draft.media) {
         const card = element('section', 'creator-portrait');
-        const image = element('img'); if (isSafeCreatorImageDataUrl(media.dataUrl)) image.src = media.dataUrl; image.alt = media.label || 'Portrait candidate';
+        const image = element('img'); if (isSafeCreatorImageDataUrl(media.dataUrl)) image.src = media.dataUrl; image.alt = media.label === 'Generated portrait' ? translate('Generated portrait') : media.label || translate('Portrait candidate');
         const select = button(draft.selectedMedia === media.id ? 'Selected portrait' : 'Use portrait', () => workspace.edit(next => { next.selectedMedia = media.id; }, true, { record: false }), draft.selectedMedia === media.id, 'creator-chip-btn');
         select.setAttribute('aria-pressed', String(draft.selectedMedia === media.id));
         const controls = element('div', 'creator-actions creator-portrait-actions');
@@ -120,7 +122,7 @@ export function renderPortrait(workspace, main) {
             const blob = creatorDataUrlBlob(media.dataUrl);
             const dataUrl = await creatorPortraitBytes(blob, true);
             workspace.session.assertOwner();
-            if (workspace.session.draft.id !== draft.id || !workspace.session.draft.media.some(item => item.id === media.id)) throw new Error('This portrait changed. Reopen it before cropping.');
+            if (workspace.session.draft.id !== draft.id || !workspace.session.draft.media.some(item => item.id === media.id)) throw new Error(uiText('This portrait changed. Reopen it before cropping.'));
             workspace.edit(next => { next.media.find(item => item.id === media.id).dataUrl = dataUrl; }, true, { record: false });
         }), false, 'creator-chip-btn'), button('Remove candidate', () => workspace.edit(next => {
             next.media = next.media.filter(item => item.id !== media.id);

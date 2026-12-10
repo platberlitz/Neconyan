@@ -1,5 +1,6 @@
 import { element, button, textField } from './fields.js';
 import { creatorProposal } from './model.js';
+import { uiText } from '../ui-text.js';
 
 export const GAME_MODULES = Object.freeze({
     relationships: { title: 'Trust and relationships', initial: { trust: 0 }, rules: 'Change trust only after a concrete action changes the relationship. Give each supporting character independent motives. Never treat trust as consent.' },
@@ -43,7 +44,7 @@ export function applyGameEvent(state, event) {
 
 export function gameRulesPackage(draft) {
     const modules = draft.game?.modules ?? [];
-    if (!modules.length) throw new Error('Choose at least one game module.');
+    if (!modules.length) throw new Error(uiText('Choose at least one game module.'));
     const state = createGameState(modules);
     return [
         'Character game rules',

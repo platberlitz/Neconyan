@@ -2,16 +2,17 @@ import { creatorAssistantLorebooks, creatorLorebookNote, creatorProposal, PROPOS
 import { creatorGuidance } from './guidance.js';
 import { creatorTargetsSignature, creatorFormatFields, creatorTargetValue } from './formats.js';
 import { parseCreatorJson } from './code-fence.js';
+import { uiText } from '../ui-text.js';
 
 export const DOSSIER_FIELDS = Object.freeze(['name', 'description', 'personality', 'scenario', 'first_mes', 'mes_example']);
 
 /** The source dossier is authoring material, never an automatically exported card field. */
 export function buildDossierRequest(draft, selected = draft.writing?.dossierFields ?? DOSSIER_FIELDS, { referenceBooks = [] } = {}) {
     const dossier = draft.dossier ?? '';
-    if (!dossier.trim()) throw new Error('Add your character information to the dossier first.');
-    if (dossier.length > 100000) throw new Error('Keep the dossier within 100,000 characters.');
+    if (!dossier.trim()) throw new Error(uiText('Add your character information to the dossier first.'));
+    if (dossier.length > 100000) throw new Error(uiText('Keep the dossier within 100,000 characters.'));
     const fields = creatorFormatFields(draft, selected.filter(field => !draft.locks.includes(field))).filter(field => PROPOSAL_FIELDS.includes(field) && !draft.locks.includes(field));
-    if (!fields.length) throw new Error('Choose at least one unlocked field to create.');
+    if (!fields.length) throw new Error(uiText('Choose at least one unlocked field to create.'));
     if (Number(creatorTargetValue(draft.writing?.targets, 'greetingCount')) > 1 && fields.includes('first_mes') && !fields.includes('alternate_greetings') && !draft.locks.includes('alternate_greetings')) fields.push('alternate_greetings');
     const lorebooks = creatorAssistantLorebooks(draft, { referenceBooks, focus: dossier.slice(0, 6000) });
     const note = creatorLorebookNote(lorebooks);
@@ -27,12 +28,12 @@ ${creatorGuidance(draft)}` },
 
 export function dossierProposal(draft, output, requested = DOSSIER_FIELDS) {
     let result;
-    try { result = parseCreatorJson(output); } catch { throw new Error('The model did not return complete card fields. Your dossier is unchanged; try converting again.'); }
-    if (!result?.fields || typeof result.fields !== 'object' || Array.isArray(result.fields)) throw new Error('The model returned no card fields to review.');
+    try { result = parseCreatorJson(output); } catch { throw new Error(uiText('The model did not return complete card fields. Your dossier is unchanged; try converting again.')); }
+    if (!result?.fields || typeof result.fields !== 'object' || Array.isArray(result.fields)) throw new Error(uiText('The model returned no card fields to review.'));
     const entries = Object.entries(result.fields);
-    if (!entries.length || entries.some(([field, value]) => !requested.includes(field) || !PROPOSAL_FIELDS.includes(field) || draft.locks.includes(field) || !validCreatorProposalValue(field, value))) throw new Error('The model returned an unrequested, locked or invalid field. Nothing was applied.');
+    if (!entries.length || entries.some(([field, value]) => !requested.includes(field) || !PROPOSAL_FIELDS.includes(field) || draft.locks.includes(field) || !validCreatorProposalValue(field, value))) throw new Error(uiText('The model returned an unrequested, locked or invalid field. Nothing was applied.'));
     for (const key of ['questions', 'coverage']) {
-        if (!Array.isArray(result[key]) || result[key].length > 100 || result[key].some(value => typeof value !== 'string' || value.length > 10000)) throw new Error('The conversion needs valid coverage and questions before review.');
+        if (!Array.isArray(result[key]) || result[key].length > 100 || result[key].some(value => typeof value !== 'string' || value.length > 10000)) throw new Error(uiText('The conversion needs valid coverage and questions before review.'));
     }
     return { ...creatorProposal(draft, result.fields, 'Dossier conversion'), dossierBefore: draft.dossier ?? '', targetsBefore: creatorTargetsSignature(draft), questions: result.questions, coverage: result.coverage };
 }

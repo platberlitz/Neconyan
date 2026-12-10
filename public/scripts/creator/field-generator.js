@@ -4,6 +4,7 @@ import { actionFeedback, element, button, textField } from './fields.js';
 import { requestCreatorReply } from './assistant.js';
 import { buildCreatorFieldRequest, acceptCreatorField, creatorFieldValue } from './field-generation.js';
 import { parseCreatorJson } from './code-fence.js';
+import { uiText } from '../ui-text.js';
 
 export function attachCreatorGenerator(workspace, node, target) {
     let controller;
@@ -12,7 +13,7 @@ export function attachCreatorGenerator(workspace, node, target) {
     cancel.hidden = true;
     const generate = button('Generate', () => workspace.run(async () => {
         try {
-            if (workspace.session.pending || workspace.session.publishing) throw new Error('Finish saving before generating.');
+            if (workspace.session.pending || workspace.session.publishing) throw new Error(uiText('Finish saving before generating.'));
             const source = structuredClone(workspace.session.draft);
             const referenceBooks = await (await import('./reference-lore.js')).prepareCreatorReferenceLore(workspace, source);
             const messages = buildCreatorFieldRequest(source, target, { referenceBooks });

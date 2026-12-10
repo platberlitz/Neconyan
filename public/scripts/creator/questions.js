@@ -1,5 +1,6 @@
 import { element } from './fields.js';
 import { parseCreatorJson } from './code-fence.js';
+import { uiText } from '../ui-text.js';
 
 export function renderCreatorQuestionsOption(workspace, main) {
     const label = element('label', 'creator-choice-pill');
@@ -20,11 +21,11 @@ export function creatorQuestionMessages(proposal) {
 }
 
 export function mergeCreatorQuestions(proposal, output) {
-    if (proposal.plan.phase !== 'questions') throw new Error('This proposal is no longer waiting for questions.');
+    if (proposal.plan.phase !== 'questions') throw new Error(uiText('This proposal is no longer waiting for questions.'));
     let result;
-    try { result = parseCreatorJson(output); } catch { throw new Error('The questions reply was incomplete.'); }
+    try { result = parseCreatorJson(output); } catch { throw new Error(uiText('The questions reply was incomplete.')); }
     const questions = result?.questions;
-    if (!Array.isArray(questions) || questions.length > 100 || questions.some(item => typeof item !== 'string' || item.length > 10000)) throw new Error('The model returned invalid questions.');
+    if (!Array.isArray(questions) || questions.length > 100 || questions.some(item => typeof item !== 'string' || item.length > 10000)) throw new Error(uiText('The model returned invalid questions.'));
     const next = structuredClone(proposal);
     next.questions = [...new Set(questions.map(question => question.trim()).filter(Boolean))];
     next.plan.phase = 'answers';
@@ -39,7 +40,7 @@ export function resolveCreatorAnswers(proposal) {
 }
 
 export function generateCreatorProposal(proposal) {
-    if (proposal.plan.phase !== 'answers') throw new Error('Wait for the questions before choosing Generate.');
+    if (proposal.plan.phase !== 'answers') throw new Error(uiText('Wait for the questions before choosing Generate.'));
     const next = structuredClone(proposal);
     resolveCreatorAnswers(next);
     next.plan.phase = 'writing';

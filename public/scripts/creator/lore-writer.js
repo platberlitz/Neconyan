@@ -1,6 +1,8 @@
 import { actionFeedback, element, button, textField } from './fields.js';
 import { requestCreatorReply } from './assistant.js';
 import { buildCreatorLoreRequest, parseCreatorLoreProposal, acceptCreatorLoreProposal } from './lore-proposals.js';
+import { loreEntryCaption, rendered } from './captions.js';
+import { uiText } from '../ui-text.js';
 
 export function renderLoreWriter(workspace, panel, book) {
     const details = element('details', 'creator-review-item creator-subdetails');
@@ -26,18 +28,18 @@ export function renderLoreWriter(workspace, panel, book) {
         label.append(input, document.createTextNode(title)); choiceGrid.append(label);
     }
     choices.append(choiceGrid);
-    details.append(choices, element('p', 'creator-muted', 'Create entries from Dossier sends your Dossier and keeps it intact. Propose lorebook changes uses your character fields and the description choice above. Both include unprotected entries for context. Review titles, keywords and content before applying.'));
+    details.append(choices, element('p', 'creator-muted', uiText('Create entries from Dossier sends your Dossier and keeps it intact. Propose lorebook changes uses your character fields and the description choice above. Both include unprotected entries for context. Review titles, keywords and content before applying.')));
     const reviews = element('div');
     const show = proposal => {
         const review = element('section', 'creator-review-item');
         review.append(element('h4', '', 'Proposed lorebook changes'));
-        for (const item of proposal.coverage) review.append(element('p', '', item));
+        for (const item of proposal.coverage) review.append(rendered(element('p', '', item)));
         const before = JSON.parse(proposal.before);
         for (const [key, entry] of Object.entries(proposal.data.entries)) {
             if (JSON.stringify(before.entries[key]) === JSON.stringify(entry)) continue;
             const change = element('details');
             change.open = true;
-            change.append(element('summary', '', entry.comment || `Entry ${entry.uid}`));
+            change.append(rendered(element('summary', '', loreEntryCaption({ comment: entry.comment }, entry.uid))));
             if (before.entries[key]) change.append(element('h5', '', 'Previous content'), element('pre', 'creator-preview', before.entries[key].content));
             const save = () => workspace.edit(next => {
                 const stored = next.proposals.find(item => item.id === proposal.id);

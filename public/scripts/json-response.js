@@ -1,3 +1,6 @@
+import { formatLocaleSlots } from './localization-format.js';
+import { uiText } from './ui-text.js';
+
 /** Reads a fetch response without trusting it to be JSON: proxies and body-size limits answer with HTML or plain text. */
 export const PAYLOAD_TOO_LARGE_MESSAGE = 'This request is too large for the server. Make it smaller and try again.';
 
@@ -25,7 +28,7 @@ export function responseErrorMessage(response, data, fallback = 'The request cou
     const detail = data && typeof data === 'object' ? data.message ?? data.error?.message ?? data.error : null;
     if (typeof detail === 'string' && detail.trim()) return detail.trim();
     if (status === 413) return PAYLOAD_TOO_LARGE_MESSAGE;
-    return status && !response.ok ? `${fallback} The server answered with HTTP ${status}.` : fallback;
+    return status && !response.ok ? formatLocaleSlots(uiText('${0} The server answered with HTTP ${1}.'), fallback, status) : fallback;
 }
 
 /** Like response.json(), but a body that is not JSON becomes a plain error that keeps the HTTP status. */

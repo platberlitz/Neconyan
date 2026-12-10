@@ -195,7 +195,7 @@ function icon(name) {
  * @param {(avatar: string) => string} host.thumbnail
  * @param {(mutate: (members: CastDraftMember[]) => void) => boolean} host.change
  * @param {(input: HTMLInputElement, apply: (members: CastDraftMember[], value: string) => void) => void} host.bindText
- * @param {(text: string) => string} [host.translate]
+ * @param {(text: string, key?: string) => string} [host.translate]
  * @param {number} [host.statusDelay] Wait before badges follow a typed name, in milliseconds.
  * @returns {{ render: () => void, close: () => void }}
  */
@@ -303,7 +303,7 @@ export function mountCastEditor(root, host) {
         const list = make('div', 'nn-cast-picker-list');
         list.setAttribute('role', 'listbox');
         list.setAttribute('aria-labelledby', title.id);
-        const link = makeButton('menu_button nn-cast-primary nn-cast-link', translate('Link'), () => {
+        const link = makeButton('menu_button nn-cast-primary nn-cast-link', translate('Link', 'scoped.cast.link'), () => {
             const card = host.characters().find(candidate => candidate?.avatar === ui.picker?.selected);
             if (card) structural(members => linkCastMember(members, index, card), `[data-cast-index="${index}"] .nn-cast-avatar`);
         });
@@ -328,6 +328,7 @@ export function mountCastEditor(root, host) {
                 const chat = getCharacterChatName(card);
                 names.append(make('span', 'nn-cast-picker-name', display || card.avatar));
                 if (chat && chat !== display) names.append(make('span', 'nn-cast-picker-sub', chat));
+                for (const name of names.children) name.setAttribute('data-i18n-ignore', '');
                 option.append(thumb, names);
                 list.append(option);
             }
@@ -445,7 +446,7 @@ export function mountCastEditor(root, host) {
         section.dataset.castEditor = host.scope;
         section.setAttribute('role', 'group');
         const head = make('div', 'nn-cast-head');
-        const title = make('span', 'nn-cast-title', translate('Cast'));
+        const title = make('span', 'nn-cast-title', translate('Cast', 'scoped.cast.title'));
         title.id = `nn-cast-title-${host.scope}`;
         section.setAttribute('aria-labelledby', title.id);
         head.append(title);

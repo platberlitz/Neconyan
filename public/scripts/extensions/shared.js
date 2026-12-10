@@ -8,6 +8,7 @@ import { textgen_types, textgenerationwebui_settings } from '../textgen-settings
 import { getTokenCountAsync } from '../tokenizers.js';
 import { createThumbnail, isValidUrl } from '../utils.js';
 import { resolveProfileProxy, resolveProfileRequestOverrides, resolveProfileServiceTier } from '../connection-profile-request.js';
+import { uiText } from '../ui-text.js';
 
 /**
  * Loads the completion preset a connection profile points at.
@@ -473,7 +474,7 @@ export class ConnectionManagerRequestService {
 
         const context = SillyTavern.getContext();
         if (context.extensionSettings.disabledExtensions.includes('connection-manager')) {
-            throw new Error('Connection Manager is not available');
+            throw new Error(uiText('Connection Manager is not available'));
         }
 
         const profile = this.getProfile(profileId);
@@ -617,7 +618,7 @@ export class ConnectionManagerRequestService {
     static getSupportedProfiles() {
         const context = SillyTavern.getContext();
         if (context.extensionSettings.disabledExtensions.includes('connection-manager')) {
-            throw new Error('Connection Manager is not available');
+            throw new Error(uiText('Connection Manager is not available'));
         }
 
         const profiles = context.extensionSettings.connectionManager.profiles;
@@ -729,7 +730,7 @@ export class ConnectionManagerRequestService {
     ) {
         const context = SillyTavern.getContext();
         if (context.extensionSettings.disabledExtensions.includes('connection-manager')) {
-            throw new Error('Connection Manager is not available');
+            throw new Error(uiText('Connection Manager is not available'));
         }
 
         /**

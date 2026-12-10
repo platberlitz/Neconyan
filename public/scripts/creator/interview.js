@@ -7,9 +7,10 @@ import { element, button, textField } from './fields.js';
 import { creatorWebBrief } from './lore-context.js';
 import { getCharacterChatName } from '../character-names.js';
 import { formatLocaleSlots } from '../localization-format.js';
+import { uiText } from '../ui-text.js';
 
 export function buildCreatorInterview(draft, question, { speaker = 'character', assistant = null, referenceBooks = [] } = {}) {
-    if (typeof question !== 'string' || !question.trim() || question.length > 20000) throw new Error('Write a question of up to 20,000 characters.');
+    if (typeof question !== 'string' || !question.trim() || question.length > 20000) throw new Error(uiText('Write a question of up to 20,000 characters.'));
     const history = (draft.interview?.turns ?? []).slice(-30);
     const focus = [...history.slice(-6).map(turn => turn?.text ?? ''), question].join('\n');
     const character = creatorAssistantContext(draft, { focus, referenceBooks });
@@ -27,7 +28,7 @@ export function interviewExample(draft, turnId) {
     const index = turns.findIndex(turn => turn.id === turnId);
     const reply = turns[index];
     const question = turns.slice(0, index).findLast(turn => turn.speaker === 'Interviewer');
-    if (reply?.speaker !== 'character' || !question) throw new Error('Choose a character reply that follows an Interviewer question.');
+    if (reply?.speaker !== 'character' || !question) throw new Error(uiText('Choose a character reply that follows an Interviewer question.'));
     return `Interviewer: ${question.text}\n{{char}}: ${reply.text}`;
 }
 
@@ -58,7 +59,7 @@ export async function renderInterview(workspace, main) {
         next.interview.defaultsAdded = true;
     }, false, { record: false });
     const draft = workspace.session.draft;
-    main.append(element('h3', '', 'Meet the character you are writing'), element('p', 'creator-muted', 'Talk to your unsaved character, Miso, Taro or Nori. Add a character card or your own assistant from the shared Scratchpad library. This conversation stays in the draft and does not enter your chats or Mewmory. Public card fields and visible lore are sent to your current model.'));
+    main.append(element('h3', '', 'Meet the character you are writing'), element('p', 'creator-muted', uiText('Talk to your unsaved character, Miso, Taro or Nori. Add a character card or your own assistant from the shared Scratchpad library. This conversation stays in the draft and does not enter your chats or Mewmory. Public card fields and visible lore are sent to your current model.')));
     const transcript = element('div', 'creator-interview');
     for (const [index, turn] of (draft.interview?.turns ?? []).entries()) {
         const row = element('section', 'creator-review-item');
@@ -96,10 +97,10 @@ export async function renderInterview(workspace, main) {
                 recovery: { kind: 'interview', question: questionText, speaker }, referenceBooks,
                 web: { text: questionText, brief: creatorWebBrief(source) },
             });
-            if (typeof output !== 'string' || !output.trim() || output.length > 100000) throw new Error('The reply was empty or too long. Try a shorter question.');
+            if (typeof output !== 'string' || !output.trim() || output.length > 100000) throw new Error(uiText('The reply was empty or too long. Try a shorter question.'));
             workspace.edit(next => {
                 next.interview ??= { turns: [], assistants: [] };
-                if (next.interview.turns.length >= 100) throw new Error('This interview has reached 100 turns. Clear it before continuing.');
+                if (next.interview.turns.length >= 100) throw new Error(uiText('This interview has reached 100 turns. Clear it before continuing.'));
                 appendInterviewExchange(next.interview, questionText, speaker, output);
             }, true);
         } finally { cancel.hidden = true; }
@@ -120,7 +121,7 @@ export async function renderInterview(workspace, main) {
         name.setAttribute('data-i18n-ignore', '');
         info.append(name);
         const excerptText = String(assistant.instructions ?? '').split('\n')[0].trim();
-        if (excerptText) info.append(element('p', 'creator-muted creator-collaborator-excerpt', excerptText));
+        if (excerptText) info.append(rendered(element('p', 'creator-muted creator-collaborator-excerpt', excerptText)));
         const collabActions = element('div', 'creator-actions creator-actions--pair');
         const askLabel = assistant.name
             ? formatLocaleSlots(translate('Ask ${0}', 'scoped.creator.ask_collaborator_named', { fallbackKey: 'Ask ${0}' }), assistant.name)
@@ -155,7 +156,7 @@ export async function renderInterview(workspace, main) {
         const available = () => [...defaults, ...library.assistants];
         const current = () => {
             workspace.session.assertOwner();
-            if (workspace.session.draft.id !== id || workspace.session.pending || workspace.session.publishing) throw new Error('Reopen collaborators for the current editable draft.');
+            if (workspace.session.draft.id !== id || workspace.session.pending || workspace.session.publishing) throw new Error(uiText('Reopen collaborators for the current editable draft.'));
             return workspace.session.draft.interview.assistants;
         };
         await openAssistantLibrary({

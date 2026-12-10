@@ -1,3 +1,5 @@
+import { uiText } from '../ui-text.js';
+
 const READABLE_TEXT = 'Inside each requested field, write text a person can read and edit directly, with a blank line between sections. The surrounding response must still follow the requested JSON schema.';
 const READABLE_PLIST = 'Write each profile section on its own line as Name\'s label: item(qualifier, qualifier), item(qualifier); using the character\'s name, with a blank line between sections and no semicolon after the last section. Wrap the whole profile in square brackets, with [ on the first line and ] on the last line. Write values as plain words, never in quotes.';
 
@@ -139,7 +141,7 @@ export function creatorTargetsGuidance(draft) {
 export function creatorFormatGuidance(draft) {
     if (draft.style === 'custom') {
         const instruction = String(draft.writing?.formatInstruction ?? '').trim();
-        if (!instruction) throw new Error('Add your custom writing format instructions before generating.');
+        if (!instruction) throw new Error(uiText('Add your custom writing format instructions before generating.'));
         return `Selected writing format: Custom. Follow the custom instructions below as the sole character writing format. Preserve established facts, literal macros and the requested response schema. Change only requested, unlocked fields.\n\nCustom writing format instructions:\n${instruction}`;
     }
     const format = CREATOR_FORMATS[draft.style] ?? CREATOR_FORMATS.plain;

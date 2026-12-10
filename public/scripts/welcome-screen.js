@@ -2,7 +2,8 @@ import { initializeNeconyanHome, NECONYAN_WHISKERS } from './neconyan-home.js';
 import { characters, chat, deleteCharacterChatByName, displayVersion, doNewChat, event_types, eventSource, flushCharacterSaveDebounced, getCharacters, getChatGeneration, getCurrentChatId, getRequestHeaders, getSavedMessageExpression, getThumbnailUrlForViewport, is_send_press, newAssistantChat, openCharacterChat, printCharactersDebounced, renameGroupOrCharacterChat, saveSettings, saveSettingsDebounced, selectCharacterById, setActiveCharacter, setActiveGroup, system_avatar, this_chid } from '../script.js';
 import { deleteGroupChatByName, getGroupAvatar, groups, is_group_generating, openGroupById, openGroupChat, selected_group } from './group-chats.js';
 import { extension_settings } from './extensions.js';
-import { t, translate } from './i18n.js';
+import { getCurrentLocale, t, translate } from './i18n.js';
+import { formatInterfaceCount } from './localization-format.js';
 import { getCurrentUserHandle } from './user.js';
 
 import { isIOSWebKitPlatform } from './mobile-send-button.js';
@@ -480,7 +481,7 @@ function buildWelcomeTemplateData(chats, assistantPersonalities = null, homeChar
             lorebookSummary: character.lorebookName && character.lorebookEntryCount > 0
                 ? t`${character.lorebookName} (${character.lorebookEntryCount} entries)`
                 : character.lorebookName,
-            purrksSummary: character.purrksCount > 0 ? t`${character.purrksCount} Purrks` : '',
+            purrksSummary: character.purrksCount > 0 ? formatInterfaceCount('catelier_purrks', character.purrksCount, { translate, getCurrentLocale }) : '',
             greetingsSummary: character.alternateGreetingCount > 0 ? t`${character.alternateGreetingCount + 1} greetings` : '',
             portraitAlt: t`${character.name} portrait`,
             openLabel: t`Open ${character.name}`,

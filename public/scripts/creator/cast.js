@@ -39,7 +39,7 @@ export function renderCreatorCast(workspace, main, nameInput = null, mount = mou
         },
         characters: () => characters,
         thumbnail: avatar => getThumbnailUrl('avatar', avatar),
-        translate: text => translate(text),
+        translate: (text, key) => translate(text, key),
         change: mutate => workspace.edit(next => applyCreatorCastEdit(next, mutate), true),
         bindText: (input, apply) => commitTextInput(input, value => workspace.edit(next => applyCreatorCastEdit(next, members => apply(members, value)))),
     });

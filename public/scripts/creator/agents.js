@@ -3,6 +3,7 @@ import { formatLocaleSlots } from '../localization-format.js';
 import { element, button, expandButton } from './fields.js';
 import { creatorAgentTargets, startCreatorAgentProcessing } from './agent-processing.js';
 import { foldSearchText } from '../util/fuzzy-search.js';
+import { uiText } from '../ui-text.js';
 
 const labels = { name: 'Display name', description: 'Description', personality: 'Personality', scenario: 'Scenario', first_mes: 'First greeting', mes_example: 'Interviewer examples', depth_prompt: 'Character’s Note', creator_notes: 'Public creator notes', system_prompt: 'Main prompt', post_history_instructions: 'Post-history instructions', creator: 'Creator', character_version: 'Card version' };
 
@@ -110,7 +111,8 @@ export async function renderCreatorAgents(workspace, main) {
 
     const refreshOrder = () => {
         const count = selectedAgents.length;
-        agentSummary.textContent = count ? `${count} selected` : `${sortedAgents.length} available`;
+        agentSummary.textContent = count ? `${count} selected` : formatLocaleSlots(translate('${0} available', 'scoped.creator.agents_available'), sortedAgents.length);
+        agentSummary.toggleAttribute('data-i18n-ignore', !count);
         clearAgentsBtn.disabled = count === 0;
         const selectedChip = categoryButtons.get('selected');
         if (selectedChip) selectedChip.textContent = `Selected (${count})`;
@@ -214,8 +216,9 @@ export async function renderCreatorAgents(workspace, main) {
     const refreshFieldSummary = () => {
         const readySelected = readyTargets.filter(target => selectedFields.has(target.key)).length;
         fieldSummary.textContent = readyTargets.length
-            ? `${readySelected} of ${readyTargets.length} ready selected`
+            ? formatLocaleSlots(translate('${0} of ${1} ready selected', 'scoped.creator.fields_ready_selected'), readySelected, readyTargets.length)
             : 'No filled fields ready';
+        fieldSummary.toggleAttribute('data-i18n-ignore', readyTargets.length > 0);
         selectReadyBtn.disabled = !readyTargets.length || readySelected === readyTargets.length;
         clearFieldsBtn.disabled = selectedFields.size === 0;
     };
@@ -272,7 +275,7 @@ export async function renderCreatorAgents(workspace, main) {
     main.append(button('Run selected agents', () => workspace.run(async () => {
         const records = selectedAgents.map(id => {
             const agent = getAgents().find(item => item.id === id);
-            if (!agent) throw new Error('A selected agent is no longer available. Choose your agents again.');
+            if (!agent) throw new Error(uiText('A selected agent is no longer available. Choose your agents again.'));
             return { id: agent.id, name: agent.name, prompt: agent.prompt, connectionProfile: agent.connectionProfile, connectionFallbacks: getAgentConnectionFallbacks(agent, agent.connectionProfile), maxTokens: agent.postProcess?.promptTransformMaxTokens ?? agent.preProcess?.maxTokens ?? agent.companion?.maxTokens, regexScripts: getAgentRegexScripts(agent) };
         });
         const referenceBooks = await (await import('./reference-lore.js')).prepareCreatorReferenceLore(workspace, workspace.session.draft);
