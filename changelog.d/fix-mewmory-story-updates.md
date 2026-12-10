@@ -1,1 +1,0 @@
-**Mewmory** shows NPC details that still need a source, opens manually saved references in the **Archive** and follows promises through to their outcome. **Scratchpad** can guide you through the controls and suggest an NPC or story event for you to review and save.

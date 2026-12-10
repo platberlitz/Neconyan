@@ -65,6 +65,7 @@
 - **Quick Image Gen** no longer adds your **Negative Prompt** to **NanoGPT** requests, where models such as WAI Illustrious drew those words into the picture; the field is greyed out with a note while NanoGPT is selected and comes back for other providers.
 - **Quick Image Gen** now lists the CivitAI ecosystems it supports (SD 1.5 and SDXL, including Pony and Illustrious) under **Model URN**, warns as soon as you paste a checkpoint from another ecosystem, and its error names the rejected ecosystem instead of a vague 'unsupported' message.
 - Turn on **Let the AI generate images** in Quick Image Gen's **Automation** tab and Roleplay and Conversation replies can send a picture by themselves when the story calls for one, drawn with your current Quick Image Gen settings.
+- **Mewmory** shows NPC details that still need a source, opens manually saved references in the **Archive** and follows promises through to their outcome. **Scratchpad** can guide you through the controls and suggest an NPC or story event for you to review and save.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -140,6 +141,7 @@
 - PR #1186 (2026-12-09) `fix(dialogue-colors): repair escaped quotes when recolouring a chat`
 - PR #1187 (2026-12-09) `feat(quick-image-gen): let the AI generate images with a function tool`
 - PR #1188 (2026-12-09) `fix(quick-image-gen): cap Nanobanana reference images at 14`
+- PR #1189 (2026-12-10) `fix(mewmory): keep cited NPC details and close fulfilled promises`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
