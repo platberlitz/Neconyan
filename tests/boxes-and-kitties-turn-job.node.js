@@ -14,6 +14,8 @@ import {
     testing,
 } from '../src/boxes-and-kitties/service.js';
 import { narrateJobEvents } from '../src/boxes-and-kitties/turn-job.js';
+import { HOUSE_GMS } from '../src/boxes-and-kitties/content/gm-packs.js';
+import { extractCardFields, fallbackVoiceSheet } from '../src/boxes-and-kitties/gms.js';
 import { commitEvents, loadCampaign, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { campaignDir } from '../src/boxes-and-kitties/store/paths.js';
 import { campaignSeed } from '../src/boxes-and-kitties/store/secret.js';
@@ -222,6 +224,68 @@ test('narration swaps prose only: rulings, effects, phases and offers stay byte 
 
     const plain = await narrateJobEvents({ loaded: { campaign, world, state }, events: template, at: AT });
     assert.equal(plain.events, template, 'no narrator keeps the template events untouched');
+});
+
+test('Beau, Bella and an imported character narrate the same turn in their own voices with identical rulings', async t => {
+    const { root, shadowDir } = makeAccount(t, 'neconyan-bk-turn-job-voices-');
+    const created = newCampaign(root, { shadowDir });
+    const loaded = loadCampaign(root, created.id);
+    const world = readWorld(loaded.dir);
+    const state = lockTurn(root, created.id, loaded.state, world, shadowDir);
+    const template = [{ type: 'turn.narrated', turn: state.turn, data: { turn: state.turn, narration: tm.templateNarration(state), source: 'template', nextTurn: state.turn + 1, nextPhase: 'awaiting-choice', journal: [] } }];
+    const campaign = { ...loaded.campaign, id: created.id };
+    const card = {
+        spec: 'chara_card_v2',
+        spec_version: '2.0',
+        data: {
+            name: 'Mirelle',
+            description: 'Mirelle is a lighthouse keeper who talks to the sea as if it owes her money. She is patient, wry and never in a hurry.',
+            personality: 'patient, wry, salt-dry',
+            mes_example: '<START>\n{{char}}: "The sea keeps its own books, dear."\n{{char}}: "Count the steps. There are always more on the way down."',
+        },
+    };
+    const gms = [
+        { id: 'beau', voiceSheet: HOUSE_GMS.beau.voiceSheet },
+        { id: 'bella', voiceSheet: HOUSE_GMS.bella.voiceSheet },
+        { id: 'gm-mirelle', displayName: 'Mirelle', voiceSheet: fallbackVoiceSheet(extractCardFields(card)) },
+    ];
+    const signatures = gms.map(gm => gm.voiceSheet.sampleLines[0]);
+    assert.equal(new Set(signatures).size, 3, 'each voice has its own sample line');
+
+    // The mock speaks in whichever voice the prompt carries, so a prompt holding the wrong voice shows up in the prose.
+    const calls = [];
+    const generate = async request => {
+        calls.push(request);
+        const prompt = request.messages.map(message => String(message.content ?? '')).join('\n');
+        const heard = signatures.filter(line => prompt.includes(line));
+        return { text: ` The moment unfolds exactly as the table decided, and the cellar keeps its counsel. ${heard.join(' ')}`, model: 'mock' };
+    };
+    const binding = { kind: 'profile', profileId: 'mock', fingerprint: 'f' };
+    const strip = data => {
+        const rest = { ...data };
+        for (const key of ['narration', 'lines', 'source', 'verify']) delete rest[key];
+        return rest;
+    };
+    const rulingOf = prompt => prompt.slice(prompt.indexOf('# RULING')).split('\n# ')[0];
+
+    const told = [];
+    for (const gm of gms) {
+        const before = calls.length;
+        const narrated = await narrateJobEvents({ loaded: { campaign, world, state }, events: template, gm, binding, generate, at: AT });
+        assert.equal(calls.length, before + 1);
+        const data = narrated.events[0].data;
+        assert.equal(data.source, 'model');
+        assert.deepEqual(strip(data), strip(template[0].data), `${gm.id}: the ruling, effects and offers stay the table's`);
+        const prompt = calls.at(-1).messages.map(message => String(message.content ?? '')).join('\n');
+        told.push({ gm, narration: data.narration, ruling: rulingOf(prompt) });
+    }
+    for (const [index, { gm, narration }] of told.entries()) {
+        assert.ok(narration.includes(signatures[index]), `${gm.id} narrates in its own voice`);
+        for (const other of signatures.filter((_, i) => i !== index)) assert.ok(!narration.includes(other), `${gm.id} never borrows another voice`);
+    }
+    assert.equal(new Set(told.map(entry => entry.narration)).size, 3, 'three different narrations');
+    assert.ok(told[0].ruling.includes('# RULING'));
+    assert.equal(new Set(told.map(entry => entry.ruling)).size, 1, 'the RULING block is the same for every GM');
 });
 
 function lastBattleBlock(request) {

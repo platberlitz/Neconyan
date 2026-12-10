@@ -1,4 +1,4 @@
-/* global document, innerHeight */
+/* global document, getComputedStyle, innerHeight, localStorage, window */
 import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
@@ -32,6 +32,52 @@ async function choosePreset(page, phone, preset) {
     await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', preset);
 }
 
+// Tactical Minimal shows no scene art (spec 8.16), only a title strip, so it has no focal point.
+const PICTURELESS = new Set(['tactical-minimal']);
+
+// The point the backdrop art is framed around stays clear: only the plate, its tint or the
+// backdrop itself may sit there, never a caption, crest or text.
+function focalProblem(page, preset) {
+    if (PICTURELESS.has(preset)) return null;
+    return page.evaluate(() => {
+        const scroller = document.querySelector('#bk-root .bk-scroll');
+        if (scroller) scroller.scrollTop = 0;
+        const plate = document.querySelector('#bk-root .bk-plate');
+        if (!plate) return 'no plate';
+        const rect = plate.getBoundingClientRect();
+        const style = getComputedStyle(plate);
+        const share = name => (Number.parseFloat(style.getPropertyValue(name)) || 50) / 100;
+        const x = rect.left + rect.width * share('--bk-focus-x');
+        const y = rect.top + rect.height * share('--bk-focus-y');
+        const top = document.elementFromPoint(x, y);
+        if (!top) return 'focal point is off screen';
+        if (top === plate || top.closest('.bk-stage-tint')) return '';
+        return `focal point covered by ${top.className || top.tagName}`;
+    });
+}
+
+function savedLook(page) {
+    return page.evaluate(async () => {
+        const { createApi } = await import('/scripts/boxes-and-kitties/api.js');
+        return createApi().settings();
+    });
+}
+
+// Performance level lives on this device only: switch it, reopen the mode and the campaign.
+async function reopenWithPerf(page, phone, perf) {
+    await page.evaluate(async level => {
+        if (level) localStorage.setItem('neconyan:boxes-and-kitties:perf:v1', level);
+        else localStorage.removeItem('neconyan:boxes-and-kitties:perf:v1');
+        await window.NeconyanShell.activateMode('roleplay');
+    }, perf);
+    await expect(page.locator(ROOT)).toHaveCount(0);
+    await openMode(page);
+    await press(page, page.locator(`${ROOT} .bk-hall .bk-card`).first(), phone);
+    await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
+    await waitForChoices(page);
+    await settleCssTransitions(page);
+}
+
 function storySpace(page) {
     return page.evaluate(() => {
         const plate = document.querySelector('#bk-root .bk-plate');
@@ -42,7 +88,7 @@ function storySpace(page) {
 
 for (const device of ['phone', 'desktop']) {
     test(`every Table Studio preset keeps the table playable on ${device}`, async ({ app }, info) => {
-        test.setTimeout(420000);
+        test.setTimeout(720000);
         const phone = device === 'phone';
         const { page } = await openAccount(app, { phone });
         await openMode(page);
@@ -98,7 +144,24 @@ for (const device of ['phone', 'desktop']) {
                 const share = await storySpace(page);
                 if (share > 0.55) failures.push(`${preset}: plate takes ${Math.round(share * 100)}% of the phone screen`);
             }
+            const focal = await focalProblem(page, preset);
+            if (focal) failures.push(`${preset}: ${focal}`);
             await screenshot(page, info, `${device}-table-${preset}`);
+
+            // Switching this device to Lite and back keeps the look on screen and never writes the saved one.
+            const before = await savedLook(page);
+            const perf = await page.evaluate(() => localStorage.getItem('neconyan:boxes-and-kitties:perf:v1'));
+            await reopenWithPerf(page, phone, 'lite');
+            await expect(page.locator(ROOT)).toHaveAttribute('data-bk-perf', 'lite');
+            await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', preset);
+            await expect(page.locator(`${ROOT} .bk-plaques .bk-plaque`).first()).toBeVisible();
+            const liteProblems = await layoutProblems(page);
+            if (liteProblems.length) failures.push(`${preset} on Lite: ${liteProblems.join(', ')}`);
+            const liteFocal = await focalProblem(page, preset);
+            if (liteFocal) failures.push(`${preset} on Lite: ${liteFocal}`);
+            await reopenWithPerf(page, phone, perf);
+            await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', preset);
+            expect(await savedLook(page)).toEqual(before);
         }
 
         // Back to the default look so the account ends where it started.
