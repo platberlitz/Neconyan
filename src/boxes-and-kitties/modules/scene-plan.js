@@ -1,8 +1,11 @@
 // Careful profile only: plans the beats of a turn before the narration call.
 // A missing or broken plan is harmless; the narration simply runs without it.
+// When the turn goes on to new choices, the plan also reports where the scene
+// will stand as soft-state lines (bk.soft/1), which code bounds like any other.
 
 import { compilePrompt } from '../prompts/compiler.js';
 import { sanitiseText } from '../prompts/sanitise.js';
+import { exitsLine, isSoftKeyLine, parseSoftLines, softFormatLines, validateSoftDiff } from '../soft-state.js';
 import { StepParseError } from './narrative.js';
 
 const MAX_BEATS = 5;
@@ -16,12 +19,23 @@ const TASK = [
     'The beats must arrive at exactly the result the RULING states.',
 ].join('\n');
 
+function task(ctx) {
+    const bounds = ctx.bounds;
+    if (!bounds?.state) return TASK;
+    return [
+        TASK,
+        'After the beats, add one `key: value` line (no dash) for each of these keys that applies where the scene ends:',
+        ...softFormatLines(),
+        exitsLine(bounds.state, bounds.world),
+    ].join('\n');
+}
+
 export default Object.freeze({
     id: 'scene-plan',
     sourceTemplateId: 'bk-scene-plan',
     sourceTemplateVersion: 1,
     role: 'architect',
-    maxTokens: 200,
+    maxTokens: 280,
     buildMessages(ctx) {
         return compilePrompt({
             moduleId: 'scene-plan',
@@ -33,7 +47,7 @@ export default Object.freeze({
             ruling: ctx.ruling,
             spoken: ctx.spoken ?? '',
             lastWords: Boolean(ctx.lastWords),
-            task: TASK,
+            task: task(ctx),
             prefill: '-',
             budget: ctx.budget,
         });
@@ -41,18 +55,29 @@ export default Object.freeze({
     parse(text) {
         const raw = String(text ?? '');
         const full = /^\s*(?:[-*\u2022]|\d+[.)])\s/.test(raw) ? raw : `- ${raw.replace(/^\s*/, '')}`;
-        const beats = full.split('\n')
+        const lines = full.split('\n');
+        const softLines = lines.filter(isSoftKeyLine);
+        const beats = lines.filter(line => !isSoftKeyLine(line))
             .map(line => line.match(BEAT_LINE)?.[1] ?? '')
             .map(beat => sanitiseText(beat, { max: BEAT_CHARS, stripInstructions: true }))
             .filter(Boolean)
             .slice(0, MAX_BEATS);
         if (beats.length < 2) throw new StepParseError(['too-few-beats']);
-        return { beats };
+        const soft = softLines.length ? parseSoftLines(softLines.join('\n')) : null;
+        return soft?.found ? { beats, softRaw: soft.raw } : { beats };
     },
     validate(parsed, ctx = {}) {
         const errors = [];
         if ((ctx.bad || ctx.death) && parsed.beats.some(beat => SOFTENING.test(beat))) errors.push('softened');
-        return { ok: errors.length === 0, value: parsed, errors };
+        const value = { beats: parsed.beats };
+        const advisories = [];
+        // Soft lines never fail a plan: fields outside their bounds are simply dropped.
+        if (parsed.softRaw && ctx.bounds?.state) {
+            const checked = validateSoftDiff(parsed.softRaw, ctx.bounds);
+            if (checked.fields) value.soft = checked.value;
+            advisories.push(...checked.dropped.map(key => `dropped:${key}`));
+        }
+        return { ok: errors.length === 0, value, errors, advisories };
     },
     repairHint(errors) {
         return [
@@ -64,6 +89,6 @@ export default Object.freeze({
         return { beats: [] };
     },
     toDiff(value) {
-        return { beats: value.beats ?? [] };
+        return { beats: value.beats ?? [], soft: value.soft ?? null };
     },
 });

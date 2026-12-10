@@ -56,7 +56,8 @@ function requirePhase(state, phase) {
     }
 }
 
-function choiceCtx(state, game, set, extra = {}) {
+/** The sealing context of one offered set; model-written sets seal with the same one. */
+export function choiceCtx(state, game, set, extra = {}) {
     return {
         seed: game.seed,
         campaignId: game.campaignId,

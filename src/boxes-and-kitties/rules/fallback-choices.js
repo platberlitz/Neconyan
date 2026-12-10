@@ -238,12 +238,22 @@ function emergencySet(state, world, ctx) {
     return picked;
 }
 
-function sealAll(proposals, state, world, ctx) {
+/**
+ * Seals a list of proposals in order. Every offered set, whether code or a
+ * model wrote it, is sealed here: the dice and outcome rows depend only on
+ * the proposal, its position and the campaign context, never on who wrote it.
+ * A proposal may carry its own source ('model'); the rest take ctx.source.
+ * @param {object[]} proposals validated proposals
+ * @param {object} state
+ * @param {object} world full world, including the sealed parts
+ * @param {{seed: string, campaignId: string, turn: number, set: number, tierId: string, lengthId?: string, signatureId?: string, source?: string, chargeOvertimeOnFailure?: boolean}} ctx
+ */
+export function sealChoices(proposals, state, world, ctx) {
     const signature = signatureFor(ctx.signatureId ?? 'none');
     // Overtime Doom is charged once per turn by the turn tick, on the tier's schedule.
     // Sealing it into failure rows as well would charge the same overtime twice.
     const overBudget = ctx.chargeOvertimeOnFailure && ctx.lengthId ? isOverBudget(state, ctx.lengthId) : false;
-    return proposals.map((proposal, index) => sealChoice({ ...proposal, source: ctx.source ?? 'fallback' }, {
+    return proposals.map((proposal, index) => sealChoice({ ...proposal, source: proposal.source ?? ctx.source ?? 'fallback' }, {
         state,
         world,
         tierId: ctx.tierId,
@@ -270,7 +280,7 @@ export function buildFallbackChoices(state, world, ctx) {
     if (validateChoiceSet(proposals, { tierId: ctx.tierId, fatePerSet }).length) {
         proposals = emergencySet(state, world, ctx);
     }
-    return sealAll(proposals, state, world, ctx);
+    return sealChoices(proposals, state, world, ctx);
 }
 
 // A finale entry may name several approaches; the character takes the one they are best at.
@@ -310,7 +320,7 @@ export function buildFinaleChoices(state, world, ctx) {
         flagOnSuccess: entry.flagOnSuccess,
         text: entry.text,
     }));
-    return sealAll(proposals, state, world, ctx);
+    return sealChoices(proposals, state, world, ctx);
 }
 
 export const NEXT_CHECK_STATUSES = Object.freeze(Object.keys(STATUSES).filter(id => STATUSES[id].nextCheck));

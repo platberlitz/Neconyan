@@ -25,6 +25,7 @@ import { TIERS } from '../src/boxes-and-kitties/rules/tables/v1.js';
 import { resolveEffects } from '../src/boxes-and-kitties/rules/effects.js';
 import * as tm from '../src/boxes-and-kitties/rules/turn-machine.js';
 import { AT, makeAccount, newCampaign, offerFor } from './boxes-and-kitties-store-fixture.js';
+import { commit as commitGame, newGame } from './boxes-and-kitties-play-harness.js';
 
 const BAD = new Set(['FAILURE', 'CRITICAL FAILURE']);
 const SOFTENING = /luckily|unharmed|always survives|works after all/i;
@@ -379,4 +380,119 @@ test('a battle voice that revives the fallen falls back to the template and keep
         .filter(Boolean);
     assert.ok(mustShow.length > 0, 'the fight produced MUST SHOW items');
     for (const item of mustShow) assert.ok(told.includes(item), item);
+});
+
+// A narrated turn that goes on to an ordinary set, built by the turn machine alone.
+function pendingTurn(seedText = 'smoke') {
+    const { game, state } = newGame({ seedText });
+    const locked = commitGame(state, tm.choose(state, game, { seq: state.seq, choiceId: state.choices.offered[0].id }).events, game);
+    const template = tm.turnJob(locked, game).events;
+    assert.deepEqual(template.map(item => item.type), ['turn.narrated', 'choices.offered']);
+    return { game, state: locked, template, loaded: { campaign: { id: game.campaignId, frozen: {} }, world: game.world, state: locked } };
+}
+
+const CHOICE_LINES = [
+    ' sneak | difficult | high | harm, exposure | progress | Slip along the rafters above the harbour office',
+    '2 | persuade | normal | medium | relationship | ally | Ask Ada Marsh for safe passage | ada',
+    '3 | lore | easy | low | time | info | Read the old tide tables pinned to the wall',
+    '4 | fly | hard | low | harm | progress | Fly over the roofs to the lighthouse',
+].join('\n');
+const SCENE_LINES = 'sceneTitle: The Harbour Office\nlocation: harbour-office\ntimeAdvance: minutes\nmood: tense\ntimeOfDay: dusk\njournal: Pip crossed the boards and nobody noticed.\nhealth: 99';
+const PLAN_LINES = ' Pip crosses the wet boards.\n- The office door gives.\n- Ada looks up from her desk.\nlocation: harbour-office\nnpcExpressions: ada=worried\nmood: tense\njournal: Pip reached the harbour office.';
+
+function wiringModel({ broken = [] } = {}) {
+    const calls = [];
+    const generate = async request => {
+        calls.push(request);
+        const step = stepOf(request);
+        if (broken.includes(step)) return { text: 'I would rather tell a story about the sea instead.', model: 'mock' };
+        if (step === 'scene-extract') return { text: SCENE_LINES, model: 'mock' };
+        if (step === 'choices') return { text: CHOICE_LINES, model: 'mock' };
+        if (step === 'scene-plan') return { text: PLAN_LINES, model: 'mock' };
+        return { text: ' The quay creaks under your boots as the plan unfolds exactly as the table decided, and the gulls watch you go.', model: 'mock' };
+    };
+    return { calls, binding: { kind: 'profile', profileId: 'mock', fingerprint: 'f' }, generate };
+}
+
+function withoutProse(data) {
+    const rest = { ...data };
+    for (const key of ['narration', 'lines', 'source', 'verify', 'journal']) delete rest[key];
+    return rest;
+}
+
+test('Swift: narration, then the scene report and the model-written cards, sealed by code', async () => {
+    const { game, template, loaded } = pendingTurn();
+    const model = wiringModel();
+    const out = await narrateJobEvents({ loaded, events: template, binding: model.binding, generate: model.generate, game, at: game.at });
+    const id = game.campaignId;
+    assert.deepEqual(model.calls.map(call => call.stepNamespace), [`bk:${id}:turn-1:narration`, `bk:${id}:turn-1:scene-extract`, `bk:${id}:offer-2-0:choices`]);
+    assert.ok(model.calls.every(call => call.overridePayload?.reasoning_effort === 'none'));
+    assert.deepEqual(out.events.map(item => item.type), ['turn.narrated', 'scene.updated', 'choices.offered']);
+    const [narrated, scene, offered] = out.events;
+    assert.deepEqual(withoutProse(narrated.data), withoutProse(template[0].data), 'the ruling side of the turn is untouched');
+    assert.deepEqual(narrated.data.journal, ['Pip crossed the boards and nobody noticed.']);
+    assert.deepEqual(scene.data.scene, { title: 'The Harbour Office', location: 'harbour-office', npcsPresent: ['ada'], timeAdvance: 'minutes', artCue: { mood: 'tense', timeOfDay: 'dusk' } });
+    assert.equal(offered.data.source, 'model');
+    assert.deepEqual(offered.data.choices.map(choice => choice.source), ['model', 'model', 'model', 'template']);
+    assert.deepEqual(offered.data.choices.map(choice => choice.id), ['t2s0c0', 't2s0c1', 't2s0c2', 't2s0c3']);
+    assert.equal(offered.data.choices[1].npc, 'ada');
+    assert.ok(!offered.data.choices.some(choice => /fly/i.test(choice.text)), 'a skill outside the tables is dropped, never guessed');
+    const after = commitGame(loaded.state, out.events, game);
+    assert.equal(after.scene.location, 'harbour-office');
+    assert.equal(after.choices.source, 'model');
+    assert.deepEqual(after.sheet, loaded.state.sheet);
+    assert.deepEqual(after.clocks, loaded.state.clocks);
+    assert.deepEqual(after.flags, loaded.state.flags);
+});
+
+test('Careful: the plan carries the scene report, then narration, then the cards', async () => {
+    const { game, template, loaded } = pendingTurn();
+    const model = wiringModel();
+    const out = await narrateJobEvents({ loaded, events: template, binding: model.binding, generate: model.generate, orchestration: 'careful', game, at: game.at });
+    const id = game.campaignId;
+    assert.deepEqual(model.calls.map(call => call.stepNamespace), [`bk:${id}:turn-1:scene-plan`, `bk:${id}:turn-1:narration`, `bk:${id}:offer-2-0:choices`]);
+    assert.match(model.calls[0].messages.at(-2).content, /Exits: harbour-office/);
+    assert.match(model.calls[1].messages[1].content, /The office door gives/);
+    const [narrated, scene, offered] = out.events;
+    assert.deepEqual(narrated.data.journal, ['Pip reached the harbour office.']);
+    assert.deepEqual(scene.data.scene, { location: 'harbour-office', npcsPresent: ['ada'], npcExpressions: { ada: 'worried' }, artCue: { mood: 'tense' } });
+    assert.equal(offered.data.source, 'model');
+});
+
+test('a model that cannot write cards or a scene report leaves the code-made set and scene exactly as they were', async () => {
+    const { game, template, loaded } = pendingTurn();
+    const model = wiringModel({ broken: ['scene-extract', 'choices'] });
+    const out = await narrateJobEvents({ loaded, events: template, binding: model.binding, generate: model.generate, game, at: game.at });
+    assert.ok(model.calls.some(call => call.stepNamespace.endsWith(':choices:repair')), 'one repair is tried');
+    assert.ok(model.calls.some(call => call.stepNamespace.endsWith(':scene-extract:repair')));
+    assert.deepEqual(out.events.map(item => item.type), ['turn.narrated', 'choices.offered']);
+    assert.deepEqual(out.events[1], template[1], 'the fallback set stays byte for byte');
+    assert.deepEqual(out.events[0].data.journal, []);
+});
+
+test('without a model or without the game, the offer stays the code-made one', async () => {
+    const { game, template, loaded } = pendingTurn();
+    const plain = await narrateJobEvents({ loaded, events: template, game, at: game.at });
+    assert.equal(plain.events, template);
+    const model = wiringModel();
+    const noGame = await narrateJobEvents({ loaded, events: template, binding: model.binding, generate: model.generate, at: game.at });
+    assert.ok(!model.calls.some(call => call.stepNamespace.endsWith(':choices')));
+    assert.deepEqual(noGame.events.at(-1), template[1]);
+});
+
+test('finale and battle offers stay code-made; a code-made scene move keeps its place and cast', async () => {
+    const { game, template, loaded } = pendingTurn();
+    for (const patch of [{ finale: true }, { source: 'battle', battleDeck: { set: 0, situationalBurned: [] } }]) {
+        const events = [template[0], { ...template[1], data: { ...template[1].data, ...patch } }];
+        const model = wiringModel();
+        const out = await narrateJobEvents({ loaded, events, binding: model.binding, generate: model.generate, game, at: game.at });
+        assert.ok(!model.calls.some(call => call.stepNamespace.endsWith(':choices')));
+        assert.deepEqual(out.events.at(-1), events[1]);
+    }
+    const move = { type: 'scene.updated', turn: template[1].turn, data: { scene: { location: 'tide-caves', title: 'The Tide Caves', npcsPresent: [], stage: 1, act: 1, artCue: null } } };
+    const model = wiringModel();
+    const out = await narrateJobEvents({ loaded, events: [template[0], move, template[1]], binding: model.binding, generate: model.generate, game, at: game.at });
+    assert.deepEqual(out.events.map(item => item.type), ['turn.narrated', 'scene.updated', 'choices.offered']);
+    assert.deepEqual(out.events[1].data.scene, { location: 'tide-caves', title: 'The Tide Caves', npcsPresent: [], stage: 1, act: 1, artCue: { mood: 'tense', timeOfDay: 'dusk' }, timeAdvance: 'minutes' });
+    assert.ok(!out.events[2].data.choices.some(choice => choice.npc === 'ada'), 'cards are checked against the scene the code moved to');
 });

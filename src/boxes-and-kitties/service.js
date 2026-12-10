@@ -347,6 +347,7 @@ async function executeJob(job) {
             orchestration: narrator.orchestration,
             jobContext,
             at: game.at,
+            game,
         });
         const done = await withLock(campaignLockKey(root, id), () => {
             if (job.abandoned || !fs.existsSync(campaignDir(root, id))) return true;
@@ -393,6 +394,7 @@ async function executeOpening(job) {
         orchestration: narrator.orchestration,
         jobContext,
         at: game.at,
+        game,
     });
     if (narrated.events[0]?.data?.source === 'template') return;
     await withLock(campaignLockKey(root, id), () => {

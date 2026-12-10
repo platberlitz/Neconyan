@@ -1,26 +1,34 @@
 // Model narration for the turn, opening and epilogue jobs. The turn machine
 // has already sealed every ruling and built template events; this module only
 // swaps the template prose for the Game Master's narration. Rulings, effects,
-// phases and the next choice set pass through untouched (INV-13).
+// phases and outcomes pass through untouched (INV-13). When the turn goes on
+// to an ordinary choice set, the model may also update the soft scene state
+// and write that set's cards; both are bounded and sealed by code.
 
 import { clone } from './rules/canonical.js';
-import { applyPreview } from './rules/preview.js';
+import { applyPreview, event } from './rules/preview.js';
 import { battleSummaryLine } from './rules/battle-flow.js';
-import { turnRuling } from './rules/turn-machine.js';
+import { choiceCtx, turnRuling } from './rules/turn-machine.js';
 import battleNarrationModule from './modules/battle-narration.js';
+import choicesModule from './modules/choices.js';
 import epilogueModule from './modules/epilogue.js';
 import narrationModule from './modules/narration.js';
 import openingModule from './modules/opening.js';
+import sceneExtractModule from './modules/scene-extract.js';
 import scenePlanModule from './modules/scene-plan.js';
 import { readBattleBlock } from './prompts/battle-block.js';
-import { battleContext, epilogueContext, openingContext, turnContext } from './prompts/context.js';
+import { baseContext, battleContext, epilogueContext, openingContext, sheetSummary, turnContext } from './prompts/context.js';
 import { battleTemplate } from './templates/battle-narration.js';
 import { clampVoiceSheet, PLAIN_VOICE, VOICE_SCHEMA } from './prompts/voice.js';
+import { mergeSoftIntoScene, softScenePatch } from './soft-state.js';
 import { createStepContext, runBkModelStep } from './run-step.js';
 
 export const ORCHESTRATION_MODES = Object.freeze(['auto', 'swift', 'careful']);
 
-/** Swift: one narration call. Careful: a scene plan, then the narration. */
+/**
+ * Swift: narration, then a scene report and the choices. Careful: a scene
+ * plan (which also carries the scene report), the narration, then the choices.
+ */
 export const PROFILES = Object.freeze({
     swift: Object.freeze({ id: 'swift', plan: false }),
     careful: Object.freeze({ id: 'careful', plan: true }),
@@ -53,18 +61,59 @@ function report(artifact) {
     return { errors: artifact.errors ?? [], advisories: artifact.advisories ?? [] };
 }
 
-async function narrateTurn(jobContext, options, state, data) {
+/**
+ * Narrates one resolved turn. With `offers`, the turn also yields a soft
+ * scene diff: from the plan on Careful, from a scene report on Swift.
+ * @returns {Promise<{data: object, soft: object|null}>}
+ */
+async function narrateTurn(jobContext, options, state, data, { offers = false } = {}) {
     const { loaded, gm, binding, generate, profile } = options;
     const ruling = turnRuling(state);
     const ctx = turnContext({ ...loaded, state, gm }, ruling, { text: data.narration });
     const namespace = `bk:${loaded.campaign.id}:turn-${data.turn}`;
+    const bounds = { state, world: loaded.world };
+    let soft = null;
     if (profile.plan) {
-        const plan = await runBkModelStep(jobContext, { module: scenePlanModule, ctx, binding, namespace, generate });
+        const plan = await runBkModelStep(jobContext, { module: scenePlanModule, ctx: offers ? { ...ctx, bounds } : ctx, binding, namespace, generate });
         ctx.plan = plan.value;
+        if (offers) soft = scenePlanModule.toDiff(plan.value).soft;
     }
     const artifact = await runBkModelStep(jobContext, { module: narrationModule, ctx, binding, namespace, generate });
     const diff = narrationModule.toDiff(artifact.value, ctx);
-    return { ...data, narration: diff.narration, lines: diff.lines, source: SOURCE_NAMES[artifact.source], verify: report(artifact) };
+    if (offers && !profile.plan) {
+        const extractCtx = { ...ctx, narration: diff.narration, bounds };
+        const extract = await runBkModelStep(jobContext, { module: sceneExtractModule, ctx: extractCtx, binding, namespace, generate });
+        soft = sceneExtractModule.toDiff(extract.value, extractCtx).soft;
+    }
+    const journal = soft?.journal ? [...(data.journal ?? []), soft.journal] : data.journal;
+    const told = { ...data, narration: diff.narration, lines: diff.lines, source: SOURCE_NAMES[artifact.source], verify: report(artifact), journal };
+    return { data: told, soft: soft && Object.keys(soft).length > 1 ? soft : null };
+}
+
+/** The model writes the cards of an ordinary set; the code-made set stays when it cannot. */
+async function offerChoices(jobContext, options, state, data) {
+    const { loaded, gm, binding, generate, game } = options;
+    const seal = choiceCtx(state, { ...game, world: loaded.world }, data.set);
+    const ctx = {
+        ...baseContext({ ...loaded, state, gm }),
+        ruling: { sheet: sheetSummary(state) },
+        offer: { state, world: loaded.world, seal, fallback: data.choices, source: data.source ?? 'template' },
+    };
+    const namespace = `bk:${loaded.campaign.id}:offer-${data.turn}-${data.set}`;
+    const artifact = await runBkModelStep(jobContext, { module: choicesModule, ctx, binding, namespace, generate });
+    const diff = choicesModule.toDiff(artifact.value, ctx);
+    return { ...data, choices: diff.choices, source: diff.source };
+}
+
+// An ordinary set: not a battle deck and not the finale, which stay code-made.
+function modelOffer(data) {
+    return Boolean(data) && !data.finale && data.source !== 'battle' && !data.battleDeck;
+}
+
+function offersFollow(events, index) {
+    const data = events[index].data;
+    if (data?.nextPhase && data.nextPhase !== 'awaiting-choice') return false;
+    return events.slice(index + 1).some(item => item.type === 'choices.offered' && item.data?.source !== 'battle' && !item.data?.battleDeck);
 }
 
 function battleRoundOf(state) {
@@ -125,9 +174,12 @@ async function narrateOpening(jobContext, options, state, data) {
 /**
  * Replaces template narration in a job's events with model narration.
  * Without a binding every step takes its fallback, which keeps the template prose.
+ * After a narrated turn the soft scene diff is merged into the turn's scene
+ * update (or added as one before the offer), and with `game` the model writes
+ * the next ordinary set's cards, sealed exactly as the code-made set would be.
  * @param {{loaded: {campaign: object, world: object, state: object, persona?: object},
  *   events: object[], gm?: object, binding?: object|null, generate?: Function|null,
- *   orchestration?: string, jobContext?: object, at?: string}} options
+ *   orchestration?: string, jobContext?: object, at?: string, game?: object|null}} options
  * @returns {Promise<{events: object[], usage: object}>}
  */
 export async function narrateJobEvents(options) {
@@ -139,14 +191,35 @@ export async function narrateJobEvents(options) {
         binding: options.binding ?? null,
         generate: options.generate ?? null,
         profile: resolveProfile(options.orchestration),
+        game: options.game ?? null,
     };
     if (!settings.binding || typeof settings.generate !== 'function') return { events, usage: jobContext.usage };
     let state = loaded.state;
     const out = [];
-    for (const item of events) {
+    // Set by a narrated turn that goes on to a choice set in this job.
+    let pending = null;
+    for (const [index, item] of events.entries()) {
         let next = item;
         if (item.type === 'turn.narrated' && narratable(state, item.data)) {
-            next = { ...item, data: await narrateTurn(jobContext, settings, state, clone(item.data)) };
+            const offers = offersFollow(events, index);
+            const told = await narrateTurn(jobContext, settings, state, clone(item.data), { offers });
+            next = { ...item, data: told.data };
+            pending = offers ? { soft: told.soft } : null;
+        } else if (item.type === 'scene.updated' && pending?.soft) {
+            // A code-made move decides place, title and cast; the report adds mood, time and faces.
+            next = { ...item, data: { ...item.data, scene: mergeSoftIntoScene(item.data.scene ?? {}, pending.soft, state) } };
+            pending.soft = null;
+        } else if (item.type === 'choices.offered' && pending) {
+            const patch = pending.soft ? softScenePatch(pending.soft, state, loaded.world) : null;
+            if (patch) {
+                const scene = event('scene.updated', item.turn, { scene: patch, source: 'model' });
+                out.push(scene);
+                state = applyPreview(state, [scene], at);
+            }
+            if (settings.game && modelOffer(item.data)) {
+                next = { ...item, data: await offerChoices(jobContext, settings, state, clone(item.data)) };
+            }
+            pending = null;
         } else if (item.type === 'turn.narrated' && state.current?.battleClose && state.current.turn === item.data.turn) {
             next = { ...item, data: await narrateBattleClose(jobContext, settings, state, clone(item.data)) };
         } else if (item.type === 'battle.narrated') {
