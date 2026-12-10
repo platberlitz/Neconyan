@@ -178,6 +178,7 @@ const CAST = [
         health: 20,
         key: true,
         location: 'harbour-office',
+        recruitable: { when: { flag: 'ada_trusts_you' }, role: 'support' },
     },
     {
         id: 'elias',

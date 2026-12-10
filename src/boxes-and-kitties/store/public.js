@@ -302,7 +302,11 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
             counters: { ...(state.counters ?? {}) },
             table: { voice: state.table?.voice ?? null, art: state.table?.art ?? null },
             mode: state.mode ?? 'exploration',
-            battle: state.mode === 'battle' ? publicBattle(state.battle) : null,
+            battle: state.mode === 'battle' && state.battle ? {
+                ...publicBattle(state.battle),
+                narrationSource: state.battle.lastNarrationSource ?? 'template',
+                lines: publicLines(state.battle.lastLines),
+            } : null,
             battles: (state.battles ?? []).map(publicBattleSummary),
             party: publicParty(state.party),
             powers: publicPowers(state.powers),

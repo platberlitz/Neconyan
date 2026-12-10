@@ -5,12 +5,16 @@
 
 import { clone } from './rules/canonical.js';
 import { applyPreview } from './rules/preview.js';
+import { battleSummaryLine } from './rules/battle-flow.js';
 import { turnRuling } from './rules/turn-machine.js';
+import battleNarrationModule from './modules/battle-narration.js';
 import epilogueModule from './modules/epilogue.js';
 import narrationModule from './modules/narration.js';
 import openingModule from './modules/opening.js';
 import scenePlanModule from './modules/scene-plan.js';
-import { epilogueContext, openingContext, turnContext } from './prompts/context.js';
+import { readBattleBlock } from './prompts/battle-block.js';
+import { battleContext, epilogueContext, openingContext, turnContext } from './prompts/context.js';
+import { battleTemplate } from './templates/battle-narration.js';
 import { clampVoiceSheet, PLAIN_VOICE, VOICE_SCHEMA } from './prompts/voice.js';
 import { createStepContext, runBkModelStep } from './run-step.js';
 
@@ -63,6 +67,43 @@ async function narrateTurn(jobContext, options, state, data) {
     return { ...data, narration: diff.narration, lines: diff.lines, source: SOURCE_NAMES[artifact.source], verify: report(artifact) };
 }
 
+function battleRoundOf(state) {
+    const battle = state.battle;
+    if (!battle?.lastReport) return null;
+    return { report: battle.lastReport, previous: battle.previousReport ?? null, actors: Object.values(battle.actors ?? {}), name: battle.name ?? '' };
+}
+
+/** One model call per round: the saved block in, narration out; the template when the checks fail. */
+async function narrateBattleRound(jobContext, options, state, close, step) {
+    const { loaded, gm, binding, generate } = options;
+    const block = readBattleBlock(close.report);
+    if (!block) return null;
+    const pcName = state.sheet?.name ?? loaded.persona?.name ?? '';
+    const template = battleTemplate(close.report, { pcName, battleName: close.name });
+    const round = { report: close.report, block, actors: close.actors, previous: close.previous, battleName: close.name };
+    const ctx = battleContext({ ...loaded, state, gm }, round, template);
+    const namespace = `bk:${loaded.campaign.id}:battle-${state.turn}-${step}`;
+    const artifact = await runBkModelStep(jobContext, { module: battleNarrationModule, ctx, binding, namespace, generate });
+    const diff = battleNarrationModule.toDiff(artifact.value, ctx);
+    return { narration: diff.narration, lines: diff.lines, source: SOURCE_NAMES[artifact.source], verify: report(artifact) };
+}
+
+async function narrateBattle(jobContext, options, state, data) {
+    const close = battleRoundOf(state);
+    const told = close ? await narrateBattleRound(jobContext, options, state, close, `r${data.round}`) : null;
+    return told ? { ...data, ...told } : data;
+}
+
+/** The turn that closes a battle: the summary line, then the last round in the GM's words. */
+async function narrateBattleClose(jobContext, options, state, data) {
+    const close = state.current.battleClose;
+    const told = await narrateBattleRound(jobContext, options, state, close, 'end');
+    if (!told) return data;
+    const summary = battleSummaryLine(state.current.battle);
+    const lines = summary ? [{ tag: 'narrate', text: summary }, ...told.lines] : told.lines;
+    return { ...data, ...told, narration: [summary, told.narration].filter(Boolean).join(' '), lines };
+}
+
 async function narrateEpilogue(jobContext, options, state, data) {
     const { loaded, gm, binding, generate } = options;
     const ctx = epilogueContext({ ...loaded, state, gm }, { text: data.text, epitaph: data.epitaph });
@@ -106,6 +147,10 @@ export async function narrateJobEvents(options) {
         let next = item;
         if (item.type === 'turn.narrated' && narratable(state, item.data)) {
             next = { ...item, data: await narrateTurn(jobContext, settings, state, clone(item.data)) };
+        } else if (item.type === 'turn.narrated' && state.current?.battleClose && state.current.turn === item.data.turn) {
+            next = { ...item, data: await narrateBattleClose(jobContext, settings, state, clone(item.data)) };
+        } else if (item.type === 'battle.narrated') {
+            next = { ...item, data: await narrateBattle(jobContext, settings, state, clone(item.data)) };
         } else if (item.type === 'epilogue.narrated') {
             next = { ...item, data: await narrateEpilogue(jobContext, settings, state, clone(item.data)) };
         } else if (item.type === 'opening.narrated') {

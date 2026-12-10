@@ -5,7 +5,10 @@
 
 import { compilePrompt } from '../prompts/compiler.js';
 import { rulesPromptTerms } from '../prompts/rules-core.js';
+import { DOMAINS } from '../rules/powers.js';
+import { SKILLS } from '../rules/tables/v1.js';
 import { cleanLine, cleanLines, firstObject } from './json-reply.js';
+import { StepParseError } from './narrative.js';
 
 const STOCK = Object.freeze({ stock: true });
 
@@ -209,14 +212,189 @@ export const worldEndingsModule = part('endings', {
     },
 });
 
+// ---------------------------------------------------------------- compact lines
+
+const KEY_ALIASES = Object.freeze({
+    title: 'title', name: 'title', called: 'title',
+    prompt: 'prompt', hook: 'prompt', text: 'prompt', scene: 'prompt',
+    foes: 'foes', foe: 'foes', enemies: 'foes', enemy: 'foes',
+    look: 'look', looks: 'look', appearance: 'look', description: 'look',
+    weak: 'weak', weakness: 'weak', weaknesses: 'weak', 'weak to': 'weak',
+    resist: 'resist', resists: 'resist', resistance: 'resist', resistant: 'resist',
+});
+
+/**
+ * Reads the compact line format (plan 6.10): `1 | key=value | key=value`.
+ * Stray markdown and spaces are tolerated, keys go through the alias table and
+ * a line that is not one is dropped without losing the others.
+ * @returns {Map<number, object>} named fields by 1-based index
+ */
+export function readCompactLines(text) {
+    const rows = new Map();
+    for (const raw of String(text ?? '').split(/\r?\n/)) {
+        const line = raw.replace(/[`*_]+/g, '').replace(/^\s*[-•>]\s*/, '').trim();
+        const match = /^(\d{1,2})\s*[.):]?\s*\|(.*)$/.exec(line);
+        if (!match) continue;
+        const index = Number(match[1]);
+        if (rows.has(index)) continue;
+        const fields = {};
+        for (const part of match[2].split('|')) {
+            const pair = /^\s*([a-z][a-z ]{0,14}?)\s*[=:]\s*(.*)$/i.exec(part);
+            const key = pair ? KEY_ALIASES[pair[1].trim().toLowerCase()] : null;
+            if (key && !(key in fields)) fields[key] = pair[2].trim();
+        }
+        if (Object.keys(fields).length) rows.set(index, fields);
+    }
+    return rows;
+}
+
+function linePart(id, { maxTokens = 400, task, check, repair }) {
+    return Object.freeze({
+        ...part(id, { maxTokens, task, check, repair }),
+        lines: true,
+        buildMessages(ctx) {
+            return compilePrompt({
+                moduleId: 'worldgen',
+                campaign: { frozen: rulesPromptTerms() },
+                world: promptWorld(ctx),
+                evidence: ctx.evidence ?? null,
+                task: [
+                    `You are building a ${ctx.skeleton.genreLabel} adventure. ${ctx.skeleton.tone}`,
+                    task(ctx),
+                    'Reply with the numbered lines only, one per line, each starting with its number and a "|". Use British spelling.',
+                ].join('\n'),
+                prefill: '1 |',
+                budget: ctx.budget,
+            });
+        },
+        parse(text) {
+            const raw = String(text ?? '');
+            const rows = readCompactLines(/^\s*\d+\s*\|/.test(raw) ? raw : `1 |${raw}`);
+            if (!rows.size) throw new StepParseError(['no-lines']);
+            return rows;
+        },
+        repairHint(errors) {
+            return [
+                'Reply again with the numbered lines only, one per line, each starting with its number and a "|".',
+                repair,
+                errors.length ? `Problems: ${errors.slice(0, 6).join(', ')}.` : '',
+            ].filter(Boolean).join('\n');
+        },
+    });
+}
+
+/** Weak and resist tags a foe may carry: the skills and the power domains. */
+export const FOE_TAGS = Object.freeze([...Object.keys(SKILLS), ...DOMAINS]);
+
+const DOMAIN_WORDS = Object.freeze({
+    martial: ['martial', 'blade', 'sword', 'fist', 'weapon', 'steel', 'combat'],
+    arcane: ['arcane', 'magic', 'spell', 'sorcery', 'wizard', 'witch', 'rune', 'qi', 'occult'],
+    shadow: ['shadow', 'dark', 'night', 'stealth', 'thief', 'smoke'],
+    gadget: ['gadget', 'machine', 'clockwork', 'engine', 'device', 'tech', 'gear', 'steam'],
+    nature: ['nature', 'beast', 'forest', 'wild', 'storm', 'sea', 'tide', 'root', 'animal'],
+    social: ['social', 'word', 'charm', 'court', 'rumour', 'debt', 'favour', 'talk'],
+    divine: ['divine', 'holy', 'god', 'saint', 'prayer', 'temple', 'faith', 'blessing'],
+});
+
+/**
+ * J16 lore_weakness: a skill tag is always grounded; a domain tag is kept only
+ * when its word or a synonym appears in the world's own text. At most two of each.
+ */
+export function groundedTags(list, loreText, { max = 2, exclude = [] } = {}) {
+    const lore = String(loreText ?? '').toLowerCase();
+    const kept = [];
+    for (const raw of list) {
+        const tag = String(raw ?? '').trim().toLowerCase();
+        if (!FOE_TAGS.includes(tag) || kept.includes(tag) || exclude.includes(tag)) continue;
+        if (DOMAINS.includes(tag) && !DOMAIN_WORDS[tag].some(word => new RegExp(`\\b${word}`).test(lore))) continue;
+        kept.push(tag);
+        if (kept.length === max) break;
+    }
+    return kept;
+}
+
+function tagList(text) {
+    return String(text ?? '').split(/[,;/]|\band\b/).map(entry => entry.trim().toLowerCase()).filter(entry => entry && entry !== 'none' && entry !== '-');
+}
+
+function loreTextOf(skeleton) {
+    const pub = skeleton.public ?? {};
+    return [skeleton.genreLabel, skeleton.tone, pub.setting, pub.pitch, pub.objective, skeleton.ctx?.premise?.threat, skeleton.digest].filter(Boolean).join(' ');
+}
+
+export const worldEncountersModule = linePart('encounters', {
+    maxTokens: 360,
+    task: ctx => [
+        'Name and set each battle of this world. Who fights, where and how are fixed; write the words only.',
+        ...ctx.skeleton.encounters.map((encounter, index) => `${index + 1}. ${encounter.frame} at ${ctx.skeleton.locations.find(place => place.id === encounter.location)?.name ?? 'somewhere'}, act ${encounter.act}: ${encounter.enemies.map(enemy => `${enemy.count} ${enemy.template} (${enemy.name})`).join(', ')}`),
+        'Write one line per battle, in the same order:',
+        'index | title=... | prompt=... | foes=one name per listed group, comma separated',
+        'Example: 1 | title=Knives at the Quay | prompt=The wreckers close in along the wet stones. | foes=Wrecker Captain, Wrecker',
+        'title under 60 characters, prompt one sentence under 200 characters, each foe name under 48 characters.',
+    ].join('\n'),
+    repair: 'Give one line per battle with title=, prompt= and foes= (one name per listed group).',
+    check(rows, ctx, errors) {
+        const list = ctx.skeleton.encounters;
+        const encounters = list.map((encounter, index) => {
+            const row = rows.get?.(index + 1);
+            if (!row) {
+                errors.push(`encounter.${index + 1}:missing`);
+                return null;
+            }
+            const title = cleanLine(row.title, 60);
+            const prompt = cleanLine(row.prompt, 200);
+            const foes = String(row.foes ?? '').split(',').map(name => cleanLine(name, 48));
+            if (!title || !prompt) errors.push(`encounter.${index + 1}:text`);
+            if (foes.length !== encounter.enemies.length || foes.some(name => !name)) errors.push(`encounter.${index + 1}:foes`);
+            return { title, prompt, foes };
+        });
+        return errors.length ? null : { encounters };
+    },
+});
+
+export const worldBestiaryModule = linePart('bestiary', {
+    maxTokens: 320,
+    task: ctx => [
+        'Describe each kind of foe in this world: how it looks, and what it is weak to or shrugs off.',
+        ...ctx.skeleton.bestiary.map((entry, index) => `${index + 1}. ${entry.name} (${entry.template})`),
+        `weak and resist use at most two words each from: ${FOE_TAGS.join(', ')}. A tag must fit what the world says about this foe.`,
+        'Write one line per foe, in the same order:',
+        'index | look=... | weak=tag, tag | resist=tag',
+        'Example: 1 | look=Salt-stiff coats and hooked poles, lanterns shuttered. | weak=ranged | resist=intimidate',
+        'look is one sentence under 160 characters.',
+    ].join('\n'),
+    repair: `Give one line per foe with look=, weak= and resist=, using only: ${FOE_TAGS.join(', ')}.`,
+    check(rows, ctx, errors) {
+        const lore = loreTextOf(ctx.skeleton);
+        const bestiary = ctx.skeleton.bestiary.map((entry, index) => {
+            const row = rows.get?.(index + 1);
+            if (!row) {
+                errors.push(`foe.${index + 1}:missing`);
+                return null;
+            }
+            const look = cleanLine(row.look, 160);
+            if (!look) errors.push(`foe.${index + 1}:look`);
+            const weak = groundedTags(tagList(row.weak), lore);
+            const resist = groundedTags(tagList(row.resist), lore, { exclude: weak });
+            return { look, weak, resist };
+        });
+        return errors.length ? null : { bestiary };
+    },
+});
+
 /** Fan-out modules run together once the core and the cast are settled. */
-export const FAN_OUT_MODULES = Object.freeze([
+export const WORD_MODULES = Object.freeze([
     worldPlacesModule,
     worldLootModule,
     worldCalamitiesModule,
     worldFinaleModule,
     worldEndingsModule,
 ]);
+
+/** The battle parts of worldgen (plan 14.14.1): two extra calls in the fan-out. */
+export const BATTLE_MODULES = Object.freeze([worldEncountersModule, worldBestiaryModule]);
+
+export const FAN_OUT_MODULES = Object.freeze([...WORD_MODULES, ...BATTLE_MODULES]);
 
 export function isStockValue(value) {
     return !value || value.stock === true;

@@ -206,6 +206,42 @@ export function frameLabel(frame) {
     return FRAME_LABELS[frame] ?? 'Fight';
 }
 
+const ROLE_LABELS = Object.freeze({
+    vanguard: 'Vanguard',
+    striker: 'Striker',
+    support: 'Support',
+    controller: 'Controller',
+});
+
+export function roleLabel(role) {
+    return ROLE_LABELS[role] ?? 'Ally';
+}
+
+// Section 14.11.5: what each stance tells a party member to do.
+export const STANCE_CHOICES = Object.freeze([
+    Object.freeze({ id: 'balanced', label: 'Balanced', note: 'Fights as they see fit.' }),
+    Object.freeze({ id: 'aggressive', label: 'Aggressive', note: 'Hits harder, guards less.' }),
+    Object.freeze({ id: 'protective', label: 'Protective', note: 'Stays close and covers you.' }),
+    Object.freeze({ id: 'supportive', label: 'Supportive', note: 'Helps and sets up combos.' }),
+]);
+
+export function stanceLabel(stance) {
+    return STANCE_CHOICES.find(entry => entry.id === stance)?.label ?? 'Balanced';
+}
+
+const BATTLE_RESULT_LABELS = Object.freeze({
+    victory: 'Won',
+    defeat: 'Lost',
+    yielded: 'They yielded',
+    escaped: 'Escaped',
+    captured: 'Captured',
+    'broken-off': 'Broken off',
+});
+
+export function battleResultLabel(result) {
+    return BATTLE_RESULT_LABELS[result] ?? 'Ended';
+}
+
 export function stakesLine(choice) {
     if (choice.kind === 'encounter') return 'Up to ten rounds. Your party fights beside you.';
     if (choice.card?.noCheck) return 'Takes effect at once';

@@ -7,7 +7,8 @@ import { cardEffectErrors } from '../genres.js';
 import { BANDS, CONSUMABLES, DISPOSITIONS, REWARDS, RISKS, SKILLS, STAKES } from '../rules/tables/v1.js';
 import { WORLD_FLAGS_MAX } from '../rules/constants.js';
 import { clone } from '../rules/canonical.js';
-import { isMemberId } from '../rules/party.js';
+import { isMemberId, MAX_STARTERS } from '../rules/party.js';
+import { ROLES } from '../rules/tables/battle-v1.js';
 
 export const CAST_MIN = 6;
 export const CAST_MAX = 8;
@@ -164,7 +165,17 @@ export function checkWorld(world, { minCast = CAST_MIN } = {}) {
         if (!DISPOSITIONS.includes(entry.disposition)) errors.push(`${where}:disposition`);
         if (!Number.isInteger(entry.health) || entry.health < 4 || entry.health > 60) errors.push(`${where}:health`);
         if (!locationIds.has(entry.location)) errors.push(`${where}:home`);
+        if (entry.starter !== undefined && typeof entry.starter !== 'boolean') errors.push(`${where}:starter`);
+        if (entry.recruitable !== undefined) {
+            const terms = entry.recruitable;
+            if (!terms || typeof terms !== 'object' || Array.isArray(terms)) errors.push(`${where}:recruitable`);
+            else {
+                if (terms.role !== undefined && !Object.hasOwn(ROLES, terms.role)) errors.push(`${where}:recruit-role`);
+                if (terms.when !== undefined) errors.push(...conditionErrors(terms.when, `${where}.recruit`));
+            }
+        }
     }
+    if (cast.filter(entry => entry.starter === true).length > MAX_STARTERS) errors.push('cast:starters');
 
     if (locations.length < 4) errors.push('locations:count');
     const edges = new Map(locations.map(entry => [entry.id, new Set()]));
@@ -263,9 +274,23 @@ export function checkWorld(world, { minCast = CAST_MIN } = {}) {
         const enemies = list(encounter.enemies);
         if (enemies.length < 1 || enemies.some(enemy => !TEMPLATES.has(enemy.template) || !isText(enemy.name, TEXT_CAPS.name))) errors.push(`${where}:enemies`);
         if (encounter.rewards?.fact && !factIds.has(encounter.rewards.fact)) errors.push(`${where}:fact`);
+        if (encounter.rewards?.ally !== undefined && !list(sealed.allies).some(ally => ally.id === encounter.rewards.ally) && !castIds.has(encounter.rewards.ally)) errors.push(`${where}:ally`);
         if (encounter.rewards?.loot) errors.push(...lootErrors(encounter.rewards.loot, `${where}.loot`));
         for (const entry of list(encounter.arena?.affordances)) {
             if (!Object.hasOwn(SKILLS, entry.skill) || !Object.hasOwn(BANDS, entry.band)) errors.push(`${where}.arena:${entry.id}`);
+        }
+    }
+
+    const bestiary = list(sealed.bestiary);
+    unique(errors, 'bestiary', bestiary.map(entry => entry.id));
+    for (const entry of bestiary) {
+        const where = `bestiary.${entry.id}`;
+        if (!TEMPLATES.has(entry.template)) errors.push(`${where}:template`);
+        textOk(errors, where, entry.name, TEXT_CAPS.name);
+        if (!isText(entry.look, TEXT_CAPS.text)) errors.push(`${where}:look`);
+        for (const key of ['weak', 'resist']) {
+            const tags = entry[key];
+            if (!Array.isArray(tags) || tags.length > 2 || tags.some(tag => !isText(tag, 24))) errors.push(`${where}:${key}`);
         }
     }
 

@@ -1,5 +1,6 @@
 import { button, h, heading, icon, sectionTitle } from '../ui.js';
 import { clock } from '../components/clocks.js';
+import { partyPicker } from '../components/party.js';
 import { advanceLabel, skillLabel } from '../shared/labels.js';
 
 const REST_MAX_SUPPLIES = 2;
@@ -18,7 +19,7 @@ function offerDetail(offer) {
     return '';
 }
 
-export function renderActBreak(view, { onAdvance }) {
+export function renderActBreak(view, { onAdvance, onParty }) {
     const state = view.state;
     const advance = state.advance || { act: state.act, offers: [] };
     const supplies = Math.max(0, Number(state.sheet?.supplies) || 0);
@@ -73,6 +74,7 @@ export function renderActBreak(view, { onAdvance }) {
     refresh();
 
     const act = Number(advance.act ?? state.act) || 1;
+    const picker = typeof onParty === 'function' ? partyPicker(state.party, { onParty }) : null;
     return h('section', { class: 'bk-act-break', 'aria-label': `End of Act ${act}` }, [
         h('div', { class: 'bk-act-banner' }, [
             h('span', { class: 'bk-ornament', 'aria-hidden': 'true' }),
@@ -83,6 +85,8 @@ export function renderActBreak(view, { onAdvance }) {
             clock('Doom', state.clocks?.doom, 'doom'),
             clock('Objective', state.clocks?.objective, 'objective'),
         ]),
+        picker ? sectionTitle('Camp') : null,
+        picker,
         sectionTitle('Advance'),
         h('div', { class: 'bk-plaques bk-offers', role: 'radiogroup', 'aria-label': 'Advance' }, offers),
         sectionTitle('Rest'),

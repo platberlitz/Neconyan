@@ -978,6 +978,37 @@ body.bk-open #sheld { display: none; }
 #bk-root .bk-battle-actor .bk-quiet { font-size: 0.8125rem; }
 #bk-root .bk-battle-intents { display: grid; gap: 0.375rem; font-size: 0.875rem; }
 #bk-root .bk-battle-more { display: none; justify-self: start; }
+#bk-root .bk-stances { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.25rem; }
+#bk-root .bk-stance {
+    --neconyan-control-radius: 999px;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 44px;
+    margin: 0;
+    padding: 0.25rem 0.625rem;
+    border: 1px solid var(--bk-rule);
+    border-radius: 999px;
+    background: var(--bk-plaque);
+    color: var(--bk-ink);
+    font: inherit;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+#bk-root .bk-stance[aria-pressed='true'] { border-color: var(--neco-ginger); background: var(--neco-ginger); color: var(--neco-on-accent); }
+#bk-root .bk-stance:disabled { opacity: 0.5; cursor: not-allowed; }
+#bk-root .bk-party { display: grid; gap: 0.375rem; margin-top: 1.25rem; }
+#bk-root .bk-party > .bk-section-title { margin: 0; }
+#bk-root .bk-party-list { display: grid; gap: 0.375rem; margin: 0; padding: 0; list-style: none; }
+#bk-root .bk-party-member { display: grid; gap: 0.125rem; padding: 0.375rem 0.625rem; border-inline-start: 3px solid var(--bk-accent-line); background: var(--bk-plaque); font-size: 0.875rem; line-height: 1.35; overflow-wrap: anywhere; }
+#bk-root .bk-party-member .bk-quiet { font-size: 0.8125rem; }
+#bk-root .bk-party-camp { display: grid; gap: 0.375rem; font-size: 0.875rem; }
+#bk-root .bk-party-picker { display: grid; gap: 0.5rem; }
+#bk-root .bk-party-toggle { justify-self: start; min-height: 44px; }
+#bk-root .bk-party-toggle[aria-pressed='true'] { border-color: var(--neco-ginger); background: var(--neco-ginger); color: var(--neco-on-accent); }
+#bk-root .bk-party-note { margin: 0; }
+#bk-root .bk-party-actions { display: flex; justify-content: flex-start; }
+#bk-root .bk-chronicle-page { display: grid; gap: 0.5rem; margin-top: 1.5rem; }
 #bk-root .bk-encounter { display: grid; gap: 0.5rem; padding-top: 0.75rem; border-top: 1px dashed var(--bk-rule); }
 #bk-root .bk-encounter > p { margin: 0; }
 

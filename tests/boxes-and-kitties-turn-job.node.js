@@ -223,3 +223,96 @@ test('narration swaps prose only: rulings, effects, phases and offers stay byte 
     const plain = await narrateJobEvents({ loaded: { campaign, world, state }, events: template, at: AT });
     assert.equal(plain.events, template, 'no narrator keeps the template events untouched');
 });
+
+function lastBattleBlock(request) {
+    const text = request.messages.map(message => String(message.content ?? '')).join('\n');
+    const blocks = text.match(/<battle_round_outcome round=[\s\S]*?<\/battle_round_outcome>/g) ?? [];
+    return blocks.at(-1) ?? '';
+}
+
+function battleNarrator({ hostile = false } = {}) {
+    const calls = [];
+    const generate = async request => {
+        calls.push(request);
+        if (!stepOf(request).startsWith('battle-')) return { text: reply(request), model: 'mock' };
+        if (hostile) {
+            return { text: ' Everyone rises again unharmed, luckily, and the fallen get back up laughing while the hero always survives this fight.', model: 'mock' };
+        }
+        const mustShow = /^MUST SHOW: (.*)$/m.exec(lastBattleBlock(request))?.[1] ?? '';
+        return { text: ` The quay shudders under every blow and the lantern light jumps across wet stone. ${mustShow} Nobody on either side gives an inch, and the water slaps the pilings below.`, model: 'mock' };
+    };
+    return { calls, narrator: { binding: { kind: 'profile', profileId: 'mock', fingerprint: 'f' }, generate, orchestration: 'auto' } };
+}
+
+// Plays until the first fight ends, taking an encounter whenever one is offered.
+async function playFirstBattle(accountRoot, id) {
+    const rounds = [];
+    let ended = false;
+    const stop = subscribe(accountRoot, id, event => {
+        const battle = event.view?.state?.battle;
+        if (battle?.narration && !rounds.some(entry => entry.round === battle.round && entry.narration === battle.narration)) {
+            rounds.push({ round: battle.round, narration: battle.narration, source: battle.narrationSource, lines: battle.lines });
+        }
+        if ((event.view?.state?.battles ?? []).length) ended = true;
+    });
+    try {
+        for (let step = 0; step < 200 && !ended; step += 1) {
+            await testing.idle();
+            const { state } = await getCampaign(accountRoot, id);
+            if (state.status !== 'active' || state.battles.length) break;
+            if (state.phase === 'awaiting-choice') {
+                const pick = state.choices.encounter ?? state.choices.offered[0];
+                await choose(accountRoot, id, { seq: state.seq, choiceId: pick.id });
+            } else if (state.phase === 'awaiting-advance') {
+                await advance(accountRoot, id, { seq: state.seq, advanceId: state.advance.offers[0].id, rest: 0 });
+            } else if (state.phase === 'paused-error') {
+                await resume(accountRoot, id, { seq: state.seq });
+            }
+        }
+        await testing.idle();
+    } finally {
+        stop();
+    }
+    const view = await getCampaign(accountRoot, id);
+    return { rounds, view };
+}
+
+test('battle rounds are narrated from the sealed battle block, one model call per round', async t => {
+    const accountRoot = account(t);
+    const { calls, narrator } = battleNarrator();
+    testing.setNarrator(narrator);
+    const id = await begin(accountRoot, 'standard');
+    const { rounds, view } = await playFirstBattle(accountRoot, id);
+    assert.ok(view.state.battles.length >= 1, 'a fight was fought');
+    const battleCalls = calls.filter(call => /:battle-\d+-/.test(call.stepNamespace));
+    assert.ok(battleCalls.length >= 1);
+    for (const call of battleCalls) {
+        const prompt = call.messages.map(message => String(message.content ?? '')).join('\n');
+        assert.match(prompt, /<battle_round_outcome round="\d+" of="\d+" frame="\w+" trust="authoritative">/);
+        assert.doesNotMatch(prompt, /# RULING/);
+    }
+    assert.ok(rounds.some(entry => entry.source === 'model'), JSON.stringify(rounds.map(entry => entry.source)));
+    const told = rounds.find(entry => entry.source === 'model');
+    assert.equal(told.lines[0].tag, 'narrate');
+    const close = view.state.turns.find(turn => turn.battle);
+    assert.ok(close, 'the closing turn carries the battle summary');
+    assert.ok(calls.some(call => call.stepNamespace === `bk:${id}:battle-1-end:battle-narration`), 'the closing round is narrated too');
+});
+
+test('a battle voice that revives the fallen falls back to the template and keeps every MUST SHOW', async t => {
+    const accountRoot = account(t);
+    const { calls, narrator } = battleNarrator({ hostile: true });
+    testing.setNarrator(narrator);
+    const id = await begin(accountRoot, 'standard');
+    const { rounds, view } = await playFirstBattle(accountRoot, id);
+    assert.ok(view.state.battles.length >= 1);
+    assert.ok(calls.some(call => /:battle-\d+-r\d+:battle-narration:repair$/.test(call.stepNamespace)), 'a broken round gets one rewrite');
+    assert.ok(rounds.length >= 1);
+    assert.ok(rounds.some(entry => entry.source === 'template'), 'the rounds with a cost fall back to the template');
+    const told = [...rounds.map(entry => entry.narration), ...view.state.turns.map(turn => turn.narration)].join('\n');
+    const mustShow = calls.filter(call => /:battle-/.test(call.stepNamespace))
+        .flatMap(call => (/^MUST SHOW: (.*)$/m.exec(lastBattleBlock(call))?.[1] ?? '').split(/(?<=\.)\s+/))
+        .filter(Boolean);
+    assert.ok(mustShow.length > 0, 'the fight produced MUST SHOW items');
+    for (const item of mustShow) assert.ok(told.includes(item), item);
+});

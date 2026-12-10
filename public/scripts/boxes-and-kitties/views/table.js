@@ -2,6 +2,7 @@ import { button, clear, h, icon, sectionTitle } from '../ui.js';
 import { followCampaign, isWaiting } from '../session.js';
 import { plaque } from '../components/plaque.js';
 import { battlePanel } from '../components/battle.js';
+import { partyPanel } from '../components/party.js';
 import { tray } from '../components/tray.js';
 import { sheetPanel } from '../components/sheet.js';
 import { createSpeech, spokenLine } from '../components/speech.js';
@@ -87,6 +88,8 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
     let destroyed = false;
     let actBreak = null;
     let actBreakKey = '';
+    let stances = {};
+    let stanceKey = '';
     let tab = 'story';
     let follower = null;
     let announcedTurn = Number(latestTurn(firstView)?.n) || 0;
@@ -259,6 +262,8 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
         }
         const body = { seq: view.state.seq, choiceId: choice.id };
         if (said.spoken) body.say = said.spoken;
+        const changed = stanceChanges();
+        if (changed) body.stances = changed;
         const result = await intent(() => api.choose(view.id, body));
         if (!result) {
             renderChoices();
@@ -276,6 +281,26 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
         }
     }
 
+    // Only stances that differ from what each member already holds travel with the move.
+    function stanceChanges() {
+        const battle = view.state.mode === 'battle' ? view.state.battle : null;
+        if (!battle) return null;
+        const changed = {};
+        for (const actor of battle.actors || []) {
+            if (actor.kind !== 'member' || !stances[actor.id]) continue;
+            if (stances[actor.id] !== (actor.stance || 'balanced')) changed[actor.id] = stances[actor.id];
+        }
+        return Object.keys(changed).length ? changed : null;
+    }
+
+    function pickStance(memberId, stance) {
+        stances = { ...stances, [memberId]: stance };
+        for (const node of choicesBox.querySelectorAll('.bk-stance')) {
+            if (node.dataset.memberId !== memberId) continue;
+            node.setAttribute('aria-pressed', String(node.dataset.stance === stance));
+        }
+    }
+
     async function reroll() {
         if (view.state.phase !== 'awaiting-choice') return;
         await intent(() => api.reroll(view.id, { seq: view.state.seq }));
@@ -283,6 +308,10 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
 
     async function advance({ advanceId, rest }) {
         await intent(() => api.advance(view.id, { seq: view.state.seq, advanceId, rest }));
+    }
+
+    async function setParty(active) {
+        await intent(() => api.party(view.id, { seq: view.state.seq, active }));
     }
 
     async function resume() {
@@ -421,7 +450,17 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
             return;
         }
         const inBattle = state.mode === 'battle' && state.battle;
-        if (inBattle) choicesBox.append(battlePanel(state.battle));
+        const roundKey = inBattle ? `${state.battle.encounterId}:${state.battle.round}` : '';
+        if (roundKey !== stanceKey) {
+            stanceKey = roundKey;
+            stances = {};
+        }
+        if (inBattle) {
+            choicesBox.append(battlePanel(state.battle, {
+                stances,
+                onStance: state.phase === 'awaiting-choice' ? pickStance : null,
+            }));
+        }
         if (!offered.length) return;
         const setKey = `${state.seq}:${state.choices?.set}`;
         const plaques = offered.map(choice => {
@@ -479,7 +518,7 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
         const { renderActBreak: draw } = await import('./act-break.js');
         if (destroyed || actBreakKey !== key || view.state.phase !== 'awaiting-advance') return;
         clear(choicesBox);
-        actBreak = draw(view, { onAdvance: advance });
+        actBreak = draw(view, { onAdvance: advance, onParty: setParty });
         choicesBox.append(actBreak);
     }
 
@@ -504,6 +543,8 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
         sheetHolder.append(sheetPanel(view, { kittyless, previous }));
         const avatar = view.state.avatar;
         if (avatar) sheetHolder.append(avatarPanel(avatar));
+        const party = partyPanel(view.state.party);
+        if (party) sheetHolder.append(party);
         clear(journal);
         const entries = Array.isArray(view.state.journal) ? view.state.journal : [];
         const facts = Array.isArray(view.state.revealedFacts) ? view.state.revealedFacts : [];

@@ -17,6 +17,7 @@ import {
     assembleWorld,
     stockActs,
     stockAllies,
+    stockBestiary,
     stockCalamities,
     stockCast,
     stockContext,
@@ -68,6 +69,7 @@ export function skeletonOf(ctx, cast) {
     const flags = stockFlags(cast);
     const locations = stockLocations(ctx, cast, flags);
     const loot = stockLoot(ctx);
+    const encounters = stockEncounters(ctx, locations);
     return {
         ctx,
         flags,
@@ -82,7 +84,47 @@ export function skeletonOf(ctx, cast) {
         calamities: stockCalamities(ctx),
         finale: stockFinale(ctx, cast),
         endings: stockEndings(ctx, flags),
+        encounters,
+        bestiary: stockBestiary(ctx, encounters),
     };
+}
+
+/**
+ * The encounter words rename each kind of foe (first name given wins, so a
+ * kind keeps one name across battles); the bestiary words add the look and
+ * the weak and resist tags, carried onto every group of that kind.
+ */
+export function applyBattleParts(skeleton, values) {
+    const renamed = new Map();
+    const encounterWords = isStockValue(values.encounters) ? null : values.encounters?.encounters;
+    if (encounterWords) {
+        skeleton.encounters.forEach((encounter, index) => encounter.enemies.forEach((enemy, at) => {
+            const key = enemy.name.toLowerCase();
+            const name = encounterWords[index]?.foes?.[at];
+            if (name && !renamed.has(key)) renamed.set(key, name);
+        }));
+    }
+    const beastWords = isStockValue(values.bestiary) ? null : values.bestiary?.bestiary;
+    const traits = new Map();
+    const bestiary = skeleton.bestiary.map((entry, index) => {
+        const words = beastWords?.[index];
+        const next = {
+            ...entry,
+            name: renamed.get(entry.name.toLowerCase()) ?? entry.name,
+            ...(words ? { look: words.look, weak: [...words.weak], resist: [...words.resist] } : {}),
+        };
+        traits.set(entry.name.toLowerCase(), next);
+        return next;
+    });
+    const encounters = skeleton.encounters.map((encounter, index) => ({
+        ...encounter,
+        ...(encounterWords ? { title: encounterWords[index].title, prompt: encounterWords[index].prompt } : {}),
+        enemies: encounter.enemies.map(enemy => {
+            const kind = traits.get(enemy.name.toLowerCase());
+            return kind ? { ...enemy, name: kind.name, weak: [...kind.weak], resist: [...kind.resist] } : { ...enemy };
+        }),
+    }));
+    return { encounters, bestiary };
 }
 
 export function applyCast(cast, value) {
@@ -114,7 +156,7 @@ export function applyParts(skeleton, values) {
         epilogueFacts: [values.endings.endings[index].epilogue],
     }));
     const acts = skeleton.acts.map((act, index) => ({ ...act, locations: act.locations, lootTable: lootTables[index] }));
-    return { locations, lootTables, calamities, finale, endings, acts };
+    return { locations, lootTables, calamities, finale, endings, acts, ...applyBattleParts(skeleton, values) };
 }
 
 /**
@@ -156,6 +198,7 @@ export async function runWorldgen(jobContext, { input, binding = null, generate 
     cast = applyCast(cast, await step(worldCastModule, skeletonOf(ctx, cast)));
     const skeleton = skeletonOf(ctx, cast);
     skeleton.acts = applyCore(skeleton.acts, core);
+    skeleton.digest = core?.digest ?? '';
     const fanned = await Promise.all(FAN_OUT_MODULES.map(module => step(module, skeleton).then(value => [module.part, value])));
     const parts = applyParts(skeleton, Object.fromEntries(fanned));
     report('checks');
@@ -173,7 +216,8 @@ export async function runWorldgen(jobContext, { input, binding = null, generate 
         calamities: parts.calamities,
         finale: parts.finale,
         facts: stockFacts(ctx, cast),
-        encounters: stockEncounters(ctx, parts.locations),
+        encounters: parts.encounters,
+        bestiary: parts.bestiary,
         allies: stockAllies(ctx),
         endings: parts.endings,
     }, {

@@ -1326,6 +1326,7 @@ export function resolveRound(previous, input) {
     const report = roundReport(battle, log, round);
     const hash = reportHash(report);
     battle.log = [...(battle.log || []), { round, reportHash: hash }];
+    battle.previousReport = battle.lastReport ?? null;
     battle.lastReport = report;
     const finish = end ? finishBattle(battle, end, { sheet: input.sheet, tierId: input.tierId }) : null;
     if (finish) battle.rounds = round;

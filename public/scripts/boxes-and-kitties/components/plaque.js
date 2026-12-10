@@ -21,7 +21,13 @@ export function plaque(choice, { state = 'rest', onChoose } = {}) {
     const node = h('button', {
         type: 'button',
         class: 'bk-plaque',
-        dataset: { bkRisk: choice.risk || 'low', bkState: state, bkKind: choice.kind || 'act', choiceId: choice.id },
+        dataset: {
+            bkRisk: choice.risk || 'low',
+            bkState: state,
+            bkKind: choice.kind || 'act',
+            choiceId: choice.id,
+            ...(choice.card?.type ? { bkCard: choice.card.type } : {}),
+        },
         'aria-label': [choice.text, oddsLine(choice), stakesLine(choice), riskLabel(choice.risk), assist ? ASSIST_NOTE : ''].filter(Boolean).join('. '),
         disabled: state !== 'rest',
         onclick: () => onChoose?.(choice),

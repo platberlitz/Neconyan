@@ -347,6 +347,9 @@ const HANDLERS = {
     'battle.narrated'(state, data) {
         if (state.battle) {
             state.battle.lastNarration = String(data.narration ?? '');
+            state.battle.lastNarrationSource = data.source ?? 'template';
+            if (Array.isArray(data.lines)) state.battle.lastLines = clone(data.lines);
+            else delete state.battle.lastLines;
         }
         state.current = null;
         state.pending = null;
@@ -378,11 +381,18 @@ const HANDLERS = {
             }
         }
         const narration = state.battle?.lastNarration ?? '';
+        const close = state.battle?.lastReport ? {
+            report: state.battle.lastReport,
+            previous: state.battle.previousReport ?? null,
+            actors: clone(Object.values(state.battle.actors ?? {})),
+            name: summary.name,
+        } : null;
         state.mode = 'exploration';
         state.battle = null;
         if (state.current) {
             state.current.battle = { ...summary, narration };
             state.current.battleTurns = turns;
+            if (close) state.current.battleClose = close;
         }
         return state;
     },

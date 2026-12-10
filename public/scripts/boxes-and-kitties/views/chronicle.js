@@ -1,7 +1,7 @@
 import { button, h, heading, icon, sectionTitle } from '../ui.js';
 import { tray } from '../components/tray.js';
 import { paragraphs } from '../shared/narration-format.js';
-import { chosenChoice, endingClassLabel, tierLabel } from '../shared/labels.js';
+import { bandLabel, battleResultLabel, chosenChoice, endingClassLabel, frameLabel, roleLabel, tierLabel } from '../shared/labels.js';
 import { colophon, namesFor } from './ending.js';
 
 function tally(summary = {}) {
@@ -42,6 +42,62 @@ function chapters(turns, names) {
             out.push(h('h2', { class: 'bk-heading bk-chapter-title', text: `Act ${act}` }));
         }
         out.push(entry(turn, names));
+    }
+    return out;
+}
+
+const POWER_SOURCES = Object.freeze({
+    player: 'Written by you',
+    stock: 'Starter',
+    earned: 'Earned',
+});
+
+function page(title, className, children) {
+    return h('section', { class: `bk-chronicle-page ${className}`, 'aria-label': title }, [
+        h('h2', { class: 'bk-heading bk-chapter-title', text: title }),
+        ...children,
+    ]);
+}
+
+// Section 14.17: Powers, Battles and The Fallen (Parted Ways beneath), read-only.
+function battlePages(chronicle) {
+    const powers = Array.isArray(chronicle.powers) ? chronicle.powers : [];
+    const battles = Array.isArray(chronicle.battles) ? chronicle.battles : [];
+    const party = chronicle.party || {};
+    const fallen = Array.isArray(party.fallen) ? party.fallen : [];
+    const parted = Array.isArray(party.parted) ? party.parted : [];
+    const hadParty = fallen.length || parted.length || (Array.isArray(party.members) && party.members.length);
+    const out = [];
+    if (powers.length) {
+        out.push(page('Powers', 'bk-chronicle-powers', [h('ul', { class: 'bk-journal-list' }, powers.map(power => h('li', {
+            text: [power.name, bandLabel(power.band), POWER_SOURCES[power.source]].filter(Boolean).join(' · '),
+        })))]));
+    }
+    if (battles.length) {
+        out.push(page('Battles', 'bk-chronicle-battles', [h('ul', { class: 'bk-journal-list' }, battles.map(battle => h('li', {
+            dataset: { bkResult: battle.result || '' },
+            text: [
+                `${frameLabel(battle.frame)}: ${battle.name || 'Unnamed'}`,
+                battleResultLabel(battle.result),
+                Number(battle.rounds) === 1 ? '1 round' : `${Number(battle.rounds) || 0} rounds`,
+                Number.isInteger(battle.turn) ? `turn ${battle.turn}` : '',
+            ].filter(Boolean).join(' · '),
+        })))]));
+    }
+    if (hadParty) {
+        out.push(page('The Fallen', 'bk-chronicle-fallen', [
+            fallen.length
+                ? h('ul', { class: 'bk-journal-list' }, fallen.map(member => h('li', {
+                    text: [`${member.name}, ${roleLabel(member.role)}`, member.cause, Number.isInteger(member.turn) ? `turn ${member.turn}` : ''].filter(Boolean).join(' · '),
+                })))
+                : h('p', { class: 'bk-quiet', text: 'Nobody fell.' }),
+            parted.length ? h('h3', { class: 'bk-section-title', text: 'Parted Ways' }) : null,
+            parted.length
+                ? h('ul', { class: 'bk-journal-list' }, parted.map(member => h('li', {
+                    text: [`${member.name}, ${roleLabel(member.role)}`, member.reason, Number.isInteger(member.turn) ? `turn ${member.turn}` : ''].filter(Boolean).join(' · '),
+                })))
+                : null,
+        ]));
     }
     return out;
 }
@@ -103,6 +159,7 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, si
                     epilogue.length ? h('div', { class: 'bk-narration bk-epilogue' }, epilogue.map(text => h('p', { text }))) : null,
                     epitaph ? h('p', { class: 'bk-epitaph', text: epitaph }) : null,
                 ]),
+                ...battlePages(chronicle),
             ]),
             sectionTitle('Colophon'),
             colophon(result, { kittyless }),

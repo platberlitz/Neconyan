@@ -6,7 +6,7 @@
 import { deepFreeze } from '../rules/canonical.js';
 import { cleanLine } from '../modules/json-reply.js';
 import {
-    FAN_OUT_MODULES,
+    WORD_MODULES,
     worldCastModule,
     worldCoreModule,
 } from '../modules/worldgen.js';
@@ -15,6 +15,7 @@ import { applyCast, applyCore, applyParts, skeletonOf, worldgenInput } from './r
 import {
     assembleWorld,
     stockAllies,
+    stockBestiary,
     stockCast,
     stockContext,
     stockEncounters,
@@ -90,8 +91,9 @@ export function authoredWorld(input, words) {
     const cast = applyCast(stockCast(ctx), castWords);
     const skeleton = skeletonOf(ctx, cast);
     skeleton.acts = applyCore(skeleton.acts, core);
-    const values = Object.fromEntries(FAN_OUT_MODULES.map(module => [module.part, checked(module, words?.[module.part], skeleton, errors)]));
+    const values = Object.fromEntries(WORD_MODULES.map(module => [module.part, checked(module, words?.[module.part], skeleton, errors)]));
     const parts = applyParts(skeleton, values);
+    const encounters = authoredEncounters(ctx, parts.locations, words?.encounters, errors);
     const world = assembleWorld({
         core: { public: skeleton.public, digest: core?.digest ?? '', flags: skeleton.flags.list },
         cast,
@@ -100,7 +102,8 @@ export function authoredWorld(input, words) {
         calamities: parts.calamities,
         finale: parts.finale,
         facts: authoredFacts(ctx, cast, words?.facts, errors),
-        encounters: authoredEncounters(ctx, parts.locations, words?.encounters, errors),
+        encounters,
+        bestiary: stockBestiary(ctx, encounters),
         allies: authoredAllies(ctx, words?.ally, errors),
         endings: parts.endings,
     }, { source: 'bundled', stockUsed: [], madeBy: { kind: 'bundled' } });

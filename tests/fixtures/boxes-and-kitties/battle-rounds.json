@@ -1,0 +1,1776 @@
+{
+    "schema": "bk.battle-rounds/1",
+    "rounds": 200,
+    "battles": [
+        {
+            "tierId": "housecat",
+            "encounterId": "quay-wreckers",
+            "companion": "beau",
+            "seedText": "rounds-housecat-quay-wreckers-beau-1",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c0",
+                    "reportHash": "4972af25a5b7227dd8a28faa89d76b09db87a4d654a935a517c9993ae09a0bda"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c5",
+                    "stances": {
+                        "beau": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "091adcca6e4acb79e7e8410c0c567df8455808298ee7acab70ddbd2d7110d45c"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"2\" of=\"10\" frame=\"fight\" trust=\"authoritative\">\nORDER: Beau, Pip, Tam Wren\n1 Beau: Silver Tray Parry on Beau. roll 56 vs 68, SUCCESS. Beau gains 4 Guard and is Braced.\n2 Pip: Combo on Wrecker Captain. roll 37 vs 70, SUCCESS. 17 harm.\n3 Tam Wren: Strike on Wrecker Captain. roll 47 vs 63, SUCCESS. 3 harm.\nMUST SHOW: Wrecker Captain is beaten.\nSTANDING: Pip 40 of 40. Beau 22 of 22. Tam Wren 16 of 16. Wrecker 1 down. Wrecker 2 down. Wrecker Captain down.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "housecat",
+            "encounterId": "quay-wreckers",
+            "companion": "beau",
+            "seedText": "rounds-housecat-quay-wreckers-beau-2",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c0",
+                    "reportHash": "edcff6a2a19fa9699daed204785211fdfc51a083fcbbd015cda082e4737a7bbe"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c0",
+                    "stances": {
+                        "beau": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "1a58dffa627b53540fa88ae01b4eeb80391c70705117ced621850628f0164cbd"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c5",
+                    "reportHash": "cc1be467c81b01ead99b2ad2013a333114d57126cb52bcc6f8b358be878d9088"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"3\" of=\"10\" frame=\"fight\" trust=\"authoritative\">\nORDER: Pip\n1 Pip: Combo on Wrecker Captain. roll 49 vs 70, SUCCESS. 12 harm.\nMUST SHOW: Wrecker Captain is beaten.\nSTANDING: Pip 40 of 40. Beau 22 of 22. Tam Wren 16 of 16. Wrecker 1 down. Wrecker 2 down. Wrecker Captain down.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "housecat",
+            "encounterId": "quay-wreckers",
+            "companion": "bella",
+            "seedText": "rounds-housecat-quay-wreckers-bella-1",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c0",
+                    "reportHash": "dc37496761a69b8460714cf244307627f88d35dfe01053ca1730dc84ccff8ac2"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c0",
+                    "stances": {
+                        "bella": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "8800600adf5ca1c42b70e37cb0997c8d7d3c1a43cc421a1911a9545f342ead3d"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c5",
+                    "reportHash": "a887a027dcdea810990d38ff25a96e7b2a17bc94bdce47ab5dcf9e84f6b941c0"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"3\" of=\"10\" frame=\"fight\" trust=\"authoritative\">\nORDER: Pip\n1 Pip: Combo on Wrecker Captain. roll 17 vs 70, SUCCESS. 16 harm.\nMUST SHOW: Wrecker Captain is beaten.\nSTANDING: Pip 40 of 40. Bella 14 of 14. Tam Wren 16 of 16. Wrecker 1 down. Wrecker 2 down. Wrecker Captain down.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "housecat",
+            "encounterId": "quay-wreckers",
+            "companion": "bella",
+            "seedText": "rounds-housecat-quay-wreckers-bella-2",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c0",
+                    "reportHash": "393f46b51849d8881be37a186f4a2f354fb9f4f8f8347a3f5cbc769d72e7af27"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c0",
+                    "stances": {
+                        "bella": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "9b37dd511d673ad37b40637a912efbf284f54a796abf772c8045c0fa5352051d"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c5",
+                    "reportHash": "559a09a4c52a945bb618e1679f043a834e35bb8c9290501d29b172ea365e5e98"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"3\" of=\"10\" frame=\"fight\" trust=\"authoritative\">\nORDER: Pip\n1 Pip: Combo on Wrecker Captain. roll 53 vs 70, SUCCESS. 16 harm.\nMUST SHOW: Wrecker Captain is beaten.\nSTANDING: Pip 40 of 40. Bella 14 of 14. Tam Wren 13 of 16. Wrecker 1 down. Wrecker 2 down. Wrecker Captain down.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "housecat",
+            "encounterId": "stair-faithful",
+            "companion": "beau",
+            "seedText": "rounds-housecat-stair-faithful-beau-1",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c8",
+                    "reportHash": "c16f3f7dd13f26c11e1179dc1fd4f5fbf08fd130813d8fbd58792776a89a580a"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c8",
+                    "stances": {
+                        "beau": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "7b2f63f5f82b18f3eb734e083aa561094ea1f47862445323e82c93d116f461b5"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c9",
+                    "reportHash": "5ba2edfe8b13775cdc4a0bb51f2e409d6612e866a09bf48bff62763ea7924f30"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c8",
+                    "stances": {
+                        "beau": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "e78120130d8f86bfa10bf771b0ab4ffda816705aae1925bc79f1169d236a575d"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"4\" of=\"10\" frame=\"showdown\" trust=\"authoritative\">\nORDER: Pip\n1 Pip: Slip past. roll 2 vs 61, CRITICAL SUCCESS. Objective complete.\nMUST SHOW: The objective is done.\nSTANDING: Pip 13 of 13. Beau 22 of 22. Tam Wren 16 of 16. Lamp-watcher 1 down. Lamp-watcher 2 down. Sister Agnes 16 of 21.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "housecat",
+            "encounterId": "stair-faithful",
+            "companion": "beau",
+            "seedText": "rounds-housecat-stair-faithful-beau-2",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c8",
+                    "reportHash": "dccf3e3244ff67eed2d38a205281775d261fd02fe99a2f7c3970171f8bc90ef2"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c8",
+                    "stances": {
+                        "beau": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "8d6bfff40122a7a8ae3bd17b58fc83f14f96abaf771a6daab07da91b02c3692d"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c8",
+                    "reportHash": "90b6c37371e3fac68d0f290383547b2d0cfbe8c99bd4686a52a72f86b858bee2"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"3\" of=\"10\" frame=\"showdown\" trust=\"authoritative\">\nORDER: Pip\n1 Pip: Slip past. roll 40 vs 61, SUCCESS. Objective complete.\nMUST SHOW: The objective is done.\nSTANDING: Pip 13 of 13. Beau 22 of 22. Tam Wren 16 of 16. Lamp-watcher 1 down. Lamp-watcher 2 down. Sister Agnes 20 of 21.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "housecat",
+            "encounterId": "stair-faithful",
+            "companion": "bella",
+            "seedText": "rounds-housecat-stair-faithful-bella-1",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c8",
+                    "reportHash": "4a730158997db3723237eaa9d407bf9c7b6d7fc3b87b537dc08fcf3e7117d27f"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c8",
+                    "stances": {
+                        "bella": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "bb578efd4233822adbfb268b81a738b57c14dde6e207c017da3304c5f1bce27d"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c9",
+                    "reportHash": "ef0aaedd5a31501ef0df145cf2de03163bb1ac2601a2472d8633df650a2c68e3"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c8",
+                    "stances": {
+                        "bella": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "af870b42ba9f9ca1090d30f18226dcf5a59488533c78cfc376aeb31fda664785"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"4\" of=\"10\" frame=\"showdown\" trust=\"authoritative\">\nORDER: Pip, Tam Wren\n1 Pip: Slip past. roll 25 vs 61, SUCCESS. Objective 2 of 3.\n2 Tam Wren: Press on Sister Agnes. roll 14 vs 78, SUCCESS. 2 harm.\nMUST SHOW: Sister Agnes is beaten.\nSTANDING: Pip 13 of 13. Bella 14 of 14. Tam Wren 16 of 16. Lamp-watcher 1 down. Lamp-watcher 2 down. Sister Agnes down.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "housecat",
+            "encounterId": "stair-faithful",
+            "companion": "bella",
+            "seedText": "rounds-housecat-stair-faithful-bella-2",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c8",
+                    "reportHash": "713fd430c4f44745f5d0430a849fec54d432d2a9c9e0c9ac9ac716c5903e0cdf"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c8",
+                    "stances": {
+                        "bella": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "4ca46945a393e1c0370d6c9d07302668d64c554cca7f215e0f75cb57f10c5f0e"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c9",
+                    "reportHash": "9ce1f75fc4fb4e749a9dcb80302575142ca29a3dc03d10f1ce36ef3ca9633059"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c8",
+                    "stances": {
+                        "bella": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "917b629abc2461274b696eb9f6533e559a18192fecd712349347a20658c49228"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"4\" of=\"10\" frame=\"showdown\" trust=\"authoritative\">\nORDER: Pip, Tam Wren\n1 Pip: Slip past. roll 43 vs 61, SUCCESS. Objective 2 of 3.\n2 Tam Wren: Press on Sister Agnes. roll 3 vs 78, CRITICAL SUCCESS. 6 harm.\nMUST SHOW: Sister Agnes is beaten.\nSTANDING: Pip 13 of 13. Bella 14 of 14. Tam Wren 16 of 16. Lamp-watcher 1 down. Lamp-watcher 2 down. Sister Agnes down.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "housecat",
+            "encounterId": "cave-pursuit",
+            "companion": "beau",
+            "seedText": "rounds-housecat-cave-pursuit-beau-1",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c8",
+                    "reportHash": "fe7310a2f35104ec9110e2d8d6636fae5cdc10cdfffd794a2f48759730120612"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c8",
+                    "stances": {
+                        "beau": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "dcce7b2a037377ba55259efc51ede76af531c26640d18c24fa1316a5dc0dab90"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c8",
+                    "reportHash": "4a5ed1db3a511359275d7a47eab55ef7eaa0ef54e53035857c11f35c1faf7fe5"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c8",
+                    "stances": {
+                        "beau": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "09ec694d6d3c192f0e7f6ace5ee25452009a4575d7779ad710ef6621cbd58fd0"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"4\" of=\"10\" frame=\"chase\" trust=\"authoritative\">\nORDER: Pip, Tam Wren\n1 Pip: Cut them off. roll 74 vs 48, FAILURE.\n2 Tam Wren: Sprint on Drowned Follower 1. roll 67 vs 78, SUCCESS. 4 harm.\nMUST SHOW: Drowned Follower 1 is beaten.\nSTANDING: Pip 15 of 15. Beau 22 of 22. Tam Wren 16 of 16. Drowned Follower 1 down. Drowned Follower 2 down.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "housecat",
+            "encounterId": "cave-pursuit",
+            "companion": "beau",
+            "seedText": "rounds-housecat-cave-pursuit-beau-2",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c8",
+                    "reportHash": "0febe5dad75cddc84e9a0b6a224dbe6746dd566bebc1cc74bfb9c4ed6a83fdfe"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c8",
+                    "stances": {
+                        "beau": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "9c15bf4ec463a4af7f680f9fb72b051b38eb03b73dfbcdca0b6a4fe2d2725263"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"2\" of=\"10\" frame=\"chase\" trust=\"authoritative\">\nORDER: Pip\n1 Pip: Cut them off. roll 1 vs 48, CRITICAL SUCCESS. Objective complete.\nMUST SHOW: The objective is done.\nSTANDING: Pip 15 of 15. Beau 22 of 22. Tam Wren 16 of 16. Drowned Follower 1 11 of 11. Drowned Follower 2 11 of 11.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "housecat",
+            "encounterId": "cave-pursuit",
+            "companion": "bella",
+            "seedText": "rounds-housecat-cave-pursuit-bella-1",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c8",
+                    "reportHash": "0686cf6067186b42b9a65be88230b44726ac131ef60a5993af2a08be522e33c2"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c8",
+                    "stances": {
+                        "bella": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "084d17a966ff54c39c139a763dd0f2c0d48d95be806927057ff3dff4889cc72f"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c8",
+                    "reportHash": "8debdfc8475bd90794346db27745b45d77fe9f0d7cc31c4e25fcc4e5df9c5b31"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c9",
+                    "stances": {
+                        "bella": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "a2aa691d302884f36dc0e18d14b819b437e247ce3ddc64de0d4d8a82f88c348d"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"4\" of=\"10\" frame=\"chase\" trust=\"authoritative\">\nORDER: Pip\n1 Pip: Cut them off. roll 4 vs 48, SUCCESS. Objective complete.\nMUST SHOW: The objective is done.\nSTANDING: Pip 15 of 15. Bella 3 of 14. Tam Wren 16 of 16. Drowned Follower 1 down. Drowned Follower 2 1 of 11.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "housecat",
+            "encounterId": "cave-pursuit",
+            "companion": "bella",
+            "seedText": "rounds-housecat-cave-pursuit-bella-2",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c8",
+                    "reportHash": "a3e7b68e3af613fc517b57ae5c6fcbbb1dced148c23e5d18f4fa906fa79f402f"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c8",
+                    "stances": {
+                        "bella": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "3a89d249af3ca6a80bbc3c02f5888ca24aa4af4bf60dbbcc35247b52651c373b"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c8",
+                    "reportHash": "bdc9ad771e9ada9d5c143d46abac860f7637b6b111718ca45487d01dfbc042ae"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c8",
+                    "stances": {
+                        "bella": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "b7e8b1660050513d7267f494f326276fedc1a1952c6fb7d95cce847a8e5c4a15"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"4\" of=\"10\" frame=\"chase\" trust=\"authoritative\">\nORDER: Pip\n1 Pip: Cut them off. roll 45 vs 48, PARTIAL SUCCESS. Objective complete.\nMUST SHOW: The objective is done.\nSTANDING: Pip 15 of 15. Bella 14 of 14. Tam Wren 16 of 16. Drowned Follower 1 4 of 11. Drowned Follower 2 down.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "alley-cat",
+            "encounterId": "quay-wreckers",
+            "companion": "beau",
+            "seedText": "rounds-alley-cat-quay-wreckers-beau-1",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c0",
+                    "reportHash": "841b52a5fb96c02dde134f0abbdd0e1c0d2a43b73d7579a9aeff86ef3c593f45"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c0",
+                    "stances": {
+                        "beau": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "83a5777919d1fd45052c9122d2bd68605582c2fdd4a38135128f551abc2f935f"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c0",
+                    "reportHash": "85b3bcbc39de43ea1c0d7b1bf5dcc29a6ee3f47d0493848a23a778fae91703b5"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c0",
+                    "stances": {
+                        "beau": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "c6068ad9addc29a6ee86fe9b63484fbfbd442747befd3f0691267265d1b741cd"
+                },
+                {
+                    "round": 5,
+                    "choiceId": "t1r5s0c0",
+                    "reportHash": "8343c1b87c171026ce44a0e7cca02ad5adc096943e2f9c88d0a43a6c8e390ded"
+                },
+                {
+                    "round": 6,
+                    "choiceId": "t1r6s0c0",
+                    "stances": {
+                        "beau": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "684f2d21a1f6f950e9d6d3c105446271fa93350514c28b2156b383c60daa1f39"
+                },
+                {
+                    "round": 7,
+                    "choiceId": "t1r7s0c0",
+                    "reportHash": "5287755270916cad93f9c658cc9c26470125a336b20d956768457906bc52e7a4"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"7\" of=\"10\" frame=\"fight\" trust=\"authoritative\">\nORDER: Pip, Tam Wren\n1 Pip: Strike on Wrecker Captain. roll 49 vs 39, PARTIAL SUCCESS. 6 harm.\n2 Tam Wren: Strike on Wrecker Captain. roll 57 vs 47, PARTIAL SUCCESS. 3 harm.\nMUST SHOW: The fight escalates: Doom +1, enemies +5 to hit. Wrecker Captain is beaten.\nSTANDING: Pip 40 of 40. Beau 17 of 22. Tam Wren 15 of 16. Wrecker 1 down. Wrecker 2 down. Wrecker Captain down.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "alley-cat",
+            "encounterId": "quay-wreckers",
+            "companion": "beau",
+            "seedText": "rounds-alley-cat-quay-wreckers-beau-2",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c0",
+                    "reportHash": "d118d9c6227d3fae8c3f739899c5ea63b130ca5fc79db501559e6a1689fd4dce"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c0",
+                    "stances": {
+                        "beau": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "208f4babff010ddcc04e87f3c524b616b60e9efcc3d2d213019fb991b1cfbe1e"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c5",
+                    "reportHash": "ee475ce4183439fc4ade6b94a0b446f1a86b1882d94e61c09054c32b9b1e5757"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c0",
+                    "stances": {
+                        "beau": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "9a1de4231d8543c414d66d86ccd7a486812acfc8f0a913df38cbf5f2d36f8b17"
+                },
+                {
+                    "round": 5,
+                    "choiceId": "t1r5s0c0",
+                    "reportHash": "1245e0c377062492dd2142722a82e0eca44e4a63a23f0347d439a75d681aa994"
+                },
+                {
+                    "round": 6,
+                    "choiceId": "t1r6s0c0",
+                    "stances": {
+                        "beau": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "3c6f4e50fd3a4d246ac5ed0469416f741a3cfc09b1009505c68996ebd2f1717e"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"6\" of=\"10\" frame=\"fight\" trust=\"authoritative\">\nORDER: Pip\n1 Pip: Strike on Wrecker Captain. roll 45 vs 39, PARTIAL SUCCESS. 4 harm.\nMUST SHOW: Wrecker Captain is beaten.\nSTANDING: Pip 40 of 40. Beau 22 of 22. Tam Wren 16 of 16. Wrecker 1 down. Wrecker 2 down. Wrecker Captain down.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "alley-cat",
+            "encounterId": "quay-wreckers",
+            "companion": "bella",
+            "seedText": "rounds-alley-cat-quay-wreckers-bella-1",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c0",
+                    "reportHash": "fdb6e0ab4cc8e18a4c4c715b4eb656cc4c88c9994cfd587ed00f5cfa79109070"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c0",
+                    "stances": {
+                        "bella": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "43ac9d36dc7fe7f5566ac20bef3975088df1fcc528dfcdf3a62fbad0ac96b445"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c0",
+                    "reportHash": "a82157f93b6f8469be9995b74a492681c468226ec2be65e145eaa5d40f48e516"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c5",
+                    "stances": {
+                        "bella": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "d3ccd12a073467fe1392cdac2a8cde12f30121a4bc6e379b58cf6bf1eb48f52e"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"4\" of=\"10\" frame=\"fight\" trust=\"authoritative\">\nORDER: Pip\n1 Pip: Combo on Wrecker Captain. roll 39 vs 54, SUCCESS. 9 harm.\nMUST SHOW: Wrecker Captain is beaten.\nSTANDING: Pip 40 of 40. Bella 14 of 14. Tam Wren 4 of 16. Wrecker 1 down. Wrecker 2 down. Wrecker Captain down.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "alley-cat",
+            "encounterId": "quay-wreckers",
+            "companion": "bella",
+            "seedText": "rounds-alley-cat-quay-wreckers-bella-2",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c0",
+                    "reportHash": "db160db537275d2dee575d6881172136f28b2d40cebbb790f1082641d360f32e"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c0",
+                    "stances": {
+                        "bella": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "a1dd0a36edf167f622fe07144be0854cd6dadb2114d84d750a78159b4304e88b"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c0",
+                    "reportHash": "ad288732eb0700749393855333f2f824c9c155aa4bf5a7c988326a01858dcf23"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c0",
+                    "stances": {
+                        "bella": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "ce5e1b50a19a018d64a5ff6619947994f32ff530d3557bf8d8d2701712d06904"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"4\" of=\"10\" frame=\"fight\" trust=\"authoritative\">\nORDER: Pip, Tam Wren, Bella\n1 Pip: Strike on Wrecker Captain. roll 87 vs 39, FAILURE.\n2 Tam Wren: Strike on Wrecker Captain. roll 35 vs 47, SUCCESS. 7 harm.\n3 Bella: Strike on Wrecker Captain. roll 10 vs 42, SUCCESS. 9 harm.\nMUST SHOW: Wrecker Captain is beaten.\nSTANDING: Pip 40 of 40. Bella 14 of 14. Tam Wren 12 of 16. Wrecker 1 down. Wrecker 2 down. Wrecker Captain down.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "alley-cat",
+            "encounterId": "stair-faithful",
+            "companion": "beau",
+            "seedText": "rounds-alley-cat-stair-faithful-beau-1",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c8",
+                    "reportHash": "21ed0df970fe3cfadb5a0b67a706c1403b51939aed4b6b1bdb3afaf9e565de1e"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c8",
+                    "stances": {
+                        "beau": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "05b3311bc1a5e7bca93f97fd893056644f31f8eab9f8940b294a4630ef595a11"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c9",
+                    "reportHash": "64932add8ccfa8345bc6a96cd4db301aa2ed3d376a37c9a707212fd834b026f7"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"3\" of=\"10\" frame=\"showdown\" trust=\"authoritative\">\nORDER: Pip\n1 Pip: Slip past. roll 4 vs 45, SUCCESS. Objective complete.\nMUST SHOW: The objective is done.\nSTANDING: Pip 13 of 13. Beau 22 of 22. Tam Wren 16 of 16. Lamp-watcher 1 down. Lamp-watcher 2 down. Sister Agnes 26 of 26.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "alley-cat",
+            "encounterId": "stair-faithful",
+            "companion": "beau",
+            "seedText": "rounds-alley-cat-stair-faithful-beau-2",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c8",
+                    "reportHash": "68749121c1e2e958583d76dbd7e273e2f2876e62189e66f887b7b3506ece88a6"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c8",
+                    "stances": {
+                        "beau": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "e9e08012b8802033b5ed2fb69664b394f651f154b4763eee28766ca27461cd01"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c9",
+                    "reportHash": "2547b1967e1a86471513bd0bfa7cb9c57fa1efd0b96e83091cc8cbdca475f090"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c8",
+                    "stances": {
+                        "beau": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "a919c70f8bb82ebbef058812203a77500fe314548879d271edee352452e5e610"
+                },
+                {
+                    "round": 5,
+                    "choiceId": "t1r5s0c8",
+                    "reportHash": "f6affbfd9ad99951b66852eacd673179ae30e121dd1bd2c443bcb0e25b34b704"
+                },
+                {
+                    "round": 6,
+                    "choiceId": "t1r6s0c8",
+                    "stances": {
+                        "beau": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "18155e7403d90cf394558144b3e9ea3f1fa44f50beb8fc33599727a787af0980"
+                },
+                {
+                    "round": 7,
+                    "choiceId": "t1r7s0c8",
+                    "reportHash": "f1834beffc7702653ba4aefad6b476320f6d459c2aa7ca3c5bd53f2d94bbf3a4"
+                },
+                {
+                    "round": 8,
+                    "choiceId": "t1r8s0c8",
+                    "stances": {
+                        "beau": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "0149b7177129160ca920ae964f6d5d7e0a16f1239e2d38d26c4d838b87d90cbc"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"8\" of=\"10\" frame=\"showdown\" trust=\"authoritative\">\nORDER: Pip, Tam Wren\n1 Pip: Slip past. roll 60 vs 45, FAILURE.\n2 Tam Wren: Press on Sister Agnes. roll 47 vs 62, SUCCESS. 4 harm.\nMUST SHOW: The fight escalates: Doom +1, enemies +10 to hit. Sister Agnes is beaten.\nSTANDING: Pip 13 of 13. Beau 22 of 22. Tam Wren 16 of 16. Lamp-watcher 1 down. Lamp-watcher 2 down. Sister Agnes down.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "alley-cat",
+            "encounterId": "stair-faithful",
+            "companion": "bella",
+            "seedText": "rounds-alley-cat-stair-faithful-bella-1",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c8",
+                    "reportHash": "ed11fff49dbbed84906ed42d75277599ad9761d8d3daf65efe6b46e9f8a81295"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c8",
+                    "stances": {
+                        "bella": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "036fadea1476e94c78e17d45a38d328a55989a317d7740ad4fdf415bcf3dbf35"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c8",
+                    "reportHash": "e3c301b0f9b6d5a0ae088ef0ec828a2c3497981a83ad79c2debfb06d5b6ad34f"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c9",
+                    "stances": {
+                        "bella": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "0c84d9af3c7eef7e76c10333369ee96308dcdf5c38e9d893489d9f251e150413"
+                },
+                {
+                    "round": 5,
+                    "choiceId": "t1r5s0c8",
+                    "reportHash": "8c4eb5823a87eb40e0fc8e465a89ec8106d4d95e85c6c27f559f8e141b8bc305"
+                },
+                {
+                    "round": 6,
+                    "choiceId": "t1r6s0c8",
+                    "stances": {
+                        "bella": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "a39a04e07c7f7e63069e0116349158a2b37f1cdccab79be82db4653133e01698"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"6\" of=\"10\" frame=\"showdown\" trust=\"authoritative\">\nORDER: Pip\n1 Pip: Slip past. roll 49 vs 45, PARTIAL SUCCESS. Objective complete.\nMUST SHOW: The objective is done.\nSTANDING: Pip 13 of 13. Bella 14 of 14. Tam Wren 16 of 16. Lamp-watcher 1 down. Lamp-watcher 2 down. Sister Agnes 7 of 26.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "alley-cat",
+            "encounterId": "stair-faithful",
+            "companion": "bella",
+            "seedText": "rounds-alley-cat-stair-faithful-bella-2",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c8",
+                    "reportHash": "c4bee34d9503085f4ec1fc8996c6a15364c321f23c21e24805420e5b4b2c7745"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c8",
+                    "stances": {
+                        "bella": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "e9878f9ef770c3858441e8335edc6f6a57ff12928553671e224ae9cf3e5b6bb4"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c8",
+                    "reportHash": "76f5a66258d03d2a634e58eb0e606b0ad3120ac953dd5285a163538abaf237fd"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c8",
+                    "stances": {
+                        "bella": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "4256ccbf45b2e4376d46211a5437a5f8accef2b45054ef90b742ba18d9cd3b0b"
+                },
+                {
+                    "round": 5,
+                    "choiceId": "t1r5s0c8",
+                    "reportHash": "e900c5999479d843afc9bf38707a3108a454a0ef347a8fe77a62462ebf05f089"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"5\" of=\"10\" frame=\"showdown\" trust=\"authoritative\">\nORDER: Pip\n1 Pip: Slip past. roll 55 vs 45, PARTIAL SUCCESS. Objective complete.\nMUST SHOW: The objective is done.\nSTANDING: Pip 13 of 13. Bella 5 of 14. Tam Wren 16 of 16. Lamp-watcher 1 down. Lamp-watcher 2 down. Sister Agnes 14 of 26.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "alley-cat",
+            "encounterId": "cave-pursuit",
+            "companion": "beau",
+            "seedText": "rounds-alley-cat-cave-pursuit-beau-1",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c8",
+                    "reportHash": "84e96fa1e6ec80828170310dda052161b89e50c8ef148ef3fc388f4dd772026d"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c8",
+                    "stances": {
+                        "beau": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "db29f5503ef1b90353c3c717fa27e74896ec32eeae3cc1d9f8fa06d06c08a492"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c8",
+                    "reportHash": "e8c966cc51b5d446a331412a04a99f4e56df92697d376bea261c0147aac0e2da"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c8",
+                    "stances": {
+                        "beau": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "31c99552050e5566ff8e9fe53ebc51af69e4c109f02d6d6bc01eced4bea80858"
+                },
+                {
+                    "round": 5,
+                    "choiceId": "t1r5s0c8",
+                    "reportHash": "7a7771349b6d15ea1d5f6c504cd0b82072053725b8575c1466a92cb6f085e9e0"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"5\" of=\"10\" frame=\"chase\" trust=\"authoritative\">\nORDER: Pip, Tam Wren, Drowned Follower 2, Beau\n1 Pip: Cut them off. roll 64 vs 32, FAILURE.\n2 Tam Wren: Sprint on Drowned Follower 2. roll 57 vs 62, PARTIAL SUCCESS. 4 harm.\n3 Drowned Follower 2: Harry on Pip. roll 89 vs 55, FAILURE.\n4 Beau: Sprint on Drowned Follower 2. roll 22 vs 52, SUCCESS. 6 harm.\nMUST SHOW: Drowned Follower 2 is beaten.\nSTANDING: Pip 15 of 15. Beau 17 of 22. Tam Wren 16 of 16. Drowned Follower 1 down. Drowned Follower 2 down.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "alley-cat",
+            "encounterId": "cave-pursuit",
+            "companion": "beau",
+            "seedText": "rounds-alley-cat-cave-pursuit-beau-2",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c8",
+                    "reportHash": "84f4c2b26b17955b05065e390bb78644c9d244b500c76c1990dfa7e2ae98ea9b"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c8",
+                    "stances": {
+                        "beau": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "edc0c734c6474ba72fe7addbd99e755e3b8df876f451c896d20dfcf0a55682e3"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c8",
+                    "reportHash": "e76423df1cf8dbea85478a6c5eaeaf858ef24075fd24b7453594de97aa064da9"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c8",
+                    "stances": {
+                        "beau": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "977bf3b6b368231057ae1c0b5334a2c0afd7762475683afece4ed1f8fe8062f4"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"4\" of=\"10\" frame=\"chase\" trust=\"authoritative\">\nORDER: Pip, Tam Wren, Drowned Follower 2, Beau\n1 Pip: Cut them off. roll 40 vs 32, PARTIAL SUCCESS. Objective 1 of 3.\n2 Tam Wren: Sprint on Drowned Follower 2. roll 51 vs 62, SUCCESS. 11 harm.\n3 Drowned Follower 2: Attack on Beau. roll 30 vs 55, SUCCESS. 5 harm.\n4 Beau: Sprint on Drowned Follower 2. roll 8 vs 52, SUCCESS. 3 harm.\nMUST SHOW: Drowned Follower 2 is beaten.\nSTANDING: Pip 15 of 15. Beau 12 of 22. Tam Wren 16 of 16. Drowned Follower 1 down. Drowned Follower 2 down.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "alley-cat",
+            "encounterId": "cave-pursuit",
+            "companion": "bella",
+            "seedText": "rounds-alley-cat-cave-pursuit-bella-1",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c8",
+                    "reportHash": "c7c2cf31f78d2221be96e2776a588f3df42cf99b7b8b22837295a35b2e55f1f1"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c8",
+                    "stances": {
+                        "bella": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "feee8890444a9c9a773e2550a1ff0886ad095e0f1232a33dc9de8499996c54ed"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c8",
+                    "reportHash": "2e62e64afbe1889984845119be9891c9e6c7842da7b26da4097ff2ba7a2ba3be"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c8",
+                    "stances": {
+                        "bella": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "45e1b9004f58778e0fea25c8672cb7007b3a3e118375ae5d8adc313a42db4b0a"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"4\" of=\"10\" frame=\"chase\" trust=\"authoritative\">\nORDER: Pip\n1 Pip: Cut them off. roll 30 vs 32, PARTIAL SUCCESS. Objective complete.\nMUST SHOW: The objective is done.\nSTANDING: Pip 15 of 15. Bella 9 of 14. Tam Wren 16 of 16. Drowned Follower 1 11 of 14. Drowned Follower 2 7 of 14.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "alley-cat",
+            "encounterId": "cave-pursuit",
+            "companion": "bella",
+            "seedText": "rounds-alley-cat-cave-pursuit-bella-2",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c8",
+                    "reportHash": "647be5fb891ff73740f9e46096c126c22e1dda6bf1f9cc26b730938a06f809b5"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c8",
+                    "stances": {
+                        "bella": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "60d91db9b26eef3eed2842070a42882060e0a7bede28d8d10ccc634f7c019056"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c5",
+                    "reportHash": "c91f42174040bb941c3df8155c78f1f9aea9c78c9e78a44f391d3cd5923b4c00"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c8",
+                    "stances": {
+                        "bella": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "e8b6cdc99e17ce5fa2050c85ae90c31552888e02ca26463e482251490de61952"
+                },
+                {
+                    "round": 5,
+                    "choiceId": "t1r5s0c8",
+                    "reportHash": "fa22c9124b3e5577f0987a6077f69cb81a9ad0b42b85be15a6ac91a8701a282d"
+                },
+                {
+                    "round": 6,
+                    "choiceId": "t1r6s0c8",
+                    "stances": {
+                        "bella": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "8392de753d9869cf1041545600a48301d0c97810c9cfa320df44e3688d30c4c9"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"6\" of=\"10\" frame=\"chase\" trust=\"authoritative\">\nORDER: Pip, Tam Wren\n1 Pip: Cut them off. roll 41 vs 32, PARTIAL SUCCESS. Objective 2 of 3.\n2 Tam Wren: Sprint on Drowned Follower 1. roll 12 vs 62, SUCCESS. 4 harm.\nMUST SHOW: Drowned Follower 1 is beaten.\nSTANDING: Pip 15 of 15. Bella down. Tam Wren 16 of 16. Drowned Follower 1 down. Drowned Follower 2 down.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "feral",
+            "encounterId": "quay-wreckers",
+            "companion": "beau",
+            "seedText": "rounds-feral-quay-wreckers-beau-1",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c0",
+                    "reportHash": "0b3bfaf998cfafc9ab5bbacd516686dda78b31eef300436b686f88d17c872d6b"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c0",
+                    "stances": {
+                        "beau": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "91f2e636ad44483e1767b94cc67a9630ef81ace5928f96e87bac98e593136f6d"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c0",
+                    "reportHash": "f01ab20e49abd2737684eec48e67efc9b92f944c148c8b06f907d9a2c58f80bf"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c0",
+                    "stances": {
+                        "beau": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "35dadd8df4e3fdc5aada8ce5dd39fdc51f0acf9776112c441ca221ad1b9e6053"
+                },
+                {
+                    "round": 5,
+                    "choiceId": "t1r5s0c0",
+                    "reportHash": "24577e8e529be8d198080d32fc81a19d762c26a01c11456d5fe4d07ed9f3fe5b"
+                },
+                {
+                    "round": 6,
+                    "choiceId": "t1r6s0c0",
+                    "stances": {
+                        "beau": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "b7e52f708731a899b9cae1c8867af7fe18a4769e10904eae66edd1bea0f43df1"
+                },
+                {
+                    "round": 7,
+                    "choiceId": "t1r7s0c0",
+                    "reportHash": "09d79891c83ae0795367d84204c50c39d099f69e402dbddf8f7547467bb213fb"
+                },
+                {
+                    "round": 8,
+                    "choiceId": "t1r8s0c0",
+                    "stances": {
+                        "beau": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "f1a228bad5f5c84fcac78bff0eeffe599de092ef4c21913523146546bb74edb3"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"8\" of=\"10\" frame=\"fight\" trust=\"authoritative\">\nORDER: Beau, Pip\n1 Beau: Silver Tray Parry on Beau. roll 67 vs 48, FAILURE.\n2 Pip: Strike on Wrecker Captain. roll 13 vs 35, SUCCESS. 5 harm.\nMUST SHOW: The fight escalates: Doom +1, enemies +10 to hit. Wrecker Captain is beaten.\nSTANDING: Pip 40 of 40. Beau 7 of 22. Tam Wren 13 of 16. Wrecker 1 down. Wrecker 2 down. Wrecker Captain down.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "feral",
+            "encounterId": "quay-wreckers",
+            "companion": "beau",
+            "seedText": "rounds-feral-quay-wreckers-beau-2",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c0",
+                    "reportHash": "4a36b90f72f3aada478780b16255faa1aed3d8d1028e8b57fbd744af3c2ab273"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c0",
+                    "stances": {
+                        "beau": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "14ac20ec2c8c81fbdd7c8868ad8e73f7b696ae593088c4291d1193b7f670e95b"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c0",
+                    "reportHash": "459ae0f3f31471efd7f888935556f67427f1c9fb3b140023be80463a76407310"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c0",
+                    "stances": {
+                        "beau": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "b93b99b9c21c03938c19b0e015fb4ff1a6abf7c6bb74e303e5fe2f1ed8f804c9"
+                },
+                {
+                    "round": 5,
+                    "choiceId": "t1r5s0c0",
+                    "reportHash": "e6c9b9572a65c12aecf9d86345151a1db392cc231d02c7dc78255f47fb21f571"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"5\" of=\"10\" frame=\"fight\" trust=\"authoritative\">\nORDER: Pip, Tam Wren, Beau\n1 Pip: Strike on Wrecker Captain. roll 36 vs 35, PARTIAL SUCCESS. 6 harm.\n2 Tam Wren: Strike on Wrecker Captain. roll 34 vs 43, PARTIAL SUCCESS. 4 harm.\n3 Beau: Impeccable Timing on Wrecker Captain. roll 42 vs 33, PARTIAL SUCCESS. 1 harm.\nMUST SHOW: Wrecker Captain is beaten.\nSTANDING: Pip 36 of 40. Beau 9 of 22. Tam Wren 9 of 16. Wrecker 1 down. Wrecker 2 down. Wrecker Captain down.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "feral",
+            "encounterId": "quay-wreckers",
+            "companion": "bella",
+            "seedText": "rounds-feral-quay-wreckers-bella-1",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c0",
+                    "reportHash": "a8d358b97e520fa9a85a6758fb28d2213b511f6b9074ed68050c9600d5f8aa54"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c0",
+                    "stances": {
+                        "bella": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "15448e5707e02f78083a089013a39eaea77108b51694cbaf3ea4b31a99317fb1"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c0",
+                    "reportHash": "7e225463a55bf6bfd1f899c8e0bc0be421073ddd3aa7cc6271f868de591bbfe9"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c0",
+                    "stances": {
+                        "bella": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "943f448e5ef352c9947ef94c8eacbd814d023c0e1c17c7d300333790da9ae161"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"4\" of=\"10\" frame=\"fight\" trust=\"authoritative\">\nORDER: Pip, Tam Wren\n1 Pip: Strike on Wrecker Captain. roll 56 vs 35, FAILURE.\n2 Tam Wren: Harpoon Thrust on Wrecker Captain. roll 28 vs 43, SUCCESS. 1 harm.\nMUST SHOW: Wrecker Captain is beaten.\nSTANDING: Pip 40 of 40. Bella 14 of 14. Tam Wren 6 of 16. Wrecker 1 down. Wrecker 2 down. Wrecker Captain down.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "feral",
+            "encounterId": "quay-wreckers",
+            "companion": "bella",
+            "seedText": "rounds-feral-quay-wreckers-bella-2",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c0",
+                    "reportHash": "a05ce86b0bf1817ab8557f327a1bf638b3cc50baa02fc9b5c49f955b0b6cf109"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c0",
+                    "stances": {
+                        "bella": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "56c98f79c382d659907f9995f03194e813f6196afb64f40d38bd77f5e6087ea8"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c0",
+                    "reportHash": "edcb49984845467a58bad0bdfaadf1899c838ce8d75eb45c323c560ab4019cb2"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c0",
+                    "stances": {
+                        "bella": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "a83d7943673cd27378255061d6db75f9bc44a3b110e93818bef16f3175b77451"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"4\" of=\"10\" frame=\"fight\" trust=\"authoritative\">\nORDER: Pip, Tam Wren\n1 Pip: Strike on Wrecker Captain. roll 82 vs 35, FAILURE.\n2 Tam Wren: Harpoon Thrust on Wrecker Captain. roll 50 vs 43, PARTIAL SUCCESS. 2 harm.\nMUST SHOW: Wrecker Captain is beaten.\nSTANDING: Pip 40 of 40. Bella 14 of 14. Tam Wren 14 of 16. Wrecker 1 down. Wrecker 2 down. Wrecker Captain down.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "feral",
+            "encounterId": "stair-faithful",
+            "companion": "beau",
+            "seedText": "rounds-feral-stair-faithful-beau-1",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c8",
+                    "reportHash": "8cfa38bfcdfd6396fd265298f02aa4a9f2a4b68f3d4149de56877d3b025d4012"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c8",
+                    "stances": {
+                        "beau": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "bcef444f9f1422f8202e4434b0946fa596c36e2988662a6c9fb4906fe64c7394"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c9",
+                    "reportHash": "1c919e152d868d95061e430a98c63243e7eee654ad0295613468da15379ab148"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c8",
+                    "stances": {
+                        "beau": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "063aa2f984dfdc39e924809a057bac71df5aa548746b643c654dd27623c580b7"
+                },
+                {
+                    "round": 5,
+                    "choiceId": "t1r5s0c8",
+                    "reportHash": "526d4d1915842fb2090f5e26b08d2d1b93ed33bb3067dfcaf7f5ae63a1322fdc"
+                },
+                {
+                    "round": 6,
+                    "choiceId": "t1r6s0c9",
+                    "stances": {
+                        "beau": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "28cd5d57479930b19afc98aa021fffb02b9cebdb74e391da4fec33122eb26afb"
+                },
+                {
+                    "round": 7,
+                    "choiceId": "t1r7s0c8",
+                    "reportHash": "9751a66fe1eae18151d0aadf787e56d9219a578feba3e1581fef77753c08aa79"
+                },
+                {
+                    "round": 8,
+                    "choiceId": "t1r8s0c8",
+                    "stances": {
+                        "beau": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "4860155cee023e4be9c8f31d1bcdcb5b4241fb2962aa49da817366c278bc9920"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"8\" of=\"10\" frame=\"showdown\" trust=\"authoritative\">\nORDER: Pip\n1 Pip: Slip past. roll 22 vs 41, SUCCESS. Objective complete.\nMUST SHOW: The fight escalates: Doom +1, enemies +10 to hit. The objective is done.\nSTANDING: Pip 13 of 13. Beau 22 of 22. Tam Wren 16 of 16. Lamp-watcher 1 down. Lamp-watcher 2 down. Sister Agnes 11 of 30.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "feral",
+            "encounterId": "stair-faithful",
+            "companion": "beau",
+            "seedText": "rounds-feral-stair-faithful-beau-2",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c8",
+                    "reportHash": "b9ae1c3a9cc6017b09db0b94527f71147b0689f180cfff9b8a67d33134dc5487"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c8",
+                    "stances": {
+                        "beau": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "4c24849c8a40fe9714ae4c59c9ecceddcf5b19377dbab59c71cb714f6dec35da"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c8",
+                    "reportHash": "d9075023e60bd29bbae5e9295c587dcb17a28c027f80cf6575ad64ebb34eb2b1"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c8",
+                    "stances": {
+                        "beau": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "31972071d9e3e48d98b3dd7fd62c28388c65b96278b246918e00eeb663167518"
+                },
+                {
+                    "round": 5,
+                    "choiceId": "t1r5s0c8",
+                    "reportHash": "2cbbcfb4755976e61f373a6654a8270d590c66d58800c28ff69a27c014e5eb35"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"5\" of=\"10\" frame=\"showdown\" trust=\"authoritative\">\nORDER: Pip\n1 Pip: Slip past. roll 15 vs 41, SUCCESS. Objective complete.\nMUST SHOW: The objective is done.\nSTANDING: Pip 13 of 13. Beau 22 of 22. Tam Wren 16 of 16. Lamp-watcher 1 down. Lamp-watcher 2 down. Sister Agnes 29 of 30.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "feral",
+            "encounterId": "stair-faithful",
+            "companion": "bella",
+            "seedText": "rounds-feral-stair-faithful-bella-1",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c8",
+                    "reportHash": "653de887c0cf43a25e7326c75cf9bc596f2303b5b44651552c350d8e3a231d40"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c8",
+                    "stances": {
+                        "bella": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "20aac11777b8069705a66d5ff40c5237f17a6c4f9c1dff37dbec7e45210df753"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c8",
+                    "reportHash": "1f71e8c3c383653ff4ca554ba73ada0fa6c1e6d64b150f538b06519dd1f51190"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c8",
+                    "stances": {
+                        "bella": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "2979d76f4a0a2e30f7b75ac2dad3c69b05a49f76e42feda230c53f322d8820fa"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"4\" of=\"10\" frame=\"showdown\" trust=\"authoritative\">\nORDER: Pip\n1 Pip: Slip past. roll 28 vs 41, SUCCESS. Objective complete.\nMUST SHOW: The objective is done.\nSTANDING: Pip 13 of 13. Bella 13 of 14. Tam Wren 16 of 16. Lamp-watcher 1 down. Lamp-watcher 2 down. Sister Agnes 25 of 30.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "feral",
+            "encounterId": "stair-faithful",
+            "companion": "bella",
+            "seedText": "rounds-feral-stair-faithful-bella-2",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c8",
+                    "reportHash": "b4bf67562b4c018bb115303282131e3f102b3a75760e4de0b86ce8889f696681"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c8",
+                    "stances": {
+                        "bella": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "17a5f468af52f675493bf29446071837ac489e3f0f8dd431528d097e126652f0"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c9",
+                    "reportHash": "c73008ec1ec25d1f3019e038bdcbf100909110c17e83f25e6fe69c244d72390c"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c8",
+                    "stances": {
+                        "bella": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "9e61b7986a44ac0d98fe97666af8d1fd9bd15948e723b552dd063b68c5847a04"
+                },
+                {
+                    "round": 5,
+                    "choiceId": "t1r5s0c8",
+                    "reportHash": "91a3382198c18bf07003701d7ac471a1126c614790c357d6b560050efac6f317"
+                },
+                {
+                    "round": 6,
+                    "choiceId": "t1r6s0c8",
+                    "stances": {
+                        "bella": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "4d35d193ce7755928aaf73cd6a0eaafd73321f130c973ee73319e2e7fee68202"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"6\" of=\"10\" frame=\"showdown\" trust=\"authoritative\">\nORDER: Pip\n1 Pip: Slip past. roll 17 vs 41, SUCCESS. Objective complete.\nMUST SHOW: The objective is done.\nSTANDING: Pip 13 of 13. Bella 13 of 14. Tam Wren 16 of 16. Lamp-watcher 1 down. Lamp-watcher 2 down. Sister Agnes 18 of 30.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "feral",
+            "encounterId": "cave-pursuit",
+            "companion": "beau",
+            "seedText": "rounds-feral-cave-pursuit-beau-1",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c8",
+                    "reportHash": "0fbb7f81b1caeba7d5b22e57f64b22a40aee81afb828f451c87b5bbadbb8d0d8"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c8",
+                    "stances": {
+                        "beau": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "4f9a6a88110ee12aa8de3f040db67d0113ae2a53188ffa9008b8915d8780e723"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c5",
+                    "reportHash": "99fd0d0ac20aa26e139e8fe5e199f536ab21b491d86a0f18459ee4b57f72c182"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c8",
+                    "stances": {
+                        "beau": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "912513da10aa473204e3ba37515c0f278481104d25bc2973ca2b2f1948ed80b6"
+                },
+                {
+                    "round": 5,
+                    "choiceId": "t1r5s0c8",
+                    "reportHash": "7e9d80365235d57eedfe4567d2291406d0cf713880ca167bcaff94ab4f258fc8"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"5\" of=\"10\" frame=\"chase\" trust=\"authoritative\">\nORDER: Pip, Tam Wren, Drowned Follower 1, Beau\n1 Pip: Cut them off. roll 78 vs 28, FAILURE.\n2 Tam Wren: Sprint on Drowned Follower 1. roll 55 vs 58, PARTIAL SUCCESS. 4 harm.\n3 Drowned Follower 1: Attack on Beau. roll 79 vs 60, FAILURE. 0 harm.\n4 Beau: Sprint on Drowned Follower 1. roll 36 vs 48, SUCCESS. 5 harm.\nMUST SHOW: Drowned Follower 1 is beaten.\nSTANDING: Pip 15 of 15. Beau 20 of 22. Tam Wren 16 of 16. Drowned Follower 1 down. Drowned Follower 2 down.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "feral",
+            "encounterId": "cave-pursuit",
+            "companion": "beau",
+            "seedText": "rounds-feral-cave-pursuit-beau-2",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c8",
+                    "reportHash": "152e980ba7dacc62facb4a23c2a9dd9b5b9b2b9b560994195a3fd34022bd16bc"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c8",
+                    "stances": {
+                        "beau": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "1ea529569aea576bbf024f539c0e81879026567b24600b3075806e1ba9918e11"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c8",
+                    "reportHash": "4ce43f738590ce1e1c1b0e30bab1f417cbcf3473dc4b19be7995fd0fee5e06d2"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c8",
+                    "stances": {
+                        "beau": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "06d9fdab8f539c50f17c3eec05ac4bcaa0d0b4591cd21deb1f87b41290b8c162"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"4\" of=\"10\" frame=\"chase\" trust=\"authoritative\">\nORDER: Beau, Pip\n1 Beau: Silver Tray Parry on Beau. roll 40 vs 48, PARTIAL SUCCESS. Beau gains 2 Guard and is Braced.\n2 Pip: Cut them off. roll 4 vs 28, SUCCESS. Objective complete.\nMUST SHOW: The objective is done.\nSTANDING: Pip 15 of 15. Beau 2 of 22. Tam Wren 16 of 16. Drowned Follower 1 6 of 16. Drowned Follower 2 13 of 16.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "feral",
+            "encounterId": "cave-pursuit",
+            "companion": "bella",
+            "seedText": "rounds-feral-cave-pursuit-bella-1",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c8",
+                    "reportHash": "54248b1c48f02fae35bccebff7b12a23e016b7e230854a15509a7edf59a0e0d0"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c8",
+                    "stances": {
+                        "bella": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "7746b0da3825317e74fe8cb3846a6c46a813276b0d47c6e3fccc3a733e699a0d"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c8",
+                    "reportHash": "ac56c1e9e5baf6bd3b7844a65492925a361447b795d7a0d001ce01cb5c32c974"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c8",
+                    "stances": {
+                        "bella": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "6a6d0baede63d318958a6ff2e67e9b7b1c4d7265f485d45fc8191498e1720873"
+                },
+                {
+                    "round": 5,
+                    "choiceId": "t1r5s0c8",
+                    "reportHash": "6f735b42bf933c2fd71ddc77435a1ccda94973a2214359619ce573bb17ae98ac"
+                },
+                {
+                    "round": 6,
+                    "choiceId": "t1r6s0c8",
+                    "stances": {
+                        "bella": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "bda07775af22246b80c50cc75eba56b66d6f8977cfa3fc4d71360b6b62b4f949"
+                },
+                {
+                    "round": 7,
+                    "choiceId": "t1r7s0c8",
+                    "reportHash": "9a37173499f1261f2c31db0f0e43102395061142ddd8de4448b99f12885a5ff4"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"7\" of=\"10\" frame=\"chase\" trust=\"authoritative\">\nORDER: Tam Wren, Pip, Bella\n1 Tam Wren: Intercept on Bella. Stands in front of Bella.\n2 Pip: Cut them off. roll 44 vs 28, FAILURE.\n3 Bella: Sprint on Drowned Follower 2. roll 35 vs 53, SUCCESS. 2 harm.\nMUST SHOW: The fight escalates: Doom +1, enemies +5 to hit. Drowned Follower 2 is beaten.\nSTANDING: Pip 15 of 15. Bella 3 of 14. Tam Wren 16 of 16. Drowned Follower 1 down. Drowned Follower 2 down.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "feral",
+            "encounterId": "cave-pursuit",
+            "companion": "bella",
+            "seedText": "rounds-feral-cave-pursuit-bella-2",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c8",
+                    "reportHash": "1e5fad8ff08195f82f5197506334c04e97b52bfd0d9c6cc6d43ee6507d3fe3a1"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c8",
+                    "stances": {
+                        "bella": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "48a6a285a0c2f63f4d277473d42af88b5e34a354b28c5903edf21ad2dee90ac9"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c5",
+                    "reportHash": "154d5c759d095eabf35e5aadb2cea20c5c2968f8b01ac61ecb0ac41e78657011"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c8",
+                    "stances": {
+                        "bella": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "41f2297c7249032a5e65be4d5c7f5ffd877b5b0f7ecf96bec64749b90887a04a"
+                },
+                {
+                    "round": 5,
+                    "choiceId": "t1r5s0c8",
+                    "reportHash": "61eda2292074b7f50abb10c916ae63cc17e37be459e05f8e67859b2c8ff178b6"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"5\" of=\"10\" frame=\"chase\" trust=\"authoritative\">\nORDER: Pip, Tam Wren\n1 Pip: Cut them off. roll 87 vs 28, FAILURE.\n2 Tam Wren: Sprint on Drowned Follower 1. roll 59 vs 58, PARTIAL SUCCESS. 2 harm.\nMUST SHOW: Drowned Follower 1 is beaten.\nSTANDING: Pip 15 of 15. Bella 3 of 14. Tam Wren 16 of 16. Drowned Follower 1 down. Drowned Follower 2 down.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "ironcat",
+            "encounterId": "quay-wreckers",
+            "companion": "beau",
+            "seedText": "rounds-ironcat-quay-wreckers-beau-1",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c0",
+                    "reportHash": "0d11432ead4b9ee9ad389c27a8c759cd9fc9cab298d1098813240095c9b47651"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c0",
+                    "stances": {
+                        "beau": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "ac0b1f9cb57b35deaa37b663aeee3e59950a2e5d8a6f2de2a08ae01d7c17be2c"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c0",
+                    "reportHash": "c9819fac8e3d45597a609f0274610392dc30085d9e648880c58404ba71efea7c"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c4",
+                    "stances": {
+                        "beau": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "fb07f56665d4da232843914436f269468aec988ecdfbda0d0e05c6ae48ad83e2"
+                },
+                {
+                    "round": 5,
+                    "choiceId": "t1r5s0c0",
+                    "reportHash": "b8718d3a8f17480c91bbc55321e1bfa5a944edc9e7c09a8bedab75934a6e460b"
+                },
+                {
+                    "round": 6,
+                    "choiceId": "t1r6s0c0",
+                    "stances": {
+                        "beau": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "5ca9a4ee2e3b1603d29883637453f8b2f19c05ab7e51c481a9f09f328df82101"
+                },
+                {
+                    "round": 7,
+                    "choiceId": "t1r7s0c0",
+                    "reportHash": "80fe9be04e97905033d39ba9e11b6ecedc26d9b4f9b24fdafd63b0209d9764c3"
+                },
+                {
+                    "round": 8,
+                    "choiceId": "t1r8s0c5",
+                    "stances": {
+                        "beau": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "01c30a9b7952d06b3d51da12c9e99381f6794c33274b5d18554d58e94b3c64c0"
+                },
+                {
+                    "round": 9,
+                    "choiceId": "t1r9s0c0",
+                    "reportHash": "1afad0aa77c90e240443da36e8e954743ca95bc461a428c7679d6ba65fc49767"
+                },
+                {
+                    "round": 10,
+                    "choiceId": "t1r10s0c0",
+                    "stances": {
+                        "beau": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "41cfab5f9b09d8d80f8a172967f3bd92f78dc6975308b6f9e686710469fdbade"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"10\" of=\"10\" frame=\"fight\" trust=\"authoritative\">\nORDER: Beau, Pip, Wrecker Captain\n1 Beau: Silver Tray Parry on Beau. roll 70 vs 44, FAILURE.\n2 Pip: Strike on Wrecker Captain. roll 47 vs 31, FAILURE.\n3 Wrecker Captain: Attack on Beau. roll 40 vs 95, SUCCESS. 5 harm.\nMUST SHOW: The fight escalates: Doom +1, enemies +25 to hit. Beau is down and dying.\nSTANDING: Pip 40 of 40. Beau down. Tam Wren down. Wrecker 1 down. Wrecker 2 down. Wrecker Captain 27 of 34.\n</battle_round_outcome>",
+            "result": "broken-off"
+        },
+        {
+            "tierId": "ironcat",
+            "encounterId": "quay-wreckers",
+            "companion": "beau",
+            "seedText": "rounds-ironcat-quay-wreckers-beau-2",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c0",
+                    "reportHash": "3276bcf4d88a008b5f13550c10fc1e26c10f5b77ee51f430fb8238428084f1fb"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c4",
+                    "stances": {
+                        "beau": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "27dd95c2d39cdd5428392bd1a79829e912b4375c6d4db4379b97e8d8fb4a0d41"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c0",
+                    "reportHash": "da58dd45b82f9bdfbc5bfd063e4dbc3be1e2d1a6728f0d8607a59b0918d2659d"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c4",
+                    "stances": {
+                        "beau": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "4ee365706b5f3a2204807b6d479217d8ec4030026e9a1f0d0b679580b18cf1a4"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"4\" of=\"10\" frame=\"fight\" trust=\"authoritative\">\nORDER: Pip, Tam Wren, Beau\n1 Pip: Combo on Wrecker Captain. roll 47 vs 46, PARTIAL SUCCESS. 9 harm.\n2 Tam Wren: Strike on Wrecker Captain. roll 64 vs 39, FAILURE.\n3 Beau: Strike on Wrecker Captain. roll 18 vs 29, SUCCESS. 3 harm.\nMUST SHOW: Wrecker Captain is beaten.\nSTANDING: Pip 40 of 40. Beau 22 of 22. Tam Wren 16 of 16. Wrecker 1 down. Wrecker 2 down. Wrecker Captain down.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "ironcat",
+            "encounterId": "quay-wreckers",
+            "companion": "bella",
+            "seedText": "rounds-ironcat-quay-wreckers-bella-1",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c0",
+                    "reportHash": "c58fd89c8450437ac6e36cc910f23c5498ad9594e9137b01047caa3962275a5a"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c0",
+                    "stances": {
+                        "bella": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "d09e6a288f90f0df874e572b00a281f44233eebf1cafe92870523390ee23e32f"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c0",
+                    "reportHash": "990ff2bc10bcff57895ca3bf783cd0584c90c137230431fce3ff135612a69f6f"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c0",
+                    "stances": {
+                        "bella": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "fbf7c29bfddc0135e95b649b1740e4f56f39c55c54cea75e233597fd9c8acd79"
+                },
+                {
+                    "round": 5,
+                    "choiceId": "t1r5s0c0",
+                    "reportHash": "e7336e3459eb535a4aa621d96b6fa2239f60bb6633a5046c2d5751ea50838bb6"
+                },
+                {
+                    "round": 6,
+                    "choiceId": "t1r6s0c0",
+                    "stances": {
+                        "bella": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "7566fffcf37a412cd4f8b4cf680939ff09efb2d3bb5b8fa952131c7bfe8d07f1"
+                },
+                {
+                    "round": 7,
+                    "choiceId": "t1r7s0c0",
+                    "reportHash": "7f75e43178d792f1e954922effd56909534127675584608c96e631b7d630eb48"
+                },
+                {
+                    "round": 8,
+                    "choiceId": "t1r8s0c0",
+                    "stances": {
+                        "bella": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "12f043ccbb06a2d6cbfb126090c36c5bc17c811ab7430a05a37d7f84903063f6"
+                },
+                {
+                    "round": 9,
+                    "choiceId": "t1r9s0c0",
+                    "reportHash": "65c6e8633c4fdabe47db6d462ffac3562c4bb2b9ebc741a55891e7063bb8f1b9"
+                },
+                {
+                    "round": 10,
+                    "choiceId": "t1r10s0c0",
+                    "stances": {
+                        "bella": "protective"
+                    },
+                    "reportHash": "fd83b89b7ec3601994f2407a292ca12f07b5b2ebaaa8bbbf847489786dd1be3a"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"10\" of=\"10\" frame=\"fight\" trust=\"authoritative\">\nORDER: Pip, Bella\n1 Pip: Strike on Wrecker Captain. roll 91 vs 31, FAILURE.\n2 Bella: Strike on Wrecker Captain. roll 3 vs 34, SUCCESS. 6 harm.\nMUST SHOW: The fight escalates: Doom +1, enemies +25 to hit. Wrecker Captain is beaten.\nSTANDING: Pip 40 of 40. Bella 2 of 14. Tam Wren dead. Wrecker 1 down. Wrecker 2 down. Wrecker Captain down.\n</battle_round_outcome>",
+            "result": "victory"
+        },
+        {
+            "tierId": "ironcat",
+            "encounterId": "quay-wreckers",
+            "companion": "bella",
+            "seedText": "rounds-ironcat-quay-wreckers-bella-2",
+            "rounds": [
+                {
+                    "round": 1,
+                    "choiceId": "t1r1s0c0",
+                    "reportHash": "853d8b66ba4388eb9c15f850b2b051b86471ca0c4f115cd9e3851462d0202ca2"
+                },
+                {
+                    "round": 2,
+                    "choiceId": "t1r2s0c0",
+                    "stances": {
+                        "bella": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "ca2ea0072185dc32d086ec2d1a893f28a05d7c31ee2c5f682f25578e05125cd0"
+                },
+                {
+                    "round": 3,
+                    "choiceId": "t1r3s0c4",
+                    "reportHash": "a9e6f8e5d759487ccc8c436b9affe23fdd1abccfcc7a011415e6daf237498cf2"
+                },
+                {
+                    "round": 4,
+                    "choiceId": "t1r4s0c0",
+                    "stances": {
+                        "bella": "balanced",
+                        "tam": "aggressive"
+                    },
+                    "reportHash": "37850947b32ebb09c756734aad58fda5cbf0b38facd42a97813e744c82731e98"
+                },
+                {
+                    "round": 5,
+                    "choiceId": "t1r5s0c0",
+                    "reportHash": "5482e4fca2401a444966fa84313bdc039deabeb505beb80e572704e2c04be011"
+                },
+                {
+                    "round": 6,
+                    "choiceId": "t1r6s0c5",
+                    "stances": {
+                        "bella": "protective",
+                        "tam": "supportive"
+                    },
+                    "reportHash": "b4ce64a01b32ccb5d000ac225430b15b99c74102b840330f8d63e78e5baaf87c"
+                },
+                {
+                    "round": 7,
+                    "choiceId": "t1r7s0c0",
+                    "reportHash": "c0eeebe2eff9a1031244de5d0132dff43adb899417c82a6e32460981882f51b7"
+                },
+                {
+                    "round": 8,
+                    "choiceId": "t1r8s0c0",
+                    "stances": {
+                        "tam": "balanced"
+                    },
+                    "reportHash": "26c9f26577b4341020a0605cc3ea6fcc9016b68bd9a519ec41e80a91445b54a0"
+                },
+                {
+                    "round": 9,
+                    "choiceId": "t1r9s0c2",
+                    "reportHash": "f81b1df2ff8dfba113c16be6fb3d2d27eb08807ae04a8c6c0f6ed34f1736b45a"
+                }
+            ],
+            "lastReport": "<battle_round_outcome round=\"9\" of=\"10\" frame=\"fight\" trust=\"authoritative\">\nORDER: Pip, Wrecker Captain\n1 Pip: Brace. roll 43 vs 14, FAILURE. +0 Guard, Braced.\n2 Wrecker Captain: Deadly blow on Pip. roll 58 vs 90, SUCCESS. 11 harm.\nMUST SHOW: The fight escalates: Doom +1, enemies +20 to hit.\nSTANDING: Pip 21 of 40. Bella dead. Tam Wren down. Wrecker 1 down. Wrecker 2 down. Wrecker Captain 21 of 34.\nNEXT: Wrecker Captain readies a deadly blow at you.\n</battle_round_outcome>",
+            "result": null
+        }
+    ]
+}

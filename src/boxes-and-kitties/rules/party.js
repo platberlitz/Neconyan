@@ -18,6 +18,7 @@ import {
 
 export const MEMBER_SCHEMA = 'bk.member/1';
 export const MEMBER_ID_MAX = 24;
+export const MAX_STARTERS = 2;
 export const MEMBER_ID_PATTERN = /^[a-z][a-z0-9-]{0,23}$/;
 export const INJURY_HP_COST = 4;
 export const INJURY_RATING_COST = 5;

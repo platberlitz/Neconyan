@@ -18,6 +18,7 @@ import {
 import { evaluateEnding, causeText, pickEnding } from './endings.js';
 import { buildFallbackChoices, buildFinaleChoices, burnedIntents } from './fallback-choices.js';
 import { avatarEvents } from './gm-avatar.js';
+import { actJoinEvents, recruitEvents } from './recruits.js';
 import { signatureFor } from './signature.js';
 import { SKILLS, TIERS } from './tables/v1.js';
 import { genreFor } from '../content/genres.js';
@@ -274,6 +275,11 @@ export function choose(state, game, body = {}) {
     ];
 
     let after = applyPreview(state, events, game.at);
+    const joins = recruitEvents(after, game, { choice, outcome });
+    if (joins.length > 0) {
+        events.push(...joins);
+        after = applyPreview(after, joins, game.at);
+    }
     const ending = evaluateEnding(after, game.world, {
         signatureId: game.signatureId ?? 'none',
         killedBy,
@@ -463,6 +469,11 @@ export function advance(state, game, body = {}) {
     });
     events.push(scene);
     after = applyPreview(after, [scene], game.at);
+    const arrivals = actJoinEvents(after, game, nextAct);
+    if (arrivals.length > 0) {
+        events.push(...arrivals);
+        after = applyPreview(after, arrivals, game.at);
+    }
     const offered = offerEvent(after, game, 0);
     events.push(offered);
     return { events, after: applyPreview(after, [offered], game.at) };

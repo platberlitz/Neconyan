@@ -3,10 +3,12 @@ import { buildDeck } from './battle-deck.js';
 import { battleTurns, createBattle, encounterById, encounterFor, PC_ID, resolveRound } from './battle.js';
 import { evaluateEnding } from './endings.js';
 import { frameFor } from './frames.js';
-import { allyMember, gmMember, GM_MEMBER_IDS } from './party.js';
+import { gmMember, GM_MEMBER_IDS } from './party.js';
 import { PlayError } from './play-error.js';
 import { budgetFor, clampPowerSheet, freezePowers } from './powers.js';
 import { applyPreview, event } from './preview.js';
+import { rewardAllyEvents, starterMembers } from './recruits.js';
+import { battleTemplate } from '../templates/battle-narration.js';
 import { MAX_ACTIVE_MEMBERS, STANCES } from './tables/battle-v1.js';
 
 const SCAR_GROUPS = Object.freeze({ health: 'combat', resolve: 'social' });
@@ -34,12 +36,9 @@ export function beginEvents(state, game, { powers = null, frozenPowers = null, c
         if (!GM_MEMBER_IDS.includes(companion)) throw new TypeError(`Unknown companion: ${companion}`);
         members.push(gmMember(companion, { tierId: game.tierId, genreId }));
     }
-    for (const entry of game.world?.sealed?.allies ?? []) {
-        if ((entry.joinsAct ?? 1) !== 1) continue;
-        members.push(allyMember(entry, { tierId: game.tierId, genreId }));
-    }
+    members.push(...starterMembers(game.world, { tierId: game.tierId, genreId }));
     for (const member of members.slice(0, MAX_ACTIVE_MEMBERS)) {
-        events.push(event('ally.joined', state.turn, { member }));
+        events.push(event('ally.joined', state.turn, { member, from: 'start' }));
     }
     return events;
 }
@@ -209,7 +208,7 @@ export function battleRound(state, game, choice, say, stances) {
             nextIntents: Object.values(res.battle.intents ?? {}).map(intent => intent.label),
             report: res.report,
             reportHash: res.reportHash,
-            narration: res.narration,
+            narration: battleTemplate(res.report, { pcName: state.sheet?.name, battleName: res.battle.name }).text || res.narration,
         }),
         ...res.log.downed.map(entry => event('battle.actor-downed', state.turn, entry)),
         event('effects.applied', state.turn, { effects, stage: 'battle' }),
@@ -242,6 +241,13 @@ export function battleRound(state, game, choice, say, stances) {
     }
 
     let after = applyPreview(state, events, game.at);
+    if (res.end) {
+        const joins = rewardAllyEvents(after, game, { rewards: res.battle.rewards ?? battle.rewards, result: res.end.result });
+        if (joins.length > 0) {
+            events.push(...joins);
+            after = applyPreview(after, joins, game.at);
+        }
+    }
     const ending = evaluateEnding(after, game.world, {
         signatureId: game.signatureId ?? 'none',
         killedBy: 'battle',

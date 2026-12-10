@@ -279,6 +279,108 @@ export function turnContext(loaded, ruling, template) {
     };
 }
 
+const BATTLE_PREVIOUS_CHARS = 600;
+
+/** Speaker ids for battle actors: a member speaks as their cast entry, a foe by its actor id. */
+function battleSpeakerId(state, actor) {
+    if (actor.kind === 'member') return state?.party?.members?.[actor.id]?.npcId || actor.id;
+    if (actor.kind === 'enemy') return actor.id;
+    return null;
+}
+
+/**
+ * Compiler input for narrating one battle round from its saved block
+ * (spec 14.13). The block replaces the RULING; standing fighters can speak,
+ * casualties are silenced, and the template is the fallback.
+ * @param {object} loaded {campaign, world, state, persona, gm}
+ * @param {{report: string, block: object, actors: object[], previous?: string, battleName?: string}} round
+ * @param {{text: string}} template
+ */
+export function battleContext(loaded, round, template) {
+    const base = baseContext(loaded);
+    const { state } = loaded;
+    const block = round.block;
+    const pcName = base.persona.name;
+    const speakers = { ...base.speakers };
+    const names = { ...base.names };
+    const silenced = [...base.silenced];
+    const casualtySpeakers = [];
+    const casualties = [];
+    const speakerIds = {};
+    const standingNames = [];
+    for (const actor of round.actors ?? []) {
+        const fallen = Boolean(actor.downed || actor.out);
+        const name = actor.kind === 'pc' ? pcName : actor.name;
+        if (fallen) casualties.push({ id: actor.id, name, out: actor.out || 'down' });
+        else standingNames.push(name);
+        const id = battleSpeakerId(state, actor);
+        if (!id) continue;
+        names[id] = actor.name;
+        if (fallen) {
+            delete speakers[id];
+            silenced.push(id);
+            casualtySpeakers.push(id);
+        } else {
+            speakers[id] = { alive: true };
+            speakerIds[actor.id] = id;
+        }
+    }
+    const pcAction = block.actions.find(action => action.name === pcName) ?? null;
+    const choice = (state?.choices?.offered ?? []).find(entry => entry.id === state?.current?.choiceId) ?? null;
+    const death = isDeath(state);
+    const pcFallen = casualties.some(entry => entry.id === 'pc');
+    const outcome = pcAction?.outcome ?? null;
+    const partyNames = new Set((round.actors ?? []).filter(actor => actor.side === 'party').map(actor => (actor.kind === 'pc' ? pcName : actor.name)));
+    const foeNames = new Set((round.actors ?? []).filter(actor => actor.side === 'foe').map(actor => actor.name));
+    // A foe blow that landed on the party is a cost the narration may not wave away.
+    const partyHurt = block.actions.some(action => foeNames.has(action.name)
+        && (!action.targetName || partyNames.has(action.targetName))
+        && !/FAIL/.test(action.outcome ?? ''))
+        || casualties.some(entry => partyNames.has(entry.name));
+    return {
+        ...base,
+        speakers,
+        names,
+        silenced: [...new Set(silenced)],
+        kind: 'battle',
+        outcome,
+        bad: /FAIL/.test(outcome ?? '') && !/SUCCESS/.test(outcome ?? '') || pcFallen || partyHurt || death,
+        critical: /CRITICAL FAIL/.test(outcome ?? ''),
+        death,
+        ruling: {
+            action: choice?.text ?? pcAction?.verb ?? '',
+            line: '',
+            outcome,
+            roll: pcAction?.roll ?? null,
+            target: pcAction?.target ?? null,
+            skillLabel: null,
+            mustShow: [],
+            battle: round.report,
+            previous: String(round.previous ?? '').slice(0, BATTLE_PREVIOUS_CHARS),
+            roster: rosterFor(round.actors ?? [], speakerIds, pcName),
+            sheet: sheetSummary(state),
+        },
+        spoken: state?.current?.spoken ?? '',
+        lastWords: death,
+        block,
+        casualties,
+        casualtySpeakers,
+        standingNames,
+        template,
+    };
+}
+
+function rosterFor(actors, speakerIds, pcName) {
+    const describe = actor => {
+        const tag = speakerIds[actor.id] ? ` [@say ${speakerIds[actor.id]}]` : '';
+        const fate = actor.out === 'dead' ? ', DEAD' : ['fled', 'broke'].includes(actor.out) ? ', FLED' : actor.out || actor.downed ? ', DOWNED' : '';
+        return `${actor.kind === 'pc' ? `${pcName} (the player character)` : actor.name}${tag}${fate}`;
+    };
+    const party = actors.filter(actor => actor.side === 'party').map(describe).join('; ');
+    const foes = actors.filter(actor => actor.side === 'foe').map(describe).join('; ');
+    return [`Party: ${party || 'nobody'}`, `Foes: ${foes || 'nobody'}`].join('\n');
+}
+
 export function openingContext(loaded, template) {
     const base = baseContext(loaded);
     const pub = loaded.world?.public ?? {};

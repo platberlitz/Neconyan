@@ -39,6 +39,7 @@ export const LAYER_TABLE = Object.freeze({
     'pc-card': { rules: 'struct', truth: null, world: null, player: 'full', evidence: null, voice: false, spoken: false },
     'pc-suggest': { rules: 'struct', truth: null, world: null, player: 'full', evidence: null, voice: false, spoken: false },
     'power-draft': { rules: 'struct', truth: null, world: null, player: 'full', evidence: 'lore', voice: false, spoken: false },
+    'battle-narration': { rules: 'full', truth: 'battle', world: 'digest+scene', player: 'name', evidence: null, voice: true, spoken: true },
 });
 
 export const GENRE_TONES = Object.freeze({
@@ -123,7 +124,14 @@ function truthBlocks(ruling, slice) {
     if (slice === 'full') {
         out.push(block('# MUST SHOW', bullet(ruling.mustShow)) || '# MUST SHOW\n- Nothing beyond the ruling itself.');
     }
-    if ((slice === 'full' || slice === 'sheet+scene') && ruling.sheet) out.push(block('# The player character now', ruling.sheet));
+    if (slice === 'battle') {
+        // The battle block replaces the RULING for battle narration (spec 9.3, 14.13.1).
+        if (!ruling.battle) throw new PromptError('no_ruling', 'A battle round cannot be narrated without its outcome block.');
+        if (ruling.previous) out.push(block('# Last round (already narrated)', ruling.previous));
+        if (ruling.roster) out.push(block('# Who is in this fight', ruling.roster));
+        out.push(ruling.battle);
+    }
+    if ((slice === 'full' || slice === 'sheet+scene' || slice === 'battle') && ruling.sheet) out.push(block('# The player character now', ruling.sheet));
     return out.filter(Boolean);
 }
 

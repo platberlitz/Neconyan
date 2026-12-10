@@ -41,6 +41,16 @@ const RULING = {
     mustShow: ['The lockpick snaps.'],
     sheet: 'Condition: bruised',
 };
+const BATTLE_BLOCK = [
+    '<battle_round_outcome round="3" of="10" frame="fight" trust="authoritative">',
+    'ORDER: Pip, Gate Warden',
+    '1 Pip: Strike on Gate Warden. roll 31 vs 62, SUCCESS. 7 harm.',
+    '2 Gate Warden: Heavy blow on Pip. roll 80 vs 50, FAILURE. Misses.',
+    'MUST SHOW: Gate Warden goes down.',
+    'STANDING: Pip 17 of 28. Gate Warden down.',
+    '</battle_round_outcome>',
+].join('\n');
+const BATTLE_RULING = { ...RULING, battle: BATTLE_BLOCK, previous: 'Round 2: the warden blocked the gate.', roster: 'Pip (you); Gate Warden (foe)' };
 
 function historyFor(turn) {
     return {
@@ -59,7 +69,7 @@ function compile(moduleId, extra = {}) {
         persona: PERSONA,
         gm: GM,
         evidence: { lore: [{ text: 'The bell rings at low tide.', score: 1 }], web: [], card: [{ field: 'description', text: 'A kind cat.' }] },
-        ruling: RULING,
+        ruling: moduleId === 'battle-narration' ? BATTLE_RULING : RULING,
         spoken: 'Hold the boat!',
         style: 'Short and moody.',
         task: 'Narrate the turn.',
@@ -102,6 +112,7 @@ describe('compilePrompt layers', () => {
             'pc-card': ['L0', 'L3b', 'L1', 'L6'],
             'pc-suggest': ['L0', 'L3b', 'L1', 'L6'],
             'power-draft': ['L0', 'L3b', 'L4', 'L1', 'L6'],
+            'battle-narration': ['L0', 'L5', 'L3', 'L3b', 'L3-scene', 'L2', 'L2b', 'L1', 'L6'],
         };
         expect(Object.keys(LAYER_TABLE).sort()).toEqual(Object.keys(expected).sort());
         for (const [moduleId, ids] of Object.entries(expected)) {
@@ -109,10 +120,10 @@ describe('compilePrompt layers', () => {
         }
     });
 
-    it('sends the full Rules Core only to narration, opening and epilogue', () => {
+    it('sends the full Rules Core only to the narrating calls', () => {
         for (const moduleId of Object.keys(LAYER_TABLE)) {
             const system = compile(moduleId).messages[0].content;
-            const full = ['narration', 'opening', 'epilogue'].includes(moduleId);
+            const full = ['narration', 'opening', 'epilogue', 'battle-narration'].includes(moduleId);
             expect([moduleId, system.startsWith(full ? RULES_CORE : RULES_CORE_STRUCT)]).toEqual([moduleId, true]);
         }
     });
@@ -120,7 +131,7 @@ describe('compilePrompt layers', () => {
     it('puts the table style and voice in the narrating calls only', () => {
         for (const moduleId of Object.keys(LAYER_TABLE)) {
             const text = allText(compile(moduleId));
-            const narrating = ['narration', 'opening', 'epilogue'].includes(moduleId);
+            const narrating = ['narration', 'opening', 'epilogue', 'battle-narration'].includes(moduleId);
             expect([moduleId, text.includes('Short and moody.')]).toEqual([moduleId, narrating]);
             expect([moduleId, text.includes('# Voice')]).toEqual([moduleId, narrating]);
         }
@@ -129,7 +140,7 @@ describe('compilePrompt layers', () => {
     it('puts the spoken line in narration, scene plan and epilogue only', () => {
         for (const moduleId of Object.keys(LAYER_TABLE)) {
             const user = compile(moduleId).messages[1].content;
-            const spoken = ['narration', 'scene-plan', 'epilogue'].includes(moduleId);
+            const spoken = ['narration', 'scene-plan', 'epilogue', 'battle-narration'].includes(moduleId);
             expect([moduleId, user.includes('<player_spoken_dialogue')]).toEqual([moduleId, spoken]);
         }
         const text = allText(compile('narration'));
@@ -183,6 +194,17 @@ describe('compilePrompt layers', () => {
         expect(compiled.messages[1].content.trimEnd().endsWith('the Rules and the RULING win.')).toBe(true);
         expect(compiled.messages[2].content).toBe('@narrate:');
         expect(compiled.prefill).toBe('@narrate:');
+    });
+
+    it('replaces the RULING with the battle block for battle narration', () => {
+        const user = compile('battle-narration').messages[1].content;
+        expect(user).not.toContain('# RULING');
+        expect(user).not.toContain('# MUST SHOW\n');
+        expect(user).toContain(BATTLE_BLOCK);
+        expect(user.indexOf('# Last round (already narrated)')).toBeLessThan(user.indexOf(BATTLE_BLOCK));
+        expect(user.indexOf(BATTLE_BLOCK)).toBeLessThan(user.indexOf('<player_spoken_dialogue'));
+        expect(user.split('<battle_round_outcome').length).toBe(2);
+        expect(() => compile('battle-narration', { ruling: RULING })).toThrow(PromptError);
     });
 
     it('refuses to compile narration without the ruling', () => {

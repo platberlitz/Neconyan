@@ -6,6 +6,7 @@
 
 import { canonicalJson, deepFreeze, sha256Hex } from '../rules/canonical.js';
 import { memberIdFor } from '../rules/party.js';
+import { ENEMY_TEMPLATES } from '../rules/tables/battle-v1.js';
 import { complicationPool, genreFor } from '../genres.js';
 
 export const STOCK_LOCATIONS = 6;
@@ -273,6 +274,7 @@ export function stockCast(ctx) {
             health: entry.health,
             key: entry.key,
             location: placeIds[entry.location],
+            ...(entry.slot === 'ally' ? { recruitable: { when: { flag: trustFlagFor(id) }, role: 'support' } } : {}),
         };
     });
 }
@@ -506,6 +508,29 @@ export function stockEncounters(ctx, locations) {
     ];
 }
 
+/** One bestiary entry per kind of foe the encounters field, in first-seen order. */
+export function stockBestiary(ctx, encounters) {
+    const seen = new Map();
+    for (const encounter of encounters) {
+        for (const enemy of encounter.enemies ?? []) {
+            const key = enemy.name.toLowerCase();
+            if (seen.has(key)) continue;
+            const archetype = ctx.genre.enemyArchetypes.find(entry => capital(entry.name).toLowerCase() === key);
+            seen.set(key, {
+                id: `b-${slugify(enemy.name, `foe-${seen.size + 1}`)}`,
+                template: enemy.template,
+                name: enemy.name,
+                look: cap(archetype?.about ?? `${enemy.name}, the kind of trouble ${ctx.places[0].name} knows too well`, 160),
+                tags: [...(enemy.tags ?? [])],
+                weak: [...(enemy.weak ?? [])],
+                resist: [...(enemy.resist ?? [])],
+                intents: [...new Set((ENEMY_TEMPLATES[enemy.template]?.pattern ?? []).map(entry => entry.kind))],
+            });
+        }
+    }
+    return [...seen.values()];
+}
+
 export function stockAllies(ctx) {
     const archetypes = seededOrder(ctx.seed, 'striker', ctx.genre.allyArchetypes);
     const archetype = archetypes.at(-1);
@@ -520,9 +545,13 @@ export function stockAllies(ctx) {
     }];
 }
 
+function trustFlagFor(id) {
+    return `${id.replace(/-/g, '_').slice(0, 20)}_trusts_you`;
+}
+
 export function stockFlags(cast) {
     const ally = cast.find(entry => entry.slot === 'ally');
-    const trust = `${ally.id.replace(/-/g, '_').slice(0, 20)}_trusts_you`;
+    const trust = trustFlagFor(ally.id);
     return {
         trust,
         secret: 'secret_learned',
@@ -573,6 +602,7 @@ export function stockParts(input) {
     const flags = stockFlags(cast);
     const locations = stockLocations(ctx, cast, flags);
     const loot = stockLoot(ctx);
+    const encounters = stockEncounters(ctx, locations);
     return {
         ctx,
         core: { public: stockPublic(ctx), digest: stockDigest(ctx), flags: flags.list },
@@ -582,7 +612,8 @@ export function stockParts(input) {
         calamities: stockCalamities(ctx),
         finale: stockFinale(ctx, cast),
         facts: stockFacts(ctx, cast),
-        encounters: stockEncounters(ctx, locations),
+        encounters,
+        bestiary: stockBestiary(ctx, encounters),
         allies: stockAllies(ctx),
         endings: stockEndings(ctx, flags),
     };
@@ -601,6 +632,7 @@ export function assembleWorld(parts, { source = 'stock', stockUsed = [], madeBy 
             flags: parts.core.flags,
             allies: parts.allies,
             encounters: parts.encounters,
+            bestiary: parts.bestiary ?? [],
             endings: parts.endings,
             calamities: parts.calamities,
             finale: parts.finale,
