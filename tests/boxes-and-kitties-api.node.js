@@ -232,6 +232,27 @@ test('unknown fields, bad ids and unknown query keys are refused before any work
     assert.equal(after.state.seq, seq, 'refused requests changed nothing');
 });
 
+test('tracker views kept at setup are frozen into the campaign and nothing else is accepted', async t => {
+    const server = await startServer(t);
+    const body = { scenarioId: 'the-lantern-below', length: 'standard', character: { name: 'Pip', archetype: 'scout' }, accept: true };
+    const views = { map: false, cast: true, clues: false, journal: true, clock: false };
+    const made = await call(server.url, 'POST', '/begin', { ...body, views });
+    assert.equal(made.status, 201, JSON.stringify(made.data));
+    const view = await current(server, made.data.campaignId);
+    assert.deepEqual(view.frozen.views, views);
+    assert.equal(view.state.time.day, 1);
+    assert.deepEqual(view.state.map.nodes.filter(node => node.current).map(node => node.name), ['Saltmere Quay']);
+    assert.ok(view.state.map.nodes.filter(node => !node.visited).every(node => node.name === null && /^unknown-\d+$/.test(node.key)));
+    assert.ok(Array.isArray(view.state.cast));
+    const plain = await begin(server);
+    assert.deepEqual((await current(server, plain.campaignId)).frozen.views, { map: true, cast: true, clues: true, journal: true, clock: true });
+    for (const [bad, code] of [[{ map: false, secrets: true }, 'unknown_field'], [{ map: 'off' }, 'bad_views'], [['map'], 'bad_request']]) {
+        const refused = await call(server.url, 'POST', '/begin', { ...body, views: bad });
+        assert.equal(refused.status, 400, JSON.stringify(refused.data));
+        assert.equal(refused.data.error, code, JSON.stringify(refused.data));
+    }
+});
+
 test('a campaign plays through the routes, rerolls once per turn and seals', async t => {
     const server = await startServer(t);
     const created = await begin(server);

@@ -35,7 +35,23 @@ function ensureShape(state) {
     state.party ??= emptyParty();
     state.powers ??= null;
     state.avatar ??= null;
+    // Tracker views (plan 5.2): places seen and people met. A state saved before
+    // these existed starts from what it still holds.
+    state.visited ??= [...new Set([...state.turns.map(turn => turn.location), state.scene?.location].filter(Boolean))];
+    state.met ??= [...new Set(state.scene?.npcsPresent ?? [])];
+    state.day ??= 1;
     return state;
+}
+
+function addOnce(list, value) {
+    if (value && !list.includes(value)) list.push(value);
+}
+
+// Every place the hero stands in and everyone who shares a scene with them stays known.
+function noteDiscoveries(state) {
+    if (!state?.scene || !Array.isArray(state.visited) || !Array.isArray(state.met)) return;
+    addOnce(state.visited, state.scene.location);
+    for (const id of state.scene.npcsPresent ?? []) addOnce(state.met, id);
 }
 
 function avatarLearns(state) {
@@ -185,6 +201,7 @@ const HANDLERS = {
     'effects.applied'(state, data) {
         for (const effect of data.effects ?? []) {
             applyEffect(state, effect);
+            if (effect?.type === 'npc.disposition' && state.npcs?.[effect.npc]) addOnce(state.met, effect.npc);
         }
         if (state.current && data.stage !== 'advance') {
             state.current.effects.push(...clone(data.effects ?? []));
@@ -267,6 +284,7 @@ const HANDLERS = {
     },
     'scene.updated'(state, data) {
         state.scene = { ...state.scene, ...clone(data.scene ?? {}) };
+        if (data.scene?.timeAdvance === 'day') state.day += 1;
         return state;
     },
     'summary.updated'(state, data) {
@@ -514,6 +532,7 @@ function checkRecord(state, record) {
 function applyRecord(draft, record) {
     const count = record.type === 'campaign.begun' ? 0 : draft.eventCount ?? 0;
     const next = HANDLERS[record.type](record.type === 'campaign.begun' ? null : draft, record.data ?? {});
+    noteDiscoveries(next);
     next.schema = STATE_SCHEMA;
     next.seq = record.seq;
     next.headHash = record.hash;

@@ -1,4 +1,4 @@
-import { RECENT_TURNS_KEPT } from '../rules/constants.js';
+import { RECENT_TURNS_KEPT, TRACKER_VIEWS } from '../rules/constants.js';
 import { clone } from '../rules/canonical.js';
 import { SKILLS, STATUSES, TIERS, LENGTHS } from '../rules/tables/v1.js';
 import { dispositionWord } from './state.js';
@@ -159,6 +159,64 @@ function publicNpcs(state, world) {
     });
 }
 
+/**
+ * The people the hero has met: name, role, whether they live, whether they
+ * are here now and how they feel. Never a secret, a health number or anyone
+ * the hero has not met.
+ */
+function publicCast(state, world) {
+    const cast = castById(world);
+    const present = new Set(state.scene?.npcsPresent ?? []);
+    return (state.met ?? []).filter(id => cast.has(id)).map(id => {
+        const member = cast.get(id);
+        const npc = state.npcs?.[id] ?? {};
+        return {
+            id,
+            name: text(member.name, id),
+            role: text(member.role),
+            alive: npc.alive !== false,
+            present: present.has(id),
+            disposition: dispositionWord(npc.disposition ?? 0),
+        };
+    });
+}
+
+/**
+ * The map as far as the hero knows it: visited places by name, and each of
+ * their exits to somewhere unvisited as its own unnamed door. An unvisited
+ * place gets a made-up key, never its id, name, tags, people or affordances
+ * (an id can name what waits there), and two doors into the same unvisited
+ * place stay two doors, so the map never gives away how the world joins up.
+ */
+function publicMap(state, world) {
+    const places = new Map((world?.sealed?.locations ?? []).map(entry => [entry.id, entry]));
+    const visited = [...new Set(state.visited ?? [])].filter(id => places.has(id));
+    const seen = new Set(visited);
+    const nodes = visited.map(id => ({ key: id, name: text(places.get(id).name, id), visited: true, current: id === state.scene?.location }));
+    const links = [];
+    const linked = new Set();
+    let doors = 0;
+    for (const id of visited) {
+        const place = places.get(id);
+        for (const exit of [...(place.links ?? []), ...(place.exits ?? [])]) {
+            const to = typeof exit === 'string' ? exit : exit?.id;
+            if (!to || to === id || !places.has(to)) continue;
+            const pair = [id, to].sort().join('\u0000');
+            if (linked.has(pair)) continue;
+            linked.add(pair);
+            if (seen.has(to)) {
+                links.push([id, to]);
+                continue;
+            }
+            doors += 1;
+            const key = `unknown-${doors}`;
+            nodes.push({ key, name: null, visited: false, current: false });
+            links.push([id, key]);
+        }
+    }
+    return { nodes, links };
+}
+
 function publicFacts(state, world) {
     const facts = new Map((world?.sealed?.facts ?? []).map(fact => [fact.id, fact]));
     return (state.revealedFacts ?? []).map(id => ({ id, text: text(facts.get(id)?.text) }));
@@ -199,8 +257,15 @@ function publicFrozen(frozen = {}) {
         scenario: frozen.scenario ? { id: frozen.scenario.id ?? null, source: frozen.scenario.source ?? null } : null,
         gm: frozen.gm ? publicGm(frozen.gm) : null,
         limits: frozen.limits ? clone(frozen.limits) : null,
+        views: publicViews(frozen.views),
         seedCommit: frozen.seedCommit ?? null,
     };
+}
+
+// Which tracker views the player kept at setup (plan 5.8). A campaign begun
+// before the choice existed shows them all.
+function publicViews(views) {
+    return Object.fromEntries(TRACKER_VIEWS.map(id => [id, views?.[id] !== false]));
 }
 
 function publicWorld(world) {
@@ -275,6 +340,9 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
                 artCue: state.scene?.artCue ?? null,
             },
             npcs: publicNpcs(state, world),
+            cast: publicCast(state, world),
+            map: publicMap(state, world),
+            time: { day: Number.isInteger(state.day) && state.day > 0 ? state.day : 1 },
             choices: {
                 set: state.choices?.set ?? 0,
                 source: state.choices?.source ?? null,

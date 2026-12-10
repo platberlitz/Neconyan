@@ -6,6 +6,7 @@ import express from 'express';
 
 import * as bk from '../boxes-and-kitties/service.js';
 import { ARCHETYPES, LENGTHS, TIERS } from '../boxes-and-kitties/rules/tables/v1.js';
+import { TRACKER_VIEWS } from '../boxes-and-kitties/rules/constants.js';
 
 export const router = express.Router();
 
@@ -145,6 +146,9 @@ const personaChoiceShape = closed({
     campaignNotes: { check: isString(1200), code: 'bad_persona' },
 });
 
+// Tracker views kept at setup: each one on or off, nothing else.
+const viewsShape = closed(Object.fromEntries(TRACKER_VIEWS.map(id => [id, { check: value => typeof value === 'boolean', code: 'bad_views' }])));
+
 const BEGIN_FIELDS = {
     tier: { check: value => typeof value === 'string' && Object.hasOwn(TIERS, value), code: 'bad_tier' },
     length: { check: value => typeof value === 'string' && Object.hasOwn(LENGTHS, value), code: 'bad_length' },
@@ -157,6 +161,7 @@ const BEGIN_FIELDS = {
     intensity: { check: value => value === 'mild' || value === 'dark' || value === 'grim', code: 'bad_intensity' },
     persona: { check: value => nested(personaChoiceShape)(value), code: 'bad_persona' },
     powersDraftId: { check: value => typeof value === 'string' && DRAFT_ID.test(value), code: 'unknown_draft' },
+    views: { check: value => nested(viewsShape)(value), code: 'bad_views' },
 };
 
 const POWERS_TIER = { check: value => typeof value === 'string' && Object.hasOwn(TIERS, value), code: 'bad_tier' };

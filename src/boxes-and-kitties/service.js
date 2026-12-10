@@ -16,7 +16,7 @@ import { createAvatar } from './rules/gm-avatar.js';
 import { canonicalJson, clone, sha256Hex } from './rules/canonical.js';
 import { newSeedHex } from './rules/dice.js';
 import { buildCharacter, CharacterError } from './rules/character.js';
-import { JOB_ATTEMPTS, MAX_ACTIVE_CAMPAIGNS, SPEECH_MAX_CHARS } from './rules/constants.js';
+import { JOB_ATTEMPTS, MAX_ACTIVE_CAMPAIGNS, SPEECH_MAX_CHARS, TRACKER_VIEWS } from './rules/constants.js';
 import { GM_MEMBER_IDS, partyChangeError } from './rules/party.js';
 import { PlayError } from './rules/play-error.js';
 import { budgetFor, clampPowerSheet, freezePowers, powersHash, sheetFits, sheetPoints, stockOptions, swapPower } from './rules/powers.js';
@@ -1157,6 +1157,7 @@ async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
             persona: snapshot ? personaTerms(snapshot.persona) : null,
             lore: null,
             webSearch: false,
+            views: Object.fromEntries(TRACKER_VIEWS.map(id => [id, body.views?.[id] !== false])),
             limits: {
                 rerollsPerTurn: tier.rerollsPerTurn,
                 rerollsPerCampaign: campaignBudget(tier, lengthId),

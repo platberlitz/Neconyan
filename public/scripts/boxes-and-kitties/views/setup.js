@@ -9,6 +9,14 @@ const TIER_ORDER = ['housecat', 'alley-cat', 'feral', 'ironcat'];
 const LENGTH_ORDER = ['short', 'standard', 'long', 'epic'];
 const ARCHETYPE_ORDER = ['bruiser', 'scout', 'scholar', 'face', 'tinkerer', 'survivor', 'trickster', 'guardian'];
 const INTENSITY_ORDER = ['mild', 'dark', 'grim'];
+// Plan 5.8: tracker views the player can switch off. They change what is drawn, never the rules.
+const TRACKER_VIEWS = Object.freeze([
+    { id: 'journal', label: 'Journal' },
+    { id: 'clues', label: 'Clues' },
+    { id: 'cast', label: 'Cast and relationships' },
+    { id: 'map', label: 'Map' },
+    { id: 'clock', label: 'In-world clock' },
+]);
 const INTENSITIES = Object.freeze({
     mild: { label: 'Mild', note: 'Peril and loss, kept off the page' },
     dark: { label: 'Dark', note: 'Death and cruelty, shown with care' },
@@ -72,6 +80,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         name: '',
         accepted: false,
         gmInStory: false,
+        views: Object.fromEntries(TRACKER_VIEWS.map(view => [view.id, true])),
     };
     let card = null;
     let beginning = false;
@@ -202,6 +211,22 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             refreshTerms();
         },
     });
+    const viewsField = h('div', { class: 'bk-field bk-view-toggles' }, [
+        sectionTitle('What the table shows'),
+        h('p', { class: 'bk-quiet', text: 'Switch off any view you would rather not see. The rules stay the same.' }),
+        h('div', { class: 'bk-view-toggle-list', role: 'group', 'aria-label': 'What the table shows' }, TRACKER_VIEWS.map(view => h('label', { class: 'bk-accept', for: `bk-setup-view-${view.id}` }, [
+            h('input', {
+                type: 'checkbox',
+                id: `bk-setup-view-${view.id}`,
+                class: 'bk-accept-box',
+                checked: true,
+                dataset: { bkView: view.id },
+                onchange: event => { draft.views[view.id] = event.target.checked; },
+            }),
+            h('span', { text: view.label }),
+        ]))),
+    ]);
+
     const inStoryField = h('div', { class: 'bk-gm-story' }, [
         h('label', { class: 'bk-accept', for: 'bk-setup-gm-story' }, [
             inStory,
@@ -226,6 +251,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             ...(picker.current() ? { gm: picker.current().id } : {}),
             ...(draft.gmInStory ? { gmInStory: true } : {}),
             ...(powersPanel.draftId() ? { powersDraftId: powersPanel.draftId() } : {}),
+            views: { ...draft.views },
         };
         try {
             if (card.source === 'bundled' || card.prebuilt) {
@@ -260,6 +286,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         choiceGroup('archetype', 'Archetype', archetypes, draft.archetype, id => { draft.archetype = id; }, archetypeControl),
         powersPanel.element,
         rulesHost,
+        viewsField,
         sectionTitle('The terms'),
         terms,
         h('label', { class: 'bk-accept', for: 'bk-setup-accept' }, [

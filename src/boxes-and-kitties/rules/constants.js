@@ -51,3 +51,6 @@ export const MAX_ACTIVE_CAMPAIGNS = 3;
 export const MAX_DRAFTS = 5;
 export const ACT_COUNT = 3;
 export const JOB_ATTEMPTS = 3;
+
+// The tracker views a player may keep or drop at setup (plan 5.8). They change what is drawn, never the rules.
+export const TRACKER_VIEWS = Object.freeze(['map', 'cast', 'clues', 'journal', 'clock']);

@@ -4,6 +4,7 @@ import { plaque } from '../components/plaque.js';
 import { partyPanel } from '../components/party.js';
 import { tray } from '../components/tray.js';
 import { sheetPanel } from '../components/sheet.js';
+import { castPanel, logPages, mapPanel, notesPanel } from '../components/trackers.js';
 import { createSpeech, spokenLine } from '../components/speech.js';
 import { paragraphs } from '../shared/narration-format.js';
 import { distinctSprites, expressionFor, gmName, spriteFor } from '../shared/gm-face.js';
@@ -95,6 +96,7 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
     let battleLoading = null;
     let sheetChoice = 'battle';
     let tab = 'story';
+    let logPage = '';
     let follower = null;
     let announcedTurn = Number(latestTurn(firstView)?.n) || 0;
     const speech = createSpeech({ root: document.getElementById('bk-root'), onChange: () => renderChoices() });
@@ -189,7 +191,9 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
     const left = h('div', { class: 'bk-left' }, [stage, battleHolder, h('div', { class: 'bk-manuscript' }, [story, choicesBox])]);
     const battleSideHolder = h('div', { class: 'bk-battle-side-holder' });
     const sheetHolder = h('div', { class: 'bk-sheet-holder' });
-    const journal = h('section', { class: 'bk-journal', 'aria-label': 'Journal', 'data-i18n-ignore': 'true' });
+    const logTabs = h('div', { class: 'bk-gm-tabs bk-log-tabs', role: 'tablist', 'aria-label': 'Journal pages' });
+    const logBody = h('div', { class: 'bk-log-body', id: 'bk-log-body', role: 'tabpanel' });
+    const journal = h('section', { class: 'bk-journal', 'aria-label': 'Journal' }, [logTabs, logBody]);
     const right = h('div', { class: 'bk-right' }, [h('div', { class: 'bk-right-inner' }, [battleSideHolder, sheetHolder, journal])]);
     const folio = h('main', { class: 'bk-folio bk-table' }, [left, right]);
     const scroller = h('div', { class: 'bk-scroll' }, [folio]);
@@ -206,6 +210,7 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
     const element = h('div', { class: 'bk-table-view', dataset: { bkTab: tab } }, [topbar, strip, scroller, pill, tabs, announcer]);
 
     function setTab(id) {
+        if (id === 'journal' && !logPages(view).length) id = 'story';
         tab = id;
         element.dataset.bkTab = id;
         for (const node of tabButtons) node.setAttribute('aria-selected', String(node.dataset.bkTab === id));
@@ -532,21 +537,42 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
         if (inBattle(view.state) && battleView) {
             sheetHolder.append(button('Battle sheet', { iconName: 'fa-hand-fist', className: 'bk-sheet-switch', onclick: () => showSheet('battle') }));
         }
-        sheetHolder.append(sheetPanel(view, { kittyless, previous }));
+        sheetHolder.append(sheetPanel(view, { kittyless, previous, people: true }));
         const avatar = view.state.avatar;
         if (avatar) sheetHolder.append(avatarPanel(avatar));
         const party = partyPanel(view.state.party);
         if (party) sheetHolder.append(party);
-        clear(journal);
-        const entries = Array.isArray(view.state.journal) ? view.state.journal : [];
-        const facts = Array.isArray(view.state.revealedFacts) ? view.state.revealedFacts : [];
-        journal.append(sectionTitle('Journal'));
-        journal.append(entries.length
-            ? h('ul', { class: 'bk-journal-list' }, entries.map(entry => h('li', { text: String(entry) })))
-            : h('p', { class: 'bk-quiet', text: 'Nothing written down yet.' }));
-        if (facts.length) {
-            journal.append(sectionTitle('Clues'), h('ul', { class: 'bk-journal-list' }, facts.map(fact => h('li', { text: fact.text }))));
-        }
+        renderLog();
+    }
+
+    // The Journal tab holds the views kept at setup: the Journal and Clues, the Cast and the Map.
+    function renderLog() {
+        const pages = logPages(view);
+        if (!pages.some(page => page.id === logPage)) logPage = pages[0]?.id || '';
+        journal.hidden = !pages.length;
+        const journalTab = tabButtons.find(node => node.dataset.bkTab === 'journal');
+        if (journalTab) journalTab.hidden = !pages.length;
+        if (!pages.length && tab === 'journal') setTab('story');
+        clear(logTabs);
+        logTabs.hidden = pages.length < 2;
+        logTabs.append(...pages.map(page => h('button', {
+            type: 'button',
+            class: 'bk-gm-tab bk-log-tab',
+            role: 'tab',
+            'aria-selected': String(page.id === logPage),
+            'aria-controls': 'bk-log-body',
+            dataset: { bkLogTab: page.id },
+            onclick: () => showLogPage(page.id),
+        }, [icon(page.icon), h('span', { text: page.label })])));
+        const draw = { notes: notesPanel, cast: castPanel, map: mapPanel }[logPage];
+        logBody.replaceChildren(...(draw ? [draw(view)] : []));
+        logBody.setAttribute('aria-label', pages.find(page => page.id === logPage)?.label || 'Journal');
+    }
+
+    function showLogPage(id) {
+        logPage = id;
+        renderLog();
+        logTabs.querySelector(`[data-bk-log-tab="${id}"]`)?.focus({ preventScroll: true });
     }
 
     // Section 8.20: while a battle runs, the lazy battle view takes the plate, the sheet and the deck.

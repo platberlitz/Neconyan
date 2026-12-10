@@ -1,6 +1,7 @@
 import { h, icon, sectionTitle } from '../ui.js';
-import { keepLoadedImages } from '../../loaded-images.js';
+import { keepLoadedImages, setImageSource } from '../../loaded-images.js';
 import { clock } from './clocks.js';
+import { peopleHere, worldClock } from './trackers.js';
 import { skillLabel, statusLabel, tierLabel } from '../shared/labels.js';
 
 function bar(label, value, kind) {
@@ -36,17 +37,33 @@ function personaLine(view) {
 function portrait(view) {
     const url = view.persona?.portraitUrl;
     if (!url) return null;
-    return h('img', {
+    const image = h('img', {
         class: 'bk-sheet-portrait',
-        src: url,
         alt: `${view.state?.sheet?.name || view.persona.name}'s portrait`,
         decoding: 'async',
         draggable: 'false',
         dataset: { bkPortraitFrom: view.persona.portraitFrom === 'note' ? 'note' : 'persona' },
     });
+    setImageSource(image, url);
+    return image;
 }
 
-export function sheetPanel(view, { kittyless = false, labels = {}, previous = null } = {}) {
+// Skill ratings in the tally voice, strongest first.
+function skillList(skills) {
+    const rows = Object.entries(skills || {})
+        .map(([id, value], index) => ({ id, value: Number(value) || 0, index }))
+        .sort((a, b) => b.value - a.value || a.index - b.index);
+    if (!rows.length) return null;
+    return h('div', { class: 'bk-sheet-skills' }, [
+        sectionTitle('Skills'),
+        h('ul', { class: 'bk-skills' }, rows.map(row => h('li', { dataset: { bkSkill: row.id } }, [
+            h('span', { text: skillLabel(row.id) }),
+            h('strong', { text: String(row.value) }),
+        ]))),
+    ]);
+}
+
+export function sheetPanel(view, { kittyless = false, labels = {}, previous = null, people = false } = {}) {
     const state = view.state;
     const sheet = state.sheet;
     const statuses = sheet.statuses?.length
@@ -77,10 +94,12 @@ export function sheetPanel(view, { kittyless = false, labels = {}, previous = nu
             clock(labels.doom || 'Doom', state.clocks?.doom, 'doom'),
             clock(labels.objective || 'Objective', state.clocks?.objective, 'objective'),
         ]),
+        worldClock(view),
         h('div', { class: 'bk-sheet-statuses', dataset: { bkWidget: 'statuses' } }, [sectionTitle('Conditions'), statuses]),
         scars,
-        sectionTitle('Carried'),
-        inventory,
+        skillList(sheet.skills),
+        h('div', { class: 'bk-sheet-carried' }, [sectionTitle('Carried'), inventory]),
+        people ? peopleHere(view) : null,
     ]);
     if (previous) keepLoadedImages(previous, panel);
     return panel;
