@@ -1,6 +1,7 @@
 /* global window, document, getComputedStyle */
 import { expect } from '@playwright/test';
 import fs from 'node:fs/promises';
+import zlib from 'node:zlib';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -1015,6 +1016,83 @@ for (const phone of [false, true]) {
         await expect(page.locator('#chat .mes').last().locator('.tokenCounterDisplay')).toHaveText(`${records.at(-1).extra.token_count}t`);
         await expect(page.locator('#chat .mes').last().locator('.timestamp-model')).toHaveCount(1);
         expect(app.provider.calls).toHaveLength(2);
+    });
+
+    test(`${viewport} a server reply that asks Quick Image Gen for a picture shows its words live before and after the tool`, async ({ app }, info) => {
+        const picture = 'Nova holding up a charcoal sketch of the harbour';
+        const draw = { text: 'Let me draw that.', parts: [{ id: 'call-picture', type: 'function', function: { name: 'generate_image', arguments: '{"prompt":"' } },
+            { function: { arguments: JSON.stringify(picture).slice(1, -1) + '"}' } }] };
+        app.provider.mode.streamReply = body => (body.tools || []).some(tool => tool.function?.name === 'generate_image')
+            && !(body.messages || []).some(message => message.role === 'tool') ? { toolCall: draw } : { first: 'She waves', rest: ' back, grinning.' };
+        const images = await app.images();
+        // Quick Image Gen rejects 1x1 and blank pictures in the browser, so the fixture paints a striped picture.
+        const size = 160;
+        const chunk = (type, data) => {
+            const length = Buffer.alloc(4); length.writeUInt32BE(data.length);
+            const crc = Buffer.alloc(4); crc.writeUInt32BE(zlib.crc32(Buffer.concat([Buffer.from(type), data])));
+            return Buffer.concat([length, Buffer.from(type), data, crc]);
+        };
+        const header = Buffer.alloc(13); header.writeUInt32BE(size, 0); header.writeUInt32BE(size, 4); header.set([8, 2, 0, 0, 0], 8);
+        const rows = [];
+        for (let y = 0; y < size; y++) {
+            rows.push(0);
+            for (let x = 0; x < size; x++) rows.push(x * 15, y * 15, (x + y) % 2 ? 200 : 40);
+        }
+        images.mode.reply = { images: [Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header),
+            chunk('IDAT', zlib.deflateSync(Buffer.from(rows))), chunk('IEND', Buffer.alloc(0))]).toString('base64')] };
+        const account = await app.account({ phone, activeConnection: true, contextOptions: phone ? IPHONE_SAFARI_CONTEXT : {}, configureSettings(saved) {
+            saved.oai_settings.stream_openai = true;
+            saved.oai_settings.function_calling = true;
+            saved.extension_settings['quick-image-gen'] = { provider: 'local', localUrl: images.url.replace(/\/v1$/, ''),
+                localType: 'stable-diffusion', a1111Model: 'nova.safetensors', sampler: 'euler_a', setupWizardSeen: true, functionTool: true };
+        } });
+        if (phone) await installIPhoneSafari(account.context);
+        const locator = await savedChat(account, `Live tool reply ${viewport}`);
+        const page = await account.open({ workspace: false, readyTimeout: 120000 });
+        await page.addLocatorHandler(page.locator('#qig-setup-wizard'), async () => {
+            await page.evaluate(() => document.querySelector('#qig-setup-wizard')?.remove());
+        });
+        await openChat(page, locator);
+        if (phone) await applyIOSOnlyCss(page);
+        const tooled = () => app.provider.calls.filter(call => (call.tools || []).some(tool => tool.function?.name === 'generate_image'));
+        const submitted = page.waitForResponse(acceptedSubmission);
+        await page.locator('#send_textarea').fill('Can I see what you drew?');
+        await startNativeReply(page);
+        const { jobId } = await (await submitted).json();
+        const preview = page.locator('#neconyan-roleplay-preview');
+        try {
+            // The turn that asks for the picture streams like any other instead of waiting for the whole answer.
+            await expect(preview).toContainText('Let me draw that.', { timeout: 60000 });
+            expect(tooled()).toHaveLength(1);
+            expect(tooled()[0].stream).toBe(true);
+            expect(tooled()[0].completedAt).toBeNull();
+            await page.screenshot({ path: info.outputPath('tool-reply-asking.png') });
+            app.provider.mode.finishStream();
+            await expect(preview).not.toContainText('Let me draw that.', { timeout: 60000 });
+            await expect.poll(() => tooled().length, { timeout: 90000 }).toBe(2);
+            // Words written beside the picture request are dropped, so they never return while the picture is drawn or after it.
+            await expect(preview).toContainText('She waves', { timeout: 60000 });
+            expect(tooled()[1].stream).toBe(true);
+            expect(tooled()[1].completedAt).toBeNull();
+            expect(images.calls.length).toBe(1);
+            expect(images.calls[0].body.prompt).toContain(picture);
+            expect(await preview.textContent()).not.toContain('Let me draw that.');
+            await page.screenshot({ path: info.outputPath('tool-reply-streaming.png') });
+            app.provider.mode.finishStream();
+            await account.settled(jobId);
+            await expect(page.locator('#chat .mes').last()).toContainText('She waves back, grinning.', { timeout: 60000 });
+            await expect(preview).toHaveCount(0);
+            const reply = readRoleplayChat(owned(app).scope, locator).records.at(-1);
+            expect(reply.mes).toBe('She waves back, grinning.');
+            expect(reply.extra.media).toHaveLength(1);
+            expect(reply.extra.media[0].source).toBe('generated');
+            await expect.poll(async () => (await page.evaluate(async () => (await import('/script.js')).chat.at(-1).extra?.media?.length ?? 0)), { timeout: 30000 }).toBe(1);
+            await expect(page.locator('#chat .mes').last().locator('img').first()).toBeVisible();
+            expect(tooled()).toHaveLength(2);
+        } finally {
+            app.provider.mode.finishStream?.();
+            await app.release();
+        }
     });
 
     test(`${viewport} a live preview whose connection went silent in the background catches up`, async ({ app }) => {

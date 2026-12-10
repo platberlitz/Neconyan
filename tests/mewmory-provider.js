@@ -117,6 +117,17 @@ export async function createMewmoryProvider(port = 0) {
             mode.writeStream = content => response.write(event(content));
             mode.failStream = () => response.destroy();
             call.firstTokenAt = Date.now();
+            if (reply.toolCall) {
+                // A tool call arrives in pieces, as real providers send it: an id and name, then split arguments.
+                const tool = delta => 'data: ' + JSON.stringify({ choices: [{ index: 0, delta }] }) + '\n\n';
+                response.write(event(reply.toolCall.text ?? ''));
+                for (const part of reply.toolCall.parts) response.write(tool({ tool_calls: [{ index: 0, ...part }] }));
+                response.write('data: ' + JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }) + '\n\n');
+                await new Promise(resolve => { mode.finishStream = resolve; call.finishStream = resolve; });
+                if (response.destroyed) return;
+                call.completedAt = Date.now();
+                return response.end('data: [DONE]\n\n');
+            }
             if (reply.reasoning) response.write('data: ' + JSON.stringify({ choices: [{ delta: { reasoning_content: reply.reasoning } }] }) + '\n\n');
             if (reply.holdReasoning) await new Promise(resolve => { mode.finishReasoning = resolve; });
             if (reply.reasoningRest) response.write('data: ' + JSON.stringify({ choices: [{ delta: { reasoning_content: reply.reasoningRest } }] }) + '\n\n');
