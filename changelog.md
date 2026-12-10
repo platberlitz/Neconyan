@@ -67,6 +67,7 @@
 - Turn on **Let the AI generate images** in Quick Image Gen's **Automation** tab and Roleplay and Conversation replies can send a picture by themselves when the story calls for one, drawn with your current Quick Image Gen settings.
 - **Mewmory** shows NPC details that still need a source, opens manually saved references in the **Archive** and follows promises through to their outcome. **Scratchpad** can guide you through the controls and suggest an NPC or story event for you to review and save.
 - Mewmory’s “Used” badge counts a promise when its cue brings it into a reply. Pinned events still count as memories.
+- **Scratchpad** now checks which reasoning levels the selected model supports on both the current connection and saved profiles, so it can skip an unsupported **None** setting and send it on models that allow it.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -144,6 +145,7 @@
 - PR #1188 (2026-12-09) `fix(quick-image-gen): cap Nanobanana reference images at 14`
 - PR #1189 (2026-12-10) `fix(mewmory): keep cited NPC details and close fulfilled promises`
 - PR #1191 (2026-12-10) `test(story): fix the Story Mode checks failing in the nightly`
+- PR #1192 (2026-12-10) `fix(scratchpad): check reasoning effort against the selected model`
 - PR #1193 (2026-12-10) `fix(mewmory): count cued promises on reply badges`
 
 ### Local Commits
