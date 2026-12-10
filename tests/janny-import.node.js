@@ -274,3 +274,369 @@ test('server puts {{user}} back where JanitorAI wrote the importer persona name'
     assert.equal(restoreUserMacro('Price is $5 (a.b).', ['$5 (a.b)'], 'Mira'), 'Price is {{user}}.');
     assert.equal(restoreUserMacro('Nobody here.', [], 'Mira'), 'Nobody here.');
 });
+
+test('extractGreetings keeps JanitorAI greeting slots in place and never repeats the first one', async () => {
+    const { extractGreetings } = await import('../public/scripts/extensions/third-party/Neconyan-BotSearcher/server/janny-browser.js');
+
+    // A hidden definition empties the first slot. The later intros stay where they were.
+    assert.deepEqual(extractGreetings({ first_messages: [null, 'Second intro.', 'Third intro.'] }), {
+        first: '',
+        alternates: ['Second intro.', 'Third intro.'],
+        missingFirstSlot: true,
+    });
+    assert.deepEqual(extractGreetings({ first_messages: [null] }), { first: '', alternates: [], missingFirstSlot: true });
+    assert.deepEqual(extractGreetings({ alternate_greetings: ['Second intro.'] }), {
+        first: '',
+        alternates: ['Second intro.'],
+        missingFirstSlot: true,
+    });
+
+    // The legacy first_message repeats the first slot, so it only fills an empty slot and never joins the alternates.
+    assert.deepEqual(extractGreetings({ first_message: 'First intro.', first_messages: [null, 'Second intro.'] }), {
+        first: 'First intro.',
+        alternates: ['Second intro.'],
+        missingFirstSlot: false,
+    });
+    assert.deepEqual(extractGreetings({
+        first_message: 'First intro.  \r\n',
+        first_messages: ['First intro.', 'Second intro.'],
+        alternate_greetings: ['Third intro.'],
+    }), {
+        first: 'First intro.',
+        alternates: ['Second intro.', 'Third intro.'],
+        missingFirstSlot: false,
+    });
+
+    // A card without greeting slots keeps its legacy greeting, and one without any greeting stays empty.
+    assert.deepEqual(extractGreetings({ first_message: '  First intro.  ' }), { first: 'First intro.', alternates: [], missingFirstSlot: false });
+    assert.deepEqual(extractGreetings({ first_messages: [] }), { first: '', alternates: [], missingFirstSlot: false });
+    assert.deepEqual(extractGreetings(null), { first: '', alternates: [], missingFirstSlot: false });
+
+    // Empty and non-text entries are dropped. A repeat with other line endings or trailing spaces is not a new greeting.
+    assert.deepEqual(extractGreetings({
+        first_messages: ['First intro.', '', null, 7, { text: 'not text' }, 'Second intro.'],
+        alternate_greetings: ['Second intro.\r\n  ', 'First line.  \nSecond line.', '   ', 'First line.\r\nSecond line.  '],
+    }), {
+        first: 'First intro.',
+        alternates: ['Second intro.', 'First line.  \nSecond line.'],
+        missingFirstSlot: false,
+    });
+});
+
+test('server keeps the first greeting of a JanitorAI card that hides its definition', async () => {
+    const { buildPrivateCard } = await import('../public/scripts/extensions/third-party/Neconyan-BotSearcher/server/janny-browser.js');
+    const captureWith = (...history) => ({
+        messages: [
+            { role: 'system', content: '<Mira\'s Persona>Mira is Kris\'s childhood friend.</Mira\'s Persona>' },
+            ...history,
+            { role: 'user', content: 'Kris: .' },
+        ],
+    });
+    const hidden = {
+        id: ID,
+        name: 'Mira',
+        showdefinition: false,
+        first_messages: [null, 'Second intro for {{user}}.', 'Third intro.'],
+    };
+
+    // JanitorAI opens the capture chat with the first greeting, which the hidden card's own listing leaves out.
+    const fromChat = buildPrivateCard(captureWith(), hidden, { personaNames: ['Kris'], chatGreeting: '  First intro for Kris.  ' });
+    assert.equal(fromChat.data.first_mes, 'First intro for {{user}}.');
+    assert.deepEqual(fromChat.data.alternate_greetings, ['Second intro for {{user}}.', 'Third intro.']);
+    assert.equal(fromChat.data.description, 'Mira is {{user}}\'s childhood friend.');
+
+    // Without it, the greeting in the captured prompt is used, whatever shape its content has.
+    assert.equal(buildPrivateCard(captureWith({ role: 'assistant', content: 'First intro for Kris.' }), hidden).data.first_mes, 'First intro for {{user}}.');
+    assert.equal(buildPrivateCard(captureWith({
+        role: 'assistant',
+        content: [{ type: 'text', text: 'First intro ' }, { type: 'text', text: 'for Kris.' }],
+    }), hidden).data.first_mes, 'First intro for {{user}}.');
+    assert.equal(buildPrivateCard(captureWith(
+        { role: 'assistant', content: '  ' },
+        { role: 'assistant', content: 'First intro for Kris.' },
+    ), hidden).data.first_mes, 'First intro for {{user}}.');
+
+    // The greeting from the chat comes before the one from the prompt.
+    assert.equal(buildPrivateCard(captureWith({ role: 'assistant', content: 'From the prompt.' }), hidden, { chatGreeting: 'From the chat.' }).data.first_mes, 'From the chat.');
+
+    // A greeting JanitorAI did list is kept as written, macros included.
+    const listed = buildPrivateCard(captureWith(), { ...hidden, first_messages: ['First intro for {{user}}.', 'Second intro.'] }, { chatGreeting: 'First intro for Kris.' });
+    assert.equal(listed.data.first_mes, 'First intro for {{user}}.');
+    assert.deepEqual(listed.data.alternate_greetings, ['Second intro.']);
+});
+
+test('server refuses a hidden JanitorAI card whose first greeting is missing everywhere', async () => {
+    const { buildPrivateCard, JannyBrowserError } = await import('../public/scripts/extensions/third-party/Neconyan-BotSearcher/server/janny-browser.js');
+    const payload = {
+        messages: [
+            { role: 'system', content: '<Mira\'s Persona>Mira is Kris\'s childhood friend.</Mira\'s Persona>' },
+            { role: 'user', content: 'Kris: .' },
+        ],
+    };
+    const refused = (meta, options) => {
+        assert.throws(() => buildPrivateCard(payload, meta, options), (error) => {
+            assert.ok(error instanceof JannyBrowserError);
+            assert.equal(error.code, 'janny_private_capture_failed');
+            assert.equal(error.status, 502);
+            return true;
+        });
+    };
+
+    // Shipping these would quietly open the card on the second intro.
+    refused({ name: 'Mira', showdefinition: false, first_messages: [null, 'Second intro.'] });
+    refused({ name: 'Mira', showdefinition: false, first_messages: [null] });
+    refused({ name: 'Mira', showdefinition: false, alternate_greetings: ['Second intro.'] });
+    refused({ name: 'Mira', showdefinition: false, first_messages: [null, 'Second intro.'] }, { chatGreeting: '   ' });
+    refused({ name: 'Mira', showdefinition: false, first_messages: [null, 'Second intro.'] }, { chatGreeting: null });
+
+    // A card that lists no greeting at all is not a hidden one, and a listed first greeting needs nothing recovered.
+    assert.equal(buildPrivateCard(payload, { name: 'Mira' }).data.first_mes, '');
+    const legacy = buildPrivateCard(payload, { name: 'Mira', first_message: 'First intro.', first_messages: [null, 'Second intro.'] });
+    assert.equal(legacy.data.first_mes, 'First intro.');
+    assert.deepEqual(legacy.data.alternate_greetings, ['Second intro.']);
+});
+
+test('a recovered first greeting never comes back as an alternate', async () => {
+    const { buildPrivateCard } = await import('../public/scripts/extensions/third-party/Neconyan-BotSearcher/server/janny-browser.js');
+    const payload = {
+        messages: [
+            { role: 'system', content: '<Mira\'s Persona>Mira is Kris\'s childhood friend.</Mira\'s Persona>' },
+            { role: 'assistant', content: 'First intro for Kris.' },
+            { role: 'user', content: 'Kris: .' },
+        ],
+    };
+
+    // The legacy first_message repeats the first slot with other trailing formatting.
+    const twice = buildPrivateCard(payload, {
+        name: 'Mira',
+        showdefinition: false,
+        first_message: 'First intro.\n\n',
+        first_messages: ['First intro.', 'Second intro.'],
+    });
+    assert.equal(twice.data.first_mes, 'First intro.');
+    assert.deepEqual(twice.data.alternate_greetings, ['Second intro.']);
+
+    // The empty first slot is recovered from the prompt. Alternates that repeat the recovered greeting are left out.
+    const recovered = buildPrivateCard(payload, {
+        name: 'Mira',
+        showdefinition: false,
+        first_messages: [null, 'Second intro for {{user}}.', 'First intro for {{user}}.\r\n'],
+        alternate_greetings: ['Second intro for {{user}}.  '],
+    });
+    assert.equal(recovered.data.first_mes, 'First intro for {{user}}.');
+    assert.deepEqual(recovered.data.alternate_greetings, ['Second intro for {{user}}.']);
+});
+
+test('public JanitorAI cards keep their greeting slots and skip the repeated first one', async () => {
+    const { buildPublicCard } = await import('../public/scripts/extensions/third-party/Neconyan-BotSearcher/server/janny-browser.js');
+    const publicCard = { name: 'Mira', showdefinition: true, personality: 'Friendly' };
+
+    // An empty first slot is not filled with the second intro.
+    const empty = buildPublicCard({ ...publicCard, first_messages: [null, 'Second intro.'] });
+    assert.equal(empty.data.first_mes, '');
+    assert.deepEqual(empty.data.alternate_greetings, ['Second intro.']);
+
+    // The legacy first_message fills it.
+    const rescued = buildPublicCard({ ...publicCard, first_message: 'First intro.', first_messages: [null, 'Second intro.'] });
+    assert.equal(rescued.data.first_mes, 'First intro.');
+    assert.deepEqual(rescued.data.alternate_greetings, ['Second intro.']);
+
+    // and never repeats a first slot that is already there.
+    const listed = buildPublicCard({
+        ...publicCard,
+        first_message: 'First intro.\n',
+        first_messages: ['First intro.', 'Second intro.'],
+        alternate_greetings: ['Third intro.'],
+    });
+    assert.equal(listed.data.first_mes, 'First intro.');
+    assert.deepEqual(listed.data.alternate_greetings, ['Second intro.', 'Third intro.']);
+});
+
+test('server reads the opening greeting out of a newest-first JanitorAI chat', async () => {
+    const { chatFirstMessage } = await import('../public/scripts/extensions/third-party/Neconyan-BotSearcher/server/janny-browser.js');
+    const at = (second) => new Date(Date.UTC(2026, 11, 10, 10, 0, second)).toISOString();
+
+    // The probe and the reply to it are newer than the greeting the chat opened with.
+    assert.equal(chatFirstMessage({
+        personas: [{ name: 'Kris' }],
+        chatMessages: [
+            { id: 3, is_bot: false, is_main: false, message: '.', created_at: at(3) },
+            { id: 2, is_bot: true, is_main: false, message: 'Mira looks up.', created_at: at(2) },
+            { id: 1, is_bot: true, is_main: true, message: '  First intro for Kris.  ', created_at: at(1) },
+        ],
+    }), 'First intro for Kris.');
+
+    // The message marked as the chat's main one wins, wherever it is listed and whatever its number.
+    assert.equal(chatFirstMessage({
+        chatMessages: [
+            { id: 1, is_bot: true, message: 'An older reply.' },
+            { id: 5, is_bot: true, is_main: true, message: 'The greeting.' },
+        ],
+    }), 'The greeting.');
+
+    // Without that marker the smallest number is the oldest message, numbers as text included.
+    assert.equal(chatFirstMessage({
+        chatMessages: [
+            { id: '10', is_bot: true, message: 'Listed first but newer.' },
+            { id: 2, is_bot: true, message: 'The greeting.' },
+            { id: 'abc', is_bot: true, message: 'No usable number.' },
+        ],
+    }), 'The greeting.');
+
+    // Between equal numbers the entry listed last counts as the older one.
+    assert.equal(chatFirstMessage({
+        chatMessages: [
+            { id: 7, is_bot: true, message: 'Listed first.' },
+            { id: 7, is_bot: true, message: 'The greeting.' },
+        ],
+    }), 'The greeting.');
+
+    // Without numbers the earliest time wins, and a time that does not parse never does.
+    assert.equal(chatFirstMessage({
+        chatMessages: [
+            { is_bot: true, message: 'Later.', created_at: at(9) },
+            { is_bot: true, message: 'No usable time.', created_at: 'yesterday' },
+            { is_bot: true, message: 'The greeting.', createdAt: at(1) },
+        ],
+    }), 'The greeting.');
+
+    // Without either, the entry listed last is the oldest.
+    assert.equal(chatFirstMessage({
+        chatMessages: [{ is_bot: true, message: 'Later.' }, { is_bot: true, message: 'The greeting.' }],
+    }), 'The greeting.');
+
+    // A chat without a bot greeting has none to give.
+    assert.equal(chatFirstMessage(null), '');
+    assert.equal(chatFirstMessage({}), '');
+    assert.equal(chatFirstMessage({ chatMessages: [] }), '');
+    assert.equal(chatFirstMessage({
+        chatMessages: [
+            { id: 1, is_bot: false, is_main: true, message: 'Kris wrote this.' },
+            { id: 2, is_bot: true, message: '   ' },
+        ],
+    }), '');
+});
+
+test('server imports a hidden JanitorAI card with the greeting its chat opened with', async () => {
+    const { createJannyBrowser, JannyBrowserError } = await import('../public/scripts/extensions/third-party/Neconyan-BotSearcher/server/janny-browser.js');
+    const meta = {
+        id: ID,
+        name: 'Mira',
+        showdefinition: false,
+        allow_proxy: true,
+        first_messages: [null, 'Second intro for {{user}}.'],
+    };
+    // JanitorAI lists chat messages newest first, so the greeting it opened the chat with is the oldest.
+    const chat = {
+        personas: [{ name: 'Kris' }],
+        chatMessages: [
+            { id: 3, is_bot: false, is_main: false, message: '.', created_at: '2026-12-10T10:00:03.000Z' },
+            { id: 1, is_bot: true, is_main: true, message: 'First intro for Kris.', created_at: '2026-12-10T10:00:01.000Z' },
+        ],
+    };
+    // The captured prompt carries the definition but no greeting.
+    const prompt = {
+        messages: [
+            { role: 'system', content: '<Mira\'s Persona>Mira is Kris\'s childhood friend.</Mira\'s Persona>' },
+            { role: 'user', content: 'Kris: .' },
+        ],
+    };
+
+    // A stand-in for the signed-in JanitorAI page. Every request the bridge makes is answered from memory.
+    async function importThroughBridge({ chat: chatReply = chat, chatStatus = 200, prompt: promptReply = prompt } = {}) {
+        const requests = [];
+        const settings = { selected_proxy_config_id: null };
+        let proxyConfigs = [];
+        const locator = {
+            last: () => locator,
+            count: async () => 1,
+            isVisible: async () => true,
+            isEnabled: async () => true,
+            getAttribute: async () => null,
+            click: async () => {},
+            fill: async () => {},
+            press: async () => {},
+        };
+        const page = {
+            url: () => 'https://janitorai.com/',
+            goto: async () => ({ status: () => 200 }),
+            setDefaultTimeout: () => {},
+            close: async () => {},
+            context: () => ({ on: () => {}, off: () => {} }),
+            locator: () => locator,
+            keyboard: { insertText: async () => {} },
+            waitForResponse: async () => ({
+                url: () => 'https://janitorai.com/api/trpc/chat.generateAlpha',
+                request: () => ({ method: () => 'POST' }),
+                json: async () => promptReply,
+            }),
+            evaluate: async (_fn, arg) => {
+                if (typeof arg?.target !== 'string') {
+                    return null;
+                }
+                const url = new URL(arg.target);
+                const route = `${arg.request?.method ?? 'GET'} ${url.pathname}`;
+                requests.push(route);
+                const reply = (body) => ({ status: 200, body: JSON.stringify(body) });
+                switch (route) {
+                    case `GET /hampter/characters/${ID}`: return reply({ character: meta });
+                    case 'GET /hampter/profiles/mine': return reply({ id: 'profile-1' });
+                    case 'GET /hampter/api-settings': return reply({ settings, proxy_configs: proxyConfigs });
+                    case 'PATCH /hampter/api-settings':
+                        Object.assign(settings, JSON.parse(arg.request.body));
+                        return reply({});
+                    case 'POST /hampter/api-settings/proxy-configs':
+                        proxyConfigs = [{ id: 'proxy-9', client_id: JSON.parse(arg.request.body).client_id }];
+                        return reply({});
+                    case 'DELETE /hampter/api-settings/proxy-configs/proxy-9':
+                        proxyConfigs = [];
+                        return reply({});
+                    case 'POST /hampter/chats': return reply({ id: 'chat-1' });
+                    case 'GET /hampter/chats/chat-1': return { status: chatStatus, body: JSON.stringify(chatReply) };
+                    case 'DELETE /hampter/chats/chat-1': return reply({});
+                    default: return reply({});
+                }
+            },
+        };
+        const browser = createJannyBrowser({
+            profileDir: '/tmp/opencode/janny-test-profile',
+            launchContext: async () => ({ pages: () => [page], newPage: async () => page, on: () => {}, close: async () => {} }),
+        });
+        try {
+            const result = await browser.fetchCard(`https://janitorai.com/characters/${ID}`).catch((error) => error);
+            return { result, requests };
+        } finally {
+            await browser.close();
+        }
+    }
+
+    const imported = await importThroughBridge();
+    assert.ok(!(imported.result instanceof Error), imported.result?.message);
+    assert.equal(imported.result.card.data.first_mes, 'First intro for {{user}}.');
+    assert.deepEqual(imported.result.card.data.alternate_greetings, ['Second intro for {{user}}.']);
+    assert.equal(imported.requests.filter((route) => route === 'GET /hampter/chats/chat-1').length, 1);
+    assert.ok(imported.requests.includes('DELETE /hampter/api-settings/proxy-configs/proxy-9'), 'the proxy preset is removed again');
+    assert.ok(imported.requests.includes('DELETE /hampter/chats/chat-1'), 'the capture chat is removed again');
+
+    // A chat and a prompt that both lack the greeting refuse the card, after the same cleanup.
+    const refused = await importThroughBridge({
+        chat: { personas: [{ name: 'Kris' }], chatMessages: [{ id: 3, is_bot: false, is_main: false, message: '.' }] },
+    });
+    assert.ok(refused.result instanceof JannyBrowserError);
+    assert.equal(refused.result.code, 'janny_private_capture_failed');
+    assert.match(refused.result.detail, /first greeting/);
+    assert.ok(refused.requests.includes('DELETE /hampter/api-settings/proxy-configs/proxy-9'));
+    assert.ok(refused.requests.includes('DELETE /hampter/chats/chat-1'));
+
+    // A chat that cannot be read is not fatal. The greeting in the prompt is used instead.
+    const fromPrompt = await importThroughBridge({
+        chatStatus: 404,
+        prompt: {
+            ...prompt,
+            messages: [prompt.messages[0], { role: 'assistant', content: 'First intro for Kris.' }, prompt.messages[1]],
+        },
+    });
+    assert.ok(!(fromPrompt.result instanceof Error), fromPrompt.result?.message);
+    assert.equal(fromPrompt.result.card.data.first_mes, 'First intro for {{user}}.');
+    assert.deepEqual(fromPrompt.result.card.data.alternate_greetings, ['Second intro for {{user}}.']);
+});

@@ -1,0 +1,1 @@
+Importing a JanitorAI card through **Import from URL** or **BotSearcher** now keeps its first greeting when the card hides its definition, so the chat opens on the first intro instead of the second, and the first intro is no longer repeated at the end of the alternate greetings.
