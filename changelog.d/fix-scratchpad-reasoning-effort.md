@@ -1,0 +1,1 @@
+**Scratchpad** now checks which reasoning levels the selected model supports on both the current connection and saved profiles, so it can skip an unsupported **None** setting and send it on models that allow it.

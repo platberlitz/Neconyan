@@ -18,11 +18,12 @@ import { buildChatProfileRequest, resolveGenerationProfile } from './profiles.js
 import { buildTextProfileRequest } from './text-request.js';
 import { prepareActiveRegex, applyActiveRegex } from './active-regex.js';
 import { cleanGeneratedText, cleanScopedTextResponse, createRawPrompt, extractMessageFromData, extractJsonFromData, normalizeContentText, removePartialStops } from '../../public/scripts/generation-format.js';
-import { createChatGenerationParameters } from '../../public/scripts/chat-provider-parameters.js';
+import { createChatGenerationParameters, preserveClaudeReasoning } from '../../public/scripts/chat-provider-parameters.js';
 import { REVERSE_PROXY_SUPPORTED_SOURCES, resolveChatReasoningEffort, resolveCustomStoppingStrings } from '../../public/scripts/chat-request-controls.js';
-import { getNativeReasoningRoute } from '../../public/scripts/chat-reasoning-capabilities.js';
+import { checkChatReasoningEffort, getNativeReasoningRoute } from '../../public/scripts/chat-reasoning-capabilities.js';
+import { normalizeReasoningEffort } from '../reasoning-effort.js';
 import { getConfigValue } from '../util.js';
-import { buildChatCompletionSamplerMetadata } from '../../public/scripts/openai-model-capabilities.js';
+import { applyClaudeModelParameterConstraints, buildChatCompletionSamplerMetadata } from '../../public/scripts/openai-model-capabilities.js';
 import { getNanoGptServiceTiers, isNanoGptPayg } from '../../public/scripts/service-tiers.js';
 import { createMacroEnvironment, speakerMacroNames } from '../macros/index.js';
 import { runLegacyProfile } from './legacy-request.js';
@@ -170,7 +171,7 @@ export async function fetchChatProfileModels({ context, material, signal, fetch:
 
 /** Execute a bound Chat Completion profile without browser globals or credential persistence. */
 export async function runChatProfile({ context, binding, messages, maxTokens, macroEnvironment,
-    ephemeralStops = [], userName = 'User', characterName = 'Character', groupNames = [],
+    ephemeralStops = [], userName = 'User', characterName = 'Character', groupNames = [], fetchReasoningModels,
     signal, fetch: fetchImpl, jobContext, modelOverride = '', overridePayload = {}, rawOptions = {}, beforeDispatch, validatePrompt, stream = false, preparedText, cfgValues, preparedMessages = false, onProviderStep, onStream, functionTools = [], generationType = 'quiet', lastAssistant = null, stepNamespace = '', captureMacroState = false, parseInlineReasoning = false, onPromptReady,
 } = {}) {
     if (!context?.directories) fail('A generation context is required.', 400);
@@ -203,7 +204,7 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
         fail('Structured request controls require a Chat Completion connection.', 409);
     }
     if (binding?.backend === 'text' || raw) {
-        const options = { context, binding, macroEnvironment, ephemeralStops, userName, characterName, groupNames, signal, fetch: fetchImpl, modelOverride, overridePayload, rawOptions, maxTokens, preparedText, cfgValues, functionTools, generationType, lastAssistant };
+        const options = { context, binding, macroEnvironment, ephemeralStops, userName, characterName, groupNames, signal, fetch: fetchImpl, fetchReasoningModels, modelOverride, overridePayload, rawOptions, maxTokens, preparedText, cfgValues, functionTools, generationType, lastAssistant };
         const key = hash({ binding, messages, maxTokens, ephemeralStops, userName, characterName, groupNames, modelOverride, overridePayload, ...(generationType !== 'quiet' ? { generationType } : {}),
             ...(stream ? { stream: true } : {}), ...(raw || Object.keys(rawOptions).length ? { rawOptions } : {}), ...(preparedText !== undefined ? { preparedText } : {}), ...(cfgValues ? { cfgValues } : {}),
             ...(preparedMessages ? { preparedMessages: true } : {}), ...(functionTools.length ? { functionTools } : {}), ...(lastAssistant !== null ? { lastAssistant } : {}), ...(stepNamespace ? { stepNamespace } : {}) });
@@ -321,7 +322,7 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
     if (prepared && captureMacroState && !macroState) fail('The saved request has lost its macro state. Recover this Roleplay job before retrying.', 409);
     if (!payload) {
         payload = await prepareChatRequest({ context, binding, messages, maxTokens, macroEnvironment, ephemeralStops,
-            userName, characterName, groupNames, signal, fetch: fetchImpl, modelOverride, overridePayload, rawOptions, functionTools, generationType, lastAssistant }, material);
+            userName, characterName, groupNames, signal, fetch: fetchImpl, fetchReasoningModels, modelOverride, overridePayload, rawOptions, functionTools, generationType, lastAssistant }, material);
         if (captureMacroState) macroState = macroEnvironment.captureState();
         if (jobContext) writeArtifact(context.directories, jobContext.job.id, preparedName, captureMacroState
             ? { payload: withoutTransport(payload), macroState } : withoutTransport(payload));
@@ -354,7 +355,7 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
 }
 
 async function prepareChatRequest({ context, binding, messages, maxTokens, macroEnvironment, ephemeralStops,
-    userName, characterName, groupNames, signal, fetch: fetchImpl, modelOverride, overridePayload, rawOptions = {}, functionTools = [], generationType = 'quiet', lastAssistant = null, captureCleanupStops }, material) {
+    userName, characterName, groupNames, signal, fetch: fetchImpl, fetchReasoningModels, modelOverride, overridePayload, rawOptions = {}, functionTools = [], generationType = 'quiet', lastAssistant = null, captureCleanupStops }, material) {
     const saved = readJsonShared(path.join(context.directories.root, 'settings.json'), {});
     const power = { ...saved.power_user, ...material?.power };
     const capturedStops = rawOptions.resolvedStoppingStrings;
@@ -370,10 +371,48 @@ async function prepareChatRequest({ context, binding, messages, maxTokens, macro
     const request = { user: { profile: { handle: context.owner }, directories: context.directories }, headers: {} };
     const catalogs = new Map();
     const getCatalog = async source => {
+        if (fetchReasoningModels && source !== material.source) return [];
         if (!catalogs.has(source)) catalogs.set(source, await fetchChatProfileModels({ context,
             material: material ?? resolveGenerationProfile(context.directories, binding), signal, fetch: fetchImpl }));
         return catalogs.get(source);
     };
+    const needsReasoningEvidence = source => fetchReasoningModels && ['nanogpt', 'openrouter', 'electronhub'].includes(source);
+    let optionalModels, generatedMetadata;
+    // Both formatter and final overrides use one attempt against the captured connection.
+    async function reasoningEvidence(source, model, effort, metadata, priorMetadata) {
+        let models = catalogs.get(source);
+        if (!model || !effort || effort === 'auto') return { models, metadata };
+        const identity = { source, model, effort };
+        if ((source === 'electronhub' && effort === 'none') || checkChatReasoningEffort(identity).forbidden) return { models, metadata };
+        const field = source === 'openrouter' ? 'reasoning' : 'reasoning_efforts';
+        const project = declaration => {
+            const matching = metadata?.source === source && metadata.model === model;
+            return { ...(matching ? metadata : { source, model }), [field]: declaration[field] };
+        };
+        if (source !== 'electronhub') {
+            for (const candidate of [overridePayload.model_sampler_metadata, metadata, priorMetadata]) {
+                const decision = checkChatReasoningEffort({ ...identity, metadata: candidate });
+                if (decision.known || decision.forbidden) return { models, metadata: project(candidate) };
+            }
+        }
+        if (!models && material.source === source) {
+            if (optionalModels === undefined) {
+                try {
+                    optionalModels = await fetchReasoningModels({ context, material, signal, fetch: fetchImpl }) ?? [];
+                } catch {
+                    optionalModels = [];
+                }
+                signal?.throwIfAborted();
+            }
+            models = optionalModels;
+        }
+        models ??= [];
+        const record = models.find(item => item?.id === model);
+        if (source !== 'electronhub' && record && Object.hasOwn(record, field)) {
+            metadata = project(buildChatCompletionSamplerMetadata(source, model, { [field]: record[field] }));
+        }
+        return { models, metadata };
+    }
     const serviceTier = (settings, model, catalog) => {
         const tier = settings.nanogpt_service_tier;
         if (!tier || !['flex', 'priority'].includes(tier)) return tier || undefined;
@@ -386,9 +425,17 @@ async function prepareChatRequest({ context, binding, messages, maxTokens, macro
     const generate = async (settings, model, _type, input) => {
         const source = settings.chat_completion_source;
         const needsCatalog = source === 'electronhub' || (source === 'nanogpt' && ['flex', 'priority'].includes(settings.nanogpt_service_tier));
-        const catalog = needsCatalog ? await getCatalog(source) : undefined;
+        let catalog = needsCatalog ? await getCatalog(source) : undefined;
         const record = catalog?.find(item => item.id === model);
-        const metadata = settings.model_sampler_metadata || (record ? buildChatCompletionSamplerMetadata(source, model, record) : undefined);
+        let metadata = settings.model_sampler_metadata || (record ? buildChatCompletionSamplerMetadata(source, model, record) : undefined);
+        if (needsReasoningEvidence(source)) {
+            // A late tier override needs a strict lookup too. Reuse it for reasoning without changing sampler selection.
+            if (source === 'nanogpt' && ['flex', 'priority'].includes(overridePayload.service_tier)) await getCatalog(source);
+            const effort = normalizeReasoningEffort(Object.hasOwn(overridePayload, 'reasoning_effort') ? overridePayload.reasoning_effort : settings.reasoning_effort);
+            ({ models: catalog, metadata } = await reasoningEvidence(source, model, effort, metadata, material.active.model_sampler_metadata));
+            generatedMetadata = metadata;
+            settings = { ...settings, reasoning_effort: effort && effort !== 'auto' ? effort : undefined };
+        }
         return createChatGenerationParameters(generationType === 'quiet' ? settings : { ...settings, n: 1 }, model, generationType, input, {
             getReasoningRoute: () => getNativeReasoningRoute(settings, { googleApiVersion: source === 'makersuite' ? getConfigValue('gemini.apiVersion', 'v1beta') : undefined }),
             appendReasoning: value => value, // Native main prompts already contain the saved reasoning instruction.
@@ -429,6 +476,22 @@ async function prepareChatRequest({ context, binding, messages, maxTokens, macro
     }
     if (payload.chat_completion_source === 'nanogpt' && ['flex', 'priority'].includes(payload.service_tier)) {
         payload.service_tier = serviceTier({ ...payload, nanogpt_service_tier: payload.service_tier }, payload.model, await getCatalog('nanogpt'));
+    }
+    const source = payload.chat_completion_source;
+    if (needsReasoningEvidence(source) && Object.hasOwn(payload, 'reasoning_effort')) {
+        const { model } = payload;
+        const effort = normalizeReasoningEffort(payload.reasoning_effort);
+        const { models, metadata } = await reasoningEvidence(source, model, effort, payload.model_sampler_metadata, generatedMetadata);
+        if (metadata) payload.model_sampler_metadata = metadata;
+        const route = getNativeReasoningRoute(payload);
+        const decision = checkChatReasoningEffort({ source, model, metadata, route, effort });
+        // A deliberate invalid rung belongs to the backend's structured validation.
+        const explicitInvalid = effort !== 'none' && !decision.supported && Object.hasOwn(overridePayload, 'reasoning_effort');
+        const resolved = explicitInvalid ? effort : resolveChatReasoningEffort({ ...payload, reasoning_effort: effort }, model, models, metadata, route);
+        const constrained = applyClaudeModelParameterConstraints({ model, reasoning_effort: resolved },
+            { preserveReasoning: explicitInvalid || preserveClaudeReasoning(source, model, metadata, route) });
+        if (effort !== 'auto' && constrained.reasoning_effort) payload.reasoning_effort = constrained.reasoning_effort;
+        else delete payload.reasoning_effort;
     }
     return payload;
 }
