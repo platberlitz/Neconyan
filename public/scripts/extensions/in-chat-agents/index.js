@@ -196,15 +196,7 @@ let templateBrowserSearchValue = '';
 let templateBrowserSelectedCategory = '';
 let templateBrowserOpening = false;
 let templateLibraryRefresh = null;
-let libraryFilterBarInsetFrame = 0;
-let libraryFilterBarObserver = null;
-const LIBRARY_FILTER_BAR_INSET_PROPERTY = '--ica--library-filter-inset';
-/**
- * Visible gap between the workspace tab row and the filter bar while the list scrolls under it.
- * The tab row's box ends 6px above the sticky nav's outer edge (5px padding plus its border),
- * so 8px here reads as the 14px gap the layout uses between the tabs and the panel.
- */
-const LIBRARY_FILTER_BAR_GAP = 8;
+const workspaceViewScroll = new Map(); // page scroll per workspace view, this session only
 const AGENT_WORKSPACE_VIEWS = ['manage', 'library', 'connections'];
 const AGENT_WORKSPACE_VIEW_STORAGE_KEY = 'ica--workspace-view';
 const TARO_GUIDE_STORAGE_KEY = 'ica--taro-guide';
@@ -475,6 +467,11 @@ function setAgentWorkspaceView(view = 'manage', { focus = false } = {}) {
         return;
     }
 
+    // Read the place being left before any panel changes, which would clamp it.
+    const previousView = settingsRoot.dataset.workspaceView;
+    const scroller = previousView !== nextView ? settingsRoot.closest('.sb-shell-panel-scroller') : null;
+    if (scroller) workspaceViewScroll.set(previousView, scroller.scrollTop);
+
     settingsRoot.dataset.workspaceView = nextView;
     const workspaceSelect = settingsRoot.querySelector('#ica--workspaceSelect');
     if (workspaceSelect && 'value' in workspaceSelect) workspaceSelect.value = nextView;
@@ -487,7 +484,6 @@ function setAgentWorkspaceView(view = 'manage', { focus = false } = {}) {
     settingsRoot.querySelectorAll('[data-ica-view]').forEach(panel => {
         panel.hidden = panel.dataset.icaView !== nextView;
     });
-    scheduleLibraryFilterBarInset();
     const overviewBar = settingsRoot.querySelector('.ica--overview');
     if (overviewBar instanceof HTMLElement) {
         overviewBar.hidden = nextView !== 'manage';
@@ -496,6 +492,9 @@ function setAgentWorkspaceView(view = 'manage', { focus = false } = {}) {
     if (nextView === 'library') {
         void renderTemplateLibraryPanel();
     }
+
+    // Last, so the target panel is shown and the Library list is rebuilt; all of one task.
+    if (scroller) scroller.scrollTop = workspaceViewScroll.get(nextView) ?? 0;
 
     try {
         agentUiPreferences.setItem(AGENT_WORKSPACE_VIEW_STORAGE_KEY, nextView);
@@ -6056,17 +6055,18 @@ async function renderTemplateLibraryPanel({ force = false } = {}) {
     const categoryOrder = getTemplateBrowserCategoryOrder(visibleTemplates);
     let selectedCategory = categoryOrder.includes(templateBrowserSelectedCategory) ? templateBrowserSelectedCategory : '';
     const filterBar = $(`
-        <aside class="ica--template-filter-bar" aria-label="Template filters">
+        <aside class="ica--template-filter-bar ica--manage-nav" aria-label="Template filters">
             <input type="text" class="text_pole ica--template-search" aria-label="Search templates" placeholder="Search templates…" value="${escapeHtml(templateBrowserSearchValue)}" />
-            <div class="ica--template-pill-row" aria-label="Template categories"></div>
+            <div class="ica--template-pill-row ica--agent-tabs" aria-label="Template categories"></div>
         </aside>
     `);
     const pillRow = filterBar.find('.ica--template-pill-row');
     const templateResults = $('<div class="ica--template-results"></div>');
     const allPill = $(`
-        <button type="button" class="ica--template-pill is-active" data-category="">
+        <button type="button" class="ica--template-pill ica--agent-tab is-active" data-category="">
+            <i class="fa-solid fa-layer-group fa-fw" aria-hidden="true"></i>
             <span>All</span>
-            <span class="ica--template-pill-count">0</span>
+            <span class="ica--agent-tab-count">0</span>
         </button>
     `);
     pillRow.append(allPill);
@@ -6074,10 +6074,10 @@ async function renderTemplateLibraryPanel({ force = false } = {}) {
     for (const category of categoryOrder) {
         const catInfo = AGENT_CATEGORIES[category] || AGENT_CATEGORIES.custom;
         pillRow.append(`
-            <button type="button" class="ica--template-pill" data-category="${escapeHtml(category)}">
-                <i class="fa-solid ${catInfo.icon}"></i>
+            <button type="button" class="ica--template-pill ica--agent-tab" data-category="${escapeHtml(category)}">
+                <i class="fa-solid ${catInfo.icon} fa-fw" aria-hidden="true"></i>
                 <span>${escapeHtml(getTemplateCategoryLabel(category))}</span>
-                <span class="ica--template-pill-count">0</span>
+                <span class="ica--agent-tab-count">0</span>
             </button>
         `);
     }
@@ -6145,7 +6145,7 @@ async function renderTemplateLibraryPanel({ force = false } = {}) {
             const count = category ? countsByCategory.get(category) ?? 0 : searchedTemplates.length;
             $(this).toggleClass('is-active', category === selectedCategory);
             $(this).attr('aria-pressed', String(category === selectedCategory));
-            $(this).find('.ica--template-pill-count').text(count);
+            $(this).find('.ica--agent-tab-count').text(count);
         });
     }
 
@@ -6221,7 +6221,7 @@ async function renderTemplateLibraryPanel({ force = false } = {}) {
             empty.find('button').on('click', () => {
                 selectedCategory = '';
                 filterBar.find('.ica--template-search').val('');
-                renderTemplateResults();
+                showFilteredTemplates();
             });
             templateResults.append(empty);
             return;
@@ -6237,11 +6237,24 @@ async function renderTemplateLibraryPanel({ force = false } = {}) {
         }
     }
 
-    const renderTemplateResultsDebounced = debounce(renderTemplateResults, debounce_timeout.short);
+    // The page is the only scroller, so a shorter list can leave the reader far below its first card.
+    function showFilteredTemplates() {
+        renderTemplateResults();
+        const results = templateResults[0];
+        // A search can still be pending when the user leaves the Library; leave the other tab alone.
+        if (!results.getClientRects().length) return;
+        const scroller = results.closest('.sb-shell-panel-scroller');
+        const nav = scroller?.querySelector('.ica--workspace-nav');
+        if (!nav) return;
+        const hidden = results.getBoundingClientRect().top - nav.getBoundingClientRect().bottom - 8; // the filter column's gap
+        if (hidden < 0) scroller.scrollTop += hidden;
+    }
+
+    const renderTemplateResultsDebounced = debounce(showFilteredTemplates, debounce_timeout.short);
     filterBar.find('.ica--template-search').on('input', renderTemplateResultsDebounced);
     pillRow.on('click', '.ica--template-pill', function () {
         selectedCategory = $(this).attr('data-category') || '';
-        renderTemplateResults();
+        showFilteredTemplates();
     });
 
     const layout = $('<div class="ica--library-layout"></div>');
@@ -6258,49 +6271,6 @@ async function renderTemplateLibraryPanel({ force = false } = {}) {
         }
     };
     renderTemplateResults();
-    scheduleLibraryFilterBarInset();
-}
-
-/**
- * Keeps the Library filter bar below the sticky workspace tabs on desktop.
- *
- * The filter bar is sticky inside the template list, which is its own scroll box. The list
- * itself scrolls up under the sticky workspace tab row, so a plain sticky offset cannot
- * place the bar below those tabs. This measures the overlap and offsets the bar only while
- * the list top edge sits above the tab row, so the un-scrolled layout stays untouched.
- */
-function syncLibraryFilterBarInset() {
-    libraryFilterBarInsetFrame = 0;
-    const settingsRoot = document.getElementById('ica--settings');
-    const nav = settingsRoot?.querySelector('.ica--workspace-nav');
-    const browser = settingsRoot?.querySelector('.ica--template-browser');
-    const filterBar = browser?.querySelector('.ica--template-filter-bar');
-    if (!(nav instanceof HTMLElement) || !(browser instanceof HTMLElement) || !(filterBar instanceof HTMLElement)) {
-        return;
-    }
-    // Narrow layouts scroll the bar with the list, and a hidden panel has no geometry to measure.
-    let inset = '';
-    if (getComputedStyle(filterBar).position === 'sticky' && browser.getBoundingClientRect().height !== 0) {
-        // A sticky child is offset from the list's content box, below its padding.
-        const browserTop = browser.getBoundingClientRect().top + browser.clientTop + (parseFloat(getComputedStyle(browser).paddingTop) || 0);
-        const overlap = nav.getBoundingClientRect().bottom + LIBRARY_FILTER_BAR_GAP - browserTop;
-        inset = `${Math.max(0, overlap).toFixed(1)}px`;
-        if (inset === '0.0px') inset = '';
-    }
-    const current = filterBar.style.getPropertyValue(LIBRARY_FILTER_BAR_INSET_PROPERTY);
-    if (inset === '0.0px') inset = '';
-    if (inset === current) return;
-    if (inset) {
-        filterBar.style.setProperty(LIBRARY_FILTER_BAR_INSET_PROPERTY, inset);
-    } else {
-        filterBar.style.removeProperty(LIBRARY_FILTER_BAR_INSET_PROPERTY);
-    }
-}
-
-function scheduleLibraryFilterBarInset() {
-    if (!libraryFilterBarInsetFrame) {
-        libraryFilterBarInsetFrame = requestAnimationFrame(syncLibraryFilterBarInset);
-    }
 }
 
 /**
@@ -7854,22 +7824,14 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
             // Use the management view when account storage is unavailable.
         }
 
-        const libraryScroller = settingsRoot.closest('.sb-shell-panel-scroller');
-        if (libraryScroller) {
-            libraryScroller.addEventListener('scroll', scheduleLibraryFilterBarInset, { passive: true });
-        }
-        window.addEventListener('resize', scheduleLibraryFilterBarInset, { passive: true });
-        // The panel can open onto an already scrolled workspace, which fires no scroll event, and a
-        // banner or layout change above the Library can move the list without one either. The settings
-        // markup can be rebuilt, so an earlier observer is replaced rather than left watching old nodes.
-        libraryFilterBarObserver?.disconnect();
-        libraryFilterBarObserver = null;
-        if (typeof ResizeObserver !== 'undefined') {
-            libraryFilterBarObserver = new ResizeObserver(scheduleLibraryFilterBarInset);
-            for (const selector of ['#ica--libraryMount', '.ica--workspace-nav', '.ica--workspace-main']) {
-                const observed = settingsRoot.querySelector(selector);
-                if (observed) libraryFilterBarObserver.observe(observed);
-            }
+        // The Library filter column sticks below the sticky workspace tabs. Their height changes with Compact
+        // Mode, wrapped labels and translations, so CSS reads it from a property kept in step here.
+        const workspaceNav = settingsRoot.querySelector('.ica--workspace-nav');
+        if (workspaceNav instanceof HTMLElement && typeof ResizeObserver !== 'undefined') {
+            new ResizeObserver(() => {
+                // A hidden panel measures 0; keep the last real height for when it comes back.
+                if (workspaceNav.offsetHeight > 0) settingsRoot.style.setProperty('--ica--workspace-nav-height', `${workspaceNav.offsetHeight}px`);
+            }).observe(workspaceNav);
         }
         settingsRoot.querySelector('#ica--workspaceSelect')?.addEventListener('change', event => setAgentWorkspaceView(event.target.value));
         settingsRoot.querySelectorAll('[data-workspace-view]').forEach(tab => {
@@ -7909,7 +7871,7 @@ registerSettingsSetupTask('in-chat-agents first start', new Promise(resolve => {
             event.preventDefault();
             const nextTab = tabs[nextIndex];
             setAgentWorkspaceView(nextTab.dataset.workspaceView);
-            nextTab.focus();
+            nextTab.focus({ preventScroll: true });
         });
         settingsRoot.addEventListener('sb:reveal-search-target', event => {
             const target = event.detail?.target;

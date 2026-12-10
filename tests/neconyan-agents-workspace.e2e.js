@@ -629,12 +629,12 @@ test.describe('Agents navigation with an open chat', () => {
                         await expect(page.locator('#ica--settings .ica--overview')).toBeVisible();
                         await expect(page.locator('#ica--agentTabs')).toBeVisible();
                         if (width <= 1100) {
-                            const filters = page.locator('.ica--agent-tab');
+                            const filters = page.locator('#ica--agentTabs .ica--agent-tab');
                             const first = await filters.first().boundingBox();
                             const second = await filters.nth(1).boundingBox();
                             expect(Math.abs(second.y - first.y)).toBeLessThanOrEqual(8);
                         } else {
-                            const filters = page.locator('.ica--agent-tab');
+                            const filters = page.locator('#ica--agentTabs .ica--agent-tab');
                             const first = await filters.first().boundingBox();
                             const last = await filters.last().boundingBox();
                             expect(last.y).toBeGreaterThan(first.y + first.height);
@@ -860,10 +860,10 @@ for (const width of [1280, 393]) {
             expect(paints.barImage).toBe('none');
             // A see-through bar is only safe while no card scrolls underneath it.
             const cardsUnderBar = await page.evaluate(async () => {
-                const browser = document.querySelector('.ica--template-browser');
+                const scroller = document.querySelector('#sb-shell-panel-left-agents .sb-shell-panel-scroller');
                 let count = 0;
                 for (const top of [0, 300, Number.MAX_SAFE_INTEGER]) {
-                    browser.scrollTop = top;
+                    scroller.scrollTop = top;
                     await new Promise(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)));
                     const bar = document.querySelector('.ica--template-filter-bar').getBoundingClientRect();
                     for (const card of document.querySelectorAll('.ica--template-card')) {
@@ -874,6 +874,7 @@ for (const width of [1280, 393]) {
                 return count;
             });
             expect(cardsUnderBar).toBe(0);
+            expect(await page.locator('.ica--template-browser').evaluate(element => getComputedStyle(element).overflowY)).toBe('visible');
         });
     });
 }
@@ -894,21 +895,21 @@ async function libraryFilterBarGeometry(page) {
             searchWidth: search.width,
             searchHitSelf: !!hit && hit.closest('.ica--template-search') !== null,
             barPosition: getComputedStyle(bar).position,
-            inset: bar.style.getPropertyValue('--ica--library-filter-inset'),
+            barBottom: rect('#ica--settings .ica--template-filter-bar').bottom,
+            innerHeight: window.innerHeight,
         };
     });
 }
 
-async function scrollLibrary(page, list, panel) {
-    await page.evaluate(([list, panel]) => {
-        const clamp = (element, value) => value === 'end' ? element.scrollHeight - element.clientHeight : value;
-        document.querySelector('#ica--settings .ica--template-browser').scrollTop = clamp(document.querySelector('#ica--settings .ica--template-browser'), list);
-        document.querySelector('#sb-shell-panel-left-agents .sb-shell-panel-scroller').scrollTop = clamp(document.querySelector('#sb-shell-panel-left-agents .sb-shell-panel-scroller'), panel);
-    }, [list, panel]);
+async function scrollLibrary(page, position) {
+    await page.evaluate(position => {
+        const scroller = document.querySelector('#sb-shell-panel-left-agents .sb-shell-panel-scroller');
+        scroller.scrollTop = position === 'end' ? scroller.scrollHeight - scroller.clientHeight : position;
+    }, position);
 }
 
-// The offset is applied on the animation frame after the scroll or resize event, so wait until the
-// bar stops moving instead of trusting a fixed number of frames.
+// The bar's position can still change a frame after a layout change, so wait until it stops moving
+// instead of trusting a fixed number of frames.
 async function settleLibraryFilterBar(page) {
     await expect.poll(() => page.evaluate(async () => {
         const read = () => Math.round(document.querySelector('#ica--settings .ica--template-filter-bar').getBoundingClientRect().top * 10) / 10;
@@ -945,41 +946,39 @@ for (const compact of [false, true]) {
 
         test('the search box stays below the sticky workspace tabs', async ({ page }, info) => {
             await openAgents(page);
+            const lastLabel = page.locator('#ica--settings .ica--workspace-tab span').last();
+            let originalLabel = null;
             try {
                 await setCompactMode(page, compact);
                 await page.locator('#ica--settings .ica--workspace-tab[data-workspace-view="library"]').click();
                 await expect(page.locator('#ica--settings .ica--template-search')).toBeVisible();
                 for (const viewport of [{ width: 1101, height: 900 }, { width: 1280, height: 900 }, { width: 1600, height: 900 }, { width: 1280, height: 700 }]) {
                     await page.setViewportSize(viewport);
-                    await scrollLibrary(page, 0, 0);
+                    await scrollLibrary(page, 0);
                     await settleLibraryFilterBar(page);
                     const resting = await expectLibrarySearchBelowTabs(page);
                     expect(resting.barTop).toBeGreaterThan(resting.tabsBottom);
 
-                    // Scrolling only the template list leaves the resting layout alone.
-                    await scrollLibrary(page, 420, 0);
-                    await settleLibraryFilterBar(page);
-                    expect((await expectLibrarySearchBelowTabs(page)).barTop).toBeCloseTo(resting.barTop, 0);
-
-                    // Wheel scrolling carries on into the workspace panel once the list reaches its end.
-                    for (const [list, panel] of [[420, 200], [420, 'end'], ['end', 'end'], [420, 120], ['end', 'end']]) {
-                        await scrollLibrary(page, list, panel);
+                    // The page is the only scroller: the bar sticks below the tab row wherever it is, even at the end.
+                    for (const position of [420, 1500, 'end', 420, 'end']) {
+                        await scrollLibrary(page, position);
                         await settleLibraryFilterBar(page);
-                        await expectLibrarySearchBelowTabs(page);
+                        const stuck = await expectLibrarySearchBelowTabs(page);
+                        expect(stuck.barTop).toBeGreaterThanOrEqual(stuck.tabsBottom);
+                        expect(stuck.barBottom).toBeLessThanOrEqual(stuck.innerHeight);
                     }
                     await capture(page, info, `library-scrolled-${viewport.width}x${viewport.height}`);
 
                     // Scrolling back up restores the resting position exactly.
-                    await scrollLibrary(page, 0, 0);
+                    await scrollLibrary(page, 0);
                     await settleLibraryFilterBar(page);
                     const restored = await expectLibrarySearchBelowTabs(page);
                     expect(restored.barTop).toBeCloseTo(resting.barTop, 0);
                     expect(restored.searchTop).toBeCloseTo(resting.searchTop, 0);
-                    expect(restored.inset).toBe('');
                 }
 
                 // Switching Compact Mode while the panel is scrolled changes the tab row height without a scroll event.
-                await scrollLibrary(page, 420, 'end');
+                await scrollLibrary(page, 'end');
                 await setCompactMode(page, !compact);
                 await settleLibraryFilterBar(page);
                 await expectLibrarySearchBelowTabs(page);
@@ -987,15 +986,292 @@ for (const compact of [false, true]) {
                 await settleLibraryFilterBar(page);
                 await expectLibrarySearchBelowTabs(page);
 
-                // At narrow widths the bar scrolls away with the list and carries no offset.
+                // A wrapped tab row (a long translation) is taller than the row the sticky offset started from.
+                // The page stays scrolled to the end, so only the height observer can move the bar.
+                const navHeight = () => page.locator('#ica--settings .ica--workspace-nav').evaluate(element => element.getBoundingClientRect().height);
+                const heightBefore = await navHeight();
+                originalLabel = await lastLabel.textContent();
+                await lastLabel.evaluate(element => { element.textContent = 'A very long translated label that cannot fit on the one line of the workspace tabs and so wraps the row onto a second line of tabs'; });
+                await expect.poll(navHeight, { message: 'the tab row did not wrap' }).toBeGreaterThan(heightBefore);
+                await settleLibraryFilterBar(page);
+                await expectLibrarySearchBelowTabs(page);
+                await expect.poll(() => page.evaluate(() => {
+                    const nav = document.querySelector('#ica--settings .ica--workspace-nav').getBoundingClientRect();
+                    return document.querySelector('#ica--settings .ica--template-filter-bar').getBoundingClientRect().top - nav.bottom;
+                }), { message: 'the filter bar sits under the wrapped tab row' }).toBeGreaterThanOrEqual(0);
+                await lastLabel.evaluate((element, text) => { element.textContent = text; }, originalLabel);
+                originalLabel = null;
+                await settleLibraryFilterBar(page);
+
+                // At narrow widths the bar scrolls away with the page.
                 await page.setViewportSize({ width: 1000, height: 900 });
-                await scrollLibrary(page, 420, 'end');
+                await scrollLibrary(page, 'end');
                 await settleLibraryFilterBar(page);
                 const narrow = await libraryFilterBarGeometry(page);
                 expect(narrow.barPosition).toBe('static');
-                expect(narrow.inset).toBe('');
             } finally {
+                if (originalLabel !== null) await lastLabel.evaluate((element, text) => { element.textContent = text; }, originalLabel);
                 await setCompactMode(page, false);
+            }
+        });
+    });
+}
+
+const PAGE_SCROLLER = '#sb-shell-panel-left-agents .sb-shell-panel-scroller';
+
+async function openLibraryTab(page) {
+    await page.locator('#ica--workspaceNav .ica--workspace-tab[data-workspace-view="library"]').click();
+    await expect(page.locator('.ica--template-card').first()).toBeVisible();
+}
+
+const scrollPage = (page, value) => page.evaluate(([selector, top]) => {
+    const scroller = document.querySelector(selector);
+    scroller.scrollTop = top;
+    return scroller.scrollTop;
+}, [PAGE_SCROLLER, value]);
+const readScroll = page => page.evaluate(selector => document.querySelector(selector).scrollTop, PAGE_SCROLLER);
+const navBottom = page => page.evaluate(() => document.querySelector('#ica--settings .ica--workspace-nav').getBoundingClientRect().bottom);
+
+for (const width of [1280, 393]) {
+    test.describe(`Library single scroller at ${width}px`, () => {
+        test.use({ viewport: { width, height: width === 393 ? 852 : 900 }, isMobile: width === 393, hasTouch: width === 393 });
+
+        test('the page is the only vertical scroller', async ({ page }) => {
+            await openAgents(page);
+            await openLibraryTab(page);
+            const report = await page.evaluate(selector => {
+                const scroller = document.querySelector(selector);
+                const bar = document.querySelector('#ica--settings .ica--template-filter-bar');
+                const blocking = [];
+                for (let node = bar; node && node !== scroller; node = node.parentElement) {
+                    if (getComputedStyle(node).overflowY !== 'visible') blocking.push(node.className || node.id || node.tagName);
+                }
+                const scrolling = [...document.querySelectorAll('#ica--panel-library, #ica--panel-library *')]
+                    .filter(element => ['auto', 'scroll'].includes(getComputedStyle(element).overflowY) && element.scrollHeight > element.clientHeight + 1)
+                    .map(element => element.className || element.id);
+                return { blocking, scrolling, range: scroller.scrollHeight - scroller.clientHeight, overflowX: document.documentElement.scrollWidth - window.innerWidth };
+            }, PAGE_SCROLLER);
+            expect(report.blocking).toEqual([]);
+            expect(report.scrolling).toEqual([]);
+            // An empty or failed Library cannot pass: the real list makes the page long.
+            expect(report.range).toBeGreaterThan(3000);
+            if (width === 393) expect(report.overflowX).toBeLessThanOrEqual(0);
+        });
+
+        test('filtering from far down brings the first result back into view', async ({ page }) => {
+            await openAgents(page);
+            await openLibraryTab(page);
+            const firstCardVisible = async () => {
+                const card = await page.locator('.ica--template-card').first().evaluate(element => {
+                    const box = element.getBoundingClientRect();
+                    return { top: box.top, innerHeight: window.innerHeight };
+                });
+                expect(card.top).toBeGreaterThanOrEqual(await navBottom(page));
+                expect(card.top).toBeLessThan(card.innerHeight);
+            };
+            await scrollPage(page, 3000);
+            await page.locator('.ica--template-pill[data-category="tracker"]').click();
+            await expect(page.locator('.ica--template-pill[data-category="tracker"]')).toHaveAttribute('aria-pressed', 'true');
+            if (width === 1280) {
+                const top = await page.locator('.ica--template-results').evaluate(element => element.getBoundingClientRect().top);
+                const bottom = await navBottom(page);
+                expect(top).toBeGreaterThanOrEqual(bottom);
+                expect(top).toBeLessThan(bottom + 40);
+            } else {
+                await firstCardVisible();
+            }
+            await page.locator('.ica--template-pill[data-category=""]').click();
+            await scrollPage(page, 3000);
+            const name = await page.locator('.ica--template-card .ica--template-card-name').last().evaluate(element => element.firstChild.textContent.trim());
+            await searchAgentTemplates(page, name);
+            await firstCardVisible();
+        });
+
+        test('adding an agent from far down keeps the scroll place', async ({ page }) => {
+            await openAgents(page);
+            await openLibraryTab(page);
+            const requestHeaders = await headers(page);
+            const placed = await scrollPage(page, 3000);
+            const added = await page.evaluateHandle(() => [...document.querySelectorAll('.ica--template-card:not(.ica--template-card--added) .ica--template-add')]
+                .find(button => { const box = button.getBoundingClientRect(); return box.top > 200 && box.bottom < window.innerHeight; }));
+            const button = added.asElement();
+            expect(button).not.toBeNull();
+            const card = await button.evaluateHandle(element => element.closest('.ica--template-card'));
+            const templateId = await card.evaluate(element => element.dataset.id);
+            const saved = page.waitForResponse(response => response.url().endsWith('/api/in-chat-agents/save') && response.request().postDataJSON()?.sourceTemplateId === templateId);
+            await button.click();
+            const response = await saved;
+            try {
+                expect(response.ok()).toBe(true);
+                await expect(page.locator(`.ica--template-card[data-id="${templateId}"]`)).toHaveClass(/ica--template-card--added/);
+                await page.waitForTimeout(300);
+                expect(Math.abs(await readScroll(page) - placed)).toBeLessThanOrEqual(2);
+            } finally {
+                await page.request.post('/api/in-chat-agents/delete', { headers: requestHeaders, data: { id: response.request().postDataJSON().id } });
+            }
+        });
+    });
+}
+
+test.describe('Agents tabs remember their scroll place', () => {
+    test.use({ viewport: { width: 1280, height: 900 } });
+    // A Playwright click first scrolls the page to the tab, which would move the very place being remembered.
+    const tab = (page, view) => ({ click: () => page.locator(`#ica--workspaceNav .ica--workspace-tab[data-workspace-view="${view}"]`).evaluate(element => element.click()) });
+    const openLibrary = async page => {
+        await tab(page, 'library').click();
+        await expect(page.locator('.ica--template-card').first()).toBeVisible();
+    };
+
+    test('each view keeps its own place by click and by arrow key', async ({ page }) => {
+        await openAgents(page);
+        await openLibrary(page);
+        await scrollPage(page, 3000);
+        await tab(page, 'connections').click();
+        await expect(page.locator('[data-ica-view="connections"]')).toBeVisible();
+        expect(await readScroll(page)).toBe(0);
+        await tab(page, 'library').click();
+        await expect.poll(async () => Math.abs(await readScroll(page) - 3000)).toBeLessThanOrEqual(2);
+
+        // My agents keeps a place of its own, whatever its height lets it reach.
+        await tab(page, 'manage').click();
+        const reached = await scrollPage(page, 400);
+        await tab(page, 'library').click();
+        await expect.poll(async () => Math.abs(await readScroll(page) - 3000)).toBeLessThanOrEqual(2);
+        await tab(page, 'manage').click();
+        await expect.poll(async () => Math.abs(await readScroll(page) - reached)).toBeLessThanOrEqual(2);
+
+        // The same switch with the arrow keys. Keyboard presses go to the focused tab without scrolling first.
+        await tab(page, 'library').click();
+        await page.locator('#ica--workspaceNav .ica--workspace-tab[data-workspace-view="library"]').focus({ preventScroll: true });
+        await scrollPage(page, 3000);
+        await page.keyboard.press('ArrowRight');
+        await expect(page.locator('[data-ica-view="connections"]')).toBeVisible();
+        expect(await readScroll(page)).toBe(0);
+        await page.keyboard.press('ArrowLeft');
+        await expect(page.locator('[data-ica-view="library"]')).toBeVisible();
+        await expect.poll(async () => Math.abs(await readScroll(page) - 3000)).toBeLessThanOrEqual(2);
+    });
+
+    test('a Library search still pending does not move the tab the user went to', async ({ page }) => {
+        await openAgents(page);
+        const template = JSON.parse(readFileSync(new URL('../public/scripts/extensions/in-chat-agents/templates/knowledge-guard.json', import.meta.url)));
+        const agents = Array.from({ length: 12 }, (_, index) => ({
+            ...template, id: `scroll-memory-${index}`, sourceTemplateId: '',
+            name: `Scroll memory ${String(index).padStart(2, '0')}`, enabled: false,
+        }));
+        const requestHeaders = await headers(page);
+        try {
+            for (const agent of agents) expect((await page.request.post('/api/in-chat-agents/save', { headers: requestHeaders, data: agent })).ok()).toBe(true);
+            await openAgents(page);
+            await tab(page, 'manage').click();
+            await page.locator('#ica--agentTabs [data-tab="all"]').click();
+            const start = await scrollPage(page, 400);
+            expect(start).toBeGreaterThanOrEqual(300);
+            await openLibrary(page);
+            await scrollPage(page, 3000);
+            const text = 'tracker';
+            await page.evaluate(([value, selector]) => {
+                const input = document.querySelector('#ica--settings .ica--template-search');
+                input.value = value;
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+                document.querySelector(selector).click();
+            }, [text, '#ica--workspaceNav .ica--workspace-tab[data-workspace-view="manage"]']);
+            await expect(page.locator('.ica--template-browser')).not.toHaveAttribute('data-rendered-search', text);
+            await expect(page.locator('.ica--template-browser')).toHaveAttribute('data-rendered-search', text);
+            expect(Math.abs(await readScroll(page) - start)).toBeLessThanOrEqual(2);
+        } finally {
+            for (const agent of agents) await page.request.post('/api/in-chat-agents/delete', { headers: requestHeaders, data: { id: agent.id } });
+        }
+    });
+});
+
+const PARITY_STYLE = ['color', 'backgroundColor', 'borderTopColor', 'borderRightColor', 'borderBottomColor', 'borderLeftColor', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth', 'borderTopStyle',
+    'borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomLeftRadius', 'borderBottomRightRadius', 'opacity', 'fontSize', 'fontWeight', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'minHeight', 'boxShadow'];
+
+const measureRow = (page, selector, focused) => page.locator(selector).first().evaluate((element, [names, withOutline]) => {
+    const style = getComputedStyle(element);
+    const box = element.getBoundingClientRect();
+    const row = element.parentElement.getBoundingClientRect();
+    const label = element.querySelector('i + span, span');
+    const result = Object.fromEntries(names.map(name => [name, style[name]]));
+    result.height = Math.round(box.height * 10) / 10;
+    // The label's distance from its own row edge. Phone rows are sideways rails, so there a row sits at its own place along the rail.
+    result.labelLeft = Math.round((label.getBoundingClientRect().left - box.left) * 10) / 10;
+    if (window.innerWidth > 1100) result.rowInset = Math.round((box.left - row.left) * 10) / 10;
+    if (withOutline) Object.assign(result, { outlineStyle: style.outlineStyle, outlineWidth: style.outlineWidth, outlineColor: style.outlineColor, outlineOffset: style.outlineOffset });
+    return result;
+}, [PARITY_STYLE, focused]);
+
+for (const width of [1280, 393]) {
+    test.describe(`Library controls match My agents at ${width}px`, () => {
+        test.use({ viewport: { width, height: width === 393 ? 852 : 900 }, isMobile: width === 393, hasTouch: width === 393 });
+
+        test('filter rows look and size like My agents rows in every state', async ({ page }) => {
+            await openAgents(page);
+            await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important; animation: none !important; }' });
+            const states = {};
+            const sample = async (name, selector) => {
+                const control = page.locator(selector).first();
+                await control.scrollIntoViewIfNeeded();
+                await page.mouse.move(0, 0);
+                const rest = await measureRow(page, selector, false);
+                await control.hover();
+                const hover = await measureRow(page, selector, false);
+                await page.mouse.move(0, 0);
+                await control.focus();
+                await page.keyboard.press('Shift');
+                const focus = await measureRow(page, selector, true);
+                await control.blur();
+                states[name] = { rest, hover, focus };
+            };
+            await page.locator('#ica--workspaceNav .ica--workspace-tab[data-workspace-view="manage"]').click();
+            await sample('tab', '#ica--agentTabs .ica--agent-tab[aria-selected="false"]');
+            await sample('tabSelected', '#ica--agentTabs .ica--agent-tab[aria-selected="true"]');
+            await openLibraryTab(page);
+            await sample('pill', '.ica--template-pill[aria-pressed="false"]');
+            await sample('pillSelected', '.ica--template-pill[aria-pressed="true"]');
+            expect(states.pill).toEqual(states.tab);
+            expect(states.pillSelected).toEqual(states.tabSelected);
+            if (width === 393) {
+                const heights = await page.evaluate(() => [...document.querySelectorAll('.ica--template-pill, .ica--template-add')].map(element => element.getBoundingClientRect().height));
+                for (const height of heights) expect(height).toBeGreaterThanOrEqual(44);
+            }
+        });
+
+        test('an added template is full strength and Add another matches Add agent', async ({ page }) => {
+            await openAgents(page);
+            await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important; animation: none !important; }' });
+            await openLibraryTab(page);
+            const requestHeaders = await headers(page);
+            const first = page.locator('.ica--template-card:not(.ica--template-card--added)').first();
+            const templateId = await first.evaluate(element => element.dataset.id);
+            const saved = page.waitForResponse(response => response.url().endsWith('/api/in-chat-agents/save') && response.request().postDataJSON()?.sourceTemplateId === templateId);
+            await first.locator('.ica--template-add').click();
+            const response = await saved;
+            try {
+                const card = page.locator(`.ica--template-card[data-id="${templateId}"]`);
+                await expect(card).toHaveClass(/ica--template-card--added/);
+                await expect(card.locator('.ica--template-add')).toHaveText('Add another');
+                await page.mouse.move(0, 0);
+                const report = await page.evaluate(([id, selector]) => {
+                    const added = document.querySelector(`.ica--template-card[data-id="${id}"]`);
+                    const dimmed = [];
+                    for (let node = added; node && node !== document.querySelector(selector).parentElement; node = node.parentElement) {
+                        const style = getComputedStyle(node);
+                        if (style.opacity !== '1' || style.filter !== 'none') dimmed.push({ node: node.className || node.id, opacity: style.opacity, filter: style.filter });
+                    }
+                    const read = button => {
+                        const style = getComputedStyle(button);
+                        return { color: style.color, background: style.backgroundColor, border: style.borderTopColor, opacity: style.opacity, disabled: button.disabled };
+                    };
+                    const fresh = document.querySelector('.ica--template-card:not(.ica--template-card--added) .ica--template-add');
+                    return { dimmed, another: read(added.querySelector('.ica--template-add')), agent: read(fresh) };
+                }, [templateId, PAGE_SCROLLER]);
+                expect(report.dimmed).toEqual([]);
+                expect(report.another.disabled).toBe(false);
+                expect(report.another).toEqual(report.agent);
+            } finally {
+                await page.request.post('/api/in-chat-agents/delete', { headers: requestHeaders, data: { id: response.request().postDataJSON().id } });
             }
         });
     });

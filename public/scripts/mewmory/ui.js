@@ -3242,7 +3242,7 @@ function loadMewmoryStyles() {
     if (!style) {
         style = document.createElement('link');
         style.id = 'mewmory-css';
-        style.href = 'css/mewmory.css?v=20261208-notebooks-button-symmetry';
+        style.href = 'css/mewmory.css?v=20261210-agent-library-layout';
         document.head.append(style);
     }
     if (style.rel !== 'stylesheet') {
