@@ -155,6 +155,7 @@
 - PR #1195 (2026-12-10) `fix(scratchpad): translate six captions and keep names as typed`
 - PR #1196 (2026-12-10) `fix(botsearcher): keep the first greeting of hidden JanitorAI cards`
 - PR #1197 (2026-12-10) `fix(agents): make the Library tab scroll and look like My agents`
+- PR #1198 (2026-12-10) `test(markdown): time hostile inputs by processor use`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
