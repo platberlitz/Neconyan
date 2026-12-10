@@ -69,6 +69,7 @@
 - Mewmory’s “Used” badge counts a promise when its cue brings it into a reply. Pinned events still count as memories.
 - **Scratchpad** now checks which reasoning levels the selected model supports on both the current connection and saved profiles, so it can skip an unsupported **None** setting and send it on models that allow it.
 - In **Story Mode**, you can now press a rewrite or **Refine** while the story is saving: it waits for the save, then goes through, and **Stop** cancels it. Before, the buttons switched off and could stay off after the save had finished.
+- **Scratchpad** now shows more of its messages in your language: the notices when an undo needs another preset or the lorebook is gone, two shared-character errors, **Current preset** in Context, and the announcement that a reply could not finish. Names you chose, such as a preset, character or lorebook called History, now stay exactly as you typed them in these messages and in the errors about a missing lorebook, entry or character.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -149,6 +150,7 @@
 - PR #1192 (2026-12-10) `fix(scratchpad): check reasoning effort against the selected model`
 - PR #1193 (2026-12-10) `fix(mewmory): count cued promises on reply badges`
 - PR #1194 (2026-12-10) `fix(story-mode): let a rewrite wait for the story to save`
+- PR #1195 (2026-12-10) `fix(scratchpad): translate six captions and keep names as typed`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
