@@ -1,5 +1,8 @@
 // Questions and distinguishing facts shared by Node and real-browser retrieval checks.
 export const refreshedKnowledgeCases = [
+    ['How do I manually add an NPC reference in Mewmory? Give me the exact buttons in order, including how to attach the character’s intro message and save.', 'mewmory.manual-npc', 'Based on these messages'],
+    ['How can I save an NPC from an old opening greeting?', 'mewmory.manual-npc', 'Mewmory for this message'],
+    ['Where do I add a character introduction to memory on my phone?', 'mewmory.manual-npc', 'Open navigation'],
     ['How do I Reload Neconyan without a browser toolbar?', 'navigation.reload', 'Troubleshooting → Reload Neconyan'],
     ['How do I delete a group DM?', 'conversation.delete', 'removes the group'],
     ['My characters keep messaging each other in a group, how do I stop it?', 'conversation.delete', 'Allow characters to talk to each other'],
