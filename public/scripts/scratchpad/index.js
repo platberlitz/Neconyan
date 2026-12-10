@@ -2351,9 +2351,12 @@ function stageLabel(preview) {
     return t`Writing...`;
 }
 
-function announceReply(text) {
+function announceReply(text, { asWritten = false } = {}) {
     const status = app.el.replyStatus;
-    if (status && status.textContent !== text) status.textContent = text;
+    if (!status) return;
+    // A caption that starts with a name arrives already translated. Keep the page localiser off it so the name stays as typed.
+    status.toggleAttribute('data-i18n-ignore', asWritten);
+    if (status.textContent !== text) status.textContent = text;
 }
 
 function announceReplyChange(before, session) {
@@ -2367,7 +2370,7 @@ function announceReplyChange(before, session) {
         announceReply(finished.map(message => {
             const name = message.assistantName || assistantInfo(message.assistant ?? session.assistant).name;
             return message.state === 'failed' ? t`${name} could not finish the reply.` : t`${name} replied.`;
-        }).join(' '));
+        }).join(' '), { asWritten: true });
     } else if (!pending.size && pendingReply(session)) announceReply(stageLabel(null));
 }
 
@@ -4316,7 +4319,7 @@ function chipToggle(label, checked, onChange, hintId = '') {
             type: 'checkbox', checked, 'data-context-control': label, 'aria-describedby': hintId || undefined,
             onchange: event => onChange(event.currentTarget.checked),
         }),
-        h('span', { text: label }));
+        h('span', { 'data-i18n-ignore': '', text: label }));
 }
 
 function presetChoice({ general, conversation } = {}) {
@@ -4532,7 +4535,7 @@ function renderContext({ force = true } = {}) {
             roleplay ? chipToggle(t`Mewmory`, include.mewmory === true, value => setInclude('mewmory', value), 'scratchpad-chip-hint-mewmory') : null,
             general ? null : chipToggle(t`Lorebook entries`, include.lore, value => setInclude('lore', value), 'scratchpad-chip-hint-lore'),
             chipToggle(preset.label, include.preset, value => setInclude('preset', value), 'scratchpad-chip-hint-preset'))),
-        h('ul', { class: 'scratchpad-chip-hints' }, storyHints.map(({ id, label, hint }) => h('li', { id }, h('strong', { text: label }), ' ', h('span', { text: hint })))),
+        h('ul', { class: 'scratchpad-chip-hints' }, storyHints.map(({ id, label, hint }) => h('li', { id }, h('strong', { 'data-i18n-ignore': '', text: label }), ' ', h('span', { text: hint })))),
         showLore ? contextDrawer('lore', t`Lorebook entries`, {
             badge: live => {
                 if (live.include?.allLore === true) return t`Every entry`;

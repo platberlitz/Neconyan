@@ -430,6 +430,9 @@ describe('Scratchpad Context refresh lifecycle', () => {
         f.runtime.render();
         expect(f.panel.children[1]).not.toBe(originalPanel);
         expect(f.panel.textContent).toContain('Current preset: Ember');
+        // Both captions hold the preset's name, so the page localiser must leave them as written.
+        const named = f.panel.descendants().filter(node => node.attributes.text === 'Current preset: Ember');
+        expect(named.map(node => node.attributes['data-i18n-ignore'])).toEqual(['', '']);
         expect(f.panel.textContent).not.toContain('Lantern');
     });
 
