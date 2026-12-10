@@ -1022,6 +1022,7 @@ const MOBILE_DOCUMENT_PAN_HORIZONTAL_SCROLL_SELECTOR = [
     '.popup.horizontal_scrolling_dialogue_popup .popup-content',
     '.mes_text pre code',
     '#bk-root .bk-rail',
+    '#bk-root .bk-party-strip',
     '.mes_reasoning pre code',
     '.img_enlarged_holder',
     '.img_enlarged_container pre code',

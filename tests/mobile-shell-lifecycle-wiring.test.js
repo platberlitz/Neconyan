@@ -437,6 +437,7 @@ describe('mobile shell lifecycle wiring', () => {
             ['.popup', '.popup.horizontal_scrolling_dialogue_popup .popup-content'],
             ['#chat', '.mes_text pre code'],
             ['#bk-root', '#bk-root .bk-rail'],
+            ['#bk-root', '#bk-root .bk-party-strip'],
             ['#chat', '.mes_reasoning pre code'],
             ['.notes-table-pane', '.notes-property-table-scroll'],
             ['#left-nav-panel', '.sbpl-tabs'],
