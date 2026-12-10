@@ -35,7 +35,7 @@ async function openStudio(page, providers, { native = false, wholePassage = fals
     const cards = [];
     cleanupAccount = async () => {
         const latest = JSON.parse((await envelope()).settings);
-        await post('/api/settings/save', { ...original, _version: latest._version, _settingsRevision: latest._settingsRevision });
+        await post('/api/settings/save', { ...original, _version: latest._version, _settingsRevision: latest._settingsRevision, _conversationOmitted: true });
         for (const name of created) await post('/api/presets/delete', { apiId: 'openai', name });
         // Only cards allocated by this test may be removed.
         for (const avatar of cards) await post('/api/characters/delete', { avatar_url: avatar, delete_chats: true });

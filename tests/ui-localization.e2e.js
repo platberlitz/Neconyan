@@ -2251,8 +2251,8 @@ test('L10N-52: Story Mode word count localises via scoped keys while keeping ord
                     export const isEnabled = () => true;
                     export const canUndo = () => false;
                     export const canRedo = () => false;
-                    export const manuscript = () => ({ words: globalThis.__storyWords ?? 0, text: '' });
-                    export const ctx = () => ({});
+                    export const storyRetryAvailability = () => ({ available: false, reason: '' });
+                    export const ctx = () => ({ chat: [{ name: 'Writer', is_user: false, mes: 'word '.repeat(globalThis.__storyWords ?? 0) }] });
                     export const toast = () => {};
                 `,
             },
@@ -2292,8 +2292,8 @@ test('L10N-SCOPED-COUNT-PLURALS: Story Mode selects Arabic one, few and neutral 
                 export const isEnabled = () => true;
                 export const canUndo = () => false;
                 export const canRedo = () => false;
-                export const manuscript = () => ({ words: globalThis.__storyWords, text: '' });
-                export const ctx = () => ({});
+                export const storyRetryAvailability = () => ({ available: false, reason: '' });
+                export const ctx = () => ({ chat: [{ name: 'Writer', is_user: false, mes: 'word '.repeat(globalThis.__storyWords ?? 0) }] });
                 export const toast = () => {};
             `,
         },

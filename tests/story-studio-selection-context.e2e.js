@@ -118,6 +118,7 @@ test('saved Text Selection matches the active quiet prompt after depth zero in p
                         api.updateSettings({ transformsUseFullContext: true, roleBindings: {
                             ...api.getSettings().roleBindings, selection: useSaved ? { connectionProfileId: id } : {} } });
                         await core.saveSettings();
+                        await (await import('/scripts/extensions.js')).flushDebouncedMetadataSave();
                         await core.flushPendingChatSavesForNavigation();
                         ctx.setExtensionPrompt('writer_marker', 'Depth-zero-cerulean', 1, 0, false, 0);
                     }, { modules, id, enabled, useSaved, template });
@@ -151,7 +152,7 @@ test('saved Text Selection matches the active quiet prompt after depth zero in p
     } finally {
         await page.close();
         const current = await settings();
-        await post('settings/save', { ...original, _version: current._version, _settingsRevision: current._settingsRevision });
+        await post('settings/save', { ...original, _version: current._version, _settingsRevision: current._settingsRevision, _conversationOmitted: true });
         await post('presets/delete', { apiId: 'instruct', name });
         await post('characters/delete', { avatar_url: avatar, delete_chats: true });
     }
@@ -202,13 +203,16 @@ for (const width of [393, 1280]) test.describe(`Selection at ${width}px`, () => 
                             selection: useSaved ? { connectionProfileId: id, presetName: preset, temperature: 0 } : {} } });
                         await core.saveSettings();
                         api.ctx().setExtensionPrompt('writer_marker', 'Blue-window-compass-741', 1, 0, false, 0);
+                        const { flushDebouncedMetadataSave, saveMetadataDebounced } = await import('/scripts/extensions.js');
+                        await flushDebouncedMetadataSave();
                         if (useSaved) {
-                            const { saveMetadataDebounced } = await import('/scripts/extensions.js');
                             const off = api.onStudioRequest(event => {
                                 if (event.phase === 'start') { off(); saveMetadataDebounced(); }
                             });
                         }
                     }, { modules, useSaved, id, preset });
+                    // Building a prompt schedules a chat save, and a rewrite is refused until that save ends.
+                    await expect.poll(() => page.evaluate(async () => (await import('/script.js')).storyRewriteSavePending()), { timeout: 15000 }).toBe(false);
                     await selectRewriteWords(page, width === 1280);
                     const toolbar = page.locator('.sbstory-toolbar');
                     await expect(toolbar).toBeVisible();
@@ -331,7 +335,7 @@ for (const width of [393, 1280]) test.describe(`Selection at ${width}px`, () => 
             } finally {
                 await page.close();
                 const current = await settings();
-                await post('settings/save', { ...original, _version: current._version, _settingsRevision: current._settingsRevision });
+                await post('settings/save', { ...original, _version: current._version, _settingsRevision: current._settingsRevision, _conversationOmitted: true });
                 await post('presets/delete', { apiId: 'openai', name: preset });
                 await post('worldinfo/delete', { name: book });
                 await post('characters/delete', { avatar_url: avatar, delete_chats: true });
