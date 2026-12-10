@@ -1,1 +1,0 @@
-In **Story Mode**, you can now press a rewrite or **Refine** while the story is saving: it waits for the save, then goes through, and **Stop** cancels it. Before, the buttons switched off and could stay off after the save had finished.

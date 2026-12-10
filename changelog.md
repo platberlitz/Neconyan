@@ -68,6 +68,7 @@
 - **Mewmory** shows NPC details that still need a source, opens manually saved references in the **Archive** and follows promises through to their outcome. **Scratchpad** can guide you through the controls and suggest an NPC or story event for you to review and save.
 - Mewmory’s “Used” badge counts a promise when its cue brings it into a reply. Pinned events still count as memories.
 - **Scratchpad** now checks which reasoning levels the selected model supports on both the current connection and saved profiles, so it can skip an unsupported **None** setting and send it on models that allow it.
+- In **Story Mode**, you can now press a rewrite or **Refine** while the story is saving: it waits for the save, then goes through, and **Stop** cancels it. Before, the buttons switched off and could stay off after the save had finished.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -147,6 +148,7 @@
 - PR #1191 (2026-12-10) `test(story): fix the Story Mode checks failing in the nightly`
 - PR #1192 (2026-12-10) `fix(scratchpad): check reasoning effort against the selected model`
 - PR #1193 (2026-12-10) `fix(mewmory): count cued promises on reply badges`
+- PR #1194 (2026-12-10) `fix(story-mode): let a rewrite wait for the story to save`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
