@@ -1,11 +1,13 @@
 import path from 'node:path';
 import sanitize from 'sanitize-filename';
 import { roleplayLease } from '../roleplay-store.js';
-import { hash, putRecord, recordEligible, syncSources } from '../mewmory/core.js';
+import { hash, putRecord, recordEligible, refKey, sourceAt, sourceEligible, syncSources, undoRecord, validateRecord, validateRefs } from '../mewmory/core.js';
 import { mutateState, normalizeLocator, readChatShared, readJsonShared, readStateShared } from '../mewmory/store.js';
-import { readContextSourcesSync } from '../mewmory/sources.js';
+import { loadCurrentStateSync, readContextSourcesSync } from '../mewmory/sources.js';
 import { readWorldInfoFile } from '../endpoints/worldinfo.js';
 import { readIdentitiesLocked, ScratchpadError } from './store.js';
+import { splitReply } from '../../public/scripts/scratchpad/proposals.js';
+import { sameSourceContext } from '../../public/scripts/scratchpad/source.js';
 
 export const MAX_SCRATCHPAD_MEMORIES = 128;
 export const MAX_SCRATCHPAD_MEMORY_BYTES = 96 * 1024;
@@ -106,15 +108,116 @@ function sharedMemoriesLocked(lease, source, settings) {
 }
 
 /** Server-owned, opt-in context. No archive creation, extraction, recall or model call is performed. */
-export function mewmoryContextLocked(lease, source, settings) {
+export function mewmoryContextLocked(lease, source, settings, sharedStoryText = '') {
     const memories = sharedMemoriesLocked(lease, source, settings);
     if (!memories) return { enabled: false, count: 0, omitted: 0, text: '', fingerprint: hash('off') };
-    const { locator, eligible, items } = memories;
+    const { locator, eligible, items, archive } = memories;
     const omitted = eligible.length - items.length;
     const text = encode({ notice: NOTICE, omitted, records: items });
-    return { enabled: true, count: items.length, omitted, text,
+    // These IDs stay on the reply. The provider receives only the text the person already shared.
+    const sharedRefs = !locator.group && sharedStoryText ? archive.timeline.slice(-60).filter(ref => {
+        const passage = sourceAt(archive, ref)?.text?.trim();
+        return passage?.length >= 8 && sourceEligible(archive, ref) && sharedStoryText.includes(passage);
+    }) : [];
+    return { enabled: true, creatable: !locator.group, count: items.length, omitted, text,
+        ...(!locator.group ? { sourceScope: { branchId: archive.branchId, refs: sharedRefs } } : {}),
         correctable: items.some(item => CORRECTABLE_KINDS.includes(item.kind)),
-        fingerprint: hash([locator, text]) };
+        fingerprint: hash([locator, text, archive.branchId, sharedRefs]) };
+}
+
+function creationContext(lease, source, session, body) {
+    const memories = sharedMemoriesLocked(lease, source, session.settings);
+    if (!memories || memories.locator.group) throw correctionError('SCRATCHPAD_MEWMORY_CREATE_SCOPE', 'Enable and share Mewmory in this single-character Roleplay chat to add a memory.', 403);
+    const message = session.messages.find(item => item.id === body.messageId && item.role === 'assistant' && item.state === 'done' && !item.rehearsal);
+    if (!message?.contextSource || !sameSourceContext(source, message.contextSource)) throw correctionError('SCRATCHPAD_MEWMORY_SOURCE', 'Open the original story chat to review this memory.');
+    if (message.edited || message.memorySourceScope?.branchId !== memories.archive.branchId) {
+        throw correctionError('SCRATCHPAD_MEWMORY_CREATE_SCOPE', 'Ask for a new suggestion with Mewmory shared in this chat.', 403);
+    }
+    const part = message && Number.isSafeInteger(body.index) && splitReply(message.text).find(item => item.type === 'change' && item.index === body.index);
+    if (part?.change?.type !== 'mewmory' || part.change.action !== 'create') throw correctionError('SCRATCHPAD_MEWMORY_PROPOSAL', 'That suggestion has changed. Open the current reply to review it.');
+    const scope = [memories.archive.storyId, memories.archive.branchId, session.id, message.id, part.index];
+    const id = 'memory:' + hash(scope);
+    const token = hash([...scope, part.change]);
+    return { ...memories, message, draft: part.change, id, token };
+}
+
+const fold = value => String(value || '').normalize('NFKC').toLocaleLowerCase().replace(/\s+/gu, ' ').trim();
+
+function matchingMemories(projected, draft, selected = []) {
+    const names = new Set([draft.name, ...(draft.aliases || [])].map(fold).filter(Boolean));
+    return projected.records.filter(record => record.kind === draft.kind && recordEligible(projected, record) && (draft.kind === 'entity'
+        ? [record.name, ...record.aliases || []].some(value => names.has(fold(value)))
+        : fold(record.text) === fold(draft.text) && (!selected.length || record.refs.some(ref => selected.some(source => refKey(source) === refKey(ref))))));
+}
+
+/** The review picker is local to the user. None of its extra source excerpts enter the assistant prompt. */
+export function reviewMemoryCreation(lease, source, session, body) {
+    const context = creationContext(lease, source, session, body);
+    const projected = readableArchive(context.directories, context.locator, context.archive);
+    const { draft } = context;
+    const refs = projected.timeline.filter(ref => sourceEligible(projected, ref)).reverse();
+    const offset = Number.isSafeInteger(body.offset) ? Math.max(0, body.offset) : 0;
+    const page = refs.slice(offset, offset + 60);
+    // Reopen the selected part of a long chat after a conflicting edit, showing only current, eligible versions.
+    if (offset === 0 && Array.isArray(body.refreshSources)) {
+        const wanted = new Set(body.refreshSources.filter(id => typeof id === 'string').slice(0, 60));
+        const listed = new Set(page.map(ref => ref.id));
+        page.unshift(...refs.filter(ref => wanted.has(ref.id) && !listed.has(ref.id)));
+    }
+    const shared = context.message.memorySourceScope;
+    const candidates = draft.sourceQuote && shared?.branchId === projected.branchId ? shared.refs.filter(ref =>
+        sourceEligible(projected, ref) && sourceAt(projected, ref)?.text.includes(draft.sourceQuote)) : [];
+    const suggested = candidates.length === 1 ? candidates[0] : null;
+    if (offset === 0 && suggested && !page.some(ref => refKey(ref) === refKey(suggested))) page.unshift(suggested);
+    const duplicates = matchingMemories(projected, draft).map(record => ({ id: record.id, version: record.version, label: record.name || record.text }));
+    return { token: context.token, branchId: projected.branchId, chat: context.locator.chat, id: context.id, proposal: draft,
+        duplicates, duplicateToken: hash(duplicates.map(item => [item.id, item.version])), suggested, nextOffset: offset + 60 < refs.length ? offset + 60 : null,
+        sources: page.map(ref => {
+            const revision = sourceAt(projected, ref);
+            return { ...ref, message: revision.sequence + 1, speaker: revision.speaker, text: revision.text.slice(0, 320) };
+        }) };
+}
+
+/** Check the original suggestion and its branch for every write, including a retry after a lost response. */
+export function commitMemoryCreation(lease, source, session, body, { undo = false } = {}) {
+    const context = creationContext(lease, source, session, body);
+    if (body.token !== context.token) throw correctionError('SCRATCHPAD_MEWMORY_CHANGED', 'The suggestion or its chat changed. Open a fresh review.');
+    const { directories, locator, id, draft } = context;
+    const current = loadCurrentStateSync(directories, locator);
+    if (current.branchId !== context.archive.branchId) throw correctionError('SCRATCHPAD_MEWMORY_CHANGED', 'The chat changed. Open a fresh review.');
+    let result;
+    mutateState(directories, locator, state => {
+        if (!state.enabled || state.branchId !== current.branchId || state.visibilityRestore?.status === 'pending') throw correctionError('SCRATCHPAD_MEWMORY_CHANGED', 'The chat changed. Open a fresh review.');
+        const existing = state.records.find(record => record.id === id);
+        if (undo) {
+            if (!existing || existing.creationReview !== context.token || body.version !== 1) throw correctionError('SCRATCHPAD_MEWMORY_CHANGED', 'This memory has changed since it was created.');
+            if (existing.status === 'invalidated' && state.audit.some(entry => entry.recordId === id && entry.action === 'undo' && entry.afterVersion === existing.version && existing.version === 2)) { result = { id, version: existing.version }; return; }
+            if (existing.version !== body.version) throw correctionError('SCRATCHPAD_MEWMORY_CHANGED', 'This memory has changed since it was created.');
+            undoRecord(state, id);
+            result = { id, version: state.records.find(record => record.id === id).version };
+            return;
+        }
+        if (existing) {
+            if (existing.version !== 1 || existing.creationReview !== context.token || !recordEligible(state, existing)) throw correctionError('SCRATCHPAD_MEWMORY_CHANGED', 'This suggestion was already saved and the memory has since changed.');
+            result = { id, kind: existing.kind, version: existing.version };
+            return;
+        }
+        if (state.scratchpadCreations?.[context.token]) throw correctionError('SCRATCHPAD_MEWMORY_CHANGED', 'This suggestion was already saved. Ask for a new suggestion to create another memory.');
+        const projected = readableArchive(directories, locator, state);
+        const refs = validateRefs(projected, body.refs, { allowedRefs: new Set(projected.timeline.map(refKey)) });
+        const duplicates = matchingMemories(projected, draft, refs);
+        if (duplicates.length && (draft.kind !== 'entity' || body.distinct !== true || body.duplicates !== hash(duplicates.map(item => [item.id, item.version])))) {
+            throw correctionError('SCRATCHPAD_MEWMORY_DUPLICATE', 'A similar memory already exists. Review it before creating a separate reference.');
+        }
+        const entityId = 'npc:' + id.slice('memory:'.length);
+        const record = validateRecord(state, { ...draft, id, refs, ...(draft.kind === 'entity' ? { entityId, isCharacter: true, subjectIds: [entityId] } : {}) });
+        record.creationReview = context.token;
+        putRecord(state, record);
+        // A source purge removes the record and its audit. Its opaque, branch-bound receipt still prevents replay.
+        (state.scratchpadCreations ??= {})[context.token] = true;
+        result = { id, kind: record.kind, version: record.version };
+    }, current.revision, { existingOnly: true });
+    return result;
 }
 
 function correctionError(code, message, status = 409) {

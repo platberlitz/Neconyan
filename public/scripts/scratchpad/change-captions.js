@@ -44,7 +44,10 @@ export function describeChange(change) {
     if (change.type === 'regex') return `Change regex script '${change.name || change.script}': ${change.field}`;
     if (change.type === 'css-snippet') return `Change CSS snippet '${change.name || change.snippet}': ${change.field}`;
     if (change.type === 'dialogue-color') return `Change dialogue colour of '${change.character}'`;
-    if (change.type === 'mewmory') return `Correct memory '${change.record}': ${change.field}`;
+    if (change.type === 'mewmory') {
+        if (change.action === 'create') return ['Add', [change.kind === 'entity' ? 'NPC reference' : 'story event', change.name].filter(Boolean).join(': ')].join(' ');
+        return `Correct memory '${change.record}': ${change.field}`;
+    }
     switch (change.action) {
         case 'edit': return `Rewrite message #${change.message}`;
         case 'insert': return change.after < 0 ? 'Add a message at the start' : `Add a message after #${change.after}`;

@@ -316,6 +316,17 @@ export async function undoChange(entry, source = null) {
             return (await import('./conversation-changes.js')).undoConversationChange(undo, { conflict });
         case 'mewmory':
             return undoMewmory(undo, source);
+        case 'mewmory-create': {
+            requireChat(undo, source);
+            const api = await import('./api.js');
+            try {
+                return await api.undoMewmoryCreation({ source: wireSource(source ?? currentSource()), sessionId: undo.sessionId,
+                    messageId: undo.messageId, index: undo.index, token: undo.token, version: undo.version });
+            } catch (error) {
+                if (error?.status === 409) conflict('mewmory');
+                throw error;
+            }
+        }
         default:
             return refuseUndo(t`Automatic undo is not available for this change.`);
     }

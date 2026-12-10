@@ -255,6 +255,26 @@ export function normaliseChange(value) {
         return { type: 'dialogue-color', action: 'replace', character: value.character.replace(/\s+/g, ' ').trim(), value: value.value.trim().toLowerCase(), reason };
     }
     if (value.type === 'mewmory') {
+        if (['create', 'add'].includes(value.action)) {
+            const kind = value.kind === 'npc' ? 'entity' : value.kind;
+            if (!['entity', 'event'].includes(kind)) fail('Choose an NPC reference or a story event for the new memory.');
+            const name = typeof value.name === 'string' ? value.name.trim() : '';
+            const body = typeof value.text === 'string' ? value.text.trim() : '';
+            if (kind === 'entity' && (!name || name.length > 200)) fail('An NPC reference needs a name of up to 200 characters.');
+            if (!(body || name) || body.length > 32000 || (kind === 'event' && !body)) fail('A story memory needs text of up to 32,000 characters.');
+            const draft = { type: 'mewmory', action: 'create', kind, text: body || name, reason };
+            if (kind === 'entity') {
+                const aliases = value.aliases ?? [];
+                if (!Array.isArray(aliases) || aliases.length > 20 || aliases.some(alias => typeof alias !== 'string' || !alias.trim() || alias.length > 200)) fail('Enter up to 20 NPC aliases of up to 200 characters each.');
+                Object.assign(draft, { name, aliases: [...new Set(aliases.map(alias => alias.trim()))] });
+                for (const key of ['appearance', 'speech']) {
+                    if (value[key] !== undefined && (typeof value[key] !== 'string' || value[key].length > 12000)) fail('NPC appearance and speech notes can each use up to 12,000 characters.');
+                    if (value[key]?.trim()) draft[key] = value[key].trim();
+                }
+            }
+            if (typeof value.sourceQuote === 'string' && value.sourceQuote.trim().length >= 8 && value.sourceQuote.length <= 500) draft.sourceQuote = value.sourceQuote.trim();
+            return draft;
+        }
         if (![undefined, 'replace', 'edit'].includes(value.action)) fail('Scratchpad can only correct the text or status of a shared memory.');
         if (typeof value.record !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,159}$/.test(value.record.trim())) fail('This memory correction needs the exact ID of a shared memory.');
         if (!['text', 'status'].includes(value.field)) fail('Scratchpad can only correct a memory\'s text or status.');
