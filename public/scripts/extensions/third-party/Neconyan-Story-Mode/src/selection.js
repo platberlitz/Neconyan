@@ -585,7 +585,7 @@ function renderToolbar() {
     if (!toolbar) return;
     const running = job !== null;
     const waiting = !running && api.isBusy();
-    const { available, reason } = api.storyRewriteAvailability(current?.target);
+    const { available, reason } = api.storyRewriteControls(current?.target);
     if (running || waiting) closeMore();
     for (const [kind, node] of toolbarChips) {
         node.setAttribute('aria-pressed', String(kind === 'more' ? isFloatOpen(more) : kind === opener));
@@ -601,7 +601,8 @@ function renderToolbar() {
         toolbarExtra.replaceChildren();
         renderExtra();
     }
-    toolbarStatus.textContent = running ? `Working on the ${job.label.toLowerCase()}...` : (reason || (waiting ? 'Wait for the current reply to finish.' : statusText));
+    toolbarStatus.textContent = job?.saving ? 'Waiting for the story to save...' : running ? `Working on the ${job.label.toLowerCase()}...`
+        : (reason || (waiting ? 'Wait for the current reply to finish.' : statusText));
     toolbarStop.hidden = !running;
     toolbarUndo.hidden = !(current && !isEditorSurface(current) && !running && !waiting && Boolean(api.canUndoSelectionEdit?.()));
 }
@@ -740,7 +741,8 @@ function schedule(delay = 0) {
 export async function run(kind, { tone = '', instruction: text = instruction } = {}) {
     const selection = current;
     if (job || !selection || !PRESET_BY_KIND.has(kind)) return;
-    if (!selection.target || !api.storyRewriteAvailability(selection.target).available) { renderToolbar(); return; }
+    if (!selection.target || !api.storyRewriteControls(selection.target).available) { renderToolbar(); return; }
+    if (api.isBusy()) { renderToolbar(); return; }
     const params = transformParams(kind, { tone, instruction: text });
     if (kind === 'custom' && !params.instruction) {
         statusText = 'Write an instruction first.';
@@ -765,6 +767,12 @@ export async function run(kind, { tone = '', instruction: text = instruction } =
     try {
         const result = await api.transformSelection({
             ...params, value: selection.value, start: selection.start, end: selection.end, target: selection.target, signal: request.controller.signal,
+            onSaving: (saving) => {
+                if (job !== request) return;
+                request.saving = saving;
+                renderToolbar();
+                placeToolbar();
+            },
         });
         if (job !== request || !api.rewriteTargetCurrent(selection.target)) return;
         const version = makeVersion(result, params);
@@ -875,7 +883,7 @@ async function copyVersion(node) {
 function renderPreview() {
     const version = versions[versionIndex];
     const count = versions.length;
-    const availability = api.storyRewriteAvailability(previewSelection?.target);
+    const availability = api.storyRewriteControls(previewSelection?.target);
     preview.querySelector('.sbstory-diff-again').disabled = !availability.available;
     preview.querySelector('.sbstory-diff-availability').textContent = availability.reason;
     preview.querySelector('.sbstory-diff-title').textContent = versionLabel(version, versionIndex, count);

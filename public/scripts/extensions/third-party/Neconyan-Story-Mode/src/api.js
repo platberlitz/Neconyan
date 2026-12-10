@@ -1802,12 +1802,18 @@ const rewriteChoices = 'Choose Follow active for Selection or turn off story cha
 let pageInspector;
 let previewPageText;
 let savePending;
+let flushMetadataSave;
+let lastSaveFailure;
+let chatSaveNoticeKey;
 let loadingInspector;
 function preparePageInspector() {
-    loadingInspector ??= Promise.all([import('../../../../neconyan-conversation/roleplay-workflows.js'), import('../../../../../script.js')]).then(([module, host]) => {
+    loadingInspector ??= Promise.all([import('../../../../neconyan-conversation/roleplay-workflows.js'), import('../../../../../script.js'), import('../../../../extensions.js'), import('../../../../save-failure-notices.js')]).then(([module, host, extensions, notices]) => {
         pageInspector = module.storyRewriteInterceptorIssue;
         previewPageText = module.previewStoryPageText;
         savePending = host.storyRewriteSavePending;
+        flushMetadataSave = extensions.flushDebouncedMetadataSave;
+        lastSaveFailure = notices.lastSaveFailure;
+        chatSaveNoticeKey = notices.chatSaveNoticeKey;
     }, () => {
         pageInspector = () => 'The saved connection cannot inspect this story prompt.';
     }).finally(() => globalThis.window?.dispatchEvent(new Event('sbstory:role-routing-changed')));
@@ -1861,8 +1867,7 @@ export function storyRewriteAvailability(target = null) {
             if (context.groupId) return unavailable('Saved story chat context requires a solo chat.', rewriteChoices);
             if (target?.surface === 'editor' && target.value !== target.message.mes) throw new Error('Save the open passage edit before using saved story chat context.');
             const locator = { group: false, chat: context.getCurrentChatId?.(), avatar: context.characters?.[context.characterId]?.avatar };
-            if (savePending?.()) return unavailable('Wait for the story to finish saving before rewriting.');
-            if (!locator.avatar || !locator.chat || !confirmedRoleplayChat(locator)) throw new Error('Open a confirmed saved solo chat before using story chat context.');
+            if (!locator.avatar || !locator.chat) throw new Error('Open a confirmed saved solo chat before using story chat context.');
             savedRewriteControls(context, route);
             if (!pageInspector) {
                 void preparePageInspector();
@@ -1871,11 +1876,40 @@ export function storyRewriteAvailability(target = null) {
             }
             const issue = rewritePageIssue(context);
             if (issue) return unavailable(issue, rewriteChoices);
+            // Last, so an unsaved story never hides a reason that saving can't fix.
+            if (savePending?.()) return { ...unavailable('Wait for the story to finish saving before rewriting.'), unsaved: true };
+            if (!confirmedRoleplayChat(locator)) return { ...unavailable('Open a confirmed saved solo chat before using story chat context.'), unsaved: true };
         }
         return { available: true, reason: '' };
     } catch (error) {
         return error.cause === rewriteChoices ? unavailable(error.message, rewriteChoices) : unavailable(error.message);
     }
+}
+
+/** What the rewrite controls show: an unsaved story doesn't turn them off, because a rewrite saves it before sending. */
+export function storyRewriteControls(target = null) {
+    const availability = storyRewriteAvailability(target);
+    return availability.unsaved ? { available: true, reason: '' } : availability;
+}
+
+/**
+ * Save an unsaved story before a rewrite reads its saved copy. `check` runs before every save and after the last,
+ * because saving while a reply is being written could make the server refuse to store that reply.
+ */
+async function saveStoryForRewrite(target, check, onSaving) {
+    check();
+    const { available, unsaved } = storyRewriteAvailability(target);
+    // A refused save leaves the older copy confirmed with nothing scheduled, so the host's record of it decides.
+    const context = ctx();
+    const failed = available && Boolean(lastSaveFailure?.(chatSaveNoticeKey?.(context.characters?.[context.characterId]?.avatar, context.getCurrentChatId?.())));
+    if (!unsaved && !failed && !(available && flushMetadataSave?.())) return;
+    onSaving?.(true);
+    do {
+        const saved = await ctx().saveChat();
+        check();
+        if (saved !== true) throw new Error('The story could not be saved, so nothing was sent.');
+    } while (savePending());
+    onSaving?.(false);
 }
 
 function rewritePageIssue(context) {
@@ -1920,10 +1954,11 @@ async function runRoutedTransform(route, request, signal, validateStoryRoute) {
         temperaturePayload(route.temperature));
 }
 
-/** Keep the transform task with the selection's instructions on either transport. */
-export async function transformSelection({ kind, instruction = '', tone = '', value, start, end, signal, target = null }) {
+/** Keep the transform task with the selection's instructions on either transport. `onSaving` hears when a wait for the story to save starts and ends. */
+export async function transformSelection({ kind, instruction = '', tone = '', value, start, end, signal, target = null, onSaving = null }) {
     preemptBackground();
-    if (busy || isInflight() || hostGenerating() || hostSwiping() || transformRequest) return '';
+    const replying = () => busy || isInflight() || hostGenerating() || hostSwiping() || transformRequest;
+    if (replying()) return '';
     const context = ctx();
     const source = target?.source ?? captureSource(context);
     signal = signal ? AbortSignal.any([signal, source.signal]) : source.signal;
@@ -1936,6 +1971,13 @@ export async function transformSelection({ kind, instruction = '', tone = '', va
     if (full && route.connectionProfileId && !pageInspector) await preparePageInspector();
     signal.throwIfAborted();
     if (transformRequest) return '';
+    if (full && route.connectionProfileId && target) {
+        await saveStoryForRewrite(target, () => {
+            signal.throwIfAborted();
+            if (replying()) throw new Error('Wait for the current reply to finish, then try again.');
+            if (!rewriteTargetCurrent(target) || target.neighboursChanged?.()) throw new Error('The selected passage or its neighbours changed. Select it again.');
+        }, onSaving);
+    }
     const availability = storyRewriteAvailability(target);
     if (!availability.available) throw new Error(availability.reason);
     const history = full && target ? context.chat.map(item => [item, item.mes, item.swipe_id ?? 0, Boolean(item.is_system), Boolean(item.extra?.mewmoryKeepHidden), Boolean(item.extra?.story_mode?.compacted)]) : null;
@@ -2015,7 +2057,10 @@ export async function transformSelection({ kind, instruction = '', tone = '', va
         const result = cleanTransformResult(text, window.selection);
         if (!result) return '';
         return `${window.selection.match(/^\s*/u)[0]}${result}${window.selection.match(/\s*$/u)[0]}`;
-    } catch (error) {
+    } catch (cause) {
+        // The send check's wording stops being true when the save ends, and the surfaces keep this message.
+        const error = cause.message === 'Wait for the story to finish saving before rewriting.'
+            ? new Error('A save interrupted the rewrite. Try again.', { cause }) : cause;
         emitStudioRequest({ ...info, phase: 'end', success: false, error: error.message, elapsedMs: Date.now() - info.startedAt });
         throw error;
     } finally {

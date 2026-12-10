@@ -862,7 +862,7 @@ function composerIdle() {
 }
 
 function rewriteContextHint() {
-    return api.storyRewriteAvailability().reason || 'The selected connection’s context limit determines how much saved history fits.';
+    return api.storyRewriteControls().reason || 'The selected connection’s context limit determines how much saved history fits.';
 }
 
 /** Keyboard layer: Alt+Enter continue, Alt+R/Z/Y, host swipe keys held off, Escape keeps an edit. */
