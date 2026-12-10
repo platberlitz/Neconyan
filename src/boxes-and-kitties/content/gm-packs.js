@@ -4,6 +4,7 @@
 
 import { canonicalJson, deepFreeze, sha256Hex } from '../rules/canonical.js';
 import { clampVoiceSheet, VOICE_SCHEMA } from '../prompts/voice.js';
+import { ROLES } from '../rules/tables/battle-v1.js';
 
 export const GM_SCHEMA = 'bk.gm/1';
 export const DEFAULT_GM_ID = 'beau';
@@ -107,7 +108,7 @@ function housePack({ id, displayName, pronouns, tagline, voiceSheet, role, avata
         pronouns,
         tagline,
         voiceSheet: clampVoiceSheet(voiceSheet),
-        avatarNpc: { role, health: 18, skills: avatarSkills },
+        avatarNpc: { role, health: ROLES[role].hp, skills: avatarSkills },
         portrait: `bk-core/gm-${id}-neutral`,
         expressions: [...GM_EXPRESSIONS],
         sprites: coreSprites(id),

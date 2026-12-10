@@ -1,6 +1,7 @@
 import { readBattleBlock } from '../prompts/battle-block.js';
 import { clone } from '../rules/canonical.js';
-import { BATTLE_STATUSES, BATTLE_TIERS, ENEMY_HARM, FRAMES } from '../rules/tables/battle-v1.js';
+import { battleStats } from '../rules/party.js';
+import { ACT_HP_FACTOR, BATTLE_STATUSES, BATTLE_TIERS, ENEMY_HARM, FRAMES } from '../rules/tables/battle-v1.js';
 
 /**
  * Browser-facing views of battles, the party and the power sheet. Like the
@@ -51,13 +52,22 @@ export function publicPowers(powers) {
     };
 }
 
-function publicMember(member) {
+// Health as the next fight starts it: the act's maximum, and for the Game
+// Master in the story the one pool they share with their avatar.
+function memberHealth(member, { act, avatar }) {
+    const hpMax = Math.max(1, battleStats(member, ACT_HP_FACTOR[act] ?? 1).hpMax);
+    const shared = avatar?.alive && member.gm && member.gm === avatar.gmId;
+    const hp = shared ? Math.max(0, Math.min(hpMax, Number(avatar.health?.now) || 0)) : hpMax;
+    return { hp, hpMax };
+}
+
+function publicMember(member, context) {
     return {
         id: member.id,
         name: text(member.name),
         role: member.role ?? null,
         gm: member.gm ?? null,
-        hpMax: Number(member.hpMax) || 0,
+        ...memberHealth(member, context),
         injuries: list(member.injuries).map(injury => ({ group: injury.group ?? null })),
         loyalty: Number(member.loyalty) || 0,
         stance: member.stance ?? 'balanced',
@@ -77,9 +87,9 @@ function publicGone(entry, extra) {
     };
 }
 
-export function publicParty(party) {
+export function publicParty(party, { act = 1, avatar = null } = {}) {
     const members = party?.members ?? {};
-    const pick = ids => list(ids).filter(id => members[id]).map(id => publicMember(members[id]));
+    const pick = ids => list(ids).filter(id => members[id]).map(id => publicMember(members[id], { act, avatar }));
     return {
         active: pick(party?.active),
         reserve: pick(party?.reserve),

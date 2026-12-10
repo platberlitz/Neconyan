@@ -5,7 +5,9 @@ import { roleLabel, stanceLabel } from '../shared/labels.js';
 export const PARTY_ACTIVE_MAX = 3;
 
 function memberLine(member) {
-    const parts = [roleLabel(member.role), `Health ${Number(member.hpMax) || 0}`, `Loyalty ${Number(member.loyalty) || 0}`];
+    const hpMax = Number(member.hpMax) || 0;
+    const hp = Number.isFinite(member.hp) ? member.hp : hpMax;
+    const parts = [roleLabel(member.role), `Health ${hp} of ${hpMax}`, `Loyalty ${Number(member.loyalty) || 0}`];
     const injuries = (member.injuries || []).length;
     if (injuries) parts.push(injuries === 1 ? '1 injury' : `${injuries} injuries`);
     return parts.join(' · ');

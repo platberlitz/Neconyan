@@ -1,6 +1,7 @@
 import { CHOICE_TEXT_MAX, RATING_CAP } from './constants.js';
 import { OUTCOMES } from './outcome.js';
 import { harmAmount } from './stakes.js';
+import { ROLES } from './tables/battle-v1.js';
 import { SKILLS, TIERS } from './tables/v1.js';
 
 /**
@@ -12,7 +13,9 @@ import { SKILLS, TIERS } from './tables/v1.js';
  */
 export const GM_AVATAR_ID = 'npc-gm-avatar';
 export const GM_AVATAR_ALIAS = 'gm-avatar';
-export const AVATAR_HEALTH = 18;
+// A GM without a battle role (an imported card) takes the Support base.
+export const AVATAR_DEFAULT_ROLE = 'support';
+const HOUSE_ROLES = Object.freeze({ beau: 'vanguard', bella: 'controller' });
 export const ASSIST_BONUS = 10;
 export const AVATAR_SKILLS = Object.freeze(['notice', 'persuade', 'melee']);
 const DEFAULT_SKILLS = Object.freeze({ notice: 45, persuade: 40, melee: 25 });
@@ -62,6 +65,18 @@ function avatarName(gm) {
     return name || 'The House';
 }
 
+/** The battle role whose base Health the avatar carries everywhere. */
+export function avatarRoleFor(gm) {
+    const role = gm?.avatarNpc?.role;
+    if (ROLES[role]) return role;
+    return HOUSE_ROLES[gm?.id] ?? AVATAR_DEFAULT_ROLE;
+}
+
+/** One Health pool: the same base the GM's battle role gets (Bella 14, Beau 22). */
+export function avatarHealthFor(gm) {
+    return ROLES[avatarRoleFor(gm)].hp;
+}
+
 /**
  * Builds the avatar record frozen at Begin from the GM snapshot.
  * @param {{id?: string, displayName?: string, avatarNpc?: {skills?: object}}} gm
@@ -70,13 +85,14 @@ function avatarName(gm) {
 export function createAvatar(gm, { tierId, genreId = null }) {
     const tokens = TIERS[tierId]?.assistTokens ?? 0;
     const skills = avatarSkillsFor(gm?.avatarNpc?.skills ?? {}, genreId);
+    const health = avatarHealthFor(gm);
     return {
         id: GM_AVATAR_ID,
         isGmAvatar: true,
         gmId: String(gm?.id ?? 'house-gm'),
         name: avatarName(gm),
         role: 'companion',
-        health: { now: AVATAR_HEALTH, max: AVATAR_HEALTH },
+        health: { now: health, max: health },
         skills,
         assist: { left: tokens, max: tokens },
         alive: true,

@@ -20,9 +20,9 @@ const tablesDir = path.join(here, '..', 'src', 'boxes-and-kitties', 'rules', 'ta
 const PINNED_RULES_HASH = '49b57c2cc38e641e03e6297fd4f60d4d3f039f4866c1f060b4cc4bfbc84922a0';
 const PINNED_TABLE_FILES = {
     'v1.js': '91c8208bcf79a4fed0c5a95d1d5e2d0ed68c18b2968a31470c6c411d022f111c',
-    'battle-v1.js': '91940f1adaa3c28e368930736bfdd01f63903a866809258b37ecf133d29f88e3',
+    'battle-v1.js': '1cb6a902be48f2f1cadc23251d30f070bf52cdfe23a7bc8b8860a951c33dd733',
 };
-const PINNED_BATTLE_HASH = '2160e4cbbbd3e0b84029ae82cb3f13e3732cedb28ba79fc6d5f31895a787dc80';
+const PINNED_BATTLE_HASH = '11ef60de2efb336ce3316a6229cc0e747ce4dcf793c4d51aec181a99d88aafdf';
 
 function fileHash(file) {
     const text = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');

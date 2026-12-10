@@ -204,7 +204,10 @@ export function memberActor(member, { act, frame }) {
 
 export function enemyActor(unit, { id, tierId, act, frame, leader }) {
     const template = ENEMY_TEMPLATES[unit.template];
-    const hpMax = Math.max(1, Math.round(template.hp * (ACT_HP_FACTOR[act] ?? 1) * BATTLE_TIERS[tierId].enemyHp));
+    // A boss is the same size on every tier: harder tiers make it hit harder
+    // and more often, not outlast the round limit.
+    const tierHp = template.defence === 'boss' ? 1 : BATTLE_TIERS[tierId].enemyHp;
+    const hpMax = Math.max(1, Math.round(template.hp * (ACT_HP_FACTOR[act] ?? 1) * tierHp));
     const name = unit.of > 1 ? `${unit.name} ${unit.index + 1}` : unit.name;
     return {
         id, side: 'foe', kind: 'enemy', name, role: unit.template, template: unit.template,
@@ -240,7 +243,9 @@ function foesOf(battle) {
 export function createBattle({ encounter, state, tierId, genreId, ctx }) {
     const frame = frameFor(encounter.frame || 'fight', genreId);
     const party = state.party || { active: [], members: {} };
-    const memberIds = standingMembers(party);
+    const avatar = state.avatar ?? null;
+    const memberIds = standingMembers(party)
+        .filter(id => !(avatar && avatar.alive === false && party.members[id]?.gm === avatar.gmId));
     const battle = {
         schema: BATTLE_SCHEMA,
         encounterId: encounter.id,
@@ -271,7 +276,13 @@ export function createBattle({ encounter, state, tierId, genreId, ctx }) {
         result: null,
     };
     battle.actors[PC_ID] = pcActor({ sheet: state.sheet, frame, genreId, powers: state.powers?.cards || [] });
-    for (const id of memberIds) battle.actors[id] = memberActor(party.members[id], { act: state.act, frame });
+    for (const id of memberIds) {
+        const actor = memberActor(party.members[id], { act: state.act, frame });
+        if (avatar?.alive && party.members[id].gm === avatar.gmId && Number.isFinite(avatar.health?.now)) {
+            actor.hp = Math.max(1, Math.min(actor.hpMax, avatar.health.now));
+        }
+        battle.actors[id] = actor;
+    }
     for (const unit of rosterFor(encounter, { tierId, act: state.act, members: memberIds.length })) addEnemy(battle, unit, { tierId });
     battle.startHp = { party: hpShare(sideActors(battle, 'party')), foe: 1 };
     declareIntents(battle, { ...ctx, tierId });

@@ -73,6 +73,16 @@ test('Housecat wins each frame at least as often as Ironcat', () => {
     }
 });
 
+test('no tier walls the boss off, and the hard tiers stay lethal', () => {
+    const rates = TIER_ORDER.map(tierId => winRate(find(tierId, 'balance-boss')));
+    for (const [index, tierId] of TIER_ORDER.entries()) {
+        assert.ok(rates[index] >= 5, `${tierId} boss won ${rates[index].toFixed(1)}%`);
+        if (index > 0) assert.ok(rates[index] < rates[index - 1], `${tierId} boss is harder than ${TIER_ORDER[index - 1]}`);
+    }
+    assert.ok(find('feral', 'balance-boss').deaths > 0);
+    assert.ok(find('ironcat', 'balance-boss').deaths > 0);
+});
+
 test('Housecat never loses a party member, and chases and showdowns never kill', () => {
     for (const encounterId of [...Object.values(ENCOUNTERS), 'balance-boss']) {
         assert.equal(find('housecat', encounterId).deaths, 0, encounterId);

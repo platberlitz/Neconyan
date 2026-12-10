@@ -1,9 +1,9 @@
 import { RECENT_TURNS_KEPT, TRAINING_CAP } from '../rules/constants.js';
 import { clone } from '../rules/canonical.js';
 import { applyEffect } from '../rules/effects.js';
-import { changeParty, emptyParty, joinParty } from '../rules/party.js';
+import { battleStats, changeParty, emptyParty, joinParty } from '../rules/party.js';
 import { intentKey } from '../rules/stakes.js';
-import { MAX_INJURIES } from '../rules/tables/battle-v1.js';
+import { ACT_HP_FACTOR, MAX_INJURIES } from '../rules/tables/battle-v1.js';
 import { isEventType } from './event-types.js';
 import { StoreError } from './paths.js';
 
@@ -49,6 +49,44 @@ function avatarDies(state, turn) {
     state.avatar.alive = false;
     state.avatar.health.now = 0;
     state.avatar.diedOnTurn = turn ?? state.turn;
+}
+
+// The party sheet of the GM who is also in the story, if they fight.
+function avatarMember(state) {
+    const gmId = state.avatar?.gmId;
+    if (!gmId) return null;
+    return Object.values(state.party?.members ?? {}).find(member => member.gm === gmId) ?? null;
+}
+
+/**
+ * The GM in the story and the GM in the party are one person with one Health
+ * pool. Its maximum is the battle role's (act and injuries included); in a
+ * fight it follows the fighter, a fight they live through leaves them on at
+ * least 1, and the rest between acts restores them.
+ */
+function syncAvatarHealth(state, { settle = false, rest = false } = {}) {
+    const avatar = state.avatar;
+    const member = avatarMember(state);
+    if (!avatar?.alive || !member) return;
+    const max = battleStats(member, ACT_HP_FACTOR[state.act] ?? 1).hpMax;
+    const actor = state.mode === 'battle' ? state.battle?.actors?.[member.id] ?? null : null;
+    const grown = avatar.health.now + Math.max(0, max - avatar.health.max);
+    const now = rest ? max : actor ? Number(actor.hp) || 0 : grown;
+    avatar.health = { now: Math.max(settle ? 1 : 0, Math.min(max, now)), max };
+}
+
+function memberFalls(state, member, { turn, encounterId = null, cause = '' }) {
+    if (state.party.fallen.some(entry => entry.id === member.id)) return;
+    state.party.fallen.push({
+        id: member.id,
+        name: member.name,
+        role: member.role,
+        gm: member.gm ?? null,
+        act: state.act,
+        turn: turn ?? state.turn,
+        encounterId,
+        cause: String(cause ?? ''),
+    });
 }
 
 function leaveParty(state, memberId) {
@@ -156,6 +194,7 @@ const HANDLERS = {
     },
     'avatar.joined'(state, data) {
         state.avatar = clone(data.avatar);
+        syncAvatarHealth(state);
         avatarLearns(state);
         return state;
     },
@@ -170,8 +209,14 @@ const HANDLERS = {
         state.avatar.health.now = Math.max(0, Math.min(state.avatar.health.now, Number(data.now) || 0));
         if (state.current) state.current.avatar = { ...(state.current.avatar ?? {}), harm: Number(data.amount) || 0 };
         if (state.avatar.health.now === 0 || data.alive === false) {
+            const member = avatarMember(state);
             avatarDies(state, data.turn);
             if (state.current) state.current.avatar.dead = true;
+            // Dead outside a fight is dead in the party too: never a fighter again.
+            if (member) {
+                leaveParty(state, member.id);
+                memberFalls(state, member, { turn: data.turn, cause: 'Fell outside battle' });
+            }
         }
         return state;
     },
@@ -253,6 +298,7 @@ const HANDLERS = {
         for (const member of Object.values(state.party.members)) {
             member.downsThisAct = 0;
         }
+        syncAvatarHealth(state, { rest: true });
         return state;
     },
     'powers.frozen'(state, data) {
@@ -280,6 +326,7 @@ const HANDLERS = {
     },
     'ally.joined'(state, data) {
         state.party = joinParty(state.party, data.member);
+        syncAvatarHealth(state);
         return state;
     },
     'ally.injured'(state, data) {
@@ -287,23 +334,13 @@ const HANDLERS = {
         if (member && member.injuries.length < MAX_INJURIES) {
             member.injuries.push(clone(data.injury));
         }
+        syncAvatarHealth(state);
         return state;
     },
     'ally.died'(state, data) {
         const member = leaveParty(state, data.memberId);
         if (member?.gm && member.gm === state.avatar?.gmId) avatarDies(state, data.turn);
-        if (member && !state.party.fallen.some(entry => entry.id === data.memberId)) {
-            state.party.fallen.push({
-                id: member.id,
-                name: member.name,
-                role: member.role,
-                gm: member.gm ?? null,
-                act: state.act,
-                turn: data.turn ?? state.turn,
-                encounterId: data.encounterId ?? null,
-                cause: String(data.cause ?? ''),
-            });
-        }
+        if (member) memberFalls(state, member, { turn: data.turn, encounterId: data.encounterId ?? null, cause: data.cause });
         return state;
     },
     'ally.deserted'(state, data) {
@@ -329,6 +366,7 @@ const HANDLERS = {
         state.battle = clone(data.battle);
         state.current = null;
         state.pending = null;
+        syncAvatarHealth(state);
         return state;
     },
     'battle.round-resolved'(state, data) {
@@ -339,6 +377,7 @@ const HANDLERS = {
         if (state.current) {
             state.current.battleRound = data.round;
         }
+        syncAvatarHealth(state);
         return state;
     },
     'battle.actor-downed'(state) {
@@ -387,6 +426,7 @@ const HANDLERS = {
             actors: clone(Object.values(state.battle.actors ?? {})),
             name: summary.name,
         } : null;
+        syncAvatarHealth(state, { settle: true });
         state.mode = 'exploration';
         state.battle = null;
         if (state.current) {

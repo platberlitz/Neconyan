@@ -65,7 +65,7 @@ describe('the Game Master avatar record', () => {
             gmId: 'bella',
             name: 'Bella',
             role: 'companion',
-            health: { now: 18, max: 18 },
+            health: { now: 14, max: 14 },
             assist: { left: TIERS['alley-cat'].assistTokens, max: TIERS['alley-cat'].assistTokens },
             alive: true,
             knows: [],
@@ -213,7 +213,7 @@ describe('the avatar can be hurt and can die for good', () => {
         const dying = commit(state, [{ type: 'avatar.harmed', turn: state.turn, data: { turn: state.turn, amount: 30, now: 0, alive: false } }], game);
         expect(dying.avatar).toMatchObject({ alive: false, health: { now: 0 } });
         expect(assistAvailable(dying)).toBe(false);
-        const revived = commit(dying, [{ type: 'avatar.harmed', turn: state.turn, data: { turn: state.turn, amount: 0, now: 18, alive: true } }], game);
+        const revived = commit(dying, [{ type: 'avatar.harmed', turn: state.turn, data: { turn: state.turn, amount: 0, now: 14, alive: true } }], game);
         expect(revived.avatar.alive).toBe(false);
         expect(revived.avatar.health.now).toBe(0);
         const speech = avatarSpeech(dying);
@@ -332,7 +332,7 @@ describe('the public view', () => {
             id: GM_AVATAR_ID,
             name: 'Bella',
             role: 'companion',
-            health: { now: 18, max: 18 },
+            health: { now: 14, max: 14 },
             alive: true,
             assist: { left: 3, max: 3 },
         });

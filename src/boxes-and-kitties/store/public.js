@@ -308,7 +308,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
                 lines: publicLines(state.battle.lastLines),
             } : null,
             battles: (state.battles ?? []).map(publicBattleSummary),
-            party: publicParty(state.party),
+            party: publicParty(state.party, { act: state.act, avatar: state.avatar }),
             powers: publicPowers(state.powers),
             avatar: publicAvatar(state.avatar),
         },

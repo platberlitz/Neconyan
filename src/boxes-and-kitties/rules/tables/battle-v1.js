@@ -130,7 +130,7 @@ export const ENEMY_CRIT_SUCCESS_TO = 3;
 export const ENEMY_CRIT_FAIL_FROM = 96;
 
 // The check band a party member rolls against, by the foe's defence class.
-export const DEFENCE_BANDS = { minion: 'easy', standard: 'standard', elite: 'hard', boss: 'severe' };
+export const DEFENCE_BANDS = { minion: 'easy', standard: 'standard', elite: 'hard', boss: 'hard' };
 
 export const BATTLE_STATUSES = {
     exposed: { rounds: 2, label: 'Exposed' },
@@ -196,7 +196,7 @@ export const ENEMY_TEMPLATES = {
         ],
     },
     boss: {
-        hp: 60, guard: 16, accuracy: 65, speed: 12, defence: 'boss', morale: 8, threat: 8, position: 'close',
+        hp: 54, guard: 12, accuracy: 65, speed: 12, defence: 'boss', morale: 8, threat: 8, position: 'close',
         pattern: [
             { kind: 'attack', band: 'solid', weight: 2, target: 'front' },
             { kind: 'heavy', band: 'heavy', weight: 2, target: 'marked', windup: 1 },

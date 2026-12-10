@@ -56,7 +56,7 @@ for (const device of ['phone', 'desktop']) {
         });
 
         await showSheet(page, phone);
-        await expect.poll(() => avatarPanel(page)).toEqual({ alive: 'true', name: 'Bella', stats: ['Health 18 of 18', 'Help left: 3 of 3'] });
+        await expect.poll(() => avatarPanel(page)).toEqual({ alive: 'true', name: 'Bella', stats: ['Health 14 of 14', 'Help left: 3 of 3'] });
         await page.locator(`${ROOT} .bk-avatar`).scrollIntoViewIfNeeded();
         expect(await layoutProblems(page)).toEqual([]);
         await screenshot(page, info, `${device}-gm-story-sheet`);

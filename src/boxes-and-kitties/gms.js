@@ -408,7 +408,7 @@ export async function importCardGm(root, directories, avatar, { at, listSprites 
         pronouns: '',
         tagline: 'Runs the table in their own voice.',
         voiceSheet: fallbackVoiceSheet(card.fields),
-        avatarNpc: { role: 'companion', health: 18, skills: { notice: 40, persuade: 40, melee: 30 } },
+        avatarNpc: { role: 'support', health: 14, skills: { notice: 40, persuade: 40, melee: 30 } },
         portrait: portrait ? `${API_ROOT}/${gmId}/portrait.png` : null,
         expressions: [...GM_EXPRESSIONS],
         sprites: spriteMap(gmId, faces, copied, Boolean(portrait)),
