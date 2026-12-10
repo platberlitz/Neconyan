@@ -6,6 +6,7 @@
  * the reasoning and how long it took. Entries live in memory only, the last 20 per chat, and are
  * gone after a reload.
  */
+import { recallPromiseCount } from '../../../../mewmory/in-chat.js';
 import * as api from './api.js';
 import { button, h } from './dom.js';
 import { estimateTokens } from './core.js';
@@ -111,7 +112,7 @@ export function recallSnapshot(message) {
     return {
         memories: records.length,
         passages: Number.isSafeInteger(recall.passages) ? recall.passages : 0,
-        promises: Number.isSafeInteger(recall.promises) ? recall.promises : 0,
+        promises: recallPromiseCount(recall),
     };
 }
 

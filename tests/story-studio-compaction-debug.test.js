@@ -390,7 +390,7 @@ describe('Story Studio debug trace', () => {
         const key = api.chatKey();
         context.chat.push({
             mes: 'The lamp flickered.',
-            extra: { mewmoryRecall: { records: [{ title: 'Lamp' }], passages: 2, promises: 1 }, reasoning: 'Keep it quiet.' },
+            extra: { mewmoryRecall: { records: ['lamp'], passages: 2, promises: 1, promiseCountVersion: 2 }, reasoning: 'Keep it quiet.' },
         });
         const mesId = context.chat.length - 1;
         const started = { kind: 'continue', role: 'continuation', connectionProfileId: 'p1', presetName: 'Prose', temperature: 0.7, direction: 'Quiet', chatKey: key, startedAt: 1000 };
@@ -408,6 +408,11 @@ describe('Story Studio debug trace', () => {
         expect(recallSnapshot(context.chat[mesId])).toEqual(entry.recall);
         expect(entry.recall).toMatchObject({ passages: 2, promises: 1 });
         expect(entry.reasoning).toContain('Keep it quiet.');
+    });
+
+    it('keeps the memory and passage counts of an old receipt without reporting an unverified promise', () => {
+        const legacy = { records: ['lamp'], passages: 2, promises: 1 };
+        expect(recallSnapshot({ extra: { mewmoryRecall: legacy } })).toEqual({ memories: 1, passages: 2, promises: 0 });
     });
 
     it('records Studio role requests with their own prompt and listens to the host events', async () => {

@@ -1,0 +1,1 @@
+- Mewmory’s “Used” badge counts a promise when its cue brings it into a reply. Pinned events still count as memories.
