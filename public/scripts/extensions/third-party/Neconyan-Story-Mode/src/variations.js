@@ -332,7 +332,7 @@ function renderRefine() {
     node.append(head);
 
     const running = Boolean(refine.controller);
-    const { available, reason } = api.storyRewriteAvailability(refine.target);
+    const { available, reason } = api.storyRewriteControls(refine.target);
     const chips = h('div', 'sbstory-refine-chips', '', { role: 'group', 'aria-label': 'Quick instructions' });
     for (const chip of REFINE_CHIPS) {
         chips.append(button(chip.label, {
@@ -428,7 +428,7 @@ function stopRefine() {
 
 async function runRefine(choice) {
     if (!refine || refine.controller) return;
-    if (!api.storyRewriteAvailability(refine.target).available) { renderRefine(); return; }
+    if (!api.storyRewriteControls(refine.target).available) { renderRefine(); return; }
     const instruction = refineInstruction(choice);
     if (!instruction) {
         refine.status = 'Write an instruction first.';
@@ -460,7 +460,13 @@ async function runRefine(choice) {
     try {
         const window = refineWindow(chat(), request.mesId, 2, api.ctx());
         request.target.neighboursChanged = () => refineWindow(chat(), request.mesId, 2, api.ctx()).value !== window.value;
-        const result = await api.transformSelection({ kind: 'refine', instruction, tone: '', ...window, target: request.target, signal });
+        const result = await api.transformSelection({ kind: 'refine', instruction, tone: '', ...window, target: request.target, signal,
+            onSaving: (saving) => {
+                if (refine !== request || signal.aborted) return;
+                request.status = saving ? 'Waiting for the story to save...' : 'Refining the passage...';
+                renderRefine();
+            },
+        });
         if (refine !== request || signal.aborted || !api.rewriteTargetCurrent(request.target)) return;
         request.result = String(result ?? '');
         request.status = request.result.trim() ? '' : 'Nothing came back. Try again.';
