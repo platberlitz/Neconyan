@@ -4,6 +4,8 @@ import {
     normalizeConversationOutputText,
 } from '../../public/scripts/neconyan-conversation/generation-utils.js';
 import { imageInputFields } from '../../public/scripts/prompt-media-policy.js';
+import { splitConversationReplyLines } from '../../public/scripts/neconyan-conversation/reply-delivery.js';
+import { MAX_THREAD_MESSAGES } from '../../public/scripts/neconyan-conversation/constants.js';
 import { runChatProfile, validateActiveGenerationContext } from './service.js';
 import { resolveGenerationProfile } from './profiles.js';
 import {
@@ -214,14 +216,18 @@ async function runConversationRewriteJob(context, { generate }) {
     }
     setJobResume(directories, job.id, 'apply');
     const counter = await createMessageTokenCounter(() => {});
-    const counts = counter.counts(rewrite.text, reply.reasoning);
+    // The rewritten reply is stored the way a new reply is: one message per
+    // line. The selected message keeps its place and becomes the first bubble,
+    // so its reply reference and commands still point at it.
+    const bubbles = splitConversationReplyLines(rewrite.text).map(normalizeConversationOutputText).filter(Boolean);
+    const stored = bubbles.length ? bubbles : [rewrite.text];
     const now = Date.now();
     await commitConversationEffect(context, snapshot.target, 'rewrite', (branch, store) => {
         const index = branch.messages.findIndex(item => String(item?.id || '') === snapshot.messageId);
         if (index < 0) throw fail('The message was deleted before it could be rewritten.', 409);
         const message = branch.messages[index];
-        message.mes = rewrite.text;
-        message.extra = { ...message.extra, ...counts };
+        message.mes = stored[0];
+        message.extra = { ...message.extra, ...counter.counts(message.mes, reply.reasoning) };
         let reminders = [];
         if (snapshot.mode === 'regenerate') {
             const extra = { ...message.extra };
@@ -231,8 +237,43 @@ async function runConversationRewriteJob(context, { generate }) {
             ({ reminders } = applyConversationJobCommands(store, snapshot.target, rewrite.parts, snapshot.speakerAvatar,
                 { timeZone: snapshot.timeZone, now, idSeed: [job.id, 'rewrite'] }));
         }
-        if (index === branch.messages.length - 1) refreshBranchPreview(branch);
-        return { messageId: snapshot.messageId, reminders };
+        // A later bubble is built from what identifies the speaker and nothing else: a picture, a pin, a
+        // reaction or a reminder belongs to the reply the person selected, not to each line of it.
+        // It is tied to the message it was added to, so rewriting one line of a reply leaves the others alone.
+        const link = String(message.id);
+        const { partner_avatar } = message.extra || {};
+        const continuations = stored.slice(1).map((mes, offset) => ({
+            id: `job_${hash([job.id, 'rewrite', offset + 1]).slice(0, 32)}`, role: message.role, name: message.name, mes,
+            ...(Number.isFinite(message.created_at) ? { created_at: message.created_at } : {}),
+            ...(message.send_date !== undefined ? { send_date: message.send_date } : {}),
+            extra: { conversation_rewrite_of: link, ...(partner_avatar ? { partner_avatar } : {}), ...counter.counts(mes) },
+        }));
+        // Bubbles an earlier rewrite added to this message give way to the new ones, so a reply rewritten
+        // as a single line does not keep the lines of the rewrite before it. Bubbles added to those bubbles
+        // go with them; a line of the same reply that was added to a different message stays.
+        const staleParents = new Set([link]);
+        const stale = new Set();
+        for (const item of branch.messages) {
+            if (item !== message && staleParents.has(String(item?.extra?.conversation_rewrite_of || ''))) {
+                stale.add(item);
+                staleParents.add(String(item.id));
+            }
+        }
+        if (stale.size) branch.messages = branch.messages.filter(item => !stale.has(item));
+        const at = branch.messages.indexOf(message);
+        branch.messages.splice(at + 1, 0, ...continuations);
+        if (branch.messages.length > MAX_THREAD_MESSAGES) {
+            // The oldest messages give way, but the rewritten reply and its bubbles always stay.
+            const kept = new Set([message, ...continuations]);
+            const doomed = new Set();
+            for (const item of branch.messages) {
+                if (doomed.size >= branch.messages.length - MAX_THREAD_MESSAGES) break;
+                if (!kept.has(item)) doomed.add(item);
+            }
+            branch.messages = branch.messages.filter(item => !doomed.has(item));
+        }
+        if (at + continuations.length >= branch.messages.length - 1) refreshBranchPreview(branch);
+        return { messageId: snapshot.messageId, text: rewrite.text, reminders };
     }, { verify });
     writeArtifact(directories, job.id, 'result', { messageId: snapshot.messageId, text: rewrite.text });
     return { artifact: true };

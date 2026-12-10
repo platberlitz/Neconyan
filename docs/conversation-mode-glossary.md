@@ -90,7 +90,7 @@ The tools toggle shows or hides filters, quick actions, and search. Its visible 
 
 Several quick messages sent close together may be collected before the character begins responding, making the LLM wait for 5 seconds before truly responding. This gives the user time to send a short sequence without causing a separate model reply to every line. The reply request includes the current Conversation system prompt, character information, persona information, relevant memory, current time, selected schedule state, recent transcript, attachments, and the current user directive.
 
-Conversation responses can be split into several chat bubbles when the model separates parts with blank lines. Each bubble is stored as a Conversation message.
+Each line of a Conversation response becomes its own chat bubble, whether the model starts a new line with a single line break or a blank line, and each bubble is stored as a Conversation message. A fenced code block stays whole in one bubble. This applies to direct messages and group messages, and to **Regenerate message** and **Rewrite reply with AI**: the first line replaces the message you started from and the other lines are added as new messages right after it. In the composer, a single line break (Shift+Enter) stays inside your own message and only a blank line sends separate messages.
 
 ## Message Actions
 
@@ -320,7 +320,7 @@ Character Schedule describes what the character is doing. Manual Scheduling tell
 
 The **Conversation instructions** is the main Conversation-specific style prompt. Its bundled version instructs the model to speak as the selected character using first-person plain chat text, avoid narration and roleplay actions, vary message length naturally, and avoid speaking for the user or other participants.
 
-The model can produce multiple individual chat bubbles rather than one long roleplay passage.
+The model can produce multiple individual chat bubbles rather than one long roleplay passage. Each line of its reply is saved as one message, except for a fenced code block, which stays in one message.
 
 **Reset to default** restores the default conversation instructions.
 
