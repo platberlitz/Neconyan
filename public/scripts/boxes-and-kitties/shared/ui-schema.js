@@ -12,7 +12,7 @@ export const UI_PROFILE_LIMIT = 12;
 export const UI_PROFILE_NAME_MAX = 40;
 export const UI_PROFILE_IMPORT_MAX_BYTES = 16 * 1024;
 export const UI_PRESETS = Object.freeze(['storybook-folio', 'visual-novel', 'full-bleed', 'chronicle-book', 'tactical-minimal']);
-export const UI_GROUPS = Object.freeze(['stage', 'type', 'plaques', 'widgets', 'surface']);
+export const UI_GROUPS = Object.freeze(['stage', 'type', 'plaques', 'widgets', 'surface', 'battle']);
 const PROFILE_ID = /^[a-z2-7]{20}$/;
 
 const choice = (...values) => Object.freeze({ kind: 'choice', values: Object.freeze(values) });
@@ -66,6 +66,14 @@ export const UI_FIELDS = Object.freeze({
         genreAtmosphere: flag,
         grain: flag,
     }),
+    battle: Object.freeze({
+        layout: choice('folio', 'compact'),
+        partyStrip: choice('pinned', 'sheet'),
+        report: choice('full', 'short'),
+        harm: choice('exact', 'bars'),
+        deck: choice('grouped', 'list'),
+        enemies: choice('sprites', 'medallions'),
+    }),
 });
 
 const FOLIO = Object.freeze({
@@ -74,6 +82,7 @@ const FOLIO = Object.freeze({
     plaques: { layout: 'stacked', stakes: 'always', seal: 'struck', odds: 'exact-and-band', diceTheatre: 'animated-die', speech: 'pill' },
     widgets: { vitals: 'pinned', secondWinds: 'sheet', clocks: 'pinned', people: 'sheet', persona: 'pinned', sceneTags: 'hidden', rerollCounter: 'pinned', statuses: 'pinned' },
     surface: { tint: 'off', tintStrength: 0, density: 'comfortable', corners: 'soft', shadow: 'soft', genreAtmosphere: false, grain: false },
+    battle: { layout: 'folio', partyStrip: 'pinned', report: 'full', harm: 'exact', deck: 'grouped', enemies: 'sprites' },
 });
 
 const PRESET_CHANGES = Object.freeze({
@@ -98,6 +107,7 @@ const PRESET_CHANGES = Object.freeze({
         type: { font: 'crisp-sans', measure: 'wide' },
         plaques: { layout: 'compact', seal: 'flat', diceTheatre: 'instant' },
         surface: { density: 'dense', corners: 'crisp', shadow: 'flat' },
+        battle: { layout: 'compact', enemies: 'medallions' },
     },
 });
 
@@ -287,6 +297,8 @@ function capAt(order, value, max) {
 }
 
 export const PERF_NOTE = Object.freeze({ lite: 'Limited by Device performance: Lite', balanced: 'Limited by Device performance: Balanced' });
+const PHONE_NOTE = 'Phones always show foes as medallions';
+const PHONE_LAYOUT_NOTE = 'Phones use the compact battle layout so more moves fit on screen';
 
 export function applyPerfCaps(values, { perf = 'balanced', reducedMotion = false, phone = false } = {}) {
     const drawn = mergeValues(values, {});
@@ -304,9 +316,15 @@ export function applyPerfCaps(values, { perf = 'balanced', reducedMotion = false
         cap('surface', 'shadow', 'flat', PERF_NOTE.lite);
         cap('surface', 'grain', false, PERF_NOTE.lite);
         cap('stage', 'vignette', false, PERF_NOTE.lite);
+        cap('battle', 'enemies', 'medallions', PERF_NOTE.lite);
+        cap('battle', 'report', 'short', PERF_NOTE.lite);
     } else if (perf === 'balanced') {
         cap('surface', 'shadow', capAt(SHADOW_ORDER, drawn.surface.shadow, 'soft'), PERF_NOTE.balanced);
         if (phone) cap('surface', 'grain', false, PERF_NOTE.balanced);
+    }
+    if (phone) {
+        cap('battle', 'enemies', 'medallions', PHONE_NOTE);
+        cap('battle', 'layout', 'compact', PHONE_LAYOUT_NOTE);
     }
     return { values: drawn, capped };
 }

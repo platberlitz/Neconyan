@@ -1,11 +1,13 @@
+import { readBattleBlock } from '../prompts/battle-block.js';
 import { clone } from '../rules/canonical.js';
 import { BATTLE_STATUSES, BATTLE_TIERS, ENEMY_HARM, FRAMES } from '../rules/tables/battle-v1.js';
 
 /**
  * Browser-facing views of battles, the party and the power sheet. Like the
  * rest of the projection every field is copied from an allow-list: enemy
- * resources, cooldowns, powers and intent patterns, unrevealed weaknesses,
- * the reserve wave and the round report stay on the server (spec 14.15).
+ * resources, cooldowns, powers and intent patterns, unrevealed weaknesses
+ * and the reserve wave stay on the server (spec 14.15). The last round's
+ * report is shown as its action lines and MUST SHOW items only.
  */
 
 function text(value, fallback = '') {
@@ -193,6 +195,36 @@ export function publicBattle(battle) {
             .map(intent => publicIntent(intent, battle)),
         setups: list(battle.setups).map(entry => ({ status: entry.status, by: entry.by, on: entry.on, round: entry.round })),
         narration: text(battle.lastNarration),
+        report: publicReport(battle),
+    };
+}
+
+/**
+ * The last round's tally as the battle report shows it: the action lines and
+ * the MUST SHOW items of the saved block, without the NEXT line.
+ */
+export function publicReport(battle) {
+    const block = readBattleBlock(battle?.lastReport);
+    if (!block) {
+        return null;
+    }
+    const sides = new Map(Object.values(battle.actors ?? {}).map(actor => [actor.name, actor.side]));
+    return {
+        round: block.round,
+        of: block.of,
+        actions: block.actions.map(action => ({
+            n: action.n,
+            name: action.name,
+            side: sides.get(action.name) ?? null,
+            verb: action.verb,
+            targetName: action.targetName,
+            roll: action.roll,
+            target: action.target,
+            outcome: action.outcome,
+            detail: action.detail,
+            fumble: /(?:^|\. )Fumble\b/.test(action.detail),
+        })),
+        mustShow: block.mustShow,
     };
 }
 

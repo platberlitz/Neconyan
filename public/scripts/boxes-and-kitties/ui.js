@@ -141,4 +141,5 @@ export function applyLook(root, values, preset) {
         bkAtmosphere: surface.genreAtmosphere ? 'on' : 'off',
     });
     for (const [name, place] of Object.entries(widgets)) root.dataset[`bkW${name[0].toUpperCase()}${name.slice(1)}`] = place;
+    for (const [name, value] of Object.entries(values.battle ?? {})) root.dataset[`bkB${name[0].toUpperCase()}${name.slice(1)}`] = value;
 }

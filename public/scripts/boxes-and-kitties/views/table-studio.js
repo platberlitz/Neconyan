@@ -28,6 +28,7 @@ const GROUP_LABELS = Object.freeze({
     plaques: 'Plaques',
     widgets: 'Widgets',
     surface: 'Surface',
+    battle: 'Battle',
 });
 
 const PRESET_NOTES = Object.freeze({
@@ -84,6 +85,14 @@ const FIELD_LABELS = Object.freeze({
         genreAtmosphere: 'Genre atmosphere',
         grain: 'Paper grain',
     },
+    battle: {
+        layout: 'Battle layout',
+        partyStrip: 'Party strip',
+        report: 'Battle report',
+        harm: 'Harm readout',
+        deck: 'Deck grouping',
+        enemies: 'Enemy display',
+    },
 });
 
 const VALUE_LABELS = Object.freeze({
@@ -99,6 +108,9 @@ const VALUE_LABELS = Object.freeze({
     'two-column': 'Two columns',
     tap: 'On tap',
     off: 'Off',
+    exact: 'Exact numbers',
+    bars: 'Bars only',
+    list: 'One list',
 });
 
 const FIELD_NOTES = Object.freeze({
@@ -106,6 +118,8 @@ const FIELD_NOTES = Object.freeze({
     'plaques.layout': 'Two columns apply on wide screens only.',
     'plaques.speech': 'Phones always keep the pill.',
     'plaques.odds': 'The ruling card always shows the exact target.',
+    'battle.harm': 'Every intent, your Health and Guard, and who is down always stay in view.',
+    'battle.partyStrip': 'On phones the party stays one tap away.',
 });
 
 const SAMPLE_CHOICES = Object.freeze([

@@ -152,6 +152,21 @@ class FakeElement extends FakeNode {
         this.toggleAttribute('disabled', Boolean(value));
     }
 
+    get classList() {
+        const names = () => new Set(this.className.split(/\s+/).filter(Boolean));
+        const write = set => { this.className = [...set].join(' '); };
+        return {
+            add: (...added) => write(new Set([...names(), ...added])),
+            remove: (...removed) => write([...names()].filter(name => !removed.includes(name))),
+            contains: name => names().has(name),
+            toggle: (name, force) => {
+                const on = force ?? !names().has(name);
+                if (on) write(new Set([...names(), name])); else write([...names()].filter(other => other !== name));
+                return on;
+            },
+        };
+    }
+
     addEventListener(type, listener) {
         this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
     }
@@ -241,6 +256,62 @@ const view = {
     },
 };
 
+const battleActors = [
+    { id: 'pc', side: 'party', kind: 'pc', name: 'Wren Ashdown', role: null, hp: 9, hpMax: 12, guard: 2, guardMax: 4, statuses: [{ id: 'marked', label: 'Marked', rounds: 2 }], downed: false, dying: null, out: null, resource: { label: 'Nerve', cur: 3, max: 6 }, cooldowns: { 'lamp-flare': 1 }, stance: null },
+    { id: 'bella', side: 'party', kind: 'member', name: 'Bella', role: 'controller', hp: 10, hpMax: 14, guard: 0, guardMax: 2, statuses: [], downed: false, dying: null, out: null, resource: null, cooldowns: {}, stance: 'protective', morale: 7 },
+    { id: 'tam', side: 'party', kind: 'member', name: 'Tam Wren', role: 'striker', hp: 0, hpMax: 16, guard: 0, guardMax: 0, statuses: [], downed: true, dying: null, out: 'dead', resource: null, cooldowns: {}, stance: 'balanced' },
+    { id: 'e-captain-1', side: 'foe', kind: 'enemy', name: 'Wrecker Captain', role: 'elite', hp: 20, hpMax: 34, guard: 4, guardMax: 10, statuses: [{ id: 'pinned', label: 'Pinned', rounds: 1 }], downed: false, dying: null, out: null, weak: ['ranged'], resist: [] },
+    { id: 'e-wrecker-1', side: 'foe', kind: 'enemy', name: 'Wrecker 1', role: 'minion', hp: 0, hpMax: 6, guard: 0, guardMax: 0, statuses: [], downed: true, dying: null, out: null },
+    { id: 'e-wrecker-2', side: 'foe', kind: 'enemy', name: 'Wrecker 2', role: 'minion', hp: 6, hpMax: 6, guard: 0, guardMax: 0, statuses: [], downed: false, dying: null, out: 'fled' },
+    { id: 'e-wrecker-3', side: 'foe', kind: 'enemy', name: 'Wrecker 3', role: 'minion', hp: 6, hpMax: 6, guard: 0, guardMax: 0, statuses: [], downed: false, dying: null, out: null },
+];
+
+const battleView = {
+    ...view,
+    state: {
+        ...view.state,
+        phase: 'awaiting-choice',
+        mode: 'battle',
+        powers: { cards: [
+            { id: 'lamp-flare', name: 'Lamp Flare', kind: 'strike', band: 'heavy', cost: 2, cooldown: 2, drawback: { kind: 'exposed', note: 'Leaves you open to a counter' } },
+            { id: 'salt-ward', name: 'Salt Ward', kind: 'guard', band: 'standard', cost: 1, cooldown: 0 },
+        ] },
+        battle: {
+            encounterId: 'quay', name: 'Wreckers on the Quay', frame: 'fight', pool: 'health', guardLabel: 'Guard',
+            round: 3, maxRounds: 10, escalationFrom: 7, escalation: 0, escalatesNext: true, result: null, yieldOffered: false, canEscape: true,
+            objective: { label: 'Hold the gate', text: 'Keep them off the gate.', progress: 1, need: 3, done: false },
+            actors: battleActors,
+            intents: [
+                { enemyId: 'e-captain-1', kind: 'heavy', band: 'heavy', area: false, targetId: 'pc', label: 'Heavy blow at Wren Ashdown', harm: 9 },
+                { enemyId: 'e-wrecker-3', kind: 'attack', band: 'light', area: false, targetId: null, label: 'Wrecker 3 readies an attack.' },
+            ],
+            setups: [{ status: 'pinned', by: 'bella', on: 'e-captain-1', round: 3 }],
+            narration: 'The quay shakes.',
+            report: {
+                round: 2, of: 10,
+                actions: [
+                    { n: 1, name: 'Wren Ashdown', side: 'party', verb: 'Strike', targetName: 'Wrecker 1', roll: 31, target: 62, outcome: 'SUCCESS', detail: '7 harm.', fumble: false },
+                    { n: 2, name: 'Bella', side: 'party', verb: 'House Rules', targetName: 'Wrecker Captain', roll: 70, target: 55, outcome: 'FAILURE', detail: 'Fumble: Bella is left Exposed.', fumble: true },
+                    { n: 3, name: 'Wrecker Captain', side: 'foe', verb: 'Heavy blow', targetName: 'Tam Wren', roll: 5, target: 60, outcome: 'CRITICAL SUCCESS', detail: '18 harm.', fumble: false },
+                    { n: 4, name: 'Wrecker 2', side: 'foe', verb: 'Flee', targetName: null, roll: null, target: null, outcome: 'SUCCESS', detail: '', fumble: false },
+                ],
+                mustShow: ['Tam Wren is dead: a heavy blow.', 'Wrecker 2 flees.'],
+            },
+        },
+    },
+};
+
+const battleChoices = [
+    { id: 'b1', text: 'Strike Wrecker 3', skill: 'melee', band: 'trained', risk: 'medium', kind: 'battle', target: 60, card: { type: 'strike', targetId: 'e-wrecker-3' } },
+    { id: 'b2', text: 'Lamp Flare on Wrecker Captain', skill: 'lore', band: 'trained', risk: 'high', kind: 'battle', target: 55, card: { type: 'power', powerId: 'salt-ward', targetId: 'e-captain-1' } },
+    { id: 'b3', text: 'Follow up Bella\'s Pin', skill: 'melee', band: 'trained', risk: 'medium', kind: 'battle', target: 70, card: { type: 'combo', memberId: 'bella', setup: 'pinned', targetId: 'e-captain-1' } },
+    { id: 'b4', text: 'Coordinate with Bella', skill: 'persuade', band: 'trained', risk: 'low', kind: 'battle', target: 70, card: { type: 'coordinate', memberId: 'bella' } },
+    { id: 'b5', text: 'Defend', skill: 'defence', band: 'trained', risk: 'low', kind: 'battle', target: 70, card: { type: 'defend' } },
+    { id: 'b6', text: 'Reposition', skill: 'athletics', band: 'trained', risk: 'low', kind: 'battle', target: 70, card: { type: 'reposition', to: 'far' } },
+    { id: 'b7', text: 'Attempt retreat', skill: 'athletics', band: 'trained', risk: 'medium', kind: 'battle', target: 50, card: { type: 'retreat' } },
+    { id: 'b8', text: 'Yield and let them take you', skill: 'persuade', band: 'trained', risk: 'low', kind: 'battle', target: 90, card: { type: 'yield', noCheck: true } },
+];
+
 const chronicle = {
     schema: 'bk-chronicle/1', campaignId: view.id, title: 'The Lantern Below',
     scenario: { id: 'the-lantern-below', source: 'bundled' }, gm: { id: 'house-gm', kind: 'bundled' },
@@ -269,8 +340,13 @@ beforeAll(async () => {
     const { renderActBreak } = await import('../public/scripts/boxes-and-kitties/views/act-break.js');
     const { renderEnding } = await import('../public/scripts/boxes-and-kitties/views/ending.js');
     const { renderChronicle } = await import('../public/scripts/boxes-and-kitties/views/chronicle.js');
+    const { createBattleView } = await import('../public/scripts/boxes-and-kitties/views/battle.js');
     const noop = () => {};
     const choice = { id: 'c1', text: 'Creep down', skill: 'stealth', band: 'trained', risk: 'deadly', kind: 'act', stakes: ['harm'], reward: [], target: 55 };
+    const battle = createBattleView({ onStance: noop, onSheet: noop });
+    battle.update(battleView, { stances: {}, choosing: true });
+    battle.stage.querySelector('.bk-actor-token').listeners.get('click')[0]();
+    const battleDeck = battle.deck(battleView, battleChoices.map(entry => ({ choice: entry, node: plaque(entry, { state: 'rest', onChoose: noop }) })), 'b');
     const root = new FakeElement('div');
     root.append(
         plaque(choice, { state: 'rest', onChoose: noop }),
@@ -322,6 +398,10 @@ beforeAll(async () => {
             signal: new AbortController().signal,
             actions: { back: noop },
         }),
+        battle.stage,
+        battle.side,
+        battle.report(battleView),
+        ...battleDeck,
     );
     drawn = collect(root);
 });
@@ -391,6 +471,21 @@ describe('Boxes & Kitties CSS contract bk-css/1', () => {
             .filter(name => name.startsWith('bk-') && !/^bk-button-/.test(name) && !behaviourHooks.has(name))
             .filter(name => !new RegExp(`\\.${name}(?![\\w-])`).test(stylesheet));
         expect(unstyled).toEqual([]);
+    });
+
+    test('draws the battle hooks and state attributes', () => {
+        for (const name of ['bk-battle', 'bk-actor', 'bk-intent', 'bk-party-strip', 'bk-power', 'bk-combo', 'bk-report', 'bk-inspect', 'bk-power-inert', 'bk-exit', 'bk-fumble', 'bk-ribbon', 'bk-round-dial', 'bk-battle-sheet', 'bk-deck-group']) {
+            expect({ name, drawn: drawn.classes.has(name) }).toEqual({ name, drawn: true });
+        }
+        for (const attribute of [
+            'data-bk-side=party', 'data-bk-side=foe', 'data-bk-intent=heavy', 'data-bk-intent=attack',
+            'data-bk-actor-state=up', 'data-bk-actor-state=downed', 'data-bk-actor-state=dead', 'data-bk-actor-state=fled',
+        ]) {
+            expect({ attribute, drawn: drawn.attributes.has(attribute) }).toEqual({ attribute, drawn: true });
+        }
+        for (const hook of ['[data-bk-mode=\'battle\']', '--bk-hp:', '--bk-guard:', '--bk-resource:', '--bk-intent:', '--bk-downed:', '[data-bk-b-report=\'short\']', '[data-bk-b-harm=\'bars\']', '[data-bk-b-deck=\'list\']', '[data-bk-b-layout=\'compact\']', '[data-bk-b-party-strip=\'sheet\']', '[data-bk-b-enemies=\'sprites\']']) {
+            expect({ hook, styled: stylesheet.includes(hook) }).toEqual({ hook, styled: true });
+        }
     });
 
     test('draws headings as h1, h2 or role=heading only', () => {

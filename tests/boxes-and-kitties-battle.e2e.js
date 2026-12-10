@@ -1,7 +1,7 @@
 /* global document */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, beginCampaign, chooseBest, layoutProblems, openAccount, openMode, playToEnd, press, screenshot, tableState, takeAdvance, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, beginCampaign, chooseBest, findEncounter, layoutProblems, openAccount, openMode, playToEnd, press, screenshot, tableState, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
 
 // Party members in battle (section 14.11): Bella fights beside you, takes a
 // stance between rounds, can follow up with a combo, and whoever falls stays
@@ -14,9 +14,27 @@ const STANCE = 'protective';
 
 function battleRound(page) {
     return page.evaluate(() => {
-        const panel = document.querySelector('#bk-root .bk-battle');
-        return panel ? panel.dataset.bkRound : '';
+        if (document.querySelector('#bk-root .bk-table-view')?.dataset.bkMode !== 'battle') return '';
+        return document.querySelector('#bk-root .bk-battle')?.dataset.bkRound ?? '';
     });
+}
+
+// Desktop keeps the stances in the battle sheet beside the plate; a phone
+// opens the member's inspection sheet from the party strip.
+async function stanceButton(page, phone, stance) {
+    if (!phone) return page.locator(`${ROOT} .bk-battle-sheet .bk-stance[data-member-id='bella'][data-stance='${stance}']`);
+    const sheet = page.locator(`${ROOT} .bk-inspect`);
+    if (!await sheet.count()) {
+        await press(page, page.locator(`${ROOT} .bk-party-strip .bk-actor[data-actor-id='bella'] .bk-actor-token`), phone);
+        await expect(sheet).toBeVisible();
+    }
+    return sheet.locator(`.bk-stance[data-member-id='bella'][data-stance='${stance}']`);
+}
+
+async function closeInspect(page, phone) {
+    const close = page.locator(`${ROOT} .bk-inspect .bk-inspect-close`);
+    if (await close.count()) await press(page, close, phone);
+    await expect(page.locator(`${ROOT} .bk-inspect`)).toHaveCount(0);
 }
 
 function partyList(page) {
@@ -24,31 +42,6 @@ function partyList(page) {
         id: item.dataset.memberId,
         text: item.textContent,
     })));
-}
-
-// Plays ordinary turns until the table offers a fight.
-async function findEncounter(page, phone) {
-    const encounter = page.locator(`${ROOT} .bk-encounter .bk-plaque`);
-    for (let step = 0; step < 40; step++) {
-        const state = await waitForChoices(page);
-        if (state.view !== 'table') break;
-        if (await encounter.count()) return true;
-        if (state.offers) {
-            await takeAdvance(page, phone);
-            continue;
-        }
-        if (state.resume) {
-            await press(page, page.locator(`${ROOT} .bk-resume`), phone);
-            continue;
-        }
-        const before = await page.locator(`${ROOT} .bk-story .bk-entry`).count();
-        await chooseBest(page, phone);
-        await expect.poll(async () => {
-            const now = await tableState(page);
-            return now.view !== 'table' || await page.locator(`${ROOT} .bk-story .bk-entry`).count() > before;
-        }, { timeout: 30000 }).toBe(true);
-    }
-    return false;
 }
 
 for (const device of ['desktop', 'phone']) {
@@ -80,12 +73,14 @@ for (const device of ['desktop', 'phone']) {
         await screenshot(page, info, `battle-${device}-start`);
 
         // A stance is picked between rounds and travels with the next move.
-        const stance = page.locator(`${ROOT} .bk-stance[data-member-id='bella'][data-stance='${STANCE}']`);
+        const stance = await stanceButton(page, phone, STANCE);
         await expect(stance).toBeVisible();
         await press(page, stance, phone);
         await expect(stance).toHaveAttribute('aria-pressed', 'true');
-        await expect(page.locator(`${ROOT} .bk-stance[data-member-id='bella'][data-stance='balanced']`)).toHaveAttribute('aria-pressed', 'false');
+        await expect(await stanceButton(page, phone, 'balanced')).toHaveAttribute('aria-pressed', 'false');
         expect(await layoutProblems(page)).toEqual([]);
+        await screenshot(page, info, `battle-${device}-stance`);
+        if (phone) await closeInspect(page, phone);
 
         const firstRound = await battleRound(page);
         const sent = page.waitForRequest(request => request.method() === 'POST' && /\/choose$/.test(new URL(request.url()).pathname));
@@ -108,8 +103,12 @@ for (const device of ['desktop', 'phone']) {
             if (!round) break;
             if (rounds === 1) {
                 // The server now holds the stance, so it stays picked.
-                const held = page.locator(`${ROOT} .bk-stance[data-member-id='bella'][data-stance='${STANCE}']`);
-                if (await held.count()) await expect(held).toHaveAttribute('aria-pressed', 'true');
+                // Bella may already be down, in which case she has no stance to show.
+                const standing = await page.locator(`${ROOT} .bk-party-strip .bk-actor[data-actor-id='bella'][data-bk-actor-state='up']`).count();
+                if (standing) {
+                    await expect(await stanceButton(page, phone, STANCE)).toHaveAttribute('aria-pressed', 'true');
+                    if (phone) await closeInspect(page, phone);
+                }
             }
             const more = page.locator(`${ROOT} .bk-battle-more`);
             if (await more.isVisible()) await press(page, more, phone);

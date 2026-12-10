@@ -118,6 +118,8 @@ add('people-arrows',
     p(catHead(5, 7.4, 2.4) + catHead(19, 7.4, 2.4) + 'M2 18v-3a3 3 0 0 1 6 0v3M16 18v-3a3 3 0 0 1 6 0v3M10 14.5h4m-2.5-1.5L10 14.5l1.5 1.5m1-3 1.5 1.5-1.5 1.5'));
 const runner = 'M6 11.5 9.5 9l4-.5 2.5 4 3.5 1M13.5 8.5 11 14l3.5 3-1 4.5M11 14l-2 3.5H5';
 add('person-running', c(15.5, 4.5, 2) + p(runner), p(catHead(15.5, 5, 2.3) + runner));
+const faller = 'M14.5 7.5 9.5 13M13 9l4 3M12 10.5 8 8M9.5 13l-1 5h-3M9.5 13l4 4 1 4M3 21h6';
+add('person-falling', c(16.5, 5, 2) + p(faller), p(catHead(16.5, 5.4, 2.3) + faller));
 add('address-card', r(2.5, 5, 19, 14, 2.5) + c(8.5, 10.8, 2.2) + p('M5 16.5a3.5 3.5 0 0 1 7 0M15 10h3.5M15 14h3.5'),
     r(2.5, 5, 19, 14, 2.5) + p(catHead(8.5, 11, 2.4) + 'M5 16.5a3.5 3.5 0 0 1 7 0M15 10h3.5M15 14h3.5'));
 add('id-badge', r(5, 3, 14, 18, 2.5) + c(12, 10.5, 2.5) + p('M10 3v1.5h4V3M8 17.5a4 4 0 0 1 8 0'),
@@ -448,6 +450,9 @@ path('hourglass-half', 'M6 3h12M6 21h12M7 3v3.5c0 2 5 4 5 5.5s-5 3.5-5 5.5V21M17
 // Creative, natural and specialist actions.
 path('wand-magic-sparkles', 'M5 21 3 19 15 7l2 2ZM12.5 9.5l2 2M19 3v4M17 5h4M8 3v2M7 4h2M20 13v2M19 14h2');
 path('bolt', 'M13 3 5 13.5h6L10 21l9-11h-6.5Z');
+// Battle marks: a struck blow bursts, a fist strikes.
+path('burst', polygon(Array.from({ length: 16 }, (_, i) => polar(12, 12, i % 2 ? 4.5 : 10, -90 + i * 22.5))));
+path('hand-fist', 'M7 10V7.5a1.5 1.5 0 0 1 3 0V10M10 9.5v-3a1.5 1.5 0 0 1 3 0v3M13 9.5V7a1.5 1.5 0 0 1 3 0v3M16 10V8.5a1.5 1.5 0 0 1 3 0V14c0 4-2.5 7-6.5 7H11c-3 0-5-2-5-5v-2.5a2 2 0 0 1 2-2h3M9 15.5c1-.5 2-1.5 2-3');
 path('fire', 'M12 21.5c4 0 7-2.8 7-7 0-3-1.5-5-3-6.5-.5 2-1.5 3-2.5 3.5C14 8 12.5 4.5 9.5 2.5 10 6 5 9 5 14.5c0 4.2 3 7 7 7Z');
 path('moon', 'M20.5 14.5A8.5 8.5 0 1 1 9.5 3.5a7 7 0 0 0 11 11Z');
 path('droplet', 'M12 3S5.5 9.5 5.5 14.5a6.5 6.5 0 0 0 13 0C18.5 9.5 12 3 12 3Z');
@@ -548,7 +553,7 @@ export const aliases = {
     'trash-can': ['trash', 'trash-alt'], 'pen-to-square': ['edit', 'file-edit'], pencil: ['pen'],
     feather: ['feather-pointed'], paintbrush: ['brush'], scissors: ['cut'],
     'file-lines': ['file-alt'], 'floppy-disk': ['save'], copy: ['clone'], list: ['list-ul'],
-    'wand-magic-sparkles': ['magic-wand-sparkles', 'wand-magic'],
+    'wand-magic-sparkles': ['magic-wand-sparkles', 'wand-magic', 'wand-sparkles'], 'right-left': ['arrows-left-right'],
     desktop: ['display'], 'mobile-screen': ['mobile-screen-button'], 'hard-drive': ['hdd'],
     'lock-open': ['unlock'], 'user-gear': ['user-cog'], users: ['user-group', 'people-group'],
     'id-badge': ['image-portrait'], 'table-cells-large': ['table-cells'],

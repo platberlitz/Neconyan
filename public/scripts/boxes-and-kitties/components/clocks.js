@@ -3,7 +3,7 @@ import { h } from '../ui.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
-function wedgePath(index, count) {
+export function wedgePath(index, count) {
     const start = (index / count) * Math.PI * 2 - Math.PI / 2;
     const end = ((index + 1) / count) * Math.PI * 2 - Math.PI / 2;
     const gap = count > 1 ? 0.04 : 0;

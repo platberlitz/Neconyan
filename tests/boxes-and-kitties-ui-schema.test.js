@@ -150,6 +150,30 @@ describe('Table Studio schema', () => {
         expect(applyPerfCaps(values, { perf: 'full' }).capped).toEqual({});
     });
 
+    it('keeps the battle look to a closed list with nothing that hides a hard lock', () => {
+        expect(UI_GROUPS).toContain('battle');
+        expect(Object.fromEntries(Object.entries(UI_FIELDS.battle).map(([key, rule]) => [key, rule.values]))).toEqual({
+            layout: ['folio', 'compact'],
+            partyStrip: ['pinned', 'sheet'],
+            report: ['full', 'short'],
+            harm: ['exact', 'bars'],
+            deck: ['grouped', 'list'],
+            enemies: ['sprites', 'medallions'],
+        });
+        expect(codeOf(() => checkUi({ overrides: { battle: { intents: 'hidden' } } }))).toBe('unknown_field');
+        expect(codeOf(() => checkUi({ overrides: { battle: { harm: 'hidden' } } }))).toBe('bad_ui_value');
+        expect(resolveUi(defaultUi()).battle).toEqual({ layout: 'folio', partyStrip: 'pinned', report: 'full', harm: 'exact', deck: 'grouped', enemies: 'sprites' });
+        expect(resolveUi({ preset: 'tactical-minimal' }).battle).toMatchObject({ layout: 'compact', enemies: 'medallions' });
+        const values = resolveUi(defaultUi());
+        expect(applyPerfCaps(values, { perf: 'lite' }).values.battle).toMatchObject({ enemies: 'medallions', report: 'short' });
+        const phone = applyPerfCaps(values, { perf: 'full', phone: true });
+        expect(phone.values.battle.enemies).toBe('medallions');
+        expect(phone.capped['battle.enemies']).toMatch(/medallions/);
+        expect(phone.values.battle.layout).toBe('compact');
+        expect(phone.capped['battle.layout']).toMatch(/compact/);
+        expect(values.battle.enemies).toBe('sprites');
+    });
+
     it('names odds bands', () => {
         expect([95, 80, 64, 50, 40, 25, 19, 0].map(oddsBand)).toEqual(['Very likely', 'Very likely', 'Likely', 'Even odds', 'Even odds', 'Unlikely', 'Long shot', 'Long shot']);
     });

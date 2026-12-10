@@ -85,7 +85,8 @@ export function bestPlaque(page) {
         let index = -1;
         let score = -1;
         plaques.forEach((plaque, i) => {
-            if (plaque.disabled || plaque.dataset.bkRisk === 'deadly') return;
+            // A phone folds battle moves past the sixth behind 'more moves'.
+            if (plaque.disabled || plaque.dataset.bkRisk === 'deadly' || !plaque.getClientRects().length) return;
             const odds = parseInt(plaque.querySelector('.bk-odds strong')?.textContent || '0', 10) || 0;
             const progress = /progress/i.test(plaque.querySelector('.bk-stakes')?.textContent || '') ? 100 : 0;
             if (odds + progress > score) { score = odds + progress; index = i; }
@@ -111,6 +112,31 @@ export async function takeAdvance(page, phone) {
     await press(page, page.locator(`${ROOT} .bk-offer`).first(), phone);
     await press(page, page.locator(`${ROOT} .bk-advance-go`), phone);
     await expect(page.locator(`${ROOT} .bk-act-break`)).toHaveCount(0, { timeout: 30000 });
+}
+
+// Plays ordinary turns until the table offers a fight.
+export async function findEncounter(page, phone) {
+    const encounter = page.locator(`${ROOT} .bk-encounter .bk-plaque`);
+    for (let step = 0; step < 40; step++) {
+        const state = await waitForChoices(page);
+        if (state.view !== 'table') break;
+        if (await encounter.count()) return true;
+        if (state.offers) {
+            await takeAdvance(page, phone);
+            continue;
+        }
+        if (state.resume) {
+            await press(page, page.locator(`${ROOT} .bk-resume`), phone);
+            continue;
+        }
+        const before = await page.locator(`${ROOT} .bk-story .bk-entry`).count();
+        await chooseBest(page, phone);
+        await expect.poll(async () => {
+            const now = await tableState(page);
+            return now.view !== 'table' || await page.locator(`${ROOT} .bk-story .bk-entry`).count() > before;
+        }, { timeout: 30000 }).toBe(true);
+    }
+    return false;
 }
 
 // Plays the campaign to its ending; returns what happened on the way.

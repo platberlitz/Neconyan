@@ -1,7 +1,6 @@
 import { button, clear, h, icon, sectionTitle } from '../ui.js';
 import { followCampaign, isWaiting } from '../session.js';
 import { plaque } from '../components/plaque.js';
-import { battlePanel } from '../components/battle.js';
 import { partyPanel } from '../components/party.js';
 import { tray } from '../components/tray.js';
 import { sheetPanel } from '../components/sheet.js';
@@ -24,8 +23,6 @@ const TABS = Object.freeze([
     { id: 'sheet', label: 'Sheet', icon: 'fa-user' },
     { id: 'journal', label: 'Journal', icon: 'fa-feather' },
 ]);
-
-const BATTLE_PHONE_CARDS = 6;
 
 function namesFor(view) {
     const names = {};
@@ -73,6 +70,10 @@ function compactVitals(view) {
     });
 }
 
+function inBattle(state) {
+    return state?.mode === 'battle' && state.battle ? state.battle : null;
+}
+
 function clockUrgent(clock) {
     const max = Number(clock?.max) || 0;
     return max > 0 && (Number(clock?.now) || 0) >= max * 0.75;
@@ -90,6 +91,9 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
     let actBreakKey = '';
     let stances = {};
     let stanceKey = '';
+    let battleView = null;
+    let battleLoading = null;
+    let sheetChoice = 'battle';
     let tab = 'story';
     let follower = null;
     let announcedTurn = Number(latestTurn(firstView)?.n) || 0;
@@ -181,10 +185,12 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
         })
         : null;
     choicesWatch?.observe(choicesBox);
-    const left = h('div', { class: 'bk-left' }, [stage, h('div', { class: 'bk-manuscript' }, [story, choicesBox])]);
+    const battleHolder = h('div', { class: 'bk-battle-holder' });
+    const left = h('div', { class: 'bk-left' }, [stage, battleHolder, h('div', { class: 'bk-manuscript' }, [story, choicesBox])]);
+    const battleSideHolder = h('div', { class: 'bk-battle-side-holder' });
     const sheetHolder = h('div', { class: 'bk-sheet-holder' });
     const journal = h('section', { class: 'bk-journal', 'aria-label': 'Journal', 'data-i18n-ignore': 'true' });
-    const right = h('div', { class: 'bk-right' }, [h('div', { class: 'bk-right-inner' }, [sheetHolder, journal])]);
+    const right = h('div', { class: 'bk-right' }, [h('div', { class: 'bk-right-inner' }, [battleSideHolder, sheetHolder, journal])]);
     const folio = h('main', { class: 'bk-folio bk-table' }, [left, right]);
     const scroller = h('div', { class: 'bk-scroll' }, [folio]);
     const tabButtons = TABS.map(item => h('button', {
@@ -295,7 +301,7 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
 
     function pickStance(memberId, stance) {
         stances = { ...stances, [memberId]: stance };
-        for (const node of choicesBox.querySelectorAll('.bk-stance')) {
+        for (const node of element.querySelectorAll('.bk-stance')) {
             if (node.dataset.memberId !== memberId) continue;
             node.setAttribute('aria-pressed', String(node.dataset.stance === stance));
         }
@@ -346,7 +352,10 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
     function renderTop() {
         const state = view.state;
         topTitle.textContent = view.world?.title || view.title || 'Boxes & Kitties';
-        topMeta.textContent = `Act ${Number(state.act) || 1} · Turn ${Number(state.turn) || 1}`;
+        const round = inBattle(state) ? state.battle : null;
+        topMeta.textContent = round
+            ? `Act ${Number(state.act) || 1} · Round ${Number(round.round) || 1} of ${Number(round.maxRounds) || 1}`
+            : `Act ${Number(state.act) || 1} · Turn ${Number(state.turn) || 1}`;
         topClocks.textContent = clockLine('Doom', state.clocks?.doom);
         topClocks.dataset.bkSurface = clockUrgent(state.clocks?.doom) ? 'true' : 'false';
         tierBadge.textContent = tierLabel(view.frozen?.tier, { kittyless });
@@ -407,6 +416,13 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
         const turns = Array.isArray(state.turns) ? state.turns : [];
         const atBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48;
         clear(story);
+        if (inBattle(state)) {
+            const report = battleView?.report(view);
+            if (report) story.append(report);
+            if (state.battle.narration) story.append(h('article', { class: 'bk-entry is-battle' }, [narrationBlock(state.battle.narration)]));
+            if (state.phase === 'narrating') story.append(writingNote('The Game Master is writing what happens next.'));
+            return;
+        }
         if (state.opening?.text && (!turns.length || turns[0].n === 1)) {
             story.append(narrationBlock(state.opening.text, 'bk-narration bk-opening'));
         }
@@ -419,9 +435,6 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
             story.append(h('article', { class: 'bk-entry is-pending' }, [ruling, spokenLine(speaker, pendingRuling.spoken)].filter(Boolean)));
         } else {
             pendingRuling = null;
-        }
-        if (state.mode === 'battle' && state.battle?.narration) {
-            story.append(h('article', { class: 'bk-entry is-battle' }, [narrationBlock(state.battle.narration)]));
         }
         if (state.phase === 'narrating') story.append(writingNote('The Game Master is writing what happens next.'));
         if (state.phase === 'rerolling') story.append(writingNote('The Game Master is dealing new choices.'));
@@ -449,18 +462,7 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
             );
             return;
         }
-        const inBattle = state.mode === 'battle' && state.battle;
-        const roundKey = inBattle ? `${state.battle.encounterId}:${state.battle.round}` : '';
-        if (roundKey !== stanceKey) {
-            stanceKey = roundKey;
-            stances = {};
-        }
-        if (inBattle) {
-            choicesBox.append(battlePanel(state.battle, {
-                stances,
-                onStance: state.phase === 'awaiting-choice' ? pickStance : null,
-            }));
-        }
+        const battle = inBattle(state);
         if (!offered.length) return;
         const setKey = `${state.seq}:${state.choices?.set}`;
         const plaques = offered.map(choice => {
@@ -471,32 +473,19 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
             }
             return node;
         });
-        const group = h('div', { class: 'bk-plaques', role: 'group', 'aria-label': inBattle ? 'Battle moves' : 'Choices' }, plaques);
-        const more = inBattle && plaques.length > BATTLE_PHONE_CARDS
-            ? button(`${plaques.length - BATTLE_PHONE_CARDS} more moves`, {
-                variant: 'menu',
-                iconName: 'fa-chevron-down',
-                className: 'bk-battle-more',
-                onclick: (event) => {
-                    group.dataset.bkExpanded = 'true';
-                    event.currentTarget.remove();
-                },
-            })
-            : null;
-        const encounter = !inBattle && state.choices?.encounter
+        const deck = battle && battleView
+            ? battleView.deck(view, offered.map((choice, index) => ({ choice, node: plaques[index] })), setKey)
+            : [h('div', { class: 'bk-plaques', role: 'group', 'aria-label': battle ? 'Battle moves' : 'Choices' }, plaques)];
+        const encounter = !battle && state.choices?.encounter
             ? h('div', { class: 'bk-encounter' }, [
                 h('p', { class: 'bk-quiet', text: 'Or stand and fight. The battle runs until one side gives way.' }),
                 plaque(state.choices.encounter, { state: 'rest', onChoose: () => choose(state.choices.encounter) }),
             ])
             : null;
-        choicesBox.append(...[
-            sectionTitle(inBattle ? 'Your move' : 'What do you do?'),
-            speech.chip(),
-            group,
-            more,
-            encounter,
-            rerollControl(),
-        ].filter(Boolean));
+        choicesBox.append(...(battle
+            ? [h('div', { class: 'bk-deck-head' }, [sectionTitle('Your move'), rerollControl()]), speech.chip(), ...deck]
+            : [sectionTitle('What do you do?'), speech.chip(), ...deck, encounter, rerollControl()]
+        ).filter(Boolean));
         pillWanted = true;
         syncPill();
         pill.textContent = choiceCountLabel(offered.length);
@@ -506,7 +495,7 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
             confirmId = '';
             const active = document.activeElement;
             if (!active || active === document.body || element.contains(active)) {
-                plaques[0]?.focus({ preventScroll: true });
+                choicesBox.querySelector('.bk-plaques .bk-plaque')?.focus({ preventScroll: true });
             }
         }
     }
@@ -540,6 +529,9 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
     function renderSide() {
         const previous = [...sheetHolder.childNodes];
         clear(sheetHolder);
+        if (inBattle(view.state) && battleView) {
+            sheetHolder.append(button('Battle sheet', { iconName: 'fa-hand-fist', className: 'bk-sheet-switch', onclick: () => showSheet('battle') }));
+        }
         sheetHolder.append(sheetPanel(view, { kittyless, previous }));
         const avatar = view.state.avatar;
         if (avatar) sheetHolder.append(avatarPanel(avatar));
@@ -557,6 +549,58 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
         }
     }
 
+    // Section 8.20: while a battle runs, the lazy battle view takes the plate, the sheet and the deck.
+    function loadBattleView() {
+        battleLoading ??= import('./battle.js').then(({ createBattleView }) => {
+            if (destroyed) return;
+            battleView = createBattleView({ kittyless, onStance: pickStance, onSheet: () => showSheet('campaign') });
+            battleHolder.append(battleView.stage);
+            battleSideHolder.append(battleView.side);
+            if (inBattle(view.state)) {
+                renderBattle();
+                renderStory();
+                renderChoices();
+                renderSide();
+            }
+        }).catch(() => {
+            battleLoading = null;
+        });
+        return battleLoading;
+    }
+
+    function showSheet(which) {
+        sheetChoice = which;
+        element.dataset.bkSheet = which;
+        element.querySelector(which === 'campaign' ? '.bk-sheet-holder .bk-sheet-switch' : '.bk-battle-sheet .bk-sheet-switch')?.focus({ preventScroll: true });
+    }
+
+    function renderBattle() {
+        const state = view.state;
+        const battle = inBattle(state);
+        const mode = battle ? 'battle' : 'exploration';
+        element.dataset.bkMode = mode;
+        const root = document.getElementById('bk-root');
+        if (root) root.dataset.bkMode = mode;
+        const roundKey = battle ? `${battle.encounterId}:${battle.round}` : '';
+        if (roundKey !== stanceKey) {
+            stanceKey = roundKey;
+            stances = {};
+        }
+        if (!battle) {
+            sheetChoice = 'battle';
+            delete element.dataset.bkSheet;
+            battleView?.close();
+            return;
+        }
+        if (!battleView) {
+            element.dataset.bkSheet = 'campaign';
+            loadBattleView();
+            return;
+        }
+        element.dataset.bkSheet = sheetChoice;
+        battleView.update(view, { stances, choosing: state.phase === 'awaiting-choice' });
+    }
+
     function renderGm() {
         const expression = expressionFor(view);
         const shown = spriteFor(gm.sprites, expression);
@@ -569,6 +613,7 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
         if (next.state.seq < view.state.seq) return;
         view = next;
         element.dataset.bkPhase = view.state.phase || '';
+        renderBattle();
         renderTop();
         renderGm();
         renderStrip();
@@ -625,6 +670,8 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
         update,
         destroy() {
             destroyed = true;
+            const root = document.getElementById('bk-root');
+            if (root) delete root.dataset.bkMode;
             choicesWatch?.disconnect();
             follower?.close();
             speech.close();

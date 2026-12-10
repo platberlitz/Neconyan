@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 
 import { publicBattle, publicParty, publicPowers } from '../src/boxes-and-kitties/store/public-battle.js';
-import { newGame, startBattle } from './boxes-and-kitties-play-harness.js';
+import { newGame, playBattle, startBattle } from './boxes-and-kitties-play-harness.js';
 
 function battleFor(tierId) {
     const setup = newGame({ tierId, seedText: `public-battle|${tierId}`, archetype: 'bruiser', party: { companion: 'bella' } });
@@ -53,6 +53,23 @@ describe('the public battle projection', () => {
         }
         expect(detail.ironcat.some(intent => intent.targetId && intent.targetId !== intent.enemyId)).toBe(false);
         expect(detail.ironcat.every(intent => 'band' in intent)).toBe(true);
+    });
+
+    it('shows the last round as a tally without the NEXT line', () => {
+        const setup = newGame({ tierId: 'alley-cat', seedText: 'public-battle|report', archetype: 'bruiser', party: { companion: 'bella' } });
+        const state = startBattle(setup, 'quay-wreckers');
+        expect(publicBattle(state.battle).report).toBeNull();
+        let battle = null;
+        playBattle({ game: setup.game, state }, { onRound: (result, after) => { battle ??= after.battle; } });
+        const report = publicBattle(battle).report;
+        expect(report.round).toBe(1);
+        expect(report.actions.length).toBeGreaterThan(0);
+        const pc = report.actions.find(action => action.side === 'party');
+        expect(pc.name).toBeTruthy();
+        expect(typeof pc.roll === 'number' || pc.roll === null).toBe(true);
+        expect(report.actions.every(action => ['party', 'foe'].includes(action.side))).toBe(true);
+        expect(JSON.stringify(report)).not.toContain('NEXT');
+        expect(Array.isArray(report.mustShow)).toBe(true);
     });
 
     it('projects the party and frozen powers without sealed member state', () => {

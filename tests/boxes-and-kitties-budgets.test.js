@@ -65,8 +65,8 @@ describe('Boxes & Kitties budgets', () => {
             .toBeLessThanOrEqual(160 * KIB);
     });
 
-    test('keeps the battle panel and its imports under 90 KiB', () => {
-        expect(graphBytes(path.join('components', 'battle.js'))).toBeLessThanOrEqual(90 * KIB);
+    test('keeps the lazy battle view and its imports under 90 KiB', () => {
+        expect(graphBytes(path.join('views', 'battle.js'))).toBeLessThanOrEqual(90 * KIB);
     });
 
     test('keeps every Boxes & Kitties browser file together under 640 KiB', () => {
