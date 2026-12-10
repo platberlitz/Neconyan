@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { fail, hash, list, object, sourceEligible, sourceRead, text } from './core.js';
+import { fail, hash, list, object, pendingReviewHolds, refKey, sourceEligible, sourceRead, text } from './core.js';
 import { generationFingerprint } from './context.js';
 import { readConfig } from './models.js';
 import { processingVersion } from './processing.js';
@@ -68,12 +68,13 @@ export async function prepareMewmoryPrompt(directories, body, signal, {
     let excludedMessages = 0;
     let excludedToolRows = 0;
     let desiredIndices = [];
+    const pendingHolds = pendingReviewHolds(state);
     // A message read under older settings, or before a card or lorebook entry
     // changed, still has its memories, so it stays out of the prompt until the
     // author chooses to re-read it.
     const isPreserved = index => {
         const ref = state.timeline[index + offset];
-        if (ref && view?.heldRefs.has(ref.id)) return false;
+        if (ref && (pendingHolds.has(refKey(ref)) || view?.heldRefs.has(ref.id))) return false;
         return Boolean(ref && (!sourceEligible(state, ref) || sourceRead(state.checkpoints, ref)));
     };
     if (config.excludeHistory && config.historyMode === 'messages') {
@@ -122,9 +123,11 @@ export async function prepareMewmoryPrompt(directories, body, signal, {
         if (body.mewmoryWaitSnapshot && hash(body.mewmoryWaitSnapshot) !== hash(waitSnapshot)) {
             fail('The chat or Mewmory settings changed while waiting. Retry this reply.', 409);
         }
-        if (waitingForPreservation) {
+        const pending = eligibleRefs.filter(ref => !sourceRead(state.checkpoints, ref)
+            && !(pendingHolds.has(refKey(ref)) && sourceRead(state.coverage, ref))).length;
+        if (waitingForPreservation && pending) {
             return { enabled: true, waiting: true, waitSnapshot,
-                pending: eligibleRefs.filter(ref => !sourceRead(state.checkpoints, ref)).length,
+                pending,
                 processing: state.processing || null, extractorEnabled: Boolean(config.roles.extractor.enabled) };
         }
     }
@@ -174,6 +177,11 @@ export async function prepareMewmoryPrompt(directories, body, signal, {
     if (generationFingerprint(currentState, readConfiguration(directories)) !== snapshot) {
         rejectPreparation('The chat, Mewmory settings, or a memory you edited changed while the reply was being prepared. Reload and send again.');
     }
+    const currentHolds = pendingReviewHolds(currentState);
+    if (excludedIndices.some(index => {
+        const ref = currentState.timeline[index + offset];
+        return ref && currentHolds.has(refKey(ref));
+    })) rejectPreparation('An older message needs review. Send again to include it in the reply.');
     return {
         ...context, excludedIndices,
         history: historyUsage,

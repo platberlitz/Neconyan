@@ -152,6 +152,52 @@ export function sourceEligible(state, ref, asOf = Infinity) {
         && (source.type !== 'chat' || revision.sequence <= asOf));
 }
 
+/** A group source's listeners may change without producing a new text revision. */
+export function groupMemoryScope(state) {
+    if (!state.locator.group) return null;
+    return [state.groupStart || 0, state.groupMemoryRules || {},
+        state.groupMemoryMembers || state.contextSources.map(ref => sourceAt(state, ref)?.meta?.avatar).filter(Boolean).sort()];
+}
+
+export function sourceReadScope(state, refs) {
+    return hash([state.branchId, state.storyId, groupMemoryScope(state), refs.map(ref => [
+        ref, sourceEligible(state, ref), sourceAt(state, ref)?.hash, state.sources[ref.id]?.audience,
+    ])]);
+}
+
+export function pendingReviewHolds(state) {
+    return new Set((state.reviewBatches || []).flatMap(batch => batch.refs).map(refKey));
+}
+
+export function finishReviewItems(state, items, status, recordIds = []) {
+    if (!items.length) return;
+    const at = Date.now();
+    state.reviewOutcomes = [...(state.reviewOutcomes || []), ...items.map(item => ({
+        id: item.id, status, at, count: 1, ...(recordIds.length ? { recordIds } : {}),
+    }))].slice(-40);
+}
+
+export function recordReviewScope(record) {
+    if (!record) return null;
+    const { version, status, excluded, asOf, provenance, dependencies, refs, evidenceRefs, inputRefs } = record;
+    return hash([version, status, excluded, asOf, provenance?.audience, provenance?.horizon, provenance?.floor,
+        dependencies, refs, evidenceRefs, inputRefs]);
+}
+
+/** Drop the proposal together with its hold as soon as its evidence or record scope changes. */
+export function prunePendingReviews(state, policy) {
+    if (!state.reviewBatches?.length) return;
+    const records = new Map(state.records.map(record => [record.id, record]));
+    state.reviewBatches = state.reviewBatches.filter(batch => {
+        const valid = state.enabled && batch.lastDisableId === state.lastDisableId
+            && (!policy || batch.policy === policy)
+            && batch.scope === sourceReadScope(state, batch.scopeRefs)
+            && batch.versions.every(({ id, scope }) => recordReviewScope(records.get(id)) === scope);
+        if (!valid) finishReviewItems(state, batch.items, 'source_changed');
+        return valid;
+    });
+}
+
 function recordContent(record) {
     const content = { ...record };
     for (const key of ['version', 'createdAt', 'provenance', 'inputRefs', 'origin', 'authorOverride', 'pinned', 'excluded',
@@ -312,8 +358,10 @@ function trackerSource(message, previous, trackerAgentIds) {
  * Reconcile only accepted, persisted messages and their completed trackers. Rejected alternatives never enter.
  * `groupStart` is the chat index of a group chat's memory starting point (0 for none); left out, the saved one stays.
  */
-export function syncSources(state, messages, context = [], { trackerAgentIds = [], groupStart } = {}) {
+export function syncSources(state, messages, context = [], { trackerAgentIds = [], groupStart, groupMemoryRules, groupMemoryMembers } = {}) {
     const previousTimeline = state.timeline;
+    const previousGroup = groupMemoryScope(state);
+    let audienceChanged = false;
     const extractionContext = refs => refs.filter(ref => state.sources[ref.id]?.type !== 'file').map(refKey).join(',');
     const previousContext = extractionContext(state.contextSources);
     const occurrences = new Map();
@@ -360,6 +408,10 @@ export function syncSources(state, messages, context = [], { trackerAgentIds = [
         sourceId ||= 'chat:' + hash([message.mewmory_id || identity, occurrence, ...(inherited.length ? [state.sourceNamespace] : [])]).slice(0, 32);
         if (assigned.has(sourceId)) fail('Some messages in this chat share the same ID, so Mewmory cannot tell them apart. Reload the page and save the chat, then try again.', 409);
         assigned.add(sourceId);
+        const prior = state.sources[sourceId];
+        const audience = message.extra?.group_scene;
+        if (state.locator.group && prior?.active && (prior.audience || audience)
+            && hash(prior.audience || null) !== hash(audience || null)) audienceChanged = true;
         const attachments = (message.extra?.media || []).map(item => item.title).filter(item => typeof item === 'string');
         const ref = appendSource(state, sourceId, 'chat', {
             text: String(message.mes ?? ''), speaker: String(message.name ?? ''),
@@ -374,7 +426,6 @@ export function syncSources(state, messages, context = [], { trackerAgentIds = [
         state.sources[sourceId].identity = String(message.send_date ?? 'undated');
         if (message.mewmory_id) state.sources[sourceId].messageId = message.mewmory_id;
         // Who heard a group line sits beside its revisions, so changing it never re-reads the message.
-        const audience = message.extra?.group_scene;
         if (audience && typeof audience === 'object') state.sources[sourceId].audience = structuredClone(audience);
         else delete state.sources[sourceId].audience;
         return ref;
@@ -383,6 +434,8 @@ export function syncSources(state, messages, context = [], { trackerAgentIds = [
     // Lines before the starting point, inherited ones included, are out of every member's memory.
     if (Number.isSafeInteger(groupStart) && groupStart > 0) state.groupStart = inherited.length + groupStart;
     else if (groupStart !== undefined) delete state.groupStart;
+    if (state.locator.group && groupMemoryRules !== undefined) state.groupMemoryRules = groupMemoryRules;
+    if (state.locator.group && groupMemoryMembers !== undefined) state.groupMemoryMembers = groupMemoryMembers;
     const remaining = new Set(timeline.map(ref => ref.id));
     const deleted = previousTimeline.filter(ref => !remaining.has(ref.id)).map(ref => ref.id);
     if (deleted.length) purgeSources(state, deleted);
@@ -399,6 +452,11 @@ export function syncSources(state, messages, context = [], { trackerAgentIds = [
         if (!activeContext.has(sourceId) && state.sources[sourceId]) state.sources[sourceId].active = false;
     }
     state.contextSources = contextSources;
+    // Keep the earlier-read guarantees for hiding and automatic updates. An explicit
+    // checkpoint cannot treat a review run for other listeners as current preservation.
+    if (state.locator.group && (audienceChanged || hash(previousGroup) !== hash(groupMemoryScope(state)))) {
+        for (const key of Object.keys(state.checkpoints)) state.checkpoints[key] = READ_EARLIER;
+    }
     const changedAt = timeline.findIndex((ref, index) => previousTimeline[index] && refKey(ref) !== refKey(previousTimeline[index]));
     if (previousContext !== extractionContext(contextSources)) {
         retireCoverage(state);
@@ -413,6 +471,7 @@ export function syncSources(state, messages, context = [], { trackerAgentIds = [
             delete state.checkpoints[refKey(ref)];
         }
     }
+    prunePendingReviews(state);
     return state;
 }
 
@@ -448,6 +507,9 @@ export function purgeSources(state, sourceIds) {
     state.contextSources = state.contextSources.filter(ref => !removedSources.has(ref.id));
     state.excludedSources = state.excludedSources.filter(id => !removedSources.has(id));
     state.records = state.records.filter(record => !removedRecords.has(record.id));
+    for (const outcome of state.reviewOutcomes || []) {
+        if (outcome.recordIds) outcome.recordIds = outcome.recordIds.filter(id => !removedRecords.has(id));
+    }
     state.audit = state.audit.filter(entry => !removedRecords.has(entry.recordId)
         && (!entry.before || !removedVersions.has(entry.before.id + '@' + entry.before.version)));
     state.overrides = state.overrides.filter(entry => !removedRecords.has(entry.id));
@@ -472,13 +534,14 @@ export function purgeSources(state, sourceIds) {
     state.index.pending = true;
     forgetReaders(revisions.filter(record => removedVersions.has(record.id + '@' + record.version)), state);
     retireCoverage(state);
+    prunePendingReviews(state);
 }
 
 export function sourceFingerprint(state) {
     const value = [state.storyId, state.branchId,
         [...state.timeline, ...state.contextSources].map(ref => [ref, sourceAt(state, ref)?.hash]), state.excludedSources];
     const audiences = state.timeline.flatMap(ref => state.sources[ref.id]?.audience ? [[ref.id, state.sources[ref.id].audience]] : []);
-    const scene = [...audiences.length ? [audiences] : [], ...state.groupStart > 0 ? [{ groupStart: state.groupStart }] : []];
+    const scene = [...audiences.length ? [audiences] : [], ...state.locator.group ? [groupMemoryScope(state)] : []];
     return hash(scene.length ? [...value, ...scene] : value);
 }
 
@@ -509,6 +572,9 @@ export function forkState(parent, locator, through, messages) {
     state.recalls = [];
     state.preview = null;
     state.jobs = [];
+    delete state.reviewBatches;
+    delete state.reviewOutcomes;
+    delete state.scratchpadCreations;
     state.processing = null;
     // The parent's unfinished message restoration belongs to the parent's chat.
     // The child chat rows are the branch save's own snapshot; this memory-state
@@ -542,8 +608,11 @@ export function continueState(parent, locator, messages) {
     state.recalls = [];
     state.preview = null;
     state.jobs = [];
+    delete state.reviewBatches;
+    delete state.reviewOutcomes;
     state.processing = null;
     // The parent's unfinished message restoration belongs to the parent's chat.
+    delete state.scratchpadCreations;
     state.visibilityRestore = null;
     state.activeNpcIds = null;
     state.revision = 0;
@@ -583,7 +652,7 @@ function correctionSignatures(state, recordId) {
         .filter(entry => entry.recordId === recordId && entry.action === 'corrected' && entry.before).map(entry => entry.before)].map(recordSignature);
 }
 
-export function validateRecord(state, input, { asOf, origin = 'author', allowedRefs = null, allowedDependencies = null } = {}) {
+export function validateRecord(state, input, { asOf, origin = 'author', allowedRefs = null, allowedDependencies = null, restoreProof = false } = {}) {
     object(input, 'Memory');
     if (!RECORD_KINDS.includes(input.kind)) fail('Choose a memory type from the list.');
     const previousRecord = state.records.find(record => record.id === input.id);
@@ -646,6 +715,22 @@ export function validateRecord(state, input, { asOf, origin = 'author', allowedR
     }
     if (record.kind === 'commitment') {
         record.triggerTerms = list(input.triggerTerms || [], 'Commitment cues', 12).map(value => text(value, 'Cue', 160));
+        const previousProof = previousRecord?.commitmentProof;
+        const proof = origin === 'author' && !restoreProof
+            ? (previousRecord?.ownerId === record.ownerId && previousRecord?.text === record.text ? previousProof : null)
+            : input.commitmentProof;
+        if (proof?.ref && proof.ownerId === record.ownerId && record.refs.some(ref => refKey(ref) === refKey(proof.ref))) {
+            const quote = typeof proof.quote === 'string' && proof.quote.length <= 2000 ? proof.quote : '';
+            const sourceText = sourceAt(state, proof.ref)?.text;
+            // The extractor's working copy may have removed old source text it did not have to send again.
+            const sourceMatches = typeof sourceText === 'string' ? sourceText.includes(quote) : previousProof && hash(proof) === hash(previousProof);
+            const fields = ['actorQuote', 'actionQuote', 'targetQuote', 'stakeQuote'];
+            if (quote.trim() && sourceMatches
+                && fields.every(field => typeof proof[field] === 'string' && proof[field].trim() && proof[field].length <= 160 && quote.includes(proof[field]))) {
+                record.commitmentProof = { ref: { id: proof.ref.id, revision: proof.ref.revision }, quote, ownerId: record.ownerId,
+                    ...Object.fromEntries(fields.map(field => [field, proof[field]])) };
+            }
+        }
     }
     if (record.kind === 'interview') {
         record.interview = list(input.interview, 'Interview', 8).map(turn => {
