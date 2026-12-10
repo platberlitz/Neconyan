@@ -20,7 +20,6 @@ const WRAP_SELECTOR = '.ica--prompt-help';
 const VIEWPORT_MARGIN = 12;
 const GAP = 8;
 
-let nextId = 0;
 /** The one open tooltip: `{ wrap, btn, tip, pinned }`. */
 let open = null;
 let globalBound = false;
@@ -136,13 +135,34 @@ export function labelPromptHelpButtons(root) {
     }
 }
 
+/** Keeps one part of a tooltip id free of spaces and of characters a selector would have to escape. */
+function helpIdPart(value) {
+    return String(value ?? '').replace(/[^A-Za-z0-9_-]+/g, '-');
+}
+
+/**
+ * Stable id for one help tooltip.
+ *
+ * The companion panel redraws itself by comparing markup, so the same control has to keep the same
+ * id every time it is drawn. A fresh id on each render made every section look changed, so each one
+ * was replaced and the grip being dragged let go.
+ * @param {string} scope The surface the help is drawn on, such as 'card', 'panel' or 'dashboard'.
+ * @param {string} ownerId The agent the help is about.
+ * @param {string} key The help key, which tells one agent's buttons apart.
+ */
+export function promptHelpId(scope, ownerId, key) {
+    return `ica--prompt-help-${[scope, ownerId, key].map(helpIdPart).join('-')}`;
+}
+
 /**
  * Markup for one help button with its tooltip.
  * @param {{ label: string, text: string, id?: string }} options `label` names the setting the
- * button explains; `text` is the tooltip content.
+ * button explains; `text` is the tooltip content. Pass `id` from `promptHelpId` whenever the same
+ * label can appear twice on one page.
  */
 export function buildPromptHelpHtml({ label, text, id } = {}) {
-    const tipId = id || `ica--prompt-help-${++nextId}`;
+    // Drawing the same markup twice gives the same id, so nothing that compares markup sees a change.
+    const tipId = id || `ica--prompt-help-${helpIdPart(label)}`;
     const content = Array.isArray(text) ? text.filter(Boolean).join(' ') : text;
     return `<span class="${WRAP_SELECTOR.slice(1)}">`
         + `<button type="button" class="${BUTTON_SELECTOR.slice(1)}" aria-label="${escapeHelp(getPromptHelpLabel(label))}" aria-describedby="${escapeHelp(tipId)}" aria-controls="${escapeHelp(tipId)}" aria-expanded="false" data-prompt-help></button>`
