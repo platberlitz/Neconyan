@@ -100,6 +100,83 @@ test('a same-record state replacement keeps unrelated facts and refuses a mismat
     assert.equal(pending.length, 1);
 });
 
+const playerCard = { id: 'character:player', type: 'character', entityId: 'player', name: 'Robin', text: 'Robin' };
+const playerState = changes => ({ id: 'state:player', kind: 'state', entityId: 'player', ...changes });
+
+test('first-person and witnessed handovers ground a player state under the player’s saved alias', () => {
+    const witnessed = 'Mara sees Robin give Ada the brass compass.';
+    const state = story([post('I give Mara the key.', { name: 'Robin', is_user: true }), post(witnessed, { name: 'Mara' })], [playerCard]);
+    const [first, second] = state.timeline;
+    putRecord(state, validateRecord(state, { id: 'entity:player', kind: 'entity', entityId: 'player', name: 'Robin',
+        text: 'Robin', aliases: ['Ro'], refs: state.contextSources }, { asOf: -1 }));
+    const given = update(state, [0], [playerState({ text: 'Ro has given Mara the key.', refs: [first] })]);
+    assert.deepEqual(given.pending, []);
+    const seen = update(state, [1], [playerState({ claims: [claim('text', 'Ro handed the brass compass to Ada.', witnessed, second)] })]);
+    assert.deepEqual(seen.pending, []);
+    assert.equal(find(state, 'state:player').text, 'Ro has given Mara the key. Ro handed the brass compass to Ada.');
+    assert.deepEqual(find(state, 'state:player').refs, [first, second]);
+    assert.deepEqual(find(state, 'entity:player').aliases, ['Ro']);
+});
+
+test('a player handover needs the stated giver, receiver and object in a completed action', () => {
+    for (const [text, isPlayer] of [
+        ['I did not give Mara the key.', true],
+        ['I will give Mara the key.', true],
+        ['I watched as Nova gave Mara the key.', true],
+        ['I give Mara the key.', false],
+        ['I give Nova the key.', true],
+        ['I give Mara the compass attached to the key.', true],
+        ['I give Mara a drawing of the key.', true],
+    ]) {
+        const state = story([post(text, { name: isPlayer ? 'Robin' : 'Nova', is_user: isPlayer })], [playerCard]);
+        const [ref] = state.timeline;
+        const result = update(state, [0], [playerState({ claims: [claim('text', 'Robin has given Mara the key.', text, ref)] })]);
+        assert.equal(find(state, 'state:player'), undefined, text);
+        assert.equal(result.pending.length, 1, text);
+    }
+});
+
+test('a player handover verifies the full proposition and exact modifiers', () => {
+    const text = 'I give Mara the brass key at the gate before dawn.';
+    const state = story([post(text, { name: 'Robin', is_user: true })], [playerCard]);
+    const [ref] = state.timeline;
+    const recorded = 'Robin has given the brass key to Mara at the gate before dawn.';
+    const props = [recorded, recorded.replace('dawn', 'noon'),
+        recorded.replace(/\.$/u, ' and purchased a yacht.'), recorded.replace(/\.$/u, ', buying a yacht afterward.')];
+    const { pending } = update(state, [0], [playerState({ claims: props.map(value => claim('text', value, text, ref)) })]);
+    assert.equal(find(state, 'state:player').text, recorded);
+    assert.deepEqual(pending.map(group => group.proposal.claim.value), props.slice(1));
+});
+
+test('a handover question or hypothetical witness cannot verify an affirmative player state', () => {
+    const affirmative = 'Robin has given Ada the brass compass.';
+    for (const [text, quote, isPlayer] of [
+        ['I give Ada the brass compass?', 'I give Ada the brass compass', true],
+        ['Tomorrow Mara will see Robin give Ada the brass compass.', 'Robin give Ada the brass compass', false],
+        ['Nobody saw Robin give Ada the brass compass.', 'Robin give Ada the brass compass', false],
+    ]) {
+        const state = story([post(text, { name: isPlayer ? 'Robin' : 'Mara', is_user: isPlayer })], [playerCard]);
+        const [ref] = state.timeline;
+        assert.equal(update(state, [0], [playerState({ claims: [claim('text', affirmative, quote, ref)] })]).pending.length, 1);
+        assert.equal(find(state, 'state:player'), undefined, text);
+    }
+});
+
+test('another character’s first-person dialogue in a player turn stays pending with a full ref or clipped quote', () => {
+    const value = 'Robin has given Ada the key.';
+    const quote = 'I give Ada the key.';
+    for (const text of ['Mara says, “I am ready. I give Ada the key.”', 'Mara says, "I am ready. I give Ada the key."']) {
+        const state = story([post(text, { name: 'Robin', is_user: true })], [playerCard]);
+        const [ref] = state.timeline;
+        assert.equal(update(state, [0], [playerState({ text: value, refs: [ref] })]).pending.length, 1);
+        assert.equal(update(state, [0], [playerState({ claims: [claim('text', value, quote, ref)] })]).pending.length, 1);
+        assert.equal(find(state, 'state:player'), undefined);
+    }
+    const state = story([post('Mara says, “I am ready.” I give Ada the key.', { name: 'Robin', is_user: true })], [playerCard]);
+    assert.deepEqual(update(state, [0], [playerState({ claims: [claim('text', value, quote, state.timeline[0])] })]).pending, []);
+    assert.equal(find(state, 'state:player').text, value);
+});
+
 test('the recorded Crossing reply preserves the exact introduction when its proposed description pads the location', () => {
     const state = story([
         post('The ferry bell rings as Nova opens the ticket office.', { name: 'Nova' }),

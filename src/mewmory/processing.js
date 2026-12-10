@@ -25,13 +25,16 @@ export const testHooks = { beforeModelRequest: null, afterBatch: null };
 // beginServerWork reference below likewise covers direct calls, not only the worker.
 const running = new Map();
 const objectiveKinds = ['entity', 'state', 'event', 'relationship', 'knowledge', 'commitment'];
-export function processingVersion(config, identities = null) {
-    const focus = config.extractionFocus || 'balanced';
-    const instructions = config.extractionInstructions || '';
-    const settings = focus === 'balanced' && !instructions ? [] : [focus, instructions];
-    return hash([POLICY_VERSION, roleVersion(config, 'extractor'), roleVersion(config, 'pawspective'), ...settings,
-        ...(identities ? [identities.extractor ?? null, identities.pawspective ?? null] : [])]);
-}
+export const processingVersion = (config, identities = null) => hash([POLICY_VERSION,
+    roleVersion(config, 'extractor'), roleVersion(config, 'pawspective'),
+    ...(identities ? [identities.extractor ?? null, identities.pawspective ?? null] : [])]);
+
+// A fresh preservation review uses the selected focus and instructions. Keep them
+// apart from the published reading marks. An old checkpoint can preserve a message
+// without attesting to the settings of a deliberate reread.
+const checkpointContentPolicy = config => hash([config.extractionFocus || 'balanced', config.extractionInstructions || '']);
+const currentRead = (state, marks, key, version, checkpointContent) => marks[key] === version
+    && (!checkpointContent || state.checkpointContent?.[key] === checkpointContent);
 
 // What a batch read: the chat up to its newest message plus the cards and lorebook entries it was
 // given. Editing an entry or file it never saw no longer throws away a finished, paid-for result.
@@ -55,8 +58,9 @@ export const isStaleSourceError = error => error?.staleSource === true;
 export function pendingSources(state, config, { checkpoint = false, through = Infinity, unreadOnly = false } = {}) {
     const policy = processingVersion(config);
     const coverage = checkpoint ? state.checkpoints : state.coverage;
+    const content = checkpoint ? checkpointContentPolicy(config) : null;
     return state.timeline.filter(ref => sourceEligible(state, ref, through)
-        && (unreadOnly ? !sourceRead(coverage, ref) : coverage[refKey(ref)] !== policy));
+        && (unreadOnly ? !sourceRead(coverage, ref) : !currentRead(state, coverage, refKey(ref), policy, content)));
 }
 
 /**
@@ -67,6 +71,7 @@ export function pendingSources(state, config, { checkpoint = false, through = In
 export function pendingCounts(state, config, { followCheckpoints = false } = {}) {
     const policy = processingVersion(config);
     const marks = followCheckpoints ? state.checkpoints : state.coverage;
+    const content = followCheckpoints ? checkpointContentPolicy(config) : null;
     let unread = 0;
     let checkpointUnread = 0;
     let pending = 0;
@@ -74,7 +79,7 @@ export function pendingCounts(state, config, { followCheckpoints = false } = {})
         if (!sourceEligible(state, ref)) continue;
         if (!sourceRead(state.coverage, ref)) unread++;
         if (!sourceRead(state.checkpoints, ref)) checkpointUnread++;
-        if (marks[refKey(ref)] !== policy) pending++;
+        if (!currentRead(state, marks, refKey(ref), policy, content)) pending++;
     }
     return { unread, checkpointUnread, rereadPending: pending - (followCheckpoints ? checkpointUnread : unread) };
 }
@@ -619,7 +624,8 @@ async function runBatch(directories, locator, options, call) {
     const asOf = Math.max(...refs.map(ref => sourceAt(state, ref).sequence));
     const snapshot = sourceFingerprint(state);
     const policy = processingVersion(config);
-    const jobId = hash([policy, snapshot, refs, Boolean(options.checkpoint)]);
+    const checkpointContent = options.checkpoint ? checkpointContentPolicy(config) : null;
+    const jobId = hash([policy, snapshot, refs, Boolean(options.checkpoint), ...(checkpointContent ? [checkpointContent] : [])]);
     state = mutateState(directories, locator, current => {
         seedCharacters(current);
         current.jobs = current.jobs.filter(job => job.id !== jobId).slice(-39);
@@ -753,7 +759,10 @@ async function runBatch(directories, locator, options, call) {
             for (const ref of refs) {
                 const key = refKey(ref);
                 current.coverage[key] = policy;
-                if (options.checkpoint) current.checkpoints[key] = policy;
+                if (checkpointContent) {
+                    current.checkpoints[key] = policy;
+                    (current.checkpointContent ??= {})[key] = checkpointContent;
+                }
             }
             Object.assign(current.jobs.find(job => job.id === jobId), { status: 'complete', finishedAt: Date.now(), usage,
                 reviewLedger: true, skipped: skipped.length, skippedReasons: [...new Set(skipped)].slice(0, 3) });

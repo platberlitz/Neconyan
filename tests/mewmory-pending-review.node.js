@@ -13,7 +13,7 @@ const { planPreservedMessageHiding } = await import('../src/mewmory/hiding.js');
 const { defaultConfig, readConfig, saveConfig } = await import('../src/mewmory/models.js');
 const { reviewInspection } = await import('../src/mewmory/pending-review.js');
 const { prepareMewmoryPrompt } = await import('../src/mewmory/prepare.js');
-const { admitReviewAttempt, pendingSources, processBatch } = await import('../src/mewmory/processing.js');
+const { admitReviewAttempt, pendingCounts, pendingSources, processBatch, processingVersion } = await import('../src/mewmory/processing.js');
 const { loadCurrentState } = await import('../src/mewmory/sources.js');
 const { recordSpend } = await import('../src/mewmory/spend.js');
 const { chatPath, mutateState, readState, writeJson } = await import('../src/mewmory/store.js');
@@ -112,6 +112,51 @@ test('a clean empty update advances once, and malformed record lists leave the m
     const state = readState(directories, locator);
     assert.ok(state.timeline.every(ref => sourceRead(state.coverage, ref)));
     assert.deepEqual(pending(state), []);
+});
+
+test('changes to extraction settings reject an admitted response until the update runs under the new policy', async t => {
+    for (const { checkpoint, change, instruction } of [
+        { checkpoint: false, change: { extractionFocus: 'compact' }, instruction: 'Extraction focus: KEY MILESTONES ONLY.' },
+        { checkpoint: true, change: { extractionInstructions: 'Record every inventory item.' }, instruction: 'Additional memory instructions: Record every inventory item.' },
+    ]) {
+        const { directories, locator, config } = await fixture(t, { autoUpdate: false });
+        const mode = checkpoint ? 'preservation_checkpoint' : 'live_update';
+        const eventId = 'event:lamplight';
+        const output = input => {
+            const { id, revision, text } = input.sources.find(source => source.type === 'chat' && source.text.includes('lamp'));
+            return model({ ...empty, records: [{ id: eventId, kind: 'event', text, refs: [{ id, revision }] }] });
+        };
+        let calls = 0;
+        await assert.rejects(processBatch(directories, locator, { checkpoint }, async (_directories, _config, _role, contract, input, options) => {
+            assert.equal(input.mode, mode);
+            assert.ok(!contract.includes(instruction));
+            options.beforeDispatch();
+            calls++;
+            saveConfig(directories, { ...readConfig(directories), ...change });
+            return output(input);
+        }), { status: 409 });
+        assert.equal(calls, 1);
+        assert.equal(processingVersion(readConfig(directories)), processingVersion(config));
+        const rejected = readState(directories, locator);
+        assert.deepEqual(rejected.records, []);
+        assert.deepEqual(rejected.coverage, {});
+        assert.deepEqual(rejected.checkpoints, {});
+        assert.equal(rejected.checkpointContent, undefined);
+        assert.equal(rejected.jobs.at(-1).status, 'failed');
+
+        const saved = await processBatch(directories, locator, { checkpoint }, async (_directories, _config, _role, contract, input) => {
+            assert.equal(input.mode, mode);
+            assert.ok(contract.includes(instruction));
+            calls++;
+            return output(input);
+        });
+        assert.equal(calls, 2);
+        assert.equal(saved.jobs.at(-1).status, 'complete');
+        assert.equal(saved.records.find(record => record.id === eventId)?.text, 'The lamp had grown dimmer with every passing hour.');
+        assert.ok(saved.timeline.every(ref => sourceRead(saved.coverage, ref)));
+        assert.ok(saved.timeline.every(ref => sourceRead(saved.checkpoints, ref) === checkpoint));
+        assert.deepEqual(pendingSources(saved, readConfig(directories), { checkpoint }), []);
+    }
 });
 
 test('one background repair and a distinct checkpoint let both catch-up modes keep review evidence', async t => {
@@ -292,7 +337,7 @@ test('an automatic repair follows the active saved chat and shares existing work
 });
 
 test('source changes purge retry prose and stop late repairs across an audience, edit and branch boundary', async t => {
-    for (const change of ['listeners', 'group start', 'membership', 'delete', 'off record', 'exclude', 'memory edit', 'policy']) {
+    for (const change of ['listeners', 'group start', 'membership', 'delete', 'off record', 'exclude', 'memory edit', 'focus', 'instructions']) {
         const { directories, locator, rows, metadata, groupFile, saveChat, config } = await fixture(t, { group: true, autoUpdate: false });
         const admitted = await processBatch(directories, locator, {}, initial);
         const [{ id }] = pending(admitted);
@@ -323,8 +368,10 @@ test('source changes purge retry prose and stop late repairs across an audience,
                 const record = state.records.find(record => record.id === target);
                 putRecord(state, validateRecord(state, { ...record, text: surveyor + ' The author reviewed this.' }));
             });
-        } else {
+        } else if (change === 'focus') {
             saveConfig(directories, { ...config, extractionFocus: 'compact' });
+        } else {
+            saveConfig(directories, { ...config, extractionInstructions: 'Record every inventory item.' });
         }
         repair.finish();
         const final = await waitForPendingReview(directories, locator);
@@ -358,18 +405,61 @@ test('earlier skips offer only current eligible source revisions and retain old 
 
 test('an explicit checkpoint checks its content policy and the current group audience', async t => {
     const { directories, locator, config, rows, saveChat } = await fixture(t, { group: true, autoUpdate: false });
-    const call = async () => model(empty);
+    let calls = 0;
+    const call = async () => { calls++; return model(empty); };
     const initial = await processBatch(directories, locator, { checkpoint: true }, call);
     assert.deepEqual(pendingSources(initial, config, { checkpoint: true }), []);
-    const compact = { ...config, extractionFocus: 'compact' };
-    assert.equal(pendingSources(initial, compact, { checkpoint: true }).length, rows.length);
-    assert.deepEqual(pendingSources(initial, compact, { checkpoint: true, unreadOnly: true }), []);
+    const selector = structuredClone(config);
+    Object.assign(selector.roles.selector, { enabled: true, endpoint: 'http://127.0.0.1:1234/v1',
+        model: 'typesafe/jev-1.14', decisionMode: 'decision', decisionThreshold: 0.5 });
+    assert.equal(processingVersion(selector), processingVersion(config));
+    assert.deepEqual(pendingSources(initial, selector, { checkpoint: true }), []);
+    const legacy = mutateState(directories, locator, state => { delete state.checkpointContent; });
+    assert.equal(pendingSources(legacy, config, { checkpoint: true }).length, rows.length, 'the default policy is also unknown');
+    for (const next of [
+        { ...config, extractionFocus: 'compact' },
+        { ...config, extractionFocus: 'every' },
+        { ...config, extractionInstructions: 'Record every inventory item.' },
+        { ...selector, extractionFocus: 'every', extractionInstructions: 'Record every inventory item.' },
+    ]) {
+        assert.equal(processingVersion(next), processingVersion(config));
+        assert.deepEqual(pendingSources(initial, next), []);
+        assert.deepEqual(pendingSources(legacy, next), []);
+        assert.deepEqual(pendingSources(legacy, next, { checkpoint: true, unreadOnly: true }), []);
+        assert.equal(pendingSources(legacy, next, { checkpoint: true }).length, rows.length);
+        assert.equal(pendingSources(initial, next, { checkpoint: true }).length, rows.length);
+        assert.deepEqual(pendingSources(initial, next, { checkpoint: true, unreadOnly: true }), []);
+        assert.deepEqual(pendingCounts(initial, next), { unread: 0, checkpointUnread: 0, rereadPending: 0 });
+        assert.equal(pendingCounts(initial, next, { followCheckpoints: true }).rereadPending, rows.length);
+        assert.deepEqual(pendingCounts(legacy, next, { followCheckpoints: true }),
+            { unread: 0, checkpointUnread: 0, rereadPending: rows.length });
+    }
+    const next = saveConfig(directories, { ...selector, autoUpdate: true, historyCatchUp: 'wait',
+        extractionFocus: 'every', extractionInstructions: 'Record every inventory item.' });
+    await scanProcessing(directories, call);
+    await waitForProcessing(directories, locator);
+    assert.equal(calls, 1, 'legacy checkpoints do not trigger an automatic update');
+    assert.deepEqual(planPreservedMessageHiding([{ chat_metadata: {} }, ...rows], legacy, next, []), [0, 1]);
+    const prepared = await prepareMewmoryPrompt(directories, {
+        locator, history: rows.map((row, index) => ({ index, text: row.mes })),
+    }, undefined, { scheduleBackground: false });
+    assert.equal(prepared.waiting, undefined, 'writer catch-up can proceed with the legacy progress');
+    assert.deepEqual(prepared.excludedIndices, [0, 1]);
+    const rerun = await processBatch(directories, locator, { checkpoint: true }, call);
+    assert.equal(calls, 2, 'an explicit checkpoint establishes the content policy');
+    assert.deepEqual(rerun.coverage, initial.coverage, 'a preservation review writes the same published marks');
+    assert.deepEqual(rerun.checkpoints, initial.checkpoints);
+    assert.deepEqual(pendingSources(rerun, next, { checkpoint: true }), []);
+    assert.notEqual(rerun.jobs.at(-1).id, initial.jobs.at(-1).id);
+    const reused = await processBatch(directories, locator, { checkpoint: true }, call);
+    assert.equal(calls, 2, 'identical preservation work is reused');
+    assert.deepEqual(reused.checkpointContent, rerun.checkpointContent);
     rows[0].extra.group_scene.whisper_to = ['Nayuta.png'];
     saveChat();
     const changed = await loadCurrentState(directories, locator);
     assert.equal(changed.timeline[0].revision, initial.timeline[0].revision);
-    assert.equal(pendingSources(changed, config, { checkpoint: true }).length, rows.length);
-    assert.deepEqual(pendingSources(changed, config, { checkpoint: true, unreadOnly: true }), []);
+    assert.equal(pendingSources(changed, next, { checkpoint: true }).length, rows.length);
+    assert.deepEqual(pendingSources(changed, next, { checkpoint: true, unreadOnly: true }), []);
     assert.deepEqual(changed.coverage, initial.coverage);
 });
 

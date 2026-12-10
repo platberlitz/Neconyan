@@ -47,7 +47,9 @@ export function exactPassage(sources, { ref, quote }) {
     return match.length === 1 ? match[0] : null;
 }
 
-const partsAt = text => [...text.matchAll(/[^.!?;\n]+[.!?]?/gu)].map(match => ({ text: match[0].trim(), start: match.index }));
+const partsAt = text => [...text.matchAll(/[^.!?;\n]+[.!?]?/gu)].map(match => ({
+    text: match[0].trim(), start: match.index + match[0].length - match[0].trimStart().length,
+}));
 
 function mentions(text, names, otherNames) {
     const own = names.map(name => ({ name, offset: nameOffset(text, name) })).filter(item => item.offset >= 0);
@@ -99,6 +101,63 @@ function supports(claim, passage, subject) {
     return supportsWords(claim, text, subject.names) && attributed(claim, text, source, passage.prior, subject);
 }
 
+const unwrapHandover = text => text.trim().replace(/^["'“”‘’«»‹›*_]+|["'“”‘’«»‹›*_]+$/gu, '').trim();
+const dialogueClosers = new Map([['"', '"'], ['\'', '\''], ['“', '”'], ['‘', '’'], ['«', '»'], ['‹', '›']]);
+
+function insideDialogue(text, end) {
+    const closing = [];
+    for (const mark of text.slice(0, end).matchAll(/["'“”‘’«»‹›]/gu)) {
+        const quote = mark[0];
+        const afterWord = /[\p{L}\p{M}\p{N}]/u.test(text[mark.index - 1] || '');
+        if (/['’]/u.test(quote) && afterWord && /^(?:[\p{L}\p{M}\p{N}]|\s+\p{Ll})/u.test(text.slice(mark.index + 1))) continue;
+        if (closing.at(-1) === quote) closing.pop();
+        else if (dialogueClosers.has(quote) && (quote !== '\'' || !afterWord)) closing.push(dialogueClosers.get(quote));
+    }
+    return closing.length > 0;
+}
+
+function handoverGiver(text, actor) {
+    const escaped = actor.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return text.match(new RegExp('(?<![\\p{L}\\p{N}])' + escaped + '\\s+(?:(?:already|had|has|have|just)\\s+)*(?:give[ns]?|gave|hand(?:s|ed)?)\\s+', 'iu'));
+}
+
+function handover(text, actors, witnesses = []) {
+    const unwrapped = unwrapHandover(text);
+    const sentence = unwrapped.replace(/\.$/u, '');
+    if (/[,:;.!?\n]/u.test(sentence) || uncertainty.test(sentence)
+        || /\b(?:and|although|but|because|deni(?:es|ed)|different|if|instead of|never|no one|nobody|not|or|other|pretend\p{L}*|then|unless|whereas|while|who|which|wrong)\b|n['’]t\b/iu.test(sentence)) return null;
+    for (const actor of actors) {
+        const match = handoverGiver(sentence, actor);
+        if (!match) continue;
+        const prefix = sentence.slice(0, match.index).trim();
+        const witness = prefix.match(/^(.+)\s+(?:observ(?:ed|es)|saw|sees|watch(?:ed|es)|witness(?:ed|es))$/iu)?.[1];
+        if (prefix && !witnesses.some(name => witness && normal(witness) === normal(name))) continue;
+        const tail = sentence.slice(match.index + match[0].length);
+        const to = tail.match(/^(.+?)\s+to\s+(\p{Lu}[\p{L}\p{M}'’-]*(?:\s+\p{Lu}[\p{L}\p{M}'’-]*)*)(.*)$/u);
+        const direct = tail.match(/^(\p{Lu}[\p{L}\p{M}'’-]*(?:\s+\p{Lu}[\p{L}\p{M}'’-]*)*)\s+(.+)$/u);
+        if (!to && !direct) continue;
+        const detail = normal(to ? to[1] + to[3] : direct[2]);
+        if (detail) return { actor, offset: text.indexOf(unwrapped) + match.index, recipient: normal(to ? to[2] : direct[1]), detail };
+    }
+    return null;
+}
+
+/** Null leaves ordinary claims to the regular grounding rules. A recognised handover must verify as a whole. */
+function supportsPlayerHandover(claim, { text, source, start }, subject, kind) {
+    if (kind !== 'state' || claim.field !== 'text' || subject.entityId !== 'player' || source.type !== 'chat') return null;
+    const names = [...subject.names, ...(source.isPlayer && source.speaker ? [source.speaker] : [])];
+    const value = unwrapHandover(claim.value);
+    if (!names.some(name => handoverGiver(value, name)?.index === 0)) return null;
+    const expected = handover(claim.value, names);
+    if (!expected) return false;
+    const witnesses = [...subject.otherNames, ...(!source.isPlayer && source.speaker ? [source.speaker] : [])]
+        .filter(name => !names.some(actor => normal(actor) === normal(name)));
+    const observed = handover(text, [...names, ...(source.isPlayer ? ['I'] : [])], witnesses);
+    if (!observed || observed.recipient !== expected.recipient || observed.detail !== expected.detail) return false;
+    // The first person in another character’s dialogue does not inherit the role of the posting account.
+    return normal(observed.actor) !== 'i' || (source.isPlayer && !insideDialogue(source.text, start + observed.offset));
+}
+
 function attributedTrackerText(source, { entityId, names, otherNames }) {
     if (source.entityId !== entityId && !names.some(name => namedIn(source.speaker || '', name))) return [];
     const sections = source.text.matchAll(/(?:^|\n)\[Tracker output: [^\]]+\]\n([\s\S]*?)(?=\n\[Tracker output: |$)/gu);
@@ -134,9 +193,12 @@ function claimEvidence(claim, sources, subject, kind) {
         const passage = exactPassage(sources, claim);
         if (!passage) return null;
         if (!supportsReplacement(claim, passage.text, subject.names)) return null;
+        const parts = legacyPassages(passage.source);
+        const handover = supportsPlayerHandover(claim, passage, subject, kind);
+        if (handover !== null) return handover && parts.some(part => part.text.includes(passage.text)
+            && supportsPlayerHandover(claim, part, subject, kind)) ? passage.source : null;
         if (kind === 'state' && attributedTrackerText(passage.source, subject).some(text => text.includes(passage.text))
             && supportsWords(claim, passage.text, subject.names)) return passage.source;
-        const parts = legacyPassages(passage.source);
         return parts.some(part => {
             // Use the excerpt for evidence. Use the containing sentence to catch a mistaken speaker or named subject.
             const excerpt = part.text.includes(passage.text) ? passage.text : passage.text.includes(part.text) ? part.text : '';
@@ -148,7 +210,12 @@ function claimEvidence(claim, sources, subject, kind) {
     for (const ref of claim.refs || []) {
         const source = selectedRef(ref, sources);
         if (!source) continue;
-        if (legacyPassages(source).some(passage => supports(claim, passage, subject))) return source;
+        const parts = legacyPassages(source);
+        if (supportsPlayerHandover(claim, { text: '', source, start: 0 }, subject, kind) !== null) {
+            if (parts.some(passage => supportsPlayerHandover(claim, passage, subject, kind))) return source;
+            continue;
+        }
+        if (parts.some(passage => supports(claim, passage, subject))) return source;
         // Legacy tracker summaries can combine an explicitly attributed inventory with the scene's reported location.
         if (kind === 'state' && supportsWords(claim, attributedTrackerText(source, subject).join('\n'), subject.names)) return source;
     }

@@ -116,6 +116,9 @@ export function retireCoverage(state, retire = () => true) {
             else if (retire(marks[key])) marks[key] = READ_EARLIER;
         }
     }
+    for (const key of Object.keys(state.checkpointContent || {})) {
+        if (!state.checkpoints[key] || state.checkpoints[key] === READ_EARLIER) delete state.checkpointContent[key];
+    }
 }
 
 /** Messages read in the same batch as records that are going away lose their memories too, so they are read again. */
@@ -123,6 +126,7 @@ export function forgetReaders(records, state) {
     for (const key of new Set(records.flatMap(record => record.inputRefs || []).map(refKey))) {
         delete state.coverage[key];
         delete state.checkpoints[key];
+        if (state.checkpointContent) delete state.checkpointContent[key];
     }
 }
 
@@ -456,6 +460,7 @@ export function syncSources(state, messages, context = [], { trackerAgentIds = [
     // checkpoint cannot treat a review run for other listeners as current preservation.
     if (state.locator.group && (audienceChanged || hash(previousGroup) !== hash(groupMemoryScope(state)))) {
         for (const key of Object.keys(state.checkpoints)) state.checkpoints[key] = READ_EARLIER;
+        delete state.checkpointContent;
     }
     const changedAt = timeline.findIndex((ref, index) => previousTimeline[index] && refKey(ref) !== refKey(previousTimeline[index]));
     if (previousContext !== extractionContext(contextSources)) {
@@ -467,8 +472,10 @@ export function syncSources(state, messages, context = [], { trackerAgentIds = [
             .flatMap(record => record.inputRefs).map(ref => sourceAt(state, ref)?.sequence).filter(sequence => sequence >= 0);
         const restartAt = Math.min(changedAt, ...affectedInputs);
         for (const ref of [...previousTimeline.slice(restartAt), ...timeline.slice(restartAt)]) {
-            delete state.coverage[refKey(ref)];
-            delete state.checkpoints[refKey(ref)];
+            const key = refKey(ref);
+            delete state.coverage[key];
+            delete state.checkpoints[key];
+            if (state.checkpointContent) delete state.checkpointContent[key];
         }
     }
     prunePendingReviews(state);
@@ -582,6 +589,7 @@ export function forkState(parent, locator, through, messages) {
     state.visibilityRestore = null;
     state.coverage = {};
     state.checkpoints = {};
+    delete state.checkpointContent;
     state.activeNpcIds = null;
     state.sceneNpcIds = null;
     state.castHistory = (state.castHistory || []).filter(entry => entry.asOf <= through);
