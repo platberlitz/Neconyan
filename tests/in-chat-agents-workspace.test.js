@@ -263,7 +263,11 @@ describe('in-chat agents workspace redesign', () => {
         expect(indexSource).not.toContain('ica--template-category-select');
         expect(indexSource).toContain('return candidates.some(agent => isAgentEnabledForCurrentScope(agent)) ? \'on\' : \'all\';');
         expect(indexSource).toContain('const isFreshProfile = autoSeededTemplateIds.size === 0;');
-        expect(styleSource).toContain('.ica--template-browser .ica--template-pill-row');
+        // The Library filter row shares the My agents classes, so its swipe rail comes from the sibling's rule.
+        expect(indexSource).toContain('ica--template-filter-bar ica--manage-nav');
+        expect(indexSource).toContain('ica--template-pill-row ica--agent-tabs');
+        expect(indexSource).toContain('ica--template-pill ica--agent-tab');
+        expect(styleSource).toMatch(/#ica--settings \.ica--manage-nav \.ica--agent-tabs \{[^}]*touch-action: pan-x;/);
         expect(styleSource).toContain('touch-action: pan-x;');
         expect(styleSource).not.toContain('.ica--template-category-select');
     });
@@ -515,25 +519,25 @@ test('the template library filter bar never paints a background over the panel f
     }
 });
 
-test('the Library filter bar is offset below the sticky workspace tabs only while the list scrolls under them', () => {
-    expect(styleSource).toContain('.ica--template-browser .ica--template-filter-bar {\n    top: var(--ica--library-filter-inset, 0px);\n}');
-    const sync = indexSource.match(/^function syncLibraryFilterBarInset\(\) \{[\s\S]*?^\}/m)?.[0];
-    expect(sync).toBeTruthy();
-    // Narrow layouts and hidden panels keep their own layout.
-    expect(sync).toContain('getComputedStyle(filterBar).position === \'sticky\' && browser.getBoundingClientRect().height !== 0');
-    expect(sync).toContain('filterBar.style.removeProperty(LIBRARY_FILTER_BAR_INSET_PROPERTY)');
-    expect(sync).toContain('Math.max(0, overlap)');
-    // The offset is only written when it changes, so scrolling at rest does not restyle the bar.
-    expect(sync).toContain('if (inset === current) return;');
-    // Switching workspace tabs and layout changes above the list also refresh it.
-    expect(indexSource).toContain('scheduleLibraryFilterBarInset();\n    const overviewBar');
-    expect(indexSource).toContain('libraryFilterBarObserver?.disconnect();');
-    expect(indexSource).toContain('\'.ica--workspace-main\'');
-    const schedule = indexSource.match(/^function scheduleLibraryFilterBarInset\(\) \{[\s\S]*?^\}/m)?.[0];
-    expect(schedule).toContain('requestAnimationFrame(syncLibraryFilterBarInset)');
-    expect(indexSource).toContain('    renderTemplateResults();\n    scheduleLibraryFilterBarInset();\n}');
-    expect(indexSource).toContain('new ResizeObserver(scheduleLibraryFilterBarInset)');
-    expect(indexSource).toContain('libraryScroller.addEventListener(\'scroll\', scheduleLibraryFilterBarInset, { passive: true })');
+test('the Library filter bar sticks below the workspace tabs and the page is the only scroller', () => {
+    const source = styleSource.replace(/\/\*[\s\S]*?\*\//g, '');
+    // The list is no longer its own scroll box, so nothing on it may scroll or cap its height.
+    for (const match of source.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        const selector = match[1].trim();
+        if (!selector.split(',').some(part => /\.ica--template-browser$/.test(part.trim()))) continue;
+        expect({ selector, declarations: match[2].match(/(?:^|;)\s*(?:overflow[\w-]*|max-height)\s*:/g) }).toEqual({ selector, declarations: null });
+    }
+    expect(styleSource).toContain('top: calc(var(--ica--workspace-nav-height, 52px) + 8px);');
+    expect(indexSource).toContain('\'--ica--workspace-nav-height\'');
+});
+
+test('the Library category pills have no styles of their own and added cards are not dimmed', () => {
+    const source = styleSource.replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(source).not.toMatch(/\.ica--template-pill(?![-\w])/);
+    for (const match of source.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        if (!/\.ica--template-card--added/.test(match[1])) continue;
+        expect({ selector: match[1].trim(), dims: /(?:^|;)\s*(?:opacity|filter)\s*:/.test(match[2]) }).toEqual({ selector: match[1].trim(), dims: false });
+    }
 });
 
 test('composer post passes preserve provider failure metadata without changing draft text', async () => {
