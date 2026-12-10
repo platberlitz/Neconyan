@@ -72,7 +72,7 @@ export function describeChangeCaption(change) {
     if (change.type === 'regex') return t`Change regex script '${change.name || change.script}': ${change.field}`;
     if (change.type === 'css-snippet') return t`Change CSS snippet '${change.name || change.snippet}': ${change.field}`;
     if (change.type === 'dialogue-color') return t`Change dialogue colour of '${change.character}'`;
-    if (change.type === 'mewmory') return t`Correct memory '${change.record}': ${change.field}`;
+    if (change.type === 'mewmory') return change.action === 'create' ? (change.kind === 'entity' ? t`Add NPC reference` : t`Add story event`) : t`Correct memory '${change.record}': ${change.field}`;
     switch (change.action) {
         case 'edit': return t`Rewrite message #${change.message}`;
         case 'insert': return change.after < 0 ? t`Add a message at the start` : t`Add a message after #${change.after}`;

@@ -23,7 +23,7 @@ import { decorateMessages, MEWMORY_OFF_RECORD_KEY, putBackOnRecord, recallSummar
 
 export const mewmory = {
     config: null, view: null, stories: [], spend: null, error: '', loading: false, busy: false, backfilling: false, preparing: false,
-    focusMessage: null,
+    focusMessage: null, focusRecord: null,
 };
 /** Written when the settings panel saves, so another tab refreshes its cached config without a reply-time request. */
 export const MEWMORY_CONFIG_CHANGED_KEY = 'neconyan.mewmory.config.changed';
@@ -61,15 +61,20 @@ export const getMewmoryScope = () => key([getMewmoryLocator(), getChatGeneration
 function mewmoryDisplaySignature() {
     return JSON.stringify([
         mewmory.error, mewmory.loading, mewmory.busy, mewmory.preparing, mewmory.backfilling,
-        mewmory.view?.revision ?? null, mewmory.view?.enabled ?? null,
+        mewmory.view?.revision ?? null, mewmory.view?.enabled ?? null, mewmory.view?.health?.pendingReview ?? 0,
         mewmory.config?.revision ?? null, mewmory.stories?.length ?? null, mewmory.spend ?? null,
     ]);
+}
+
+export function reviewCountLabel(count) {
+    return count === 1 ? t`1 detail needs review.` : t`${count} details need review.`;
 }
 
 export function notifyMewmory() {
     window.dispatchEvent(new CustomEvent('mewmory:updated'));
     const state = mewmory.error ? 'Needs attention' : mewmory.loading ? 'Loading' : mewmory.busy || mewmory.preparing ? 'Updating memories'
-        : mewmory.view?.enabled ? 'Up to date' : 'Off';
+        : mewmory.view?.enabled ? mewmory.view?.health?.pendingReview ? reviewCountLabel(mewmory.view.health.pendingReview)
+            : mewmory.view?.health?.pending ? 'Messages waiting for a memory update' : 'Up to date' : 'Off';
     const label = t`Mewmory: ${translate(state)}`;
     for (const button of document.querySelectorAll('[data-neconyan-route="mewmory"], [data-sb-tab="mewmory"]')) {
         button.dataset.mewmoryStatus = state;
@@ -100,7 +105,7 @@ export async function requestMewmory(route, data = {}, { signal, scope = getMewm
         const result = await response.json().catch(() => ({}));
         if (scope !== getMewmoryScope()) throw new Error('The active chat changed.');
         if (!response.ok) throw Object.assign(new Error(result.error || 'Mewmory could not reach the server. Check your connection and try again.'), { status: response.status });
-        if (result.job) scheduleUpdate();
+        if (result.job || (result.health?.pendingReviews || []).some(item => item.status === 'running')) scheduleUpdate();
         return result;
     } finally {
         if (invalidates && scope === getMewmoryScope()) invalidateMewmoryRefresh();
@@ -729,7 +734,7 @@ function scheduleUpdate(delay = 1500, waitingDelay = 15000) {
         const pending = mewmory.config?.excludeHistory ? health?.checkpointPending : health?.pending;
         const waiting = mewmory.view?.enabled && mewmory.config?.autoUpdate && mewmory.config?.roles?.extractor?.enabled
             && pending > 0 && !['failed', 'cancelled'].includes(health?.processing?.status);
-        if (mewmory.busy) scheduleUpdate();
+        if (mewmory.busy || (health?.pendingReviews || []).some(item => item.status === 'running')) scheduleUpdate();
         else if (waiting) scheduleUpdate(waitingDelay, Math.min(waitingDelay * 2, 120000));
     }, delay);
 }
@@ -761,6 +766,15 @@ export function openMessageMemories(index) {
         index, messageId: typeof message.mewmory_id === 'string' ? message.mewmory_id : '',
         used: Array.isArray(message.extra?.mewmoryRecall?.records) ? message.extra.mewmoryRecall.records : [],
     };
+    globalThis.NeconyanShell?.openTab?.('left', 'mewmory');
+    notifyMewmory();
+    return true;
+}
+
+/** Open an exact record in the current chat, independent of Archive filters. */
+export function openMewmoryRecord(recordId) {
+    if (typeof recordId !== 'string' || !recordId || !getMewmoryLocator()) return false;
+    mewmory.focusRecord = { id: recordId, scope: getMewmoryScope() };
     globalThis.NeconyanShell?.openTab?.('left', 'mewmory');
     notifyMewmory();
     return true;

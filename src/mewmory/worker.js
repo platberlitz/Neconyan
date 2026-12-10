@@ -5,14 +5,18 @@ import { beginServerWork } from '../android-wake.js';
 import { fail, hash, sourceFingerprint } from './core.js';
 import { readConfig, resolvedRoleIdentity } from './models.js';
 import { overDailyLimit } from './spend.js';
-import { isStaleSourceError, pendingSources, processBatch, processingVersion } from './processing.js';
+import { admitReviewAttempt, isStaleSourceError, pendingSources, processBatch, processingVersion, runReviewAttempt } from './processing.js';
+import { lookupReview, removeReviewItems } from './pending-review.js';
 import { loadCurrentState } from './sources.js';
 import { chatPath, listStories, listStoriesGradually, mutateState, readStateShared, statePath, updateProcessing } from './store.js';
 
 const running = new Map();
+const reviewKey = key => key + ':review';
 /** Stop work for a disabled chat without waiting on a remote model. */
 export function abortMewmoryProcessing(directories, locator) {
-    running.get(statePath(directories, locator))?.controller.abort();
+    const key = statePath(directories, locator);
+    running.get(key)?.controller.abort();
+    running.get(reviewKey(key))?.controller.abort();
 }
 const MAX_RUNNING = 4;
 const STALE_SOURCE_RETRIES = 3;
@@ -166,6 +170,73 @@ export async function waitForProcessing(directories, locator) {
     return loadCurrentState(directories, locator);
 }
 
+export async function waitForPendingReview(directories, locator) {
+    await running.get(reviewKey(statePath(directories, locator)))?.promise;
+    return loadCurrentState(directories, locator);
+}
+
+export function abortRevokedReview(directories, locator, state) {
+    const entry = running.get(reviewKey(statePath(directories, locator)));
+    if (entry && !entry.itemIds.some(id => lookupReview(state, id))) entry.controller.abort();
+}
+
+export async function startPendingReview(directories, locator, { id, automatic = false, reviewedRefs } = {}, call) {
+    const storyKey = statePath(directories, locator);
+    const key = reviewKey(storyKey);
+    const stillFollowing = () => !automatic || mostRecentChat(directories, listStories(directories)) === storyKey;
+    const state = await loadCurrentState(directories, locator);
+    const existing = running.get(key);
+    if (existing) {
+        if (automatic || existing.itemIds?.includes(id)) return state;
+        fail('Mewmory is already updating memories for this chat. Try again when it finishes.', 409);
+    }
+    if (!state.enabled) fail('Turn on Mewmory for this chat before retrying a memory.', 409);
+    if (atCapacity(directories, automatic)) {
+        if (automatic) return state;
+        fail('Mewmory is busy updating other chats. Try again in a moment.', 429);
+    }
+    const config = readConfig(directories);
+    if (automatic && (!config.autoUpdate || !config.roles.extractor.enabled || overDailyLimit(directories, config) || !stillFollowing())) return state;
+    if (!config.roles.extractor.enabled) fail('Enable Facts and events in Mewmory settings before retrying.', 409);
+    if (overDailyLimit(directories, config)) fail('Mewmory has reached its daily token limit. Try again after the limit resets.', 429);
+    const attempt = admitReviewAttempt(directories, locator, state, config, { id, automatic, reviewedRefs });
+    if (!attempt) return state;
+    const controller = new AbortController();
+    const endWork = beginServerWork();
+    const entry = { controller, itemIds: attempt.itemIds, root: directories.root, promise: null };
+    running.set(key, entry);
+    entry.promise = yieldToRequests()
+        .then(() => runReviewAttempt(directories, locator, {
+            attemptId: attempt.attemptId, signal: controller.signal, automatic, stillFollowing,
+        }, call))
+        .catch(error => console.warn('[Mewmory] Could not save memory review:', error.message))
+        .finally(() => {
+            running.delete(key);
+            endWork();
+            wake();
+        });
+    return attempt.state;
+}
+
+export async function dismissPendingReview(directories, locator, id) {
+    const state = await loadCurrentState(directories, locator);
+    const saved = mutateState(directories, locator, current => {
+        const batch = lookupReview(current, id);
+        if (!batch) {
+            if (current.reviewOutcomes?.some(item => item.id === id && item.status === 'dismissed')) return;
+            fail('That memory no longer needs review. Reload Mewmory.', 409);
+        }
+        const item = batch.items.find(item => item.id === id);
+        if (item.kind === 'legacy') {
+            const job = current.jobs.find(job => 'legacy:' + job.id === batch.id);
+            if (job) job.reviewed = true;
+        }
+        removeReviewItems(current, batch, [item], 'dismissed');
+    }, state.revision);
+    abortRevokedReview(directories, locator, saved);
+    return saved;
+}
+
 export async function cancelProcessing(directories, locator) {
     const state = await loadCurrentState(directories, locator);
     running.get(statePath(directories, locator))?.controller.abort();
@@ -208,8 +279,9 @@ export async function scanProcessing(directories, call, { reconcile = true } = {
                     { set: { status: 'complete', finishedAt: Date.now() } });
                 continue;
             }
-            if (!story.enabled || atCapacity(directories, story.processing?.status !== 'running' || story.processing.automatic)) continue;
-            if (story.processing?.status !== 'running' && !(automaticAllowed && config.roles.extractor.enabled)) continue;
+            if (!story.enabled) continue;
+            const canProcess = story.processing?.status === 'running' || (automaticAllowed && config.roles.extractor.enabled);
+            if (!canProcess && !story.reviewing && !running.has(reviewKey(key))) continue;
             let state;
             let chat;
             if (reconcile) {
@@ -222,16 +294,33 @@ export async function scanProcessing(directories, call, { reconcile = true } = {
             } else {
                 state = readStateShared(directories, story.locator);
             }
+            abortRevokedReview(directories, story.locator, state);
+            if (state.reviewBatches?.length) {
+                const { restorePendingReviewVisibility } = await import('./visibility.js');
+                restorePendingReviewVisibility(directories, story.locator, state);
+            }
             await yieldToRequests();
-            if (running.has(key) || atCapacity(directories, story.processing?.status !== 'running' || story.processing.automatic)) continue;
+            if (running.has(key)) continue;
+            if (!running.has(reviewKey(key)) && state.reviewBatches?.some(batch => batch.attempt)) {
+                // A saved attempt with no live owner was interrupted. Its automatic opportunity
+                // was spent before the request, including if the process died before it was sent.
+                state = mutateState(directories, story.locator, current => {
+                    for (const batch of current.reviewBatches || []) delete batch.attempt;
+                }, state.revision, { existingOnly: true });
+            }
             const previous = state.processing;
             let idle = false;
+            if (atCapacity(directories, previous?.status !== 'running' || previous.automatic)) continue;
             if (previous?.status === 'running' && (!previous.automatic || automaticAllowed)) {
                 await startProcessing(directories, story.locator, previous, call);
             } else if (automaticAllowed && config.roles.extractor.enabled
                 && pendingSources(state, config, { checkpoint: config.excludeHistory, unreadOnly: true }).length
                 && automaticRetryAllowed(previous, state, config)) {
                 await startProcessing(directories, story.locator, { all: true, checkpoint: config.excludeHistory, automatic: true }, call);
+            } else if (automaticAllowed && config.roles.extractor.enabled
+                && !running.has(reviewKey(key)) && state.reviewBatches?.some(batch => batch.automatic)) {
+                const job = state.reviewBatches.find(batch => batch.automatic);
+                await startPendingReview(directories, story.locator, { id: job.id, automatic: true }, call);
             } else {
                 idle = true;
             }
@@ -261,9 +350,19 @@ export async function pauseInterruptedProcessing(getDirectories) {
                     try { resumeVisibilityRestore(base, story.locator); } catch { /* Keep the durable retry state. */ }
                 }
             }
-            if (story.processing?.status !== 'running') continue;
+            if (story.processing?.status !== 'running' && !story.reviewing) continue;
             try {
-                const state = readStateShared(directories, story.locator);
+                let state = readStateShared(directories, story.locator);
+                if (state.reviewBatches?.some(batch => batch.attempt || batch.automatic)) {
+                    state = mutateState(directories, story.locator, current => {
+                        for (const batch of current.reviewBatches || []) {
+                            delete batch.attempt;
+                            batch.automatic = false;
+                        }
+                    }, state.revision, { existingOnly: true });
+                    paused++;
+                }
+                if (story.processing?.status !== 'running') continue;
                 const result = updateProcessing(directories, story.locator,
                     { branchId: state.branchId, jobId: state.processing?.id, status: 'running', existingOnly: true },
                     { set: { status: 'failed', error: 'Neconyan restarted in safe mode, so this update was paused. Update memories again when you are ready.', errorStatus: 503, finishedAt: Date.now() } });

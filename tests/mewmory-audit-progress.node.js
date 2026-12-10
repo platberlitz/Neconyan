@@ -45,12 +45,11 @@ function disk(t, records = messages()) {
     return { directories, filename };
 }
 
-function rememberAll(directories, config) {
-    const policy = processingVersion(config);
-    return mutateState(directories, locator, state => {
-        state.enabled = true;
-        for (const ref of state.timeline) state.coverage[refKey(ref)] = state.checkpoints[refKey(ref)] = policy;
-    });
+async function rememberAll(directories, { through } = {}) {
+    mutateState(directories, locator, state => { state.enabled = true; });
+    return processBatch(directories, locator, { checkpoint: true, through }, async () => ({
+        value: { records: [], interviews: [], activeNpcIds: [] }, usage: { role: 'extractor' },
+    }));
 }
 
 function writeProfiles(directories, profiles) {
@@ -128,7 +127,7 @@ test('a temporarily broken connection profile keeps progress and repairing it re
     const healthy = readConfig(directories);
     const healthyVersion = roleVersion(healthy, 'extractor');
     await loadCurrentState(directories, locator);
-    rememberAll(directories, healthy);
+    await rememberAll(directories);
 
     writeJson(path.join(directories.root, 'settings.json'), { extension_settings: { connectionManager: { profiles: [] } } });
     const broken = readConfig(directories);
@@ -156,7 +155,7 @@ test('a temporarily broken shared profile keeps progress for every role followin
     await loadCurrentState(directories, locator);
     const healthy = readConfig(directories);
     const healthyVersion = roleVersion(healthy, 'extractor');
-    rememberAll(directories, healthy);
+    await rememberAll(directories);
 
     writeJson(path.join(directories.root, 'settings.json'), { extension_settings: { connectionManager: { profiles: [] } } });
     const broken = readConfig(directories);
@@ -186,7 +185,7 @@ test('a same profile id with a changed model or endpoint flags processed marks a
         saveConfig(directories, config);
         await loadCurrentState(directories, locator);
         const beforeConfig = readConfig(directories);
-        rememberAll(directories, beforeConfig);
+        await rememberAll(directories);
         const before = storedIdentity(readState(directories, locator), beforeConfig);
         assert.ok(before);
 
@@ -216,7 +215,7 @@ test('a shared profile with a changed model or endpoint also flags processed mar
         saveConfig(directories, settings);
         await loadCurrentState(directories, locator);
         const beforeConfig = readConfig(directories);
-        rememberAll(directories, beforeConfig);
+        await rememberAll(directories);
         const before = storedIdentity(readState(directories, locator), beforeConfig);
 
         writeProfiles(directories, [change(base)]);
@@ -239,7 +238,7 @@ test('a model override change makes the new version pending while keeping the ol
     saveConfig(directories, config);
     await loadCurrentState(directories, locator);
     const beforeConfig = readConfig(directories);
-    rememberAll(directories, beforeConfig);
+    await rememberAll(directories);
     const before = storedIdentity(readState(directories, locator), beforeConfig);
 
     const changedConfig = readConfig(directories);
@@ -262,15 +261,19 @@ test('an archive without a stored identity seeds one without invalidating progre
     Object.assign(config.roles.extractor, { enabled: true, profileId: 'p1' });
     saveConfig(directories, config);
     await loadCurrentState(directories, locator);
-    rememberAll(directories, readConfig(directories));
-    mutateState(directories, locator, state => { delete state.roleIdentities; });
+    await rememberAll(directories);
+    mutateState(directories, locator, state => {
+        delete state.roleIdentities;
+        delete state.checkpointContent;
+    });
 
     writeProfiles(directories, [{ ...profile, model: 'model-two' }]);
     const changed = readConfig(directories);
     const state = loadCurrentStateSync(directories, locator);
     assert.equal(storedIdentity(state, changed), resolvedRoleIdentity(changed, 'extractor'), 'an old archive starts from the live connection');
     assert.equal(pendingSources(state, changed).length, 0, 'seeding an old archive must not reread history');
-    assert.equal(pendingSources(state, changed, { checkpoint: true }).length, 0);
+    assert.equal(pendingSources(state, changed, { checkpoint: true, unreadOnly: true }).length, 0);
+    assert.equal(pendingSources(state, changed, { checkpoint: true }).length, state.timeline.length);
 });
 
 test('automatic hiding keeps treating messages read by an earlier model as preserved', async t => {
@@ -336,7 +339,7 @@ test('switching profile A to B and back preserves the marks that belong to A', a
     saveConfig(directories, config);
     await loadCurrentState(directories, locator);
     const versionA = readConfig(directories);
-    const stateA = rememberAll(directories, versionA);
+    const stateA = await rememberAll(directories);
     const refs = stateA.timeline.slice();
     const policyA = processingVersion(versionA);
 
@@ -346,9 +349,8 @@ test('switching profile A to B and back preserves the marks that belong to A', a
     const versionB = readConfig(directories);
     loadCurrentStateSync(directories, locator);
     const policyB = processingVersion(versionB);
-    mutateState(directories, locator, state => {
-        for (const ref of refs.slice(0, 2)) state.coverage[refKey(ref)] = state.checkpoints[refKey(ref)] = policyB;
-    });
+    const stateB = await rememberAll(directories, { through: 1 });
+    assert.ok(refs.slice(0, 2).every(ref => stateB.checkpoints[refKey(ref)] === policyB));
 
     const backToA = readConfig(directories);
     backToA.roles.extractor.profileId = 'pa';
@@ -373,7 +375,7 @@ test('switching model override A to B and back preserves the marks that belong t
     saveConfig(directories, config);
     await loadCurrentState(directories, locator);
     const versionA = readConfig(directories);
-    const stateA = rememberAll(directories, versionA);
+    const stateA = await rememberAll(directories);
     const refs = stateA.timeline.slice();
     const policyA = processingVersion(versionA);
 
@@ -383,9 +385,8 @@ test('switching model override A to B and back preserves the marks that belong t
     const versionB = readConfig(directories);
     loadCurrentStateSync(directories, locator);
     const policyB = processingVersion(versionB);
-    mutateState(directories, locator, state => {
-        for (const ref of refs.slice(0, 2)) state.coverage[refKey(ref)] = state.checkpoints[refKey(ref)] = policyB;
-    });
+    const stateB = await rememberAll(directories, { through: 1 });
+    assert.ok(refs.slice(0, 2).every(ref => stateB.checkpoints[refKey(ref)] === policyB));
 
     const backToA = readConfig(directories);
     backToA.roles.extractor.modelOverride = '';
@@ -407,7 +408,7 @@ test('a same-profile model edit flags only the active version marks as read earl
     saveConfig(directories, config);
     await loadCurrentState(directories, locator);
     const versionA = readConfig(directories);
-    const stateA = rememberAll(directories, versionA);
+    const stateA = await rememberAll(directories);
     const refs = stateA.timeline.slice();
 
     const toB = readConfig(directories);
@@ -416,9 +417,7 @@ test('a same-profile model edit flags only the active version marks as read earl
     const versionB = readConfig(directories);
     loadCurrentStateSync(directories, locator);
     const policyB = processingVersion(versionB);
-    mutateState(directories, locator, state => {
-        for (const ref of refs.slice(0, 2)) state.coverage[refKey(ref)] = state.checkpoints[refKey(ref)] = policyB;
-    });
+    await rememberAll(directories, { through: 1 });
 
     const backToA = readConfig(directories);
     backToA.roles.extractor.profileId = 'pa';
@@ -445,7 +444,7 @@ test('a broken profile keeps its last known policy identity for a later model ch
     saveConfig(directories, config);
     await loadCurrentState(directories, locator);
     const versionA = readConfig(directories);
-    const stateA = rememberAll(directories, versionA);
+    const stateA = await rememberAll(directories);
     const refs = stateA.timeline.slice();
     const policyA = processingVersion(versionA);
 
@@ -488,7 +487,7 @@ test('saving a higher output limit keeps every message checkpointed', async t =>
     saveConfig(directories, config);
     await loadCurrentState(directories, locator);
     const saved = readConfig(directories);
-    const state = rememberAll(directories, saved);
+    const state = await rememberAll(directories);
     assert.equal(pendingSources(state, saved, { checkpoint: true }).length, 0);
 
     const raised = readConfig(directories);
@@ -531,7 +530,8 @@ test('archives written with either earlier policy formula migrate without reread
     assert.equal(migrated.coverage.unrelated, 'different-policy');
     assert.ok(migrated.timeline.every(ref => !migrated.checkpoints[refKey(ref)] || migrated.checkpoints[refKey(ref)] === policy));
     assert.equal(pendingSources(migrated, saved).length, 0);
-    assert.equal(pendingSources(migrated, saved, { checkpoint: true }).length, 0);
+    assert.equal(pendingSources(migrated, saved, { checkpoint: true, unreadOnly: true }).length, 0);
+    assert.equal(pendingSources(migrated, saved, { checkpoint: true }).length, migrated.timeline.length);
 });
 
 test('migrating an old policy and syncing a new message share one archive write', async t => {

@@ -10,9 +10,9 @@ import { readChatJsonlStrict } from '../chat-recovery.js';
 import { recoverFileWriteSync } from '../util.js';
 import { agentCollectionDirectory, readAgentCollection } from '../in-chat-agent-storage.js';
 import { getActiveCompanionResults } from '../../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
-import { fail, forkState, hash, newState, object, purgeSources, sourceAt, syncSources, text } from './core.js';
+import { fail, forkState, hash, newState, object, prunePendingReviews, purgeSources, sourceAt, syncSources, text } from './core.js';
 import { compactArchiveVectors } from './vector-storage.js';
-import { readGroupSceneStart } from '../../public/scripts/group-chat-visibility.js';
+import { readGroupSceneRules, readGroupSceneStart } from '../../public/scripts/group-chat-visibility.js';
 
 export const MAX_ARCHIVE_BYTES = 256 * 1024 * 1024;
 
@@ -423,6 +423,7 @@ function rememberStorySummary(key, stat, state) {
     const summary = {
         locator: { ...state.locator }, storyId: state.storyId, branchId: state.branchId, enabled: state.enabled,
         updatedAt: state.updatedAt, processing: state.processing ? { status: state.processing.status, automatic: state.processing.automatic } : null,
+        reviewing: Boolean(state.reviewBatches?.length),
         visibilityRestore: state.visibilityRestore ? structuredClone(state.visibilityRestore) : null,
     };
     storySummaryCache.delete(key);
@@ -573,7 +574,9 @@ export function mutateState(directories, locator, mutate, expectedRevision, { ex
         }
         // Compare serialised text directly; hashing both copies of a large archive cost more than the comparison.
         let before = identity ? serializedArchive(filename, identity, shared) : null;
-        const result = compactArchiveVectors(mutate(state) || state);
+        const changedState = mutate(state) || state;
+        prunePendingReviews(changedState);
+        const result = compactArchiveVectors(changedState);
         // One serialisation serves the comparison and the write: only revision, updatedAt and locator differ between them.
         let entries = topLevelText(result);
         const changed = before === null || !fs.existsSync(filename) || !sameSerialized(before, entries);
@@ -662,7 +665,11 @@ export function synchronize(directories, locator, context = [], source = readCha
         // Older saved results predate the category snapshot; resolve them from the saved Agent library.
         const options = sourceSyncOptions(directories, source.messages);
         return mutateState(directories, locator, state => {
-            syncSources(state, source.messages, context, { ...options, ...(source.metadata ? { groupStart: readGroupSceneStart(source.metadata) } : {}) });
+            syncSources(state, source.messages, context, { ...options, ...(source.metadata ? {
+                groupStart: readGroupSceneStart(source.metadata),
+                groupMemoryRules: readGroupSceneRules(source.metadata),
+                groupMemoryMembers: context.groupMemoryMembers,
+            } : {}) });
             // Archive upkeep that must share the same clone and write as the source sync.
             return extraChange ? extraChange(state) || state : state;
         }, undefined, { onSettled });

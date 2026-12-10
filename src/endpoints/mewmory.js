@@ -8,7 +8,8 @@ import {
 import { activeReferences, assemblyFingerprint, currentOverviews, generationFingerprint, playerReferences } from '../mewmory/context.js';
 import { embed, publicConfig, readConfig, roleVersion, saveConfig } from '../mewmory/models.js';
 import { addUsage, pendingCounts, pendingSources } from '../mewmory/processing.js';
-import { cancelProcessing, startProcessing, waitForProcessing } from '../mewmory/worker.js';
+import { abortRevokedReview, cancelProcessing, dismissPendingReview, startPendingReview, startProcessing, waitForProcessing } from '../mewmory/worker.js';
+import { reviewInspection } from '../mewmory/pending-review.js';
 import { recall } from '../mewmory/retrieval.js';
 import { hybridCandidates, searchDocuments, searchableVectorDimension, updateIndex } from '../mewmory/search.js';
 import { loadCurrentState, purgeMissingContextSources, readContextSources } from '../mewmory/sources.js';
@@ -183,7 +184,7 @@ export function inspectState(state, config, { query = '', kind = '', ownerId = '
     const filtered = state.records.filter(record => (!kind || (kind === 'objective'
         ? !['interview', 'overview'].includes(record.kind) : record.kind === kind))
         && (!ownerId || record.ownerId === ownerId) && (!subjectId || record.subjectIds.includes(subjectId))
-        && (!significance || record.significance === significance) && (!status || record.status === status)
+        && (!significance || record.significance === significance) && (!status || (status === 'open' ? ['active', 'uncertain'].includes(record.status) : record.status === status))
         && (!flagged || flagged(record)) && (!from || record.asOf + 1 >= from) && (!to || record.asOf + 1 <= to)
         && (!search || JSON.stringify(record).toLocaleLowerCase().includes(search)))
         .sort(Object.hasOwn(RECORD_SORTS, sort) ? RECORD_SORTS[sort] : RECORD_SORTS.story);
@@ -220,6 +221,7 @@ export function inspectState(state, config, { query = '', kind = '', ownerId = '
         health: {
             processing: state.processing || null,
             pending: unread, totalMessages: state.timeline.length,
+            ...reviewInspection(state, config),
             preservedThrough: watermark, checkpointPending: checkpointUnread, rereadPending,
             indexVersion: state.index.version, indexPending: state.index.pending, jobs: state.jobs.slice(-10),
             indexStatus: !config.roles.embedding.enabled ? 'lexical'
@@ -306,7 +308,7 @@ route('/record/save', async (directories, body) => {
         const previous = state.records.find(record => record.id === body.record?.id);
         putRecord(state, validateRecord(state, body.record, { origin: 'author', asOf: previous?.asOf }));
     }, state.revision);
-    return inspectState(saved, readConfig(directories), body.filters);
+    return { ...inspectState(saved, readConfig(directories), body.filters), savedRecordId: body.record.id };
 });
 
 const RECORD_ACTION_LIMIT = 80;
@@ -360,6 +362,18 @@ route('/review/seen', async (directories, body) => {
     return inspectState(state, readConfig(directories), body.filters);
 });
 
+route('/review/retry', async (directories, body) => {
+    const locator = normalizeLocator(body.locator);
+    const state = await startPendingReview(directories, locator, { id: body.id, reviewedRefs: body.sourceRefs });
+    return inspectState(state, readConfig(directories), body.filters);
+});
+
+route('/review/dismiss', async (directories, body) => {
+    const locator = normalizeLocator(body.locator);
+    const state = await dismissPendingReview(directories, locator, body.id);
+    return inspectState(state, readConfig(directories), body.filters);
+});
+
 route('/duplicates', async (directories, body) => {
     const state = await loadCurrentState(directories, normalizeLocator(body.locator));
     return { groups: duplicateGroups(state) };
@@ -404,6 +418,7 @@ export function messageMemories(state, { messageId = '', index = -1, used = [] }
     const source = sourceAt(state, ref);
     return {
         sourceId: ref.id, index: position - offset, speaker: source?.speaker || '',
+        ...(sourceEligible(state, ref) ? { ref } : {}),
         excluded: state.excludedSources.includes(ref.id), enabled: source?.enabled !== false,
         made: state.records.filter(record => record.status !== 'invalidated' && cites(record))
             .sort((a, b) => b.createdAt - a.createdAt).slice(0, MESSAGE_USED_LIMIT).map(decorate),
@@ -434,6 +449,7 @@ route('/source/exclude', async (directories, body) => {
         state.recalls = [];
         state.index.pending = true;
     }, current.revision);
+    abortRevokedReview(directories, locator, state);
     return inspectState(state, readConfig(directories), body.filters);
 });
 
@@ -676,7 +692,7 @@ export function restoreRecords(state, backup) {
                     return { id: restored.id, version: restored.version };
                 });
                 const target = targets.get(versionKey(item));
-                const record = validateRecord(state, { ...item, id: target, dependencies }, { asOf: item.asOf, origin: 'author' });
+                const record = validateRecord(state, { ...item, id: target, dependencies }, { asOf: item.asOf, origin: 'author', restoreProof: true });
                 record.inputRefs = item.inputRefs || [];
                 record.restoredOrigin = item.origin;
                 if (item.historicalOnly === true && item.restoredFrom) {

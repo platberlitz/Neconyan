@@ -4819,7 +4819,9 @@ test('admitted extraction and interviews keep original inputs, roll back a parti
     assert.equal(interviews, 2);
     assert.equal(inputs.length, 3);
     assert.equal(JSON.stringify(inputs).includes('An unread turn arrived'), false);
-    for (const key of ['records', 'audit', 'sceneNpcIds', 'castHistory']) assert.deepEqual(result[key], expected[key], key);
+    for (const key of ['records', 'audit']) assert.deepEqual(result[key], expected[key], key);
+    assert.deepEqual(result.sceneNpcIds, initial.sceneNpcIds, 'An unread append keeps a stale automatic selection out of the current scene');
+    assert.deepEqual(result.castHistory, initial.castHistory);
     assert.equal(result.records.filter(row => row.kind === 'interview').length, 1);
     assert.equal(result.records.filter(row => row.kind === 'overview').length, 1);
     assert.equal(JSON.stringify(result.records).includes('Mara remembers the pier 2'), false);

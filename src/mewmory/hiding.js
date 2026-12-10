@@ -6,7 +6,7 @@ import { captureGenerationBinding, resolveGenerationProfile } from '../generatio
 import { createRoleplayChatCounter, createRoleplayTextCounter } from '../generation/roleplay-budget.js';
 import { resolveTextTokenizer } from '../generation/text-request.js';
 import { captureSavedTokenizer } from '../generation/saved-token-counter.js';
-import { hash, sourceEligible, sourceRead, syncSources } from './core.js';
+import { hash, pendingReviewHolds, refKey, sourceEligible, sourceRead, syncSources } from './core.js';
 import { readConfig } from './models.js';
 import { readContextSourcesSync } from './sources.js';
 import { readJsonShared, readStateShared, sourceSyncOptions } from './store.js';
@@ -174,7 +174,9 @@ function preservationCheck(records, archivedState, config, contextSources, sourc
     const shadow = structuredClone(index && typeof index === 'object' && !Array.isArray(index)
         ? { ...archivedState, index: { pending: false } } : archivedState);
     const messages = records.slice(1);
-    syncSources(shadow, messages, contextSources, { ...sourceOptions, groupStart: readGroupSceneStart(records[0]?.chat_metadata) });
+    const metadata = records[0]?.chat_metadata;
+    syncSources(shadow, messages, contextSources, { ...sourceOptions, groupStart: readGroupSceneStart(metadata),
+        groupMemoryRules: readGroupSceneRules(metadata), groupMemoryMembers: contextSources.groupMemoryMembers });
     const offset = shadow.inheritedTimeline?.length || 0;
     // A message read with an older model or settings keeps its memories, so it
     // still counts as preserved; re-reading it is the author's choice.
@@ -183,12 +185,13 @@ function preservationCheck(records, archivedState, config, contextSources, sourc
     // ordinary processed marks the worker writes for every finished batch.
     const marks = checkpoint ? shadow.checkpoints : shadow.coverage;
     // A group line stays while someone who heard it cannot read the memory made from it.
-    const held = groupLineHeld(shadow, readGroupSceneRules(records[0]?.chat_metadata));
+    const held = groupLineHeld(shadow, readGroupSceneRules(metadata));
+    const pending = pendingReviewHolds(shadow);
     return {
         messages,
         isPreserved: index => {
             const ref = shadow.timeline[index + offset];
-            return Boolean(ref && !held(ref) && (!sourceEligible(shadow, ref) || sourceRead(marks, ref)));
+            return Boolean(ref && !pending.has(refKey(ref)) && !held(ref) && (!sourceEligible(shadow, ref) || sourceRead(marks, ref)));
         },
     };
 }

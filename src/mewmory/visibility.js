@@ -4,11 +4,12 @@ import { captureRoleplayStorageSourceLocked } from '../generation/roleplay-sourc
 import { abortJob } from '../jobs/runner.js';
 import { listJobs, requestCancellation } from '../jobs/store.js';
 import { commitSingleChatWriteLocked, reconcilePendingChatWrite } from '../roleplay-lifecycle.js';
-import { confirmRoleplayAccount, roleplayHash, roleplayLease, saveRoleplayAccount, withRoleplayAccount } from '../roleplay-store.js';
-import { fail, hash, text } from './core.js';
+import { confirmRoleplayAccount, roleplayAccountBase, roleplayHash, roleplayLease, saveRoleplayAccount, withRoleplayAccount } from '../roleplay-store.js';
+import { fail, hash, pendingReviewHolds, refKey, text } from './core.js';
 import { abortMewmoryRecall } from './retrieval.js';
-import { mutateState, normalizeLocator, readStateShared } from './store.js';
+import { mutateState, normalizeLocator, readChatShared, readStateShared } from './store.js';
 import { abortMewmoryProcessing } from './worker.js';
+import { loadCurrentStateSync } from './sources.js';
 
 // These match system_messages' notice types. Narrator and assistant-message
 // rows can be ordinary dialogue and are intentionally not included.
@@ -18,10 +19,10 @@ const protectedLocator = locator => locator.group ? { group: true, chat: locator
     : { group: false, chat: locator.chat, avatar: locator.avatar };
 
 /** Restore only rows marked by the shipped Mewmory hiding paths. */
-export function restoreMewmoryHidden(records) {
+export function restoreMewmoryHidden(records, includes = () => true) {
     let restored = 0;
     const result = records.map((message, index) => {
-        if (!index || message?.is_system !== true || message.extra?.mewmoryKeepHidden !== true
+        if (!index || message?.is_system !== true || message.extra?.mewmoryKeepHidden !== true || !includes(index - 1)
             || typeof message.is_user !== 'boolean' || message.extra?.tool_invocations
             || message.extra?.nn_generation_failed || notices.has(message.extra?.type)) return message;
         const extra = { ...message.extra };
@@ -30,6 +31,37 @@ export function restoreMewmoryHidden(records) {
         return { ...message, is_system: false, extra };
     });
     return { records: result, restored };
+}
+
+/** Reopen only Mewmory-owned hides whose exact revisions still need review. */
+export function restorePendingReviewVisibility(directories, locator, state) {
+    const selector = current => {
+        const held = pendingReviewHolds(current);
+        const offset = current.inheritedTimeline?.length || 0;
+        return index => {
+            const ref = current.timeline[offset + index];
+            return ref && held.has(refKey(ref));
+        };
+    };
+    const includes = selector(state);
+    if (!state.reviewBatches?.length || !readChatShared(directories, locator).messages.some((row, index) =>
+        row.is_system && row.extra?.mewmoryKeepHidden === true && includes(index))) return;
+    const base = roleplayAccountBase(directories);
+    if (!base) return;
+    return withRoleplayAccount(base, null, lease => {
+        // Let the owner of an admitted chat write settle it. The held sources
+        // stay in the ledger for the next visibility pass.
+        if (roleplayLease(lease).state.pending) return;
+        const current = loadCurrentStateSync(directories, locator);
+        if (current.branchId !== state.branchId || !current.reviewBatches?.length) return;
+        const captured = captureRoleplayStorageSourceLocked(lease, protectedLocator(locator));
+        if (captured.changed) saveRoleplayAccount(lease);
+        const changed = restoreMewmoryHidden(captured.saved.records, selector(current));
+        if (!changed.restored) return;
+        const operationKey = 'mewmory-review-visibility:' + hash([current.branchId, captured.source, current.reviewBatches.map(batch => batch.id)]);
+        return commitSingleChatWriteLocked(lease, { operationKey, sourceKind: 'storage', mode: 'update',
+            source: captured.source, records: changed.records, backup: { deferBackup: true } }, roleplayNativeHost);
+    });
 }
 
 function cancelMemoryWork(directories, locator, owner) {

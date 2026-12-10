@@ -1,6 +1,39 @@
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 
+export const M151_CROSSING = {
+    identity: 'Nayuta is the surveyor.',
+    appearance: 'Nayuta wears the brass survey compass.',
+    event: 'The Crossing lamp dimmed with every passing hour.',
+};
+
+function crossingOutput(input) {
+    const scene = input.sources.filter(source => source.type === 'chat');
+    const ref = ({ id, revision }) => ({ id, revision });
+    if (input.mode === 'targeted_repair') {
+        const claim = input.pendingClaims.find(item => item.entityId === 'npc:nayuta' && item.claim.field === 'appearance'
+            && item.claim.value === M151_CROSSING.appearance);
+        const passage = scene.find(source => source.text.includes(M151_CROSSING.appearance));
+        return { records: claim && passage ? [{ id: claim.id, kind: 'entity',
+            claims: [{ ...claim.claim, ref: ref(passage), quote: M151_CROSSING.appearance }] }] : [],
+        commitmentDecisions: [] };
+    }
+    if (!scene.some(source => source.text.includes(M151_CROSSING.identity))) return null;
+    const records = [{
+        id: 'entity:nayuta', entityId: 'npc:nayuta', kind: 'entity', isCharacter: true, name: 'Nayuta',
+        claims: [
+            { field: 'name', value: 'Nayuta', quote: M151_CROSSING.identity },
+            { field: 'text', value: M151_CROSSING.identity, quote: M151_CROSSING.identity },
+            { field: 'appearance', value: M151_CROSSING.appearance },
+        ],
+    }];
+    const event = scene.find(source => source.text.includes(M151_CROSSING.event));
+    if (input.mode === 'preservation_checkpoint' && event) records.push({
+        id: 'event:crossing-lamp', kind: 'event', text: M151_CROSSING.event, refs: [ref(event)],
+    });
+    return { records, activeNpcIds: ['npc:nayuta'], interviews: [] };
+}
+
 /** A deterministic local provider for exercising the real HTTP and browser paths without story/model credentials. */
 export async function createMewmoryProvider(port = 0) {
     const calls = [];
@@ -22,20 +55,30 @@ export async function createMewmoryProvider(port = 0) {
         const body = JSON.parse(raw);
         if (request.url === '/fixture/hold') {
             mode.hold = body.model;
+            mode.holdPhase = body.phase || '';
             return response.end('{}');
         }
         if (request.url === '/fixture/release') {
             mode.hold = '';
+            mode.holdPhase = '';
             for (const release of held) release();
             held.clear();
             return response.end('{}');
         }
         // Image requests also carry a string prompt, and tests hold them by their model.
         const name = typeof body.prompt === 'string' && !request.url.includes('/images/') ? 'text-writer' : body.model;
+        let extraction;
+        if (name === 'extractor') {
+            // Several transport checks use the same model name with a plain-text probe and a configured reply.
+            try { extraction = JSON.parse(body.messages?.at(-1)?.content); } catch { /* This call has no extraction phase. */ }
+        }
         const call = { model: name, stream: body.stream, max_tokens: body.max_tokens, reasoning: body.reasoning, reasoning_effort: body.reasoning_effort,
-            body, messages: body.messages, prompt: body.prompt, input: body.input, tools: body.tools, headers: request.headers, url: request.url, startedAt: Date.now(), completedAt: null };
+            body, messages: body.messages, prompt: body.prompt, input: body.input, tools: body.tools, headers: request.headers, url: request.url,
+            mewmoryPhase: extraction?.mode, startedAt: Date.now(), completedAt: null };
         calls.push(call);
-        if ([].concat(mode.hold).includes(name)) await new Promise(resolve => held.add(resolve));
+        if ([].concat(mode.hold).includes(name) && (!mode.holdPhase || mode.holdPhase === extraction?.mode)) {
+            await new Promise(resolve => held.add(resolve));
+        }
         call.completedAt = Date.now();
         if (mode.disconnect) return response.destroy();
         if (mode.httpError) {
@@ -98,15 +141,18 @@ export async function createMewmoryProvider(port = 0) {
             }));
         }
         let output;
-        const input = ['mewmory-writer', 'text-writer'].includes(name) ? null : JSON.parse(body.messages.at(-1).content);
-        if (name === 'extractor') {
+        const input = extraction ?? (['mewmory-writer', 'text-writer'].includes(name) ? null : JSON.parse(body.messages.at(-1).content));
+        const crossing = Array.isArray(extraction?.sources) && crossingOutput(extraction);
+        if (crossing) {
+            output = crossing;
+        } else if (name === 'extractor') {
             const scene = input.sources.filter(source => source.type === 'chat');
+            const refs = source => [{ id: source.id, revision: source.revision }];
             const introduction = scene.find(source => source.text.includes('Mara has silver eyes'));
             const gift = scene.find(source => source.text.includes('Mara accepts the gift.'));
             const receipt = scene.find(source => source.text.includes('Mara reads the date on the receipt.'));
             const ownerId = input.sources.find(source => source.type === 'character' && source.entityId !== 'player')?.entityId
                 || input.existing.find(record => record.kind === 'entity' && record.name === 'Mara')?.entityId || 'npc:mara';
-            const refs = source => [{ id: source.id, revision: source.revision }];
             const records = [];
             const interviews = [];
             for (const source of scene) {
