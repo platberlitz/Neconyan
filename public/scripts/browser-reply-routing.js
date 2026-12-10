@@ -3,6 +3,7 @@ import { selected_group } from './group-chats.js';
 import { power_user } from './power-user.js';
 import { selected_world_info, world_info } from './world-info.js';
 import { roleplayAccountStamp } from './roleplay-save-chain.js';
+import { uiText } from './ui-text.js';
 
 /** Saved routing is browser-first unless the account explicitly chose the server. */
 export function normalizeReplyGenerationLocation(value) {
@@ -35,6 +36,6 @@ export async function requiresServerReply(memberIds = [this_chid]) {
     const response = await fetch('/api/notebooks/reply-requirements', {
         method: 'POST', headers: { ...getRequestHeaders(), 'X-Neconyan-Account': stamp.owner }, body: JSON.stringify({ scopes }),
     });
-    if (!response.ok) throw new Error('Could not check the selected Notebook context. Please try again.');
+    if (!response.ok) throw new Error(uiText('Could not check the selected Notebook context. Please try again.'));
     return (await response.json()).required === true;
 }

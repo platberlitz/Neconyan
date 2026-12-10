@@ -5,6 +5,7 @@ import { creatorGuidance } from './guidance.js';
 import { resolveCreatorAnswers } from './questions.js';
 import { parseCreatorJson } from './code-fence.js';
 import { CREATOR_LORE_LOOKUP_FOCUS_CHARS, creatorLoreNeedsLookup, findCreatorLorebooks } from './lore-context.js';
+import { uiText } from '../ui-text.js';
 
 export function creatorWritingSteps(draft, fields, alternateCount = Number(creatorTargetValue(draft.writing?.targets, 'greetingCount')) - 1) {
     const steps = [];
@@ -33,16 +34,16 @@ export function startCreatorWriting(draft, request, label) {
 
 export function reviseCreatorConversion(draft, proposal, { field, note, regenerate = false } = {}) {
     const answered = Object.entries(proposal.answers ?? {}).filter(([, value]) => value.trim());
-    if (!regenerate && !answered.length && !proposal.note?.trim()) throw new Error('Answer a question or describe a change first.');
+    if (!regenerate && !answered.length && !proposal.note?.trim()) throw new Error(uiText('Answer a question or describe a change first.'));
     const next = structuredClone(proposal);
     const pending = field || !next.changes.length ? [] : next.plan?.steps.slice(next.plan.next) ?? [];
     next.agentProcessing ||= next.plan?.steps.some(step => step.agent) ?? false;
     if (note !== undefined) next.note = note;
     resolveCreatorAnswers(next);
     const fields = field ? [field] : next.changes.length ? next.changes.map(change => change.field) : [...new Set(next.plan?.steps.flatMap(step => step.fields) ?? [])];
-    if (field && !next.changes.some(change => change.field === field)) throw new Error('This field is no longer available to regenerate.');
+    if (field && !next.changes.some(change => change.field === field)) throw new Error(uiText('This field is no longer available to regenerate.'));
     next.plan = { before: next.plan?.before, accepted: next.plan?.accepted, source: next.plan?.source, lore: next.plan?.lore, steps: creatorWritingSteps(draft, fields, next.changes.find(change => change.field === 'alternate_greetings')?.after.length), next: 0, system: `Revise the proposed character fields using the author's answers and revision note. Preserve unaffected facts and prose. Answers settle earlier questions; do not ask them again. Return JSON with fields, questions and coverage. Only write requested fields.\n${creatorGuidance(draft)}` };
-    if (!next.plan.steps.length) throw new Error('There are no proposed fields left to revise.');
+    if (!next.plan.steps.length) throw new Error(uiText('There are no proposed fields left to revise.'));
     next.plan.steps.push(...pending);
     for (const change of next.changes.filter(change => fields.includes(change.field))) {
         delete change.acceptedGreetings;
@@ -52,7 +53,7 @@ export function reviseCreatorConversion(draft, proposal, { field, note, regenera
 }
 
 export function creatorStepMessages(draft, proposal) {
-    if (['questions', 'answers'].includes(proposal.plan.phase)) throw new Error('Choose Generate after reviewing the questions.');
+    if (['questions', 'answers'].includes(proposal.plan.phase)) throw new Error(uiText('Choose Generate after reviewing the questions.'));
     const step = proposal.plan.steps[proposal.plan.next];
     const existingFields = Object.fromEntries(step.fields.map(field => [field, field === 'alternate_greetings' ? draft.card.data[field] ?? [] : creatorTextValue(draft, field)]));
     return [
@@ -64,14 +65,14 @@ export function creatorStepMessages(draft, proposal) {
 export function mergeCreatorStep(draft, proposal, output) {
     if (['questions', 'answers'].includes(proposal.plan.phase)) throw new Error('Choose Generate after reviewing the questions.');
     let result;
-    try { result = parseCreatorJson(output); } catch { throw new Error('This step returned incomplete text. Continue writing to retry it; finished steps are saved.'); }
-    if (!result?.fields || typeof result.fields !== 'object' || Array.isArray(result.fields)) throw new Error('This step returned no fields. Continue writing to retry it.');
+    try { result = parseCreatorJson(output); } catch { throw new Error(uiText('This step returned incomplete text. Continue writing to retry it; finished steps are saved.')); }
+    if (!result?.fields || typeof result.fields !== 'object' || Array.isArray(result.fields)) throw new Error(uiText('This step returned no fields. Continue writing to retry it.'));
     const next = structuredClone(proposal);
     const step = next.plan.steps[next.plan.next];
     for (const field of step.fields) {
         if (!Object.hasOwn(result.fields, field)) continue;
         const value = result.fields[field];
-        if (draft.locks.includes(field) || !validCreatorProposalValue(field, value)) throw new Error('This step returned a locked or invalid field. Finished steps are saved.');
+        if (draft.locks.includes(field) || !validCreatorProposalValue(field, value)) throw new Error(uiText('This step returned a locked or invalid field. Finished steps are saved.'));
         let change = next.changes.find(change => change.field === field);
         if (!change) {
             change = creatorProposal(draft, { [field]: field === 'alternate_greetings' ? (step.agent || step.start ? next.plan.before?.[field] ?? [] : []) : value }, '').changes[0];
@@ -84,7 +85,7 @@ export function mergeCreatorStep(draft, proposal, output) {
     for (const key of ['questions', 'coverage']) {
         // A single coverage paragraph is still a complete, readable change summary.
         const items = key === 'coverage' && typeof result[key] === 'string' ? [result[key]] : result[key] ?? [];
-        if (!Array.isArray(items) || items.length > 100 || items.some(item => typeof item !== 'string' || item.length > 10000)) throw new Error('This step returned invalid questions or coverage. Retry this step.');
+        if (!Array.isArray(items) || items.length > 100 || items.some(item => typeof item !== 'string' || item.length > 10000)) throw new Error(uiText('This step returned invalid questions or coverage. Retry this step.'));
         next[key] = [...new Set([...(next[key] ?? []), ...items])].filter(item => key !== 'questions' || !next.resolved?.some(answer => answer.question === item));
     }
     next.plan.next++;

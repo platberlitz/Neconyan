@@ -1,4 +1,6 @@
+import { translate } from './captions.js';
 import { parseCreatorJson } from './code-fence.js';
+import { formatInterfaceCount } from '../localization-format.js';
 
 /*
  * Bounded on-demand lorebook lookup, shared by browser replies and server jobs.
@@ -399,8 +401,6 @@ export function creatorWebBrief(draft) {
 /** One plain line for the live status. */
 export function creatorLorePullStatus(pulled) {
     const books = [...new Set((pulled ?? []).map(entry => entry.book).filter(Boolean))];
-    if (!books.length) return 'Checked lorebooks: nothing extra was needed.';
-    const count = pulled.length;
-    const amount = [count, count === 1 ? 'entry' : 'entries'].join(' ');
-    return `Checked lorebooks: pulled ${amount} from ${books.join(', ')}.`;
+    if (!books.length) return translate('Checked lorebooks: nothing extra was needed.');
+    return formatInterfaceCount('catelier_lore_pulled', pulled.length, globalThis.SillyTavern?.getContext?.(), books.join(', '));
 }

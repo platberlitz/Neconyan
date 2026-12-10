@@ -16,7 +16,7 @@ export const CLASSIC_CAST_SAVE_DELAY = 500;
  * @param {(avatar: string) => string} options.thumbnail
  * @param {(chid: number, key: string, value: unknown) => Promise<unknown>} options.writeField
  * @param {string} options.unsetValue
- * @param {(text: string) => string} [options.translate]
+ * @param {(text: string, key?: string) => string} [options.translate]
  * @param {number} [options.saveDelay]
  * @param {typeof mountCastEditor} [options.mount]
  */

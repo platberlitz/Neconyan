@@ -1,3 +1,5 @@
+import { uiText } from '../ui-text.js';
+
 /**
  * Lossless compact form for saved and transferred Catelier drafts.
  * Imported cards repeat the same lorebook several times (the card, its comparison baseline and the editable copy).
@@ -148,7 +150,7 @@ export function unpackCreatorDraft(value, { limit = DEFAULT_UNPACK_LIMIT } = {})
     let budget = limit;
     const spend = bytes => {
         budget -= bytes;
-        if (budget < 0) throw new Error('This Catelier draft is too large to open.');
+        if (budget < 0) throw new Error(uiText('This Catelier draft is too large to open.'));
     };
     const decode = item => {
         if (typeof item === 'string') {
@@ -161,7 +163,7 @@ export function unpackCreatorDraft(value, { limit = DEFAULT_UNPACK_LIMIT } = {})
                 return item.slice(1);
             }
             const index = Number(item.slice(1));
-            if (!Number.isInteger(index) || index < 0 || index >= table.length || active.has(index)) throw new Error('This Catelier draft is damaged.');
+            if (!Number.isInteger(index) || index < 0 || index >= table.length || active.has(index)) throw new Error(uiText('This Catelier draft is damaged.'));
             active.add(index);
             try { return decode(table[index]); } finally { active.delete(index); }
         }

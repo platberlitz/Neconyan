@@ -9,12 +9,51 @@ import { parseCreatorJson } from './code-fence.js';
 import { mergeCreatorServerProposal } from './server-merge.js';
 import { anyAbortSignal } from './abort-signals.js';
 import { renderCreatorWebSources } from './web-search.js';
+import { rendered, translate } from './captions.js';
+import { formatLocaleSlots } from '../localization-format.js';
+import { uiText } from '../ui-text.js';
 
 const finished = job => ['completed', 'failed', 'interrupted', 'cancelled', 'conflict'].includes(job.state);
 
+const JOB_STATES = {
+    queued: () => translate('queued', 'scoped.creator.job_queued'),
+    running: () => translate('running', 'scoped.creator.job_running'),
+    waiting: () => translate('waiting', 'scoped.creator.job_waiting'),
+    completed: () => translate('completed', 'scoped.creator.job_completed'),
+    cancelled: () => translate('cancelled', 'scoped.creator.job_cancelled'),
+    failed: () => translate('failed', 'scoped.creator.job_failed'),
+    interrupted: () => translate('interrupted', 'scoped.creator.job_interrupted'),
+    conflict: () => translate('conflict', 'scoped.creator.job_conflict'),
+};
+const JOB_STAGES = {
+    'Checking lorebooks…': () => translate('Checking lorebooks…'),
+    'Searching the web…': () => translate('Searching the web…'),
+    'Asking questions': () => translate('Asking questions'),
+    'Display name': () => translate('Display name'),
+    'Character name ({{char}})': () => translate('Character name ({{char}})'),
+    'Description': () => translate('Description'),
+    'Personality': () => translate('Personality'),
+    'Scenario': () => translate('Scenario'),
+    'First greeting': () => translate('First greeting'),
+    'Interviewer examples': () => translate('Interviewer examples'),
+    'Character’s Note': () => translate('Character’s Note'),
+};
+const jobState = state => JOB_STATES[state]?.() ?? state;
+
+/** An agent's step carries the agent's name, so a stage the app did not write is shown as it is. */
+function jobStage(stage) {
+    const greeting = /^Alternate greeting (\d+)$/.exec(stage);
+    return greeting ? formatLocaleSlots(translate('Alternate greeting ${0}'), greeting[1]) : JOB_STAGES[stage]?.() ?? stage;
+}
+
+function jobName(label) {
+    return label.replace(/^(Catelier: )(.+)$/s, (_match, prefix, name) => prefix
+        + (name === 'writing request' ? translate('writing request', 'scoped.creator.job_writing_request') : translate(name)));
+}
+
 export function recoverCreatorServerReply(draft, result) {
     const { source, recovery, text } = result;
-    if (draft.id !== source?.id) throw new Error('Open the original draft before recovering this reply.');
+    if (draft.id !== source?.id) throw new Error(uiText('Open the original draft before recovering this reply.'));
     if (recovery.kind === 'field') {
         const parsed = parseCreatorJson(text);
         return acceptCreatorField(draft, source, recovery.target, parsed.value);
@@ -25,8 +64,8 @@ export function recoverCreatorServerReply(draft, result) {
             acceptCreatorLoreProposal(next, proposal);
             next.proposals.push(proposal);
         } else if (recovery.kind === 'interview') {
-            if (JSON.stringify(next.interview?.turns ?? []) !== JSON.stringify(source.interview?.turns ?? [])) throw new Error('The interview changed. The saved reply is still available to copy.');
-            if (!text.trim() || text.length > 100000 || (next.interview?.turns?.length ?? 0) >= 100) throw new Error('The reply or interview is too long.');
+            if (JSON.stringify(next.interview?.turns ?? []) !== JSON.stringify(source.interview?.turns ?? [])) throw new Error(uiText('The interview changed. The saved reply is still available to copy.'));
+            if (!text.trim() || text.length > 100000 || (next.interview?.turns?.length ?? 0) >= 100) throw new Error(uiText('The reply or interview is too long.'));
             next.interview ??= { turns: [], assistants: [] };
             appendInterviewExchange(next.interview, recovery.question, recovery.speaker, text);
         }
@@ -41,7 +80,7 @@ export async function creatorUsesServer() {
 function assertServerSources(draft, proposal) {
     if ((proposal.dossierBefore !== undefined && proposal.dossierBefore !== draft.dossier)
         || (proposal.formatBefore !== undefined && proposal.formatBefore !== draft.style)
-        || (proposal.targetsBefore !== undefined && proposal.targetsBefore !== creatorTargetsSignature(draft))) throw new Error('The Dossier or writing format changed. The saved server result is still available.');
+        || (proposal.targetsBefore !== undefined && proposal.targetsBefore !== creatorTargetsSignature(draft))) throw new Error(uiText('The Dossier or writing format changed. The saved server result is still available.'));
 }
 
 export function importCreatorServerProposal(draft, result) {
@@ -80,15 +119,15 @@ export async function requestCreatorServer(workspace, draft, request, { signal, 
     const { saveSettings, getActiveGenerationAcknowledgement } = await import('../../script.js');
     const current = () => {
         workspace.session.assertOwner();
-        if (workspace.session.draft?.id !== draft.id || !isCurrent()) throw new Error('The source changed. The server result remains available in Server requests.');
+        if (workspace.session.draft?.id !== draft.id || !isCurrent()) throw new Error(uiText('The source changed. The server result remains available in Server requests.'));
     };
     current(); signal?.throwIfAborted();
     workspace.writes.cancelSave();
     await workspace.session.save();
-    if (!await saveSettings(0, { returnResult: true })) throw new Error('Save your connection settings before starting server generation.');
+    if (!await saveSettings(0, { returnResult: true })) throw new Error(uiText('Save your connection settings before starting server generation.'));
     current(); signal?.throwIfAborted();
     if (request.recovery && ['card', 'dossier', 'style', 'writing', 'books', 'interview', 'locks'].some(key => JSON.stringify(draft[key]) !== JSON.stringify(workspace.session.draft[key]))) {
-        throw new Error('The draft changed before the request was saved. Generate again from the current draft.');
+        throw new Error(uiText('The draft changed before the request was saved. Generate again from the current draft.'));
     }
     const { job } = await workspace.session.request('generate', { id: draft.id, expectedRevision: workspace.session.revision,
         submissionKey: crypto.randomUUID(), acknowledgement: getActiveGenerationAcknowledgement(), ...request });
@@ -98,19 +137,19 @@ export async function requestCreatorServer(workspace, draft, request, { signal, 
         while (true) {
             if (signal?.aborted) {
                 await workspace.session.request('generation', { id: draft.id, jobId: job.id, cancel: true });
-                throw new Error('Cancelled. Finished steps remain in Server requests.');
+                throw new Error(uiText('Cancelled. Finished steps remain in Server requests.'));
             }
             current();
             const state = await workspace.session.request('generation', { id: draft.id, jobId: job.id });
             current();
-            if (state.preview) updateCreatorLiveReply(workspace, { ...state.preview, status: state.job.stage || 'Writing on the server…' });
+            if (state.preview) updateCreatorLiveReply(workspace, { ...state.preview, status: state.job.stage ? jobStage(state.job.stage) : translate('Writing on the server…'), statusRendered: true });
             if (finished(state.job)) {
                 if (state.result?.proposal) {
                     if (!workspace.edit(next => importCreatorServerProposal(next, state.result), false, { record: false })) throw new Error(workspace.message);
                     workspace.writes.cancelSave();
                     await workspace.session.save();
                 }
-                if (state.job.state !== 'completed') throw new Error(state.job.error?.message || 'The server request stopped. Finished work remains in Server requests.');
+                if (state.job.state !== 'completed') throw new Error(state.job.error?.message || uiText('The server request stopped. Finished work remains in Server requests.'));
                 // The job's web search (and a proposal's search, kept on its plan) feeds the Sources panel.
                 const web = state.result?.webSearch ?? state.result?.workingProposal?.plan?.web ?? state.result?.proposal?.plan?.web ?? null;
                 if (web) updateCreatorLiveReply(workspace, { webSearch: web.metadata ?? null });
@@ -184,7 +223,7 @@ export function renderCreatorServerRequests(workspace, actions) {
                 // Errors from this request's actions, including a failed run, show here with Dismiss.
                 const { box: rowFeedback } = actionFeedback();
                 const near = { near: rowFeedback };
-                row.append(element('h4', '', `${job.label}: ${job.state}`));
+                row.append(rendered(element('h4', '', `${jobName(job.label)}: ${jobState(job.state)}`)));
                 const rowActions = element('div', 'creator-actions creator-actions--pair');
                 rowActions.append(button('Check result', () => workspace.run(async () => {
                     const state = await workspace.session.request('generation', { id, jobId: job.id });
@@ -192,7 +231,7 @@ export function renderCreatorServerRequests(workspace, actions) {
                     row.querySelector('[data-creator-server-result]')?.remove();
                     const result = element('div'); result.dataset.creatorServerResult = '';
                     const failure = state.job.error?.message;
-                    if (!failure) result.append(element('p', 'creator-muted', state.job.stage || state.job.state));
+                    if (!failure) result.append(rendered(element('p', 'creator-muted', state.job.stage ? jobStage(state.job.stage) : jobState(state.job.state))));
                     const text = state.result?.text ?? (state.result?.proposal ? JSON.stringify(state.result.proposal, null, 2) : state.preview?.text);
                     if (text) {
                         const field = textField('Saved server output', text, () => {}, { rows: 8 });

@@ -5,6 +5,9 @@ import { createCreatorDraft, normalizeCreatorDraft, validateCreatorDraft } from 
 import { applyCreatorGlobalSettings, creatorGlobalSettings } from './settings.js';
 import { compactCreatorDraft, unpackCreatorDraft } from './draft-pack.js';
 import { readJsonResponse, responseErrorMessage } from '../json-response.js';
+import { translate } from './captions.js';
+import { formatLocaleSlots } from '../localization-format.js';
+import { uiText } from '../ui-text.js';
 
 const openDraft = value => validateCreatorDraft(normalizeCreatorDraft(unpackCreatorDraft(value)));
 
@@ -30,7 +33,7 @@ export class CreatorSession {
     }
 
     assertOwner() {
-        if (this.owner !== getCurrentUserHandle()) throw new Error('The account changed. Reopen Catelier before continuing.');
+        if (this.owner !== getCurrentUserHandle()) throw new Error(uiText('The account changed. Reopen Catelier before continuing.'));
     }
 
     applyGlobalSettings() {
@@ -59,7 +62,7 @@ export class CreatorSession {
         this.assertOwner();
         const revision = this.settingsRevision;
         if (revision === this.savedSettingsRevision) return;
-        if (!await saveSettings(0, { returnResult: true })) throw new Error('Catelier settings could not be saved to your account. Keep this page open and try again.');
+        if (!await saveSettings(0, { returnResult: true })) throw new Error(uiText('Catelier settings could not be saved to your account. Keep this page open and try again.'));
         this.assertOwner();
         this.savedSettingsRevision = revision;
     }
@@ -79,9 +82,9 @@ export class CreatorSession {
         // Proxies and body-size limits can answer with HTML; Safari reports a bare
         // JSON parse failure as 'The string did not match the expected pattern.'
         const { data: result, readable } = await readJsonResponse(response);
-        if (!response.ok) throw Object.assign(new Error(responseErrorMessage(response, result, 'Catelier could not finish this request.')), { status: response.status, code: result?.code ?? (response.status === 413 ? 'PAYLOAD_TOO_LARGE' : undefined) });
-        if (!readable || !result || typeof result !== 'object') throw Object.assign(new Error('Catelier could not read the server’s answer. Your local draft is still available. Try again.'), { status: response.status, code: 'CREATOR_UNREADABLE' });
-        if (result.owner !== this.owner) throw new Error('The account changed. Reopen Catelier.');
+        if (!response.ok) throw Object.assign(new Error(responseErrorMessage(response, result, translate('Catelier could not finish this request.'))), { status: response.status, code: result?.code ?? (response.status === 413 ? 'PAYLOAD_TOO_LARGE' : undefined) });
+        if (!readable || !result || typeof result !== 'object') throw Object.assign(new Error(uiText('Catelier could not read the server’s answer. Your local draft is still available. Try again.')), { status: response.status, code: 'CREATOR_UNREADABLE' });
+        if (result.owner !== this.owner) throw new Error(uiText('The account changed. Reopen Catelier.'));
         return result;
     }
 
@@ -146,15 +149,15 @@ export class CreatorSession {
             try { savedRecovery = await this.requestDraft('get', { id: recovery.draft.id }); } catch (error) { if (error.status !== 404) throw error; savedRecovery = null; }
         }
         const content = draft => JSON.stringify(draft ? { ...draft, view: undefined } : null);
-        if (this.draft !== openingDraft || this.revision !== openingRevision) throw new Error('Your local draft changed while opening another version. Save it or export a backup, then try again.');
+        if (this.draft !== openingDraft || this.revision !== openingRevision) throw new Error(uiText('Your local draft changed while opening another version. Save it or export a backup, then try again.'));
         if (recovery?.draft && content(recovery.draft) !== content(savedRecovery?.draft)) {
             // Keep the previous local version separately before replacing the only
             // recovery slot, including when opening another account draft.
             try {
                 const previous = this.recovery(true);
-                if (previous && JSON.stringify(previous) !== JSON.stringify(recovery)) throw new Error('A previous local version is already retained.');
+                if (previous && JSON.stringify(previous) !== JSON.stringify(recovery)) throw new Error(uiText('A previous local version is already retained.'));
                 localStorage.setItem(`${this.recoveryKey}:previous`, JSON.stringify({ ...recovery, draft: compactCreatorDraft(recovery.draft) }));
-            } catch { throw new Error('Export your local draft and recover or clear the previous local version before opening another version; recovery storage could not retain both.'); }
+            } catch { throw new Error(uiText('Export your local draft and recover or clear the previous local version before opening another version; recovery storage could not retain both.')); }
         }
         this.draft = result.draft;
         this.revision = result.revision;
@@ -173,7 +176,7 @@ export class CreatorSession {
             const existing = drafts.filter(item => item.avatar === avatar).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0];
             if (existing) { await this.open(existing.id); return; }
         }
-        if (avatar && !await saveSettings(0, { returnResult: true })) throw new Error('Save your current settings before opening this character.');
+        if (avatar && !await saveSettings(0, { returnResult: true })) throw new Error(uiText('Save your current settings before opening this character.'));
         const source = avatar ? await this.request('character', { avatar }) : {};
         const draft = createCreatorDraft({ id: crypto.randomUUID(), ...source });
         const embedded = draft.card.data.character_book;
@@ -249,7 +252,7 @@ export class CreatorSession {
     }
 
     async publish(copy = false) {
-        if (this.publishing) throw new Error('A save is already in progress.');
+        if (this.publishing) throw new Error(uiText('A save is already in progress.'));
         this.publishing = true;
         try {
             return await this.publishFrozen(copy);
@@ -264,7 +267,7 @@ export class CreatorSession {
     }
 
     async recoverPublication() {
-        if (!this.pending || this.publishing) throw new Error('Wait for the current save before recovering it.');
+        if (!this.pending || this.publishing) throw new Error(uiText('Wait for the current save before recovering it.'));
         await this.queue;
         const result = await this.requestDraft('recover', { id: this.draft.id, operationId: this.pending.operationId, expectedRevision: this.revision });
         this.draft = result.draft;
@@ -290,7 +293,7 @@ export class CreatorSession {
             }
             const books = (result.books ?? []).filter(book => book.state === 'done');
             for (const book of books) invalidateWorldInfoCache(book.name);
-            if (books.length && await updateWorldInfoList() === false) throw new Error('The lorebook list could not be refreshed.');
+            if (books.length && await updateWorldInfoList() === false) throw new Error(uiText('The lorebook list could not be refreshed.'));
         } catch {
             result.refreshWarning = 'Saved resources retained. Reload the page to refresh the lorebook list.';
         }
@@ -308,10 +311,10 @@ export class CreatorSession {
                 await this.clearPendingPublication();
                 return journal;
             }
-            throw new Error('This draft contains edits made after the library save started. Use Recover for comparison to keep those edits.');
+            throw new Error(uiText('This draft contains edits made after the library save started. Use Recover for comparison to keep those edits.'));
         }
         if (!this.pending) {
-            if (!await saveSettings(0, { returnResult: true })) throw new Error('Save your current settings before publishing this character.');
+            if (!await saveSettings(0, { returnResult: true })) throw new Error(uiText('Save your current settings before publishing this character.'));
             await this.save();
             this.pending = { id: this.draft.id, expectedRevision: this.revision, operationId: crypto.randomUUID(), copy };
             this.remember();
@@ -338,13 +341,13 @@ export class CreatorSession {
         // Read every committed resource before changing the local baseline. A later
         // library edit must never acquire a fresh revision beside our older text.
         const source = await this.request('character', { avatar: result.avatar });
-        if (source.revision !== result.revision) throw new Error('The save completed, but the character changed again. Your draft and save receipt are retained. Reopen the library character to compare it.');
+        if (source.revision !== result.revision) throw new Error(uiText('The save completed, but the character changed again. Your draft and save receipt are retained. Reopen the library character to compare it.'));
         const next = structuredClone(this.draft);
         for (const book of next.books) {
             if (!book.detached && (book.mode === 'copy' || book.mode === 'linked')) {
                 const committed = result.books.find(item => item.id ? item.id === book.id : item.name === book.name);
                 const current = await this.request('book', { name: committed?.name ?? book.name });
-                if (!committed || current.revision !== committed.revision) throw new Error(`The save completed, but ${book.name} changed again. Your draft and save receipt are retained.`);
+                if (!committed || current.revision !== committed.revision) throw new Error(formatLocaleSlots(translate('The save completed, but ${0} changed again. Your draft and save receipt are retained.'), book.name));
                 book.mode = 'linked';
                 book.name = current.name;
                 book.revision = current.revision;

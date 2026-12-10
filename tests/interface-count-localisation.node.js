@@ -42,14 +42,20 @@ test('every sense keeps its own scoped agreement and the missing category uses c
         context_custom: ['custom', 'custom'], tags: ['tag', 'tags'], folders: ['folder', 'folders'],
         tags_selected: ['selected', 'selected'], characters_selected: ['selected', 'selected'], matches: ['match', 'matches'],
         swipes: ['swipe', 'swipes'], tokens: ['token', 'tokens'], tokens_avg: ['token avg', 'tokens avg'],
-        tokens_estimated: ['token (estimated)', 'tokens (estimated)'], tokens_approx: ['token', 'tokens'],
+        tokens_estimated: ['token (estimated)', 'tokens (estimated)'], tokens_approx: ['token', 'tokens', 'approximately '],
+        catelier_purrks: ['Purrk', 'Purrks'], catelier_library_books: ['library lorebook', 'library lorebooks'],
+        catelier_entry_changes: ['entry change to review', 'entry changes to review'],
+        catelier_regex_matches: ['match', 'matches'].map(word => `${word}. Static preview: macros, trim strings and live chat settings are not evaluated.`),
+        catelier_web_found: ['result found. Writing…', 'results found. Writing…', 'Searched the web: '],
+        catelier_web_reused: ['web result gathered for this proposal.', 'web results gathered for this proposal.', 'Using the '],
+        catelier_lore_pulled: ['entry from Default, History.', 'entries from Default, History.', 'Checked lorebooks: pulled '],
     };
-    for (const [sense, [singular, plural]] of Object.entries(senses)) {
-        const prefix = sense === 'tokens_approx' ? 'approximately ' : '';
+    for (const [sense, [singular, plural, prefix = '']] of Object.entries(senses)) {
         const data = { [`scoped.count.${sense}_few`]: `[\${0}] ${sense}`, '${0} selected': 'wrong', '${0} files': 'wrong' };
         assert.equal(formatInterfaceCount(sense, 22, language('ru', data)), `[22] ${sense}`);
-        assert.equal(formatInterfaceCount(sense, 21, language('ru', data)), `${prefix}21 ${plural}`);
-        assert.equal(formatInterfaceCount(sense, 1, language('ja', data)), `${prefix}1 ${singular}`);
+        // Only the lorebook count takes a second value, the names.
+        assert.equal(formatInterfaceCount(sense, 21, language('ru', data), 'Default, History'), `${prefix}21 ${plural}`);
+        assert.equal(formatInterfaceCount(sense, 1, language('ja', data), 'Default, History'), `${prefix}1 ${singular}`);
     }
     // A real translation may be identical to English. Presence, not string inequality, selects it.
     assert.equal(formatInterfaceCount('queue_files', 21, language('ru', { 'scoped.count.queue_files_one': '${0} file' })), '21 file');

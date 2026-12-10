@@ -1,6 +1,9 @@
 import { creatorAssistantLorebooks, creatorLorebookNote, creatorProposal, creatorTextValue, PROPOSAL_FIELDS } from './model.js';
 import { applyCreatorAgentRegexScripts, applyCreatorAgentRegexScriptsInWorker, creatorAgentRegexScripts } from './agent-regex.js';
 import { CREATOR_LORE_LOOKUP_FOCUS_CHARS, creatorLoreNeedsLookup } from './lore-context.js';
+import { translate } from './captions.js';
+import { formatLocaleSlots } from '../localization-format.js';
+import { uiText } from '../ui-text.js';
 
 /** Characters of lorebook entries one agent step carries. Agents edit text, so a shorter list keeps each step quick. */
 export const CREATOR_AGENT_LORE_BUDGET = 24000;
@@ -12,12 +15,12 @@ export function creatorAgentTargets(draft) {
 }
 
 export function startCreatorAgentProcessing(draft, agents, targets, { referenceBooks = [] } = {}) {
-    if (!agents.length) throw new Error('Choose at least one agent.');
-    if (agents.some(agent => !agent.prompt?.trim() && !(agent.regexScripts ?? []).some(script => !script.disabled && script.findRegex))) throw new Error('A selected agent has no prompt or enabled regex rules. Add instructions to that agent first.');
+    if (!agents.length) throw new Error(uiText('Choose at least one agent.'));
+    if (agents.some(agent => !agent.prompt?.trim() && !(agent.regexScripts ?? []).some(script => !script.disabled && script.findRegex))) throw new Error(uiText('A selected agent has no prompt or enabled regex rules. Add instructions to that agent first.'));
     const selected = creatorAgentTargets(draft).filter(target => targets.includes(target.key));
-    if (!selected.length) throw new Error('Choose at least one field.');
-    if (selected.some(target => draft.locks.includes(target.field))) throw new Error('Unlock the selected fields before running agents.');
-    if (selected.some(target => !target.text.trim())) throw new Error('Add text to the selected fields before running agents.');
+    if (!selected.length) throw new Error(uiText('Choose at least one field.'));
+    if (selected.some(target => draft.locks.includes(target.field))) throw new Error(uiText('Unlock the selected fields before running agents.'));
+    if (selected.some(target => !target.text.trim())) throw new Error(uiText('Add text to the selected fields before running agents.'));
     const fields = Object.fromEntries(selected.map(target => [target.field, target.index === undefined ? target.text : structuredClone(draft.card.data.alternate_greetings)]));
     const steps = agents.flatMap(agent => selected.map(target => ({
         fields: [target.field], label: `${agent.name}: ${target.index === undefined ? target.field.replaceAll('_', ' ') : `alternate greeting ${target.index + 1}`}`,
@@ -48,7 +51,7 @@ export function creatorAgentMessages(proposal) {
 
 function creatorAgentStepResult(proposal, text) {
     const step = proposal.plan.steps[proposal.plan.next];
-    return JSON.stringify({ fields: { [step.fields[0]]: step.count ? [text] : text }, coverage: [`${step.label}: reviewed by the selected agent.`] });
+    return JSON.stringify({ fields: { [step.fields[0]]: step.count ? [text] : text }, coverage: [formatLocaleSlots(translate('${0}: reviewed by the selected agent.', 'scoped.creator.agent_reviewed'), step.label)] });
 }
 
 export function finishCreatorAgentStep(proposal, output) {
@@ -58,7 +61,7 @@ export function finishCreatorAgentStep(proposal, output) {
 
 export async function requestCreatorAgentStep(workspace, draft, proposal, options) {
     const step = proposal.plan.steps[proposal.plan.next];
-    if (workspace.session.draft.locks.includes(step.fields[0])) throw new Error('This field is now locked. Unlock it before continuing.');
+    if (workspace.session.draft.locks.includes(step.fields[0])) throw new Error(uiText('This field is now locked. Unlock it before continuing.'));
     let text = creatorAgentStepInput(proposal);
     if (step.agent.prompt?.trim()) {
         const { requestCreatorReply } = await import('./assistant.js');
@@ -72,7 +75,7 @@ export async function requestCreatorAgentStep(workspace, draft, proposal, option
         text = await requestCreatorReply(workspace, source, creatorAgentMessages(proposal), options);
     }
     workspace.session.assertOwner();
-    if (options.signal?.aborted || !options.isCurrent()) throw new Error('The source changed or the request was cancelled. Nothing was applied.');
+    if (options.signal?.aborted || !options.isCurrent()) throw new Error(uiText('The source changed or the request was cancelled. Nothing was applied.'));
     const processed = await applyCreatorAgentRegexScriptsInWorker(creatorAgentRegexScripts(step.agent), text);
     workspace.session.assertOwner();
     if (options.signal?.aborted || !options.isCurrent()) throw new Error('The source changed or the request was cancelled. Nothing was applied.');

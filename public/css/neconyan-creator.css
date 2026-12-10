@@ -570,6 +570,7 @@ body.neconyan #right-nav-panel.openDrawer[data-menu-type="creator"] #sb_characte
 #right-nav-panel #sb_character_creator_panel .creator-actions--grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: 1fr;
     align-items: stretch;
     gap: 6px;
     width: 100%;
@@ -580,6 +581,10 @@ body.neconyan #right-nav-panel.openDrawer[data-menu-type="creator"] #sb_characte
 #right-nav-panel #sb_character_creator_panel .creator-portrait-actions > .menu_button {
     width: 100%;
     min-width: 0;
+}
+
+#right-nav-panel #sb_character_creator_panel .creator-actions--grid > .menu_button {
+    white-space: normal;
 }
 
 #right-nav-panel #sb_character_creator_panel .creator-actions--shortcuts {

@@ -3,6 +3,9 @@ export const CREATOR_SCHEMA = 1;
 import { creatorTargetsSignature } from './formats.js';
 import { isAcceptableCreatorMediaValue } from './media-url.js';
 import { getCharacterNickname } from '../character-names.js';
+import { translate } from './captions.js';
+import { formatLocaleSlots } from '../localization-format.js';
+import { uiText } from '../ui-text.js';
 export const TEXT_FIELDS = Object.freeze(['name', 'description', 'personality', 'scenario', 'first_mes', 'mes_example', 'creator_notes', 'system_prompt', 'post_history_instructions', 'creator', 'character_version']);
 export const OPTIONAL_TEXT_FIELDS = Object.freeze(['nickname']);
 export const ALL_TEXT_FIELDS = Object.freeze(['name', ...OPTIONAL_TEXT_FIELDS, ...TEXT_FIELDS.slice(1)]);
@@ -101,7 +104,7 @@ export function validateCreatorDraft(draft) {
         if (typeof draft.card.data[field] !== 'string' || draft.card.data[field].length > 100000) throw new Error(`The character ${field} must be text within 100,000 characters.`);
     }
     if (draft.card.data.nickname !== undefined && (typeof draft.card.data.nickname !== 'string' || draft.card.data.nickname.length > 200)) {
-        throw new Error('Keep the character nickname within 200 characters.');
+        throw new Error(uiText('Keep Character name ({{char}}) within 200 characters.'));
     }
     if (typeof draft.privateNotes !== 'string' || !draft.locks.every(field => PROPOSAL_FIELDS.includes(field))) throw new Error('The draft notes or field locks are invalid.');
     if (!draft.facts.every(fact => fact && typeof fact.id === 'string' && FACT_SECTIONS.includes(fact.section) && typeof fact.text === 'string' && ['decided', 'tentative', 'open'].includes(fact.status))) throw new Error('The guided facts are invalid.');
@@ -498,7 +501,7 @@ export function undoCreatorDraft(draft, redo = false) {
 
 export function setCreatorField(draft, field, value, { generated = false } = {}) {
     if (!ALL_TEXT_FIELDS.includes(field)) throw new Error('Choose a supported character field.');
-    if (generated && draft.locks.includes(field)) throw new Error('Unlock this field before accepting generated changes.');
+    if (generated && draft.locks.includes(field)) throw new Error(uiText('Unlock this field before accepting generated changes.'));
     if (typeof value !== 'string') throw new Error('Character text must be a string.');
     return editCreatorDraft(draft, next => {
         if (field === 'nickname') {
@@ -527,7 +530,7 @@ export function creatorProfileText(name, sections) {
 /** Deterministic rendering never invents facts or overwrites raw text. */
 export function renderCreatorFacts(draft, style = draft.style) {
     if (!STYLES.includes(style)) throw new Error('Choose a supported writing format.');
-    if (style === 'custom') throw new Error('Use Generate or Dossier conversion to apply your custom instructions.');
+    if (style === 'custom') throw new Error(uiText('Use Generate or Dossier conversion to apply your custom instructions.'));
     const facts = draft.facts.filter(fact => fact.visibility !== 'private' && fact.status === 'decided' && String(fact.text ?? '').trim());
     const realName = String(draft.card.data.nickname ?? '').trim() || String(draft.card.data.name ?? '').trim();
     const name = realName || '{{char}}';
@@ -561,16 +564,16 @@ export function creatorProposal(draft, fields, label) {
 }
 
 export function acceptCreatorProposal(draft, proposal, selected = proposal.changes.map(change => change.field)) {
-    if (proposal.draftId !== draft.id) throw new Error('This proposal belongs to another draft.');
-    if (proposal.formatBefore !== undefined && proposal.formatBefore !== draft.style) throw new Error('The writing format changed. Review a fresh conversion.');
-    if (proposal.targetsBefore !== undefined && proposal.targetsBefore !== creatorTargetsSignature(draft)) throw new Error('The conversion targets changed. Review a fresh conversion.');
-    if (proposal.dossierBefore !== undefined && proposal.dossierBefore !== (draft.dossier ?? '')) throw new Error('The dossier changed. Convert the updated dossier before applying these fields.');
+    if (proposal.draftId !== draft.id) throw new Error(uiText('This proposal belongs to another draft.'));
+    if (proposal.formatBefore !== undefined && proposal.formatBefore !== draft.style) throw new Error(uiText('The writing format changed. Review a fresh conversion.'));
+    if (proposal.targetsBefore !== undefined && proposal.targetsBefore !== creatorTargetsSignature(draft)) throw new Error(uiText('The conversion targets changed. Review a fresh conversion.'));
+    if (proposal.dossierBefore !== undefined && proposal.dossierBefore !== (draft.dossier ?? '')) throw new Error(uiText('The dossier changed. Convert the updated dossier before applying these fields.'));
     const changes = proposal.changes.filter(change => selected.includes(change.field));
     for (const change of changes) {
         if (!PROPOSAL_FIELDS.includes(change.field) || !validCreatorProposalValue(change.field, change.after)) throw new Error('The proposal contains an unsupported field.');
-        if (draft.locks.includes(change.field)) throw new Error(`The ${change.field} field is locked.`);
+        if (draft.locks.includes(change.field)) throw new Error(formatLocaleSlots(translate('The ${0} field is locked.'), change.field));
         const current = change.field === 'alternate_greetings' ? draft.card.data.alternate_greetings ?? [] : creatorTextValue(draft, change.field);
-        if (JSON.stringify(current) !== JSON.stringify(change.before)) throw new Error(`The ${change.field} field changed. Review a fresh proposal.`);
+        if (JSON.stringify(current) !== JSON.stringify(change.before)) throw new Error(formatLocaleSlots(translate('The ${0} field changed. Review a fresh proposal.'), change.field));
     }
     return editCreatorDraft(draft, next => {
         for (const change of changes) {
@@ -610,7 +613,7 @@ export function acceptCreatorProposal(draft, proposal, selected = proposal.chang
 /** Accept one alternative without publishing the other proposed greetings. */
 export function acceptCreatorGreeting(draft, proposal, index) {
     const change = proposal.changes.find(item => item.field === 'alternate_greetings');
-    if (!change || !Number.isInteger(index) || index < 0 || index >= change.after.length || change.acceptedGreetings?.includes(index)) throw new Error('This greeting is no longer available to accept.');
+    if (!change || !Number.isInteger(index) || index < 0 || index >= change.after.length || change.acceptedGreetings?.includes(index)) throw new Error(uiText('This greeting is no longer available to accept.'));
     const acceptedGreetings = [...(change.acceptedGreetings ?? []), index].sort((a, b) => a - b);
     const greetingBase = change.greetingBase ?? change.before;
     const after = copy(greetingBase);

@@ -1,7 +1,9 @@
 import { createSelectPicker } from '../select-picker.js';
+import { translate } from './captions.js';
 import { button, element } from './fields.js';
 import { creatorReferenceNames } from './lore-context.js';
 import { CREATOR_WEB_HELP, renderCreatorWeb } from './web-search.js';
+import { formatLocaleSlots } from '../localization-format.js';
 
 /*
  * Read-only reference lorebooks for Catelier.
@@ -60,15 +62,15 @@ export function creatorMissingReferenceNotice(missing) {
     const names = Array.isArray(missing) ? missing : [];
     if (!names.length) return '';
     return names.length === 1
-        ? `The reference lorebook '${names[0]}' is no longer in the library, so this request went ahead without it.`
-        : `The reference lorebooks ${names.map(name => `'${name}'`).join(', ')} are no longer in the library, so this request went ahead without them.`;
+        ? formatLocaleSlots(translate('The reference lorebook \'${0}\' is no longer in the library, so this request went ahead without it.'), names[0])
+        : formatLocaleSlots(translate('The reference lorebooks ${0} are no longer in the library, so this request went ahead without them.'), names.map(name => `'${name}'`).join(', '));
 }
 
 /** Loads the reference books for a request and mentions, calmly, any that have gone. */
 export async function prepareCreatorReferenceLore(workspace, draft) {
     const { books, missing } = await loadCreatorReferenceBooks(draft);
     const notice = creatorMissingReferenceNotice(missing);
-    if (notice) workspace.status(notice);
+    if (notice) workspace.status(notice, false, true);
     return books;
 }
 
@@ -156,7 +158,7 @@ export function renderCreatorReferenceLore(workspace, main, { onChange = () => {
     block.append(pickerRow);
     let library = null;
     const picker = createSelectPicker(select, {
-        labels: () => ({ title: 'Reference lorebooks', search: 'Search lorebooks…', placeholder: 'Add reference lorebooks…' }),
+        labels: () => ({ title: translate('Reference lorebooks'), search: translate('Search lorebooks…'), placeholder: translate('Add reference lorebooks…') }),
         buttonId: 'creator-reference-picker-button',
         panelId: 'creator-reference-picker-panel',
         sortByLabel: true,
@@ -187,8 +189,8 @@ export function renderCreatorReferenceLore(workspace, main, { onChange = () => {
                 picker.sync();
             }, false, 'creator-chip-btn creator-reference-chip');
             chip.dataset.i18nIgnore = '';
-            chip.setAttribute('aria-label', `Remove reference lorebook ${name}`);
-            chip.title = `Remove ${name}`;
+            chip.setAttribute('aria-label', formatLocaleSlots(translate('Remove reference lorebook ${0}'), name));
+            chip.title = formatLocaleSlots(translate('Remove ${0}'), name);
             chip.append(element('span', '', name), element('i', 'fa-solid fa-xmark'));
             chips.append(chip);
         }
