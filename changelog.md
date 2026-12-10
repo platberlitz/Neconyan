@@ -71,6 +71,7 @@
 - In **Story Mode**, you can now press a rewrite or **Refine** while the story is saving: it waits for the save, then goes through, and **Stop** cancels it. Before, the buttons switched off and could stay off after the save had finished.
 - **Scratchpad** now shows more of its messages in your language: the notices when an undo needs another preset or the lorebook is gone, two shared-character errors, **Current preset** in Context, and the announcement that a reply could not finish. Names you chose, such as a preset, character or lorebook called History, now stay exactly as you typed them in these messages and in the errors about a missing lorebook, entry or character.
 - Importing a JanitorAI card through **Import from URL** or **BotSearcher** now keeps its first greeting when the card hides its definition, so the chat opens on the first intro instead of the second, and the first intro is no longer repeated at the end of the alternate greetings.
+- The **Agents** > **Library** tab now scrolls as one page instead of a list inside a page, its category filters look like the **My agents** list, and **Add another** no longer looks greyed out.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -153,6 +154,7 @@
 - PR #1194 (2026-12-10) `fix(story-mode): let a rewrite wait for the story to save`
 - PR #1195 (2026-12-10) `fix(scratchpad): translate six captions and keep names as typed`
 - PR #1196 (2026-12-10) `fix(botsearcher): keep the first greeting of hidden JanitorAI cards`
+- PR #1197 (2026-12-10) `fix(agents): make the Library tab scroll and look like My agents`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
