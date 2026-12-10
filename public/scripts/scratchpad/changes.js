@@ -54,15 +54,15 @@ function entryView(entry) {
 async function readBook(book) {
     // A book made on another device or tab is missing from the list loaded at startup.
     if (!world_names?.includes(book)) await updateWorldInfoList();
-    if (!world_names?.includes(book)) fail(`There is no lorebook called '${book}'.`);
+    if (!world_names?.includes(book)) fail(t`There is no lorebook called '${book}'.`);
     const data = await loadWorldInfo(book);
-    if (!data?.entries) fail(`The lorebook '${book}' could not be read.`);
+    if (!data?.entries) fail(t`The lorebook '${book}' could not be read.`);
     return data;
 }
 
 function readEntry(data, change) {
     const entry = data.entries[change.uid];
-    if (!entry) fail(`Entry ${change.uid} is no longer in '${change.book}'.`);
+    if (!entry) fail(t`Entry ${change.uid} is no longer in '${change.book}'.`);
     if (entry.agentBlacklisted) fail('This entry is hidden from assistants, so Scratchpad will not change it.');
     return entry;
 }
@@ -441,7 +441,7 @@ function findCharacter(source, name) {
     const matches = sourceCharacters(source).filter(item => String(item?.name ?? '').trim().toLowerCase() === wanted);
     if (matches.length > 1) fail(t`More than one shared character is called '${name}'. Choose an unambiguous target.`);
     if (!matches.length) fail(source.kind === 'general' ? t`Scratchpad can only change the selected, shared character, and '${name}' is not that character.`
-        : `Scratchpad can only change characters in this chat, and '${name}' is not one of them.`);
+        : t`Scratchpad can only change characters in this chat, and '${name}' is not one of them.`);
     return matches[0];
 }
 
@@ -478,7 +478,7 @@ async function characterPlan(change, source) {
             if (change.field === 'extensions.world' && value) {
                 await updateWorldInfoList();
                 requireSource(source);
-                if (!world_names.includes(value)) fail(`There is no lorebook called '${value}'.`);
+                if (!world_names.includes(value)) fail(t`There is no lorebook called '${value}'.`);
             }
             const body = { avatar, expected_revision: revision, ...characterFieldPatch(change.field, value) };
             const response = await fetch('/api/characters/merge-attributes', {

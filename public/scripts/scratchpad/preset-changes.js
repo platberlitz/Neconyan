@@ -2,6 +2,7 @@ import { getPresetManager } from '../preset-manager.js';
 import { currentPresetTargets, currentPromptOrderId } from './preset.js';
 import { normaliseChange, fail } from './proposals.js';
 import { PRESET_FIELDS } from './preset-fields.js';
+import { t } from '../i18n.js';
 import { refuseUndo, UndoConflictError } from './undo-errors.js';
 import { isAllowedUndoField } from './undo-fields.js';
 
@@ -66,9 +67,9 @@ export function preparePresetChange(change, shared, guard, { globalOnly = false 
 
 export async function undoPresetChange(undo) {
     if (!currentPresetTargets().some(item => item.api === undo.api && item.name === undo.preset)) {
-        refuseUndo(`Select the preset ${undo.preset} first, then undo again.`);
+        refuseUndo(t`Select the preset ${undo.preset} first, then undo again.`);
     }
-    if (undo.api === 'openai' && String(currentPromptOrderId({ globalOnly: undo.globalOnly === true })) !== String(undo.orderId)) refuseUndo(`Select the preset ${undo.preset} first, then undo again.`);
+    if (undo.api === 'openai' && String(currentPromptOrderId({ globalOnly: undo.globalOnly === true })) !== String(undo.orderId)) refuseUndo(t`Select the preset ${undo.preset} first, then undo again.`);
     if (typeof undo.api !== 'string' || !Object.hasOwn(PRESET_FIELDS, undo.api) || !isAllowedUndoField(PRESET_FIELDS[undo.api], undo.field)) {
         throw new UndoConflictError(undoConflict);
     }
