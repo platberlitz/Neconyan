@@ -5,7 +5,7 @@ import { bandLabel, statusLabel } from '../shared/labels.js';
 function powerSeals(power, resource) {
     const seals = [];
     if (Number(power.cost) > 0) {
-        seals.push(h('span', { class: 'bk-power-seal', title: `Costs ${power.cost} ${resource?.label || 'resource'}` }, [icon('fa-bolt'), h('span', { text: String(power.cost) })]));
+        seals.push(h('span', { class: 'bk-power-seal', title: `Costs ${power.cost} of your ${resource?.label || 'resource'}` }, [icon('fa-bolt'), h('span', { text: String(power.cost) })]));
     }
     seals.push(h('span', { class: 'bk-power-seal', title: Number(power.cooldown) > 0 ? `Rests ${power.cooldown} rounds after use` : 'No cooldown' }, [
         icon(Number(power.cooldown) > 0 ? 'fa-hourglass-half' : 'fa-check'),

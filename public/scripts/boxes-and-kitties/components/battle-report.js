@@ -2,7 +2,7 @@ import { button, h, icon, sectionTitle } from '../ui.js';
 
 const OUTCOMES = Object.freeze([
     ['CRITICAL SUCCESS', 'critical', 'Perfect'],
-    ['CRITICAL', 'fumble', 'Critical failure'],
+    ['CRITICAL', 'fumble', 'Goes badly wrong'],
     ['PARTIAL', 'partial', 'Partly'],
     ['SUCCESS', 'success', 'Lands'],
     ['FAIL', 'fail', 'Misses'],

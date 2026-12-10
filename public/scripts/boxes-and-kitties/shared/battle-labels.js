@@ -193,7 +193,7 @@ export function cooldownLine(rounds) {
 export function inertReason(power, pc, frame) {
     const cooldown = Number(pc?.cooldowns?.[power.id]) || 0;
     if (cooldown > 0) return cooldownLine(cooldown);
-    if (pc?.resource && Number(power.cost) > Number(pc.resource.cur)) return `Needs ${power.cost} ${pc.resource.label}`;
+    if (pc?.resource && Number(power.cost) > Number(pc.resource.cur)) return `Needs ${power.cost} of your ${pc.resource.label}`;
     if (frame === 'chase' && power.kind === 'strike') return 'Not in a chase';
     return 'Not usable this round';
 }
