@@ -1,1 +1,0 @@
-In translated **Catelier**, characters, lorebooks and other names now stay exactly as you typed them. In every language, the cursor stays in **Revision notes** while the next step arrives, and **Writing partner** and **Guided facts** use the same names as the rest of Catelier.

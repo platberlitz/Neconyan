@@ -73,6 +73,7 @@
 - Importing a JanitorAI card through **Import from URL** or **BotSearcher** now keeps its first greeting when the card hides its definition, so the chat opens on the first intro instead of the second, and the first intro is no longer repeated at the end of the alternate greetings.
 - The **Agents** > **Library** tab now scrolls as one page instead of a list inside a page, its category filters look like the **My agents** list, and **Add another** no longer looks greyed out.
 - Server Roleplay replies that use **Let the AI generate images** or an Assistant or Pathfinder tool now show their words live while they are written, instead of appearing all at once when the reply is finished.
+- In translated **Catelier**, characters, lorebooks and other names now stay exactly as you typed them. In every language, the cursor stays in **Revision notes** while the next step arrives, and **Writing partner** and **Guided facts** use the same names as the rest of Catelier.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -158,6 +159,7 @@
 - PR #1197 (2026-12-10) `fix(agents): make the Library tab scroll and look like My agents`
 - PR #1198 (2026-12-10) `test(markdown): time hostile inputs by processor use`
 - PR #1199 (2026-12-10) `fix(roleplay): stream server replies that offer tools`
+- PR #1201 (2026-12-10) `fix(catelier): keep names as typed in translated interfaces`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
