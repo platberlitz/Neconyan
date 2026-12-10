@@ -261,6 +261,7 @@ async function switchTab(tab) {
 }
 
 function openEditor(record = null, kind = 'event') {
+    ui.editorError = '';
     ui.editor = record ? structuredClone(record) : {
         id: 'author:' + uuidv4(), kind, text: '', refs: [], dependencies: [], subjectIds: [],
         status: 'active', significance: 'low', evidenceRefs: [], ownerId: '',
@@ -721,6 +722,12 @@ function renderNow(root) {
     else for (const record of playerRecords) renderRecord(record, player);
     root.append(player);
     const cast = section('Active NPCs', button('Add NPC reference', () => openEditor(null, 'entity')));
+    if (ui.savedNpcId) {
+        const notice = node('div', 'mewmory-notice');
+        notice.setAttribute('role', 'status');
+        notice.append(node('span', '', 'NPC reference saved. '), button('View in Archive', () => openSavedArchive(ui.savedNpcId)));
+        cast.append(notice);
+    }
     cast.append(node('p', 'mewmory-caption', 'Character references and current states sent with replies.'));
     cast.append(check('Choose active characters automatically', view.activeNpcIds === null,
         automatic => act(() => changeMewmory('scene', { activeNpcIds: automatic ? null : view.activeReferences.ids }))));
@@ -1255,8 +1262,14 @@ function renderMessage(root) {
     block.append(localizedNode('p', 'mewmory-caption', messageLabel(target.index + 1, speaker)));
     if (message?.mes) block.append(node('p', 'mewmory-prose mewmory-message-text', excerpt(message.mes, 280)));
     const actions = node('div', 'mewmory-actions');
-    if (message) actions.append(button('Go to message', () => void jumpToChatMessage(target.index)));
     const offRecord = message?.extra?.mewmoryExclude === true;
+    if (message) actions.append(button('Go to message', () => void jumpToChatMessage(target.index)));
+    if (target.data?.ref && !target.data.excluded && !offRecord) actions.append(button('Add NPC reference', () => {
+        openEditor(null, 'entity');
+        ui.editor.refs = [target.data.ref];
+        render();
+        document.getElementById('mewmory-editor')?.scrollIntoView({ block: 'nearest' });
+    }));
     if (offRecord) {
         actions.append(button('Put back on the record', () => act(async () => {
             await putMessageBackOnRecord(target.index);
@@ -1270,6 +1283,12 @@ function renderMessage(root) {
         })));
     }
     block.append(actions);
+    if (ui.savedNpcId) {
+        const notice = node('div', 'mewmory-notice');
+        notice.setAttribute('role', 'status');
+        notice.append(node('span', '', 'NPC reference saved. '), button('View in Archive', () => openSavedArchive(ui.savedNpcId)));
+        block.append(notice);
+    }
     if (offRecord) block.append(node('p', 'mewmory-caption', 'Off the record: Mewmory does not read this message or make memories from it.'));
     else if (target.data?.excluded) block.append(node('p', 'mewmory-caption', 'Forgotten: this message stays in the chat, but Mewmory no longer uses it or any memory based on it.'));
     if (target.error) block.append(node('p', 'mewmory-caption', target.error));
@@ -1640,10 +1659,19 @@ function renderEditor(root) {
             hint: 'Medium or high needs a ticked chat message below that shows why it matters.' }));
     editor.append(stateFields);
     const evidence = node('details');
-    evidence.open = !known;
+    evidence.open = !known || Boolean(ui.editorError);
     evidence.append(localizedNode('summary', '', evidenceLabel(record.refs.length)));
+    evidence.append(node('p', 'mewmory-caption', 'Every memory needs an eligible source. Medium and high importance also need a supporting chat message.'));
+    if (ui.editorError) {
+        const error = node('p', 'mewmory-notice', ui.editorError);
+        error.setAttribute('role', 'alert');
+        evidence.append(error);
+    }
     const choices = node('div', 'mewmory-evidence');
-    const allSources = [...new Map([...mewmory.view.sources, ...record.refs].map(source => [source.id + '@' + source.revision, source])).values()];
+    const messageSource = ui.message?.data?.ref;
+    const earlier = messageSource ? [{ ...messageSource, type: 'chat', sequence: ui.message.index, speaker: ui.message.data.speaker,
+        text: chat[ui.message.index]?.mes || '', eligible: true }] : [];
+    const allSources = [...new Map([...record.refs, ...earlier, ...mewmory.view.sources].map(source => [source.id + '@' + source.revision, source])).values()];
     for (const source of allSources) {
         const selected = record.refs.some(ref => ref.id === source.id && ref.revision === source.revision);
         const sourceName = source.type === 'chat' ? messageLabel(source.sequence + 1) : source.speaker || translate('Earlier source');
@@ -1659,8 +1687,31 @@ function renderEditor(root) {
         if (record.kind === 'entity' && !record.text.trim()) record.text = record.name;
         if (record.significance !== 'low') record.evidenceRefs = record.refs.filter(ref => ref.id.startsWith('chat:'));
         if (!record.subjectIds.length && record.entityId) record.subjectIds = [record.entityId];
-        await changeMewmory('record/save', { record });
-        ui.editor = null;
+        try {
+            const result = await changeMewmory('record/save', { record });
+            if (record.kind === 'entity' && !known) ui.savedNpcId = result.savedRecordId;
+            ui.editor = null;
+            ui.editorError = '';
+        } catch (error) {
+            ui.editorError = error.message;
+            try {
+                await refreshMewmory(filters(), { force: true });
+                if (error.status === 409 && ui.editor === record) {
+                    const previous = ui.message?.data?.ref;
+                    if (previous) await fetchMessage(ui.message);
+                    const current = new Map(mewmory.view.sources.map(source => [source.id, source]));
+                    if (previous) current.set(previous.id, ui.message?.data?.ref);
+                    record.refs = record.refs.filter(ref => !current.has(ref.id)
+                        || (current.get(ref.id)?.revision === ref.revision && current.get(ref.id).eligible !== false));
+                }
+            } catch { /* Keep the draft and original error. */ }
+        }
+    }, { refresh: false }).then(() => {
+        if (ui.editorError) {
+            const summary = document.querySelector('#mewmory-editor details summary');
+            summary?.focus({ preventScroll: true });
+            summary?.scrollIntoView({ block: 'nearest' });
+        }
     });
     editor.addEventListener('submit', event => { event.preventDefault(); void save(); });
     const actions = node('div', 'mewmory-actions');
