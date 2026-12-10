@@ -404,13 +404,30 @@ for (const phone of [true, false]) {
         await page.locator('#neconyan-scratchpad .scratchpad-quick-rail .sb-mobile-rail-right').click();
         await expect.poll(() => quick.evaluate(node => node.scrollLeft)).toBeGreaterThan(40);
         const scrolled = await quick.evaluate(node => node.scrollLeft);
-        // Press the chip under the middle of the row, as a finger or mouse would, without Playwright scrolling it into view.
+        // Press a chip that lies clear of the scroll arrows, as a finger or mouse would, without Playwright
+        // scrolling it into view. The middle of the row can fall between two chips, so a whole chip that
+        // fits inside the clear zone is picked first and the point comes from the middle of that chip.
         const target = await quick.evaluate(node => {
+            const style = getComputedStyle(node);
+            const pixels = name => parseFloat(style.getPropertyValue(name)) || 0;
             const rail = node.getBoundingClientRect();
-            const x = rail.left + rail.width / 2;
-            const y = rail.top + rail.height / 2;
+            const clearLeft = rail.left + pixels('--sb-rail-clear-left');
+            const clearRight = rail.right - pixels('--sb-rail-clear-right');
+            const centre = rail.left + rail.width / 2;
+            const fits = rect => rect.width > 0 && rect.height > 0
+                && rect.left >= clearLeft && rect.right <= clearRight
+                && rect.top >= rail.top - 1 && rect.bottom <= rail.bottom + 1;
+            const nearest = (a, b) => Math.abs(a.rect.left + a.rect.width / 2 - centre) - Math.abs(b.rect.left + b.rect.width / 2 - centre);
+            const { chip, rect } = [...node.querySelectorAll('.scratchpad-chip')]
+                .map(element => ({ chip: element, rect: element.getBoundingClientRect() }))
+                .filter(({ rect: box }) => fits(box))
+                .sort(nearest)[0] ?? {};
+            if (!chip) return null;
+            const x = rect.left + rect.width / 2;
+            const y = rect.top + rect.height / 2;
+            // The point must land on that same chip, not on the row, an arrow or a neighbouring chip.
             const hit = document.elementFromPoint(x, y)?.closest('.scratchpad-chip');
-            return hit && node.contains(hit) ? { x, y, label: hit.textContent.trim() } : null;
+            return hit === chip ? { x, y, label: chip.textContent.trim() } : null;
         });
         expect(target).not.toBeNull();
         const label = target.label;
