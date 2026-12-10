@@ -259,6 +259,47 @@ test('broken or hostile model output falls back to the deterministic sheet', asy
     assert.equal(failed.voiceSource, 'fallback');
 });
 
+function activeGeneration(accountRoot, reply) {
+    fs.writeFileSync(path.join(accountRoot, 'settings.json'), JSON.stringify({ main_api: 'openai', active_generation: { api: 'openai', source: 'openai', model: 'mock-reasoner' } }));
+    const calls = [];
+    testing.setGenerationModules({
+        profiles: {
+            captureGenerationBinding: (_directories, selection) => ({ kind: selection.kind, backend: 'chat', fingerprint: 'fp' }),
+            resolveGenerationProfile: () => ({ backend: 'chat', profile: { api: 'openai', model: 'mock-reasoner' }, active: { openai_max_tokens: 1024 } }),
+            getChatProfileContextLimit: () => 128000,
+        },
+        service: { runChatProfile: async request => { calls.push(request); return reply(request); } },
+        version: { getSettingsRevision: () => 1 },
+    });
+    return calls;
+}
+
+test('a custom GM adapts through the current Neconyan connection by default', async (t) => {
+    const { accountRoot, directories, addCard } = setup(t);
+    t.after(() => testing.setGenerationModules(null));
+    const calls = activeGeneration(accountRoot, () => ({ text: `<think>${'Weighing the card. '.repeat(200)}</think>${JSON.stringify(GOOD_SHEET).slice(1)}`, reasoning_content: 'Weighing the card.' }));
+    const avatar = addCard('mirelle.png', cardJson());
+    const { body } = await adaptGm(accountRoot, { avatar }, directories);
+    const gm = await settled(accountRoot, body.gm.id);
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].maxTokens >= 16384);
+    assert.equal(gm.voiceSource, 'model');
+    assert.equal(gm.voiceReason, null);
+});
+
+test('a custom GM without a connection says why it uses the fallback sheet', async (t) => {
+    const { accountRoot, directories, addCard } = setup(t);
+    t.after(() => testing.setGenerationModules(null));
+    const calls = activeGeneration(accountRoot, () => ({ text: '' }));
+    fs.writeFileSync(path.join(accountRoot, 'settings.json'), JSON.stringify({ main_api: 'openai' }));
+    const avatar = addCard('mirelle.png', cardJson());
+    const { body } = await adaptGm(accountRoot, { avatar }, directories);
+    const gm = await settled(accountRoot, body.gm.id);
+    assert.equal(calls.length, 0);
+    assert.equal(gm.voiceSource, 'fallback');
+    assert.equal(gm.voiceReason, 'no_connection');
+});
+
 test('instruction-like Voice Sheet fields are dropped one by one', () => {
     const fallback = fallbackVoiceSheet(extractCardFields(cardJson()));
     const sheet = cleanVoiceSheet({

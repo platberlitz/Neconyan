@@ -3,17 +3,71 @@
 // request, or the module's deterministic fallback. It never throws for a bad
 // reply; only an aborted job stops it.
 
-const REFUSAL = /^\s*(?:I'm sorry|I am sorry|I can(?:not|'t) (?:help|continue|write|do that)|As an AI\b)/i;
+import { createMacroEnvironment } from '../macros/index.js';
 
-export function createStepContext({ directories = null, signal = null, artifacts = new Map(), usage = null, decision = null } = {}) {
+const REFUSAL = /^\s*(?:I'm sorry|I am sorry|I can(?:not|'t) (?:help|continue|write|do that)|As an AI\b)/i;
+const THINK_BLOCK = /<(think|thinking|reasoning)>[\s\S]*?<\/\1>/gi;
+const OPEN_THINK = /<(?:think|thinking|reasoning)>[\s\S]*$/i;
+const CLOSE_THINK = /^[\s\S]*?<\/(?:think|thinking|reasoning)>/i;
+
+/**
+ * The smallest output budget a step asks for. Reasoning models spend their
+ * thinking from the same budget, so a small cap ends the reply before the
+ * prose starts. Prose length is set by the prompt, not by this number.
+ */
+export const BK_OUTPUT_FLOOR = 16384;
+
+export function createStepContext({ directories = null, signal = null, artifacts = new Map(), usage = null, decision = null, limits = null } = {}) {
     return {
         directories,
         signal,
         // The Decision role connection (decision.js), or null when it is off.
         decision,
+        // The connection's own output and context limits: { configured, context }.
+        limits,
         artifacts,
         usage: usage ?? { requests: 0, repairs: 0, fallbacks: 0, tokensIn: 0, tokensOut: 0 },
     };
+}
+
+function positive(value) {
+    const number = Number(value);
+    return Number.isFinite(number) && number > 0 ? Math.floor(number) : null;
+}
+
+/**
+ * The output budget for one request: at least BK_OUTPUT_FLOOR, or the
+ * connection's own higher limit. A known context window that cannot hold
+ * the prompt plus that budget lowers it, so a small local model still runs.
+ */
+export function outputBudget(limits, moduleMax, messages = []) {
+    let budget = Math.max(BK_OUTPUT_FLOOR, positive(moduleMax) ?? 0, positive(limits?.configured) ?? 0);
+    const context = positive(limits?.context);
+    if (context) {
+        const prompt = messageTokens(messages);
+        const room = context - Math.ceil(prompt * 1.1) - 64;
+        if (room < budget) budget = Math.max(room, Math.min(positive(moduleMax) ?? 256, budget));
+    }
+    return budget;
+}
+
+/** Visible reply text without thinking blocks some providers leave inline. */
+export function visibleReply(text) {
+    let value = String(text ?? '').replace(THINK_BLOCK, '');
+    if (!/<(?:think|thinking|reasoning)>/i.test(value)) value = value.replace(CLOSE_THINK, '');
+    return value.replace(OPEN_THINK, '').trim();
+}
+
+/**
+ * The non-secret reason a step fell back, for the notice the player sees.
+ * @returns {'no_connection'|'model_error'|'empty_reply'}
+ */
+export function fallbackReason(errors = []) {
+    const list = Array.isArray(errors) ? errors : [];
+    if (list.includes('no-model')) return 'no_connection';
+    if (list.includes('provider') || list.includes('prompt')) return 'model_error';
+    if (list.includes('empty')) return 'empty_reply';
+    return 'model_error';
 }
 
 function isAbort(error, signal) {
@@ -24,10 +78,18 @@ function messageTokens(messages) {
     return Math.ceil(messages.reduce((sum, message) => sum + String(message.content ?? '').length, 0) / 4);
 }
 
+function narratorMacroEnvironment() {
+    return createMacroEnvironment(
+        { names: { user: 'Player', char: 'Game Master' }, extra: { characterScope: 'none' } },
+        {},
+        { readOnly: true },
+    );
+}
+
 /** Request options that switch model reasoning off for every binding kind. */
 export function reasoningOptions(binding) {
+    if (binding?.backend && binding.backend !== 'chat') return {};
     if (binding?.kind === 'active') return { rawOptions: { reasoningEffort: 'none' } };
-    if (binding?.backend === 'text') return {};
     return { overridePayload: { reasoning_effort: 'none' } };
 }
 
@@ -35,15 +97,19 @@ async function callModel(jobContext, { generate, binding, messages, maxTokens, s
     const usage = jobContext.usage;
     usage.requests += 1;
     usage.tokensIn += messageTokens(messages);
+    const activeChat = binding?.kind === 'active' && (!binding?.backend || binding.backend === 'chat');
+    // No durable jobContext here: B&K steps keep their own artifacts, and the
+    // generation layer's job artifacts need a durable job id these steps lack.
     const result = await generate({
         context: { directories: jobContext.directories },
         binding,
         messages,
-        maxTokens,
+        maxTokens: outputBudget(jobContext.limits, maxTokens, messages),
+        macroEnvironment: narratorMacroEnvironment(),
         signal: jobContext.signal ?? undefined,
-        jobContext,
         stepNamespace,
         generationType: 'quiet',
+        ...(activeChat ? { preparedMessages: true } : {}),
         ...reasoningOptions(binding),
     });
     if (jobContext.signal?.aborted) {
@@ -51,7 +117,7 @@ async function callModel(jobContext, { generate, binding, messages, maxTokens, s
         error.name = 'AbortError';
         throw error;
     }
-    const text = typeof result?.text === 'string' ? result.text : '';
+    const text = visibleReply(typeof result?.text === 'string' ? result.text : '');
     usage.tokensOut += Math.ceil(text.length / 4);
     if (result?.outcome || !text.trim()) return { text: '', failed: true, model: result?.model ?? null };
     return { text, failed: false, model: result?.model ?? result?.response?.model ?? null };

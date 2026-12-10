@@ -1,6 +1,7 @@
 import { h, sectionTitle } from '../ui.js';
 import { spriteUrl } from '../shared/gm-face.js';
 import { keepLoadedImages } from '../../loaded-images.js';
+import { reasonClause, storytellerNotice } from '../components/storyteller.js';
 
 const CUSTOM_COPY = 'This character will run the table in their own voice. The rules stay the same for every GM.';
 const NOTICE = 'Parts of this card read like instructions. They are used as description only and cannot change the rules.';
@@ -54,7 +55,7 @@ function characterRow(character, onAdapt) {
  * The Game Master picker on the New game page: the house GMs, the player's
  * adapted characters and any character card. Every GM runs the same rules.
  */
-export function createGmPicker({ gms, api, onPick }) {
+export function createGmPicker({ gms, api, onPick, onSettings = null }) {
     const house = Array.isArray(gms?.house) ? gms.house : [];
     let custom = Array.isArray(gms?.custom) ? gms.custom : [];
     const tabs = [
@@ -71,6 +72,7 @@ export function createGmPicker({ gms, api, onPick }) {
 
     const list = h('div', { class: 'bk-gm-list', role: 'radiogroup', 'aria-label': 'Game Master' });
     const status = h('p', { class: 'bk-quiet bk-gm-status', role: 'status', 'aria-live': 'polite' });
+    const noticeHost = h('div', { class: 'bk-gm-notice' });
     const tabButtons = tabs.map(item => h('button', {
         type: 'button',
         class: 'bk-gm-tab',
@@ -87,7 +89,19 @@ export function createGmPicker({ gms, api, onPick }) {
     function pick(id) {
         selected = id;
         for (const card of cards) card.setAttribute('aria-checked', String(card.dataset.bkGm === id));
+        drawNotice();
         onPick?.(current());
+    }
+
+    // A custom GM whose voice could not be learned from a model keeps the house voice.
+    function drawNotice() {
+        const gm = current();
+        const reason = gm?.kind === 'custom' && gm.status !== 'adapting' ? gm.voiceReason : null;
+        const name = gm?.displayName || 'This Game Master';
+        noticeHost.replaceChildren(...[reason ? storytellerNotice({ step: 'gm', reason }, {
+            onSettings,
+            text: `${name} speaks in the house voice for now, because ${reasonClause(reason)}.`,
+        }) : null].filter(Boolean));
     }
 
     function showTab(id) {
@@ -171,6 +185,7 @@ export function createGmPicker({ gms, api, onPick }) {
             selected = result.gm.id;
             showTab('mine');
             onPick?.(current());
+            drawNotice();
             setStatus(result.gm.status === 'adapting' ? `${character.name} is learning the table.` : `${character.name} is ready.`);
             if (result.gm.status === 'adapting') void follow(result.gm.id);
         } catch (error) {
@@ -194,6 +209,7 @@ export function createGmPicker({ gms, api, onPick }) {
             if (!gm || gm.status === 'adapting') continue;
             remember(gm);
             if (tab === 'mine') render();
+            drawNotice();
             setStatus(`${gm.displayName} is ready.`);
             return;
         }
@@ -207,8 +223,10 @@ export function createGmPicker({ gms, api, onPick }) {
         h('div', { class: 'bk-gm-tabs', role: 'tablist', 'aria-label': 'Game Masters' }, tabButtons),
         list,
         status,
+        noticeHost,
     ]);
 
+    drawNotice();
     for (const gm of custom) if (gm.status === 'adapting') void follow(gm.id);
 
     return Object.freeze({ element, current });

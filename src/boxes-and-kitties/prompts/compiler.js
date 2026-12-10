@@ -73,6 +73,7 @@ function worldBlock(world, slice) {
     const lines = [
         pub.title ? `Title: ${clean(pub.title, 120)}` : '',
         pub.genreLabel ? `Genre: ${clean(pub.genreLabel, 60)}` : '',
+        pub.pitch ? `Premise: ${clean(pub.pitch, 400)}` : '',
         pub.setting ? `Setting: ${clean(pub.setting, 400)}` : '',
         pub.playerRole ? `The player character: ${clean(pub.playerRole, 300)}` : '',
         pub.objective ? `Objective: ${clean(pub.objective, 300)}` : '',
@@ -205,7 +206,8 @@ function storyBlocks(history, slice, { summaryTokens = null, recentDropped = 0, 
         const turns = (history.recent ?? []).slice(recentDropped);
         recent = block('# Recent turns', turns.map(recentTurn).join('\n\n'));
     }
-    const scene = history.scene ? block('# Scene', clean(history.scene, 600)) : '';
+    const act = slice === 'full' && history.act ? block('# This act', clean(history.act, 700)) : '';
+    const scene = [act, history.scene ? block('# Scene', clean(history.scene, 600)) : ''].filter(Boolean).join('\n\n');
     return { summary, recent, scene };
 }
 

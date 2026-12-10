@@ -8,7 +8,7 @@ import { renderHall } from './views/hall.js';
 import { cleanRoute, isCampaignId } from './shared/ids.js';
 import { UI_DEVICE_STORAGE_KEY, craftFor } from './shared/craft.js';
 
-const STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties.css?v=20261210-bk-battle';
+const STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties.css?v=20261210-bk-storyteller';
 const PHONE_QUERY = '(max-width: 768px)';
 const GENRE_HUES = Object.freeze({
     'cosmic-horror': 262,
@@ -351,6 +351,7 @@ function showSetup(state, overview) {
             personas,
             notes,
             settings: settings?.values || null,
+            storyteller: settings,
             kittyless: isKittyless(),
             api: state.api,
             actions: {
@@ -436,7 +437,7 @@ async function showTable(state, view) {
             back: () => void showHall(state),
             sealed: id => void showEnding(state, id),
             confirm: confirmDialog,
-            studio: () => void showStudio(state, { campaignId: view.id }),
+            studio: focus => void showStudio(state, { campaignId: view.id, focus: typeof focus === 'string' ? focus : '' }),
         },
     });
     show(state, 'table', table.element, { campaignId: view.id });
@@ -506,6 +507,7 @@ function showStudio(state, from) {
             perf: state.root.dataset.bkPerf,
             kittyless: isKittyless(),
             signal: state.signal,
+            focus: from.focus || '',
             actions: {
                 back: () => void (from.campaignId ? openCampaign(state, from.campaignId) : showHall(state)),
                 confirm: confirmDialog,

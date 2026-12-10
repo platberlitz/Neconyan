@@ -20,7 +20,7 @@ import {
     swapPower,
 } from '../rules/powers.js';
 import { groundPowers } from '../decision-sites.js';
-import { createStepContext, runBkModelStep } from '../run-step.js';
+import { createStepContext, fallbackReason, runBkModelStep } from '../run-step.js';
 
 export const POWER_COMPILE_LIMIT = 8;
 export { POWER_TEXT_MAX };
@@ -61,7 +61,7 @@ export function allowedDomainsFor(scenario, genreId, loreDomains = []) {
 /**
  * Runs the compile pipeline once. With a Decision role, J14 checks the
  * clamped cards and `fits` lists the ids that earned 'Fits the setting'.
- * @returns {Promise<{result: {cards, notes, points, budget}, source: 'model'|'code'|'fit', sources: object, fits?: string[]}>}
+ * @returns {Promise<{result: {cards, notes, points, budget}, source: 'model'|'code'|'fit', sources: object, reason?: string, fits?: string[]}>}
  */
 export async function compilePowerSheet({
     typed = '',
@@ -73,6 +73,7 @@ export async function compilePowerSheet({
     seed = '',
     loreEntries = [],
     narrator = null,
+    narratorReason = null,
     namespace = 'bk-power-draft',
     countTokens = null,
     decision = null,
@@ -118,7 +119,7 @@ export async function compilePowerSheet({
         seed,
         hints,
     };
-    const jobContext = createStepContext({ directories: narrator?.directories ?? null });
+    const jobContext = createStepContext({ directories: narrator?.directories ?? null, limits: narrator?.limits ?? null });
     const step = await runBkModelStep(jobContext, {
         module: powerDraftModule,
         ctx,
@@ -129,9 +130,11 @@ export async function compilePowerSheet({
     const clampOptions = { genreId, allowedDomains: allowed, seed, hints };
     const result = clampPowerSheet(step.value, budget, clampOptions);
     const source = step.source === 'fallback' ? 'code' : 'model';
-    if (!decision) return { result, source, sources };
+    // Why the model's draft was not used, without any connection detail.
+    const reason = step.source === 'fallback' ? { reason: narratorReason || fallbackReason(step.errors) } : {};
+    if (!decision) return { result, source, sources, ...reason };
     const grounded = await groundSheet({ decision, result, ctx, scenario, narrator, jobContext, namespace, budget, clampOptions, genreId });
-    return { result: grounded.result, source, sources, ...(grounded.fits ? { fits: grounded.fits } : {}) };
+    return { result: grounded.result, source, sources, ...reason, ...(grounded.fits ? { fits: grounded.fits } : {}) };
 }
 
 export const GROUNDING_NOTES = Object.freeze({

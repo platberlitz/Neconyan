@@ -16,6 +16,7 @@ const FORMAT = [
 function task(ctx) {
     const lines = [
         'Narrate this turn: what the player character did as chosen, then the result the RULING states.',
+        'Make it vivid and concrete: ground it in this act and its beats, the scene, the people present and the player character, in the Game Master voice.',
         'Two to four short paragraphs, about 120 to 200 words. Stop at the moment the next decision is needed.',
         FORMAT,
     ];

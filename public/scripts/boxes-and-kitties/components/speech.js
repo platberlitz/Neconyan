@@ -2,6 +2,7 @@ import { button, h, icon } from '../ui.js';
 import { SPEECH_HELP, SPEECH_MAX_CHARS, checkSpeech, speechLeft } from '../shared/speech.js';
 
 const PILL_LABEL = 'Add a spoken line';
+const FLAGGED_NUDGE = 'The Game Master raises an eyebrow at that line. You can still say it.';
 
 export function speechPill({ onclick, disabled = false } = {}) {
     return button(PILL_LABEL, { iconName: 'fa-quote-left', className: 'bk-say-pill', disabled, onclick });
@@ -86,12 +87,14 @@ function speechField({ value, onDone, onCancel, onState }) {
  * The spoken line for one table. The draft lives only here: it survives a reroll and
  * is lost on reload, as nothing is saved until a plaque is tapped.
  */
-export function createSpeech({ root, onChange }) {
+export function createSpeech({ root, onChange, check = null }) {
     let draft = '';
     let typed = null;
     let open = false;
     let barField = null;
     let dialog = null;
+    let nudge = null;
+    let asked = 0;
 
     const mode = () => root?.dataset.bkSpeech || 'pill';
     const phone = () => root?.dataset.bkDevice === 'phone';
@@ -106,7 +109,45 @@ export function createSpeech({ root, onChange }) {
         typed = null;
         open = false;
         barField = null;
+        nudge = null;
         changed();
+        askAbout(value);
+    }
+
+    // A gentle word from the Game Master on the ready line. It never blocks the line,
+    // the roll or the effects; a slow or failed check just leaves no note.
+    function askAbout(value) {
+        const ticket = ++asked;
+        if (!value || typeof check !== 'function') return;
+        Promise.resolve()
+            .then(() => check(value))
+            .then(result => {
+                if (ticket !== asked || draft !== value || !result) return;
+                const own = typeof result.nudge === 'string' ? result.nudge.trim() : '';
+                if (!own && !result.warning) return;
+                nudge = own ? { text: own, own: true } : { text: FLAGGED_NUDGE, own: false };
+                showNudge();
+            })
+            .catch(() => {});
+    }
+
+    // Slots the note in place, so a person typing in the bar keeps their focus.
+    function showNudge() {
+        const host = root?.querySelector('.bk-say-chip') ?? (barAlways() ? root?.querySelector('.bk-say-bar') : null);
+        if (!host) return;
+        host.querySelector('.bk-say-nudge')?.remove();
+        const note = nudgeNote();
+        if (note) host.append(note);
+    }
+
+    function nudgeNote() {
+        if (!nudge || !draft) return null;
+        return h('p', { class: 'bk-say-nudge', role: 'status' }, [
+            icon('fa-feather'),
+            h('span', nudge.own
+                ? { class: 'bk-say-nudge-text', 'data-i18n-ignore': 'true', text: nudge.text }
+                : { class: 'bk-say-nudge-text', text: nudge.text }),
+        ]);
     }
 
     function closeSheet({ refocus = true } = {}) {
@@ -177,7 +218,8 @@ export function createSpeech({ root, onChange }) {
             },
         });
         barField = field;
-        return h('div', { class: 'bk-say-bar', role: 'group', 'aria-label': PILL_LABEL }, field.parts);
+        const note = always && (typed === null || typed === draft) ? nudgeNote() : null;
+        return h('div', { class: 'bk-say-bar', role: 'group', 'aria-label': PILL_LABEL }, [...field.parts, note].filter(Boolean));
     }
 
     return {
@@ -200,7 +242,8 @@ export function createSpeech({ root, onChange }) {
                 ]),
                 button('Edit', { className: 'bk-say-edit', onclick: () => startEditing() }),
                 button('Clear', { className: 'bk-say-clear', onclick: () => setDraft('') }),
-            ]);
+                nudgeNote(),
+            ].filter(Boolean));
         },
         /** The line to send with a choice, or a stop reason when the open field is not speech. */
         take() {
@@ -213,6 +256,8 @@ export function createSpeech({ root, onChange }) {
             return { ok: true, spoken: draft || null };
         },
         sent() {
+            asked += 1;
+            nudge = null;
             draft = '';
             typed = null;
             open = false;

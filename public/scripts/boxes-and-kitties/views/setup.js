@@ -4,6 +4,7 @@ import { createGmPicker } from './gm-picker.js';
 import { createPersonaPicker } from './persona-picker.js';
 import { createPowersPanel } from './powers-panel.js';
 import { createScenarioGallery } from './scenario-gallery.js';
+import { storytellerField } from '../components/storyteller.js';
 
 const TIER_ORDER = ['housecat', 'alley-cat', 'feral', 'ironcat'];
 const LENGTH_ORDER = ['short', 'standard', 'long', 'epic'];
@@ -68,7 +69,7 @@ function progressText(progress) {
     return total ? `Writing the world: ${done} of ${total} parts done` : 'Writing the world for this scenario...';
 }
 
-export function renderSetup({ overview, rules, scenarios = null, genres = [], personas = null, notes = null, settings, kittyless = false, api = null, actions }) {
+export function renderSetup({ overview, rules, scenarios = null, genres = [], personas = null, notes = null, settings, storyteller = null, kittyless = false, api = null, actions }) {
     const listed = scenarios || { bundled: Array.isArray(overview?.scenarios) ? overview.scenarios : [], mine: [] };
     const genreById = new Map(genres.map(genre => [genre.id, genre]));
     const draft = {
@@ -89,7 +90,20 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     const progress = h('p', { class: 'bk-quiet bk-world-progress', role: 'status', 'aria-live': 'polite', hidden: true });
     const terms = h('ul', { class: 'bk-terms' });
     const rulesHost = h('div', { class: 'bk-setup-rules' });
-    const picker = createGmPicker({ gms: overview?.gms, api, onPick: () => refreshTerms() });
+    let savedSettings = storyteller;
+    const storytellerStatus = h('p', { class: 'bk-quiet bk-storyteller-status', role: 'status', 'aria-live': 'polite' });
+    const narratorField = api ? storytellerField({
+        api,
+        read: () => savedSettings,
+        adopt: next => { savedSettings = next; },
+        say: text => { storytellerStatus.textContent = text; },
+        id: 'bk-setup-storyteller',
+    }) : null;
+    const openStoryteller = narratorField ? () => {
+        narratorField.element.scrollIntoView({ block: 'center' });
+        narratorField.focus();
+    } : null;
+    const picker = createGmPicker({ gms: overview?.gms, api, onPick: () => refreshTerms(), onSettings: openStoryteller });
     const begin = button('Begin', { variant: 'menu', iconName: 'fa-dice-d20', className: 'bk-begin', disabled: true });
     const gallery = createScenarioGallery({ scenarios: listed, genres, api, onPick: picked => pickScenario(picked), onEdit: scenario => void openEditor(scenario) });
 
@@ -178,6 +192,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     const powersPanel = createPowersPanel({
         api,
         kittyless,
+        onSettings: openStoryteller,
         context: () => {
             const chosen = personaPicker.current();
             return {
@@ -280,6 +295,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         gallery.element,
         picker.element,
         inStoryField,
+        narratorField ? h('div', { class: 'bk-setup-storyteller' }, [narratorField.element, storytellerStatus]) : null,
         sectionTitle('Who are you playing?'),
         personaPicker.element,
         nameField,

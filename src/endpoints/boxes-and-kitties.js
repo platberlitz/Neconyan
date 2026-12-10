@@ -65,6 +65,7 @@ const characterShape = closed({
 function narratorShape(value) {
     if (!isPlainObject(value)) return false;
     const keys = Object.keys(value).sort().join(',');
+    if (keys === 'kind') return value.kind === 'active' || value.kind === 'none';
     return keys === 'kind,profileId' && value.kind === 'profile' && typeof value.profileId === 'string' && /^[\w-]{1,128}$/.test(value.profileId);
 }
 

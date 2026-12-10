@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import narrationModule from '../src/boxes-and-kitties/modules/narration.js';
-import { createStepContext, reasoningOptions, runBkModelStep } from '../src/boxes-and-kitties/run-step.js';
+import { BK_OUTPUT_FLOOR, createStepContext, fallbackReason, outputBudget, reasoningOptions, runBkModelStep, visibleReply } from '../src/boxes-and-kitties/run-step.js';
 import { PLAIN_VOICE } from '../src/boxes-and-kitties/prompts/voice.js';
 import { rulesPromptTerms } from '../src/boxes-and-kitties/prompts/rules-core.js';
 
@@ -55,7 +55,8 @@ test('a clean reply is used as model narration', async () => {
     assert.equal(calls[0].generationType, 'quiet');
     assert.deepEqual(calls[0].context, { directories: { root: '/tmp/x' } });
     assert.deepEqual(calls[0].overridePayload, { reasoning_effort: 'none' });
-    assert.equal(calls[0].maxTokens, narrationModule.maxTokens);
+    assert.equal(calls[0].maxTokens, BK_OUTPUT_FLOOR);
+    assert.equal('jobContext' in calls[0], false);
     assert.equal(calls[0].messages.at(-1).role, 'assistant');
     assert.equal(calls[0].messages.at(-1).content, '@narrate:');
     assert.equal(job.usage.requests, 1);
@@ -169,7 +170,66 @@ test('an aborted job stops instead of falling back', async () => {
 
 test('reasoning is switched off for every binding kind', () => {
     assert.deepEqual(reasoningOptions({ kind: 'active' }), { rawOptions: { reasoningEffort: 'none' } });
+    assert.deepEqual(reasoningOptions({ kind: 'active', backend: 'chat' }), { rawOptions: { reasoningEffort: 'none' } });
+    assert.deepEqual(reasoningOptions({ kind: 'active', backend: 'text' }), {});
     assert.deepEqual(reasoningOptions({ kind: 'profile', backend: 'chat' }), { overridePayload: { reasoning_effort: 'none' } });
     assert.deepEqual(reasoningOptions({ kind: 'profile' }), { overridePayload: { reasoning_effort: 'none' } });
     assert.deepEqual(reasoningOptions({ kind: 'profile', backend: 'text' }), {});
+});
+
+test('every step asks for at least the output floor and keeps a higher connection limit', async () => {
+    assert.equal(BK_OUTPUT_FLOOR >= 16384, true);
+    assert.equal(outputBudget(null, 260), BK_OUTPUT_FLOOR);
+    assert.equal(outputBudget({ configured: 32000, context: null }, 260), 32000);
+    assert.equal(outputBudget({ configured: 300, context: 200000 }, 260), BK_OUTPUT_FLOOR);
+    const job = createStepContext({ limits: { configured: 40000, context: 200000 } });
+    const { calls, generate } = scripted([GOOD]);
+    await runBkModelStep(job, { module: narrationModule, ctx: narrationCtx(), binding: PROFILE, namespace: 'bk:t:big', generate });
+    assert.equal(calls[0].maxTokens, 40000);
+});
+
+test('a small local context window lowers the budget so the prompt still fits', () => {
+    const messages = [{ role: 'user', content: 'x'.repeat(8000) }];
+    const budget = outputBudget({ configured: null, context: 8192 }, 260, messages);
+    assert.ok(budget < BK_OUTPUT_FLOOR);
+    assert.ok(budget >= 260);
+    assert.ok(budget + 2000 <= 8192);
+    assert.equal(outputBudget({ configured: null, context: 1000 }, 260, messages), 260);
+});
+
+test('a reasoning model\'s thinking never reaches the page and the prose counts as model narration', async () => {
+    const thinking = 'Let me plan the scene. '.repeat(400);
+    const job = createStepContext();
+    const { generate } = scripted([
+        () => ({ text: `<think>${thinking}</think>${GOOD}`, reasoning: thinking, reasoning_content: thinking, model: 'mock-reasoner' }),
+    ]);
+    const artifact = await runBkModelStep(job, { module: narrationModule, ctx: narrationCtx(), binding: PROFILE, namespace: 'bk:t:think', generate });
+    assert.equal(artifact.source, 'model');
+    const text = artifact.value.lines.map(line => line.text).join(' ');
+    assert.match(text, /snaps/);
+    assert.doesNotMatch(text, /plan the scene|<\/?think>/);
+    assert.equal(visibleReply(`${thinking}</think> Prose.`), 'Prose.');
+    assert.equal(visibleReply(`Prose. <think>${thinking}`), 'Prose.');
+    assert.equal(visibleReply(`<thinking>${thinking}</thinking>`), '');
+});
+
+test('fallback reasons name the cause without provider details', () => {
+    assert.equal(fallbackReason(['no-model']), 'no_connection');
+    assert.equal(fallbackReason(['provider']), 'model_error');
+    assert.equal(fallbackReason(['empty', 'empty']), 'empty_reply');
+    assert.equal(fallbackReason(['softened']), 'model_error');
+});
+
+test('model steps pass a read-only macro environment and mark active chat messages as prepared', async () => {
+    const { calls, generate } = scripted([GOOD, GOOD, GOOD]);
+    const job = createStepContext();
+    await runBkModelStep(job, { module: narrationModule, ctx: narrationCtx(), binding: { kind: 'active', backend: 'chat' }, namespace: 'bk:t:macro-active', generate });
+    await runBkModelStep(job, { module: narrationModule, ctx: narrationCtx(), binding: { kind: 'active', backend: 'text' }, namespace: 'bk:t:macro-text', generate });
+    await runBkModelStep(job, { module: narrationModule, ctx: narrationCtx(), binding: PROFILE, namespace: 'bk:t:macro-profile', generate });
+    assert.equal(typeof calls[0].macroEnvironment?.evaluate, 'function');
+    assert.equal(calls[0].preparedMessages, true);
+    assert.equal(typeof calls[1].macroEnvironment?.evaluate, 'function');
+    assert.equal(calls[1].preparedMessages, undefined);
+    assert.equal(typeof calls[2].macroEnvironment?.evaluate, 'function');
+    assert.equal(calls[2].preparedMessages, undefined);
 });

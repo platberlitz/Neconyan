@@ -1,0 +1,203 @@
+import { expect } from '@playwright/test';
+import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
+import { test } from './neconyan-conversation-durable-fixture.js';
+import {
+    ROOT, chooseBest, layoutProblems, openAccount, openMode, press, screenshot, waitForChoices,
+} from './boxes-and-kitties-e2e-helpers.js';
+
+// Storyteller connection defaults, honest fallback notices, Table Studio picker,
+// and a live mock-provider Crown of Thistles turn with reasoning-trace stripping
+// and the 16,384+ output token floor.
+
+test.describe.configure({ mode: 'serial' });
+
+const THINKING_MARKER = 'SECRET_REASONING_TRACE_NEVER_VISIBLE';
+const LONG_THINKING = `${THINKING_MARKER} weigh the hedge-court stakes carefully. `.repeat(120);
+const OPENING_LINE = 'Thistle crowns rattle along the moonlit hedge-wall while the steward waits for your word.';
+const TURN_LINE = 'The garden lanterns dip toward the flagstones as the court weighs the consequence of your move.';
+
+function createReasoningMockReply(seenRequests) {
+    return body => {
+        seenRequests.push({ max_tokens: body.max_tokens, model: body.model });
+        const prompt = (body.messages || []).map(message => String(message?.content || '')).join('\n');
+        let visible;
+        if (/Open the story\./.test(prompt)) {
+            visible = `${OPENING_LINE} Pippa Briar catches the scent of cut briar and cold rain as the gate clicks shut behind her.`;
+        } else if (/Narrate this turn:/.test(prompt)) {
+            visible = `${TURN_LINE} The thorn-crowned banner snaps in the gust while a whisper passes down the stone gallery.`;
+        } else if (/scene plan|beat/i.test(prompt) && /bullet/i.test(prompt)) {
+            visible = '- The steward lifts his lantern along the hedge-wall.\n- Your decision lands across the court.\n- The next move opens before you.';
+        } else {
+            visible = '{}';
+        }
+        return {
+            id: `bk-story-${seenRequests.length}`,
+            object: 'chat.completion',
+            model: body.model || 'mewmory-writer',
+            choices: [{
+                index: 0,
+                message: {
+                    role: 'assistant',
+                    content: `<think>${LONG_THINKING}</think>${visible}`,
+                    reasoning_content: LONG_THINKING,
+                },
+                finish_reason: 'stop',
+            }],
+        };
+    };
+}
+
+function savedSettings(page) {
+    return page.evaluate(async () => {
+        const { createApi } = await import('/scripts/boxes-and-kitties/api.js');
+        return createApi().settings();
+    });
+}
+
+async function startCrownOfThistles(page, { phone, name = 'Pippa Briar', beforeBegin = null }) {
+    await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
+    await expect(page.locator(`${ROOT} .bk-setup`)).toBeVisible();
+    const crownPick = page.locator(`${ROOT} .bk-scn-gallery .bk-scn-card[data-scenario-id='crown-of-thistles'] .bk-scn-pick`);
+    await crownPick.scrollIntoViewIfNeeded();
+    await press(page, crownPick, phone);
+    await expect(crownPick).toHaveAttribute('aria-checked', 'true');
+    await page.locator('#bk-setup-name').fill(name);
+    await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='tier'][data-bk-option='alley-cat']`), phone);
+    await press(page, page.locator(`${ROOT} .bk-option[data-bk-group='length'][data-bk-option='short']`), phone);
+    await press(page, page.locator('#bk-setup-accept'), phone);
+    const begin = page.locator(`${ROOT} .bk-begin`);
+    await expect(begin).toBeEnabled();
+    if (beforeBegin) await beforeBegin();
+    await press(page, begin, phone);
+    await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
+    await waitForChoices(page);
+    await settleCssTransitions(page);
+}
+
+for (const device of ['phone', 'desktop']) {
+    test(`storyteller picker and honest fallback notice on ${device}`, async ({ app }, info) => {
+        test.setTimeout(180000);
+        const phone = device === 'phone';
+        const { page } = await openAccount(app, {
+            phone,
+            configureSettings: saved => {
+                saved.main_api = 'openai';
+                saved.oai_settings = {
+                    ...saved.oai_settings,
+                    chat_completion_source: 'custom',
+                    custom_url: '',
+                    custom_model: '',
+                };
+            },
+        });
+        await openMode(page);
+
+        await startCrownOfThistles(page, {
+            phone,
+            beforeBegin: async () => {
+                const picker = page.locator('#bk-setup-storyteller');
+                await picker.scrollIntoViewIfNeeded();
+                await expect(picker).toBeVisible();
+                await expect(picker).toHaveValue('active');
+                expect(await layoutProblems(page)).toEqual([]);
+                await screenshot(page, info, `storyteller-setup-${device}`);
+            },
+        });
+
+        // With no model connected, the table shows an honest fallback notice instead of silent template prose.
+        const notice = page.locator(`${ROOT} .bk-table-notice .bk-storyteller-notice`);
+        await expect(notice).toBeVisible({ timeout: 15000 });
+        await expect(notice).toHaveAttribute('data-bk-notice', 'no_connection');
+        await expect(notice).toContainText('house template');
+        await expect(notice.locator('.bk-storyteller-settings')).toBeVisible();
+        await expect(notice.locator('.bk-storyteller-connect')).toBeVisible();
+        expect(await layoutProblems(page)).toEqual([]);
+        await notice.scrollIntoViewIfNeeded();
+        await screenshot(page, info, `storyteller-fallback-${device}`);
+
+        // Clicking Storyteller model jumps straight to Table Studio with the Storyteller group focused.
+        await press(page, notice.locator('.bk-storyteller-settings'), phone);
+        await expect(page.locator(`${ROOT} .bk-studio`)).toBeVisible({ timeout: 15000 });
+        const studioPicker = page.locator('#bk-studio-storyteller');
+        await expect(studioPicker).toBeVisible();
+        await expect(studioPicker).toHaveValue('active');
+
+        // Switching to Offline preview saves { kind: 'none' } and updates the notice on the next turn.
+        await studioPicker.selectOption('none');
+        await expect.poll(async () => (await savedSettings(page))?.values?.narrator?.kind).toBe('none');
+        await settleCssTransitions(page);
+        expect(await layoutProblems(page)).toEqual([]);
+        await page.locator(`${ROOT} section[data-bk-group='storyteller']`).scrollIntoViewIfNeeded();
+        await screenshot(page, info, `storyteller-studio-${device}`);
+
+        await press(page, page.locator(`${ROOT} .bk-studio-back`), phone);
+        await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 15000 });
+        await waitForChoices(page);
+
+        const beforeCount = await page.locator(`${ROOT} .bk-story .bk-entry`).count();
+        await chooseBest(page, phone);
+        await expect.poll(async () => page.locator(`${ROOT} .bk-story .bk-entry`).count(), { timeout: 30000 }).toBeGreaterThan(beforeCount);
+        await waitForChoices(page);
+        await expect(notice).toBeVisible();
+        await expect(notice).toHaveAttribute('data-bk-notice', 'offline_mode');
+        await expect(notice).toContainText('Offline preview is on');
+    });
+
+    test(`live mock Crown of Thistles story turn with reasoning trace and 16k token floor on ${device}`, async ({ app }, info) => {
+        test.setTimeout(180000);
+        const phone = device === 'phone';
+        const seenRequests = [];
+
+        app.provider.mode.reply = createReasoningMockReply(seenRequests);
+
+        try {
+            const account = await app.account({
+                phone,
+                seedConversation: false,
+                activeConnection: true,
+                configureSettings: saved => {
+                    saved.active_generation = { api: 'openai', source: 'custom', model: 'mewmory-writer' };
+                    saved.oai_settings.openai_max_tokens = 300;
+                    saved.oai_settings.openai_max_context = 256000;
+                },
+            });
+            const page = await account.open({ workspace: false, timeout: 30000 });
+            await page.addStyleTag({ content: '#nn-update-toast, #toast-container { display: none; }' });
+            await openMode(page);
+
+            await startCrownOfThistles(page, { phone });
+
+            // Opening prose comes from the mock model, never template words, with zero leaked thinking.
+            const story = page.locator(`${ROOT} .bk-story`);
+            await expect(story).toContainText(OPENING_LINE, { timeout: 15000 });
+            const openingText = await story.textContent();
+            expect(openingText).not.toContain(THINKING_MARKER);
+            expect(openingText).not.toContain('<think>');
+            await expect(page.locator(`${ROOT} .bk-table-notice .bk-storyteller-notice`)).toHaveCount(0);
+
+            // Take a story turn and verify live model narration and clean rendering.
+            const beforeCount = await page.locator(`${ROOT} .bk-story .bk-entry`).count();
+            await chooseBest(page, phone);
+            await expect.poll(async () => page.locator(`${ROOT} .bk-story .bk-entry`).count(), { timeout: 30000 }).toBeGreaterThan(beforeCount);
+            await waitForChoices(page);
+            await settleCssTransitions(page);
+
+            await expect(story).toContainText(TURN_LINE, { timeout: 15000 });
+            const turnText = await story.textContent();
+            expect(turnText).not.toContain(THINKING_MARKER);
+            expect(turnText).not.toContain('<think>');
+            await expect(page.locator(`${ROOT} .bk-table-notice .bk-storyteller-notice`)).toHaveCount(0);
+
+            // Every Storyteller model request must respect the 16,384+ output token floor despite the 300-token chat limit.
+            expect(seenRequests.length).toBeGreaterThanOrEqual(2);
+            for (const req of seenRequests) {
+                expect(req.max_tokens).toBeGreaterThanOrEqual(16384);
+            }
+
+            expect(await layoutProblems(page)).toEqual([]);
+            await screenshot(page, info, `storyteller-live-crown-${device}`);
+        } finally {
+            app.provider.mode.reply = null;
+        }
+    });
+}

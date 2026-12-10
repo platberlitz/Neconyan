@@ -4,6 +4,7 @@ import { plaque } from '../components/plaque.js';
 import { tray } from '../components/tray.js';
 import { secondWinds } from '../components/sheet.js';
 import { speechPill } from '../components/speech.js';
+import { storytellerField } from '../components/storyteller.js';
 import {
     PRESET_LABELS,
     UI_FIELDS,
@@ -142,7 +143,7 @@ function numberText(rule, value) {
     return Number.isInteger(rule.step) ? String(value) : Number(value).toFixed(2);
 }
 
-export async function renderTableStudio({ api, look, perf = 'full', kittyless = false, signal, actions }) {
+export async function renderTableStudio({ api, look, perf = 'full', kittyless = false, signal, focus = '', actions }) {
     let current = look.get();
     let ui = safeUi(current.device ?? current.ui);
     let deviceOwn = Boolean(current.device);
@@ -150,8 +151,19 @@ export async function renderTableStudio({ api, look, perf = 'full', kittyless = 
     let saveTimer = 0;
     let saving = Promise.resolve();
     let decisionRules = null;
+    let storyteller = null;
 
     const status = h('p', { class: 'bk-quiet bk-studio-status', role: 'status', 'aria-live': 'polite' });
+    const narrator = storytellerField({
+        api,
+        read: () => ({ revision: look.get().revision, values: look.get().values, storyteller }),
+        adopt: saved => {
+            look.adopt(saved);
+            if (saved?.storyteller) storyteller = saved.storyteller;
+        },
+        say: text => say(text),
+        id: 'bk-studio-storyteller',
+    });
     const lookName = h('strong', { class: 'bk-studio-look-name' });
     const presets = h('div', { class: 'bk-studio-presets', role: 'group', 'aria-label': 'Layout' });
     const groups = h('div', { class: 'bk-studio-groups' });
@@ -185,6 +197,10 @@ export async function renderTableStudio({ api, look, perf = 'full', kittyless = 
             h('div', { class: 'bk-studio-preview-holder' }, [previewBox]),
             h('div', { class: 'bk-studio-controls' }, [
                 status,
+                h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'storyteller' } }, [
+                    h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Storyteller')]),
+                    narrator.element,
+                ]),
                 h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'layout' } }, [
                     h('div', { class: 'bk-studio-group-head' }, [
                         sectionTitle('Layout'),
@@ -639,11 +655,19 @@ export async function renderTableStudio({ api, look, perf = 'full', kittyless = 
     }
 
     signal?.addEventListener('abort', () => window.clearTimeout(saveTimer), { once: true });
-    [decisionRules] = await Promise.all([
+    [decisionRules, storyteller] = await Promise.all([
         Promise.resolve(api.rules?.()).then(rules => rules?.decision ?? null).catch(() => null),
+        Promise.resolve(api.settings?.()).then(settings => settings?.storyteller ?? null).catch(() => null),
         loadProfiles(),
     ]);
     render();
+    narrator.draw();
+    if (focus === 'storyteller') {
+        requestAnimationFrame(() => {
+            narrator.element.scrollIntoView({ block: 'center' });
+            narrator.focus();
+        });
+    }
     if (perf === 'lite' && ui.preset === 'storybook-folio' && !isCustomised(ui)) {
         say(`This device runs Boxes & Kitties in Lite. ${PRESET_LABELS['tactical-minimal']} is the lightest look.`);
     }

@@ -1,5 +1,6 @@
 import { button, h, icon, sectionTitle } from '../ui.js';
 import { skillLabel, tierLabel } from '../shared/labels.js';
+import { reasonClause, storytellerNotice } from '../components/storyteller.js';
 
 const TEXT_MAX = 600;
 const POLL_MS = 400;
@@ -66,7 +67,7 @@ function powerSeals(card, fits = false) {
     ]);
 }
 
-export function createPowersPanel({ api, kittyless = false, context }) {
+export function createPowersPanel({ api, kittyless = false, context, onSettings = null }) {
     const drafts = new Map();
     let scenarioKey = '';
     let view = null;
@@ -91,6 +92,7 @@ export function createPowersPanel({ api, kittyless = false, context }) {
     const error = h('p', { class: 'bk-error bk-powers-error', role: 'alert', hidden: true });
     const list = h('ul', { class: 'bk-power-list', 'aria-label': 'Your power sheet' });
     const usage = h('p', { class: 'bk-quiet bk-powers-usage' });
+    const noticeHost = h('div', { class: 'bk-powers-notice' });
 
     const element = h('section', { class: 'bk-powers', 'aria-labelledby': 'bk-powers-title' }, [
         h('div', { class: 'bk-powers-head', id: 'bk-powers-title' }, [sectionTitle('Your powers')]),
@@ -102,10 +104,20 @@ export function createPowersPanel({ api, kittyless = false, context }) {
         ]),
         h('div', { class: 'bk-powers-actions' }, [compile, fit]),
         status,
+        noticeHost,
         error,
         list,
         usage,
     ]);
+
+    // Typed powers read by the house rules because no model answered.
+    function drawNotice() {
+        const reason = view?.status === 'ready' && view.source === 'code' ? view.reason : null;
+        noticeHost.replaceChildren(...[reason ? storytellerNotice({ step: 'powers', reason }, {
+            onSettings,
+            text: `The house rules read your powers, because ${reasonClause(reason)}.`,
+        }) : null].filter(Boolean));
+    }
 
     function current() {
         return context?.() || {};
@@ -268,6 +280,7 @@ export function createPowersPanel({ api, kittyless = false, context }) {
             if (mine === token) {
                 busy = false;
                 renderSheet();
+                drawNotice();
             }
         }
     }
@@ -287,6 +300,7 @@ export function createPowersPanel({ api, kittyless = false, context }) {
         status.textContent = '';
         showError('');
         renderSheet();
+        drawNotice();
     }
 
     async function setTier(tier) {

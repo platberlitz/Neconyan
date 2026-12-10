@@ -199,12 +199,17 @@ const HANDLERS = {
         return state;
     },
     'effects.applied'(state, data) {
+        // The ruling card lists what changed, so a clue that was already
+        // known is applied as a no-op and left off the turn's effects.
+        const changed = [];
         for (const effect of data.effects ?? []) {
+            const known = effect?.type === 'fact.reveal' && (state.revealedFacts ?? []).includes(effect.id);
             applyEffect(state, effect);
             if (effect?.type === 'npc.disposition' && state.npcs?.[effect.npc]) addOnce(state.met, effect.npc);
+            if (!known) changed.push(effect);
         }
         if (state.current && data.stage !== 'advance') {
-            state.current.effects.push(...clone(data.effects ?? []));
+            state.current.effects.push(...clone(changed));
         }
         avatarLearns(state);
         return state;

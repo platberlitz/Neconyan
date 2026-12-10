@@ -6,6 +6,7 @@ import { tray } from '../components/tray.js';
 import { sheetPanel } from '../components/sheet.js';
 import { castPanel, logPages, mapPanel, notesPanel } from '../components/trackers.js';
 import { createSpeech, spokenLine } from '../components/speech.js';
+import { storytellerNotice } from '../components/storyteller.js';
 import { paragraphs } from '../shared/narration-format.js';
 import { distinctSprites, expressionFor, gmName, spriteFor } from '../shared/gm-face.js';
 import { setImageSource } from '../../loaded-images.js';
@@ -99,7 +100,16 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
     let logPage = '';
     let follower = null;
     let announcedTurn = Number(latestTurn(firstView)?.n) || 0;
-    const speech = createSpeech({ root: document.getElementById('bk-root'), onChange: () => renderChoices() });
+    let checksOn = null;
+    // J13: with a Decision role, a drafted line gets a gentle nudge. It never stops the line.
+    async function checkLine(spoken) {
+        checksOn ??= Promise.resolve(api.settings?.())
+            .then(settings => (settings?.values?.decision?.source ?? 'off') !== 'off')
+            .catch(() => false);
+        if (!(await checksOn) || view.state.phase !== 'awaiting-choice') return null;
+        return api.sayCheck(view.id, { seq: view.state.seq, say: spoken });
+    }
+    const speech = createSpeech({ root: document.getElementById('bk-root'), onChange: () => renderChoices(), check: checkLine });
 
     const announcer = h('p', { class: 'bk-announce', role: 'status', 'aria-live': 'polite' });
     const topTitle = h('strong', { class: 'bk-topbar-title' });
@@ -167,6 +177,7 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
     ]);
     const story = h('section', { class: 'bk-story', 'aria-label': 'Story', 'aria-live': 'polite', 'data-i18n-ignore': 'true' });
     const choicesBox = h('section', { class: 'bk-choices', id: 'bk-choices', 'aria-label': 'Choices' });
+    const noticeHost = h('div', { class: 'bk-table-notice' });
     const pill = h('button', {
         type: 'button',
         class: 'bk-pill',
@@ -188,7 +199,7 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
         : null;
     choicesWatch?.observe(choicesBox);
     const battleHolder = h('div', { class: 'bk-battle-holder' });
-    const left = h('div', { class: 'bk-left' }, [stage, battleHolder, h('div', { class: 'bk-manuscript' }, [story, choicesBox])]);
+    const left = h('div', { class: 'bk-left' }, [stage, battleHolder, h('div', { class: 'bk-manuscript' }, [story, noticeHost, choicesBox])]);
     const battleSideHolder = h('div', { class: 'bk-battle-side-holder' });
     const sheetHolder = h('div', { class: 'bk-sheet-holder' });
     const logTabs = h('div', { class: 'bk-gm-tabs bk-log-tabs', role: 'tablist', 'aria-label': 'Journal pages' });
@@ -634,6 +645,17 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
         stage.dataset.bkExpression = expression;
     }
 
+    let noticeKey = '';
+    function renderNotice() {
+        const notice = view.storyteller?.notice ?? null;
+        const key = notice ? `${notice.step}:${notice.reason}` : '';
+        if (key === noticeKey) return;
+        noticeKey = key;
+        clear(noticeHost);
+        const card = storytellerNotice(notice, { onSettings: actions.studio ? () => actions.studio('storyteller') : null });
+        if (card) noticeHost.append(card);
+    }
+
     function update(next) {
         if (destroyed || !next?.state) return;
         if (next.state.seq < view.state.seq) return;
@@ -646,6 +668,7 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
         const newest = latestTurn(view);
         if (newest && Number.isInteger(newest.roll)) announceRuling(newest.n, newest, chosenChoice(newest));
         renderStory();
+        renderNotice();
         renderChoices();
         renderSide();
         if (view.state.status === 'archived' || view.state.phase === 'sealed') handleSealed();

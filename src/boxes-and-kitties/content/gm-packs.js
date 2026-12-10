@@ -164,6 +164,12 @@ export function publicPack(pack) {
         sprites: { ...(pack.sprites ?? {}) },
         frame: pack.frame ?? 'sprite',
         status: pack.status ?? 'ready',
-        ...(pack.kind === 'custom' ? { voiceSource: pack.voiceSource ?? 'fallback', notice: Boolean(pack.notice) } : {}),
+        ...(pack.kind === 'custom' ? {
+            voiceSource: pack.voiceSource ?? 'fallback',
+            voiceReason: FALLBACK_REASONS.has(pack.voiceReason) ? pack.voiceReason : null,
+            notice: Boolean(pack.notice),
+        } : {}),
     };
 }
+
+const FALLBACK_REASONS = new Set(['no_connection', 'model_error', 'empty_reply', 'offline_mode']);

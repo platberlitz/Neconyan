@@ -12,8 +12,16 @@ export async function screenshot(page, info, name) {
     await page.screenshot({ path: SCREENS ? `${SCREENS}/${name}.png` : info.outputPath(`${name}.png`) });
 }
 
-export async function openAccount(app, { phone = false, configureSettings } = {}) {
-    const account = await app.account({ phone, seedConversation: false, configureSettings });
+export async function openAccount(app, { phone = false, activeConnection = false, configureSettings } = {}) {
+    // The durable fixture seeds a mock Conversation endpoint; leave it unconfigured unless a test
+    // explicitly asks for a live Storyteller so offline suites never race with start-up saves.
+    const configure = saved => {
+        if (!activeConnection) {
+            saved.oai_settings = { ...(saved.oai_settings || {}), custom_url: '', custom_model: '' };
+        }
+        configureSettings?.(saved);
+    };
+    const account = await app.account({ phone, seedConversation: false, activeConnection, configureSettings: configure });
     const page = await account.open({ workspace: false, timeout: 30000 });
     await page.addStyleTag({ content: '#nn-update-toast, #toast-container { display: none; }' });
     return { account, page };

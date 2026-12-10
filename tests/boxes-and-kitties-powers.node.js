@@ -125,6 +125,70 @@ test('the powers panel compiles, refuses and swaps on a draft', async t => {
     assert.ok(!tier.data.cards.some(card => card.band === 'heavy'));
 });
 
+function activeGeneration(accountRoot, t, { connected = true } = {}) {
+    const settings = connected
+        ? { main_api: 'openai', active_generation: { api: 'openai', source: 'openai', model: 'mock-reasoner' } }
+        : { main_api: 'openai' };
+    fs.writeFileSync(path.join(accountRoot, 'settings.json'), JSON.stringify(settings));
+    const calls = [];
+    testing.setGenerationModules({
+        profiles: {
+            captureGenerationBinding: (_directories, selection) => ({ kind: selection.kind, backend: 'chat', fingerprint: 'fp' }),
+            resolveGenerationProfile: () => ({ backend: 'chat', profile: { api: 'openai', model: 'mock-reasoner' }, active: { openai_max_tokens: 2048 } }),
+            getChatProfileContextLimit: () => 128000,
+        },
+        service: {
+            runChatProfile: async request => {
+                calls.push(request);
+                const lines = [
+                    ' attack | athletics | heavy | single | close | 2 | 1 | none | backlash | steel | name=Harpoon Throw | from=player | text=A heavy harpoon hurled across the deck.',
+                    '2 | heal | medicine | light | single | close | 1 | 1 | none | fatigue | care | name=Steady Bandage | from=player | text=Quick hands bind a wound.',
+                    '3 | utility | perception | light | self | close | 1 | 1 | none | fatigue | light | name=Lantern Sweep | from=player | text=The lantern finds what hides.',
+                ];
+                return { text: `<think>${'Budget first. '.repeat(200)}</think>${lines.join('\n')}`, reasoning_content: 'Budget first.' };
+            },
+        },
+        version: { getSettingsRevision: () => 1 },
+    });
+    t.after(() => testing.setGenerationModules(null));
+    return calls;
+}
+
+test('powers compile through the current Neconyan connection by default', async t => {
+    const server = await startServer(t);
+    const calls = activeGeneration(server.accountRoot, t);
+    const id = await draftFor(server, 'the-lantern-below');
+    const sheet = await compiled(server, id, { revision: 0, typed: 'A harpoon, a lantern and a steady hand with bandages', tier: 'alley-cat' });
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].maxTokens >= 16384);
+    assert.equal(sheet.source, 'model', JSON.stringify(sheet));
+    assert.equal(sheet.reason, null);
+    assert.doesNotMatch(JSON.stringify(sheet), /Budget first/);
+});
+
+test('powers compiled without a connection say why the keyword reader drafted them', async t => {
+    const server = await startServer(t);
+    const calls = activeGeneration(server.accountRoot, t, { connected: false });
+    const id = await draftFor(server, 'the-lantern-below');
+    const sheet = await compiled(server, id, { revision: 0, typed: 'A harpoon, a lantern and a steady hand with bandages', tier: 'alley-cat' });
+    assert.equal(calls.length, 0);
+    assert.equal(sheet.source, 'code');
+    assert.equal(sheet.reason, 'no_connection');
+});
+
+test('powers compiled in offline preview report offline_mode without calling a model', async t => {
+    const server = await startServer(t);
+    const calls = activeGeneration(server.accountRoot, t, { connected: true });
+    const current = await call(server.url, 'GET', '/settings');
+    const saved = await call(server.url, 'PUT', '/settings', { revision: current.data.revision, patch: { narrator: { kind: 'none' } } });
+    assert.equal(saved.status, 200);
+    const id = await draftFor(server, 'the-lantern-below');
+    const sheet = await compiled(server, id, { revision: 0, typed: 'A harpoon, a lantern and a steady hand with bandages', tier: 'alley-cat' });
+    assert.equal(calls.length, 0);
+    assert.equal(sheet.source, 'code');
+    assert.equal(sheet.reason, 'offline_mode');
+});
+
 test('a sheet that cannot gain a heavier card answers power_budget', async t => {
     const server = await startServer(t);
     const id = await draftFor(server, 'the-lantern-below');

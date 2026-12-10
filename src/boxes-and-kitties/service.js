@@ -4,6 +4,7 @@
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
+import path from 'node:path';
 
 import { GENRES, genreFor } from './content/genres.js';
 import { genreSummaries, hasGenre } from './genres.js';
@@ -108,7 +109,7 @@ import {
     writeRecentPersona,
 } from './store/note-presets.js';
 import { publicDraftView } from './draft-view.js';
-import { createStepContext, runBkModelStep } from './run-step.js';
+import { createStepContext, fallbackReason, runBkModelStep } from './run-step.js';
 import {
     DECISION_DEFAULTS,
     DECISION_SOURCES,
@@ -147,6 +148,7 @@ const NARRATION_PASSES = 3;
 const tacticJobs = new Map();
 const NO_OVERRIDE = Symbol('no-override');
 let narratorOverride = null;
+let generationOverride = null;
 let decisionOverride = NO_OVERRIDE;
 let spriteListerOverride = null;
 
@@ -196,6 +198,7 @@ function viewOf(root, id, loaded, world = readWorld(loaded.dir)) {
     const view = publicCampaign(loaded.campaign, world, loaded.state, readPersona(loaded.dir));
     const job = runner.liveFor(streamKey(root, id));
     if (job) view.state.pending = { jobId: job.id, kind: job.kind };
+    view.storyteller = { notice: storytellerNotice(root, id) };
     return view;
 }
 
@@ -272,30 +275,153 @@ export function rememberDirectories(accountRoot, directories) {
     accountDirectories.set(rootFor(accountRoot), directories);
 }
 
+const NARRATOR_PROFILE_ID = /^[\w-]{1,128}$/;
+// The latest step that fell back to template words, per campaign: { step, reason }.
+const storytellerNotices = new Map();
+
+/**
+ * The saved Storyteller model choice. A missing or unreadable choice (older
+ * saves stored null) means the account's current chat connection.
+ */
+export function narratorChoice(value) {
+    if (value?.kind === 'none') return { kind: 'none' };
+    if (value?.kind === 'profile' && typeof value.profileId === 'string' && NARRATOR_PROFILE_ID.test(value.profileId)) {
+        return { kind: 'profile', profileId: value.profileId };
+    }
+    return { kind: 'active' };
+}
+
 function narratorSetting(root) {
-    if (narratorOverride) return narratorOverride;
     const values = readSettings(root).values ?? {};
-    const narrator = values.narrator;
-    if (narrator?.kind !== 'profile' || typeof narrator.profileId !== 'string' || !narrator.profileId) return null;
-    return { profileId: narrator.profileId, orchestration: values.orchestration ?? 'auto' };
+    return { ...narratorChoice(values.narrator), orchestration: values.orchestration ?? 'auto' };
+}
+
+// Loaded only when a connection is configured: the generation layer pulls in
+// the secrets store and server config.
+function generationModules() {
+    if (generationOverride) return Promise.resolve(generationOverride);
+    return Promise.all([
+        import('../generation/profiles.js'),
+        import('../generation/service.js'),
+        import('../settings-version.js'),
+    ]).then(([profiles, service, version]) => ({ profiles, service, version }));
+}
+
+// The account's main settings, read-only.
+function accountSettings(directories) {
+    try {
+        const settings = JSON.parse(fs.readFileSync(path.join(directories.root, 'settings.json'), 'utf8'));
+        return settings && typeof settings === 'object' ? settings : {};
+    } catch {
+        return {};
+    }
+}
+
+function savedProfiles(settings) {
+    const saved = settings.extension_settings?.connectionManager?.profiles;
+    return (Array.isArray(saved) ? saved : [])
+        .filter(profile => typeof profile?.id === 'string' && NARRATOR_PROFILE_ID.test(profile.id));
+}
+
+// Whether the account has anything to connect to, checked before loading the generation layer.
+function connectionConfigured(settings, choice) {
+    if (choice.kind === 'profile') return savedProfiles(settings).some(profile => profile.id === choice.profileId);
+    const selected = settings.active_generation;
+    return Boolean(selected && typeof selected === 'object' && selected.api && selected.api === settings.main_api);
+}
+
+function positiveNumber(value) {
+    const number = Number(value);
+    return Number.isFinite(number) && number > 0 ? Math.floor(number) : null;
+}
+
+// The connection's own output limit and context window. Read-only: the
+// roleplay chat's settings are never written.
+function connectionLimits(profiles, directories, binding) {
+    try {
+        const material = profiles.resolveGenerationProfile(directories, binding);
+        const configured = material.backend === 'text'
+            ? material.preset?.genamt ?? material.active?.amount_gen
+            : material.preset?.openai_max_tokens ?? material.active?.openai_max_tokens;
+        return {
+            configured: positiveNumber(configured),
+            context: positiveNumber(profiles.getChatProfileContextLimit(directories, binding)),
+        };
+    } catch {
+        return null;
+    }
+}
+
+// Reads the chosen connection without changing it. API keys stay in the
+// generation layer; only the binding reference reaches Boxes & Kitties.
+function captureNarrator(modules, directories, choice, settings) {
+    const { profiles, version } = modules;
+    if (choice.kind === 'profile') {
+        return profiles.captureGenerationBinding(directories, { kind: 'profile', profileId: choice.profileId });
+    }
+    return profiles.captureGenerationBinding(directories, { kind: 'active' }, { settingsRevision: version.getSettingsRevision(settings) });
+}
+
+/**
+ * The model connection a job narrates with, and why there is none.
+ * @returns {Promise<{narrator: object|null, reason: 'offline_mode'|'no_connection'|null}>}
+ */
+async function resolveNarrator(root) {
+    if (narratorOverride) return { narrator: narratorOverride, reason: null };
+    const setting = narratorSetting(root);
+    if (setting.kind === 'none') return { narrator: null, reason: 'offline_mode' };
+    const directories = accountDirectories.get(root);
+    if (!directories) return { narrator: null, reason: 'no_connection' };
+    const settings = accountSettings(directories);
+    if (!connectionConfigured(settings, setting)) return { narrator: null, reason: 'no_connection' };
+    try {
+        const modules = await generationModules();
+        const binding = captureNarrator(modules, directories, setting, settings);
+        const limits = connectionLimits(modules.profiles, directories, binding);
+        return {
+            narrator: { binding, generate: modules.service.runChatProfile, directories, orchestration: setting.orchestration, limits },
+            reason: null,
+        };
+    } catch {
+        return { narrator: null, reason: 'no_connection' };
+    }
 }
 
 // The model connection a job narrates with, or null for template narration.
 async function narratorFor(root) {
-    if (narratorOverride) return narratorOverride;
-    const setting = narratorSetting(root);
-    const directories = accountDirectories.get(root);
-    if (!setting || !directories) return null;
-    try {
-        const [{ captureGenerationBinding }, { runChatProfile }] = await Promise.all([
-            import('../generation/profiles.js'),
-            import('../generation/service.js'),
-        ]);
-        const binding = captureGenerationBinding(directories, { kind: 'profile', profileId: setting.profileId });
-        return { binding, generate: runChatProfile, directories, orchestration: setting.orchestration };
-    } catch {
-        return null;
+    return (await resolveNarrator(root)).narrator;
+}
+
+const NOTICE_STEPS = Object.freeze({
+    'opening.narrated': 'opening',
+    'turn.narrated': 'turn',
+    'battle.narrated': 'battle',
+    'epilogue.narrated': 'ending',
+});
+
+/** The step that fell back to template words in a narrated batch, or null. */
+export function templateNotice(events) {
+    for (const event of events ?? []) {
+        const step = NOTICE_STEPS[event?.type];
+        if (!step) continue;
+        if (event.data?.source !== 'template') return null;
+        return { step, reason: fallbackReason(event.data?.verify?.errors) };
     }
+    return null;
+}
+
+function noteStoryteller(root, id, notice) {
+    const key = streamKey(root, id);
+    if (notice) storytellerNotices.set(key, notice);
+    else storytellerNotices.delete(key);
+}
+
+// The calm 'told from templates' notice for the table, or null.
+function storytellerNotice(root, id) {
+    const notice = storytellerNotices.get(streamKey(root, id));
+    if (notice) return { ...notice };
+    if (!narratorOverride && narratorSetting(root).kind === 'none') return { step: 'turn', reason: 'offline_mode' };
+    return null;
 }
 
 /**
@@ -311,7 +437,11 @@ async function decisionFor(root) {
 }
 
 async function stepContext(root, narrator) {
-    return createStepContext({ directories: narrator?.directories ?? null, decision: await decisionFor(root) });
+    return createStepContext({
+        directories: narrator?.directories ?? null,
+        decision: await decisionFor(root),
+        limits: narrator?.limits ?? null,
+    });
 }
 
 function finishJob(root, id, loaded, world, events, at) {
@@ -342,7 +472,7 @@ async function executeJob(job) {
     if (job.kind === 'scenario-surprise') return executeSurprise(job);
     if (job.kind === 'power-compile') return executePowerCompile(job);
     const { root, id } = job;
-    const narrator = await narratorFor(root);
+    const { narrator, reason } = await resolveNarrator(root);
     const jobContext = await stepContext(root, narrator);
     for (let pass = 0; pass < NARRATION_PASSES; pass += 1) {
         const prepared = await withLock(campaignLockKey(root, id), () => {
@@ -360,6 +490,8 @@ async function executeJob(job) {
                 throw new Error(fault.code);
             }
             if (!narrator || !events.length || pass === NARRATION_PASSES - 1) {
+                const step = templateNotice(events);
+                if (step) noteStoryteller(root, id, { step: step.step, reason: reason ?? 'model_error' });
                 finishJob(root, id, loaded, world, events, game.at);
                 return null;
             }
@@ -382,6 +514,7 @@ async function executeJob(job) {
             if (job.abandoned || !fs.existsSync(campaignDir(root, id))) return true;
             const fresh = loadCampaign(root, id);
             if (fresh.state.seq !== loaded.state.seq) return false;
+            if (narrated.events.some(event => NOTICE_STEPS[event.type])) noteStoryteller(root, id, templateNotice(narrated.events));
             finishJob(root, id, fresh, world, narrated.events, game.at);
             return true;
         });
@@ -390,7 +523,13 @@ async function executeJob(job) {
 }
 
 function ensureOpeningJob(root, id) {
-    if (!narratorSetting(root)) return;
+    if (!narratorOverride) {
+        const setting = narratorSetting(root);
+        if (setting.kind === 'none' || !accountDirectories.has(root)) {
+            noteStoryteller(root, id, { step: 'opening', reason: setting.kind === 'none' ? 'offline_mode' : 'no_connection' });
+            return;
+        }
+    }
     const key = `${streamKey(root, id)}:opening`;
     if (runner.liveFor(key)) return;
     runner.accept({ key, kind: 'opening', root, id, attempt: 1 });
@@ -399,8 +538,12 @@ function ensureOpeningJob(root, id) {
 // Swaps the template opening for the GM's, unless play has already moved on.
 async function executeOpening(job) {
     const { root, id } = job;
-    const narrator = await narratorFor(root);
-    if (!narrator) return;
+    const { narrator, reason } = await resolveNarrator(root);
+    if (!narrator) {
+        noteStoryteller(root, id, { step: 'opening', reason });
+        publishFresh(root, id);
+        return;
+    }
     const prepared = await withLock(campaignLockKey(root, id), () => {
         if (job.abandoned || !fs.existsSync(campaignDir(root, id))) return null;
         const loaded = loadCampaign(root, id);
@@ -425,7 +568,12 @@ async function executeOpening(job) {
         at: game.at,
         game,
     });
-    if (narrated.events[0]?.data?.source === 'template') return;
+    const notice = templateNotice(narrated.events);
+    noteStoryteller(root, id, notice);
+    if (notice) {
+        publishFresh(root, id);
+        return;
+    }
     await withLock(campaignLockKey(root, id), () => {
         if (job.abandoned || !fs.existsSync(campaignDir(root, id))) return;
         const fresh = loadCampaign(root, id);
@@ -458,6 +606,17 @@ async function refinePlayerCard(job, narrator, jobContext) {
     });
 }
 
+// Sends the current view after a notice changes without a new event.
+function publishFresh(root, id) {
+    try {
+        if (!fs.existsSync(campaignDir(root, id))) return;
+        const loaded = loadCampaign(root, id);
+        publish(root, id, { type: 'state', view: viewOf(root, id, loaded) });
+    } catch {
+        // The next state change carries the notice instead.
+    }
+}
+
 function gmLockKey(root) {
     return `${root}:bk-gms`;
 }
@@ -471,8 +630,8 @@ async function executeGmAdapt(job) {
     const pack = readGmPack(root, gmId);
     if (!pack || pack.status !== 'adapting') return;
     const source = readGmSource(root, gmId);
-    const narrator = await narratorFor(root);
-    let result = { voiceSource: 'fallback' };
+    const { narrator, reason } = await resolveNarrator(root);
+    let result = { voiceSource: 'fallback', voiceReason: source ? reason : null };
     if (source && narrator) {
         const jobContext = await stepContext(root, narrator);
         const artifact = await runBkModelStep(jobContext, {
@@ -484,7 +643,9 @@ async function executeGmAdapt(job) {
         });
         const voiceSheet = gmVoiceModule.toDiff(artifact.value).voiceSheet;
         const safety = artifact.source === 'fallback' ? null : await checkVoiceSheet(jobContext.decision, voiceSheet);
-        result = safety?.ok && safety.unsafe ? { voiceSource: 'fallback' } : { voiceSheet, voiceSource: artifact.source };
+        result = safety?.ok && safety.unsafe
+            ? { voiceSource: 'fallback', voiceReason: null }
+            : { voiceSheet, voiceSource: artifact.source, voiceReason: artifact.source === 'fallback' ? fallbackReason(artifact.errors) : null };
     }
     await settleGm(root, gmId, result);
 }
@@ -657,7 +818,7 @@ async function executePowerCompile(job) {
     }
     const draft = readDraft(job.root, job.draftId);
     if (!draft?.scenario) return;
-    const narrator = await narratorFor(job.root);
+    const { narrator, reason } = await resolveNarrator(job.root);
     const out = await compilePowerSheet({
         typed: job.typed,
         fit: job.fit,
@@ -668,6 +829,7 @@ async function executePowerCompile(job) {
         seed: `${draft.seed}:${job.compile}`,
         loreEntries: draft.lore?.entries ?? [],
         narrator,
+        narratorReason: reason,
         namespace: `bk-powers:${job.draftId}:${job.compile}`,
         decision: await decisionFor(job.root),
     });
@@ -682,6 +844,7 @@ async function settlePowers(job, out) {
         if (!powers || powers.jobId !== job.id) return;
         const kept = { ...powers };
         delete kept.fits;
+        delete kept.reason;
         writeDraftPowers(job.root, job.draftId, {
             ...kept,
             status: 'ready',
@@ -694,6 +857,7 @@ async function settlePowers(job, out) {
             sources: out.sources,
             // J14's 'Fits the setting' marks, only when the decision model answered.
             ...(out.fits ? { fits: [...out.fits] } : {}),
+            ...(out.reason ? { reason: out.reason } : {}),
             updatedAt: now(),
         });
     });
@@ -702,7 +866,7 @@ async function settlePowers(job, out) {
 async function handleJobFailure(job, error) {
     if (job.kind === 'opening') return;
     if (job.kind === 'gm-adapt') {
-        await settleGm(job.root, job.gmId, { voiceSource: 'fallback' });
+        await settleGm(job.root, job.gmId, { voiceSource: 'fallback', voiceReason: 'model_error' });
         return;
     }
     if (job.kind === 'worldgen') {
@@ -1030,6 +1194,7 @@ function gmView(root, pack) {
 export async function adaptGm(accountRoot, body, directories) {
     const root = await ready(accountRoot);
     if (!directories?.root) throw new StoreError(400, 'no_characters', 'This account has no characters to read.');
+    rememberDirectories(accountRoot, directories);
     return withLock(gmLockKey(root), async () => {
         const { pack, created } = await importCardGm(root, directories, body.avatar, {
             at: now(),
@@ -1156,7 +1321,7 @@ export async function suggestCharacter(accountRoot, directories, body) {
         notes: notes.map(note => ({ id: note.id, name: note.name, description: sanitiseText(note.description, { max: PERSONA_CAPS.note, stripInstructions: true }) })),
     };
     const narrator = await narratorFor(root);
-    const step = await runBkModelStep(createStepContext({ directories: narrator?.directories ?? null }), {
+    const step = await runBkModelStep(createStepContext({ directories: narrator?.directories ?? null, limits: narrator?.limits ?? null }), {
         module: pcSuggestModule,
         ctx: { persona },
         binding: narrator?.binding ?? null,
@@ -1613,6 +1778,8 @@ function powersView(draft, powers) {
         compileLimit: POWER_COMPILE_LIMIT,
         typed: powers?.typed ?? '',
         source: powers?.source ?? null,
+        // Why the sheet came from code rather than the model (never a connection detail).
+        reason: powers?.source === 'code' ? (powers.reason ?? null) : null,
         genreId,
         stock: genreId ? stockOptions(genreId) : [],
         ...(Array.isArray(powers?.fits) ? { fits: powers.fits.filter(id => (powers.cards ?? []).some(card => card.id === id)) } : {}),
@@ -1975,7 +2142,9 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     defaultTier: 'alley-cat',
     defaultLength: 'standard',
     showOdds: true,
-    narrator: null,
+    // The Storyteller model: the account's current chat connection unless the
+    // player picks a saved profile or offline preview.
+    narrator: Object.freeze({ kind: 'active' }),
     orchestration: 'auto',
     spokenLinesWakeLore: true,
     decision: DECISION_DEFAULTS,
@@ -1989,18 +2158,57 @@ function readSettings(root) {
 
 function settingsView(settings) {
     const values = { ...SETTINGS_DEFAULTS, ...settings.values };
-    return { revision: settings.revision, values: { ...values, decision: normaliseDecisionSetting(values.decision) }, ui: safeUi(settings.ui) };
+    return {
+        revision: settings.revision,
+        values: { ...values, narrator: narratorChoice(values.narrator), decision: normaliseDecisionSetting(values.decision) },
+        ui: safeUi(settings.ui),
+    };
+}
+
+// Provider and model only, for the Storyteller model picker; never a key or URL.
+function connectionLabel(material) {
+    const source = material?.profile?.api ?? material?.source ?? material?.backend ?? '';
+    const model = material?.profile?.model ?? material?.active?.model ?? '';
+    return [source, model].map(part => sanitiseText(String(part ?? '')).slice(0, 80)).filter(Boolean).join(' · ');
+}
+
+/**
+ * What the Storyteller model picker can offer: the current chat connection's
+ * label (or why there is none) and the saved Connection Manager profiles.
+ */
+async function storytellerOptions(root) {
+    const directories = accountDirectories.get(root);
+    if (!directories) return { active: null, hint: 'no_connection', profiles: [] };
+    const settings = accountSettings(directories);
+    const profiles = savedProfiles(settings).slice(0, 100).map(profile => ({
+        id: profile.id,
+        name: sanitiseText(String(profile.name || profile.id)).slice(0, 80),
+        model: sanitiseText(String(profile.model ?? '')).slice(0, 80),
+    }));
+    if (!connectionConfigured(settings, { kind: 'active' })) return { active: null, hint: 'no_connection', profiles };
+    try {
+        const modules = await generationModules();
+        const binding = captureNarrator(modules, directories, { kind: 'active' }, settings);
+        const label = connectionLabel(modules.profiles.resolveGenerationProfile(directories, binding));
+        return { active: { label }, hint: null, profiles };
+    } catch {
+        return { active: null, hint: 'no_connection', profiles };
+    }
+}
+
+async function withStoryteller(root, view) {
+    return { ...view, storyteller: await storytellerOptions(root) };
 }
 
 export async function getSettings(accountRoot) {
     const root = await ready(accountRoot);
-    return settingsView(readSettings(root));
+    return withStoryteller(root, settingsView(readSettings(root)));
 }
 
 // Every write to settings.json goes through here: one lock, one revision check.
 async function writeSettings(accountRoot, revision, change) {
     const root = await ready(accountRoot);
-    return withLock(accountLockKey(root), () => {
+    const view = await withLock(accountLockKey(root), () => {
         const settings = readSettings(root);
         if (revision !== settings.revision) {
             throw new StoreError(409, 'settings_conflict', 'Settings changed somewhere else. Here are the latest.', {
@@ -2011,6 +2219,7 @@ async function writeSettings(accountRoot, revision, change) {
         writeJsonAtomic(settingsPath(root), next);
         return settingsView(next);
     });
+    return withStoryteller(root, view);
 }
 
 export async function putSettings(accountRoot, body) {
@@ -2021,6 +2230,7 @@ export async function putSettings(accountRoot, body) {
         // The whole role is saved at once, every key present.
         patch.decision = normaliseDecisionSetting(patch.decision);
     }
+    if (patch.narrator !== undefined) patch.narrator = narratorChoice(patch.narrator);
     return writeSettings(accountRoot, body.revision, settings => ({
         ...settings,
         values: { ...SETTINGS_DEFAULTS, ...settings.values, ...patch },
@@ -2278,6 +2488,11 @@ export const testing = Object.freeze({
     // Narrates with a scripted provider: { binding, generate, orchestration }; null restores settings.
     setNarrator(narrator) {
         narratorOverride = narrator ? { directories: null, orchestration: 'auto', ...narrator } : null;
+    },
+    // Stands in for the generation layer ({ profiles, service, version }), so the
+    // saved Storyteller choice resolves without real secrets; null restores it.
+    setGenerationModules(modules) {
+        generationOverride = modules ?? null;
     },
     // Lists a card's expression sprites without the protected media store.
     setSpriteLister(lister) {

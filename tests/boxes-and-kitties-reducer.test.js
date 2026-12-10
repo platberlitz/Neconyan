@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 
+import { effectLines } from '../public/scripts/boxes-and-kitties/shared/labels.js';
 import { buildCharacter } from '../src/boxes-and-kitties/rules/character.js';
 import { EVENT_TYPES } from '../src/boxes-and-kitties/store/event-types.js';
 import { buildBatch, genesisHash } from '../src/boxes-and-kitties/store/events.js';
@@ -255,6 +256,32 @@ describe('Boxes & Kitties reducer', () => {
         expect(state.turns[0].n).toBe(4);
         expect(state.turns[29].n).toBe(33);
         expect(state.turn).toBe(34);
+    });
+
+    it('lists a clue once on the ruling card when a later stage reveals it again', () => {
+        const records = chain([
+            [['campaign.begun', { campaignId: CAMPAIGN_ID, state: initialState() }, 0]],
+            [['choices.offered', { turn: 1, set: 0, source: 'template', choices: CHOICES }]],
+            [
+                ['choice.locked', { turn: 1, set: 0, choiceId: 't1s0c0' }],
+                ['roll.resolved', { turn: 1, choiceId: 't1s0c0', slot: 'check', roll: 12, target: 55, outcome: 'SUCCESS', skill: 'notice' }],
+                ['effects.applied', { stage: 'roll', effects: [{ type: 'fact.reveal', id: 'f1' }] }],
+                ['effects.applied', { stage: 'outcome', effects: [{ type: 'fact.reveal', id: 'f1' }, { type: 'doom', value: 1 }] }],
+                ['turn.narrated', { turn: 1, narration: 'The oil smells new.', source: 'template' }],
+            ],
+        ]);
+        const state = reduceAll(records);
+        const [turn] = state.turns;
+        expect(turn.effects).toEqual([{ type: 'fact.reveal', id: 'f1' }, { type: 'doom', value: 1 }]);
+        expect(state.revealedFacts.filter(id => id === 'f1')).toHaveLength(1);
+        expect(effectLines(turn.effects)).toEqual(['A clue comes to light', 'Doom plus 1']);
+    });
+
+    it('folds the clues of one ruling into a single line', () => {
+        const reveal = id => ({ type: 'fact.reveal', id });
+        expect(effectLines([reveal('f1'), reveal('f1')])).toEqual(['A clue comes to light']);
+        expect(effectLines([reveal('f1'), { type: 'doom', value: 1 }, reveal('f2')])).toEqual(['Two clues come to light', 'Doom plus 1']);
+        expect(effectLines([reveal('f1'), reveal('f2'), reveal('f3')])).toEqual(['Several clues come to light']);
     });
 
     it('refuses effects outside the closed list while replaying', () => {

@@ -193,6 +193,19 @@ function sceneText(state, world) {
     return lines.join('\n');
 }
 
+// Where the story is heading: the current act's goal and beats, so the
+// narration moves towards them instead of drifting.
+function actText(state, world) {
+    const act = (world?.sealed?.acts ?? []).find(entry => entry.n === state?.act);
+    if (!act) return '';
+    const beats = (Array.isArray(act.beats) ? act.beats : []).filter(Boolean).slice(0, 4);
+    return [
+        `Act ${act.n}${act.title ? `: ${act.title}` : ''}`,
+        act.goal ? `Goal: ${act.goal}` : '',
+        beats.length ? `Beats to move towards: ${beats.join(' / ')}` : '',
+    ].filter(Boolean).join('\n');
+}
+
 function recentTurns(state, names) {
     return (state?.turns ?? []).slice(-RECENT_TURNS).map(turn => {
         const text = Array.isArray(turn.lines) && turn.lines.length ? plainNarration(turn.lines, names) : String(turn.narration ?? '');
@@ -241,6 +254,7 @@ export function baseContext({ campaign, world, state, persona = null, gm = null 
             summary: state?.summary?.text ?? '',
             recent: recentTurns(state, names),
             scene: sceneText(state, world),
+            act: actText(state, world),
         },
     };
 }

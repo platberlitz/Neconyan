@@ -969,6 +969,50 @@ body.bk-open #sheld { display: none; }
 #bk-root .bk-spoken-name { font-weight: 700; }
 #bk-root .bk-spoken-line { font-family: var(--bk-font-narration); font-size: var(--bk-narration-size); font-style: italic; }
 #bk-root .bk-resume { justify-self: start; }
+#bk-root .bk-say-nudge {
+    display: flex;
+    flex-basis: 100%;
+    align-items: baseline;
+    gap: 0.375rem;
+    margin: 0;
+    padding-block: 0.25rem;
+    color: var(--bk-ink-quiet);
+    font-size: 0.8125rem;
+    line-height: 1.35;
+    white-space: normal;
+}
+#bk-root .bk-say-chip:has(.bk-say-nudge) { flex-wrap: wrap; padding-block: 0.25rem; }
+#bk-root .bk-say-nudge > .fa-feather { color: var(--bk-accent-ink); }
+
+/* Storyteller model */
+#bk-root .bk-storyteller { display: grid; gap: 0.375rem; min-width: 0; }
+#bk-root .bk-storyteller-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+#bk-root .bk-storyteller-select { flex: 1 1 16rem; min-width: 0; max-width: 100%; min-height: 44px; overflow: hidden; text-overflow: ellipsis; }
+#bk-root .bk-storyteller-connections { flex: none; min-height: 44px; }
+#bk-root .bk-storyteller-hint { margin: 0; font-size: 0.8125rem; line-height: 1.4; }
+#bk-root .bk-setup-storyteller { display: grid; gap: 0.25rem; }
+#bk-root .bk-storyteller-status { min-height: 1.25rem; margin: 0; font-size: 0.8125rem; }
+#bk-root .bk-storyteller-status:empty { min-height: 0; }
+#bk-root .bk-storyteller-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    margin: 0;
+    padding: 0.625rem 0.75rem;
+    border: 1px solid var(--bk-rule);
+    border-inline-start: 3px solid var(--bk-accent-line);
+    border-radius: var(--bk-radius-plaque);
+    background: var(--bk-plaque);
+    color: var(--bk-ink);
+}
+#bk-root .bk-storyteller-notice-mark { flex: none; color: var(--bk-accent-ink); }
+#bk-root .bk-storyteller-notice-text { flex: 1 1 14rem; min-width: 0; margin: 0; font-size: 0.875rem; line-height: 1.4; }
+#bk-root .bk-storyteller-notice-step { margin-inline-end: 0.375rem; }
+#bk-root .bk-storyteller-notice-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+#bk-root .bk-storyteller-notice-actions > .menu_button { min-height: 44px; margin: 0; }
+#bk-root :is(.bk-table-notice, .bk-gm-notice, .bk-powers-notice):empty { display: none; }
+#bk-root .bk-table-notice { margin-block: 0.75rem; }
 
 /* Battle */
 #bk-root .bk-table-view:not([data-bk-mode='battle']) :is(.bk-battle-holder, .bk-battle-side-holder) { display: none; }
