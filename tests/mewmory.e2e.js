@@ -14,6 +14,133 @@ test.skip(process.env.NECONYAN_MEWMORY_TEST_DISPOSABLE !== '1', 'Use a disposabl
 const fixture = JSON.parse(fs.readFileSync(new URL('./fixtures/mewmory-gift.json', import.meta.url), 'utf8'));
 const provider = process.env.MEWMORY_FIXTURE_URL || 'http://127.0.0.1:4491/v1';
 
+for (const phone of [true, false]) {
+    test.describe(`Used chip counts cue-matched promises (${phone ? 'phone' : 'desktop'})`, () => {
+        test.use({ viewport: phone ? { width: 393, height: 852 } : { width: 1280, height: 900 }, hasTouch: phone });
+        test('persists real reply receipts and opens their pinned event', async ({ page }) => {
+            await page.goto('/', { waitUntil: 'domcontentloaded' });
+            await page.waitForFunction(() => document.body.classList.contains('neconyan-rail-ready'));
+            expect(await page.evaluate(() => window.navigator.maxTouchPoints > 0)).toBe(phone);
+            await page.addLocatorHandler(page.locator('#qig-setup-wizard'), async wizard => {
+                await wizard.getByRole('button', { name: 'Skip', exact: true }).click();
+            });
+            const skipTour = page.locator('#neconyan-tour-coachmark [data-tour-coach-skip]');
+            if (await skipTour.isVisible()) await skipTour.click();
+            await page.addStyleTag({ content: '#nn-update-toast,#toast-container { visibility: hidden; }' });
+            const headers = await page.evaluate(() => window.SillyTavern.getContext().getRequestHeaders());
+            const post = async (url, data = {}) => {
+                const response = await page.request.post(url, { headers, data });
+                const body = await response.json();
+                expect(response.ok(), JSON.stringify(body)).toBe(true);
+                return body;
+            };
+            const original = (await post('/api/mewmory/config/get')).config;
+            const config = structuredClone(original);
+            Object.assign(config, { autoUpdate: false, autoHide: false, excludeHistory: false, writerTokenizer: 'cl100k_base',
+                retrieval: { ...config.retrieval, mode: 'keyword', includePassages: false } });
+            for (const role of Object.values(config.roles)) role.enabled = false;
+            const source = 'At the station, Mara packed the brass compass in her bag.';
+            const promise = 'Mara promised to return the keepsake to Ada at sunrise.';
+            const pinnedId = 'memory:untyped-event';
+            const promiseId = 'memory:untyped-pledge';
+            const suffix = randomUUID().slice(0, 8);
+            let avatar;
+            try {
+                await post('/api/mewmory/config/save', { config });
+                const created = await page.request.post('/api/characters/create', { headers, data: {
+                    ch_name: 'Mara chip ' + suffix, description: 'Mara is the station keeper.', first_mes: source,
+                } });
+                expect(created.ok()).toBe(true);
+                avatar = await created.text();
+                const cases = [];
+                for (const mixed of [false, true]) {
+                    const chat = `Recall chip ${mixed ? 'mixed' : 'pin'} ${suffix}`;
+                    const locator = { avatar, chat, group: false };
+                    const vacant = await page.request.post('/api/chats/get', { headers, data: { avatar_url: avatar, file_name: chat, allow_create: true } });
+                    expect(vacant.ok()).toBe(true);
+                    const vacancy = JSON.parse(vacant.headers()['x-neconyan-roleplay']);
+                    const line = (mes, send_date) => ({ name: 'Mara', is_user: false, is_system: false, mes, send_date });
+                    await post('/api/chats/save', { avatar_url: avatar, file_name: chat,
+                        chat: [{ chat_metadata: {} }, line(source, '2026-01-01T12:00:00.000Z'),
+                            ...(mixed ? [line(promise, '2026-01-01T12:01:00.000Z')] : [])],
+                        roleplay: { account: vacancy.account, vacancy: vacancy.vacancy, operationKey: randomUUID() } });
+                    let view = await post('/api/mewmory/inspect', { locator });
+                    view = await post('/api/mewmory/enabled', { locator, revision: view.revision, enabled: true });
+                    const eventSource = view.sources.find(item => item.type === 'chat' && item.eligible && item.sequence === 0 && item.text === source);
+                    expect(eventSource).toBeTruthy();
+                    const eventRef = { id: eventSource.id, revision: eventSource.revision };
+                    const promiseSource = mixed ? view.sources.find(item => item.type === 'chat' && item.eligible && item.sequence === 1 && item.text === promise) : null;
+                    if (mixed && !promiseSource) throw new Error('The saved promise source was not found.');
+                    const promiseRef = promiseSource ? { id: promiseSource.id, revision: promiseSource.revision } : null;
+                    view = await post('/api/mewmory/record/save', { locator, revision: view.revision,
+                        record: { id: pinnedId, kind: 'event', text: source, pinned: true, evidenceStatus: 'established', refs: [eventRef] } });
+                    if (mixed) await post('/api/mewmory/record/save', { locator, revision: view.revision,
+                        record: { id: promiseId, kind: 'commitment', status: 'active', text: promise, triggerTerms: ['keepsake'], refs: [promiseRef] } });
+                    cases.push({ mixed, locator, eventRef, promiseRef });
+                }
+                const openChat = async locator => page.evaluate(async ({ avatar, chat }) => {
+                    const context = window.SillyTavern.getContext();
+                    await context.getCharacters();
+                    const index = context.characters.findIndex(character => character.avatar === avatar);
+                    if (index < 0) throw new Error('Fixture character was not found.');
+                    await context.selectCharacterById(index, { switchMenu: false });
+                    await (await import('/script.js')).openCharacterChat(chat);
+                    window.NeconyanShell.closeWorkspace();
+                }, locator);
+                await openChat(cases[0].locator);
+                await page.evaluate(() => window.NeconyanShell.openTab('left', 'api'));
+                await page.locator('#main_api').selectOption('openai');
+                await page.locator('#chat_completion_source').selectOption('custom');
+                await page.locator('#custom_api_url_text').fill(provider);
+                await page.locator('#custom_model_id').fill('mewmory-writer');
+                await page.evaluate(async () => Object.assign((await import('/scripts/openai.js')).oai_settings,
+                    { openai_max_context: 65536, openai_max_tokens: 200, stream_openai: true }));
+                await page.locator('#api_button_openai').click();
+                await expect.poll(() => page.evaluate(async () => (await import('/script.js')).online_status)).not.toBe('no_connection');
+                for (const { mixed, locator, eventRef, promiseRef } of cases) {
+                    await openChat(locator);
+                    const beforeReply = await post('/api/mewmory/inspect', { locator });
+                    const expectedSources = [{ ...eventRef, sequence: 0, text: source }, ...(promiseRef ? [{ ...promiseRef, sequence: 1, text: promise }] : [])];
+                    for (const expected of expectedSources) {
+                        const current = beforeReply.sources.find(item => item.id === expected.id);
+                        expect(current).toMatchObject({ ...expected, type: 'chat', eligible: true });
+                    }
+                    await page.locator('#send_textarea').fill('Do you still have the keepsake in your bag?');
+                    await page.locator('#send_but').click();
+                    await expect(page.locator('#chat .mes .mes_text').last()).toContainText('Of course I kept it', { timeout: 45000 });
+                    await expect.poll(() => page.evaluate(async () => (await import('/script.js')).is_send_press)).toBe(false);
+                    const inspection = (await post('/api/mewmory/inspect', { locator })).recalls.at(-1);
+                    const expectedIds = mixed ? [pinnedId, promiseId] : [pinnedId];
+                    expect(inspection.retrieval.selected).toEqual(expect.arrayContaining(expectedIds));
+                    expect(inspection.forcedIds).toEqual(expect.arrayContaining(expectedIds));
+                    expect(inspection.cuePromiseIds).toEqual(mixed ? [promiseId] : []);
+                    const saved = await post('/api/chats/get', { avatar_url: avatar, file_name: locator.chat });
+                    const receipt = saved.at(-1).extra?.mewmoryRecall;
+                    expect(receipt.records).toEqual(expect.arrayContaining(expectedIds));
+                    expect(receipt.records).toHaveLength(expectedIds.length);
+                    expect(receipt.promises ?? 0).toBe(mixed ? 1 : 0);
+                    const expectedLabel = mixed ? 'Used 2 memories · 1 promise' : 'Used 1 memory';
+                    await page.reload({ waitUntil: 'domcontentloaded' });
+                    await page.waitForFunction(() => document.body.classList.contains('neconyan-rail-ready'));
+                    await openChat(locator);
+                    const chip = page.locator('#chat .mes').last().locator('[data-mewmory-chip="used"]');
+                    await expect(chip).toHaveText(expectedLabel);
+                    const restored = await page.evaluate(async () => (await import('/script.js')).chat.at(-1).extra?.mewmoryRecall);
+                    expect(restored).toEqual(receipt);
+                    await chip.click();
+                    const message = page.locator('#mewmory-message');
+                    await expect(message.getByRole('heading', { name: 'Memories given to this reply' })).toBeVisible();
+                    await expect(message.locator('.mewmory-record').filter({ hasText: source })).toHaveCount(1);
+                    await expect(message.locator('.mewmory-record').filter({ hasText: promise })).toHaveCount(mixed ? 1 : 0);
+                }
+            } finally {
+                const latest = (await post('/api/mewmory/config/get')).config;
+                await post('/api/mewmory/config/save', { config: { ...original, revision: latest.revision } });
+            }
+        });
+    });
+}
+
 for (const historyCatchUp of ['reply', 'wait']) {
     test(`M151 ${historyCatchUp} sends the original passage while review repair is held`, async ({ page }) => {
         await page.setViewportSize({ width: 1280, height: 900 });

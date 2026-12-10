@@ -3416,6 +3416,37 @@ test('punctuation-only commitment cues do not force recall while non-Latin words
     assert.deepEqual(forcedMatches(state, documents, '雨', Infinity).map(document => document.id), ['commitment:rain']);
 });
 
+test('recall distinguishes a matching active promise from memories included by a pin', async t => {
+    const { directories } = disk(t, [{ name: 'Mara', mes: 'The hall is quiet.', send_date: 'one' }]);
+    saveConfig(directories, { ...defaultConfig(), writerTokenizer: 'cl100k_base' });
+    await loadCurrentState(directories, locator);
+    mutateState(directories, locator, state => {
+        state.enabled = true;
+        const records = [
+            { id: 'keepsake', kind: 'event', pinned: true },
+            { id: 'letter', kind: 'commitment' },
+            { id: 'map', kind: 'commitment', pinned: true },
+            { id: 'lantern', kind: 'commitment', pinned: true, triggerTerms: [] },
+            { id: 'compass', kind: 'commitment', pinned: true, status: 'resolved' },
+            { id: 'book', kind: 'commitment', pinned: true, status: 'uncertain' },
+            { id: 'hidden', kind: 'commitment', pinned: true, excluded: true },
+        ];
+        for (const record of records) {
+            putRecord(state, validateRecord(state, { text: record.id, refs: [state.timeline[0]], triggerTerms: ['brass bell'], ...record }));
+        }
+    });
+    const inspect = async query => (await recall(directories, locator, { query, local: true }, { scheduleBackground: false })).inspection;
+    const ordinary = await inspect('');
+    const pins = ['keepsake', 'map', 'lantern', 'compass', 'book'];
+    assert.deepEqual(ordinary.forcedIds, pins);
+    assert.deepEqual(ordinary.cuePromiseIds, []);
+    const mixed = await inspect('The BRASS bell is ringing.');
+    assert.deepEqual(mixed.forcedIds, ['keepsake', 'letter', 'map', 'lantern', 'compass', 'book']);
+    assert.deepEqual(mixed.cuePromiseIds, ['letter', 'map']);
+    for (const id of mixed.forcedIds) assert.ok(mixed.retrieval.selected.includes(id));
+    assert.ok(!mixed.retrieval.selected.includes('hidden'));
+});
+
 test('archive filters apply before pagination and retain a separate unfiltered record count', () => {
     const state = base();
     for (let index = 0; index < 81; index++) event(state, { id: 'event:page-' + index, status: index === 0 ? 'background' : 'active' });
