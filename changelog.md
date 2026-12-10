@@ -142,6 +142,7 @@
 - PR #1187 (2026-12-09) `feat(quick-image-gen): let the AI generate images with a function tool`
 - PR #1188 (2026-12-09) `fix(quick-image-gen): cap Nanobanana reference images at 14`
 - PR #1189 (2026-12-10) `fix(mewmory): keep cited NPC details and close fulfilled promises`
+- PR #1191 (2026-12-10) `test(story): fix the Story Mode checks failing in the nightly`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
