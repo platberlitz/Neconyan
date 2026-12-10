@@ -95,6 +95,7 @@ test.describe('frontend performance smoke', () => {
         // 1.6.2 moves shared helpers out of the core files into their own small modules: display names,
         // chat open requests, JSON reads, sprite folders, loaded images, lorebook toolbar seats, caption text
         // and localization formatting, each imported statically by a module that already loaded at startup (1058 files).
+        // Story Mode now keeps only its entry chrome at startup and loads its writing tools on first use.
         expect(snapshot.assetCount).toBeLessThan(1080);
         expect(snapshot.optionalSpeechRequests).toBe(0);
         expect(snapshot.extensionPrefetches).toBe(0);
@@ -112,6 +113,12 @@ test.describe('frontend performance smoke', () => {
         expect(startupResourceNames.some(name => name.includes('/Neconyan-Prompting-Lab/src/ui/cases-tab.js'))).toBe(false);
         for (const helper of ['neconyan-assistant-review', 'neconyan-character-draft', 'neconyan-character-create']) {
             expect(startupResourceNames.some(name => new URL(name).pathname.includes(`/scripts/${helper}`)), `${helper} loads only when its tool is used`).toBe(false);
+        }
+        // Story Mode's entry (mode button, settings drawer shell, /story) is at startup; the writing tools are not.
+        expect(startupResourceNames.some(name => name.includes('/Neconyan-Story-Mode/index.js'))).toBe(true);
+        expect(startupResourceNames.some(name => name.includes('/Neconyan-Story-Mode/src/shell.js'))).toBe(true);
+        for (const lazy of ['/Neconyan-Story-Mode/src/main.js', '/Neconyan-Story-Mode/src/api.js', '/Neconyan-Story-Mode/workshop.css']) {
+            expect(startupResourceNames.some(name => name.includes(lazy)), `${lazy} loads only when Story Mode is used`).toBe(false);
         }
 
         const activeTabSelector = [
@@ -163,5 +170,20 @@ test.describe('frontend performance smoke', () => {
         await expect(botSearcherDialog).toBeHidden();
         expect(await page.evaluate(() => globalThis.performance.getEntriesByType('resource')
             .filter(entry => entry.name.includes('/Neconyan-BotSearcher/client/browser.js')).length)).toBe(1);
+
+        // First-use Story Mode through its settings page: the writing tools load once and fill the drawer.
+        await page.evaluate(() => globalThis.NeconyanShell.openTab('right', 'extensions'));
+        await page.locator('[data-extensions-scope="built-in"]').click();
+        await page.locator('.sb-extensions-tool').filter({ hasText: 'Story Mode' }).click();
+        const storyDrawer = page.locator('.neconyan-included-tool-content #sbstory-settings');
+        await expect(storyDrawer).toContainText('Story Mode in this chat');
+        expect(await page.evaluate(() => globalThis.performance.getEntriesByType('resource')
+            .some(entry => entry.name.includes('/Neconyan-Story-Mode/src/main.js')))).toBe(true);
+        await page.evaluate(() => globalThis.NeconyanShell.openTab('right', 'extensions'));
+        await page.locator('[data-extensions-scope="built-in"]').click();
+        await page.locator('.sb-extensions-tool').filter({ hasText: 'Story Mode' }).click();
+        await expect(storyDrawer).toContainText('Story Mode in this chat');
+        expect(await page.evaluate(() => globalThis.performance.getEntriesByType('resource')
+            .filter(entry => entry.name.includes('/Neconyan-Story-Mode/src/main.js')).length)).toBe(1);
     });
 });

@@ -247,7 +247,8 @@ describe('Story Studio Codex entries', () => {
 
 describe('Story Studio Codex wiring', () => {
     const codex = source('src/codex.js');
-    const index = source('index.js');
+    // The entry loads the writing tools on first use, so the wiring lives in the tools module.
+    const tools = source('src/main.js');
     const css = source('style.css');
 
     it('registers the Codex panel and draws Memory inside the Librarian', () => {
@@ -256,8 +257,8 @@ describe('Story Studio Codex wiring', () => {
         expect(codex).toContain('export function renderMemoryPanel(container)');
         const wiring = source('src/studio-wiring.js');
         expect(wiring).toContain('renderMemory: container => codex.renderMemoryPanel(container)');
-        expect(index).toContain('codex.mount()');
-        expect(index).toContain('wiring.installStudioWiring({ getWorkshop })');
+        expect(tools).toContain('codex.mount()');
+        expect(tools).toContain('wiring.installStudioWiring({ getWorkshop })');
     });
 
     it('marks a redrawn passage again without waiting for the next data refresh', () => {

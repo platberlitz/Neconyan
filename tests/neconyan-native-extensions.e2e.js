@@ -79,6 +79,9 @@ async function mockNativeSettings(page, { tone = 'dark', resetTerminal = false, 
 }
 
 async function dismissStoryHint(page) {
+    // Story Mode loads its writing tools the first time it presents a chat, and shows this hint once they
+    // are in, so wait for that before looking.
+    await page.evaluate(() => window.NeconyanModeLifecycle?.story?.settled?.());
     const hint = page.locator('#toast-container .toast-info').filter({ hasText: 'Tap a paragraph to edit, or Tab to its Edit button.' });
     if (await hint.count()) {
         await hint.click();
