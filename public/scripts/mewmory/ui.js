@@ -448,9 +448,10 @@ function renderRecord(record, root, { editable = true, selectable = false, onTic
     }
     if (editable) {
         const actions = node('div', 'mewmory-actions');
+        const promise = record.kind === 'commitment';
         const corrections = [
             ['', 'Correct this memory…'], ['suspicion', 'Only a suspicion'], ['unsupported', 'Not supported by the story'],
-            ['resolved', 'Resolved'], ['background', 'Keep in the background'], ['active', 'Active again'],
+            ['resolved', promise ? 'Mark as kept' : 'Resolved'], ['background', promise ? 'Set aside' : 'Keep in the background'], ['active', 'Active again'],
             ['pin', record.pinned ? 'Unpin' : 'Pin for this scene'], ['exclude', record.excluded ? 'Use in replies again' : 'Stop using in replies'],
         ];
         if (['knowledge', 'interview', 'overview'].includes(record.kind)) corrections.splice(2, 0, ['never_learned', 'This character never learned this']);
@@ -1168,6 +1169,10 @@ function renderStory(root) {
     else if (data.promises.total > data.promises.promises.length) {
         promises.append(node('p', 'mewmory-caption', 'Showing ' + data.promises.promises.length + ' of ' + data.promises.total + '.'));
     }
+    if (data.promises.total) promises.append(button('Review all open promises', () => {
+        clearArchiveFilters(); ui.query = ''; ui.matches = null; ui.searchReport = null;
+        ui.kind = 'commitment'; ui.state = 'open'; void switchTab('archive');
+    }));
     root.append(promises);
     renderMap(root, data.map);
     renderConflicts(root);
@@ -1425,7 +1430,7 @@ function renderArchive(root) {
             ['pinned', 'Pinned'], ['edited', 'Edited by you'], ['excluded', 'Left out of replies by you'], ['unused', 'Not used in replies']] }),
         field('Importance', ui.importance, value => { ui.importance = value; reload(); }, { key: 'archive-importance',
             options: [['', 'Any importance'], ['high', 'High'], ['medium', 'Medium'], ['low', 'Low']] }),
-        field('Status', ui.state, value => { ui.state = value; reload(); }, { key: 'archive-status', options: [['', 'Any status'], ['active', 'Active'],
+        field('Status', ui.state, value => { ui.state = value; reload(); }, { key: 'archive-status', options: [['', 'Any status'], ['open', 'Open'], ['active', 'Active'],
             ['background', 'Background'], ['resolved', 'Resolved'], ['uncertain', translate('Uncertain', 'scoped.mewmory.badge_uncertain', { fallbackKey: 'Uncertain' }), true],
             ['invalidated', translate('Retired', 'scoped.mewmory.filter_retired', { fallbackKey: 'Retired' }), true]] }),
         range('From message', 'from', 'archive-from'), range('To message', 'to', 'archive-to'));
