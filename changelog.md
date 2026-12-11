@@ -78,6 +78,7 @@
 - **Catelier** is now translated in all 17 languages, including its descriptions, error messages and the **Cast** editor. A dozen English texts are clearer too: Catelier no longer says "publish" when it means saving a character to your own library.
 - Neconyan starts lighter because **Story Mode** now loads its writing tools the first time you open it or its settings page instead of on every start, and loads them at start again on a device that has used it; the first **Story Mode** chat you open on a new device shows the plain chat for a moment before the manuscript appears, and its settings show up in the settings search once they have loaded. Dragging a Companion to a new place in the **Companions** panel no longer lets go of the grip when the panel refreshes mid-drag.
 - **Catelier** now has a translated name in all 17 languages, like Mewmory and Purrks. Look for **Miautelier** in German, **Gataller** in Spanish and **ニャトリエ** in Japanese.
+- Trope Guard has one small **Add a trope** box per list, so adding a trope takes one line instead of editing a multi-line list, and **Quick add to** starts collapsed and stays open or closed for the session
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -169,6 +170,7 @@
 - PR #1203 (2026-12-11) `fix(catelier): translate Catelier in 17 languages`
 - PR #1204 (2026-12-11) `fix(catelier): give Catelier a translated name in 17 languages`
 - PR #1205 (2026-12-11) `test(e2e): skip scoped settings reads in settings/get mocks`
+- PR #1206 (2026-12-11) `feat(agents): collapse Trope Guard quick add and simplify trope input`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
