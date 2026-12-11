@@ -168,6 +168,7 @@
 - PR #1202 (2026-12-10) `feat(conversation): send reply line breaks as separate messages`
 - PR #1203 (2026-12-11) `fix(catelier): translate Catelier in 17 languages`
 - PR #1204 (2026-12-11) `fix(catelier): give Catelier a translated name in 17 languages`
+- PR #1205 (2026-12-11) `test(e2e): skip scoped settings reads in settings/get mocks`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
