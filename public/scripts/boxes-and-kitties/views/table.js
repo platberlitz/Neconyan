@@ -209,7 +209,6 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     function makeFaceImage(url) {
         const image = h('img', { class: 'bk-gm-face', alt: '', decoding: 'async', draggable: 'false', hidden: true });
         if (currentPerf === 'lite') {
-            image.loading = 'lazy';
             image.fetchPriority = 'low';
         }
         setImageSource(image, url);
@@ -217,7 +216,6 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
     const crestDisc = h('span', { class: 'bk-crest-disc', dataset: { bkPortrait: 'false', bkFrame: gm.frame === 'portrait' ? 'portrait' : 'sprite' } }, [fallbackCrestIcon()]);
     function preloadAllSprites() {
-        if (imagePreloadStrategy(currentPerf) !== 'eager') return;
         const activeSprites = view.frozen?.gm?.sprites || gm.sprites;
         for (const url of distinctSprites(activeSprites)) {
             if (faces.has(url)) continue;
@@ -735,7 +733,6 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const activeSprites = view.frozen?.gm?.sprites || gm.sprites;
         const expression = expressionFor(view);
         const shown = spriteFor(activeSprites, expression);
-        const strategy = imagePreloadStrategy(currentPerf);
         if (shown && !faces.has(shown)) {
             if (faces.size === 0) clear(crestDisc);
             const image = makeFaceImage(shown);
@@ -743,14 +740,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             crestDisc.append(image);
             crestDisc.dataset.bkPortrait = 'true';
         }
-        for (const [url, image] of [...faces.entries()]) {
-            const active = url === shown;
-            image.hidden = !active;
-            if (!active && strategy === 'active-only') {
-                image.removeAttribute('src');
-                image.remove();
-                faces.delete(url);
-            }
+        for (const [url, image] of faces) {
+            image.hidden = url !== shown;
         }
         if (faces.size === 0) {
             clear(crestDisc);
@@ -792,9 +783,12 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const lite = currentPerf === 'lite';
         stageBg.loading = lite ? 'lazy' : 'eager';
         stageBg.fetchPriority = lite ? 'low' : 'auto';
-        if (lite) {
+        for (const image of faces.values()) {
+            image.fetchPriority = lite ? 'low' : 'auto';
+        }
+        if (lite && imagePreloadStrategy(currentPerf) === 'active-only') {
             releaseCache({ aggressive: false });
-        } else if (imagePreloadStrategy(currentPerf) === 'eager') {
+        } else {
             preloadAllSprites();
         }
         renderGm();

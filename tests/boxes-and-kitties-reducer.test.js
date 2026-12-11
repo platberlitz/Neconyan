@@ -216,7 +216,7 @@ describe('Boxes & Kitties reducer', () => {
         expect(afterAdvanceEffects.sheet.health.now).toBe(9);
 
         expect(at('asset.assigned').assets).toEqual({ cover: { id: 'art-1' } });
-        expect(at('table.changed').table).toEqual({ voice: 'calm', art: null });
+        expect(at('table.changed').table).toEqual({ voice: 'calm', art: null, customPrompt: '' });
 
         const ending = at('ending.triggered');
         expect(ending.status).toBe('ending');

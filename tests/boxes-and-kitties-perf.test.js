@@ -213,10 +213,11 @@ describe('Boxes & Kitties performance tiers & memory hooks (M5.1)', () => {
         expect(imagePreloadStrategy('rich')).toBe('eager');
     });
 
-    test('autoPerf resolves Lite for low-memory, reduced motion, or <= 4 GiB RAM; Balanced on touch phones; Rich on capable desktops', () => {
+    test('autoPerf resolves Lite for low-memory, reduced motion, or <= 2 GiB RAM; Balanced on touch phones; Rich on capable desktops', () => {
         expect(autoPerf({ lowMemory: true, deviceMemory: 16, cores: 16 })).toBe('lite');
         expect(autoPerf({ reducedMotion: true, deviceMemory: 16, cores: 16 })).toBe('lite');
-        expect(autoPerf({ deviceMemory: 4, cores: 8 })).toBe('lite');
+        expect(autoPerf({ deviceMemory: 2, cores: 8 })).toBe('lite');
+        expect(autoPerf({ touch: true, narrow: true, deviceMemory: 4, cores: 6 })).toBe('balanced');
         expect(autoPerf({ touch: true, narrow: true, deviceMemory: 8, cores: 8 })).toBe('balanced');
         expect(autoPerf({ deviceMemory: 8, cores: 8 })).toBe('rich');
         expect(autoPerf({ deviceMemory: 6, cores: 4 })).toBe('balanced');

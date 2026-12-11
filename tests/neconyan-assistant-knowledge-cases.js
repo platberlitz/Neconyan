@@ -924,4 +924,12 @@ export const refreshedKnowledgeCases = [
     ['Where do Relationship Tracker portraits come from on a duo card?', 'characters.cast', 'come from its solo card, never from the cast card'],
     ['Why did a character reply in Conversation arrive as several separate messages?', 'conversation.composer', 'one for each line of its text'],
     ['Does a code block in a Conversation reply get split across messages?', 'conversation.composer', 'stays whole in one message'],
+    ['Who are the built-in Game Masters in Boxes & Kitties and can I use a custom card?', 'bk.overview', 'Built-in Game Masters are Beau and Bella'],
+    ['How does Cosy Mystery handle zero health compared to permadeath in Boxes & Kitties?', 'bk.overview', 'non-lethal broken ending that still locks the archive permanently'],
+    ['Can Add a spoken line change my dice roll or give me a free action in Boxes & Kitties?', 'bk.play-combat', 'spoken dialogue never changes dice, odds or effects'],
+    ['How do Compile my powers and Party work in Boxes & Kitties battles?', 'bk.play-combat', 'Compile my powers turns freeform abilities into balanced server-checked moves'],
+    ['How do I install Art Packs or make custom portraits in Boxes & Kitties?', 'bk.lore-web-art', 'Sprite & Background Studio uses Quick Image Gen'],
+    ['Can I attach Lorebooks or Web Search to a Boxes & Kitties campaign?', 'bk.lore-web-art', 'Lorebooks (optional)'],
+    ['Can Custom narrator notes override Immutable hard rules in Boxes & Kitties?', 'bk.studio-prompts-perf', 'lower-priority tone and pacing guidance before Begin or during play without altering frozen rules'],
+    ['What do Auto, Lite, Balanced and Rich do in Boxes & Kitties Device performance?', 'bk.studio-prompts-perf', 'Auto follows Low-memory mode and Reduced Motion'],
 ];

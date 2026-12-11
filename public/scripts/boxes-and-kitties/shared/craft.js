@@ -43,7 +43,7 @@ export function autoPerf({
     if (lowMemory || reducedMotion) {
         return 'lite';
     }
-    if (deviceMemory > 0 && deviceMemory <= 4) {
+    if (deviceMemory > 0 && deviceMemory <= 2) {
         return 'lite';
     }
     if (touch && narrow) {
