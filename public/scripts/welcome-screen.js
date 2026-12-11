@@ -730,10 +730,17 @@ function setWelcomePanelMode(root, mode, { persist = true } = {}) {
     }
 
     const safeMode = isWelcomePanelMode(mode) ? mode : WELCOME_PANEL_MODES.full;
+    const changed = root.dataset.homePanelMode !== safeMode;
 
     root.dataset.homePanelMode = safeMode;
     root.classList.toggle('welcomePanel--compact', safeMode === WELCOME_PANEL_MODES.compact);
     root.classList.toggle('welcomePanel--listOnly', safeMode === WELCOME_PANEL_MODES.list);
+
+    // Full Home keeps its layout bar below the hero, so the reader scrolls down to reach it. List Home is
+    // shorter and hides the hero, so without this the old offset carries over and starts it part-way down.
+    if (changed) {
+        root.closest('#neconyan-home-host')?.scrollTo({ top: 0 });
+    }
 
     root.querySelectorAll('[data-welcome-panel-mode-target]').forEach((button) => {
         const isActive = button.getAttribute('data-welcome-panel-mode-target') === safeMode;
