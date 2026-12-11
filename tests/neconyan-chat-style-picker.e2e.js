@@ -1,20 +1,17 @@
 /* global document, window, getComputedStyle */
 import { expect, test } from '@playwright/test';
-import { isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
+import { isolateSettingsSaves } from './chat-scroll-regression-helpers.js';
 import { IPHONE_SAFARI_CONTEXT, installIPhoneSafari, applyIOSOnlyCss } from './ios-safari-emulation.js';
 
 test.describe.configure({ mode: 'serial' });
 test.setTimeout(120000);
 
 async function prepare(page) {
-    await page.route('**/api/settings/get', async route => {
-        if (isScopedSettingsRead(route.request())) return route.continue();
-        const response = await route.fetch();
-        const data = await response.json();
-        const settings = typeof data.settings === 'string' ? JSON.parse(data.settings) : {};
+    // Keep picker selections, themes, accents, and shell previews in memory so they
+    // never leak onto the shared preview account across tests or files.
+    await isolateSettingsSaves(page, settings => {
         settings.firstRun = false;
         settings.accountStorage = { ...settings.accountStorage, 'NeconyanTutorialStatus.v1': 'skipped' };
-        return route.fulfill({ response, json: { ...data, settings: JSON.stringify(settings) } });
     });
 }
 
@@ -25,19 +22,6 @@ async function openPicker(page) {
     if (!await page.locator('#nn-chat-style-gallery').isVisible()) {
         await page.locator('#sb-avatar-chat-styles-drawer > .inline-drawer-header').click();
     }
-}
-
-// These cases share the preview account, so a case that walks every Shell Style must put the
-// baseline back or later suites inherit its control styling (Sunken Reef's pill shadows, for one).
-async function restoreBaselineShell(page) {
-    // This is account cleanup: wait for the acknowledged write rather than an
-    // incidental debounce, which later shell changes can replace or cancel.
-    expect(await page.evaluate(async () => {
-        window.NeconyanShell.applyTheme('calico');
-        const core = await import('/script.js');
-        return core.saveSettings(0, { returnResult: true });
-    })).toBe(true);
-    await expect(page.locator('html')).toHaveAttribute('data-sb-theme', 'calico');
 }
 
 const card = (page, value) => page.locator(`.nn-chat-style-card[data-chat-style="${value}"]`);
@@ -201,11 +185,7 @@ for (const width of [393, 1280]) {
                 }
             }
         } finally {
-            try {
-                await restoreBaselineShell(page);
-            } finally {
-                await context.close();
-            }
+            await context.close();
         }
     });
 }
