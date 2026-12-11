@@ -262,16 +262,69 @@ for (const width of [320, 1280]) {
             await more.press('Space');
             await expect(page.locator('#chat .mes[mesid] .extraMesButtons.visible')).toBeVisible();
             await expect(more).toHaveAttribute('aria-expanded', 'true');
-            const clippedActions = await page.locator('#chat .mes[mesid]').last().evaluate(message => {
+            // Every label stays inside its own control and inside the space its menu has. A menu
+            // taller than the chat area (a 320px phone with every bundled tool) is clamped and
+            // scrolls inside itself, so each of its rows is scrolled into view and judged against
+            // the menu's own box. Everything outside that menu (the short row above the text)
+            // keeps its place in the message. Only the menu scrolls here: the chat keeps its position.
+            const actionLabels = await page.locator('#chat .mes[mesid]').last().evaluate(message => {
                 const card = message.getBoundingClientRect();
-                return [...message.querySelectorAll('.neconyan-action-label')].filter(label => label.getClientRects().length).filter(label => {
-                    const rect = label.getBoundingClientRect();
-                    const control = label.parentElement.getBoundingClientRect();
-                    return rect.left < control.left - 1 || rect.right > control.right + 1 || rect.bottom > control.bottom + 1
-                        || rect.left < card.left - 1 || rect.right > card.right + 1 || rect.bottom > card.bottom + 1;
-                }).map(label => label.textContent);
+                const menu = message.querySelector('.extraMesButtons');
+                const clamped = menu.classList.contains('neconyan-menu-clamped');
+                const menuScrollTop = menu.scrollTop;
+                const outsideOwnControl = [];
+                const outsideCard = [];
+                const outsideMenu = [];
+                for (const label of [...message.querySelectorAll('.neconyan-action-label')].filter(label => label.getClientRects().length)) {
+                    const control = label.parentElement;
+                    const box = control.getBoundingClientRect();
+                    let rect = label.getBoundingClientRect();
+                    if (rect.left < box.left - 1 || rect.right > box.right + 1 || rect.bottom > box.bottom + 1) {
+                        outsideOwnControl.push(label.textContent);
+                    }
+
+                    if (!clamped || !menu.contains(label)) {
+                        if (rect.left < card.left - 1 || rect.right > card.right + 1 || rect.bottom > card.bottom + 1) {
+                            outsideCard.push(label.textContent);
+                        }
+                        continue;
+                    }
+
+                    const menuBox = menu.getBoundingClientRect();
+                    const portTop = menuBox.top + menu.clientTop;
+                    const portBottom = portTop + menu.clientHeight;
+                    // The smallest scroll of the menu that shows the whole control.
+                    if (box.bottom > portBottom) menu.scrollTop += box.bottom - portBottom;
+                    else if (box.top < portTop) menu.scrollTop -= portTop - box.top;
+                    rect = label.getBoundingClientRect();
+                    const portLeft = menuBox.left + menu.clientLeft;
+                    const portRight = portLeft + menu.clientWidth;
+                    if (rect.left < portLeft - 1 || rect.right > portRight + 1 || rect.top < portTop - 1 || rect.bottom > portBottom + 1) {
+                        outsideMenu.push(label.textContent);
+                    }
+                }
+                const menuStyle = window.getComputedStyle(menu);
+                const result = {
+                    clamped,
+                    overflowY: menuStyle.overflowY,
+                    maxHeight: menuStyle.maxHeight,
+                    // The app leaves MESSAGE_MENU_EDGE_INSET_PX (8) free above and below a clamped menu.
+                    chatHeight: document.getElementById('chat')?.clientHeight ?? 0,
+                    outsideOwnControl,
+                    outsideCard,
+                    outsideMenu,
+                };
+                menu.scrollTop = menuScrollTop;
+                return result;
             });
-            expect(clippedActions).toEqual([]);
+            expect(actionLabels.outsideOwnControl).toEqual([]);
+            expect(actionLabels.outsideCard).toEqual([]);
+            expect(actionLabels.outsideMenu).toEqual([]);
+            if (width === 320) {
+                expect(actionLabels.clamped).toBe(true);
+                expect(actionLabels.overflowY).toBe('auto');
+                expect(actionLabels.maxHeight).toBe(`${Math.floor(actionLabels.chatHeight - 16)}px`);
+            }
 
             // Expanded actions sit in one aligned grid: every control on the same row shares its
             // top edge and height, so the columns read as rows instead of a staggered list.

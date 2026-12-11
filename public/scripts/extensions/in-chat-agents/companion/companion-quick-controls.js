@@ -3,7 +3,7 @@ import { formatInterfaceCount, formatLocaleSlots } from '../../../localization-f
 import { escapeHtml } from '../../../utils.js';
 import { getAgents, getCompanionConfig, isCompanionAgent, isCompanionPromptExcluded, setCompanionPromptExcluded } from '../agent-store.js';
 import { getCompanionReferenceIds } from './companion-shared.js';
-import { bindPromptHelp, buildPromptHelpHtml, getPromptExclusionFollowUp, getPromptHelpText } from './prompt-help.js';
+import { bindPromptHelp, buildPromptHelpHtml, getPromptExclusionFollowUp, getPromptHelpText, promptHelpId } from './prompt-help.js';
 
 export function getCompanionHistoryPromptLabel(category) {
     return category === 'tracker' ? translate('Include tracker history in the prompt') : translate('Include note history in the prompt');
@@ -31,11 +31,6 @@ export function prepareCompanionHistoryCount(input, all, latest) {
 
 export function getCompanionPromptExclusionHelp(agent) {
     return getPromptExclusionFollowUp(agent);
-}
-
-/** One help button beside a quick-control line. */
-function promptHelp(agent, key, label, options) {
-    return buildPromptHelpHtml({ label: translate(label), text: getPromptHelpText(key, agent, options) });
 }
 
 /** Link lists a companion card can change in place, in the order they are shown. */
@@ -299,6 +294,12 @@ export function buildCompanionQuickControlsHtml(agent, { scope = 'card', enabled
     const config = getCompanionConfig(agent);
     const companions = getOtherCompanions(agent);
     const id = escapeHtml(agent.id);
+    // The help ids carry the surface and the agent, so a redraw draws the same ids (see promptHelpId).
+    const promptHelp = (key, label, options) => buildPromptHelpHtml({
+        label: translate(label),
+        text: getPromptHelpText(key, agent, options),
+        id: promptHelpId(scope, agent.id, key),
+    });
     if (scope === 'card' && enabled === false) {
         const pausedSummary = describePausedCompanionSummary(agent, companions);
         return `
@@ -323,7 +324,7 @@ export function buildCompanionQuickControlsHtml(agent, { scope = 'card', enabled
                             <span>Block depth</span>
                             <input type="number" class="text_pole" min="0" max="99" step="1" inputmode="numeric" placeholder="${escapeHtml(translate('Auto'))}" value="${insertDepth}" data-quick-insert-depth${disabled}>
                         </label>
-                        ${promptHelp(agent, 'insertDepth', 'Block depth')}
+                        ${promptHelp('insertDepth', 'Block depth')}
                     </span>`
         : '';
     const feedback = config.feedback;
@@ -336,9 +337,9 @@ export function buildCompanionQuickControlsHtml(agent, { scope = 'card', enabled
                             <input type="checkbox" data-quick-exclude${excluded ? ' checked' : ''}>
                             <span>Keep this companion out of the chat prompt</span>
                         </label>
-                        ${promptHelp(agent, 'exclude', 'Keep this companion out of the chat prompt')}
+                        ${promptHelp('exclude', 'Keep this companion out of the chat prompt')}
                     </span>
-                    ${excluded ? `<span class="ica--prompt-line"><small>Kept out of the chat prompt</small>${promptHelp(agent, 'paused', 'Kept out of the chat prompt')}</span>` : ''}
+                    ${excluded ? `<span class="ica--prompt-line"><small>Kept out of the chat prompt</small>${promptHelp('paused', 'Kept out of the chat prompt')}</span>` : ''}
                 </div>
                 <div class="ica--companion-quick-history">
                     <span class="ica--prompt-line">
@@ -346,7 +347,7 @@ export function buildCompanionQuickControlsHtml(agent, { scope = 'card', enabled
                             <input type="checkbox" data-quick-keep${config.includeInChatHistory ? ' checked' : ''}${disabled}>
                             <span data-i18n-ignore>${escapeHtml(historyLabel)}</span>
                         </label>
-                        ${promptHelp(agent, 'history', historyLabel)}
+                        ${promptHelp('history', historyLabel)}
                     </span>
                     <span class="ica--prompt-line">
                         <label class="ica--companion-quick-depth">
@@ -354,7 +355,7 @@ export function buildCompanionQuickControlsHtml(agent, { scope = 'card', enabled
                             ${depth ? '<span aria-hidden="true">Latest</span>' : ''}
                             <input type="number" class="text_pole" min="1" step="1" inputmode="numeric" placeholder="${escapeHtml(translate('All'))}" value="${depth}" data-quick-depth${disabled}>
                         </label>
-                        ${promptHelp(agent, 'historyCount', 'History count', { compact: true })}
+                        ${promptHelp('historyCount', 'History count', { compact: true })}
                     </span>
                     ${insertDepthHtml}
                 </div>
@@ -364,14 +365,14 @@ export function buildCompanionQuickControlsHtml(agent, { scope = 'card', enabled
                             <input type="checkbox" data-quick-feedback${feedback?.enabled ? ' checked' : ''}${disabled}>
                             <span>Include current notes in the prompt</span>
                         </label>
-                        ${promptHelp(agent, 'feedback', 'Include current notes in the prompt')}
+                        ${promptHelp('feedback', 'Include current notes in the prompt')}
                     </span>
                     <span class="ica--prompt-line">
                         <label class="ica--companion-quick-depth">
                             <span>Recent notes to include</span>
                             <input type="number" class="text_pole" min="1" max="10" step="1" required inputmode="numeric" value="${feedback?.depth ?? 1}" data-quick-feedback-depth${disabled}>
                         </label>
-                        ${promptHelp(agent, 'feedbackDepth', 'Recent notes to include')}
+                        ${promptHelp('feedbackDepth', 'Recent notes to include')}
                     </span>
                 </div>`;
     const promptSettings = scope === 'panel'

@@ -153,10 +153,12 @@ describe('Story Studio wiring contract', () => {
         ]) {
             expect(wiring).toContain(needle);
         }
-        const index = read('index.js');
-        expect(index).toContain('import * as wiring from \'./src/studio-wiring.js\';');
-        expect(index).toContain('wiring.installStudioWiring({ getWorkshop });');
-        expect(index).toContain('wiring.stopStudioWiring();');
-        expect(index).toContain('wiring.studioChatChanged();');
+        // The entry loads the writing tools on first use, so the wiring lives in the tools module.
+        const tools = read('src/main.js');
+        expect(tools).toContain('import * as wiring from \'./studio-wiring.js\';');
+        expect(tools).toContain('wiring.installStudioWiring({ getWorkshop });');
+        expect(tools).toContain('wiring.stopStudioWiring();');
+        expect(tools).toContain('wiring.studioChatChanged();');
+        expect(read('index.js')).toContain('import(\'./src/main.js\')');
     });
 });

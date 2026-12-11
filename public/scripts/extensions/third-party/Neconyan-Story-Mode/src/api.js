@@ -25,6 +25,7 @@ import {
     textRevision,
 } from './core.js';
 import { assertCurrentSource, captureSource, sourceIsCurrent } from './state-contract.js';
+import { registerStoryCommand } from './shell.js';
 import { confirmedRoleplayChat } from '../../../../roleplay-save-chain.js';
 import { rewriteControlEvidence } from '../../../../story-rewrite-evidence.js';
 import { canGroupMemberSee, readGroupSceneRules } from '../../../../group-chat-visibility.js';
@@ -2339,31 +2340,7 @@ export async function undoSelectionEdit() {
 
 // ---------------------------------------------------------------- slash command
 
-let commandsRegistered = false;
-
 export function registerCommands({ onToggle }) {
-    if (commandsRegistered) {
-        return true;
-    }
-    const context = ctx();
-    const { SlashCommandParser, SlashCommand, SlashCommandArgument, ARGUMENT_TYPE } = context;
-    if (!SlashCommandParser || !SlashCommand || !SlashCommandArgument) {
-        return false;
-    }
-    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
-        name: 'story',
-        callback: (_named, unnamed) => onToggle(String(unnamed ?? '')),
-        returns: 'on or off',
-        unnamedArgumentList: [
-            SlashCommandArgument.fromProps({
-                description: 'on, off or toggle',
-                typeList: [ARGUMENT_TYPE?.STRING ?? 'string'],
-                isRequired: false,
-                enumList: ['on', 'off', 'toggle'],
-            }),
-        ],
-        helpString: 'Turns Story Mode on or off for the current chat. With no argument it toggles.',
-    }));
-    commandsRegistered = true;
-    return true;
+    // index.js registers /story at startup; this only hands it the loaded module's handler.
+    return registerStoryCommand({ onToggle });
 }
