@@ -84,6 +84,12 @@ export function assertWritableCampaign(root, id) {
     if (!exists(live)) {
         throw new StoreError(404, 'not_found', 'That campaign does not exist.');
     }
+    if (exists(path.join(live, 'campaign.json'))) {
+        const loaded = loadCampaign(root, id);
+        if (loaded.state?.status && loaded.state.status !== 'active') {
+            throw new StoreError(409, 'campaign_archived', 'Archived campaigns are read-only and cannot change artwork.');
+        }
+    }
     return live;
 }
 
