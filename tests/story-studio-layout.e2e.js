@@ -97,6 +97,22 @@ function expectMatchingBoxes(actual, expected) {
     }
 }
 
+// Twelve recent chats make List Home taller than the screen on a phone and a desktop, as on a long-lived account.
+async function mockTwelveRecentChats(page) {
+    const avatar = await page.evaluate(() => window.SillyTavern.getContext().characters.find(character =>
+        /^miso-/.test(character?.data?.extensions?.neconyan_assistant?.id ?? ''))?.avatar);
+    expect(avatar).toBeTruthy();
+    const recents = Array.from({ length: 12 }, (_, index) => ({
+        avatar, file_name: `Home scroll ${index + 1}.jsonl`, chat_items: 2, file_size: '1 KB', mes: 'Home scroll fixture',
+        last_mes: new Date(Date.UTC(2026, 11, 11, 12, index)).toISOString(),
+    }));
+    await page.route('**/api/chats/recent', route => route.fulfill({ json: recents }));
+}
+
+const scrollTop = host => host.evaluate(node => node.scrollTop);
+// Pressing a control the way the viewport allows. Playwright scrolls it into view first, as a reader would reach it.
+const press = (phone, control) => phone ? control.tap() : control.click();
+
 const layout = page => page.evaluate(() => window.localStorage.getItem('sbstory-studio-layout'));
 const chatContents = page => page.evaluate(() => window.SillyTavern.getContext().chat.map(message => message.mes));
 const alternateViewport = phone => phone ? { width: 1280, height: 900 } : { width: 850, height: 850 };
@@ -520,6 +536,28 @@ for (const width of [393, 1280]) {
             expect(viaRoleplay.paint).toEqual(ordinary.paint);
         });
 
+        test('starts List Home at its top after leaving Full Home', async ({ page }) => {
+            await openNavigationChat(page);
+            await mockTwelveRecentChats(page);
+            const host = page.locator(home);
+            const list = page.locator(home + ' [data-welcome-panel-mode-target="list"]');
+            const full = page.locator(home + ' [data-welcome-panel-mode-target="full"]');
+            const bar = page.locator(home + ' .neconyan-home-layout-bar');
+            await navigateRail(page, 'home');
+            await expect(page.locator('#welcome-recent-chat-list .recentChat')).toHaveCount(12);
+            if (await full.getAttribute('aria-pressed') !== 'true') await press(phone, full);
+            await expect(full).toHaveAttribute('aria-pressed', 'true');
+
+            // Full Home keeps its layout bar below the hero, so reaching the bar scrolls the hero out of view.
+            await bar.scrollIntoViewIfNeeded();
+            expect(await scrollTop(host), 'Full Home is scrolled to its layout bar').toBeGreaterThan(0);
+            await press(phone, list);
+            await expect(list).toHaveAttribute('aria-pressed', 'true');
+            expect(await scrollTop(host), 'List Home starts at its top').toBe(0);
+            const recentBox = await page.locator('#welcome-recent-chat-list').boundingBox();
+            expect(recentBox.y, 'the recent chats are not scrolled out of view').toBeGreaterThanOrEqual((await host.boundingBox()).y - 1);
+        });
+
         test('keeps tools in reach without covering the title, the panes or the prose', async ({ page }) => {
             await page.route('**/api/settings/save', route => acknowledgeSettingsSave(route));
             await openQuietChatForSmoke(page);
@@ -732,48 +770,60 @@ for (const width of [393, 1280]) {
             if (await skip.isVisible()) await skip.click();
             await page.addStyleTag({ content: '#toast-container, #nn-update-toast { display: none !important; }' });
             const long = Array.from({ length: 4 }, (_, index) => `Paragraph ${index + 1}. The tide pulled at the pier while the lamp turned overhead, and every gull on the rail seemed to wait for the same thing she was.`).join('\n\n');
-            for (const [kind, last] of [['short', 'Above her, someone began to wind the lamp.'], ['long', long]]) {
-                await page.evaluate(async last => {
-                    const getContext = window.SillyTavern.getContext;
-                    window.SillyTavern.getContext = () => ({ ...getContext(), saveMetadata: async () => true });
-                    await window.NeconyanShell.activateMode('roleplay');
-                    const context = window.SillyTavern.getContext();
-                    context.chat.splice(0);
-                    document.querySelector('#chat').replaceChildren();
-                    context.chat.push({ name: 'Miso', is_user: false, is_system: false, send_date: Date.now(), mes: 'The lamp was still turning when the boat came in.', extra: {} });
-                    context.chat.push({ name: 'You', is_user: true, is_system: false, send_date: Date.now(), mes: 'She climbed the steps and knocked.', extra: {} });
-                    context.chat.push({ name: 'Miso', is_user: false, is_system: false, send_date: Date.now(), mes: last, extra: {},
-                        swipe_id: 1, swipes: ['An earlier take.', last], swipe_info: [{}, {}] });
-                    await context.printMessages();
-                }, last);
-                await expect.poll(() => page.evaluate(() => window.NeconyanShell.activateMode('story')), { timeout: 30000 }).toBe(true);
-                const message = page.locator('#chat .last_mes');
-                const add = message.locator(':scope > .sbstory-beat-add');
-                await expect(add).toBeVisible();
-                await expect(message.locator('.swipe_left')).toBeVisible();
-                await expect(message.locator('.swipe_right')).toBeVisible();
-                await message.scrollIntoViewIfNeeded();
+            // Chat Styles place the swipe arrows differently. Messenger and Tide pin them beside the
+            // last line, where they used to sit on '+ Beat' on phones.
+            const chatStyles = [[0, 'flatchat'], [8, 'nnchat-messenger'], [7, 'tidestyle']];
+            for (const [style, styleClass] of chatStyles) {
+                await page.locator('#chat_display').selectOption(String(style), { force: true });
+                await expect(page.locator('body')).toHaveClass(new RegExp(`\\b${styleClass}\\b`));
+                for (const [kind, last] of [['short', 'Above her, someone began to wind the lamp.'], ['long', long]]) {
+                    await page.evaluate(async last => {
+                        const getContext = window.SillyTavern.getContext;
+                        window.SillyTavern.getContext = () => ({ ...getContext(), saveMetadata: async () => true });
+                        await window.NeconyanShell.activateMode('roleplay');
+                        const context = window.SillyTavern.getContext();
+                        context.chat.splice(0);
+                        document.querySelector('#chat').replaceChildren();
+                        context.chat.push({ name: 'Miso', is_user: false, is_system: false, send_date: Date.now(), mes: 'The lamp was still turning when the boat came in.', extra: {} });
+                        context.chat.push({ name: 'You', is_user: true, is_system: false, send_date: Date.now(), mes: 'She climbed the steps and knocked.', extra: {} });
+                        context.chat.push({ name: 'Miso', is_user: false, is_system: false, send_date: Date.now(), mes: last, extra: {},
+                            swipe_id: 1, swipes: ['An earlier take.', last], swipe_info: [{}, {}] });
+                        await context.printMessages();
+                    }, last);
+                    await expect.poll(() => page.evaluate(() => window.NeconyanShell.activateMode('story')), { timeout: 30000 }).toBe(true);
+                    const message = page.locator('#chat .last_mes');
+                    const add = message.locator(':scope > .sbstory-beat-add');
+                    await expect(add).toBeVisible();
+                    await expect(message.locator('.swipe_left')).toBeVisible();
+                    await expect(message.locator('.swipe_right')).toBeVisible();
+                    await message.scrollIntoViewIfNeeded();
+                    // Tide bubbles make a long passage taller than the chat, so bring the button itself into view.
+                    await add.scrollIntoViewIfNeeded();
 
-                const layout = await message.evaluate(node => {
-                    const box = element => element.getBoundingClientRect();
-                    const add = box(node.querySelector(':scope > .sbstory-beat-add'));
-                    const gap = (a, b) => Math.max(b.left - a.right, a.left - b.right, b.top - a.bottom, a.top - b.bottom);
-                    const centre = document.elementFromPoint(add.left + add.width / 2, add.top + add.height / 2);
-                    return {
-                        height: add.height,
-                        tappable: Boolean(centre?.closest('.sbstory-beat-add')),
-                        arrows: ['.swipe_left', '.swipe_right', '.swipeRightBlock', '.swipes-counter'].map(selector => ({ selector, clearance: gap(add, box(node.querySelector(selector))) })),
-                    };
-                });
-                for (const arrow of layout.arrows) {
-                    expect(arrow.clearance, `+ Beat stays clear of ${arrow.selector} on a ${kind} passage`).toBeGreaterThanOrEqual(8);
-                }
-                expect(layout.tappable, '+ Beat is not covered by a swipe arrow').toBe(true);
-                if (phone) expect(layout.height, '+ Beat is tall enough to tap').toBeGreaterThanOrEqual(44);
-                if (kind === 'long' && process.env.STORY_STUDIO_SCREENSHOT_DIR) {
-                    await page.screenshot({ path: `${process.env.STORY_STUDIO_SCREENSHOT_DIR}/beat-swipe-fix-${phone ? 'phone' : 'desktop'}.png` });
+                    const layout = await message.evaluate(node => {
+                        const box = element => element.getBoundingClientRect();
+                        const add = box(node.querySelector(':scope > .sbstory-beat-add'));
+                        const gap = (a, b) => Math.max(b.left - a.right, a.left - b.right, b.top - a.bottom, a.top - b.bottom);
+                        const centre = document.elementFromPoint(add.left + add.width / 2, add.top + add.height / 2);
+                        return {
+                            height: add.height,
+                            tappable: Boolean(centre?.closest('.sbstory-beat-add')),
+                            arrows: ['.swipe_left', '.swipe_right', '.swipeRightBlock', '.swipes-counter'].map(selector => ({ selector, clearance: gap(add, box(node.querySelector(selector))) })),
+                        };
+                    });
+                    const detail = `Chat Style ${style}, ${kind} passage`;
+                    for (const arrow of layout.arrows) {
+                        expect(arrow.clearance, `${detail}: + Beat stays clear of ${arrow.selector}`).toBeGreaterThanOrEqual(8);
+                    }
+                    expect(layout.tappable, `${detail}: + Beat is not covered by a swipe arrow`).toBe(true);
+                    if (phone) expect(layout.height, `${detail}: + Beat is tall enough to tap`).toBeGreaterThanOrEqual(44);
+                    if (kind === 'long' && process.env.STORY_STUDIO_SCREENSHOT_DIR) {
+                        await page.screenshot({ path: `${process.env.STORY_STUDIO_SCREENSHOT_DIR}/beat-swipe-fix-${style}-${phone ? 'phone' : 'desktop'}.png` });
+                    }
                 }
             }
+            // This page acknowledges settings saves without writing them, so the styles above stay local.
+            await page.locator('#chat_display').selectOption('0', { force: true });
         });
     });
 }

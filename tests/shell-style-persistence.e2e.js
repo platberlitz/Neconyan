@@ -39,8 +39,16 @@ async function readSavedStyle(page) {
         const response = await fetch('/api/settings/get', { method: 'POST', headers: getRequestHeaders(), body: '{}' });
         if (!response.ok) throw new Error(`Settings read returned ${response.status}`);
         const envelope = await response.json();
-        return JSON.parse(envelope.settings).power_user.neconyan_shell_style;
+        return JSON.parse(envelope.settings).power_user?.neconyan_shell_style;
     });
+}
+
+function rotateFromStyle(initial) {
+    // Rotate past the style already saved so every click writes a change (an unchanged save
+    // skips POSTing and would stall waitForResponse), ending back on that style.
+    const index = styles.indexOf(initial ?? 'calico');
+    const start = index === -1 ? 0 : (index + 1) % styles.length;
+    return [...styles.slice(start), ...styles.slice(0, start)];
 }
 
 async function expectStyle(page, style) {
@@ -60,32 +68,37 @@ for (const { name, viewport, hasTouch } of [
 ]) {
     test(`${name}: picker saves every style and reload restores it without the browser mirror`, async ({ browser }) => {
         const context = await browser.newContext({ viewport, hasTouch, serviceWorkers: 'block', reducedMotion: 'reduce' });
-        const page = await context.newPage();
-        await prepare(page);
-        await page.goto('/');
-        await ready(page);
-        for (const style of styles) {
-            await openStylePicker(page);
-            const saved = page.waitForResponse(response => response.url().endsWith('/api/settings/save')
-                && response.request().postDataJSON()?.power_user?.neconyan_shell_style === style);
-            await page.locator(`[data-sb-theme-option="${style}"]`).click();
-            expect((await saved).ok()).toBe(true);
-            await expect.poll(() => readSavedStyle(page), { timeout: 15000 }).toBe(style);
-            await page.evaluate(() => localStorage.removeItem('sb-theme'));
-            await page.reload();
+        let fresh;
+        try {
+            const page = await context.newPage();
+            await prepare(page);
+            await page.goto('/');
             await ready(page);
-            await expectStyle(page, style);
-        }
+            const order = rotateFromStyle(await readSavedStyle(page));
+            for (const style of order) {
+                await openStylePicker(page);
+                const saved = page.waitForResponse(response => response.url().endsWith('/api/settings/save')
+                    && response.request().postDataJSON()?.power_user?.neconyan_shell_style === style);
+                await page.locator(`[data-sb-theme-option="${style}"]`).click();
+                expect((await saved).ok()).toBe(true);
+                await expect.poll(() => readSavedStyle(page), { timeout: 15000 }).toBe(style);
+                await page.evaluate(() => localStorage.removeItem('sb-theme'));
+                await page.reload();
+                await ready(page);
+                await expectStyle(page, style);
+            }
 
-        // A new browser context has no local mirror at all and uses the same account.
-        const fresh = await browser.newContext({ viewport, hasTouch, serviceWorkers: 'block', reducedMotion: 'reduce' });
-        const freshPage = await fresh.newPage();
-        await prepare(freshPage);
-        await freshPage.goto('/');
-        await ready(freshPage);
-        await expectStyle(freshPage, 'sunken-reef');
-        await fresh.close();
-        await context.close();
+            // A new browser context has no local mirror at all and uses the same account.
+            fresh = await browser.newContext({ viewport, hasTouch, serviceWorkers: 'block', reducedMotion: 'reduce' });
+            const freshPage = await fresh.newPage();
+            await prepare(freshPage);
+            await freshPage.goto('/');
+            await ready(freshPage);
+            await expectStyle(freshPage, order.at(-1));
+        } finally {
+            await fresh?.close();
+            await context.close();
+        }
     });
 }
 
@@ -94,6 +107,8 @@ test('a selection made while account settings are loading wins and is saved', as
     const page = await context.newPage();
     let releaseSettings;
     let settingsArrived;
+    let savedStyle;
+    let capturedSavedStyle = false;
     const gate = new Promise(resolve => { releaseSettings = resolve; });
     const arrived = new Promise(resolve => { settingsArrived = resolve; });
     await page.route('**/api/settings/get', async route => {
@@ -102,26 +117,55 @@ test('a selection made while account settings are loading wins and is saved', as
         const data = await response.json();
         if (typeof data.settings !== 'string') return route.fulfill({ response, json: data });
         const settings = JSON.parse(data.settings);
+        if (!capturedSavedStyle) {
+            capturedSavedStyle = true;
+            savedStyle = settings.power_user?.neconyan_shell_style;
+            settingsArrived();
+        }
         settings.firstRun = false;
         settings.accountStorage = { ...settings.accountStorage, 'NeconyanTutorialStatus.v1': 'skipped' };
-        settingsArrived();
         await gate;
         return route.fulfill({ response, json: { ...data, settings: JSON.stringify(settings) } });
     });
+    let applied = false;
+    let failed = false;
+    let restoreError;
     try {
         await page.goto('/', { waitUntil: 'domcontentloaded' });
         await arrived;
         await page.waitForFunction(() => typeof window.NeconyanShell?.applyTheme === 'function');
+        // Pick a style the account does not already hold so the save is not skipped as unchanged.
+        const style = savedStyle === 'windows-aero' ? 'windows-xp' : 'windows-aero';
         const saved = page.waitForResponse(response => response.url().endsWith('/api/settings/save')
-            && response.request().postDataJSON()?.power_user?.neconyan_shell_style === 'windows-aero');
-        await page.evaluate(() => window.NeconyanShell.applyTheme('windows-aero'));
+            && response.request().postDataJSON()?.power_user?.neconyan_shell_style === style);
+        await page.evaluate(id => window.NeconyanShell.applyTheme(id), style);
+        applied = true;
         releaseSettings();
         expect((await saved).ok()).toBe(true);
         await ready(page);
-        await expectStyle(page, 'windows-aero');
-        await expect.poll(() => readSavedStyle(page)).toBe('windows-aero');
+        await expectStyle(page, style);
+        await expect.poll(() => readSavedStyle(page)).toBe(style);
+    } catch (error) {
+        failed = true;
+        throw error;
     } finally {
         releaseSettings();
+        if (applied) {
+            try {
+                const restore = savedStyle ?? 'calico';
+                await expect.poll(async () => {
+                    const ok = await page.evaluate(async id => {
+                        window.NeconyanShell.applyTheme(id);
+                        const core = await import('/script.js');
+                        return core.saveSettings(0, { returnResult: true });
+                    }, restore);
+                    return ok && await readSavedStyle(page) === restore;
+                }, { timeout: 15000 }).toBe(true);
+            } catch (error) {
+                if (!failed) restoreError = error;
+            }
+        }
         await context.close();
     }
+    if (restoreError) throw restoreError;
 });
