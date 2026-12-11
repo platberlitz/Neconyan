@@ -75,7 +75,7 @@ export function renderPrettyHtml(workspace, main) {
             next.card.data.extensions.regex_scripts.push({ id: crypto.randomUUID(), scriptName: kit.name, findRegex: kit.pattern, replaceString: kit.replacement, trimStrings: [], placement: [2], disabled: false, markdownOnly: true, promptOnly: false, runOnEdit: true, substituteRegex: 0, minDepth: null, maxDepth: null });
             next.card.data.post_history_instructions += `\n\n${kit.instructions}`;
         }, true)) return;
-        workspace.status('Display and output instructions added to the draft. Review & save publishes them; chat regex permissions still apply.');
+        workspace.status('Display and output instructions added to the draft. Review & save adds them to your library; chat regex permissions still apply.');
     }), true));
     main.append(actionRow, preview);
     for (const script of draft.card.data.extensions?.regex_scripts ?? []) {

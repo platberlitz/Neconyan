@@ -1,7 +1,7 @@
 import { creatorAssistantLorebooks, creatorLorebookNote, creatorProposal, creatorTextValue, PROPOSAL_FIELDS } from './model.js';
 import { applyCreatorAgentRegexScripts, applyCreatorAgentRegexScriptsInWorker, creatorAgentRegexScripts } from './agent-regex.js';
 import { CREATOR_LORE_LOOKUP_FOCUS_CHARS, creatorLoreNeedsLookup } from './lore-context.js';
-import { translate } from './captions.js';
+import { agentStepCaption, translate } from './captions.js';
 import { formatLocaleSlots } from '../localization-format.js';
 import { uiText } from '../ui-text.js';
 
@@ -51,7 +51,7 @@ export function creatorAgentMessages(proposal) {
 
 function creatorAgentStepResult(proposal, text) {
     const step = proposal.plan.steps[proposal.plan.next];
-    return JSON.stringify({ fields: { [step.fields[0]]: step.count ? [text] : text }, coverage: [formatLocaleSlots(translate('${0}: reviewed by the selected agent.', 'scoped.creator.agent_reviewed'), step.label)] });
+    return JSON.stringify({ fields: { [step.fields[0]]: step.count ? [text] : text }, coverage: [formatLocaleSlots(translate('${0}: reviewed by the selected agent.', 'scoped.creator.agent_reviewed'), agentStepCaption(step))] });
 }
 
 export function finishCreatorAgentStep(proposal, output) {

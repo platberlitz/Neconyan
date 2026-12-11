@@ -59,7 +59,7 @@ export function gameRulesPackage(draft) {
 export function renderGameTools(workspace, main) {
     const draft = workspace.session.draft;
     const modules = draft.game?.modules ?? [];
-    main.append(element('h3', '', 'Give the story rules to play by'), element('p', 'creator-muted', 'Build a narrative game kit for the character card. The simulator below checks explicit example actions; your chat model follows the published rules, rather than an automatic game-state service.'));
+    main.append(element('h3', '', 'Give the story rules to play by'), element('p', 'creator-muted', 'Build a narrative game kit for the character card. The simulator below checks explicit example actions; your chat model follows the rules saved in the card, rather than an automatic game-state service.'));
     const choiceGrid = element('div', 'creator-choice-grid creator-choice-grid--fields');
     for (const [key, module] of Object.entries(GAME_MODULES)) {
         const label = element('label', 'creator-choice-pill');

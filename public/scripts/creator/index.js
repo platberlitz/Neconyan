@@ -320,7 +320,7 @@ class CreatorWorkspace {
                             try { localStorage.removeItem(this.session.recoveryKey); } catch { /* ignore */ }
                         }
                         await this.home();
-                        this.status('Draft discarded. Published library items were not changed.');
+                        this.status('Draft discarded. Nothing in your library was changed.');
                     }), false, 'creator-chip-btn creator-danger-btn'),
                     button('Keep draft', () => {
                         confirmBar.hidden = true;
@@ -328,7 +328,7 @@ class CreatorWorkspace {
                     }, false, 'creator-chip-btn'),
                 );
                 confirmBar.append(
-                    element('span', 'creator-confirm-text', draft.avatar ? 'Discard this draft? Published character stays in your library.' : 'Discard this private draft permanently?'),
+                    element('span', 'creator-confirm-text', draft.avatar ? 'Discard this draft? The saved character stays in your library.' : 'Discard this private draft permanently?'),
                     confirmActions,
                 );
                 row.append(mainRow, confirmBar);
@@ -592,14 +592,15 @@ class CreatorWorkspace {
         });
         selectAllBtn.classList.add('creator-mini-btn');
         selectAllBtn.setAttribute('aria-label', 'Select all fields to create');
-        const clearAllBtn = button('None', () => {
+        const clearAllBtn = button(translate('None', 'scoped.creator.fields_none', { fallbackKey: 'None' }), () => {
             for (const field of unlockedFields) selection.delete(field);
             for (const item of choiceInputs) if (!item.input.disabled) item.input.checked = false;
             syncCreateSummary();
             this.editGlobal(next => { next.writing ??= {}; next.writing.dossierFields = [...selection]; });
         });
         clearAllBtn.classList.add('creator-mini-btn');
-        clearAllBtn.setAttribute('aria-label', 'Clear fields to create');
+        clearAllBtn.setAttribute('aria-label', translate('Clear fields to create'));
+        clearAllBtn.setAttribute('data-i18n-ignore', '');
         actions.append(selectAllBtn, clearAllBtn);
         toolbar.append(summary, actions);
         const choiceGrid = element('div', 'creator-choice-grid creator-choice-grid--fields');
@@ -1038,7 +1039,7 @@ class CreatorWorkspace {
         }
         if (this.session.draft.id !== draft.id) throw new Error(uiText('Reopen comparison for the current draft.'));
         const content = this.host.querySelector('.creator-content');
-        content.replaceChildren(element('h3', '', 'Compare with your library'), element('p', '', 'Independent changes are combined. Choose which version to keep wherever both copies changed. Choosing a different creator name also updates it for your other Catelier drafts. Nothing is published by this comparison.'));
+        content.replaceChildren(element('h3', '', 'Compare with your library'), element('p', '', 'Independent changes are combined. Choose which version to keep wherever both copies changed. Choosing a different creator name also updates it for your other Catelier drafts. This comparison saves nothing to your library.'));
         const draftChoices = [];
         const selectAll = button('Keep all draft changes', () => {
             for (const radio of draftChoices) {

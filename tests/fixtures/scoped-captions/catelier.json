@@ -46,6 +46,7 @@
     "scoped.count.catelier_web_reused_zero",
     "scoped.creator.agent_reviewed",
     "scoped.creator.agents_available",
+    "scoped.creator.agents_writing",
     "scoped.creator.book_copy",
     "scoped.creator.book_detach",
     "scoped.creator.book_embedded",
@@ -64,6 +65,7 @@
     "scoped.creator.fact_voice",
     "scoped.creator.facts_kept",
     "scoped.creator.field_locked",
+    "scoped.creator.fields_none",
     "scoped.creator.fields_ready_selected",
     "scoped.creator.format_conversion",
     "scoped.creator.job_cancelled",
@@ -78,6 +80,8 @@
     "scoped.creator.public_text_size"
   ],
   "existingExact": [
+    "None",
+    "Writing",
     "scenario"
   ]
 }

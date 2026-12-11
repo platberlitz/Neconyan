@@ -22,7 +22,7 @@ export function parseCreatorLoreProposal(draft, bookId, output, sourceMode = 'ke
     buildCreatorLoreRequest(draft, bookId, 'Validate proposal', sourceMode, source);
     const book = draft.books.find(item => item.id === bookId && !item.detached);
     const parsed = parseCreatorJson(output);
-    if (!Array.isArray(parsed.entries) || !parsed.entries.length || parsed.entries.length > 40) throw new Error(uiText('Request between one and forty entry changes.'));
+    if (!Array.isArray(parsed.entries) || !parsed.entries.length || parsed.entries.length > 40) throw new Error(uiText('The reply had no entry changes, or more than 40. Try again and ask for 1 to 40.'));
     if (!Array.isArray(parsed.coverage) || parsed.coverage.length > 100 || parsed.coverage.some(text => typeof text !== 'string' || text.length > 10000)) throw new Error(uiText('The proposal needs a readable change summary.'));
     if (sourceMode === 'keep' ? parsed.description !== null : typeof parsed.description !== 'string' || parsed.description.length > 100000) throw new Error('The proposal did not respect your source-background choice.');
     const data = structuredClone(book.data);
