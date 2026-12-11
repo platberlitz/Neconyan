@@ -295,7 +295,7 @@ test('Catelier shows an agent step as the agent name and the field in the interf
 
 test('Catelier shows the stage of a server request as the agent name and the field in the interface language', async ({ app }) => {
     test.setTimeout(240000);
-    const account = await openGerman(app, { configureSettings(saved) { saved.power_user.reply_generation_location = 'server'; } });
+    const account = await openGerman(app, { configureSettings(saved) { saved.power_user.reply_generation_location = 'server'; } }, { Catelier: 'Miautelier' });
     const draft = createCreatorDraft({ id: 'agent-stages', card: stepCard() });
     draft.writing = { connection: { profile: 'durable', stream: true } };
     app.provider.mode.streamReply = () => ({ first: 'Done', rest: '.' });
@@ -309,6 +309,7 @@ test('Catelier shows the stage of a server request as the agent name and the fie
     }
     await expect(creator.locator('.creator-status')).toContainText('Der Server ist mit dem Schreiben fertig');
     await creator.getByRole('button', { name: 'Server-Anfragen', exact: true }).click();
+    await expect(creator.locator('.creator-review-item h4').first()).toHaveText(/^Miautelier: /);
     await creator.getByRole('button', { name: 'Ergebnis abrufen', exact: true }).first().click();
     await expect(creator.locator('[data-creator-server-result] > p')).toHaveText(`Delete: ${stepNames[3]}`);
 });

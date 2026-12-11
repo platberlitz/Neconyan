@@ -53,8 +53,9 @@ function jobStage(stage, proposals = []) {
     return greeting ? formatLocaleSlots(translate('Alternate greeting ${0}'), greeting[1]) : JOB_STAGES[stage]?.() ?? stage;
 }
 
+/** The server stores a request as "Catelier: <step>" in English. Both parts are shown in the interface language. */
 function jobName(label) {
-    return label.replace(/^(Catelier: )(.+)$/s, (_match, prefix, name) => prefix
+    return label.replace(/^Catelier: (.+)$/s, (_match, name) => `${translate('Catelier')}: `
         + (name === 'writing request' ? translate('writing request', 'scoped.creator.job_writing_request') : translate(name)));
 }
 

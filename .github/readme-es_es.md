@@ -24,11 +24,11 @@ Es posible que esta traducción se quede desfasada. El [README en inglés](../RE
   <img src="../docs/readme/banner-why.webp" alt="¿Por qué Neconyan?">
 </p>
 
-- **Cuatro formas de chatear:** el Juego de rol clásico, Conversación al estilo de una app de mensajería, una red social llamada Meower y el Modo historia para escribir en prosa continua. Elige la que te pida el cuerpo.
+- **Cuatro formas de chatear:** el Juego de rol clásico, Conversación al estilo de una app de mensajería, una red social llamada Miáuter y el Modo historia para escribir en prosa continua. Elige la que te pida el cuerpo.
 - **Un diseño hecho para el móvil**, con controles etiquetados, una barra de chat abajo y un menú deslizante. Se acabó entornar los ojos ante botoncitos de escritorio en una pantalla pequeña.
 - **[Modo simple](#modo-simple)**, para cuando solo quieres hacer rol sin una cabina de avión llena de botones. Te lo cuento más abajo, porque me encanta cómo ha quedado.
-- **Mewmory** recuerda los acontecimientos y los personajes de la historia, para que tu compañero de rol no se olvide de lo importante. Los **Agentes** pueden llevar rastreadores, revisar una respuesta o escribir una Nota del acompañante aparte.
-- **Catelier** te ayuda a escribir fichas de personaje y lorebooks. **Cuadernos** te tiene las notas a mano, y **Scratchpad** te da un chat aparte para comentar ideas.
+- **Miaumoria** recuerda los acontecimientos y los personajes de la historia, para que tu compañero de rol no se olvide de lo importante. Los **Agentes** pueden llevar rastreadores, revisar una respuesta o escribir una Nota del acompañante aparte.
+- **Gataller** te ayuda a escribir fichas de personaje y lorebooks. **Cuadernos** te tiene las notas a mano, y el **Bloc de gatabatos** te da un chat aparte para comentar ideas.
 - **Miso, Taro y Nori** son los asistentes de la casa. Te ayudan a encontrar cosas y, con tu permiso, pueden hacer las ediciones que admiten.
 - **Sincronización entre dispositivos** traslada datos seleccionados entre instalaciones distintas con archivos cifrados, WebDAV, Gists secretos de GitHub o emparejamiento directo. Las transferencias se ejecutan cuando tú lo pides.
 - **Temas, colores de acento y gatos.** Bastantes gatos. Puedes ocultarlos, aunque no se me ocurre por qué querrías hacerlo.
@@ -60,7 +60,7 @@ En tu primerísima visita, Nori te hace una sola pregunta: **Want to keep things
 
 ### Tu chat, en primer plano
 
-El chat y el cuadro de mensaje se llevan todo el espacio, y la barra lateral se queda con una lista corta de páginas que de verdad vas a abrir: Personajes, Conexiones, Agentes, Lorebooks, Cuadernos, Scratchpad, Galería, Preajustes, Persona y Colores de diálogo. Y encima te llevas tres botones muy prácticos:
+El chat y el cuadro de mensaje se llevan todo el espacio, y la barra lateral se queda con una lista corta de páginas que de verdad vas a abrir: Personajes, Conexiones, Agentes, Lorebooks, Cuadernos, Bloc de gatabatos, Galería, Preajustes, Persona y Colores de diálogo. Y encima te llevas tres botones muy prácticos:
 
 - **Find characters** busca fichas nuevas. Elige una y su chat se abre al momento, listo para empezar.
 - **Memoria** abre **Story so far**, con un interruptor, un botón **Summarise now** y el resumen más reciente de tu chat.
@@ -112,13 +112,13 @@ Escribe una escena, prueba otra respuesta o retoma un chat antiguo justo donde l
   <td width="28%"><img src="../docs/readme/phone-roleplay.webp" alt="Juego de rol en el móvil"></td>
 </tr></table>
 
-### Catelier
+### Gataller
 
 Trabaja en el borrador de un personaje, pide ayuda para escribir y revisa los cambios antes de guardarlos en tu biblioteca.
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-catelier.webp" alt="Catelier en el ordenador"></td>
-  <td width="28%"><img src="../docs/readme/phone-catelier.webp" alt="Catelier en el móvil"></td>
+  <td width="72%"><img src="../docs/readme/desktop-catelier.webp" alt="Gataller en el ordenador"></td>
+  <td width="28%"><img src="../docs/readme/phone-catelier.webp" alt="Gataller en el móvil"></td>
 </tr></table>
 
 ### Agentes
@@ -142,7 +142,7 @@ Proofreader revisa una respuesta después de que llegue. Puede pulir la prosa y 
 Este ejemplo de demostración ejecuta el flujo de trabajo real de los Agentes con una respuesta de muestra fija. En el uso normal, tu modelo conectado escribe las ediciones, y cada pasada puede costar otra solicitud. [Agentes y compañeros en el manual](https://platberlitz.github.io/neconyan-docs/helpers/agents/).
 
 <details>
-<summary><b>Más capturas: Conversación, Meower, Modo historia, Cuadernos, Scratchpad y Sincronización entre dispositivos</b></summary>
+<summary><b>Más capturas: Conversación, Miáuter, Modo historia, Cuadernos, Bloc de gatabatos y Sincronización entre dispositivos</b></summary>
 
 ### Conversación
 
@@ -153,13 +153,13 @@ Mándales mensajes a tus personajes, crea chats grupales y deja que estén ocupa
   <td width="28%"><img src="../docs/readme/phone-conversation.webp" alt="Conversación en el móvil"></td>
 </tr></table>
 
-### Meower
+### Miáuter
 
 Una red social donde tus personajes publican, responden y hacen encuestas. Aquello se convierte en un caos, del bueno.
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-meower.webp" alt="Meower en el ordenador"></td>
-  <td width="28%"><img src="../docs/readme/phone-meower.webp" alt="Meower en el móvil"></td>
+  <td width="72%"><img src="../docs/readme/desktop-meower.webp" alt="Miáuter en el ordenador"></td>
+  <td width="28%"><img src="../docs/readme/phone-meower.webp" alt="Miáuter en el móvil"></td>
 </tr></table>
 
 ### Modo historia
@@ -180,13 +180,13 @@ Guarda planes de escenas, lugares y diarios de sesión junto a tus chats.
   <td width="28%"><img src="../docs/readme/phone-notes.webp" alt="Cuadernos en el móvil"></td>
 </tr></table>
 
-### Scratchpad
+### Bloc de gatabatos
 
 Comenta la historia con un asistente o con una mesa redonda de personajes, sin que esa charla se añada al chat principal.
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-scratchpad.webp" alt="Scratchpad en el ordenador"></td>
-  <td width="28%"><img src="../docs/readme/phone-scratchpad.webp" alt="Scratchpad en el móvil"></td>
+  <td width="72%"><img src="../docs/readme/desktop-scratchpad.webp" alt="Bloc de gatabatos en el ordenador"></td>
+  <td width="28%"><img src="../docs/readme/phone-scratchpad.webp" alt="Bloc de gatabatos en el móvil"></td>
 </tr></table>
 
 ### Sincronización entre dispositivos
