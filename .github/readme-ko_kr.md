@@ -24,11 +24,11 @@
   <img src="../docs/readme/banner-why.webp" alt="왜 Neconyan일까요?">
 </p>
 
-- **채팅하는 방법은 네 가지예요.** 클래식 역할극, 메신저 같은 대화, Meower라는 소셜 피드, 그리고 이어지는 글을 위한 스토리 모드가 있어요. 그날 기분에 맞춰 골라 보세요.
+- **채팅하는 방법은 네 가지예요.** 클래식 역할극, 메신저 같은 대화, 야옹터라는 소셜 피드, 그리고 이어지는 글을 위한 스토리 모드가 있어요. 그날 기분에 맞춰 골라 보세요.
 - **휴대폰에 맞춰 만든 레이아웃**에는 이름이 적힌 컨트롤, 하단 채팅 바, 옆으로 밀어 여는 메뉴가 있어요. 작은 화면에서 조그만 데스크톱 버튼을 보려고 눈을 찡그릴 필요가 없어요.
 - **[단순 모드](#단순-모드)**: 조종석만큼 많은 버튼 없이 그냥 역할극만 하고 싶을 때를 위한 모드예요. 정말 자랑스러운 기능이라 아래에서 더 자세히 소개할게요.
-- **Mewmory**는 이야기 속 사건과 캐릭터를 기억해서, 상대가 중요한 부분을 잊지 않게 해 줘요. **에이전트**는 트래커를 관리하거나, 답변을 확인하거나, 별도의 컴패니언 노트를 작성할 수 있어요.
-- **Catelier**는 캐릭터 카드와 로어북 작성을 도와줘요. **노트북**은 내 노트를 가까이에 보관해 주고, **Scratchpad**는 아이디어를 이야기해 볼 수 있는 별도의 채팅을 마련해 줘요.
+- **기억냥**은 이야기 속 사건과 캐릭터를 기억해서, 상대가 중요한 부분을 잊지 않게 해 줘요. **에이전트**는 트래커를 관리하거나, 답변을 확인하거나, 별도의 컴패니언 노트를 작성할 수 있어요.
+- **냥틀리에**는 캐릭터 카드와 로어북 작성을 도와줘요. **노트북**은 내 노트를 가까이에 보관해 주고, **냥연습장**은 아이디어를 이야기해 볼 수 있는 별도의 채팅을 마련해 줘요.
 - **Miso, Taro, Nori**는 이곳에 사는 어시스턴트예요. 원하는 걸 찾도록 도와주고, 허락하면 지원되는 편집도 해 줘요.
 - **기기 동기화**는 선택한 데이터를 서로 다른 설치본 사이에서 옮겨 줘요. 암호화된 파일, WebDAV, 비공개 GitHub Gist, 직접 페어링 중에서 고를 수 있고, 전송은 요청할 때만 실행돼요.
 - **테마, 강조 색상, 그리고 고양이.** 고양이가 정말 많아요. 숨길 수는 있지만, 왜 숨기고 싶어 할지는 상상이 안 가요.
@@ -60,7 +60,7 @@
 
 ### 채팅이 주인공
 
-채팅과 입력창이 넓은 자리를 차지하고, 사이드바에는 실제로 열게 될 페이지만 짧게 남아요. 캐릭터, 연결, 에이전트, 로어북, 노트북, Scratchpad, 갤러리, 프리셋, 페르소나, 대화 색상이요. 게다가 편리한 버튼도 세 개 생겨요.
+채팅과 입력창이 넓은 자리를 차지하고, 사이드바에는 실제로 열게 될 페이지만 짧게 남아요. 캐릭터, 연결, 에이전트, 로어북, 노트북, 냥연습장, 갤러리, 프리셋, 페르소나, 대화 색상이요. 게다가 편리한 버튼도 세 개 생겨요.
 
 - **Find characters**는 새 카드를 찾아 줘요. 하나 고르면 바로 채팅이 열려서 곧장 시작할 수 있어요.
 - **기억**을 누르면 **Story so far**가 열려요. 스위치 하나, **Summarise now** 버튼, 그리고 채팅의 최신 요약이 들어 있어요.
@@ -112,13 +112,13 @@
   <td width="28%"><img src="../docs/readme/phone-roleplay.webp" alt="휴대폰에서 본 역할극"></td>
 </tr></table>
 
-### Catelier
+### 냥틀리에
 
 캐릭터 초안을 다듬고, 글쓰기 도움을 요청하고, 라이브러리에 저장하기 전에 변경 내용을 검토하세요.
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-catelier.webp" alt="데스크톱에서 본 Catelier"></td>
-  <td width="28%"><img src="../docs/readme/phone-catelier.webp" alt="휴대폰에서 본 Catelier"></td>
+  <td width="72%"><img src="../docs/readme/desktop-catelier.webp" alt="데스크톱에서 본 냥틀리에"></td>
+  <td width="28%"><img src="../docs/readme/phone-catelier.webp" alt="휴대폰에서 본 냥틀리에"></td>
 </tr></table>
 
 ### 에이전트
@@ -142,7 +142,7 @@ Proofreader는 답변이 도착한 뒤에 그 답변을 확인해요. 메인 모
 이 예시는 정해 둔 샘플 응답으로 실제 에이전트 워크플로를 실행한 연출이에요. 평소에는 연결된 모델이 수정을 작성하고, 한 번 실행할 때마다 요청이 한 번 더 들어갈 수 있어요. [안내서의 에이전트와 컴패니언](https://platberlitz.github.io/neconyan-docs/helpers/agents/).
 
 <details>
-<summary><b>스크린샷 더 보기: 대화, Meower, 스토리 모드, 노트북, Scratchpad, 기기 동기화</b></summary>
+<summary><b>스크린샷 더 보기: 대화, 야옹터, 스토리 모드, 노트북, 냥연습장, 기기 동기화</b></summary>
 
 ### 대화
 
@@ -153,13 +153,13 @@ Proofreader는 답변이 도착한 뒤에 그 답변을 확인해요. 메인 모
   <td width="28%"><img src="../docs/readme/phone-conversation.webp" alt="휴대폰에서 본 대화"></td>
 </tr></table>
 
-### Meower
+### 야옹터
 
 캐릭터들이 글을 올리고, 답글을 달고, 투표를 여는 소셜 피드예요. 꽤 정신없어지지만, 그게 또 최고의 매력이에요.
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-meower.webp" alt="데스크톱에서 본 Meower"></td>
-  <td width="28%"><img src="../docs/readme/phone-meower.webp" alt="휴대폰에서 본 Meower"></td>
+  <td width="72%"><img src="../docs/readme/desktop-meower.webp" alt="데스크톱에서 본 야옹터"></td>
+  <td width="28%"><img src="../docs/readme/phone-meower.webp" alt="휴대폰에서 본 야옹터"></td>
 </tr></table>
 
 ### 스토리 모드
@@ -180,13 +180,13 @@ Proofreader는 답변이 도착한 뒤에 그 답변을 확인해요. 메인 모
   <td width="28%"><img src="../docs/readme/phone-notes.webp" alt="휴대폰에서 본 노트북"></td>
 </tr></table>
 
-### Scratchpad
+### 냥연습장
 
 어시스턴트나 캐릭터들이 모인 라운드테이블과 함께 이야기를 의논해 보세요. 그 토론은 메인 채팅에 들어가지 않아요.
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-scratchpad.webp" alt="데스크톱에서 본 Scratchpad"></td>
-  <td width="28%"><img src="../docs/readme/phone-scratchpad.webp" alt="휴대폰에서 본 Scratchpad"></td>
+  <td width="72%"><img src="../docs/readme/desktop-scratchpad.webp" alt="데스크톱에서 본 냥연습장"></td>
+  <td width="28%"><img src="../docs/readme/phone-scratchpad.webp" alt="휴대폰에서 본 냥연습장"></td>
 </tr></table>
 
 ### 기기 동기화

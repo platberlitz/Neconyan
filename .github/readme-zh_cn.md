@@ -24,11 +24,11 @@
   <img src="../docs/readme/banner-why.webp" alt="为什么选 Neconyan？">
 </p>
 
-- **四种聊天方式**：经典的角色扮演、即时通讯风格的对话、名为 Meower 的社交时间线，以及把聊天读成连贯叙述文字的故事模式。看心情随便挑。
+- **四种聊天方式**：经典的角色扮演、即时通讯风格的对话、名为喵博的社交时间线，以及把聊天读成连贯叙述文字的故事模式。看心情随便挑。
 - **专为手机设计的布局**，带有标注清楚的控件、底部聊天栏和侧滑菜单。不用再在小屏幕上眯着眼找桌面版的小按钮。
 - **[简易模式](#简易模式)**，给只想好好玩角色扮演、不想面对驾驶舱那么多按钮的你。下面还会详细介绍，因为我真的超级得意。
-- **Mewmory** 会记住故事中的事件和角色，让你的搭档不会忘掉重要的细节。**智能体** 可以维护追踪器、检查回复，或者另外写一条“同伴备注”。
-- **Catelier** 帮你编写角色卡和世界书。**笔记本** 把你的笔记放在手边，**Scratchpad** 则给你一个独立的聊天，用来把想法聊透。
+- **喵忆** 会记住故事中的事件和角色，让你的搭档不会忘掉重要的细节。**智能体** 可以维护追踪器、检查回复，或者另外写一条“同伴备注”。
+- **喵工坊** 帮你编写角色卡和世界书。**笔记本** 把你的笔记放在手边，**喵想板** 则给你一个独立的聊天，用来把想法聊透。
 - **Miso、Taro 和 Nori** 是常驻在这里的助手。他们帮你查找东西，经你允许后还能进行受支持的修改。
 - **设备同步** 可以通过加密文件、WebDAV、私密 GitHub Gist 或直接配对，在彼此独立的安装之间转移选定的数据。只有在你要求时才会进行传输。
 - **主题、强调色和猫**。猫多得很。你可以把它们藏起来，不过我实在想不通你为什么会想这么做。
@@ -60,7 +60,7 @@
 
 ### 聊天才是主角
 
-聊天和输入框占据了大部分空间，侧边栏只留下你真正会打开的几个页面：人物、连接、智能体、世界书、笔记本、Scratchpad、画廊、预设、用户设定和对话颜色。除此之外，你还会得到三个好用的按钮：
+聊天和输入框占据了大部分空间，侧边栏只留下你真正会打开的几个页面：人物、连接、智能体、世界书、笔记本、喵想板、画廊、预设、用户设定和对话颜色。除此之外，你还会得到三个好用的按钮：
 
 - **Find characters** 用来搜索新的角色卡。选中一个，它的聊天就会立刻打开，随时可以开始。
 - **记忆** 会打开 **Story so far**，里面有一个开关、一个 **Summarise now** 按钮，以及这段聊天的最新摘要。
@@ -112,13 +112,13 @@
   <td width="28%"><img src="../docs/readme/phone-roleplay.webp" alt="手机上的角色扮演模式"></td>
 </tr></table>
 
-### Catelier
+### 喵工坊
 
 修改角色草稿，请求写作上的帮助，并在保存到你的资料库之前先检查改动。
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-catelier.webp" alt="桌面端的 Catelier"></td>
-  <td width="28%"><img src="../docs/readme/phone-catelier.webp" alt="手机上的 Catelier"></td>
+  <td width="72%"><img src="../docs/readme/desktop-catelier.webp" alt="桌面端的喵工坊"></td>
+  <td width="28%"><img src="../docs/readme/phone-catelier.webp" alt="手机上的喵工坊"></td>
 </tr></table>
 
 ### 智能体
@@ -142,7 +142,7 @@ Proofreader 会在回复送达之后检查它。它可以润色文字和格式�
 这个搭建出来的示例用固定的示例回复运行真实的智能体流程。平时使用时，由你连接的模型来写这些修改，而且每一轮都可能多产生一次请求。[手册中的智能体与同伴](https://platberlitz.github.io/neconyan-docs/helpers/agents/)。
 
 <details>
-<summary><b>更多截图：对话、Meower、故事模式、笔记本、Scratchpad 和设备同步</b></summary>
+<summary><b>更多截图：对话、喵博、故事模式、笔记本、喵想板和设备同步</b></summary>
 
 ### 对话
 
@@ -153,13 +153,13 @@ Proofreader 会在回复送达之后检查它。它可以润色文字和格式�
   <td width="28%"><img src="../docs/readme/phone-conversation.webp" alt="手机上的对话模式"></td>
 </tr></table>
 
-### Meower
+### 喵博
 
 一条社交时间线，你的角色会在上面发帖、回复和发起投票。那里常常热闹得一团乱，但乱得恰到好处。
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-meower.webp" alt="桌面端的 Meower"></td>
-  <td width="28%"><img src="../docs/readme/phone-meower.webp" alt="手机上的 Meower"></td>
+  <td width="72%"><img src="../docs/readme/desktop-meower.webp" alt="桌面端的喵博"></td>
+  <td width="28%"><img src="../docs/readme/phone-meower.webp" alt="手机上的喵博"></td>
 </tr></table>
 
 ### 故事模式
@@ -180,13 +180,13 @@ Proofreader 会在回复送达之后检查它。它可以润色文字和格式�
   <td width="28%"><img src="../docs/readme/phone-notes.webp" alt="手机上的笔记本"></td>
 </tr></table>
 
-### Scratchpad
+### 喵想板
 
 和一位助手，或者围坐圆桌讨论的一群角色，一起聊聊故事，而且他们的讨论不会进入主聊天。
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-scratchpad.webp" alt="桌面端的 Scratchpad"></td>
-  <td width="28%"><img src="../docs/readme/phone-scratchpad.webp" alt="手机上的 Scratchpad"></td>
+  <td width="72%"><img src="../docs/readme/desktop-scratchpad.webp" alt="桌面端的喵想板"></td>
+  <td width="28%"><img src="../docs/readme/phone-scratchpad.webp" alt="手机上的喵想板"></td>
 </tr></table>
 
 ### 设备同步

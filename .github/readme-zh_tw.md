@@ -24,11 +24,11 @@
   <img src="../docs/readme/banner-why.webp" alt="為什麼選 Neconyan？">
 </p>
 
-- **四種聊天方式**：經典的角色扮演、通訊軟體風格的對話、叫做 Meower 的社群動態，以及把聊天讀成連貫文章的故事模式。看當下的心情挑一個就好。
+- **四種聊天方式**：經典的角色扮演、通訊軟體風格的對話、叫做喵特的社群動態，以及把聊天讀成連貫文章的故事模式。看當下的心情挑一個就好。
 - **專為手機設計的版面**，有文字標示的按鈕、底部聊天列和滑出式選單。不必在小螢幕上瞇著眼睛找電腦版的小按鈕。
 - **[簡易模式](#簡易模式)**，給只想好好玩角色扮演、不想面對駕駛艙那麼多按鈕的你。下面會再詳細介紹，因為我真的超得意的。
-- **Mewmory** 會記住故事裡發生的事件和出現過的角色，讓你的搭檔不會忘記重要的細節。**代理** 可以維護追蹤器、檢查回覆，或另外寫一則「夥伴備註」。
-- **Catelier** 協助你撰寫角色卡和知識庫。**筆記本** 讓你把筆記放在手邊，**Scratchpad** 則提供一個獨立的聊天，讓你把點子討論清楚。
+- **喵憶** 會記住故事裡發生的事件和出現過的角色，讓你的搭檔不會忘記重要的細節。**代理** 可以維護追蹤器、檢查回覆，或另外寫一則「夥伴備註」。
+- **喵工房** 協助你撰寫角色卡和知識庫。**筆記本** 讓你把筆記放在手邊，**喵想板** 則提供一個獨立的聊天，讓你把點子討論清楚。
 - **Miso、Taro 和 Nori** 是常駐在這裡的助手。它們能幫你找東西，也能在你允許後，進行它們支援的修改。
 - **裝置同步** 能用加密檔案、WebDAV、私密 GitHub Gist 或直接配對，在各自獨立的安裝之間移動你選好的資料。傳輸只會在你要求時才進行。
 - **主題、強調色和貓咪**。貓咪還真不少。你可以把牠們藏起來，不過我實在想不通你為什麼會想這麼做。
@@ -60,7 +60,7 @@
 
 ### 聊天才是主角
 
-聊天和輸入框佔了大部分空間，側邊欄只留下你真的會打開的幾個頁面：角色、連線、代理、知識庫、筆記本、Scratchpad、圖庫、預設設定檔、使用者角色和對話色彩。除此之外，還有三個好用的按鈕：
+聊天和輸入框佔了大部分空間，側邊欄只留下你真的會打開的幾個頁面：角色、連線、代理、知識庫、筆記本、喵想板、圖庫、預設設定檔、使用者角色和對話色彩。除此之外，還有三個好用的按鈕：
 
 - **Find characters** 用來搜尋新的角色卡。選一個，它的聊天就會馬上打開，隨時可以開始。
 - **記憶** 會打開 **Story so far**，裡面有一個開關、一個 **Summarise now** 按鈕，還有這段聊天的最新摘要。
@@ -112,13 +112,13 @@
   <td width="28%"><img src="../docs/readme/phone-roleplay.webp" alt="手機上的角色扮演"></td>
 </tr></table>
 
-### Catelier
+### 喵工房
 
 處理角色草稿、尋求寫作上的協助，並在儲存到你的收藏庫之前先檢視修改。
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-catelier.webp" alt="電腦上的 Catelier"></td>
-  <td width="28%"><img src="../docs/readme/phone-catelier.webp" alt="手機上的 Catelier"></td>
+  <td width="72%"><img src="../docs/readme/desktop-catelier.webp" alt="電腦上的喵工房"></td>
+  <td width="28%"><img src="../docs/readme/phone-catelier.webp" alt="手機上的喵工房"></td>
 </tr></table>
 
 ### 代理
@@ -142,7 +142,7 @@ Proofreader 會在回覆送達之後檢查它。它可以整理文字和格式�
 這個預先安排的示範，是用固定的範例回應來執行真正的代理工作流程。正常使用時，修改是由你連接的模型來寫，而且每一輪都可能多花一次請求。[手冊中的代理與夥伴](https://platberlitz.github.io/neconyan-docs/helpers/agents/)。
 
 <details>
-<summary><b>更多截圖：對話、Meower、故事模式、筆記本、Scratchpad 和裝置同步</b></summary>
+<summary><b>更多截圖：對話、喵特、故事模式、筆記本、喵想板和裝置同步</b></summary>
 
 ### 對話
 
@@ -153,13 +153,13 @@ Proofreader 會在回覆送達之後檢查它。它可以整理文字和格式�
   <td width="28%"><img src="../docs/readme/phone-conversation.webp" alt="手機上的對話"></td>
 </tr></table>
 
-### Meower
+### 喵特
 
 一個社群動態，你的角色會在上面發文、回覆和發起投票。裡面常常熱鬧到一團亂，但亂得剛剛好。
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-meower.webp" alt="電腦上的 Meower"></td>
-  <td width="28%"><img src="../docs/readme/phone-meower.webp" alt="手機上的 Meower"></td>
+  <td width="72%"><img src="../docs/readme/desktop-meower.webp" alt="電腦上的喵特"></td>
+  <td width="28%"><img src="../docs/readme/phone-meower.webp" alt="手機上的喵特"></td>
 </tr></table>
 
 ### 故事模式
@@ -180,13 +180,13 @@ Proofreader 會在回覆送達之後檢查它。它可以整理文字和格式�
   <td width="28%"><img src="../docs/readme/phone-notes.webp" alt="手機上的筆記本"></td>
 </tr></table>
 
-### Scratchpad
+### 喵想板
 
 跟一位助手，或圍坐在圓桌旁的一群角色，一起討論這個故事，而且他們的討論不會被加進主要聊天裡。
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-scratchpad.webp" alt="電腦上的 Scratchpad"></td>
-  <td width="28%"><img src="../docs/readme/phone-scratchpad.webp" alt="手機上的 Scratchpad"></td>
+  <td width="72%"><img src="../docs/readme/desktop-scratchpad.webp" alt="電腦上的喵想板"></td>
+  <td width="28%"><img src="../docs/readme/phone-scratchpad.webp" alt="手機上的喵想板"></td>
 </tr></table>
 
 ### 裝置同步

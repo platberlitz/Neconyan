@@ -24,11 +24,11 @@ Salut, entre donc ! Neconyan, c'est mon fork félin de [SillyTavern](https://git
   <img src="../docs/readme/banner-why.webp" alt="Pourquoi Neconyan ?">
 </p>
 
-- **Quatre façons de discuter :** le Jeu de rôle classique, Conversation façon messagerie, un fil social appelé Meower, et le Mode histoire pour la prose continue. Choisis selon ton humeur.
+- **Quatre façons de discuter :** le Jeu de rôle classique, Conversation façon messagerie, un fil social appelé Miauleur, et le Mode histoire pour la prose continue. Choisis selon ton humeur.
 - **Une mise en page pensée pour le téléphone**, avec des commandes qui portent un intitulé, une barre de discussion en bas de l'écran et un menu coulissant. Fini de plisser les yeux devant de minuscules boutons d'ordinateur sur un petit écran.
 - **[Mode simple](#mode-simple)**, pour quand tu veux juste faire du jeu de rôle sans un cockpit entier de boutons. J'en parle plus bas, parce que c'est ma grande fierté.
-- **Mewmory** retient les événements et les personnages de l'histoire, pour que ton partenaire n'oublie pas les détails importants. Les **Agents** peuvent tenir des suivis à jour, vérifier une réponse ou rédiger à part une Note du compagnon.
-- **Catelier** t'aide à écrire des cartes de personnage et des lorebooks. Les **Carnets** gardent tes notes à portée de main, et **Scratchpad** te donne une discussion à part pour parler de tes idées.
+- **Miaoumoire** retient les événements et les personnages de l'histoire, pour que ton partenaire n'oublie pas les détails importants. Les **Agents** peuvent tenir des suivis à jour, vérifier une réponse ou rédiger à part une Note du compagnon.
+- **Chatelier** t'aide à écrire des cartes de personnage et des lorebooks. Les **Carnets** gardent tes notes à portée de main, et le **Griffonnage** te donne une discussion à part pour parler de tes idées.
 - **Miso, Taro et Nori** sont les assistants de la maison. Ils t'aident à retrouver des choses et peuvent effectuer les modifications prises en charge, avec ta permission.
 - **Synchronisation** déplace des données choisies entre des installations distinctes, avec des fichiers chiffrés, WebDAV, des GitHub Gists secrets ou un appairage direct. Les transferts ne se lancent que quand tu le demandes.
 - **Des thèmes, des couleurs d'accent et des chats.** Pas mal de chats. Tu peux les masquer, même si je ne vois pas pourquoi tu voudrais faire ça.
@@ -60,7 +60,7 @@ Tu utilises déjà la mise en page complète ? Active-le quand tu veux dans **Pa
 
 ### Ta discussion au premier plan
 
-La discussion et la zone de saisie prennent toute la place, et la barre latérale ne garde qu'une courte liste des pages que tu ouvres vraiment : Personnages, Connexions, Agents, Lorebooks, Carnets, Scratchpad, Galerie, Préréglages, Persona et Couleurs de dialogue. En prime, tu as trois boutons bien pratiques :
+La discussion et la zone de saisie prennent toute la place, et la barre latérale ne garde qu'une courte liste des pages que tu ouvres vraiment : Personnages, Connexions, Agents, Lorebooks, Carnets, Griffonnage, Galerie, Préréglages, Persona et Couleurs de dialogue. En prime, tu as trois boutons bien pratiques :
 
 - **Find characters** cherche de nouvelles cartes. Choisis-en une et sa discussion s'ouvre aussitôt, prête à démarrer.
 - **Mémoire** ouvre **Story so far**, avec un seul interrupteur, un bouton **Summarise now** et le dernier résumé de ta discussion.
@@ -112,13 +112,13 @@ Choisis un personnage, connecte un modèle ou dis bonjour à un assistant. Les c
   <td width="28%"><img src="../docs/readme/phone-roleplay.webp" alt="Le Jeu de rôle sur un téléphone"></td>
 </tr></table>
 
-### Catelier
+### Chatelier
 
 Travaille sur un brouillon de personnage, demande de l'aide pour écrire et relis les changements avant de l'enregistrer dans ta bibliothèque.
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-catelier.webp" alt="Catelier sur ordinateur"></td>
-  <td width="28%"><img src="../docs/readme/phone-catelier.webp" alt="Catelier sur un téléphone"></td>
+  <td width="72%"><img src="../docs/readme/desktop-catelier.webp" alt="Chatelier sur ordinateur"></td>
+  <td width="28%"><img src="../docs/readme/phone-catelier.webp" alt="Chatelier sur un téléphone"></td>
 </tr></table>
 
 ### Agents
@@ -142,7 +142,7 @@ Proofreader vérifie une réponse après son arrivée. Il peut peaufiner la pros
 Cet exemple mis en scène fait passer une réponse type fixe par le vrai processus des Agents. En usage normal, c'est ton modèle connecté qui écrit les modifications, et chaque passage peut coûter une requête de plus. [Agents et Compagnons dans le manuel](https://platberlitz.github.io/neconyan-docs/helpers/agents/).
 
 <details>
-<summary><b>Plus de captures d'écran : Conversation, Meower, Mode histoire, Carnets, Scratchpad et Synchronisation</b></summary>
+<summary><b>Plus de captures d'écran : Conversation, Miauleur, Mode histoire, Carnets, Griffonnage et Synchronisation</b></summary>
 
 ### Conversation
 
@@ -153,13 +153,13 @@ Envoie des messages à tes personnages, crée des discussions de groupe et laiss
   <td width="28%"><img src="../docs/readme/phone-conversation.webp" alt="Conversation sur un téléphone"></td>
 </tr></table>
 
-### Meower
+### Miauleur
 
 Un fil social où tes personnages publient, répondent et lancent des sondages. Ça devient vite le chaos là-dedans, mais le meilleur des chaos.
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-meower.webp" alt="Meower sur ordinateur"></td>
-  <td width="28%"><img src="../docs/readme/phone-meower.webp" alt="Meower sur un téléphone"></td>
+  <td width="72%"><img src="../docs/readme/desktop-meower.webp" alt="Miauleur sur ordinateur"></td>
+  <td width="28%"><img src="../docs/readme/phone-meower.webp" alt="Miauleur sur un téléphone"></td>
 </tr></table>
 
 ### Mode histoire
@@ -180,13 +180,13 @@ Garde des plans de scène, des lieux et des journaux de session à côté de tes
   <td width="28%"><img src="../docs/readme/phone-notes.webp" alt="Les Carnets sur un téléphone"></td>
 </tr></table>
 
-### Scratchpad
+### Griffonnage
 
 Parle de l'histoire avec un assistant ou avec une table ronde de personnages, sans verser leur échange dans la discussion principale.
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-scratchpad.webp" alt="Scratchpad sur ordinateur"></td>
-  <td width="28%"><img src="../docs/readme/phone-scratchpad.webp" alt="Scratchpad sur un téléphone"></td>
+  <td width="72%"><img src="../docs/readme/desktop-scratchpad.webp" alt="Le Griffonnage sur ordinateur"></td>
+  <td width="28%"><img src="../docs/readme/phone-scratchpad.webp" alt="Le Griffonnage sur un téléphone"></td>
 </tr></table>
 
 ### Synchronisation

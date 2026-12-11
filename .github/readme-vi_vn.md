@@ -24,11 +24,11 @@ Chào bạn, mời vào! Neconyan là bản fork mang chủ đề mèo mà mình
   <img src="../docs/readme/banner-why.webp" alt="Tại sao chọn Neconyan?">
 </p>
 
-- **Bốn cách trò chuyện:** Nhập vai kiểu cổ điển, Hội thoại kiểu ứng dụng nhắn tin, một bảng tin mạng xã hội tên là Meower, và Chế độ câu chuyện cho văn xuôi liền mạch. Tâm trạng thế nào thì chọn kiểu đó.
+- **Bốn cách trò chuyện:** Nhập vai kiểu cổ điển, Hội thoại kiểu ứng dụng nhắn tin, một bảng tin mạng xã hội tên là Mạng Meo, và Chế độ câu chuyện cho văn xuôi liền mạch. Tâm trạng thế nào thì chọn kiểu đó.
 - **Bố cục được làm riêng cho điện thoại**, với các nút điều khiển có ghi nhãn, thanh trò chuyện ở dưới cùng và một menu trượt. Không còn phải nheo mắt bấm mấy cái nút máy tính tí hon trên màn hình nhỏ nữa.
 - **[Chế độ đơn giản](#chế-độ-đơn-giản)**, dành cho lúc bạn chỉ muốn nhập vai mà không phải đối mặt với cả buồng lái đầy nút. Mình sẽ kể kỹ hơn ở bên dưới, vì mình tự hào về nó lắm.
-- **Mewmory** ghi nhớ các diễn biến và nhân vật trong câu chuyện, để bạn diễn của bạn không quên những chi tiết quan trọng. **Tác nhân** có thể duy trì các trình theo dõi, kiểm tra một câu trả lời hoặc viết một Ghi chú đồng hành riêng.
-- **Catelier** giúp bạn viết thẻ nhân vật và lorebook. **Sổ ghi chép** giữ ghi chú của bạn ngay trong tầm tay, còn **Scratchpad** cho bạn một khung trò chuyện riêng để bàn bạc ý tưởng.
+- **Ký ức Meo** ghi nhớ các diễn biến và nhân vật trong câu chuyện, để bạn diễn của bạn không quên những chi tiết quan trọng. **Tác nhân** có thể duy trì các trình theo dõi, kiểm tra một câu trả lời hoặc viết một Ghi chú đồng hành riêng.
+- **Xưởng Meo** giúp bạn viết thẻ nhân vật và lorebook. **Sổ ghi chép** giữ ghi chú của bạn ngay trong tầm tay, còn **Nháp Meo** cho bạn một khung trò chuyện riêng để bàn bạc ý tưởng.
 - **Miso, Taro và Nori** là các trợ lý thường trú ở đây. Họ giúp bạn tìm những thứ bạn cần và có thể thực hiện những chỉnh sửa được hỗ trợ nếu bạn cho phép.
 - **Đồng bộ thiết bị** chuyển dữ liệu đã chọn giữa các bản cài đặt riêng biệt bằng tệp mã hóa, WebDAV, GitHub Gist bí mật hoặc ghép nối trực tiếp. Việc truyền chỉ chạy khi bạn yêu cầu.
 - **Chủ đề, màu nhấn và mèo.** Khá nhiều mèo. Bạn có thể ẩn chúng đi, dù mình không tưởng tượng nổi vì sao bạn lại muốn thế.
@@ -60,7 +60,7 @@ Ngay lần đầu bạn ghé thăm, Nori sẽ hỏi đúng một câu: **Want to
 
 ### Cuộc trò chuyện của bạn là trung tâm
 
-Khung trò chuyện và ô soạn tin được nhường hết chỗ, còn thanh bên chỉ giữ một danh sách ngắn những trang bạn thật sự sẽ mở: Nhân vật, Kết nối, Tác nhân, Lorebook, Sổ ghi chép, Scratchpad, Thư viện, Preset, Persona và Màu hội thoại. Thêm vào đó, bạn có ba nút tiện lợi:
+Khung trò chuyện và ô soạn tin được nhường hết chỗ, còn thanh bên chỉ giữ một danh sách ngắn những trang bạn thật sự sẽ mở: Nhân vật, Kết nối, Tác nhân, Lorebook, Sổ ghi chép, Nháp Meo, Thư viện, Preset, Persona và Màu hội thoại. Thêm vào đó, bạn có ba nút tiện lợi:
 
 - **Find characters** tìm thẻ nhân vật mới. Chọn một thẻ là cuộc trò chuyện của nó mở ra ngay, sẵn sàng để bắt đầu.
 - **Bộ nhớ** mở **Story so far**, với một công tắc, một nút **Summarise now** và bản tóm tắt mới nhất của cuộc trò chuyện.
@@ -112,13 +112,13 @@ Viết một cảnh truyện, thử một câu trả lời khác hoặc tiếp t
   <td width="28%"><img src="../docs/readme/phone-roleplay.webp" alt="Nhập vai trên điện thoại"></td>
 </tr></table>
 
-### Catelier
+### Xưởng Meo
 
 Soạn bản nháp nhân vật, nhờ hỗ trợ viết lách và xem lại các thay đổi trước khi lưu vào thư viện của bạn.
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-catelier.webp" alt="Catelier trên máy tính"></td>
-  <td width="28%"><img src="../docs/readme/phone-catelier.webp" alt="Catelier trên điện thoại"></td>
+  <td width="72%"><img src="../docs/readme/desktop-catelier.webp" alt="Xưởng Meo trên máy tính"></td>
+  <td width="28%"><img src="../docs/readme/phone-catelier.webp" alt="Xưởng Meo trên điện thoại"></td>
 </tr></table>
 
 ### Tác nhân
@@ -142,7 +142,7 @@ Proofreader kiểm tra một câu trả lời sau khi nó xuất hiện. Nó có
 Ví dụ dàn dựng này chạy quy trình Tác nhân thật với một phản hồi mẫu cố định. Khi dùng bình thường, mô hình đã kết nối của bạn sẽ viết các chỉnh sửa, và mỗi lượt có thể tốn thêm một yêu cầu. [Tác nhân và Đồng hành trong cẩm nang](https://platberlitz.github.io/neconyan-docs/helpers/agents/).
 
 <details>
-<summary><b>Thêm ảnh chụp màn hình: Hội thoại, Meower, Chế độ câu chuyện, Sổ ghi chép, Scratchpad và Đồng bộ thiết bị</b></summary>
+<summary><b>Thêm ảnh chụp màn hình: Hội thoại, Mạng Meo, Chế độ câu chuyện, Sổ ghi chép, Nháp Meo và Đồng bộ thiết bị</b></summary>
 
 ### Hội thoại
 
@@ -153,13 +153,13 @@ Nhắn tin với nhân vật của bạn, tạo trò chuyện nhóm và để h�
   <td width="28%"><img src="../docs/readme/phone-conversation.webp" alt="Hội thoại trên điện thoại"></td>
 </tr></table>
 
-### Meower
+### Mạng Meo
 
 Một bảng tin mạng xã hội nơi các nhân vật của bạn đăng bài, trả lời và mở bình chọn. Trong đó loạn cả lên, theo kiểu vui nhất có thể.
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-meower.webp" alt="Meower trên máy tính"></td>
-  <td width="28%"><img src="../docs/readme/phone-meower.webp" alt="Meower trên điện thoại"></td>
+  <td width="72%"><img src="../docs/readme/desktop-meower.webp" alt="Mạng Meo trên máy tính"></td>
+  <td width="28%"><img src="../docs/readme/phone-meower.webp" alt="Mạng Meo trên điện thoại"></td>
 </tr></table>
 
 ### Chế độ câu chuyện
@@ -180,13 +180,13 @@ Giữ kế hoạch cảnh truyện, địa điểm và nhật ký mỗi buổi c
   <td width="28%"><img src="../docs/readme/phone-notes.webp" alt="Sổ ghi chép trên điện thoại"></td>
 </tr></table>
 
-### Scratchpad
+### Nháp Meo
 
 Bàn về câu chuyện với một trợ lý hoặc cả một bàn tròn gồm các nhân vật, mà không đưa cuộc thảo luận của họ vào cuộc trò chuyện chính.
 
 <table><tr>
-  <td width="72%"><img src="../docs/readme/desktop-scratchpad.webp" alt="Scratchpad trên máy tính"></td>
-  <td width="28%"><img src="../docs/readme/phone-scratchpad.webp" alt="Scratchpad trên điện thoại"></td>
+  <td width="72%"><img src="../docs/readme/desktop-scratchpad.webp" alt="Nháp Meo trên máy tính"></td>
+  <td width="28%"><img src="../docs/readme/phone-scratchpad.webp" alt="Nháp Meo trên điện thoại"></td>
 </tr></table>
 
 ### Đồng bộ thiết bị
