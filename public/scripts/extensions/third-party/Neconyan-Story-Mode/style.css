@@ -297,6 +297,25 @@ body.sbstory #chat .mes:not(.smallSysMes):not(.last_mes) .swipeRightBlock {
     display: none !important;
 }
 
+/* Messenger tucks its arrows in beside the avatar, which leaves the centred '+ Beat' no room on a phone.
+   The manuscript keeps them in the last block's bottom corners, where the host places them. */
+@media (max-width: 1000px) {
+    body.neconyan.sbstory.nnchat-messenger:not(.sbterm) #chat .mes.last_mes:not(.smallSysMes) > .swipe_left {
+        left: 20px;
+        right: auto;
+    }
+
+    body.neconyan.sbstory.nnchat-messenger:not(.sbterm) #chat .mes.last_mes:not(.smallSysMes) > .swipeRightBlock {
+        left: auto;
+        right: 0;
+    }
+
+    /* Tide groups larger arrows at the right edge, and the left one reaches the pill. */
+    body.neconyan.sbstory.tidestyle:not(.sbterm) #chat .mes.last_mes:not(.smallSysMes) {
+        --moonlit-sb-swipe-inline-offset: 8px;
+    }
+}
+
 body.sbstory #chat .mes:not(.smallSysMes):not(.is_reasoning_editing) .mes_reasoning_details {
     display: none !important;
 }
