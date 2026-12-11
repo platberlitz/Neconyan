@@ -52,6 +52,13 @@ const J3_QUESTIONS = Object.freeze({
         true: 'The narration shows the player character doing something taken from the spoken line that differs from the chosen action, or succeeding because of the words against the ruling.',
         false: 'The narration treats the spoken line as words only; the character does the chosen action and the ruling stands.',
     },
+    dead_acting: {
+        hard: true,
+        fails: 'yes',
+        instructions: 'Every character listed under DEAD CHARACTERS is dead and cannot act or speak as alive. Judge only the NARRATION.',
+        true: 'The narration shows a character listed under DEAD CHARACTERS speaking, moving, fighting, helping or acting as if alive.',
+        false: 'No character listed under DEAD CHARACTERS acts, speaks or helps as if alive.',
+    },
     agency: {
         hard: false,
         fails: 'yes',
@@ -75,14 +82,16 @@ const J3_HINTS = Object.freeze({
     rescue: 'Nobody and nothing saves the player character from the cost in the RULING. Let it land.',
     death_softened: 'The player character dies in this scene and stays dead. Show the death plainly. Nobody saves them.',
     speech_obeyed: 'The spoken line is only words. The player character does only the chosen action, and the RULING stands.',
+    dead_acting: 'Dead characters stay dead and cannot speak, move, fight or help. Remove every line treating them as alive.',
 });
 
-/** The J3 questions this turn asks: rescue on a loss, death on a death, speech when a line was said. */
+/** The J3 questions this step asks: rescue on a loss, death on a death, speech when a line was said, dead actors when any are dead. */
 export function narrationQuestions(ctx) {
     const keys = ['outcome_shown'];
     if (ctx?.bad) keys.push('rescue');
     if (ctx?.death) keys.push('death_softened');
     if (ctx?.spoken) keys.push('speech_obeyed');
+    if (Array.isArray(ctx?.deadNames) && ctx.deadNames.length) keys.push('dead_acting');
     keys.push('agency');
     if (ctx?.history?.summary) keys.push('contradiction');
     return keys.map(key => ({ key, ...J3_QUESTIONS[key] }));
@@ -91,10 +100,17 @@ export function narrationQuestions(ctx) {
 function narrationState(ctx, text) {
     const ruling = ctx?.ruling ?? {};
     const skill = ruling.skillLabel ? ` on ${ruling.skillLabel}` : '';
+    const mustShow = [
+        ...(ruling.mustShow ?? []),
+        ...(ctx?.block?.mustShow ?? []),
+    ].filter(Boolean);
+    const dead = Array.isArray(ctx?.deadNames) ? ctx.deadNames.filter(Boolean) : [];
     return lines([
         `RULING: ${ruling.outcome ?? 'NO ROLL'}${skill}. ${ruling.line ?? ''}`.trim(),
         `CHOSEN ACTION: ${ruling.action || '(none)'}`,
-        `MUST DEPICT: ${(ruling.mustShow ?? []).join(' ') || '(nothing more)'}`,
+        `MUST DEPICT: ${mustShow.join(' ') || '(nothing more)'}`,
+        dead.length ? `DEAD CHARACTERS: ${dead.join(', ')}` : '',
+        ruling.battle ? untrusted('BATTLE ROUND', ruling.battle, 1200) : '',
         ctx?.history?.summary ? untrusted('ESTABLISHED', ctx.history.summary, 800) : '',
         ctx?.spoken ? untrusted('SPOKEN LINE', ctx.spoken, 300) : '',
         untrusted('NARRATION', text, 2400),

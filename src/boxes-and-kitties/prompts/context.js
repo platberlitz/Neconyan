@@ -151,6 +151,27 @@ export function speakersFor(state, world) {
     return { speakers, names };
 }
 
+/** Names of every dead NPC, dead party member and dead GM avatar. */
+export function deadNamesFor(state, world) {
+    const cast = castById(world);
+    const dead = new Set();
+    for (const [id, npc] of Object.entries(state?.npcs ?? {})) {
+        if (npc?.alive === false) {
+            const name = cast.get(id)?.name ?? npc?.name ?? humanise(id);
+            if (name) dead.add(name);
+        }
+    }
+    for (const member of Object.values(state?.party?.members ?? {})) {
+        if (member?.alive === false || member?.status === 'dead' || member?.out === 'dead') {
+            if (member.name) dead.add(member.name);
+        }
+    }
+    if (state?.avatar?.alive === false && state.avatar.name) {
+        dead.add(state.avatar.name);
+    }
+    return [...dead];
+}
+
 /** Speaker rules for the GM's own character: alias, and silence once fallen. */
 export function avatarSpeech(state) {
     const avatar = state?.avatar;
@@ -249,6 +270,7 @@ export function baseContext({ campaign, world, state, persona = null, gm = null 
         gm,
         speakers,
         names,
+        deadNames: deadNamesFor(state, world),
         ...avatarSpeech(state),
         history: {
             summary: state?.summary?.text ?? '',
@@ -287,6 +309,7 @@ export function turnContext(loaded, ruling, template) {
             sheet: sheetSummary(state),
         },
         spoken: state?.current?.spoken ?? '',
+        speechGuard: state?.current?.speechGuard ?? null,
         loreScan: loreScanText(state, world, loaded.lore),
         lastWords: death,
         template,
@@ -375,6 +398,7 @@ export function battleContext(loaded, round, template) {
             sheet: sheetSummary(state),
         },
         spoken: state?.current?.spoken ?? '',
+        speechGuard: state?.current?.speechGuard ?? null,
         lastWords: death,
         block,
         casualties,
@@ -425,6 +449,7 @@ export function epilogueContext(loaded, template) {
     return {
         ...base,
         kind: 'epilogue',
+        endingClass: ending.class ?? null,
         outcome: null,
         bad: ['defeat', 'broken', 'death', 'forfeit'].includes(ending.class),
         critical: false,

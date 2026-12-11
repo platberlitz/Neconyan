@@ -74,7 +74,7 @@ export function narrativeModule({ id, maxTokens, task, epilogue = false }) {
                 silenced: ctx.silenced ?? [],
             });
             if (!parsed.ok) throw new StepParseError(['no-narrate']);
-            return parsed;
+            return { ...parsed, raw };
         },
         validate(parsed, ctx = {}) {
             const result = verifyNarration(parsed, ctx);

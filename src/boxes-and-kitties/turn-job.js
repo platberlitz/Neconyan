@@ -76,27 +76,33 @@ function templateArtifact(jobContext, module, ctx, errors) {
 
 /**
  * J3 (plan 6.8.2 and 6.9 Layer B): the decision model checks narration that
- * passed the code checks. A failed hard question earns one rewrite, which is
- * checked again; a second failure takes the template. A model that is off,
- * slow or unsure leaves the code checks alone in charge.
+ * passed the code checks across opening, turn, battle and epilogue steps.
+ * A failed hard question earns at most one targeted repair across Layer A + B;
+ * if Layer A already spent the repair or the J3 rewrite fails again, the step
+ * falls back cleanly to the deterministic template. A model that is off, slow
+ * or unsure leaves the Layer A verified narration in place.
  */
-async function checkedNarration(jobContext, options, ctx, namespace, artifact) {
+async function checkedNarration(jobContext, options, ctx, namespace, artifact, { module = narrationModule } = {}) {
     const { decision, binding, generate } = options;
     if (!decision || artifact.source === 'fallback') return artifact;
-    const memo = `bk-j3:${namespace}`;
+    const memo = `bk-j3:${namespace}:${module.id}`;
     if (jobContext.artifacts?.has(memo)) return jobContext.artifacts.get(memo);
     const save = value => {
         jobContext.artifacts?.set(memo, value);
         return value;
     };
     const signal = jobContext.signal;
-    const plain = value => narrationModule.toDiff(value, ctx).narration;
+    const plain = value => module.toDiff(value, ctx).narration;
     const first = await checkNarration(decision, ctx, plain(artifact.value), { signal });
     if (!first.ok) return save(artifact);
     if (!first.failed.length) return save({ ...artifact, advisories: [...(artifact.advisories ?? []), ...first.advisories] });
     const errors = first.failed.map(key => `j3:${key}`);
+    // Enforce at most 1 targeted repair call across Layer A + Layer B.
+    if (artifact.source === 'repair') {
+        return save(templateArtifact(jobContext, module, ctx, [...(artifact.errors ?? []), ...errors]));
+    }
     const rewrite = await runBkRewrite(jobContext, {
-        module: narrationModule,
+        module,
         ctx,
         binding,
         generate,
@@ -108,7 +114,7 @@ async function checkedNarration(jobContext, options, ctx, namespace, artifact) {
     if (rewrite.source === 'fallback') return save({ ...rewrite, errors: [...errors, ...rewrite.errors] });
     const second = await checkNarration(decision, ctx, plain(rewrite.value), { signal });
     if (second.ok && second.failed.length) {
-        return save(templateArtifact(jobContext, narrationModule, ctx, [...errors, ...second.failed.map(key => `j3:${key}`)]));
+        return save(templateArtifact(jobContext, module, ctx, [...errors, ...second.failed.map(key => `j3:${key}`)]));
     }
     return save({ ...rewrite, errors, advisories: [...(rewrite.advisories ?? []), ...(second.ok ? second.advisories : [])] });
 }
@@ -212,7 +218,8 @@ async function narrateBattleRound(jobContext, options, state, close, step) {
     const round = { report: close.report, block, actors: close.actors, previous: close.previous, battleName: close.name };
     const ctx = battleContext({ ...loaded, state, gm }, round, template);
     const namespace = `bk:${loaded.campaign.id}:battle-${state.turn}-${step}`;
-    const artifact = await runBkModelStep(jobContext, { module: battleNarrationModule, ctx, binding, namespace, generate });
+    const drafted = await runBkModelStep(jobContext, { module: battleNarrationModule, ctx, binding, namespace, generate });
+    const artifact = await checkedNarration(jobContext, options, ctx, namespace, drafted, { module: battleNarrationModule });
     const diff = battleNarrationModule.toDiff(artifact.value, ctx);
     return { narration: diff.narration, lines: diff.lines, source: SOURCE_NAMES[artifact.source], verify: report(artifact) };
 }
@@ -237,7 +244,8 @@ async function narrateEpilogue(jobContext, options, state, data) {
     const { loaded, gm, binding, generate } = options;
     const ctx = epilogueContext({ ...loaded, state, gm }, { text: data.text, epitaph: data.epitaph });
     const namespace = `bk:${loaded.campaign.id}:epilogue`;
-    const artifact = await runBkModelStep(jobContext, { module: epilogueModule, ctx, binding, namespace, generate });
+    const drafted = await runBkModelStep(jobContext, { module: epilogueModule, ctx, binding, namespace, generate });
+    const artifact = await checkedNarration(jobContext, options, ctx, namespace, drafted, { module: epilogueModule });
     const diff = epilogueModule.toDiff(artifact.value, ctx);
     return { ...data, text: diff.narration, lines: diff.lines, epitaph: diff.epitaph || data.epitaph, source: SOURCE_NAMES[artifact.source], verify: report(artifact) };
 }
@@ -246,7 +254,8 @@ async function narrateOpening(jobContext, options, state, data) {
     const { loaded, gm, binding, generate } = options;
     const ctx = openingContext({ ...loaded, state, gm }, { text: data.narration });
     const namespace = `bk:${loaded.campaign.id}:opening`;
-    const artifact = await runBkModelStep(jobContext, { module: openingModule, ctx, binding, namespace, generate });
+    const drafted = await runBkModelStep(jobContext, { module: openingModule, ctx, binding, namespace, generate });
+    const artifact = await checkedNarration(jobContext, options, ctx, namespace, drafted, { module: openingModule });
     const diff = openingModule.toDiff(artifact.value, ctx);
     return { ...data, narration: diff.narration, lines: diff.lines, source: SOURCE_NAMES[artifact.source], verify: report(artifact) };
 }
