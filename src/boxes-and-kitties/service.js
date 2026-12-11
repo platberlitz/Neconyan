@@ -29,6 +29,12 @@ import {
     normalizeLoreConfig,
     retrieveLoreForScene,
 } from './lore.js';
+import {
+    WEB_SEARCH_MODES,
+    getWebSearchStatus,
+    normalizeWebSearchMode,
+    searchForScene,
+} from './web-search.js';
 import { createJobRunner } from './jobs.js';
 import { rulesPromptTerms } from './prompts/rules-core.js';
 import { sanitiseText } from './prompts/sanitise.js';
@@ -525,23 +531,64 @@ function narrationInput(root, loaded, world) {
     return { campaign: loaded.campaign, world, state: loaded.state, persona: readPersona(loaded.dir), lore };
 }
 
-function resolveEvidenceFor(root, loaded) {
+function resolveEvidenceFor(root, loaded, world) {
     const loreConfig = normalizeLoreConfig(loaded.campaign.frozen?.lore);
-    if (!loreConfig) return null;
+    const webSearchMode = normalizeWebSearchMode(loaded.campaign.frozen?.webSearch);
+    if (!loreConfig && webSearchMode === 'off') return null;
     const directories = accountDirectories.get(root) ?? null;
     if (!directories) return null;
-    return async ({ scanText, decision, signal }) => {
-        const result = await retrieveLoreForScene({
-            directories,
-            books: loreConfig.books,
-            scanText,
-            pathfinder: loreConfig.pathfinder,
-            decision,
-            signal,
-        });
+    const persona = readPersona(loaded.dir);
+    const genreLabel = genreFor(loaded.campaign.frozen?.genre)?.label ?? '';
+    return async ({ step, state, ctx, scanText, decision, signal }) => {
+        const evidence = {};
+        let loreHits = [];
+        let webSources = [];
+
+        if (loreConfig) {
+            const loreResult = await retrieveLoreForScene({
+                directories,
+                loreConfig,
+                scanText,
+                personaDescription: persona?.card?.identity ?? '',
+                decision,
+                signal,
+            });
+            if (loreResult.entries.length) evidence.lore = loreResult.entries;
+            loreHits = loreResult.hits;
+        }
+
+        if (webSearchMode !== 'off') {
+            const currentTurn = state?.turns?.at(-1) ?? null;
+            const privateTexts = [
+                persona?.card?.identity,
+                persona?.card?.voice,
+                ...(persona?.notes ?? []).map(note => note?.text),
+                ...(persona?.notes ?? []).map(note => note?.name),
+                persona?.campaignNotes,
+            ].filter(Boolean);
+            const webResult = await searchForScene({
+                mode: webSearchMode,
+                step,
+                directories,
+                genre: genreLabel,
+                sceneTitle: ctx?.scene?.title ?? state?.scene?.title ?? '',
+                location: ctx?.scene?.location ?? state?.scene?.location ?? '',
+                chosenLabel: ctx?.turn?.chosenLabel ?? currentTurn?.chosen?.label ?? '',
+                spoken: ctx?.spoken?.text ?? currentTurn?.spoken?.text ?? '',
+                world: world?.public ?? null,
+                persona: persona ? { name: persona.name, title: persona.title, description: persona.description } : null,
+                privateTexts,
+                decision,
+                signal,
+            });
+            if (webResult.entries.length) evidence.web = webResult.entries;
+            webSources = webResult.sources;
+        }
+
         return {
-            evidence: result.entries.length ? { lore: result.entries } : null,
-            loreHits: result.hits,
+            evidence: Object.keys(evidence).length ? evidence : null,
+            loreHits,
+            webSources,
         };
     };
 }
@@ -592,7 +639,7 @@ async function executeJob(job) {
             jobContext,
             at: game.at,
             game,
-            resolveEvidence: resolveEvidenceFor(root, loaded),
+            resolveEvidence: resolveEvidenceFor(root, loaded, world),
         });
         const done = await withLock(campaignLockKey(root, id), () => {
             if (job.abandoned || !fs.existsSync(campaignDir(root, id))) return true;
@@ -659,7 +706,7 @@ async function executeOpening(job) {
                 jobContext: stepCtx,
                 at: game.at,
                 game,
-                resolveEvidence: resolveEvidenceFor(root, loaded),
+                resolveEvidence: resolveEvidenceFor(root, loaded, world),
             }),
         },
     ], { scope: 'turn' });
@@ -1564,7 +1611,7 @@ async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
             powersHash: powers.hash,
             persona: snapshot ? personaTerms(snapshot.persona) : null,
             lore: normalizeLoreConfig(body.lore),
-            webSearch: false,
+            webSearch: normalizeWebSearchMode(body.webSearch ?? 'off'),
             views: Object.fromEntries(TRACKER_VIEWS.map(id => [id, body.views?.[id] !== false])),
             limits: {
                 rerollsPerTurn: tier.rerollsPerTurn,
@@ -2238,6 +2285,7 @@ export async function overview(accountRoot) {
             art: scenarioArt(scenario, { dataRoot }),
         })),
         art: hallArt({ dataRoot }),
+        webSearch: await getWebSearchStatus(accountDirectories.get(root)),
         artPacks: packs
             ? {
                 artVersion: packs.artVersion,
@@ -2302,6 +2350,11 @@ export async function listLorebooks(accountRoot) {
     };
 }
 
+export async function getWebSearch(accountRoot) {
+    const root = await ready(accountRoot);
+    return getWebSearchStatus(accountDirectories.get(root));
+}
+
 export function rules() {
     return {
         ...rulesTerms(),
@@ -2327,9 +2380,10 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     orchestration: 'auto',
     concurrency: DEFAULT_CONCURRENCY_PROFILE,
     spokenLinesWakeLore: true,
+    webSearch: 'off',
     decision: DECISION_DEFAULTS,
 });
-export { CONCURRENCY_PROFILES, ORCHESTRATION_MODES };
+export { CONCURRENCY_PROFILES, ORCHESTRATION_MODES, WEB_SEARCH_MODES };
 
 function readSettings(root) {
     const saved = readJson(settingsPath(root), SETTINGS_SCHEMA, { optional: true });
@@ -2344,6 +2398,7 @@ function settingsView(settings) {
             ...values,
             narrator: narratorChoice(values.narrator),
             concurrency: normaliseConcurrency(values.concurrency),
+            webSearch: normalizeWebSearchMode(values.webSearch),
             decision: normaliseDecisionSetting(values.decision),
         },
         ui: safeUi(settings.ui),
@@ -2421,6 +2476,12 @@ export async function putSettings(accountRoot, body) {
             throw new StoreError(400, 'bad_concurrency', 'That concurrency setting is not valid.');
         }
         patch.concurrency = normaliseConcurrency(patch.concurrency);
+    }
+    if (patch.webSearch !== undefined) {
+        if (!WEB_SEARCH_MODES.includes(patch.webSearch)) {
+            throw new StoreError(400, 'bad_web_search', 'That web search setting is not valid.');
+        }
+        patch.webSearch = normalizeWebSearchMode(patch.webSearch);
     }
     return writeSettings(accountRoot, body.revision, settings => ({
         ...settings,

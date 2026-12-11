@@ -286,6 +286,9 @@ function publicFrozen(frozen = {}) {
         lore: frozen.lore?.books?.length
             ? { books: frozen.lore.books.map(String), pathfinder: Boolean(frozen.lore.pathfinder) }
             : null,
+        webSearch: frozen.webSearch === 'auto' || frozen.webSearch === 'always'
+            ? frozen.webSearch
+            : (frozen.webSearch === true ? 'auto' : 'off'),
         views: publicViews(frozen.views),
         seedCommit: frozen.seedCommit ?? null,
     };

@@ -75,14 +75,15 @@ function envChapterOverrides() {
     if (!parseTestBaseUrl(process.env.NECONYAN_BK_ART_TEST_BASE_URL)) {
         return null;
     }
-    const filePath = process.env.NECONYAN_BK_ART_TEST_CHAPTERS_JSON;
-    if (!filePath || typeof filePath !== 'string') return null;
-    if (cachedEnvChaptersPath === filePath && cachedEnvChapters) {
+    const raw = process.env.NECONYAN_BK_ART_TEST_CHAPTERS_JSON;
+    if (!raw || typeof raw !== 'string') return null;
+    if (cachedEnvChaptersPath === raw && cachedEnvChapters) {
         return cachedEnvChapters;
     }
     try {
-        const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-        cachedEnvChaptersPath = filePath;
+        const text = raw.trim().startsWith('{') ? raw : fs.readFileSync(raw, 'utf8');
+        const parsed = JSON.parse(text);
+        cachedEnvChaptersPath = raw;
         cachedEnvChapters = parsed && typeof parsed === 'object' ? parsed : null;
         return cachedEnvChapters;
     } catch {

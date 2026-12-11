@@ -535,7 +535,7 @@ export function hasPathfinderSupport(directories, decision = null) {
 /**
  * Retrieves lorebook entries for a Boxes & Kitties scene, opening, or epilogue.
  * Honours P0-20 (joined scan text at depth 1; constant entries ordered first before token cap)
- * and never mutates RP world_info settings or runs RP substituteParams macros.
+ * and never mutates RP world_info settings or expands Roleplay prompt macros.
  */
 export async function retrieveLoreForScene({
     directories = null,

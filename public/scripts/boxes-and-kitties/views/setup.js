@@ -24,7 +24,7 @@ const INTENSITIES = Object.freeze({
     grim: { label: 'Grim', note: 'Nothing held back' },
 });
 
-function choiceGroup(name, label, options, selected, onPick, control = null) {
+function choiceGroup(name, label, options, selected, onPick, control = null, noteNode = null) {
     const group = h('div', { class: 'bk-options', role: 'radiogroup', 'aria-label': label, dataset: { bkGroup: name } });
     const buttons = options.map(option => h('button', {
         type: 'button',
@@ -53,7 +53,7 @@ function choiceGroup(name, label, options, selected, onPick, control = null) {
             return true;
         };
     }
-    return h('div', { class: 'bk-field' }, [sectionTitle(label), group]);
+    return h('div', { class: 'bk-field' }, [sectionTitle(label), noteNode, group]);
 }
 
 function ordered(table, order) {
@@ -69,11 +69,21 @@ function progressText(progress) {
     return total ? `Writing the world: ${done} of ${total} parts done` : 'Writing the world for this scenario...';
 }
 
+const WEB_SEARCH_MODES = Object.freeze([
+    { id: 'off', label: 'Off', note: 'No outbound web lookups' },
+    { id: 'auto', label: 'Auto', note: 'Only when a scene calls for real-world detail' },
+    { id: 'always', label: 'Always', note: 'Run a bounded lookup before each scene' },
+]);
+
+const WEB_SEARCH_LABELS = Object.freeze({ off: 'Off', auto: 'Auto', always: 'Always' });
+
 export function renderSetup({ overview, rules, scenarios = null, genres = [], personas = null, notes = null, lorebooks = null, settings, storyteller = null, kittyless = false, api = null, actions }) {
     const listed = scenarios || { bundled: Array.isArray(overview?.scenarios) ? overview.scenarios : [], mine: [] };
     const genreById = new Map(genres.map(genre => [genre.id, genre]));
     const availableBooks = Array.isArray(lorebooks?.books) ? lorebooks.books : [];
     const maxLorebooks = Number(lorebooks?.maxAttached) || 6;
+    const webStatus = overview?.webSearch || null;
+    const savedWebMode = settings?.webSearch === 'auto' || settings?.webSearch === 'always' ? settings.webSearch : 'off';
     const draft = {
         scenarioId: '',
         tier: settings?.defaultTier || 'alley-cat',
@@ -85,6 +95,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         gmInStory: false,
         loreBooks: [],
         lorePathfinder: true,
+        webSearch: savedWebMode,
         views: Object.fromEntries(TRACKER_VIEWS.map(view => [view.id, true])),
     };
     let card = null;
@@ -177,6 +188,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                 : `Game Master: ${picker.current()?.displayName || 'the house Game Master'}` }),
             draft.gmInStory ? h('li', { text: 'Your Game Master travels with you and can fall like anyone else.' }) : null,
             draft.loreBooks.length ? h('li', { text: `Lorebooks: ${draft.loreBooks.join(', ')} (read-only)` }) : null,
+            draft.webSearch !== 'off' ? h('li', { text: `Web Search: ${WEB_SEARCH_LABELS[draft.webSearch] || 'Off'}` }) : null,
             h('li', { text: 'Every roll is final. Rerolls follow the difficulty you chose.' }),
         ].filter(Boolean));
     }
@@ -309,6 +321,19 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         : null;
     if (loreField) refreshLoreStatus();
 
+    const webSearchNote = webStatus?.ready
+        ? `Neconyan Web Search is ready (${webStatus.provider}). Persona details and private notes are never searched.`
+        : 'Neconyan Web Search is currently off. Turn on a search provider in Neconyan settings to run live web lookups.';
+    const webSearchField = h('div', {
+        class: 'bk-field bk-web-search-picker',
+        dataset: { bkWebSearchPicker: 'true', bkWebReady: webStatus?.ready ? 'true' : 'false' },
+    }, [
+        choiceGroup('webSearch', 'Web Search (optional)', WEB_SEARCH_MODES, draft.webSearch, id => {
+            draft.webSearch = id;
+            refreshTerms();
+        }, null, h('p', { class: 'bk-quiet bk-web-status', text: webSearchNote })),
+    ]);
+
     const viewsField = h('div', { class: 'bk-field bk-view-toggles' }, [
         sectionTitle('What the table shows'),
         h('p', { class: 'bk-quiet', text: 'Switch off any view you would rather not see. The rules stay the same.' }),
@@ -350,6 +375,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             ...(draft.gmInStory ? { gmInStory: true } : {}),
             ...(powersPanel.draftId() ? { powersDraftId: powersPanel.draftId() } : {}),
             ...(draft.loreBooks.length ? { lore: { books: [...draft.loreBooks], pathfinder: draft.lorePathfinder } } : {}),
+            webSearch: draft.webSearch,
             views: { ...draft.views },
         };
         try {
@@ -388,6 +414,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         powersPanel.element,
         rulesHost,
         loreField,
+        webSearchField,
         viewsField,
         sectionTitle('The terms'),
         terms,

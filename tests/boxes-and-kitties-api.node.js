@@ -115,6 +115,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'GET /settings',
         'GET /ui-profiles',
         'GET /ui-profiles/:id/export',
+        'GET /web-search',
         'POST /archive/:id/remove',
         'POST /art/packs/:chapter/download',
         'POST /begin',

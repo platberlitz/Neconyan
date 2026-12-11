@@ -282,6 +282,43 @@ function loreSection(view) {
     ]);
 }
 
+export function collectWebSources(state) {
+    const byUrl = new Map();
+    const record = (sources, turnNumber) => {
+        if (!Array.isArray(sources)) return;
+        for (const source of sources) {
+            const url = String(source?.url || '').trim();
+            const title = String(source?.title || '').trim();
+            if (!title || !/^https?:\/\/\S+$/i.test(url)) continue;
+            if (!byUrl.has(url)) {
+                byUrl.set(url, { title, url, query: String(source?.query || '').trim(), turn: turnNumber });
+            }
+        }
+    };
+    record(state?.opening?.webSources, 0);
+    for (const turn of Array.isArray(state?.turns) ? state.turns : []) {
+        record(turn?.webSources, Number(turn?.n) || 0);
+    }
+    return [...byUrl.values()];
+}
+
+function webSection(view) {
+    const sources = collectWebSources(view?.state);
+    if (!sources.length) return null;
+    return h('details', { class: 'bk-journal-web', dataset: { bkWidget: 'journal-web' } }, [
+        h('summary', { class: 'bk-web-citations-summary', text: sources.length === 1 ? 'Web sources (1)' : `Web sources (${sources.length})` }),
+        h('ul', { class: 'bk-web-citations-list', 'data-i18n-ignore': 'true' }, sources.map(source => h('li', { class: 'bk-web-citation-item' }, [
+            h('a', {
+                class: 'bk-web-citation-link',
+                href: source.url,
+                target: '_blank',
+                rel: 'noopener noreferrer',
+                text: source.title,
+            }),
+        ]))),
+    ]);
+}
+
 // Journal lines and clues, plus the people met and places seen when their own views are off.
 export function notesPanel(view) {
     const views = trackerViews(view);
@@ -296,6 +333,7 @@ export function notesPanel(view) {
         views.clues ? sectionTitle('Clues') : null,
         views.clues ? listOrEmpty(facts.map(fact => fact?.text).filter(Boolean), 'No clues found yet.') : null,
         loreSection(view),
+        webSection(view),
         !views.cast && people.length ? sectionTitle('People met') : null,
         !views.cast && people.length ? listOrEmpty(people.map(person => person.name), '') : null,
         !views.map && places.length ? sectionTitle('Places') : null,

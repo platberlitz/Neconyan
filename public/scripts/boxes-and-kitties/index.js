@@ -503,12 +503,16 @@ function openChronicle(state, id, known = null) {
 
 function showStudio(state, from) {
     return load(state, async isCurrent => {
-        const { renderTableStudio } = await import('./views/table-studio.js');
+        const [{ renderTableStudio }, webSearchStatus] = await Promise.all([
+            import('./views/table-studio.js'),
+            state.api.webSearch().catch(() => null),
+        ]);
         if (!state.look.schema) await loadLook(state);
         if (!isCurrent()) return;
         const studio = await renderTableStudio({
             api: state.api,
             look: lookControls(state),
+            webSearchStatus,
             perf: state.root.dataset.bkPerf,
             kittyless: isKittyless(),
             signal: state.signal,

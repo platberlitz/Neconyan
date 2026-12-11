@@ -99,9 +99,11 @@ export function renderArtPacks({ initial = null, api, highlightChapter = '', act
     function chapterCard(chapter, { highlighted = false } = {}) {
         const downloading = activeDownloads.has(chapter.id);
         const removing = busyDelete === chapter.id;
+        const zipBytes = Number(chapter.bytes ?? chapter.zipBytes ?? 0);
+        const diskBytes = Number(chapter.installedBytes || chapter.bytes || chapter.unpackedBytes || 0);
         const sizeLabel = chapter.installed
-            ? `${formatBytes(chapter.installedBytes || chapter.unpackedBytes)} on disk`
-            : `${formatBytes(chapter.zipBytes)} download`;
+            ? `${formatBytes(diskBytes)} on disk`
+            : `${formatBytes(zipBytes)} download`;
         const meta = [`${chapter.assetCount} illustrations`, sizeLabel].join(' · ');
 
         const controls = chapter.installed
@@ -148,10 +150,13 @@ export function renderArtPacks({ initial = null, api, highlightChapter = '', act
         clear(recommendHost);
         clear(coreList);
         clear(genreList);
-        const chapters = Array.isArray(catalogue?.chapters) ? catalogue.chapters : [];
+        const chapters = Array.isArray(catalogue?.packs)
+            ? catalogue.packs
+            : (Array.isArray(catalogue?.chapters) ? catalogue.chapters : []);
         const installedCount = Number(catalogue?.installedCount || 0);
         const installedBytes = Number(catalogue?.installedBytes || 0);
-        const version = catalogue?.artVersion ? `Pack set v${catalogue.artVersion}` : '';
+        const versionStr = catalogue?.version || catalogue?.artVersion || '';
+        const version = versionStr ? `Pack set v${versionStr}` : '';
         summaryText.textContent = [
             `${installedCount} of ${chapters.length} installed`,
             installedBytes ? `${formatBytes(installedBytes)} on disk` : 'Core art bundled',
@@ -162,10 +167,11 @@ export function renderArtPacks({ initial = null, api, highlightChapter = '', act
             const match = chapters.find(item => item.id === highlightChapter);
             if (match && !match.installed) {
                 const downloading = activeDownloads.has(match.id);
+                const matchBytes = Number(match.bytes ?? match.zipBytes ?? 0);
                 recommendHost.append(h('div', { class: 'bk-art-recommend', role: 'region', 'aria-label': 'Matching genre pack' }, [
                     h('div', { class: 'bk-art-recommend-text' }, [
                         h('strong', { text: `Recommended for your table: ${match.title}` }),
-                        h('p', { class: 'bk-quiet', text: `${match.assetCount} illustrations (${formatBytes(match.zipBytes)} download). Stored in your shared Neconyan cache.` }),
+                        h('p', { class: 'bk-quiet', text: `${match.assetCount} illustrations (${formatBytes(matchBytes)} download). Stored in your shared Neconyan cache.` }),
                     ]),
                     button(downloading ? 'Downloading...' : 'Download now', {
                         variant: 'menu',

@@ -77,6 +77,7 @@ const settingsPatch = closed({
     orchestration: { check: value => bk.ORCHESTRATION_MODES.includes(value), code: 'bad_orchestration' },
     concurrency: { check: value => bk.CONCURRENCY_PROFILES.includes(value), code: 'bad_concurrency' },
     spokenLinesWakeLore: { check: value => typeof value === 'boolean' },
+    webSearch: { check: value => bk.WEB_SEARCH_MODES.includes(value), code: 'bad_web_search' },
     // The Decision role: { source, presetId, endpoint, model, threshold, profileId }, closed.
     decision: { check: value => decisionSettingProblem(value) === null, code: 'bad_decision' },
 });
@@ -176,6 +177,7 @@ const BEGIN_FIELDS = {
     persona: { check: value => nested(personaChoiceShape)(value), code: 'bad_persona' },
     powersDraftId: { check: value => typeof value === 'string' && DRAFT_ID.test(value), code: 'unknown_draft' },
     lore: { check: value => value === null || nested(loreShape)(value), code: 'bad_lore' },
+    webSearch: { check: value => bk.WEB_SEARCH_MODES.includes(value), code: 'bad_web_search' },
     views: { check: value => nested(viewsShape)(value), code: 'bad_views' },
 };
 
@@ -411,6 +413,10 @@ router.get('/art/packs', route(QUERIES.none, async (request, response) => {
 
 router.get('/lorebooks', route(QUERIES.none, async (request, response) => {
     response.json(await bk.listLorebooks(accountRoot(request)));
+}));
+
+router.get('/web-search', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.getWebSearch(accountRoot(request)));
 }));
 
 router.post('/art/packs/:chapter/download', route(QUERIES.none, async (request, response) => {
@@ -775,6 +781,7 @@ export const ROUTE_TABLE = Object.freeze([
     'DELETE /art/packs/:chapter',
     'GET /art/asset/:id',
     'GET /lorebooks',
+    'GET /web-search',
     'PUT /ui',
     'POST /ui/reset',
     'GET /ui-profiles',

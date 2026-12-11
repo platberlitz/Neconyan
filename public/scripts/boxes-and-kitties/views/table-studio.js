@@ -143,7 +143,7 @@ function numberText(rule, value) {
     return Number.isInteger(rule.step) ? String(value) : Number(value).toFixed(2);
 }
 
-export async function renderTableStudio({ api, look, perf = 'full', kittyless = false, signal, focus = '', actions }) {
+export async function renderTableStudio({ api, look, webSearchStatus = null, perf = 'full', kittyless = false, signal, focus = '', actions }) {
     let current = look.get();
     let ui = safeUi(current.device ?? current.ui);
     let deviceOwn = Boolean(current.device);
@@ -298,6 +298,51 @@ export async function renderTableStudio({ api, look, perf = 'full', kittyless = 
             }
         }
         groupSections();
+    }
+
+    async function setWebSearch(next) {
+        await flush();
+        try {
+            look.adopt(await api.putSettings(look.get().revision, { webSearch: next }));
+            say(next === 'off' ? 'Default Web Search turned off.' : `Default Web Search set to ${next}.`);
+        } catch (error) {
+            if (error?.name === 'AbortError') return;
+            if (error?.code === 'settings_conflict' && error.data?.settings) {
+                look.adopt(error.data.settings);
+                say('Your settings changed on another device. Showing the latest.');
+            } else {
+                say(error?.message || 'That setting could not be saved.');
+            }
+        }
+        groupSections();
+    }
+
+    function webSearchField() {
+        const current = ['off', 'auto', 'always'].includes(look.get().values?.webSearch) ? look.get().values.webSearch : 'off';
+        const ready = Boolean(webSearchStatus?.ready);
+        const provider = webSearchStatus?.provider && webSearchStatus.provider !== 'off' ? webSearchStatus.provider : '';
+        const note = ready
+            ? `Neconyan Web Search is ready (${provider}). Used only when a campaign enables it; persona details are never searched.`
+            : 'Neconyan Web Search is currently off. Configure a search provider in Neconyan settings to run live web lookups.';
+        return h('div', {
+            class: 'bk-studio-field',
+            dataset: { bkField: 'webSearch.default', bkCapped: 'false', bkWebReady: ready ? 'true' : 'false' },
+        }, [
+            h('span', { class: 'bk-studio-label', text: 'Default campaign Web Search' }),
+            h('div', { class: 'bk-studio-segments', role: 'group', 'aria-label': 'Default campaign Web Search' }, [
+                { id: 'off', label: 'Off' },
+                { id: 'auto', label: 'Auto' },
+                { id: 'always', label: 'Always' },
+            ].map(option => h('button', {
+                type: 'button',
+                class: 'bk-studio-segment',
+                dataset: { bkValue: option.id },
+                'aria-pressed': option.id === current ? 'true' : 'false',
+                onclick: () => void setWebSearch(option.id),
+                text: option.label,
+            }))),
+            h('p', { class: 'bk-quiet bk-studio-note bk-web-status', text: note }),
+        ]);
     }
 
     function loreField() {
@@ -493,6 +538,7 @@ export async function renderTableStudio({ api, look, perf = 'full', kittyless = 
                 h('div', { class: 'bk-studio-fields' }, [
                     ...Object.entries(UI_FIELDS[group]).map(([key, rule]) => field(group, key, rule, values[group][key], capped)),
                     group === 'plaques' ? loreField() : null,
+                    group === 'plaques' ? webSearchField() : null,
                     group === 'plaques' ? decisionField() : null,
                 ].filter(Boolean)),
             ]));

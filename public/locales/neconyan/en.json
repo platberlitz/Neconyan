@@ -28133,5 +28133,21 @@
   "${0} entries": "${0} entries",
   "1 entry": "1 entry",
   "Lorebooks: ${0} (read-only, Pawthfinder on)": "Lorebooks: ${0} (read-only, Pawthfinder on)",
-  "Lorebooks: ${0} (read-only)": "Lorebooks: ${0} (read-only)"
+  "Lorebooks: ${0} (read-only)": "Lorebooks: ${0} (read-only)",
+  "1 web source": "1 web source",
+  "${0} web sources": "${0} web sources",
+  "Default Web Search set to ${0}.": "Default Web Search set to ${0}.",
+  "Default Web Search turned off.": "Default Web Search turned off.",
+  "Default campaign Web Search": "Default campaign Web Search",
+  "Neconyan Web Search is currently off. Configure a search provider in Neconyan settings to run live web lookups.": "Neconyan Web Search is currently off. Configure a search provider in Neconyan settings to run live web lookups.",
+  "Neconyan Web Search is currently off. Turn on a search provider in Neconyan settings to run live web lookups.": "Neconyan Web Search is currently off. Turn on a search provider in Neconyan settings to run live web lookups.",
+  "Neconyan Web Search is ready (${0}). Persona details and private notes are never searched.": "Neconyan Web Search is ready (${0}). Persona details and private notes are never searched.",
+  "Neconyan Web Search is ready (${0}). Used only when a campaign enables it; persona details are never searched.": "Neconyan Web Search is ready (${0}). Used only when a campaign enables it; persona details are never searched.",
+  "No outbound web lookups": "No outbound web lookups",
+  "Only when a scene calls for real-world detail": "Only when a scene calls for real-world detail",
+  "Run a bounded lookup before each scene": "Run a bounded lookup before each scene",
+  "Web Search (optional)": "Web Search (optional)",
+  "Web Search: ${0}": "Web Search: ${0}",
+  "Web sources (${0})": "Web sources (${0})",
+  "Web sources (1)": "Web sources (1)"
 }

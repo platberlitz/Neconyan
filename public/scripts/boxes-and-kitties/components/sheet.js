@@ -81,6 +81,13 @@ function attachedLore(view) {
     ]);
 }
 
+function webSearchNote(view) {
+    const mode = view?.frozen?.webSearch;
+    if (mode !== 'auto' && mode !== 'always') return null;
+    const label = mode === 'always' ? 'Always on' : 'Auto';
+    return h('p', { class: 'bk-quiet bk-sheet-web', dataset: { bkWidget: 'web-search' }, text: `Web Search: ${label}` });
+}
+
 export function sheetPanel(view, { kittyless = false, labels = {}, previous = null, people = false } = {}) {
     const state = view.state;
     const sheet = state.sheet;
@@ -118,6 +125,7 @@ export function sheetPanel(view, { kittyless = false, labels = {}, previous = nu
         skillList(sheet.skills),
         h('div', { class: 'bk-sheet-carried' }, [sectionTitle('Carried'), inventory]),
         attachedLore(view),
+        webSearchNote(view),
         people ? peopleHere(view) : null,
     ]);
     if (previous) keepLoadedImages(previous, panel);

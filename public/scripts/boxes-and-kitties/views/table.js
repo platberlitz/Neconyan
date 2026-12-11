@@ -43,12 +43,41 @@ function speakerFor(view) {
     return view.persona?.name || view.state?.sheet?.name || '';
 }
 
+function safeWebUrl(url) {
+    const text = String(url || '').trim();
+    return /^https?:\/\/\S+$/i.test(text) ? text : '';
+}
+
+function webCitations(sources) {
+    const items = (Array.isArray(sources) ? sources : [])
+        .map(source => ({
+            title: String(source?.title || '').trim(),
+            url: safeWebUrl(source?.url),
+            query: String(source?.query || '').trim(),
+        }))
+        .filter(source => source.title && source.url);
+    if (!items.length) return null;
+    return h('details', { class: 'bk-web-citations', dataset: { bkWebCitations: 'true' } }, [
+        h('summary', { class: 'bk-web-citations-summary', text: items.length === 1 ? '1 web source' : `${items.length} web sources` }),
+        h('ul', { class: 'bk-web-citations-list', 'data-i18n-ignore': 'true' }, items.map(item => h('li', { class: 'bk-web-citation-item' }, [
+            h('a', {
+                class: 'bk-web-citation-link',
+                href: item.url,
+                target: '_blank',
+                rel: 'noopener noreferrer',
+                text: item.title,
+            }),
+        ]))),
+    ]);
+}
+
 // The player's own words are drawn by code from the saved turn, before the narration.
 function turnEntry(turn, names, speaker) {
     return h('article', { class: 'bk-entry', dataset: { turn: String(turn.n) } }, [
         tray(turn, names),
         spokenLine(speaker, turn.spoken),
         narrationBlock(turn.narration),
+        webCitations(turn.webSources),
     ].filter(Boolean));
 }
 
@@ -468,6 +497,8 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
         }
         if (state.opening?.text && (!turns.length || turns[0].n === 1)) {
             story.append(narrationBlock(state.opening.text, 'bk-narration bk-opening'));
+            const openingSources = webCitations(state.opening.webSources);
+            if (openingSources) story.append(openingSources);
         }
         const speaker = speakerFor(view);
         for (const turn of turns) story.append(turnEntry(turn, names, speaker));
