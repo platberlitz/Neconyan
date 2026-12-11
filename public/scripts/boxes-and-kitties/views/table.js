@@ -836,7 +836,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             menuButton.focus();
             return;
         }
-        if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement || event.target?.isContentEditable) return;
+        if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement) return;
         const plaques = [...choicesBox.querySelectorAll('.bk-plaques .bk-plaque:not([disabled])')];
         if (!plaques.length) return;
         if (/^[1-5]$/.test(event.key) && window.matchMedia('(min-width: 769px)').matches) {
