@@ -173,6 +173,7 @@
 - PR #1205 (2026-12-11) `test(e2e): skip scoped settings reads in settings/get mocks`
 - PR #1206 (2026-12-11) `feat(agents): collapse Trope Guard quick add and simplify trope input`
 - PR #1207 (2026-12-11) `fix(ui): clear + beat swipe arrows, reset Home scroll and isolate E2E`
+- PR #1208 (2026-12-11) `test(browser): settle four flaky nightly browser checks`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
