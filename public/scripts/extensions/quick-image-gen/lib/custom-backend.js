@@ -1,3 +1,6 @@
+import { formatLocaleSlots } from "../../../localization-format.js";
+import { uiText } from "../../../ui-text.js";
+import { providerError } from "./provider-error.js";
 import {
     MAX_IMAGE_BYTES,
     MAX_PROVIDER_RESPONSE_BYTES,
@@ -161,10 +164,10 @@ function parseHttpUrl(value, label) {
     try {
         parsed = new URL(String(value || "").trim());
     } catch {
-        throw new Error(`${label} must be an absolute HTTP or HTTPS URL`);
+        throw new Error(formatLocaleSlots(uiText("${0} must be an absolute HTTP or HTTPS URL"), label));
     }
     if (!/^https?:$/.test(parsed.protocol) || parsed.username || parsed.password) {
-        throw new Error(`${label} must be an HTTP or HTTPS URL without embedded credentials`);
+        throw new Error(formatLocaleSlots(uiText("${0} must be an HTTP or HTTPS URL without embedded credentials"), label));
     }
     return parsed;
 }
@@ -172,7 +175,7 @@ function parseHttpUrl(value, label) {
 function normalizePointer(pointer, label, { required = false } = {}) {
     const value = String(pointer || "").trim();
     if (!value && !required) return "";
-    if (!value.startsWith("/")) throw new Error(`${label} must be an RFC 6901 JSON Pointer beginning with /`);
+    if (!value.startsWith("/")) throw new Error(formatLocaleSlots(uiText("${0} must be an RFC 6901 JSON Pointer beginning with /"), label));
     if (value.length > 512) throw new Error(`${label} is too long`);
     return value;
 }
@@ -194,7 +197,7 @@ function validateTemplateTokens(value, depth = 0, state = { nodes: 0 }) {
     if (state.nodes > MAX_TEMPLATE_NODES) throw new Error("Request template contains too many values");
     if (typeof value === "string") {
         for (const match of value.matchAll(TEMPLATE_TOKEN)) {
-            if (!ALLOWED_TOKENS.has(match[1])) throw new Error(`Unsupported request token: {{${match[1]}}}`);
+            if (!ALLOWED_TOKENS.has(match[1])) throw new Error(formatLocaleSlots(uiText("Unsupported request token: {{${0}}}"), match[1]));
         }
         return;
     }
@@ -205,7 +208,7 @@ function validateTemplateTokens(value, depth = 0, state = { nodes: 0 }) {
     if (value && typeof value === "object") {
         for (const [key, item] of Object.entries(value)) {
             if (FORBIDDEN_TEMPLATE_KEY.has(key) || isCredentialFieldName(key)) {
-                throw new Error(`Request template field is reserved for authentication: ${key}`);
+                throw new Error(formatLocaleSlots(uiText("Request template field is reserved for authentication: ${0}"), key));
             }
             validateTemplateTokens(item, depth + 1, state);
         }
@@ -214,13 +217,13 @@ function validateTemplateTokens(value, depth = 0, state = { nodes: 0 }) {
 
 export function parseCustomRequestTemplate(template) {
     const source = String(template || "").trim();
-    if (!source) throw new Error("Request JSON template is required");
+    if (!source) throw new Error(uiText("Request JSON template is required"));
     if (source.length > MAX_TEMPLATE_LENGTH) throw new Error("Request JSON template is too large");
     let parsed;
     try {
         parsed = JSON.parse(source);
     } catch {
-        throw new Error("Request template must be valid JSON");
+        throw new Error(uiText("Request template must be valid JSON"));
     }
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
         throw new Error("Request template must contain a JSON object");
@@ -319,13 +322,13 @@ function appendMultipartValue(form, key, value, state) {
 
 function validateAuthName(authType, authName) {
     if (authType === "header") {
-        if (!/^[A-Za-z0-9-]{1,64}$/.test(authName)) throw new Error("API key header name is invalid");
+        if (!/^[A-Za-z0-9-]{1,64}$/.test(authName)) throw new Error(uiText("API key header name is invalid"));
         if (FORBIDDEN_AUTH_HEADER.test(authName) || /^(?:proxy-|sec-)/i.test(authName)) {
-            throw new Error("API key header name conflicts with a reserved request header");
+            throw new Error(uiText("API key header name conflicts with a reserved request header"));
         }
     }
     if (authType === "query" && !/^[A-Za-z0-9_.-]{1,64}$/.test(authName)) {
-        throw new Error("API key query parameter is invalid");
+        throw new Error(uiText("API key query parameter is invalid"));
     }
 }
 
@@ -341,7 +344,7 @@ function encodeBasicCredential(value) {
 
 function validateBasicCredential(value) {
     const separator = value.indexOf(":");
-    if (separator <= 0) throw new Error("Basic authentication credential must use username:password format");
+    if (separator <= 0) throw new Error(uiText("Basic authentication credential must use username:password format"));
     if (/[\u0000-\u001f\u007f]/.test(value)) throw new Error("Basic authentication credential contains invalid control characters");
     // RFC 7617 permits an empty password, but not a colon in the username.
     return value;
@@ -376,7 +379,7 @@ function isLoopbackUrl(url) {
 function assertSafeAuthDestination(url, authType, apiKey, label) {
     if (authType === "none" || !apiKey || url.protocol === "https:") return;
     if (url.protocol === "http:" && isLoopbackUrl(url)) return;
-    throw new Error(`${label} must use HTTPS when authentication is enabled`);
+    throw new Error(formatLocaleSlots(uiText("${0} must use HTTPS when authentication is enabled"), label));
 }
 
 export function normalizeCustomBackendConfig(config = {}) {
@@ -407,7 +410,7 @@ export function normalizeCustomBackendConfig(config = {}) {
     if (mode === "async") {
         normalized.jobIdPath = normalizePointer(config.jobIdPath, "Job ID path", { required: true });
         normalized.pollUrl = String(config.pollUrl || "").trim();
-        if (!normalized.pollUrl.includes("{{jobId}}")) throw new Error("Polling URL must include {{jobId}}");
+        if (!normalized.pollUrl.includes("{{jobId}}")) throw new Error(uiText("Polling URL must include {{jobId}}"));
         if (normalized.pollUrl.includes(POLL_JOB_ID_SENTINEL)) throw new Error("Polling URL contains a reserved value");
         const probePollUrl = normalized.pollUrl.replaceAll("{{jobId}}", POLL_JOB_ID_SENTINEL);
         const pollUrl = parseHttpUrl(probePollUrl, "Polling URL");
@@ -422,7 +425,7 @@ export function normalizeCustomBackendConfig(config = {}) {
         }
         assertSafeAuthDestination(pollUrl, authType, apiKey, "Polling URL");
         if (authType !== "none" && apiKey && pollUrl.origin !== requestUrl.origin) {
-            throw new Error("Authenticated polling must use the same origin as the request URL");
+            throw new Error(uiText("Authenticated polling must use the same origin as the request URL"));
         }
         normalized.pollUrl = pollUrl.href
             .replaceAll(POLL_JOB_ID_SENTINEL, "{{jobId}}");
@@ -443,7 +446,7 @@ function createTokens(input = {}) {
         const match = value.match(/^data:[^;,]+;base64,([A-Za-z0-9+/]*={0,2})$/i);
         return total + (match ? Math.floor(match[1].length * 3 / 4) : 0);
     }, 0);
-    if (referenceBytes > MAX_REFERENCE_BYTES) throw new Error("Reference images exceed the 25 MB total request limit");
+    if (referenceBytes > MAX_REFERENCE_BYTES) throw new Error(uiText("Reference images exceed the 25 MB total request limit"));
     return {
         prompt: String(input.prompt || ""),
         negative: String(input.negative || ""),
@@ -539,13 +542,13 @@ export function extractCustomBackendImage(data, responsePath = "", responseType 
 async function readCustomResponse(response, config, fallbackUrl) {
     if (!response.ok) {
         const detail = await readResponseText(response, 1024 * 1024).catch(() => "");
-        throw new Error(`Custom API error ${response.status}: ${detail.replace(/\s+/g, " ").trim().slice(0, 500) || response.statusText}`);
+        throw providerError("Custom API", response.status, detail.replace(/\s+/g, " ").trim().slice(0, 500) || response.statusText);
     }
     const contentType = (response.headers.get("content-type") || "").split(";", 1)[0].trim().toLowerCase();
     if (contentType.startsWith("image/") || contentType === "application/octet-stream") {
         const buffer = await readResponseArrayBuffer(response, MAX_IMAGE_BYTES);
         const format = await validateImageData(buffer);
-        if (!format) throw new Error("Custom API response is not a supported image format");
+        if (!format) throw new Error(uiText("Custom API response is not a supported image format"));
         return { buffer, contentType: format.mime };
     }
     return { data: await readResponseJson(response, MAX_PROVIDER_RESPONSE_BYTES), responseUrl: response.url || fallbackUrl };
@@ -595,7 +598,7 @@ async function materializeImage(image, baseUrl, config, fetchImpl, signal) {
         credentials: "omit",
         referrerPolicy: "no-referrer",
     });
-    if (!response.ok) throw new Error(`Failed to fetch Custom API image (${response.status})`);
+    if (!response.ok) throw new Error(formatLocaleSlots(uiText("Failed to fetch Custom API image (${0})"), response.status));
     const buffer = await readResponseArrayBuffer(response, MAX_IMAGE_BYTES);
     const format = await validateImageData(buffer);
     if (!format) throw new Error("Custom API output is not a supported image format");
@@ -609,7 +612,7 @@ function normalizeJobId(value) {
         throw new Error("Async API job ID must be a string or finite number");
     }
     const jobId = String(value).trim();
-    if (!jobId) throw new Error("Async API response did not contain a job ID");
+    if (!jobId) throw new Error(uiText("Async API response did not contain a job ID"));
     if (utf8ByteLength(jobId, MAX_JOB_ID_BYTES) > MAX_JOB_ID_BYTES) {
         throw new Error("Async API job ID is too long");
     }
@@ -686,7 +689,7 @@ export async function executeCustomBackend(config, input, options = {}) {
         if (submitted.buffer) return submitted;
         if (request.config.mode === "json") {
             const image = extractCustomBackendImage(submitted.data, request.config.responsePath, request.config.responseType);
-            if (!image) throw new Error("No image found at the configured response path");
+            if (!image) throw new Error(uiText("No image found at the configured response path"));
             if (options.deferImage) {
                 const imageUrl = normalizeCustomBackendImageSource(image, submitted.responseUrl);
                 if (!imageUrl.startsWith('data:')) return { imageUrl };
@@ -723,15 +726,15 @@ export async function executeCustomBackend(config, input, options = {}) {
             const polled = await readCustomResponse(pollResponse, request.config, pollUrl.href);
             if (polled.buffer) return polled;
             const status = String(resolveJsonPointer(polled.data, request.config.statusPath) ?? "").trim().toLowerCase();
-            if (failure.has(status)) throw new Error(`Custom API job failed with status: ${status}`);
+            if (failure.has(status)) throw new Error(formatLocaleSlots(uiText("Custom API job failed with status: ${0}"), status));
             if (!success.has(status)) continue;
             const image = extractCustomBackendImage(polled.data, request.config.responsePath, request.config.responseType);
-            if (!image) throw new Error("Completed custom API job did not contain an image");
+            if (!image) throw new Error(uiText("Completed custom API job did not contain an image"));
             return await materializeImage(image, polled.responseUrl, request.config, fetchImpl, controller.signal);
         }
     } catch (error) {
         if (error?.name === "AbortError" && timedOut && !options.signal?.aborted) {
-            throw new Error(`Custom API timed out after ${Math.round(request.config.timeoutMs / 1000)} seconds`);
+            throw new Error(formatLocaleSlots(uiText("Custom API timed out after ${0} seconds"), Math.round(request.config.timeoutMs / 1000)));
         }
         throw error;
     } finally {

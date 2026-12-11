@@ -11,6 +11,8 @@ import { convertCharacterBookEntry } from '../public/scripts/world-info-characte
 import { NECONYAN_LOREBOOK_FOLDERS_KEY, normalizeNeconyanLorebookFolders, renameNeconyanLorebookAssignment, unfileNeconyanLorebook } from '../public/scripts/neconyan-lorebook-folders.js';
 import { sendCompanionResultToLorebook } from '../public/scripts/extensions/in-chat-agents/companion/lorebook-sender.js';
 import { planLorebookRepair, repairChangeText, repairDefectText } from '../public/scripts/neconyan-lorebook-repair.js';
+import { formatLocaleSlots } from '../public/scripts/localization-format.js';
+import { uiText } from '../public/scripts/ui-text.js';
 import { planWorldInfoVectorization } from '../public/scripts/world-info-vectorize.js';
 import { bindVectorEnabledSettingsStore, getPersistableVectorSettings, getVectorEnabledState, normalizeVectorEnabledOptions } from '../public/scripts/extensions/vectors/settings-utils.js';
 
@@ -98,6 +100,7 @@ function createHost(initialBook = book()) {
         checkOverwriteExistingData: async () => true,
         parseJsonFile: async file => JSON.parse(await file.text()),
         t: (strings, ...values) => String.raw({ raw: strings }, ...values),
+        translate: text => text, shownError: error => String(error?.message ?? error), uiText, formatLocaleSlots,
         toastr: { error: jest.fn(), success: jest.fn(), warning: jest.fn(), info: jest.fn() },
         Popup: HostPopup,
         saveSettingsDebounced: jest.fn(), updateWorldInfoLinks: jest.fn(async () => {}), unlinkDeletedWorldInfo: jest.fn(async () => {}), syncOpenCardLorebookField: jest.fn(),
@@ -1331,7 +1334,7 @@ describe('World Info lifecycle coordination', () => {
             { chid: 0, characterName: 'Alice', bookName: 'Alice Lore', collision: true },
             { chid: 1, characterName: 'Bob', bookName: 'Bob Lore', collision: false },
         ];
-        const node = () => ({ style: {}, dataset: {}, classList: { add() {} }, appendChild() {}, addEventListener() {}, querySelectorAll: () => [] });
+        const node = () => ({ style: {}, dataset: {}, classList: { add() {} }, appendChild() {}, setAttribute() {}, addEventListener() {}, querySelectorAll: () => [] });
         context.document.createElement = () => ({ ...node(), find: () => ({ each(callback) { for (const candidate of candidates) callback.call({ data: () => candidate.chid }); } }) });
         context.getEntitiesList = () => candidates.map(candidate => ({ type: 'character', id: candidate.chid, item: { name: candidate.characterName, data: { character_book: { name: candidate.bookName } } } }));
         context.detectEmbeddedLorebookCandidates = () => candidates;
@@ -1369,7 +1372,7 @@ describe('World Info lifecycle coordination', () => {
     ])('broken entry ids are listed before import: %s', async (_label, choice, uids) => {
         const host = createHost();
         const shown = [];
-        const element = () => ({ textContent: '', className: '', children: [], append(...items) { this.children.push(...items); } });
+        const element = () => ({ textContent: '', className: '', children: [], setAttribute() {}, append(...items) { this.children.push(...items); } });
         host.context.document = { activeElement: null, createElement: element };
         host.context.POPUP_TYPE = { TEXT: 1, CONFIRM: 2 };
         host.context.POPUP_RESULT = { AFFIRMATIVE: 1, CUSTOM1: 1001 };

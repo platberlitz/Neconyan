@@ -43,6 +43,7 @@ test('every sense keeps its own scoped agreement and the missing category uses c
         tags_selected: ['selected', 'selected'], characters_selected: ['selected', 'selected'], matches: ['match', 'matches'],
         swipes: ['swipe', 'swipes'], tokens: ['token', 'tokens'], tokens_avg: ['token avg', 'tokens avg'],
         tokens_estimated: ['token (estimated)', 'tokens (estimated)'], tokens_approx: ['token', 'tokens', 'approximately '],
+        janny_retry: ['second', 'seconds', 'in '],
         catelier_purrks: ['Purrk', 'Purrks'], catelier_library_books: ['library lorebook', 'library lorebooks'],
         catelier_entry_changes: ['entry change to review', 'entry changes to review'],
         catelier_regex_matches: ['match', 'matches'].map(word => `${word}. Static preview: macros, trim strings and live chat settings are not evaluated.`),

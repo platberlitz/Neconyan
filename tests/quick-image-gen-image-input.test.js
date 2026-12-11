@@ -13,8 +13,17 @@ import {
 
 // Quick Image Gen is too large to load, so the functions under test are cut out of its source as they stand and run against stand-ins.
 const dictionary = new Map();
-await jest.unstable_mockModule('../public/scripts/i18n.js', () => ({ translate: (text, key = null) => dictionary.get(key || text) ?? text }));
+let currentLocale = 'en';
+const lookUp = (text, key = null) => dictionary.get(key || text) ?? text;
+const fillHoles = (translateText, strings, values) => {
+    const key = strings.reduce((result, string, index) => result + string + (values[index] !== undefined ? `\${${index}}` : ''), '');
+    return translateText(key).replace(/\$\{(\d+)\}/g, (match, index) => values[index]);
+};
+const i18n = { translate: lookUp, t: (strings, ...values) => fillHoles(lookUp, strings, values), localizeMessage: text => lookUp(String(text ?? '')), getCurrentLocale: () => currentLocale };
+await jest.unstable_mockModule('../public/scripts/i18n.js', () => i18n);
 const { twoLineToastHtml } = await import('../public/scripts/toast-lines.js');
+const { shownError } = await import('../public/scripts/shown-error.js');
+const { formatInterfaceSlots, formatLocaleSlots } = await import('../public/scripts/localization-format.js');
 
 const source = fs.readFileSync(new URL('../public/scripts/extensions/quick-image-gen/index.js', import.meta.url), 'utf8');
 const syntax = parse(source, { ecmaVersion: 'latest', sourceType: 'module' });
@@ -42,19 +51,16 @@ const englishCatalogue = realLocaleFile('neconyan/en');
 const portuguese = assembleLocaleData({ base: realLocaleFile('pt-br'), supplement: realLocaleFile('neconyan/pt-br'), catalogue: englishCatalogue }).dictionary;
 // The stand-ins follow i18n.js: translate is one exact lookup, and t builds a ${0} key, translates it, then fills the holes.
 const translateInPortuguese = (text, key = null) => portuguese[key || text] ?? text;
-const tInPortuguese = (strings, ...values) => {
-    const key = strings.reduce((result, string, index) => result + string + (values[index] !== undefined ? `\${${index}}` : ''), '');
-    return translateInPortuguese(key).replace(/\$\{(\d+)\}/g, (match, index) => values[index]);
-};
+const tInPortuguese = (strings, ...values) => fillHoles(translateInPortuguese, strings, values);
 const qigToastCall = (severity, text) => callsTo(severity).find(call => call.callee.object?.name === 'qigToast'
     && call.arguments[0] && new RegExp(text).test(source.slice(call.arguments[0].start, call.arguments[0].end)));
 const evaluateToastMessage = (call, err) => vm.runInNewContext(source.slice(call.arguments[0].start, call.arguments[0].end),
-    { err, translate: translateInPortuguese, t: tInPortuguese });
+    { err, qigErrorText: error => translateInPortuguese(error.message), t: tInPortuguese });
 const evaluateEnglishToastMessage = (call, err) => vm.runInNewContext(source.slice(call.arguments[0].start, call.arguments[0].end),
-    { err, translate: text => text, t: (strings, ...values) => strings.reduce((text, string, index) => text + string + (values[index] !== undefined ? String(values[index]) : ''), '') });
+    { err, qigErrorText: error => error.message, t: (strings, ...values) => strings.reduce((text, string, index) => text + string + (values[index] !== undefined ? String(values[index]) : ''), '') });
 const optionValue = (call, name) => call.arguments[2]?.properties?.find(property => (property.key.name ?? property.key.value) === name)?.value?.value;
 
-beforeEach(() => { dictionary.clear(); });
+beforeEach(() => { dictionary.clear(); currentLocale = 'en'; });
 
 // The page fetches toast-lines.js with one import() call, the first time a toast needs it. The helpers around it are cut from the page's
 // source as they stand; only that one call is swapped for a stand-in whose arrival the test controls.
@@ -64,9 +70,9 @@ function makeToastHelpers({ importToastLines = async () => ({ twoLineToastHtml }
     const toasts = [];
     const logged = [];
     const recorder = severity => (...args) => { toasts.push([severity, ...args]); return true; };
-    const host = { importToastLines: jest.fn(importToastLines), log: message => logged.push(message), translate: (text, key = null) => dictionary.get(key || text) ?? text,
+    const host = { importToastLines: jest.fn(importToastLines), log: message => logged.push(message), translate: lookUp, shownError, formatLocaleSlots,
         qigToast: qigToast ?? { error: recorder('error'), warning: recorder('warning') } };
-    const code = [cutStatement('toastLinesModule'), cutFunction('loadToastLines'), cutFunction('showTwoLineToast'), cutFunction('insertFailureLines'), cutFunction('showInsertFailure')].join('\n');
+    const code = [cutStatement('toastLinesModule'), cutFunction('qigErrorText'), cutFunction('loadToastLines'), cutFunction('showTwoLineToast'), cutFunction('insertFailureLines'), cutFunction('showInsertFailure')].join('\n');
     expect(code.split(IMPORT_TOAST_LINES)).toHaveLength(2);
     const context = vm.createContext(host);
     vm.runInContext(code.replace(IMPORT_TOAST_LINES, 'importToastLines()'), context);
@@ -180,7 +186,8 @@ describe('the Right now line is refreshed on every trigger, and never polled', (
 });
 
 describe('automatic insertion shows the reason of the first failure', () => {
-    const failedSentence = count => `${count === 1 ? 'One image' : `${count} images`} could not be inserted and remain available in the result viewer.`;
+    const failedSentence = count => (count === 1 ? 'One image could not be inserted and remain available in the result viewer.'
+        : `Images that could not be inserted: ${count}. They remain available in the result viewer.`);
     // The failure toast is built by the page's own showTwoLineToast once toast-lines.js has arrived, so a test waits for it with `shown()`.
     function makeReporter({ undo = false } = {}) {
         const toasts = { success: [], warning: [] };
@@ -188,6 +195,8 @@ describe('automatic insertion shows the reason of the first failure', () => {
         const host = {
             hasChatInsertUndo: () => undo, lastChatInsertUndo: { id: 'undo-1' }, runChatInsertUndo: jest.fn(),
             displayImage: jest.fn(), displayBatchResults: jest.fn(), showTwoLineToast: makeToastHelpers({ qigToast }).showTwoLineToast, qigToast,
+            i18n, t: i18n.t, translate: lookUp, formatInterfaceSlots,
+            qigErrorText: vm.runInNewContext(`(${cutFunction('qigErrorText')})`, { shownError, translate: lookUp, formatLocaleSlots }),
         };
         const report = vm.runInNewContext(`(${cutFunction('reportAutoInsertOutcome')})`, host);
         return { report, host, toasts, shown: settle };
@@ -246,6 +255,20 @@ describe('automatic insertion shows the reason of the first failure', () => {
         expect(toasts.warning[1][0]).toBe(failedSentence(2));
     });
 
+    test('the reason is shown as the page words it: the browser\'s network error is translated, and left alone in English', async () => {
+        currentLocale = 'de-de';
+        dictionary.set('The server could not be reached.', 'Der Server ist nicht erreichbar.');
+        const german = makeReporter();
+        german.report(0, [{}], 'Failed to fetch');
+        await german.shown();
+        expect(lines(german.toasts.warning[0][0]).children('span').text()).toBe('Der Server ist nicht erreichbar.');
+        currentLocale = 'en';
+        const english = makeReporter();
+        english.report(0, [{}], 'Failed to fetch');
+        await english.shown();
+        expect(lines(english.toasts.warning[0][0]).children('span').text()).toBe('Failed to fetch');
+    });
+
     test('the reason is looked up by its exact text and escaped; a reason with markup shows literally', async () => {
         dictionary.set('Disk is full.', 'O disco está cheio.');
         const { report, toasts, shown } = makeReporter();
@@ -279,7 +302,7 @@ describe('automatic insertion shows the reason of the first failure', () => {
         const quiet = makeReporter();
         quiet.report(3, [], 'Ignored.');
         await quiet.shown();
-        expect(quiet.toasts.success[0]).toEqual(['3 images inserted into the chat.', 'Quick Image Gen', { throttleKey: 'auto-insert-ok' }]);
+        expect(quiet.toasts.success[0]).toEqual(['Images inserted into the chat: 3.', 'Quick Image Gen', { throttleKey: 'auto-insert-ok' }]);
         expect(quiet.toasts.warning).toHaveLength(0);
         expect(host.runChatInsertUndo).not.toHaveBeenCalled();
     });
@@ -403,12 +426,12 @@ describe('the two gallery toasts are translated where they are built', () => {
     const importPrefix = 'Failed to import image URL:';
     const insertCall = () => qigToastCall('warning', 'Insert all stopped:');
     const importCall = () => qigToastCall('error', 'Failed to import image URL');
-    const assertTranslateHole = hole => {
+    // qigErrorText is the one place that turns an error into shown text, so the hole gets the error itself.
+    const assertErrorTextHole = hole => {
         expect(hole.type).toBe('CallExpression');
-        expect(hole.callee.name).toBe('translate');
-        expect(hole.arguments[0].type).toBe('CallExpression');
-        expect(hole.arguments[0].callee.name).toBe('String');
-        expect(hole.arguments[0].arguments[0].type).toBe('MemberExpression');
+        expect(hole.callee.name).toBe('qigErrorText');
+        expect(hole.arguments).toHaveLength(1);
+        expect(hole.arguments[0].type).toBe('Identifier');
     };
 
     test('the insert-all message is a t-tagged template with a translated hole and its final marker', () => {
@@ -418,7 +441,7 @@ describe('the two gallery toasts are translated where they are built', () => {
         expect(message.type).toBe('TaggedTemplateExpression');
         expect(message.tag.name).toBe('t');
         expect(message.quasi.expressions).toHaveLength(1);
-        assertTranslateHole(message.quasi.expressions[0]);
+        assertErrorTextHole(message.quasi.expressions[0]);
         const key = message.quasi.quasis.reduce((text, quasi, index) => text + quasi.value.cooked + (index < message.quasi.expressions.length ? '${0}' : ''), '');
         expect(key).toBe(insertKey);
         expect(englishCatalogue[insertKey]).toBe(insertKey);
@@ -437,7 +460,7 @@ describe('the two gallery toasts are translated where they are built', () => {
         expect(prefix.tag.name).toBe('t');
         expect(prefix.quasi.expressions).toHaveLength(0);
         expect(prefix.quasi.quasis[0].value.cooked).toBe(importPrefix);
-        assertTranslateHole(hole);
+        assertErrorTextHole(hole);
         expect(englishCatalogue[importPrefix]).toBe(importPrefix);
         expect(Object.hasOwn(englishCatalogue, `${importPrefix} \${0}`)).toBe(false);
         expect(source).not.toContain(`${importPrefix} \${0}`);

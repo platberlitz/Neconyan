@@ -26,7 +26,9 @@ import { StructuredCloneMap } from './util/StructuredCloneMap.js';
 import { foldSearchText } from './util/fuzzy-search.js';
 import { renderTemplateAsync } from './templates.js';
 import * as i18n from './i18n.js';
-import { formatInterfaceSlots } from './localization-format.js';
+import { formatInterfaceSlots, formatLocaleSlots } from './localization-format.js';
+import { shownError } from './shown-error.js';
+import { uiText } from './ui-text.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { setPersonaDescription, updatePersonaLorebookActions } from './personas.js';
 import { getFreeCharacterBookEntryId, serializeCharacterBookKeys, serializeWorldInfoEntry } from './world-info-character-book.js';
@@ -918,7 +920,7 @@ export async function flushWorldInfoEditor() {
     if (!editor) return null;
     await settleWorldInfoSave(editor.name);
     const name = await saveWorldInfo(editor.name, editor.data, true);
-    if (!name) throw new Error('World Info Save Failed');
+    if (!name) throw new Error(uiText('World Info Save Failed'));
     return { name, data: await loadWorldInfo(name) };
 }
 
@@ -2503,14 +2505,22 @@ function updateWorldInfoResultsSummary({ totalEntries = 0, filteredEntries = 0, 
         return;
     }
 
-    const viewLabel = worldInfoListViewFilter === WORLD_INFO_LIST_VIEW_FILTERS.all
-        ? 'all'
-        : worldInfoListViewFilter;
-    const baseText = filteredEntries === totalEntries
-        ? `${filteredEntries} entries`
-        : `${filteredEntries} of ${totalEntries} entries`;
-    const pageText = filteredEntries > pageEntries ? ` • showing ${pageEntries} on this page` : '';
-    summary.text(`${baseText} • ${viewLabel}${pageText}`);
+    const viewLabels = {
+        [WORLD_INFO_LIST_VIEW_FILTERS.active]: translate('active', 'scoped.world_info.view_active'),
+        [WORLD_INFO_LIST_VIEW_FILTERS.disabled]: translate('disabled', 'scoped.world_info.view_disabled'),
+        [WORLD_INFO_LIST_VIEW_FILTERS.constant]: translate('constant', 'scoped.world_info.view_constant'),
+        [WORLD_INFO_LIST_VIEW_FILTERS.vectorized]: translate('vectorized', 'scoped.world_info.view_vectorized'),
+    };
+    const parts = [
+        filteredEntries === totalEntries
+            ? formatInterfaceSlots(translate('Entries: ${0}', 'scoped.world_info.entries'), i18n, filteredEntries)
+            : formatInterfaceSlots(translate('Entries: ${0} of ${1}', 'scoped.world_info.entries_of'), i18n, filteredEntries, totalEntries),
+        viewLabels[worldInfoListViewFilter] ?? translate('all', 'scoped.world_info.view_all'),
+    ];
+    if (filteredEntries > pageEntries) {
+        parts.push(formatInterfaceSlots(translate('on this page: ${0}', 'scoped.world_info.page_entries'), i18n, pageEntries));
+    }
+    summary.attr('data-i18n-ignore', '').text(parts.join(' • '));
 }
 
 /**
@@ -2568,10 +2578,12 @@ function shouldRefreshWorldInfoListForViewFilter(entry) {
 
 function setWorldInfoDesktopEditorMeta(entry) {
     const { workspace, pane, title, uid } = getWorldInfoDesktopEditorElements();
-    const fallbackTitle = Array.isArray(entry?.key) && entry.key.length > 0 ? entry.key.join(', ') : t`Untitled entry`;
+    const ownTitle = String(entry?.comment || (Array.isArray(entry?.key) ? entry.key.join(', ') : ''));
     workspace.addClass('world_popup_has_selection');
     pane.addClass('world_popup_editor_pane_has_selection');
-    title.text(String(entry?.comment || fallbackTitle));
+    if (ownTitle) title.attr('data-i18n-ignore', '');
+    else title.removeAttr('data-i18n-ignore');
+    title.text(ownTitle || t`Untitled entry`);
     uid.text(`UID ${entry?.uid ?? ''}`.trim());
     globalThis.dispatchEvent(new CustomEvent('neconyan:lorebook-entry', { detail: { name: worldInfoEditor?.name, uid: entry?.uid } }));
 }
@@ -2852,7 +2864,7 @@ async function displayWorldEntries(name, data, navigation = navigation_option.no
     // Regardless of whether success is displayed or not. Make sure the delete button is available.
     // Do not put this code behind.
     $('#world_popup_delete').off('click').on('click', async () => {
-        const confirmation = await Popup.show.confirm(`Delete the World/Lorebook: "${escapeHtml(name)}"?`, 'This action is irreversible!');
+        const confirmation = await Popup.show.confirm(`<span data-i18n-ignore>${escapeHtml(t`Delete the World/Lorebook: "${name}"?`)}</span>`, 'This action is irreversible!');
         if (!confirmation) {
             return;
         }
@@ -2948,7 +2960,7 @@ async function displayWorldEntries(name, data, navigation = navigation_option.no
                         block.find('.drag-handle').remove();
                     });
                 } else if (folderUI?.hasFolders) {
-                    const hint = isCustomOrder ? 'Drag to reorder or move into a folder' : 'Drag into a folder';
+                    const hint = isCustomOrder ? t`Drag to reorder or move into a folder` : t`Drag into a folder`;
                     blocks.forEach(block => block.find('.drag-handle').attr('title', hint));
                 }
 
@@ -3266,7 +3278,7 @@ async function vectorizeWorldInfoEntries(name, data) {
         const { changes } = planWorldInfoVectorization(data, { includeConstants: constants?.checked === true });
         if (!changes.length) {
             if (enableRetrieval) turnOnRetrieval();
-            toastr.info(t`No entries changed. Constant entries were skipped.` + (enableRetrieval ? t` Lorebook retrieval is now on.` : ''));
+            toastr.info(t`No entries changed. Constant entries were skipped.` + (enableRetrieval ? ` ${t`Lorebook retrieval is now on.`}` : ''));
             return;
         }
 
@@ -3298,13 +3310,13 @@ async function vectorizeWorldInfoEntries(name, data) {
                 else delete target[key];
             }
             console.error('Failed to mark lorebook entries for Vectorization:', error);
-            toastr.error(error?.code === 'WORLD_INFO_CONFLICT' ? String(error.message) : t`Could not save the lorebook, so no entries were changed. Reload it and try again.`);
+            toastr.error(error?.code === 'WORLD_INFO_CONFLICT' ? shownError(error) : t`Could not save the lorebook, so no entries were changed. Reload it and try again.`);
             return;
         }
 
         if (enableRetrieval) turnOnRetrieval();
         if (isCurrent()) await updateEditor(navigation_option.previous);
-        const retrievalNote = extension_settings.vectors?.enabled_world_info ? '' : t` Lorebook retrieval is off, so they are not searched yet.`;
+        const retrievalNote = extension_settings.vectors?.enabled_world_info ? '' : ` ${t`Lorebook retrieval is off, so they are not searched yet.`}`;
         toastr.success(t`Entries marked for Vectorization: ${changes.length}` + retrievalNote);
     } finally {
         isWorldInfoVectorizing = false;
@@ -4195,6 +4207,7 @@ function buildWorldEntry(name, data, entry, options = {}) {
                 const option = document.createElement('option');
                 option.value = world_names.indexOf(worldName).toString();
                 option.textContent = worldName;
+                option.setAttribute('data-i18n-ignore', '');
                 select.appendChild(option);
                 selectableWorldCount++;
             }
@@ -5088,7 +5101,7 @@ export function getWorldInfoLoadedRevision(data) {
 }
 
 function worldInfoRevisionError() {
-    const error = new Error('The saved version of this copy could not be checked. Nothing was overwritten; copy your draft, then reload the lorebook before saving.');
+    const error = new Error(uiText('The saved version of this copy could not be checked. Nothing was overwritten; copy your draft, then reload the lorebook before saving.'));
     error.status = 409;
     error.code = 'WORLD_INFO_CONFLICT';
     return error;
@@ -5136,8 +5149,8 @@ async function _save(name, data, { snapshot, notify = true, revision } = {}) {
             });
             if (!response.ok) {
                 const error = new Error(response.status === 409
-                    ? 'This lorebook has changed since you opened it. Nothing was overwritten; copy your draft, then reload before saving again.'
-                    : `World Info save failed with status ${response.status}`);
+                    ? uiText('This lorebook has changed since you opened it. Nothing was overwritten; copy your draft, then reload before saving again.')
+                    : formatLocaleSlots(uiText('World Info save failed with status ${0}'), response.status));
                 error.status = response.status;
                 if (response.status === 409) error.code = 'WORLD_INFO_CONFLICT';
                 throw error;
@@ -5312,7 +5325,7 @@ export async function saveWorldInfo(name, data, immediately = false, { revision 
         // Another writer's draft must reach disk even if this replacement snapshot fails.
         _save(name, pending.data, { snapshot: pending.snapshot, revision: pending.revision }).catch(error => {
             console.error(`Failed to save World Info ${name}:`, error);
-            toastr.error(String(error), t`Could not save the lorebook`);
+            toastr.error(shownError(error), t`Could not save the lorebook`);
         });
     } else if (pending) {
         pending.snapshot.cancelled = true;
@@ -5335,7 +5348,7 @@ export async function saveWorldInfo(name, data, immediately = false, { revision 
         pendingWorldInfoSaves.delete(name);
         _save(name, data, { snapshot, revision }).catch(error => {
             console.error(`Failed to save World Info ${name}:`, error);
-            toastr.error(String(error), t`Could not save the lorebook`);
+            toastr.error(shownError(error), t`Could not save the lorebook`);
         });
     }, debounce_timeout.relaxed);
     pendingWorldInfoSaves.set(name, { timer, data, snapshot, revision });
@@ -5375,7 +5388,7 @@ export async function restoreWorldInfoCommit(name, { revision, headCommitId, com
             method: 'POST', headers: getRequestHeaders(),
             body: JSON.stringify({ name, action: 'restore', revision, headCommitId, commitId }),
         });
-        if (!response.ok) throw new Error(`World Info save failed with status ${response.status}`);
+        if (!response.ok) throw new Error(formatLocaleSlots(uiText('World Info save failed with status ${0}'), response.status));
         result = await response.json();
         result.data = cloneWorldInfoData(result.data, new Map());
         worldInfoDataRevisions.set(result.data, { name, revision: result.revision });
@@ -6649,9 +6662,9 @@ export function checkEmbeddedWorld(chid) {
             } else {
                 toastr.info(
                     'To import and use it, select "Import Card Lore" in the "More..." dropdown menu on the character panel.',
-                    `${characters[chid].name} has an embedded World/Lorebook`,
+                    t`${characters[chid].name} has an embedded World/Lorebook`,
                     { timeOut: 5000, extendedTimeOut: 10000, onHidden: () => embeddedOffersOnScreen.delete(avatar) },
-                );
+                )?.find?.('.toast-title').attr('data-i18n-ignore', '');
             }
         }
         return true;
@@ -6807,6 +6820,7 @@ export async function importEmbeddedWorldInfoBatch() {
 
         const span = document.createElement('span');
         span.textContent = `${candidate.characterName} → ${candidate.bookName}`;
+        span.setAttribute('data-i18n-ignore', '');
 
         label.appendChild(checkbox);
         label.appendChild(span);
@@ -6872,7 +6886,7 @@ export async function importEmbeddedWorldInfoBatch() {
             results.push(result);
         } catch (error) {
             console.error('[Batch WI Import] Failed for', candidate.characterName, error);
-            results.push({ ...candidate, status: 'skipped', collision: false, error: error.message });
+            results.push({ ...candidate, status: 'skipped', collision: false, error: shownError(error) });
         }
     }
 
@@ -6898,7 +6912,7 @@ export async function importEmbeddedWorldInfoBatch() {
     if (imported.length > 0) {
         summary += '<ul>';
         for (const r of imported) {
-            summary += `<li>${escapeHtml(r.characterName)} → ${escapeHtml(r.bookName)}${r.collision ? ` (${t`overwrote`})` : ''}</li>`;
+            summary += `<li data-i18n-ignore>${escapeHtml(r.characterName)} → ${escapeHtml(r.bookName)}${r.collision ? ` (${t`overwrote`})` : ''}</li>`;
         }
         summary += '</ul>';
     }
@@ -6906,7 +6920,7 @@ export async function importEmbeddedWorldInfoBatch() {
     if (skipped.length > 0) {
         summary += `<div class="m-t-1"><b>${t`Skipped:`}</b></div><ul>`;
         for (const r of skipped) {
-            summary += `<li>${escapeHtml(r.characterName)}${r.error ? `: ${escapeHtml(r.error)}` : ` (${t`no embedded lorebook`})`}</li>`;
+            summary += `<li data-i18n-ignore>${escapeHtml(r.characterName)}${r.error ? `: ${escapeHtml(r.error)}` : ` (${t`no embedded lorebook`})`}</li>`;
         }
         summary += '</ul>';
     }
@@ -7004,10 +7018,13 @@ async function reviewLorebookRepair(book, fileName) {
     const intro = document.createElement('p');
     const list = document.createElement('ul');
     container.append(heading, intro, list);
-    const lines = plan.defects.length ? plan.defects.map(repairDefectText) : plan.changes.map(repairChangeText);
+    const lines = plan.defects.length
+        ? plan.defects.map(defect => repairDefectText(defect, translate))
+        : plan.changes.map(change => repairChangeText(change, translate));
     for (const line of lines) {
         const item = document.createElement('li');
         item.textContent = line;
+        item.setAttribute('data-i18n-ignore', '');
         list.append(item);
     }
     if (plan.defects.length) {
@@ -7049,14 +7066,14 @@ export async function importWorldInfoFiles(files) {
             results.push({ file: file.name, ...await importWorldInfo(file, { notify: selected.length === 1 }) });
         } catch (error) {
             console.error('Error importing lorebook file:', file.name, error);
-            results.push({ file: file.name, status: 'failed', reason: String(error.message || error) });
+            results.push({ file: file.name, status: 'failed', reason: shownError(error) });
         }
     }
     if (selected.length > 1) {
         const imported = results.filter(result => result.status === 'imported').length;
         const skipped = results.filter(result => result.status === 'skipped').length;
         const failed = results.filter(result => result.status === 'failed').length;
-        const rows = results.map(result => `<li>${escapeHtml(result.file)}: ${escapeHtml(result.status === 'imported' ? t`Imported` : result.reason)}</li>`).join('');
+        const rows = results.map(result => `<li data-i18n-ignore>${escapeHtml(result.file)}: ${escapeHtml(result.status === 'imported' ? t`Imported` : result.reason)}</li>`).join('');
         await callGenericPopup(`<h3>${t`Batch import complete`}</h3><p>${t`${imported} imported, ${skipped} skipped, ${failed} failed.`}</p><ul class="textAlignLeft">${rows}</ul>`, POPUP_TYPE.TEXT);
     }
     return results;
@@ -7120,11 +7137,11 @@ export async function importWorldInfo(file, { notify = true } = {}) {
             if (!book) return { status: 'skipped', reason: t`Import cancelled during repair review.` };
             formData.set('convertedData', JSON.stringify(convertCharacterBook(book)));
         } else {
-            throw new Error('Unsupported World Info format');
+            throw new Error(uiText('Unsupported World Info format'));
         }
     } catch (error) {
-        if (notify) toastr.error(`Could not read the file: ${error}`);
-        return { status: 'failed', reason: `${t`Error parsing file`}: ${String(error.message || error)}` };
+        if (notify) toastr.error(t`Could not read the file: ${shownError(error)}`)?.find?.('.toast-message').attr('data-i18n-ignore', '');
+        return { status: 'failed', reason: `${t`Error parsing file`}: ${shownError(error)}` };
     }
 
     const worldName = file.name.substr(0, file.name.lastIndexOf('.'));
@@ -7159,7 +7176,7 @@ export async function importWorldInfo(file, { notify = true } = {}) {
         });
 
         if (!result.ok) {
-            throw new Error(`Failed to import world info: ${result.statusText}`);
+            throw new Error(formatLocaleSlots(uiText('Failed to import world info: ${0}'), result.statusText || result.status));
         }
         saveTarget = null;
 
@@ -7189,7 +7206,7 @@ export async function importWorldInfo(file, { notify = true } = {}) {
     } catch (error) {
         console.error('Error importing world info:', error);
         if (notify) toastr.error(t`Could not import the lorebook. Check the file and try again.`);
-        return { status: 'failed', reason: `${t`Failed to import lorebook`}: ${String(error.message || error)}` };
+        return { status: 'failed', reason: `${t`Failed to import lorebook`}: ${shownError(error)}` };
     } finally {
         releaseSaveBlock(saveTarget);
     }
@@ -7233,6 +7250,7 @@ export async function assignLorebookToChat({ shiftKey, altKey }) {
         const option = document.createElement('option');
         option.value = worldName;
         option.innerText = worldName;
+        option.setAttribute('data-i18n-ignore', '');
         option.selected = selectedName === worldName;
         worldSelect.append(option);
     }
@@ -7353,7 +7371,7 @@ export async function moveWorldInfoEntry(sourceName, targetName, uid, { deleteOr
 
         return true;
     } catch (error) {
-        toastr.error(t`Could not move the entry: ${error.message}`);
+        toastr.error(t`Could not move the entry: ${shownError(error)}`)?.find?.('.toast-message').attr('data-i18n-ignore', '');
         console.error('[WI Move] Unexpected error:', error);
         return false;
     }

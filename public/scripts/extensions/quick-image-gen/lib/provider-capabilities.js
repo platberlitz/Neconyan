@@ -1,3 +1,5 @@
+import { formatLocaleSlots } from "../../../localization-format.js";
+import { uiText } from "../../../ui-text.js";
 import { getPixaiModelFamily } from "./pixai.js";
 
 const ALL_CONTROLS = Object.freeze({
@@ -257,7 +259,7 @@ export function validateReplicateSdxlVersion(value) {
     const configured = String(value || `${REPLICATE_SDXL_MODEL}:${REPLICATE_SDXL_VERSION}`).trim();
     const supported = `${REPLICATE_SDXL_MODEL}:${REPLICATE_SDXL_VERSION}`;
     if (configured.toLowerCase() !== supported) {
-        throw new Error(`Replicate currently supports only ${supported}; Flux, other model families, and unverified SDXL versions require model-specific input schemas`);
+        throw new Error(formatLocaleSlots(uiText("Replicate currently supports only ${0}; Flux, other model families, and unverified SDXL versions require model-specific input schemas"), supported));
     }
     return supported;
 }

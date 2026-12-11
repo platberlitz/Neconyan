@@ -3,6 +3,7 @@ function cleanText(value) {
 }
 
 import { markAssistantPrefill } from '../../../assistant-prefill.js';
+import { uiText } from '../../../ui-text.js';
 
 export function buildTextAIRequestMessages(instruction, { role = "default", history = [], systemPrompt = "", prefill = "" } = {}) {
     const messages = systemPrompt ? [{ role: "system", content: systemPrompt }] : [];
@@ -66,7 +67,7 @@ export function updatePromptPipelineState(state, patch = {}) {
 
 export function setAuthoritativeFinalPrompt(state, { positive, negative } = {}) {
     const nextPositive = cleanText(positive);
-    if (!nextPositive) throw new Error("Image prompt cannot be empty");
+    if (!nextPositive) throw new Error(uiText("Image prompt cannot be empty"));
     return updatePromptPipelineState(state, {
         positive: nextPositive,
         negative: String(negative ?? "").trim(),

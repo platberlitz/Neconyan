@@ -22,7 +22,7 @@ import { getCharacterNames } from './character-names.js';
 import { SlashCommandClosure } from './slash-commands/SlashCommandClosure.js';
 import { getTagsList } from './tags.js';
 import { groups, selected_group } from './group-chats.js';
-import { getCurrentLocale, t } from './i18n.js';
+import { getCurrentLocale, t, translate } from './i18n.js';
 import { createTimestampCache } from './util/timestamp-cache.js';
 import { importWorldInfo } from './world-info.js';
 
@@ -2898,7 +2898,7 @@ export async function importFromExternalUrl(url, { preserveFileName = null } = {
                 await processDroppedFiles([bridged.file], extraData, { sourceUrl: jannyUrl });
                 return;
             }
-            const guidance = jannyBridgeGuidance(bridged.error, bridged.retryAfter);
+            const guidance = jannyBridgeGuidance(bridged.error, bridged.retryAfter, { translate, getCurrentLocale });
             toastr.warning(guidance.message, guidance.title, { timeOut: 20000, extendedTimeOut: 20000 });
             return;
         }
