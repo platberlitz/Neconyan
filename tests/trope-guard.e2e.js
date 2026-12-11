@@ -228,9 +228,13 @@ for (const { phone, viewport } of [{ phone: true, viewport: 'phone' }, { phone: 
         expect(collapsedLayout.composerHeight).toBeLessThan(expandedPanelInitial.composerHeight);
 
         // The moving controls animate only while motion is allowed, by the system setting or the app's own.
+        // Wait for power-user.js's matchMedia listener to finish updating #reduced_motion after each emulateMedia call
+        // so its async 'change' event cannot strip or re-add body.reduced-motion mid-assertion.
         const moving = ['.ica--trope-quick-chevron', '.ica--trope-quick-toggle', '.ica--trope-add'];
         const motion = () => composer.evaluate((root, selectors) => selectors.map(selector => getComputedStyle(root.querySelector(selector)).transitionDuration), moving);
+        const reducedMotionInput = page.locator('#reduced_motion');
         await page.emulateMedia({ reducedMotion: 'no-preference' });
+        await expect(reducedMotionInput).toBeEnabled();
         await expect(page.locator('body')).not.toHaveClass(/reduced-motion/);
         const motionOn = await motion();
         expect(motionOn, 'controls animate with motion on').toHaveLength(moving.length);
@@ -238,14 +242,19 @@ for (const { phone, viewport } of [{ phone: true, viewport: 'phone' }, { phone: 
             expect(duration).not.toBe('0s');
         }
         await page.emulateMedia({ reducedMotion: 'reduce' });
+        await expect(reducedMotionInput).toBeDisabled();
+        await expect(page.locator('body')).toHaveClass(/reduced-motion/);
         await page.evaluate(() => document.body.classList.remove('reduced-motion'));
         expect(await motion(), 'system reduced motion').toEqual(moving.map(() => '0s'));
         await page.emulateMedia({ reducedMotion: 'no-preference' });
+        await expect(reducedMotionInput).toBeEnabled();
+        await expect(page.locator('body')).not.toHaveClass(/reduced-motion/);
         await page.evaluate(() => document.body.classList.add('reduced-motion'));
         expect(await motion(), 'app reduced motion setting').toEqual(moving.map(() => '0s'));
         await page.evaluate(() => document.body.classList.remove('reduced-motion'));
         expect(await motion(), 'controls animate again').toEqual(motionOn);
         await page.emulateMedia({ reducedMotion: 'reduce' });
+        await expect(reducedMotionInput).toBeDisabled();
 
         // Quick add goes to the chosen layer and a second tap takes it out again.
         await preset('Possessive smirking or growling').click();
