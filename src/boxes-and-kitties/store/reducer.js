@@ -121,6 +121,8 @@ const HANDLERS = {
     'opening.narrated'(state, data) {
         state.opening = { text: String(data.narration ?? ''), source: data.source ?? 'template' };
         if (Array.isArray(data.lines)) state.opening.lines = clone(data.lines);
+        if (Array.isArray(data.loreHits) && data.loreHits.length) state.opening.loreHits = clone(data.loreHits);
+        if (Array.isArray(data.webSources) && data.webSources.length) state.opening.webSources = clone(data.webSources);
         return state;
     },
     'choices.offered'(state, data) {
@@ -272,6 +274,8 @@ const HANDLERS = {
             narration: String(data.narration ?? ''),
             narrationSource: data.source ?? 'template',
             ...(Array.isArray(data.lines) ? { lines: clone(data.lines) } : {}),
+            ...(Array.isArray(data.loreHits) && data.loreHits.length ? { loreHits: clone(data.loreHits) } : {}),
+            ...(Array.isArray(data.webSources) && data.webSources.length ? { webSources: clone(data.webSources) } : {}),
             ...(current.battle ? { battle: clone(current.battle) } : {}),
         });
         if (state.turns.length > RECENT_TURNS_KEPT) {

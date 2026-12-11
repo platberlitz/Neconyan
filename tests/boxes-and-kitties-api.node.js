@@ -101,6 +101,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'GET /gms',
         'GET /gms/:gmId',
         'GET /gms/:gmId/:file',
+        'GET /lorebooks',
         'GET /notes',
         'GET /overview',
         'GET /persona-note-portrait/:persona/:note',

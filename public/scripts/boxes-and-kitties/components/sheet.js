@@ -63,6 +63,24 @@ function skillList(skills) {
     ]);
 }
 
+function attachedLore(view) {
+    const lore = view?.frozen?.lore;
+    const books = Array.isArray(lore?.books) ? lore.books.filter(Boolean) : [];
+    if (!books.length) return null;
+    return h('div', { class: 'bk-sheet-lore', dataset: { bkWidget: 'lorebooks' } }, [
+        sectionTitle('Lorebooks'),
+        h('div', { class: 'bk-lore-chips' }, books.map(book => h('span', {
+            class: 'bk-chip',
+            'data-i18n-ignore': 'true',
+            text: book,
+        }))),
+        h('p', {
+            class: 'bk-quiet bk-lore-note',
+            text: lore.pathfinder ? 'Read-only · Pawthfinder active' : 'Read-only reference',
+        }),
+    ]);
+}
+
 export function sheetPanel(view, { kittyless = false, labels = {}, previous = null, people = false } = {}) {
     const state = view.state;
     const sheet = state.sheet;
@@ -99,6 +117,7 @@ export function sheetPanel(view, { kittyless = false, labels = {}, previous = nu
         scars,
         skillList(sheet.skills),
         h('div', { class: 'bk-sheet-carried' }, [sectionTitle('Carried'), inventory]),
+        attachedLore(view),
         people ? peopleHere(view) : null,
     ]);
     if (previous) keepLoadedImages(previous, panel);

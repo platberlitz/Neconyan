@@ -154,6 +154,15 @@ const personaChoiceShape = closed({
 // Tracker views kept at setup: each one on or off, nothing else.
 const viewsShape = closed(Object.fromEntries(TRACKER_VIEWS.map(id => [id, { check: value => typeof value === 'boolean', code: 'bad_views' }])));
 
+const loreShape = closed({
+    books: {
+        required: true,
+        check: value => Array.isArray(value) && value.length <= 6 && value.every(name => typeof name === 'string' && name.trim().length > 0 && name.length <= 160),
+        code: 'bad_lore',
+    },
+    pathfinder: { check: value => typeof value === 'boolean', code: 'bad_lore' },
+});
+
 const BEGIN_FIELDS = {
     tier: { check: value => typeof value === 'string' && Object.hasOwn(TIERS, value), code: 'bad_tier' },
     length: { check: value => typeof value === 'string' && Object.hasOwn(LENGTHS, value), code: 'bad_length' },
@@ -166,6 +175,7 @@ const BEGIN_FIELDS = {
     intensity: { check: value => value === 'mild' || value === 'dark' || value === 'grim', code: 'bad_intensity' },
     persona: { check: value => nested(personaChoiceShape)(value), code: 'bad_persona' },
     powersDraftId: { check: value => typeof value === 'string' && DRAFT_ID.test(value), code: 'unknown_draft' },
+    lore: { check: value => value === null || nested(loreShape)(value), code: 'bad_lore' },
     views: { check: value => nested(viewsShape)(value), code: 'bad_views' },
 };
 
@@ -216,6 +226,7 @@ export const SCHEMAS = Object.freeze({
         fit: { check: value => value === true, code: 'bad_request' },
         tier: POWERS_TIER,
         persona: { check: value => nested(personaChoiceShape)(value), code: 'bad_persona' },
+        lore: { check: value => value === null || nested(loreShape)(value), code: 'bad_lore' },
     }),
     powersPut: closed({
         revision: SETTINGS_REVISION,
@@ -396,6 +407,10 @@ router.put('/settings', route(QUERIES.none, async (request, response) => {
 // Downloadable art packs stored in shared DATA_ROOT/_cache/boxes-and-kitties/art-packs/.
 router.get('/art/packs', route(QUERIES.none, async (request, response) => {
     response.json(await bk.listArtPacks(accountRoot(request)));
+}));
+
+router.get('/lorebooks', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.listLorebooks(accountRoot(request)));
 }));
 
 router.post('/art/packs/:chapter/download', route(QUERIES.none, async (request, response) => {
@@ -759,6 +774,7 @@ export const ROUTE_TABLE = Object.freeze([
     'POST /art/packs/:chapter/download',
     'DELETE /art/packs/:chapter',
     'GET /art/asset/:id',
+    'GET /lorebooks',
     'PUT /ui',
     'POST /ui/reset',
     'GET /ui-profiles',

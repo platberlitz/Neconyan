@@ -28118,5 +28118,20 @@
   "Pack set v${0}": "Pack set v${0}",
   "Recommended for your table: ${0}": "Recommended for your table: ${0}",
   "Remove pack?": "Remove pack?",
-  "Table and Game Masters": "Table and Game Masters"
+  "Table and Game Masters": "Table and Game Masters",
+  "Lorebooks (optional)": "Lorebooks (optional)",
+  "Attach Neconyan Lorebooks read-only for this campaign. Your roleplay Lorebook settings are never changed.": "Attach Neconyan Lorebooks read-only for this campaign. Your roleplay Lorebook settings are never changed.",
+  "Use Pawthfinder smart lore retrieval": "Use Pawthfinder smart lore retrieval",
+  "Read-only · Pawthfinder active": "Read-only · Pawthfinder active",
+  "Read-only reference": "Read-only reference",
+  "Lore triggered": "Lore triggered",
+  "Attached Lorebooks are ready. Matching entries appear here when triggered.": "Attached Lorebooks are ready. Matching entries appear here when triggered.",
+  "Keyword": "Keyword",
+  "Jev": "Jev",
+  "Lorebooks (read-only)": "Lorebooks (read-only)",
+  "Up to ${0} Lorebooks can be attached to a campaign.": "Up to ${0} Lorebooks can be attached to a campaign.",
+  "${0} entries": "${0} entries",
+  "1 entry": "1 entry",
+  "Lorebooks: ${0} (read-only, Pawthfinder on)": "Lorebooks: ${0} (read-only, Pawthfinder on)",
+  "Lorebooks: ${0} (read-only)": "Lorebooks: ${0} (read-only)"
 }

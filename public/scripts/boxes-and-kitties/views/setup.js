@@ -69,9 +69,11 @@ function progressText(progress) {
     return total ? `Writing the world: ${done} of ${total} parts done` : 'Writing the world for this scenario...';
 }
 
-export function renderSetup({ overview, rules, scenarios = null, genres = [], personas = null, notes = null, settings, storyteller = null, kittyless = false, api = null, actions }) {
+export function renderSetup({ overview, rules, scenarios = null, genres = [], personas = null, notes = null, lorebooks = null, settings, storyteller = null, kittyless = false, api = null, actions }) {
     const listed = scenarios || { bundled: Array.isArray(overview?.scenarios) ? overview.scenarios : [], mine: [] };
     const genreById = new Map(genres.map(genre => [genre.id, genre]));
+    const availableBooks = Array.isArray(lorebooks?.books) ? lorebooks.books : [];
+    const maxLorebooks = Number(lorebooks?.maxAttached) || 6;
     const draft = {
         scenarioId: '',
         tier: settings?.defaultTier || 'alley-cat',
@@ -81,6 +83,8 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         name: '',
         accepted: false,
         gmInStory: false,
+        loreBooks: [],
+        lorePathfinder: true,
         views: Object.fromEntries(TRACKER_VIEWS.map(view => [view.id, true])),
     };
     let card = null;
@@ -172,6 +176,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                 ? 'Game Master: chosen by the surprise'
                 : `Game Master: ${picker.current()?.displayName || 'the house Game Master'}` }),
             draft.gmInStory ? h('li', { text: 'Your Game Master travels with you and can fall like anyone else.' }) : null,
+            draft.loreBooks.length ? h('li', { text: `Lorebooks: ${draft.loreBooks.join(', ')} (read-only)` }) : null,
             h('li', { text: 'Every roll is final. Rerolls follow the difficulty you chose.' }),
         ].filter(Boolean));
     }
@@ -244,6 +249,66 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             refreshTerms();
         },
     });
+    const loreStatus = h('p', { class: 'bk-quiet bk-lore-status' });
+    const lorePathfinderBox = h('input', {
+        type: 'checkbox',
+        id: 'bk-setup-lore-pathfinder',
+        class: 'bk-accept-box',
+        checked: draft.lorePathfinder,
+        onchange: () => { draft.lorePathfinder = lorePathfinderBox.checked; },
+    });
+    const lorePathfinderRow = h('label', { class: 'bk-accept bk-lore-pathfinder', for: 'bk-setup-lore-pathfinder', hidden: true }, [
+        lorePathfinderBox,
+        h('span', { text: lorebooks?.pathfinderAvailable ? 'Use Pawthfinder smart lore retrieval' : 'Use Pawthfinder when available (falls back to keyword scan)' }),
+    ]);
+    const loreInputs = [];
+    function refreshLoreStatus() {
+        const count = draft.loreBooks.length;
+        lorePathfinderRow.hidden = count === 0;
+        for (const box of loreInputs) {
+            box.disabled = !box.checked && count >= maxLorebooks;
+        }
+        loreStatus.textContent = count
+            ? `${count} of ${maxLorebooks} lorebooks attached. Read-only: Roleplay World Info stays untouched.`
+            : 'Read-only attachment. Never changes your Roleplay World Info settings.';
+    }
+    const loreField = availableBooks.length
+        ? h('div', { class: 'bk-field bk-lore-picker', dataset: { bkLorePicker: 'true' } }, [
+            sectionTitle('Lorebooks (optional)'),
+            loreStatus,
+            h('div', { class: 'bk-lore-list', role: 'group', 'aria-label': 'Attach lorebooks' }, availableBooks.map((book, index) => {
+                const inputId = `bk-setup-lore-${index}`;
+                const box = h('input', {
+                    type: 'checkbox',
+                    id: inputId,
+                    class: 'bk-accept-box',
+                    dataset: { bkLoreBook: book.name },
+                    onchange: () => {
+                        if (box.checked) {
+                            if (draft.loreBooks.length >= maxLorebooks) {
+                                box.checked = false;
+                                return;
+                            }
+                            if (!draft.loreBooks.includes(book.name)) draft.loreBooks.push(book.name);
+                        } else {
+                            draft.loreBooks = draft.loreBooks.filter(name => name !== book.name);
+                        }
+                        refreshLoreStatus();
+                        refreshTerms();
+                    },
+                });
+                loreInputs.push(box);
+                return h('label', { class: 'bk-accept bk-lore-item', for: inputId }, [
+                    box,
+                    h('span', { class: 'bk-lore-name', text: book.name, 'data-i18n-ignore': 'true' }),
+                    h('span', { class: 'bk-quiet bk-lore-count', text: book.entryCount === 1 ? '1 entry' : `${book.entryCount} entries` }),
+                ]);
+            })),
+            lorePathfinderRow,
+        ])
+        : null;
+    if (loreField) refreshLoreStatus();
+
     const viewsField = h('div', { class: 'bk-field bk-view-toggles' }, [
         sectionTitle('What the table shows'),
         h('p', { class: 'bk-quiet', text: 'Switch off any view you would rather not see. The rules stay the same.' }),
@@ -284,6 +349,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             ...(picker.current() ? { gm: picker.current().id } : {}),
             ...(draft.gmInStory ? { gmInStory: true } : {}),
             ...(powersPanel.draftId() ? { powersDraftId: powersPanel.draftId() } : {}),
+            ...(draft.loreBooks.length ? { lore: { books: [...draft.loreBooks], pathfinder: draft.lorePathfinder } } : {}),
             views: { ...draft.views },
         };
         try {
@@ -321,6 +387,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         choiceGroup('archetype', 'Archetype', archetypes, draft.archetype, id => { draft.archetype = id; }, archetypeControl),
         powersPanel.element,
         rulesHost,
+        loreField,
         viewsField,
         sectionTitle('The terms'),
         terms,

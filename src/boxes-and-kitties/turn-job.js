@@ -18,7 +18,7 @@ import openingModule from './modules/opening.js';
 import sceneExtractModule from './modules/scene-extract.js';
 import scenePlanModule from './modules/scene-plan.js';
 import { readBattleBlock } from './prompts/battle-block.js';
-import { baseContext, battleContext, epilogueContext, openingContext, sheetSummary, turnContext } from './prompts/context.js';
+import { baseContext, battleContext, epilogueContext, loreScanText, openingContext, sheetSummary, turnContext } from './prompts/context.js';
 import { battleTemplate } from './templates/battle-narration.js';
 import { clampVoiceSheet, PLAIN_VOICE, VOICE_SCHEMA } from './prompts/voice.js';
 import { mergeSoftIntoScene, softScenePatch } from './soft-state.js';
@@ -190,6 +190,36 @@ function previewOfferState({ state, events, turnIndex, offerIndex, narratedEvent
     return preview;
 }
 
+async function attachEvidence(jobContext, options, step, state, ctx, scanText) {
+    if (typeof options.resolveEvidence !== 'function') return { loreHits: [], webSources: [] };
+    try {
+        const resolved = await options.resolveEvidence({
+            step,
+            state,
+            ctx,
+            scanText: String(scanText ?? ''),
+            signal: jobContext.signal,
+            decision: options.decision ?? null,
+        });
+        if (!resolved || typeof resolved !== 'object') return { loreHits: [], webSources: [] };
+        const lore = Array.isArray(resolved.evidence?.lore) ? resolved.evidence.lore : [];
+        const web = Array.isArray(resolved.evidence?.web) ? resolved.evidence.web : [];
+        if (lore.length || web.length) {
+            ctx.evidence = {
+                ...(ctx.evidence ?? {}),
+                ...(lore.length ? { lore } : {}),
+                ...(web.length ? { web } : {}),
+            };
+        }
+        return {
+            loreHits: Array.isArray(resolved.loreHits) ? resolved.loreHits : [],
+            webSources: Array.isArray(resolved.webSources) ? resolved.webSources : [],
+        };
+    } catch {
+        return { loreHits: [], webSources: [] };
+    }
+}
+
 /**
  * Narrates one resolved turn. With `offers`, the turn also yields a soft
  * scene diff: from the plan on Careful, from a scene report on Swift.
@@ -201,6 +231,7 @@ async function narrateTurn(jobContext, options, state, data, { offers = false, u
     const { loaded, gm, binding, generate, profile, game, decision } = options;
     const ruling = turnRuling(state);
     const ctx = turnContext({ ...loaded, state, gm }, ruling, { text: data.narration });
+    const attached = await attachEvidence(jobContext, options, 'turn', state, ctx, ctx.loreScan);
     const namespace = `bk:${loaded.campaign.id}:turn-${data.turn}`;
     const bounds = { state, world: loaded.world };
     const concurrency = resolveConcurrency(jobContext.concurrency, { scope: 'turn' });
@@ -349,7 +380,16 @@ async function narrateTurn(jobContext, options, state, data, { offers = false, u
 
     const diff = narrationModule.toDiff(artifact.value, ctx);
     const journal = soft?.journal ? [...(data.journal ?? []), soft.journal] : data.journal;
-    const told = { ...data, narration: diff.narration, lines: diff.lines, source: SOURCE_NAMES[artifact.source], verify: report(artifact), journal };
+    const told = {
+        ...data,
+        narration: diff.narration,
+        lines: diff.lines,
+        source: SOURCE_NAMES[artifact.source],
+        verify: report(artifact),
+        journal,
+        ...(attached.loreHits.length ? { loreHits: attached.loreHits } : {}),
+        ...(attached.webSources.length ? { webSources: attached.webSources } : {}),
+    };
     return { data: told, soft: soft && Object.keys(soft).length > 1 ? soft : null, prefetchedOffer };
 }
 
@@ -420,6 +460,8 @@ async function narrateBattleClose(jobContext, options, state, data) {
 async function narrateEpilogue(jobContext, options, state, data) {
     const { loaded, gm, binding, generate } = options;
     const ctx = epilogueContext({ ...loaded, state, gm }, { text: data.text, epitaph: data.epitaph });
+    const scanText = [loreScanText(state, loaded.world, loaded.lore), data.title, data.cause].filter(Boolean).join('\n');
+    await attachEvidence(jobContext, options, 'epilogue', state, ctx, scanText);
     const namespace = `bk:${loaded.campaign.id}:epilogue`;
     const drafted = await runBkModelStep(jobContext, { module: epilogueModule, ctx, binding, namespace, generate });
     const artifact = await checkedNarration(jobContext, options, ctx, namespace, drafted, { module: epilogueModule });
@@ -430,11 +472,28 @@ async function narrateEpilogue(jobContext, options, state, data) {
 async function narrateOpening(jobContext, options, state, data) {
     const { loaded, gm, binding, generate } = options;
     const ctx = openingContext({ ...loaded, state, gm }, { text: data.narration });
+    const worldPublic = loaded.world?.public ?? {};
+    const scanText = [
+        loreScanText(state, loaded.world, loaded.lore),
+        worldPublic.title,
+        worldPublic.setting,
+        worldPublic.pitch,
+        worldPublic.objective,
+    ].filter(Boolean).join('\n');
+    const attached = await attachEvidence(jobContext, options, 'opening', state, ctx, scanText);
     const namespace = `bk:${loaded.campaign.id}:opening`;
     const drafted = await runBkModelStep(jobContext, { module: openingModule, ctx, binding, namespace, generate });
     const artifact = await checkedNarration(jobContext, options, ctx, namespace, drafted, { module: openingModule });
     const diff = openingModule.toDiff(artifact.value, ctx);
-    return { ...data, narration: diff.narration, lines: diff.lines, source: SOURCE_NAMES[artifact.source], verify: report(artifact) };
+    return {
+        ...data,
+        narration: diff.narration,
+        lines: diff.lines,
+        source: SOURCE_NAMES[artifact.source],
+        verify: report(artifact),
+        ...(attached.loreHits.length ? { loreHits: attached.loreHits } : {}),
+        ...(attached.webSources.length ? { webSources: attached.webSources } : {}),
+    };
 }
 
 /**
@@ -445,7 +504,8 @@ async function narrateOpening(jobContext, options, state, data) {
  * the next ordinary set's cards, sealed exactly as the code-made set would be.
  * @param {{loaded: {campaign: object, world: object, state: object, persona?: object},
  *   events: object[], gm?: object, binding?: object|null, generate?: Function|null,
- *   orchestration?: string, jobContext?: object, at?: string, game?: object|null, decision?: object|null}} options
+ *   orchestration?: string, jobContext?: object, at?: string, game?: object|null, decision?: object|null,
+ *   resolveEvidence?: Function|null}} options
  *   decision: the Decision role (J3 narration check, J4 choice quality); null keeps the code checks alone
  * @returns {Promise<{events: object[], usage: object}>}
  */
@@ -460,6 +520,7 @@ export async function narrateJobEvents(options) {
         profile: resolveProfile(options.orchestration),
         game: options.game ?? null,
         decision: options.decision ?? jobContext.decision ?? null,
+        resolveEvidence: typeof options.resolveEvidence === 'function' ? options.resolveEvidence : null,
     };
     if (!settings.binding || typeof settings.generate !== 'function') return { events, usage: jobContext.usage };
     let state = loaded.state;

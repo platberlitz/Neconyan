@@ -106,6 +106,28 @@ function publicLines(lines) {
     }));
 }
 
+const LORE_SOURCES = new Set(['constant', 'keyword', 'pathfinder', 'jev']);
+
+function publicLoreHits(hits) {
+    if (!Array.isArray(hits) || !hits.length) return [];
+    return hits.slice(0, 12).map(hit => ({
+        book: text(hit?.book).slice(0, 120),
+        uid: hit?.uid ?? null,
+        title: text(hit?.title).slice(0, 120),
+        source: LORE_SOURCES.has(hit?.source) ? hit.source : 'keyword',
+        snippet: text(hit?.snippet).slice(0, 180),
+    })).filter(hit => hit.book || hit.title);
+}
+
+function publicWebSources(sources) {
+    if (!Array.isArray(sources) || !sources.length) return [];
+    return sources.slice(0, 8).map(source => ({
+        title: text(source?.title).slice(0, 140),
+        url: typeof source?.url === 'string' && /^https?:\/\//i.test(source.url) ? source.url.slice(0, 300) : '',
+        query: text(source?.query).slice(0, 140),
+    })).filter(source => source.url);
+}
+
 function publicTurn(turn) {
     const view = {
         n: turn.n,
@@ -123,6 +145,10 @@ function publicTurn(turn) {
         narrationSource: turn.narrationSource ?? null,
         lines: publicLines(turn.lines),
     };
+    const loreHits = publicLoreHits(turn.loreHits);
+    if (loreHits.length) view.loreHits = loreHits;
+    const webSources = publicWebSources(turn.webSources);
+    if (webSources.length) view.webSources = webSources;
     if (turn.battle) {
         view.battle = publicBattleSummary(turn.battle);
     }
@@ -257,6 +283,9 @@ function publicFrozen(frozen = {}) {
         scenario: frozen.scenario ? { id: frozen.scenario.id ?? null, source: frozen.scenario.source ?? null } : null,
         gm: frozen.gm ? publicGm(frozen.gm) : null,
         limits: frozen.limits ? clone(frozen.limits) : null,
+        lore: frozen.lore?.books?.length
+            ? { books: frozen.lore.books.map(String), pathfinder: Boolean(frozen.lore.pathfinder) }
+            : null,
         views: publicViews(frozen.views),
         seedCommit: frozen.seedCommit ?? null,
     };
@@ -356,7 +385,13 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
             advance: state.advance ? { act: state.advance.act, offers: clone(state.advance.offers ?? []) } : null,
             journal: (state.journal ?? []).map(String),
             revealedFacts: publicFacts(state, world),
-            opening: state.opening ? { text: text(state.opening.text), source: state.opening.source ?? null, lines: publicLines(state.opening.lines) } : null,
+            opening: state.opening ? {
+                text: text(state.opening.text),
+                source: state.opening.source ?? null,
+                lines: publicLines(state.opening.lines),
+                ...(publicLoreHits(state.opening.loreHits).length ? { loreHits: publicLoreHits(state.opening.loreHits) } : {}),
+                ...(publicWebSources(state.opening.webSources).length ? { webSources: publicWebSources(state.opening.webSources) } : {}),
+            } : null,
             turns: (state.turns ?? []).slice(-RECENT_TURNS_KEPT).map(publicTurn),
             pending: state.pending ? { jobId: state.pending.jobId ?? null, kind: state.pending.kind ?? null } : null,
             ending: state.ending ? {

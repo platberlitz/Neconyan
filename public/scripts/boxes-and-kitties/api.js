@@ -171,6 +171,7 @@ export function createApi({ signal } = {}) {
         artPacks: () => request('GET', '/art/packs'),
         downloadArtPack: chapter => request('POST', `/art/packs/${encodeURIComponent(String(chapter))}/download`, {}),
         deleteArtPack: chapter => request('DELETE', `/art/packs/${encodeURIComponent(String(chapter))}`),
+        lorebooks: () => request('GET', '/lorebooks'),
         exportUrl: (id, format) => `${BASE}${archivePath(id, `/export?format=${format === 'text' ? 'text' : 'json'}`)}`,
         streamUrl: id => `${BASE}${campaignPath(id, '/stream')}`,
     });

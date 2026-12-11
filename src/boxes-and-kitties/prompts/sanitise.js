@@ -19,7 +19,7 @@ const ROLE_LINE = /^\s*(?:system|assistant|user|developer)\s*:/i;
 // look-alike so the text reads the same but no longer matches the markers.
 const FORGEABLE = [
     [/<\s*\/?\s*data\b/gi, match => match.replace('<', '\u2039')],
-    [/<\s*\/?\s*(?:player_spoken_dialogue|chosen_action|authoritative_roll|battle_round_outcome)\b/gi, match => match.replace('<', '\u2039')],
+    [/<\s*\/?\s*(?:player_spoken_dialogue|chosen_action|authoritative_roll|battle_round_outcome|world_lore|web_search_results)\b/gi, match => match.replace('<', '\u2039')],
     [/@(?=(?:narrate|say|aside|epitaph)\b)/gi, () => '\uFF20'],
     [/#(?=\s*(?:RULING|MUST SHOW|Rules of the table|Remember|Your task)\b)/gi, () => '\uFF03'],
 ];

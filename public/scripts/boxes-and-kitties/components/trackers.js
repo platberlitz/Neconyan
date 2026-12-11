@@ -238,6 +238,50 @@ function listOrEmpty(items, empty) {
         : h('p', { class: 'bk-quiet', text: empty });
 }
 
+const LORE_SOURCE_LABELS = Object.freeze({
+    constant: 'Always on',
+    keyword: 'Keyword',
+    pathfinder: 'Pawthfinder',
+    jev: 'Jev',
+});
+
+export function collectLoreHits(state) {
+    const byKey = new Map();
+    const record = (hits, turnNumber) => {
+        if (!Array.isArray(hits)) return;
+        for (const hit of hits) {
+            if (!hit || !hit.book || !hit.title) continue;
+            const key = `${hit.book}:${hit.uid || hit.title}`;
+            byKey.set(key, { ...hit, turn: turnNumber });
+        }
+    };
+    record(state?.opening?.loreHits, 0);
+    for (const turn of Array.isArray(state?.turns) ? state.turns : []) {
+        record(turn?.loreHits, Number(turn?.n) || 0);
+    }
+    return [...byKey.values()];
+}
+
+function loreSection(view) {
+    const books = Array.isArray(view?.frozen?.lore?.books) ? view.frozen.lore.books.filter(Boolean) : [];
+    const hits = collectLoreHits(view?.state);
+    if (!books.length && !hits.length) return null;
+    const body = hits.length
+        ? h('ul', { class: 'bk-lore-hits', dataset: { bkLoreHits: 'true' } }, hits.map(hit => h('li', { class: 'bk-lore-hit' }, [
+            h('div', { class: 'bk-lore-hit-head' }, [
+                h('strong', { class: 'bk-lore-hit-title', 'data-i18n-ignore': 'true', text: hit.title }),
+                h('span', { class: 'bk-badge bk-lore-hit-source', text: LORE_SOURCE_LABELS[hit.source] || 'Keyword' }),
+            ]),
+            h('span', { class: 'bk-quiet bk-lore-hit-book', 'data-i18n-ignore': 'true', text: hit.book }),
+            hit.snippet ? h('p', { class: 'bk-lore-hit-snippet', 'data-i18n-ignore': 'true', text: hit.snippet }) : null,
+        ].filter(Boolean))))
+        : h('p', { class: 'bk-quiet', text: 'Attached Lorebooks are ready. Matching entries appear here when triggered.' });
+    return h('div', { class: 'bk-journal-lore', dataset: { bkWidget: 'journal-lore' } }, [
+        sectionTitle('Lore triggered'),
+        body,
+    ]);
+}
+
 // Journal lines and clues, plus the people met and places seen when their own views are off.
 export function notesPanel(view) {
     const views = trackerViews(view);
@@ -251,6 +295,7 @@ export function notesPanel(view) {
         views.journal ? listOrEmpty(entries, 'Nothing written down yet.') : null,
         views.clues ? sectionTitle('Clues') : null,
         views.clues ? listOrEmpty(facts.map(fact => fact?.text).filter(Boolean), 'No clues found yet.') : null,
+        loreSection(view),
         !views.cast && people.length ? sectionTitle('People met') : null,
         !views.cast && people.length ? listOrEmpty(people.map(person => person.name), '') : null,
         !views.map && places.length ? sectionTitle('Places') : null,

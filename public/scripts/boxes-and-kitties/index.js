@@ -334,7 +334,7 @@ function showHall(state) {
 
 function showSetup(state, overview) {
     return load(state, async isCurrent => {
-        const [{ renderSetup }, rules, settings, scenarios, genres, personas, notes] = await Promise.all([
+        const [{ renderSetup }, rules, settings, scenarios, genres, personas, notes, lorebooks] = await Promise.all([
             import('./views/setup.js'),
             state.api.rules(),
             state.api.settings().catch(() => null),
@@ -342,6 +342,7 @@ function showSetup(state, overview) {
             state.api.genres(),
             state.api.personas().catch(() => null),
             state.api.notes().catch(() => null),
+            state.api.lorebooks().catch(() => null),
         ]);
         if (!isCurrent()) return;
         show(state, 'setup', renderSetup({
@@ -351,6 +352,7 @@ function showSetup(state, overview) {
             genres: genres?.genres || [],
             personas,
             notes,
+            lorebooks,
             settings: settings?.values || null,
             storyteller: settings,
             kittyless: isKittyless(),

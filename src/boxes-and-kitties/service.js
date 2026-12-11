@@ -21,6 +21,14 @@ import {
     resolveArtDataRoot,
     scenarioArt,
 } from './art/packs.js';
+import {
+    MAX_ATTACHED_BOOKS,
+    hasPathfinderSupport,
+    listAvailableLorebooks,
+    loadLorebookEntries,
+    normalizeLoreConfig,
+    retrieveLoreForScene,
+} from './lore.js';
 import { createJobRunner } from './jobs.js';
 import { rulesPromptTerms } from './prompts/rules-core.js';
 import { sanitiseText } from './prompts/sanitise.js';
@@ -517,6 +525,27 @@ function narrationInput(root, loaded, world) {
     return { campaign: loaded.campaign, world, state: loaded.state, persona: readPersona(loaded.dir), lore };
 }
 
+function resolveEvidenceFor(root, loaded) {
+    const loreConfig = normalizeLoreConfig(loaded.campaign.frozen?.lore);
+    if (!loreConfig) return null;
+    const directories = accountDirectories.get(root) ?? null;
+    if (!directories) return null;
+    return async ({ scanText, decision, signal }) => {
+        const result = await retrieveLoreForScene({
+            directories,
+            books: loreConfig.books,
+            scanText,
+            pathfinder: loreConfig.pathfinder,
+            decision,
+            signal,
+        });
+        return {
+            evidence: result.entries.length ? { lore: result.entries } : null,
+            loreHits: result.hits,
+        };
+    };
+}
+
 // Rulings are sealed under the lock; the model narrates outside it, and the
 // narrated events commit only when nothing moved the campaign meanwhile.
 async function executeJob(job) {
@@ -563,6 +592,7 @@ async function executeJob(job) {
             jobContext,
             at: game.at,
             game,
+            resolveEvidence: resolveEvidenceFor(root, loaded),
         });
         const done = await withLock(campaignLockKey(root, id), () => {
             if (job.abandoned || !fs.existsSync(campaignDir(root, id))) return true;
@@ -629,6 +659,7 @@ async function executeOpening(job) {
                 jobContext: stepCtx,
                 at: game.at,
                 game,
+                resolveEvidence: resolveEvidenceFor(root, loaded),
             }),
         },
     ], { scope: 'turn' });
@@ -886,6 +917,12 @@ async function executePowerCompile(job) {
     const draft = readDraft(job.root, job.draftId);
     if (!draft?.scenario) return;
     const { narrator, reason } = await resolveNarrator(job.root);
+    const attachedBooks = job.lore?.books ?? draft.lore?.books ?? [];
+    const directories = accountDirectories.get(job.root) ?? null;
+    const loadedLore = attachedBooks.length && directories
+        ? loadLorebookEntries(directories, attachedBooks).entries
+        : [];
+    const loreEntries = [...(draft.lore?.entries ?? []), ...loadedLore];
     const out = await compilePowerSheet({
         typed: job.typed,
         fit: job.fit,
@@ -894,7 +931,7 @@ async function executePowerCompile(job) {
         genreId: draft.scenario.genre,
         tierId: job.tierId,
         seed: `${draft.seed}:${job.compile}`,
-        loreEntries: draft.lore?.entries ?? [],
+        loreEntries,
         narrator,
         narratorReason: reason,
         namespace: `bk-powers:${job.draftId}:${job.compile}`,
@@ -1526,7 +1563,7 @@ async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
             battleRules: battleTerms(),
             powersHash: powers.hash,
             persona: snapshot ? personaTerms(snapshot.persona) : null,
-            lore: null,
+            lore: normalizeLoreConfig(body.lore),
             webSearch: false,
             views: Object.fromEntries(TRACKER_VIEWS.map(id => [id, body.views?.[id] !== false])),
             limits: {
@@ -1904,6 +1941,7 @@ export async function compilePowers(accountRoot, id, body) {
             typed,
             fit: body.fit === true || !typed,
             persona: snapshot?.persona ?? null,
+            lore: normalizeLoreConfig(body.lore),
             tierId,
             compile: compiles + 1,
         });
@@ -2250,6 +2288,18 @@ export async function getArtAsset(accountRoot, assetId, { variant = 'full' } = {
     const root = await ready(accountRoot);
     const dataRoot = resolveArtDataRoot(root);
     return resolveArtAsset(assetId, { variant, dataRoot });
+}
+
+export async function listLorebooks(accountRoot) {
+    const root = await ready(accountRoot);
+    const directories = accountDirectories.get(root) ?? null;
+    const available = directories ? await listAvailableLorebooks(directories) : { books: [], pathfinderAvailable: false };
+    const decision = await decisionFor(root);
+    return {
+        books: available.books,
+        maxAttached: MAX_ATTACHED_BOOKS,
+        pathfinderAvailable: available.pathfinderAvailable || await hasPathfinderSupport(directories, decision),
+    };
 }
 
 export function rules() {
