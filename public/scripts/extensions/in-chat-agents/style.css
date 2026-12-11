@@ -2033,7 +2033,6 @@ body.neconyan .ica--plot-objective-layer textarea {
     min-width: 0;
     min-height: 44px;
     max-height: 12rem;
-    height: auto;
     margin: 0;
     field-sizing: content;
     resize: vertical;
@@ -2047,7 +2046,65 @@ body.neconyan .ica--plot-objective-layer .ica--textarea-fullscreen-toggle {
     right: 0;
     min-width: 44px;
     min-height: 44px;
+}
+body.neconyan .ica--trope-list {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+}
+body.neconyan .ica--trope-add-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: stretch;
+    gap: 6px;
+    min-width: 0;
+}
+body.neconyan .ica--trope-add-input {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    height: auto;
+    min-height: 40px;
     margin: 0;
+    padding-block: 6px;
+}
+body.neconyan .ica--trope-add {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 44px;
+    min-height: 40px;
+    margin: 0;
+    padding: 4px 14px;
+    border: 1px solid var(--neco-ginger);
+    border-radius: var(--neconyan-control-radius, 8px);
+    background: var(--neco-ginger);
+    color: var(--neco-on-accent);
+    font: inherit;
+    font-size: 0.88em;
+    font-weight: 600;
+    line-height: 1.25;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+/* The fill stays, because the hover accent can be much paler than the accent the ink was matched to. */
+body.neconyan .ica--trope-add:hover {
+    border-color: var(--neco-ginger-hover);
+    box-shadow: inset 0 0 0 1px var(--neco-ginger-hover);
+}
+body.neconyan .ica--trope-add:focus-visible {
+    outline: 2px solid var(--neco-ginger);
+    outline-offset: 2px;
+}
+body.neconyan .ica--trope-add:disabled {
+    border-color: var(--neco-border);
+    background: var(--neco-border);
+    color: var(--neco-muted);
+    cursor: not-allowed;
+    opacity: 0.7;
 }
 @container (min-width: 480px) {
     body.neconyan .ica--plot-objective-layer {
@@ -2118,23 +2175,60 @@ body.neconyan .ica--trope-guard-composer .ica--trope-chip-remove:focus-visible {
 }
 body.neconyan .ica--trope-quick {
     display: grid;
-    gap: 8px;
     min-width: 0;
-    padding: 8px;
     border: 1px solid var(--neco-border);
     border-radius: 8px;
     background: var(--neco-surface);
 }
-body.neconyan .ica--trope-quick-head {
+body.neconyan .ica--trope-quick[open] {
+    border-color: color-mix(in srgb, var(--neco-ginger) 45%, var(--neco-border));
+}
+body.neconyan .ica--trope-quick-toggle {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 6px 8px;
+    justify-content: space-between;
+    gap: 8px;
     min-width: 0;
+    min-height: 44px;
+    margin: 0;
+    padding: 8px 12px;
+    border-radius: 8px;
+    list-style: none;
+    cursor: pointer;
+    user-select: none;
+    transition: background-color 0.15s ease;
+}
+body.neconyan .ica--trope-quick-toggle::-webkit-details-marker,
+body.neconyan .ica--trope-quick-toggle::marker {
+    content: '';
+    display: none;
+}
+body.neconyan .ica--trope-quick-toggle:hover {
+    background: color-mix(in srgb, var(--neco-ginger) 10%, var(--neco-surface));
+}
+body.neconyan .ica--trope-quick-toggle:focus-visible {
+    outline: 2px solid var(--neco-ginger);
+    outline-offset: -2px;
 }
 body.neconyan .ica--trope-quick-label {
+    color: var(--neco-ink);
+    font-size: 0.92em;
+    font-weight: 600;
+}
+body.neconyan .ica--trope-quick-chevron {
+    flex: 0 0 auto;
     color: var(--neco-muted);
-    font-size: 0.88em;
+    font-size: 0.85em;
+    transition: transform 0.15s ease;
+}
+body.neconyan .ica--trope-quick[open] .ica--trope-quick-chevron {
+    transform: rotate(180deg);
+}
+body.neconyan .ica--trope-quick-body {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    padding: 0 8px 8px;
 }
 body.neconyan .ica--trope-targets,
 body.neconyan .ica--trope-presets {
@@ -2195,20 +2289,20 @@ body.neconyan .ica--trope-guard-composer .ica--trope-quick .ica--trope-targets .
 }
 body.neconyan .ica--trope-guard-composer .ica--trope-auto {
     display: flex;
+    flex-direction: row;
+    justify-content: flex-start;
     align-items: center;
     gap: 8px;
     min-height: 44px;
     margin: 0;
 }
 @container (min-width: 480px) {
-    body.neconyan .ica--trope-layer > .checkbox_label {
-        grid-row: span 2;
-    }
-    body.neconyan .ica--trope-layer > :is(.ica--trope-chips, .ica--trope-input) {
+    body.neconyan .ica--trope-layer > .ica--trope-list {
         grid-column: 2;
+        padding-block-start: 2px;
     }
-    body.neconyan .ica--trope-layer > .ica--trope-chips {
-        padding-block-start: 6px;
+    body.neconyan .ica--trope-layer > .ica--trope-list > .ica--trope-chips:first-child {
+        padding-block-start: 4px;
     }
 }
 body.neconyan .ica--trope-rewrite-notice {
@@ -2237,17 +2331,26 @@ body.neconyan .ica--trope-rewrite-reason {
     display: block;
     color: var(--neco-muted);
 }
+body.reduced-motion .ica--trope-add,
+body.reduced-motion .ica--trope-quick-toggle,
+body.reduced-motion .ica--trope-quick-chevron,
 body.reduced-motion .ica--trope-guard-composer :is(.ica--trope-target, .ica--trope-preset, .ica--trope-chip-remove) {
     transition: none;
 }
 @media (prefers-reduced-motion: reduce) {
-    body.neconyan .ica--trope-guard-composer .ica--trope-chip-remove,
-    body.neconyan .ica--trope-guard-composer :is(.ica--trope-target, .ica--trope-preset) {
+    body.neconyan .ica--trope-add,
+    body.neconyan .ica--trope-quick-toggle,
+    body.neconyan .ica--trope-quick-chevron,
+    body.neconyan .ica--trope-guard-composer :is(.ica--trope-target, .ica--trope-preset),
+    body.neconyan .ica--trope-guard-composer .ica--trope-chip-remove {
         transition: none;
     }
 }
 @media (max-width: 768px) {
-    body.neconyan .ica--trope-guard-composer :is(.ica--trope-target, .ica--trope-preset) {
+    body.neconyan .ica--trope-guard-composer :is(.ica--trope-target, .ica--trope-preset, .ica--trope-add) {
+        min-height: 44px;
+    }
+    body.neconyan .ica--trope-add-input {
         min-height: 44px;
     }
     body.neconyan .ica--trope-chip {
