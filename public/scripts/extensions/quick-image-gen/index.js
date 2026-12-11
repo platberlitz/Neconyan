@@ -274,9 +274,12 @@ import { isQigFunctionToolEnabled, QIG_FUNCTION_TOOL_CANCELLED, QIG_FUNCTION_TOO
 // Neconyan divergence: translated captions keep names exact.
 import * as i18n from "../../i18n.js";
 import { formatInterfaceCount, formatInterfaceSlots, formatLocaleSlots } from "../../localization-format.js";
+import { shownError } from "../../shown-error.js";
+import { uiText } from "../../ui-text.js";
+import { providerError } from "./lib/provider-error.js";
 import { bindImageInputRefreshEvents, bindImageInputRefreshPage } from "./lib/image-input-refresh.js";
 
-const { t, translate } = i18n;
+const { t, translate, localizeMessage } = i18n;
 
 function getRandomArtist() {
     return QIG_ARTISTS[Math.floor(Math.random() * QIG_ARTISTS.length)];
@@ -322,6 +325,16 @@ const qigToast = createNotifier({
     getToastr: () => (typeof toastr === "undefined" ? null : toastr),
     log: (message) => log(message),
 });
+
+// The only place that turns an error into shown text. Error.message stays English for logs and code.
+function qigErrorText(error) {
+    const provider = error?.qigProvider;
+    if (!provider) return shownError(error);
+    const { name, status, detail } = provider;
+    return detail
+        ? formatLocaleSlots(translate('${0} error ${1}: ${2}', 'scoped.qig.provider_error'), name, status, detail)
+        : formatLocaleSlots(translate('${0} error ${1}', 'scoped.qig.provider_error_short'), name, status);
+}
 
 function normalizeGeneratedImageSource(value) {
     return normalizeSavedImagePath(value)
@@ -478,7 +491,8 @@ function buildNanobananaModelOptions(selectedModel) {
         return `<option value="${escapeHtml(model.id)}" ${selected === model.id ? "selected" : ""}>${escapeHtml(model.name)}</option>`;
     });
     if (selected && !seen.has(selected)) {
-        options.push(`<option value="${escapeHtml(selected)}" selected>${escapeHtml(`${selected} (custom saved model)`)}</option>`);
+        const label = formatLocaleSlots(translate('${0} (custom saved model)', 'scoped.qig.model_custom_saved'), selected);
+        options.push(`<option value="${escapeHtml(selected)}" data-i18n-ignore selected>${escapeHtml(label)}</option>`);
     }
     return options.join("");
 }
@@ -555,7 +569,7 @@ function updateGenerateShortcutHints() {
     const label = formatGenerateShortcutLabel();
     const btn = document.getElementById("qig-generate-btn");
     if (!btn) return;
-    btn.title = `Generate image with current settings (${label})`;
+    btn.title = t`Generate image with current settings (${label})`;
     const hint = btn.querySelector(".qig-shortcut-hint");
     if (hint) hint.textContent = label;
 }
@@ -1003,7 +1017,7 @@ function collectQigStatus(s = getSettings()) {
     const selectedModelNeedsKey = s.provider === "pollinations"
         && pollinationsModelRequiresAuth(s.pollinationsModel);
     if ((PROVIDERS[s.provider]?.needsKey || selectedModelNeedsKey) && !getProviderKeyValue(s)) {
-        warnings.push(`${providerName} needs an API key. Open More settings → Image Provider & Output or Quick Setup to add one.`);
+        warnings.push(t`${providerName} needs an API key. Open More settings → Image Provider & Output or Quick Setup to add one.`);
     }
     if (s.provider === "proxy" && !String(s.proxyUrl || "").trim()) {
         warnings.push("Reverse proxy URL is not set. Open More settings → Image Provider & Output to configure it.");
@@ -2116,6 +2130,18 @@ function getSceneMessageSources(message) {
     return sources;
 }
 
+// The label of a source stays English for the logs; this is its name for the person.
+function getSourceCaption(source) {
+    switch (source.key) {
+        case "extra.display_text": return translate('display text', 'scoped.qig.source_display');
+        case "mes": return translate('message', 'scoped.qig.source_message');
+        case "swipes.current": return translate('current swipe', 'scoped.qig.source_swipe');
+        case "extra.reasoning_display_text": return translate('reasoning display', 'scoped.qig.source_reasoning_display');
+        case "extra.reasoning": return translate('reasoning', 'scoped.qig.source_reasoning');
+        default: return source.label;
+    }
+}
+
 function getMessagePersistentId(message) {
     if (!message || typeof message !== "object") return "";
     const value = message.id ?? message.message_id ?? message.messageId ?? message.extra?.id ?? message.extra?.message_id;
@@ -2359,7 +2385,7 @@ const PROVIDERS = {
     zai: { name: "Z.AI", needsKey: true },
     pixai: { name: "PixAI", needsKey: true },
     local: { name: "Local (A1111/ComfyUI)", needsKey: false },
-    proxy: { name: "Reverse Proxy (OpenAI-compatible)", needsKey: false },
+    proxy: { name: uiText("Reverse Proxy (OpenAI-compatible)"), needsKey: false },
     custom: { name: "Custom API", needsKey: false }
 };
 
@@ -2616,7 +2642,7 @@ async function normalizeAutoProxyRefUrl(url, { messageIndex = null, sourceLabel 
     try {
         const { buffer } = await fetchImageBuffer(absoluteUrl, { signal });
         const formatInfo = detectImageFormat(buffer);
-        if (!formatInfo) throw new Error("Response is not a supported image format");
+        if (!formatInfo) throw new Error(uiText("Response is not a supported image format"));
         log(`Auto chat ref: Inlined ${sourceLabel || "message image"}${messageIndex != null ? ` from message #${messageIndex}` : ""}`);
         return `data:${formatInfo.mime};base64,${arrayBufferToBase64(buffer)}`;
     } catch (e) {
@@ -2743,7 +2769,7 @@ async function normalizeProxyRefImages(refImages, refMode, signal) {
         if (refMode === "url_only") {
             const publicUrl = normalizePublicHttpsImageUrl(value);
             if (!publicUrl) {
-                throw new Error("URL-only reference mode requires public HTTPS image URLs without credentials; private, local, HTTP, data, blob, and userinfo URLs are rejected.");
+                throw new Error(uiText("URL-only reference mode requires public HTTPS image URLs without credentials; private, local, HTTP, data, blob, and userinfo URLs are rejected."));
             }
             normalized.push(publicUrl);
             continue;
@@ -2765,7 +2791,7 @@ async function normalizeProxyRefImages(refImages, refMode, signal) {
         }
 
         const absoluteUrl = toAbsoluteImageUrl(value);
-        if (!absoluteUrl) throw new Error("Reference image URL is invalid or unsupported");
+        if (!absoluteUrl) throw new Error(uiText("Reference image URL is invalid or unsupported"));
         const parsedUrl = new URL(absoluteUrl);
         if (parsedUrl.username || parsedUrl.password) throw new Error("Reference image URLs must not contain userinfo credentials");
         try {
@@ -2782,7 +2808,7 @@ async function normalizeProxyRefImages(refImages, refMode, signal) {
             normalized.push(`data:${format.mime};base64,${arrayBufferToBase64(buffer)}`);
         } catch (error) {
             if (error?.name === "AbortError") throw error;
-            throw new Error(`Reference image could not be materialized for the proxy: ${error.message}`);
+            throw new Error(formatLocaleSlots(uiText('Reference image could not be materialized for the proxy: ${0}'), error.message));
         }
     }
     return normalized;
@@ -2997,7 +3023,7 @@ function buildProxyImagesPayload(prompt, negative, s, refImages, payloadMode, pr
 }
 
 const POLLINATIONS_MODEL_OPTIONS = [
-    { id: "", name: "Default (legacy anonymous endpoint)" },
+    { id: "", name: uiText("Default (legacy anonymous endpoint)") },
     { id: "flux", name: "Flux" },
     { id: "turbo", name: "Turbo" },
     { id: "xiaolong", name: "Xiaolong" },
@@ -3257,7 +3283,7 @@ async function showTwoLineToast(severity, sentence, reason, options) {
         // Not a caption: a message built here would join the interface catalogue as a new key.
         log(error?.message || String(error));
         const detail = String(reason ?? "").trim();
-        qigToast[severity](detail ? `${sentence} ${translate(detail)}` : sentence, "", { ...options, escapeHtml: true });
+        qigToast[severity](detail ? `${sentence} ${qigErrorText(detail)}` : sentence, "", { ...options, escapeHtml: true });
     }
 }
 
@@ -3267,7 +3293,7 @@ async function showTwoLineToast(severity, sentence, reason, options) {
 // This reads everything the toast will say from the error, so it is called before the toast module is awaited.
 function insertFailureLines(error) {
     if (error.sentence) return { sentence: error.sentence, reason: error.reason };
-    return { sentence: translate('Could not insert the image: ${0}', 'scoped.prompt_media.QIG-20').replace('${0}', () => translate(String(error.message))), reason: "" };
+    return { sentence: translate('Could not insert the image: ${0}', 'scoped.prompt_media.QIG-20').replace('${0}', () => qigErrorText(error)), reason: "" };
 }
 
 function showInsertFailure(error) {
@@ -3514,7 +3540,7 @@ async function corsFetch(url, opts = {}) {
         if (crossOrigin) proxyStateKey = getCorsProxyStateKey(url, fetchOptions, currentUrl);
     } catch { /* invalid URLs are left to fetch */ }
     if (targetUrl && (!/^https?:$/.test(targetUrl.protocol) || targetUrl.username || targetUrl.password)) {
-        throw new TypeError("Provider URLs must use HTTP or HTTPS without embedded credentials");
+        throw new TypeError(uiText("Provider URLs must use HTTP or HTTPS without embedded credentials"));
     }
     const proxyState = proxyStateKey ? (_corsProxyStates.get(proxyStateKey) || 0) : 0;
     const setProxyState = (state) => {
@@ -3552,12 +3578,12 @@ async function corsFetch(url, opts = {}) {
             if (!crossOrigin) throw e;
             if (!qigAllowProxy) throw e;
             if (!retrieval) {
-                throw new TypeError("Request may already have been accepted; it was not retried through the CORS proxy. Configure a reachable endpoint before trying again.", { cause: e });
+                throw new TypeError(uiText("Request may already have been accepted; it was not retried through the CORS proxy. Configure a reachable endpoint before trying again."), { cause: e });
             }
             // TypeError on cross-origin usually means CORS/network failure, try proxy.
         }
     }
-    if (!qigAllowProxy) throw new TypeError(`Cannot reach ${url} directly`);
+    if (!qigAllowProxy) throw new TypeError(formatLocaleSlots(uiText('Cannot reach ${0} directly'), url));
     if (proxyState === -2 && requestHasOwnAuthorization) {
         throw new CorsProxyBasicAuthError(url);
     }
@@ -3665,7 +3691,7 @@ async function fetchComfyNodeModelList(baseUrl, nodeClass, inputKey, signal = nu
     const res = await corsFetch(`${baseUrl}/object_info/${nodeClass}`, { redirect: "error", signal });
     if (!res.ok) {
         if (res.status === 403) {
-            throw new Error("ComfyUI returned 403 Forbidden. This is usually caused by ComfyUI-Manager's security check. Fix: in ComfyUI-Manager settings, set Security Level to 'normal', then restart ComfyUI. Also ensure ComfyUI is launched with --enable-cors-header.");
+            throw new Error(uiText("ComfyUI returned 403 Forbidden. This is usually caused by ComfyUI-Manager's security check. Fix: in ComfyUI-Manager settings, set Security Level to 'normal', then restart ComfyUI. Also ensure ComfyUI is launched with --enable-cors-header."));
         }
         return [];
     }
@@ -3732,7 +3758,7 @@ function catalogSelectOptions(values, configured, leadingOption = null) {
     }
     const kept = String(configured ?? "");
     if (kept && !options.some(option => String(option.value ?? "") === kept)) {
-        options.push({ value: kept, label: `${kept} (not on server)` });
+        options.push({ value: kept, label: formatLocaleSlots(translate('${0} (not on server)', 'scoped.qig.model_not_on_server'), kept), userText: true });
     }
     return options;
 }
@@ -3793,8 +3819,8 @@ async function refreshComfyModelCatalog() {
     };
 
     if (error?.message?.includes("403 Forbidden")) {
-        showCatalogStatus("-- 403 Forbidden (see error) --");
-        qigToast.error(error.message, "ComfyUI Connection Error", { timeOut: 0, extendedTimeOut: 0, escapeHtml: true });
+        showCatalogStatus(t`-- 403 Forbidden (see error) --`);
+        qigToast.error(qigErrorText(error), "ComfyUI Connection Error", { timeOut: 0, extendedTimeOut: 0, escapeHtml: true, finalText: true });
         return;
     }
     fillDatalist("qig-comfy-clip-catalog", components.clip);
@@ -3807,7 +3833,7 @@ async function refreshComfyModelCatalog() {
         replaceSelectOptions(modelSelect, catalogSelectOptions(models, currentModel, { value: "", label: "-- Select model --" }), currentModel);
         return;
     }
-    showCatalogStatus("-- Failed to load (check if ComfyUI running) --");
+    showCatalogStatus(t`-- Failed to load (check if ComfyUI running) --`);
 }
 
 const COMFY_CHOICE_DISCOVERY_BATCH = 64;
@@ -3967,7 +3993,8 @@ function renderComfyComponentOverrides() {
     if (context.error) {
         const error = document.createElement("div");
         error.className = "qig-comfy-discovery-error";
-        error.textContent = `Workflow choices unavailable: ${context.error.message}`;
+        error.textContent = t`Workflow choices unavailable: ${qigErrorText(context.error)}`;
+        error.setAttribute("data-i18n-ignore", "");
         container.append(error);
         return;
     }
@@ -4044,7 +4071,8 @@ function renderComfyComponentOverrides() {
     for (const [classType, message] of comfyWorkflowChoiceState.errors) {
         const error = document.createElement("div");
         error.className = "qig-comfy-discovery-error";
-        error.textContent = `${classType}: ${message}`;
+        error.textContent = `${classType}: ${qigErrorText(message)}`;
+        error.setAttribute("data-i18n-ignore", "");
         details.append(error);
     }
 
@@ -4087,18 +4115,22 @@ function renderComfyComponentOverrides() {
         const field = document.createElement("div");
         field.className = "qig-comfy-override";
         const label = document.createElement("label");
-        label.textContent = `${isLikelyComfyComponent(row) ? "Likely component" : "Workflow choice"}: ${row.title || row.classType} · ${row.inputName}`;
-        label.title = `Node ${row.nodeId} · ${row.classType} · ${row.inputName}`;
+        const nodeTitle = row.title || row.classType;
+        label.textContent = isLikelyComfyComponent(row)
+            ? t`Likely component: ${nodeTitle} · ${row.inputName}`
+            : t`Workflow choice: ${nodeTitle} · ${row.inputName}`;
+        label.title = t`Node ${row.nodeId} · ${row.classType} · ${row.inputName}`;
+        label.setAttribute("data-i18n-ignore", "");
         const select = document.createElement("select");
         select.id = `qig-comfy-override-${row.nodeId}-${row.inputName}`;
         label.htmlFor = select.id;
         const selected = active.get(key) ?? row.rawValue;
-        const options = [{ value: row.rawValue, label: `${row.rawValue} (workflow value)` }];
+        const options = [{ value: row.rawValue, label: formatLocaleSlots(translate('${0} (workflow value)', 'scoped.qig.workflow_value'), row.rawValue), userText: true }];
         for (const value of choices) {
             if (value !== row.rawValue) options.push({ value, label: value });
         }
         if (selected !== row.rawValue && !choices.includes(selected)) {
-            options.push({ value: selected, label: `${selected} (not currently advertised)` });
+            options.push({ value: selected, label: formatLocaleSlots(translate('${0} (not currently advertised)', 'scoped.qig.not_advertised'), selected), userText: true });
         }
         replaceSelectOptions(select, options, selected);
         select.addEventListener("change", () => {
@@ -4139,7 +4171,8 @@ function clearCache() {
     }
 }
 
-function showStatus(msg) {
+// finalText: the text was already translated whole and holds a name or a service's words, so the page localiser leaves it alone.
+function showStatus(msg, { finalText = false } = {}) {
     let status = cachedElements["qig-status"];
     if (!status?.isConnected) status = document.getElementById("qig-status");
     if (!status) {
@@ -4153,6 +4186,7 @@ function showStatus(msg) {
     }
     cachedElements["qig-status"] = status;
     if (msg) {
+        status.toggleAttribute("data-i18n-ignore", finalText);
         status.textContent = msg;
         status.style.display = "block";
     } else {
@@ -4169,13 +4203,13 @@ function setGenerationActiveUI(active, { disableGenerateButton = false } = {}) {
         if (active) {
             paletteBtn.classList.remove("fa-palette");
             paletteBtn.classList.add("fa-spinner", "fa-spin");
-            paletteBtn.title = "Cancel Generation";
-            paletteBtn.setAttribute("aria-label", "Cancel generation");
+            paletteBtn.title = t`Cancel Generation`;
+            paletteBtn.setAttribute("aria-label", t`Cancel generation`);
         } else {
             paletteBtn.classList.remove("fa-spinner", "fa-spin");
             paletteBtn.classList.add("fa-palette");
-            paletteBtn.title = "Generate Image (right-click for configurations)";
-            paletteBtn.setAttribute("aria-label", "Generate image; right-click for configurations");
+            paletteBtn.title = t`Generate Image (right-click for configurations)`;
+            paletteBtn.setAttribute("aria-label", t`Generate image; right-click for configurations`);
         }
     }
 
@@ -4191,8 +4225,8 @@ function setGenerationActiveUI(active, { disableGenerateButton = false } = {}) {
         shortcutLabel,
     });
     btn.disabled = controlState.disabled;
-    btn.title = controlState.title;
-    btn.setAttribute("aria-label", controlState.label);
+    btn.title = localizeMessage(controlState.title);
+    btn.setAttribute("aria-label", localizeMessage(controlState.label));
     if (controlState.ariaBusy) btn.setAttribute("aria-busy", "true");
     else btn.removeAttribute("aria-busy");
     const shortcut = controlState.action === "generate" && shortcutLabel
@@ -4783,7 +4817,7 @@ async function loadSettings() {
     const hasUnownedLegacyData = !savedCacheId
         && !localCacheId
         && (hasUnownedSynchronizedData || hasUnownedLegacyReplacementData);
-    const legacySeedApproved = hasUnownedLegacyData && await qigConfirm("Quick Image Gen found legacy browser-only settings that are not linked to a Neconyan account. Import them into the current server user? They may include API keys and private reference images. Choose Cancel if this browser data belongs to another user.", { okButton: "Import", wide: true });
+    const legacySeedApproved = hasUnownedLegacyData && await qigConfirm(t`Quick Image Gen found legacy browser-only settings that are not linked to a Neconyan account. Import them into the current server user? They may include API keys and private reference images. Choose Cancel if this browser data belongs to another user.`, { okButton: "Import", wide: true });
     const legacySeedDeclined = hasUnownedLegacyData && !legacySeedApproved;
     const maySeedFromLocal = cacheOwnerMatches || legacySeedApproved;
     const quarantinedLegacyCacheKeys = new Set();
@@ -4971,6 +5005,11 @@ function getDefaultFilterPool() {
 
 function isDefaultFilterPoolName(name) {
     return String(name || "").trim().toLowerCase() === DEFAULT_FILTER_POOL_NAME.toLowerCase();
+}
+
+// The default pool is the app's own, so its name is translated; every other name is shown as typed.
+function poolLabel(name) {
+    return isDefaultFilterPoolName(name) ? t`Default` : name;
 }
 
 const FILTER_STORE_CONFIG = Object.freeze([
@@ -7026,17 +7065,18 @@ function extractLLMResponseDetails(response) {
     };
 }
 
-function getLLMHelperRouteDescription(route) {
+// Without a translating function the text is English, for the log.
+function getLLMHelperRouteDescription(route, translate = text => text) {
     switch (route) {
         case "llm_override":
-            return "LLM Override";
+            return translate('LLM Override');
         case "override_unavailable_main_chat":
-            return "main chat AI fallback (override unavailable)";
+            return translate('main chat AI fallback (override unavailable)', 'scoped.qig.route_unavailable');
         case "override_failed_main_chat":
-            return "main chat AI fallback (override failed)";
+            return translate('main chat AI fallback (override failed)', 'scoped.qig.route_failed');
         case "main_chat_ai":
         default:
-            return "main chat AI";
+            return translate('main chat AI', 'scoped.qig.route_main');
     }
 }
 
@@ -7052,33 +7092,33 @@ function logLLMHelperResponseMeta(meta, label = "LLM helper") {
     log(`${label}: ${parts.join(", ")}`);
 }
 
-function buildLLMEmptyPromptWarning(meta, rawText, cleanedText) {
-    const routeLabel = getLLMHelperRouteDescription(meta?.route);
+function buildLLMEmptyPromptWarning(meta, rawText, cleanedText, translate = text => text) {
+    const routeLabel = getLLMHelperRouteDescription(meta?.route, translate);
     if (meta?.finishReason === "length") {
-        return `${routeLabel}'s reply was cut off before it finished, so the raw prompt was used. Raise Max Tokens in the LLM rewrite options to give it more room.`;
+        return formatLocaleSlots(translate('${0}\'s reply was cut off before it finished, so the raw prompt was used. Raise Max Tokens in the LLM rewrite options to give it more room.'), routeLabel);
     }
 
     // Gemini-style refusal finish reasons that OpenAI-compatible proxies pass through
     // when the provider blocks the scene instead of replying (e.g. prohibited_content).
     const refusalFinishReasons = new Set(["content_filter", "prohibited_content", "safety", "recitation", "blocklist"]);
     if (meta?.finishReason && refusalFinishReasons.has(String(meta.finishReason))) {
-        return `${routeLabel}'s model refused the request (finish reason: ${meta.finishReason}), so the raw prompt was used.`;
+        return formatLocaleSlots(translate('${0}\'s model refused the request (finish reason: ${1}), so the raw prompt was used.'), routeLabel, meta.finishReason);
     }
 
     switch (meta?.extractionStatus) {
         case "null_content":
-            return `${routeLabel} returned an empty reply, so the raw prompt was used.`;
+            return formatLocaleSlots(translate('${0} returned an empty reply, so the raw prompt was used.'), routeLabel);
         case "empty_choices":
-            return `${routeLabel} returned no response choices, so the raw prompt was used.`;
+            return formatLocaleSlots(translate('${0} returned no response choices, so the raw prompt was used.'), routeLabel);
         case "no_text_parts":
-            return `${routeLabel} replied without any usable text, so the raw prompt was used.`;
+            return formatLocaleSlots(translate('${0} replied without any usable text, so the raw prompt was used.'), routeLabel);
         case "unsupported_shape":
-            return `${routeLabel} replied in a format QIG does not recognize, so the raw prompt was used.`;
+            return formatLocaleSlots(translate('${0} replied in a format QIG does not recognize, so the raw prompt was used.'), routeLabel);
         default:
             if (rawText && !String(cleanedText || "").trim()) {
-                return `${routeLabel} returned no usable text after cleanup, so the raw prompt was used.`;
+                return formatLocaleSlots(translate('${0} returned no usable text after cleanup, so the raw prompt was used.'), routeLabel);
             }
-            return `${routeLabel} returned no text, so the raw prompt was used.`;
+            return formatLocaleSlots(translate('${0} returned no text, so the raw prompt was used.'), routeLabel);
     }
 }
 
@@ -7112,7 +7152,7 @@ async function callOverrideLLM(instruction, systemPrompt = "", signal = null, { 
     } catch { /* host context unavailable */ }
 
     if (!CMRS || !s.llmOverrideProfileId) {
-        throw new Error("The selected separate AI profile is unavailable. Check Connection Manager. The request was NOT sent to the main chat AI.");
+        throw new Error(uiText("The selected separate AI profile is unavailable. Check Connection Manager. The request was NOT sent to the main chat AI."));
     }
 
     // Neconyan divergence: scoped runs pass their own context, so history comes from it.
@@ -7149,9 +7189,9 @@ async function callOverrideLLM(instruction, systemPrompt = "", signal = null, { 
         log(`LLM Override failed (profile: ${s.llmOverrideProfileId}): ${e.message}`);
         if (e.code === "GENERATION_BLOCKED") {
             const reason = e.generationOutcome?.reason ? ` (${e.generationOutcome.reason})` : "";
-            throw new Error(`The separate AI profile's model refused this request on a content filter${reason}, so the scene was not rewritten. Try different scene paragraphs or another profile.`);
+            throw new Error(formatLocaleSlots(uiText('The separate AI profile\'s model refused this request on a content filter${0}, so the scene was not rewritten. Try different scene paragraphs or another profile.'), reason));
         }
-        throw new Error(`The selected separate AI profile '${s.llmOverrideProfileId}' failed: ${e.message} Check the profile's API type, endpoint, and API key in Connection Manager. The request was NOT sent to the main chat AI.`);
+        throw new Error(formatLocaleSlots(uiText('The selected separate AI profile \'${0}\' failed: ${1} Check the profile\'s API type, endpoint, and API key in Connection Manager. The request was NOT sent to the main chat AI.'), s.llmOverrideProfileId, e.message));
     }
 }
 
@@ -7171,6 +7211,7 @@ function populateConnectionProfiles(selectId, selectedId) {
             const opt = document.createElement("option");
             opt.value = p.id;
             opt.textContent = p.name || p.id;
+            opt.setAttribute("data-i18n-ignore", "");
             if (p.id === selectedId) opt.selected = true;
             select.appendChild(opt);
         }
@@ -7193,6 +7234,7 @@ async function populatePresetList(selectId, selectedPreset) {
             const opt = document.createElement("option");
             opt.value = name;
             opt.textContent = name;
+            opt.setAttribute("data-i18n-ignore", "");
             if (name === selectedPreset) opt.selected = true;
             select.appendChild(opt);
         }
@@ -7255,7 +7297,7 @@ async function generateSceneDescription(s, sceneText, signal, options = {}) {
 
     if (signal?.aborted) throw getAbortError(signal);
     log("Generating plain scene description via Neconyan LLM...");
-    showStatus("🤖 Summarizing scene for image prompt...");
+    showStatus(t`🤖 Summarizing scene for image prompt...`);
 
     try {
         const ctx = getContext();
@@ -7305,9 +7347,8 @@ async function generateSceneDescription(s, sceneText, signal, options = {}) {
 
         const cleaned = cleanSceneDescriptionText(llmDescription);
         if (!cleaned) {
-            const warningMessage = buildLLMEmptyPromptWarning(helperResponseMeta, llmDescription, cleaned);
-            log(`WARNING: ${warningMessage}`);
-            qigToast.warning(warningMessage, "Image Gen", { timeOut: 5000 });
+            log(`WARNING: ${buildLLMEmptyPromptWarning(helperResponseMeta, llmDescription, cleaned)}`);
+            qigToast.warning(buildLLMEmptyPromptWarning(helperResponseMeta, llmDescription, cleaned, translate), "Image Gen", { timeOut: 5000, finalText: true });
             return "";
         }
 
@@ -7316,9 +7357,10 @@ async function generateSceneDescription(s, sceneText, signal, options = {}) {
     } catch (e) {
         if (e.name === "AbortError") throw e;
         warnLog(`Scene description failed: ${e.message}`);
-        qigToast.warning(`Scene description failed: ${e.message}`, "Image Gen", {
+        qigToast.warning(t`Scene description failed: ${qigErrorText(e)}`, "Image Gen", {
             timeOut: 5000,
             escapeHtml: true,
+            finalText: true,
             throttleKey: `scene-description-failed:${e.message}`,
         });
         return "";
@@ -7335,7 +7377,7 @@ async function generateLLMPrompt(s, basePrompt, signal, options = {}) {
 
     // Only show status message when actually generating
     log("Generating prompt via Neconyan LLM...");
-    showStatus("🤖 Creating image prompt...");
+    showStatus(t`🤖 Creating image prompt...`);
 
     try {
         const ctx = getContext();
@@ -7450,10 +7492,9 @@ async function generateLLMPrompt(s, basePrompt, signal, options = {}) {
         cleaned = cleaned.trim();
 
         if (!cleaned) {
-            const warningMessage = buildLLMEmptyPromptWarning(helperResponseMeta, llmPrompt, cleaned);
-            log(`WARNING: ${warningMessage}`);
+            log(`WARNING: ${buildLLMEmptyPromptWarning(helperResponseMeta, llmPrompt, cleaned)}`);
             logLLMHelperResponseMeta(helperResponseMeta, "LLM helper empty response");
-            qigToast.warning(warningMessage, "Image Gen", { timeOut: 5000 });
+            qigToast.warning(buildLLMEmptyPromptWarning(helperResponseMeta, llmPrompt, cleaned, translate), "Image Gen", { timeOut: 5000, finalText: true });
             return basePrompt;
         }
 
@@ -7481,9 +7522,10 @@ async function generateLLMPrompt(s, basePrompt, signal, options = {}) {
     } catch (e) {
         if (e.name === "AbortError") throw e;
         warnLog(`LLM prompt failed: ${e.message}`);
-        qigToast.warning(`LLM prompt failed: ${e.message}`, "Image Gen", {
+        qigToast.warning(t`LLM prompt failed: ${qigErrorText(e)}`, "Image Gen", {
             timeOut: 5000,
             escapeHtml: true,
+            finalText: true,
             throttleKey: `llm-prompt-failed:${e.message}`,
         });
         return basePrompt;
@@ -7539,13 +7581,13 @@ async function pollinationsFetchImageData(prompt, negative, s, signal) {
 
     if (!res.ok) {
         const { message } = await readProviderErrorResponse(res);
-        throw new Error(`Pollinations error ${res.status}: ${message || res.statusText}`);
+        throw providerError("Pollinations", res.status, message || res.statusText);
     }
 
     const data = await readResponseJson(res);
     const source = extractProviderImageSource(data);
     if (source) return source;
-    throw new Error("No image in Pollinations response");
+    throw new Error(formatLocaleSlots(uiText('No image in ${0} response'), "Pollinations"));
 }
 
 let pollinationsModelDiscoveryPromise = null;
@@ -7577,7 +7619,7 @@ async function genPollinations(prompt, negative, s, signal, options = {}) {
 
     if (model) await refreshPollinationsModelMetadata(signal);
     if (model && pollinationsModelRequiresAuth(model)) {
-        throw new Error(`Pollinations model '${model}' requires an API key`);
+        throw new Error(formatLocaleSlots(uiText('Pollinations model \'${0}\' requires an API key'), model));
     }
 
     const seed = resolveRandomSeed(s.seed, s);
@@ -7588,7 +7630,7 @@ async function genPollinations(prompt, negative, s, signal, options = {}) {
     const response = await corsFetch(url, { signal, redirect: "error" });
     if (!response.ok) {
         const { message } = await readProviderErrorResponse(response);
-        throw new Error(`Pollinations error ${response.status}: ${message || response.statusText}`);
+        throw providerError("Pollinations", response.status, message || response.statusText);
     }
     return imageResponseToDataUrl(limitGenerationOutputResponse(response, options.reserveOutput(0)));
 }
@@ -7683,7 +7725,7 @@ async function genNovelAI(prompt, negative, s, signal, options = {}) {
         });
         if (!res.ok) {
             const { message } = await readProviderErrorResponse(res);
-            throw new Error(`NovelAI proxy error ${res.status}: ${message || res.statusText}`);
+            throw providerError("NovelAI proxy", res.status, message || res.statusText);
         }
         const json = await readResponseJson(res);
         const source = extractProviderImageSource(json);
@@ -7703,7 +7745,7 @@ async function genNovelAI(prompt, negative, s, signal, options = {}) {
     const apiUrl = isProxy
         ? getNovelAIProxyGenerateUrl(s.naiProxyUrl)
         : "https://image.novelai.net/ai/generate-image";
-    if (isProxy && !apiUrl) throw new Error("NovelAI proxy URL is required");
+    if (isProxy && !apiUrl) throw new Error(uiText("NovelAI proxy URL is required"));
     if (isProxy) assertSafeConfigurableEndpoint(apiUrl, "NovelAI proxy URL");
     const apiKey = s.naiProxyKey || s.naiKey;
 
@@ -7718,7 +7760,7 @@ async function genNovelAI(prompt, negative, s, signal, options = {}) {
     });
     if (!res.ok) {
         const { message } = await readProviderErrorResponse(res);
-        throw new Error(`NovelAI error ${res.status}: ${message || res.statusText}`);
+        throw providerError("NovelAI", res.status, message || res.statusText);
     }
 
     // Proxy returns JSON with a URL or base64 data URI
@@ -7738,7 +7780,7 @@ async function genNovelAI(prompt, negative, s, signal, options = {}) {
         log("Response is ZIP format, extracting PNG...");
         const pngData = await extractPngFromZip(bytes, output);
         if (!pngData) {
-            throw new Error("No PNG found in ZIP response. Check your API key and model settings.");
+            throw new Error(uiText("No PNG found in ZIP response. Check your API key and model settings."));
         }
         accountGenerationOutputBytes(output, pngData.byteLength);
 
@@ -7757,7 +7799,7 @@ async function genNovelAI(prompt, negative, s, signal, options = {}) {
     if (!pngRange) {
         const textResponse = new TextDecoder().decode(bytes.slice(0, Math.min(200, bytes.length)));
         log(`First 200 bytes as text: ${textResponse}`);
-        throw new Error("No PNG found in response. Check your API key and model settings.");
+        throw new Error(uiText("No PNG found in response. Check your API key and model settings."));
     }
 
     log(`Extracted PNG: ${pngRange.start} to ${pngRange.end} (${pngRange.end - pngRange.start} bytes)`);
@@ -7812,10 +7854,10 @@ function normalizeGptImageOption(value, allowed, fallback = "auto") {
 
 async function genGptImage(prompt, negative, s, signal, options = {}) {
     const apiKey = s.gptImageProxyKey || s.gptImageKey;
-    if (!apiKey) throw new Error("GPT Image API key required");
+    if (!apiKey) throw new Error(formatLocaleSlots(uiText('${0} API key required'), "GPT Image"));
 
     const apiUrl = getGptImageApiUrl(s.gptImageProxyUrl, s.gptImageModel);
-    if (!apiUrl) throw new Error("GPT Image API URL is required");
+    if (!apiUrl) throw new Error(uiText("GPT Image API URL is required"));
     if (s.gptImageProxyUrl) assertSafeConfigurableEndpoint(apiUrl, "GPT Image proxy URL");
 
     const model = String(s.gptImageModel || "gpt-image-2").trim();
@@ -7888,9 +7930,9 @@ async function genGptImage(prompt, negative, s, signal, options = {}) {
     if (result.image) return result.image;
     const { data, source, requestUrl, responseBaseUrl } = result;
     if (!source) {
-        const providerError = extractProviderErrorMessage(data);
-        throw new Error(providerError
-            ? `GPT Image proxy returned an error: ${providerError}`
+        const serviceMessage = extractProviderErrorMessage(data);
+        throw new Error(serviceMessage
+            ? formatLocaleSlots(uiText('GPT Image proxy returned an error: ${0}'), serviceMessage)
             : `GPT Image returned no image: ${JSON.stringify(data || {}).substring(0, 300)}`);
     }
     log(`GPT Image result source: ${describeProviderImageSource(source, responseBaseUrl)}`);
@@ -8090,12 +8132,12 @@ async function genArliAI(prompt, negative, s, signal) {
     });
     if (!res.ok) {
         const { message } = await readProviderErrorResponse(res);
-        throw new Error(`ArliAI error ${res.status}: ${message || res.statusText}`);
+        throw providerError("ArliAI", res.status, message || res.statusText);
     }
     const data = await readResponseJson(res);
     const source = extractProviderImageSource(data);
     if (source) return source;
-    throw new Error("No image in response");
+    throw new Error(uiText("No image in response"));
 }
 
 const NANOGPT_MAX_ENCODED_INPUT_BYTES = 4 * 1024 * 1024;
@@ -8198,10 +8240,10 @@ async function genNanoGPT(prompt, _negative, s, signal) {
     if (seed !== undefined) body.seed = seed;
     const refs = s.nanogptRefImages || [];
     if (refs.length && !capabilities.referenceImages) {
-        throw new Error(`NanoGPT model '${model}' does not support reference image input`);
+        throw new Error(formatLocaleSlots(uiText('NanoGPT model \'${0}\' does not support reference image input'), model));
     }
     if (referenceConstraints.maxImages != null && refs.length > referenceConstraints.maxImages) {
-        throw new Error(`NanoGPT model '${model}' accepts at most ${referenceConstraints.maxImages} reference image(s)`);
+        throw new Error(formatLocaleSlots(uiText('NanoGPT model \'${0}\' accepts at most ${1} reference image(s)'), model, referenceConstraints.maxImages));
     }
     const materializedRefs = [];
     for (let index = 0; index < refs.length; index++) {
@@ -8218,15 +8260,15 @@ async function genNanoGPT(prompt, _negative, s, signal) {
         } catch (error) {
             if (error?.name === "AbortError") throw error;
             if (/too large|exceeds|size limit/i.test(error?.message || "")) {
-                throw new Error(`NanoGPT reference image ${index + 1} exceeds the 4 MB encoded input limit`);
+                throw new Error(formatLocaleSlots(uiText('NanoGPT reference image ${0} exceeds the 4 MB encoded input limit'), index + 1));
             }
-            throw new Error(`NanoGPT reference image ${index + 1} could not be attached: ${error.message}`);
+            throw new Error(formatLocaleSlots(uiText('NanoGPT reference image ${0} could not be attached: ${1}'), index + 1, error.message));
         }
     }
     Object.assign(body, buildNanoGptReferenceFields(materializedRefs, s.nanogptStrength, metadata));
     const serializedBody = JSON.stringify(body);
     if (new TextEncoder().encode(serializedBody).byteLength > NANOGPT_MAX_ENCODED_INPUT_BYTES) {
-        throw new Error("NanoGPT request exceeds the 4 MB encoded input limit; remove or reduce reference images");
+        throw new Error(uiText("NanoGPT request exceeds the 4 MB encoded input limit; remove or reduce reference images"));
     }
     const res = await fetch("https://nano-gpt.com/api/v1/images", {
         method: "POST",
@@ -8239,7 +8281,7 @@ async function genNanoGPT(prompt, _negative, s, signal) {
     });
     if (!res.ok) {
         const { message } = await readProviderErrorResponse(res);
-        throw new Error(`NanoGPT error ${res.status}: ${message || res.statusText}`);
+        throw providerError("NanoGPT", res.status, message || res.statusText);
     }
     const data = await readResponseJson(res);
     const source = extractProviderImageSource(data);
@@ -8260,7 +8302,7 @@ async function genNanoGPT(prompt, _negative, s, signal) {
             },
         };
     }
-    throw new Error("No image in response");
+    throw new Error(uiText("No image in response"));
 }
 
 async function genChutes(prompt, negative, s, signal, options = {}) {
@@ -8285,7 +8327,7 @@ async function genChutes(prompt, negative, s, signal, options = {}) {
     });
     if (!res.ok) {
         const { message } = await readProviderErrorResponse(res);
-        throw new Error(`Chutes error ${res.status}: ${message || res.statusText}`);
+        throw providerError("Chutes", res.status, message || res.statusText);
     }
     const contentType = res.headers.get("content-type") || "";
     const responseMime = contentType.split(";", 1)[0].trim().toLowerCase();
@@ -8295,7 +8337,7 @@ async function genChutes(prompt, negative, s, signal, options = {}) {
     const data = await readResponseJson(res);
     const source = extractProviderImageSource(data);
     if (source) return source;
-    throw new Error("No image in response");
+    throw new Error(uiText("No image in response"));
 }
 
 async function genCivitAI(prompt, negative, s, signal) {
@@ -8324,7 +8366,7 @@ async function genCivitAI(prompt, negative, s, signal) {
         }, signal);
         if (!submission.ok) {
             const { message } = await readProviderErrorResponse(submission);
-            throw new Error(`CivitAI submission error ${submission.status}: ${message || submission.statusText}`);
+            throw providerError("CivitAI submission", submission.status, message || submission.statusText);
         }
         const created = await readResponseJson(submission, 1024 * 1024);
         workflowId = String(created?.id || "").trim();
@@ -8339,20 +8381,20 @@ async function genCivitAI(prompt, negative, s, signal) {
             if (!statusResponse.ok) {
                 const { message } = await readProviderErrorResponse(statusResponse);
                 if (statusResponse.status === 401 || statusResponse.status === 403) {
-                    throw new Error(`CivitAI authorization failed (${statusResponse.status}): ${message || statusResponse.statusText}`);
+                    throw new Error(formatLocaleSlots(uiText('CivitAI authorization failed (${0}): ${1}'), statusResponse.status, message || statusResponse.statusText));
                 }
                 if (isTransientProviderStatus(statusResponse.status)) {
                     await abortableSleep(getRetryAfterMs(statusResponse), signal);
                     continue;
                 }
-                throw new Error(`CivitAI polling error ${statusResponse.status}: ${message || statusResponse.statusText}`);
+                throw providerError("CivitAI polling", statusResponse.status, message || statusResponse.statusText);
             }
 
             const workflow = await readResponseJson(statusResponse, 1024 * 1024);
             const status = String(workflow?.status || "").toLowerCase();
             if (status === "succeeded") {
                 const urls = getCivitaiWorkflowImageUrls(workflow);
-                if (!urls.length) throw new Error("CivitAI workflow succeeded without an output image");
+                if (!urls.length) throw new Error(uiText("CivitAI workflow succeeded without an output image"));
                 return {
                     images: urls,
                     effectiveRequest: { parameters: { sampler: sampler.sampleMethod, schedule: sampler.schedule } },
@@ -8360,6 +8402,8 @@ async function genCivitAI(prompt, negative, s, signal) {
             }
             if (["failed", "expired", "canceled", "cancelled"].includes(status)) {
                 const detail = extractCivitaiFailureReason(workflow) || extractProviderErrorMessage(workflow) || "No failure detail";
+                if (status === "failed") throw new Error(formatLocaleSlots(uiText('CivitAI workflow failed: ${0}'), detail));
+                if (status === "expired") throw new Error(formatLocaleSlots(uiText('CivitAI workflow expired: ${0}'), detail));
                 throw new Error(`CivitAI workflow ${status}: ${detail}`);
             }
         }
@@ -8385,12 +8429,12 @@ async function genNanobanana(prompt, negative, s, signal, options = {}) {
         decodedReferenceBytes += Math.floor(encoded.length * 3 / 4);
         encodedReferenceBytes += encoded.length;
         if (decodedReferenceBytes > MAX_IMAGE_BYTES || encodedReferenceBytes > MAX_PROVIDER_RESPONSE_BYTES) {
-            throw new Error("Nanobanana reference images exceed the aggregate request size limit");
+            throw new Error(uiText("Nanobanana reference images exceed the aggregate request size limit"));
         }
         parts.push({ inlineData: { mimeType, data: encoded } });
     };
     if (s.nanobananaRefImages?.length > NANOBANANA_MAX_REFERENCE_IMAGES) {
-        throw new Error(`Nanobanana accepts at most ${NANOBANANA_MAX_REFERENCE_IMAGES} reference images`);
+        throw new Error(formatLocaleSlots(uiText('Nanobanana accepts at most ${0} reference images'), NANOBANANA_MAX_REFERENCE_IMAGES));
     }
     if (s.nanobananaRefImages?.length) {
         log(`Adding ${s.nanobananaRefImages.length} reference images to Nanobanana request`);
@@ -8412,11 +8456,11 @@ async function genNanobanana(prompt, negative, s, signal, options = {}) {
                     if (remainingBytes <= 0) throw new Error("aggregate decoded request size limit reached");
                     const buffer = await readResponseArrayBuffer(imgRes, remainingBytes);
                     const format = detectImageFormat(buffer);
-                    if (!format) throw new Error("Reference is not a supported image");
+                    if (!format) throw new Error(uiText("Reference is not a supported image"));
                     addReference(format.mime, arrayBufferToBase64(buffer));
                 } catch (e) {
                     if (e?.name === "AbortError") throw e;
-                    throw new Error(`Nanobanana reference image ${index + 1} could not be attached: ${e.message}`);
+                    throw new Error(formatLocaleSlots(uiText('Nanobanana reference image ${0} could not be attached: ${1}'), index + 1, e.message));
                 }
             } else {
                 throw new Error(`Nanobanana reference image ${index + 1} is not a supported data URL or HTTP URL`);
@@ -8467,7 +8511,7 @@ async function genNanobanana(prompt, negative, s, signal, options = {}) {
     });
     const serializedPayload = JSON.stringify(payload);
     if (new TextEncoder().encode(serializedPayload).byteLength > MAX_PROVIDER_RESPONSE_BYTES) {
-        throw new Error("Nanobanana request exceeds the aggregate encoded request size limit");
+        throw new Error(uiText("Nanobanana request exceeds the aggregate encoded request size limit"));
     }
     log(`Nanobanana request mode: ${isOpenAIProxy ? "OpenAI chat/completions" : "native Gemini generateContent"}`);
 
@@ -8480,7 +8524,7 @@ async function genNanobanana(prompt, negative, s, signal, options = {}) {
     });
     if (!res.ok) {
         const { message } = await readProviderErrorResponse(res);
-        throw new Error(`Nanobanana error ${res.status}: ${message || res.statusText}`);
+        throw providerError("Nanobanana", res.status, message || res.statusText);
     }
     const contentType = res.headers.get("content-type") || "";
     const responseMime = contentType.toLowerCase().split(";", 1)[0].trim();
@@ -8500,7 +8544,7 @@ async function genNanobanana(prompt, negative, s, signal, options = {}) {
     const data = await readResponseJson(res);
 
     if (data.promptFeedback?.blockReason) {
-        throw new Error(`Gemini blocked prompt due to policy (${data.promptFeedback.blockReason})`);
+        throw new Error(formatLocaleSlots(uiText('Gemini blocked prompt due to policy (${0})'), data.promptFeedback.blockReason));
     }
 
     const candidates = data.candidates || [];
@@ -8549,8 +8593,8 @@ async function genNanobanana(prompt, negative, s, signal, options = {}) {
     }
 
     if (candidateFailures.length) throw new Error(candidateFailures[0]);
-    if (textResponses.length) throw new Error(`Gemini returned text instead of an image: ${textResponses.join(" ").slice(0, 300)}`);
-    throw new Error("No image in response");
+    if (textResponses.length) throw new Error(formatLocaleSlots(uiText('Gemini returned text instead of an image: ${0}'), textResponses.join(" ").slice(0, 300)));
+    throw new Error(uiText("No image in response"));
 }
 
 function startA1111ProgressPolling(baseUrl, generationSignal) {
@@ -8579,11 +8623,14 @@ function startA1111ProgressPolling(baseUrl, generationSignal) {
             if (response.ok) {
                 const progress = await readResponseJson(response, 1024 * 1024);
                 if (!stopped && progress.progress > 0 && progress.progress < 1) {
-                    const percent = Math.round(progress.progress * 100);
-                    const step = progress.state?.sampling_step !== undefined
-                        ? ` | Step ${progress.state.sampling_step}/${progress.state.sampling_steps}` : "";
-                    const eta = progress.eta_relative ? ` | ~${Math.round(progress.eta_relative)}s left` : "";
-                    showStatus(`Generating... ${percent}%${step}${eta}`);
+                    const parts = [formatInterfaceSlots(translate('Generating... ${0}%', 'scoped.qig.progress'), i18n, Math.round(progress.progress * 100))];
+                    if (progress.state?.sampling_step !== undefined) {
+                        parts.push(formatInterfaceSlots(translate('Step ${0}/${1}', 'scoped.qig.progress_step'), i18n, progress.state.sampling_step, progress.state.sampling_steps));
+                    }
+                    if (progress.eta_relative) {
+                        parts.push(formatInterfaceSlots(translate('~${0}s left', 'scoped.qig.progress_left'), i18n, Math.round(progress.eta_relative)));
+                    }
+                    showStatus(parts.join(" | "), { finalText: true });
                 }
             }
         } catch { /* ignore polling errors */ }
@@ -8717,7 +8764,7 @@ async function genLocal(prompt, negative, s, signal, options = {}) {
                         detail = errorBody.error?.message || errorBody.error || "";
                         if (typeof detail !== "string") detail = JSON.stringify(detail);
                     } catch { /* preserve the HTTP status */ }
-                    throw new Error(`ComfyUI error ${res.status}${detail ? `: ${detail.slice(0, 500)}` : ""}`);
+                    throw providerError("ComfyUI", res.status, detail ? detail.slice(0, 500) : undefined);
                 }
                 return parseComfyPromptResponse(await readResponseJson(res, 1024 * 1024));
             });
@@ -8747,7 +8794,7 @@ async function genLocal(prompt, negative, s, signal, options = {}) {
                 }
                 activeComfyPrompt = trackedPrompt;
             }
-            showStatus("🖼️ ComfyUI workflow queued...");
+            showStatus(t`🖼️ ComfyUI workflow queued...`);
             try {
                 const historyResult = await pollComfyHistory(promptResponse.prompt_id, {
                     baseUrl,
@@ -9104,7 +9151,7 @@ async function genLocal(prompt, negative, s, signal, options = {}) {
     }
 
     const referenceCache = new Map();
-    const getReferenceBase64 = async (source, label) => {
+    const getReferenceBase64 = async (source, failureCaption) => {
         if (referenceCache.has(source)) return referenceCache.get(source);
         try {
             const encoded = await materializeA1111ReferenceBase64(source, {
@@ -9115,14 +9162,14 @@ async function genLocal(prompt, negative, s, signal, options = {}) {
             return encoded;
         } catch (error) {
             if (error?.name === "AbortError" || error?.name === "TimeoutError") throw error;
-            throw new Error(`${label} could not be attached: ${error.message}`);
+            throw new Error(formatLocaleSlots(failureCaption, error.message));
         }
     };
     const localReferenceBase64 = s.localRefImage
-        ? await getReferenceBase64(s.localRefImage, "A1111 reference image")
+        ? await getReferenceBase64(s.localRefImage, uiText('A1111 reference image could not be attached: ${0}'))
         : "";
     const controlNetReferenceBase64 = s.a1111ControlNet && s.a1111ControlNetModel && s.a1111ControlNetImage
-        ? await getReferenceBase64(s.a1111ControlNetImage, "A1111 ControlNet image")
+        ? await getReferenceBase64(s.a1111ControlNetImage, uiText('A1111 ControlNet image could not be attached: ${0}'))
         : "";
 
     if (isImg2Img && !s.a1111IpAdapter) {
@@ -9236,14 +9283,14 @@ async function genLocal(prompt, negative, s, signal, options = {}) {
                         requestPayload = retryPayload;
                     } else {
                         const retryDetail = await parseA1111ErrorDetail(retryRes);
-                        throw new Error(`A1111 error: ${retryRes.status}${retryDetail ? `: ${retryDetail}` : ""}`);
+                        throw new Error(formatLocaleSlots(uiText('A1111 error: ${0}'), `${retryRes.status}${retryDetail ? `: ${retryDetail}` : ""}`));
                     }
                 }
             }
         }
         if (!res.ok) {
             const detail = responseDetail ?? await parseA1111ErrorDetail(res);
-            throw new Error(`A1111 error: ${res.status}${detail ? `: ${detail}` : ""}`);
+            throw new Error(formatLocaleSlots(uiText('A1111 error: ${0}'), `${res.status}${detail ? `: ${detail}` : ""}`));
         }
         const data = await readResponseJson(res);
         if (data.images?.[0]) {
@@ -9259,10 +9306,10 @@ async function genLocal(prompt, negative, s, signal, options = {}) {
                 },
             };
         }
-    throw new Error("No image in response");
+    throw new Error(uiText("No image in response"));
     } catch (error) {
         if (requestDeadline.didTimeOut() && !signal?.aborted) {
-            throw new Error(`A1111 request timed out after ${A1111_REQUEST_TIMEOUT_MS / 1000} seconds`);
+            throw new Error(formatLocaleSlots(uiText('${0} request timed out after ${1} seconds'), "A1111", A1111_REQUEST_TIMEOUT_MS / 1000));
         }
         throw error;
     } finally {
@@ -9305,12 +9352,12 @@ async function genProxy(prompt, negative, s, signal, options = {}) {
             const res = await fetch(url, fetchOpts);
             if (!res.ok) {
                 const errText = await readResponseText(res, 1024 * 1024).catch(() => "");
-                throw new Error(`ComfyUI Proxy error ${res.status}: ${errText || res.statusText}`);
+                throw providerError("ComfyUI Proxy", res.status, errText || res.statusText);
             }
             return createTransientImageObjectUrl(await readResponseArrayBuffer(limitGenerationOutputResponse(res, options.reserveOutput(0)), MAX_IMAGE_BYTES));
         } catch (e) {
             if (e.name === "AbortError" && timedOut && !signal?.aborted) {
-                throw new Error(`ComfyUI Proxy timed out after ${proxyComfyTimeoutSeconds}s`);
+                throw new Error(formatLocaleSlots(uiText('ComfyUI Proxy timed out after ${0}s'), proxyComfyTimeoutSeconds));
             }
             throw e;
         } finally {
@@ -9326,7 +9373,7 @@ async function genProxy(prompt, negative, s, signal, options = {}) {
     const payloadMode = normalizeProxyPayloadSetting(s.proxyPayloadMode);
     const refMode = normalizeProxyRefImageSetting(s.proxyRefImageMode);
     const configuredRequestUrl = resolveProxyRequestUrl(s.proxyUrl, endpointMode);
-    if (!configuredRequestUrl) throw new Error("Proxy URL is required");
+    if (!configuredRequestUrl) throw new Error(uiText("Proxy URL is required"));
     assertSafeConfigurableEndpoint(configuredRequestUrl, "Reverse Proxy URL");
     const requestUrl = new URL(configuredRequestUrl, globalThis.location?.href || "http://localhost/").href;
     const proxySeed = resolveRandomSeed(s.proxySeed, s);
@@ -9350,7 +9397,7 @@ async function genProxy(prompt, negative, s, signal, options = {}) {
     const sseEnabled = endpointMode === "images_generations" ? shouldUseProxySse(s, payloadMode) : false;
 
     if (endpointMode === "images_generations" && payloadMode === "openai_strict" && rawRefImages.length) {
-        throw new Error("OpenAI-strict images/generations does not support reference images. Remove the references, switch to chat/completions, or use Extended payload mode with a compatible proxy.");
+        throw new Error(uiText("OpenAI-strict images/generations does not support reference images. Remove the references, switch to chat/completions, or use Extended payload mode with a compatible proxy."));
     }
 
     const controller = new AbortController();
@@ -9383,7 +9430,7 @@ async function genProxy(prompt, negative, s, signal, options = {}) {
 
         if (!res.ok) {
             const detail = await readProxyErrorResponse(res);
-            throw new Error(`Proxy error ${res.status}: ${detail || res.statusText}`);
+            throw providerError("Proxy", res.status, detail || res.statusText);
         }
 
         const contentType = res.headers.get("content-type") || "";
@@ -9399,7 +9446,7 @@ async function genProxy(prompt, negative, s, signal, options = {}) {
         const materializeProxyResult = (source) => {
             if (/^https?:/i.test(String(source || ""))
                 && !isTrustedProviderOutputUrl("custom", source, requestUrl, { allowRequestSubdomains: true })) {
-                throw new Error("Proxy returned an image URL outside its configured endpoint origin");
+                throw new Error(uiText("Proxy returned an image URL outside its configured endpoint origin"));
             }
             return materializeGenerationImageSource(source, {
                 requestUrl,
@@ -9448,8 +9495,8 @@ async function genProxy(prompt, negative, s, signal, options = {}) {
                 return { value: image || undefined, provisional, terminal };
             }, { signal: controller.signal });
             if (streamed.value) return withEffectiveProxyRequest(await materializeProxyResult(streamed.value));
-            if (streamed.provisionalOnly) throw new Error("SSE generation ended before a final image was returned");
-            throw new Error("SSE generation completed without a final image");
+            if (streamed.provisionalOnly) throw new Error(uiText("SSE generation ended before a final image was returned"));
+            throw new Error(uiText("SSE generation completed without a final image"));
         }
 
         if (endpointMode === "images_generations" && contentType.includes("text/plain")) {
@@ -9473,14 +9520,14 @@ async function genProxy(prompt, negative, s, signal, options = {}) {
             debugLog(`Full message structure: ${JSON.stringify(data?.choices?.[0]?.message || {}).substring(0, 500)}`);
             const msgContent = data?.choices?.[0]?.message?.content;
             throw new Error(msgContent === null
-                ? "Model returned empty response - image generation may not be supported via this proxy"
-                : "No image in response");
+                ? uiText("Model returned empty response - image generation may not be supported via this proxy")
+                : uiText("No image in response"));
         }
 
-        throw new Error("No image in response");
+        throw new Error(uiText("No image in response"));
     } catch (e) {
         if (e.name === "AbortError" && timedOut && !signal?.aborted) {
-            throw new Error(`Proxy request timed out after ${proxyTimeoutSeconds} seconds`);
+            throw new Error(formatLocaleSlots(uiText('${0} request timed out after ${1} seconds'), "Proxy", proxyTimeoutSeconds));
         }
         throw e;
     } finally {
@@ -9840,13 +9887,13 @@ function showPromptHistory() {
 async function blobUrlToDataUrl(blobUrl) {
     const { buffer } = await fetchImageBuffer(blobUrl);
     const format = detectImageFormat(buffer);
-    if (!format) throw new Error("Reference is not a supported image");
+    if (!format) throw new Error(uiText("Reference is not a supported image"));
     return `data:${format.mime};base64,${arrayBufferToBase64(buffer)}`;
 }
 
 function createTransientImageObjectUrl(buffer) {
     const format = detectImageFormat(buffer);
-    if (!format) throw new Error("Response is not a supported image format");
+    if (!format) throw new Error(uiText("Response is not a supported image format"));
     const url = URL.createObjectURL(new Blob([buffer], { type: format.mime }));
     blobUrls.add(url);
     return url;
@@ -9865,7 +9912,7 @@ async function persistReferenceImageSource(source) {
 
     const { buffer } = await fetchImageBuffer(normalized);
     const format = detectImageFormat(buffer);
-    if (!format) throw new Error("Reference is not a supported image");
+    if (!format) throw new Error(uiText("Reference is not a supported image"));
     return `data:${format.mime};base64,${arrayBufferToBase64(buffer)}`;
 }
 
@@ -9903,10 +9950,13 @@ async function readValidatedReferenceFiles(files, existingSources = [], maxCount
     return { sources, errors };
 }
 
-function reportReferenceFileErrors(errors, limitDescription = "25 MiB total limit") {
+function reportReferenceFileErrors(errors, limitMiB = 25) {
     if (!errors?.length) return;
     log(`Reference upload skipped: ${errors.join("; ")}`);
-    qigToast.warning(`${errors.length} reference image${errors.length === 1 ? " was" : "s were"} skipped. Files must be valid supported images and stay within the ${limitDescription}.`);
+    qigToast.warning(formatInterfaceSlots(
+        translate('Reference images skipped: ${0}. Files must be valid supported images and stay within the limit of ${1} MiB.', 'scoped.qig.references_skipped'),
+        i18n, errors.length, limitMiB,
+    ));
 }
 
 async function useImageAsReference(source, popup) {
@@ -9972,7 +10022,7 @@ async function useImageAsReference(source, popup) {
 async function createComfyReferenceUpload(source, signal) {
     const { buffer } = await fetchImageBuffer(source, { signal });
     const format = detectImageFormat(buffer);
-    if (!format) throw new Error("Reference is not a supported image");
+    if (!format) throw new Error(uiText("Reference is not a supported image"));
     return {
         blob: new Blob([buffer], { type: format.mime }),
         filename: `qig_ref_${generateUUID().replace(/[^A-Za-z0-9_-]/g, "")}.${format.ext}`,
@@ -10061,7 +10111,7 @@ function isSameOriginImageUrl(url) {
 
 async function resolveBackgroundImageUrl(entryOrUrl, mode) {
     const entry = normalizeGenerationEntry(entryOrUrl);
-    if (!entry.url && !entry.sourceUrl) throw new Error("No generated image URL available");
+    if (!entry.url && !entry.sourceUrl) throw new Error(uiText("No generated image URL available"));
 
     if (normalizeBackgroundMode(mode) !== "locked") {
         let url = String(entry.url || entry.sourceUrl || "");
@@ -10167,7 +10217,9 @@ async function setImageAsBackground(entryOrUrl, mode = getSettings()?.background
 
     const modeLabel = normalizedMode === "locked" ? "locked chat" : "temporary";
     log(`Set generated image as ${modeLabel} background`);
-    if (!options.silent) qigToast.success(`Image set as ${modeLabel} background`);
+    if (!options.silent) {
+        qigToast.success(normalizedMode === "locked" ? t`Image set as locked chat background` : t`Image set as temporary background`);
+    }
 }
 
 async function maybeAutoSetBackground(results, settings = getSettings(), run = null) {
@@ -10183,9 +10235,10 @@ async function maybeAutoSetBackground(results, settings = getSettings(), run = n
     } catch (e) {
         if (e.name === "AbortError") throw e;
         warnLog(`Auto background failed: ${e.message}`);
-        qigToast.warning(`Auto background failed: ${e.message}`, "Image Gen", {
+        qigToast.warning(t`Auto background failed: ${qigErrorText(e)}`, "Image Gen", {
             timeOut: 5000,
             escapeHtml: true,
+            finalText: true,
             throttleKey: `auto-background-failed:${e.message}`,
         });
     }
@@ -10261,7 +10314,7 @@ async function runChatInsertUndo(event = null, undo = lastChatInsertUndo) {
         // A failed save must not burn the undo: restore the token unless a newer insert
         // has since claimed it, so the user can retry after the transient failure.
         if (!lastChatInsertUndo) lastChatInsertUndo = undo;
-        qigToast.error(`Could not undo the insert: ${error.message}`, "Quick Image Gen");
+        qigToast.error(t`Could not undo the insert: ${qigErrorText(error)}`, "Quick Image Gen", { finalText: true });
         return false;
     }
 }
@@ -10272,7 +10325,7 @@ function announceChatInsert(message) {
         return;
     }
     const undo = lastChatInsertUndo;
-    qigToast.success(`${message} Click here to undo.`, "Quick Image Gen", {
+    qigToast.success(`${message} ${t`Click here to undo.`}`, "Quick Image Gen", {
         timeOut: 8000,
         onclick: (event) => { void runChatInsertUndo(event, undo); },
     });
@@ -10282,7 +10335,7 @@ async function insertImageIntoMessage(entryOrUrl, targetMessageIndex = null, opt
     const ctx = getContext();
     const chat = ctx.chat;
     const chatIdentity = createChatIdentitySnapshot(ctx);
-    if (!chat || chat.length === 0) throw new Error("No messages in chat");
+    if (!chat || chat.length === 0) throw new Error(uiText("No messages in chat"));
 
     const entry = normalizeGenerationEntry(entryOrUrl);
     const s = getSettings();
@@ -10293,29 +10346,29 @@ async function insertImageIntoMessage(entryOrUrl, targetMessageIndex = null, opt
         idx = options.targetSnapshot.index;
     } else if (targetMessageIndex != null) {
         idx = Number(targetMessageIndex);
-        if (!Number.isInteger(idx) || idx < 0 || idx >= chat.length) throw new Error("Image insertion target no longer exists");
+        if (!Number.isInteger(idx) || idx < 0 || idx >= chat.length) throw new Error(uiText("Image insertion target no longer exists"));
     } else {
         // Provenance never acts as an implicit target: resolve the configured manual fallback.
-        if (!Number.isInteger(fallbackIdx)) throw new Error("Image insertion target no longer exists");
+        if (!Number.isInteger(fallbackIdx)) throw new Error(uiText("Image insertion target no longer exists"));
         idx = fallbackIdx;
     }
     const message = chat[idx];
-    if (!message) throw new Error("Could not find target message");
+    if (!message) throw new Error(uiText("Could not find target message"));
     // Provenance is verified, not followed: a generated image may only enter the chat it
     // came from, and message-level identity is enforced when inserting back into the
     // originating message. Inserting elsewhere follows the user's configured target.
     const targetsOriginatingMessage = Number.isInteger(entry.sourceMessageIndex) && entry.sourceMessageIndex === idx;
     if (!options.ignoreSourceIdentity && entry.sourceChatId && entry.sourceChatId !== getContextMediaChatId(ctx)) {
-        throw new DOMException("Generated image belongs to a different chat", "AbortError");
+        throw new DOMException(uiText("Generated image belongs to a different chat"), "AbortError");
     }
     if (!options.ignoreSourceIdentity && targetsOriginatingMessage && entry.sourceMessageId && getMessagePersistentId(message) !== entry.sourceMessageId) {
-        throw new DOMException("Generated image source message changed", "AbortError");
+        throw new DOMException(uiText("Generated image source message changed"), "AbortError");
     }
     if (!options.ignoreSourceIdentity && targetsOriginatingMessage && entry.sourceMessageSignature && getMessageContentSignature(message) !== entry.sourceMessageSignature) {
-        throw new DOMException("Generated image source message changed", "AbortError");
+        throw new DOMException(uiText("Generated image source message changed"), "AbortError");
     }
     const mutationTargetSnapshot = options.targetSnapshot || createMessageTargetSnapshot(chat, idx);
-    if (!mutationTargetSnapshot) throw new Error("Image insertion target no longer exists");
+    if (!mutationTargetSnapshot) throw new Error(uiText("Image insertion target no longer exists"));
 
     let url = await resolveChatInsertImageUrl(entry, options.outputMode);
     assertMessageTargetSnapshot(mutationTargetSnapshot, "Image insertion target changed");
@@ -10327,7 +10380,7 @@ async function insertImageIntoMessage(entryOrUrl, targetMessageIndex = null, opt
     await verifyRenderableImage(url, options.signal);
     assertMessageTargetSnapshot(mutationTargetSnapshot, "Image insertion target changed");
     options.commitGuard?.();
-    if (!isChatIdentitySnapshotCurrent(chatIdentity, { requireMetadata: true })) throw new DOMException("Image insertion chat changed", "AbortError");
+    if (!isChatIdentitySnapshotCurrent(chatIdentity, { requireMetadata: true })) throw new DOMException(uiText("Image insertion chat changed"), "AbortError");
 
     if (typeof ctx.appendMediaToMessage !== 'function') {
         throw new Error(t`This version of Neconyan cannot insert images with their image choices. Update Neconyan; the image stays in the gallery.`);
@@ -10499,11 +10552,11 @@ async function insertImageAsNewMessage(entryOrUrl, options = {}) {
     const ctx = getContext();
     const chat = ctx.chat;
     const chatIdentity = createChatIdentitySnapshot(ctx);
-    if (!chat) throw new Error("No active chat");
+    if (!chat) throw new Error(uiText("No active chat"));
 
     const entry = normalizeGenerationEntry(entryOrUrl);
     if (entry.sourceChatId && entry.sourceChatId !== getContextMediaChatId(ctx)) {
-        throw new DOMException("Generated image belongs to a different chat", "AbortError");
+        throw new DOMException(uiText("Generated image belongs to a different chat"), "AbortError");
     }
     let url = await resolveChatInsertImageUrl(entry, options.outputMode);
     if (url.startsWith('blob:')) {
@@ -10512,7 +10565,7 @@ async function insertImageAsNewMessage(entryOrUrl, options = {}) {
     if (!url) throw new Error("Generated image has no valid delivery URL");
     await verifyRenderableImage(url, options.signal);
     options.commitGuard?.();
-    if (!isChatIdentitySnapshotCurrent(chatIdentity, { requireMetadata: true })) throw new DOMException("Image insertion chat changed", "AbortError");
+    if (!isChatIdentitySnapshotCurrent(chatIdentity, { requireMetadata: true })) throw new DOMException(uiText("Image insertion chat changed"), "AbortError");
 
     const title = entry.prompt || lastPrompt || 'Generated Image';
     const message = {
@@ -10579,11 +10632,11 @@ async function insertImageAsHiddenReply(entryOrUrl, options = {}) {
     const ctx = getContext();
     const chat = ctx.chat;
     const chatIdentity = createChatIdentitySnapshot(ctx);
-    if (!chat) throw new Error("No active chat");
+    if (!chat) throw new Error(uiText("No active chat"));
 
     const entry = normalizeGenerationEntry(entryOrUrl);
     if (entry.sourceChatId && entry.sourceChatId !== getContextMediaChatId(ctx)) {
-        throw new DOMException("Generated image belongs to a different chat", "AbortError");
+        throw new DOMException(uiText("Generated image belongs to a different chat"), "AbortError");
     }
     let url = await resolveChatInsertImageUrl(entry, options.outputMode);
     if (url.startsWith('blob:')) {
@@ -10592,7 +10645,7 @@ async function insertImageAsHiddenReply(entryOrUrl, options = {}) {
     if (!url) throw new Error("Generated image has no valid delivery URL");
     await verifyRenderableImage(url, options.signal);
     options.commitGuard?.();
-    if (!isChatIdentitySnapshotCurrent(chatIdentity, { requireMetadata: true })) throw new DOMException("Image insertion chat changed", "AbortError");
+    if (!isChatIdentitySnapshotCurrent(chatIdentity, { requireMetadata: true })) throw new DOMException(uiText("Image insertion chat changed"), "AbortError");
 
     const title = entry.prompt || lastPrompt || 'Generated Image';
     const message = {
@@ -10672,12 +10725,13 @@ async function autoInsertInjectImage(entryOrUrl, { messageIndex, insertMode, com
 // firstReason is the first failure's own message. It is shown as a second line of the failure toast, so a refusal for image input says what to choose.
 function reportAutoInsertOutcome(insertedCount, failedResults, firstReason = "") {
     if (insertedCount > 0) {
-        const insertedLabel = insertedCount === 1 ? "Image inserted into the chat." : `${insertedCount} images inserted into the chat.`;
+        const insertedLabel = insertedCount === 1 ? t`Image inserted into the chat.`
+            : formatInterfaceSlots(translate('Images inserted into the chat: ${0}.', 'scoped.qig.images_inserted'), i18n, insertedCount);
         if (insertedCount === 1 && hasChatInsertUndo()) {
             // No throttle here: each toast is bound to a specific undo, and a suppressed toast would
             // leave an older visible one pointing at the newer image.
             const undo = lastChatInsertUndo;
-            qigToast.success(`${insertedLabel} Click here to undo.`, "Quick Image Gen", {
+            qigToast.success(`${insertedLabel} ${t`Click here to undo.`}`, "Quick Image Gen", {
                 timeOut: 8000,
                 onclick: (event) => { void runChatInsertUndo(event, undo); },
             });
@@ -10686,7 +10740,10 @@ function reportAutoInsertOutcome(insertedCount, failedResults, firstReason = "")
         }
     }
     if (!failedResults.length) return;
-    void showTwoLineToast("warning", `${failedResults.length === 1 ? "One image" : `${failedResults.length} images`} could not be inserted and remain available in the result viewer.`, firstReason, {
+    const failedLabel = failedResults.length === 1
+        ? t`One image could not be inserted and remain available in the result viewer.`
+        : formatInterfaceSlots(translate('Images that could not be inserted: ${0}. They remain available in the result viewer.', 'scoped.qig.images_not_inserted'), i18n, failedResults.length);
+    void showTwoLineToast("warning", failedLabel, String(firstReason ?? "").trim() ? qigErrorText(firstReason) : "", {
         throttleKey: "auto-insert-failed", escapeHtml: false,
     });
     if (failedResults.length === 1) displayImage(failedResults[0]);
@@ -10793,7 +10850,7 @@ function applyRemoteContextMediaPrivacy(messageElement, ctx = getContext?.()) {
 function probeContextMediaRemoteUrl(url, type, timeoutMs = 10000) {
     return new Promise((resolve, reject) => {
         const element = document.createElement(type === "video" ? "video" : "img");
-        const timer = setTimeout(() => finish(new Error("Media URL did not load within 10 seconds")), timeoutMs);
+        const timer = setTimeout(() => finish(new Error(uiText("Media URL did not load within 10 seconds"))), timeoutMs);
         const finish = (error) => {
             clearTimeout(timer);
             element.onload = null;
@@ -10810,9 +10867,16 @@ function probeContextMediaRemoteUrl(url, type, timeoutMs = 10000) {
         } else {
             element.onload = () => finish();
         }
-        element.onerror = () => finish(new Error("Media URL could not be loaded as its declared type"));
+        element.onerror = () => finish(new Error(uiText("Media URL could not be loaded as its declared type")));
         element.src = url;
     });
+}
+
+// Each entry is already in the page's language: the address or file name as typed, then the reason.
+function reportSkippedContextMedia(rejected) {
+    if (!rejected.length) return;
+    const message = formatInterfaceSlots(translate('Skipped: ${0}. First reason: ${1}', 'scoped.qig.media_skipped'), i18n, rejected.length, rejected[0]);
+    qigToast.warning(message, "Context Media", { escapeHtml: true, finalText: true });
 }
 
 async function addContextMediaRemoteUrls(rawValue, target) {
@@ -10820,18 +10884,20 @@ async function addContextMediaRemoteUrls(rawValue, target) {
     const values = submitted.slice(0, 20);
     const accepted = [];
     const rejected = [];
-    if (submitted.length > values.length) rejected.push(`${submitted.length - values.length} additional link(s): maximum batch size is 20`);
+    if (submitted.length > values.length) {
+        rejected.push(formatInterfaceSlots(translate('Links over the limit of 20: ${0}', 'scoped.qig.links_over_limit'), i18n, submitted.length - values.length));
+    }
     const knownPaths = new Set(contextMediaLibrary.profiles.flatMap((profile) => profile.folders.flatMap((folder) =>
         folder.media.concat(folder.subfolders.flatMap((subfolder) => subfolder.media))
     )).map((media) => media.path));
     for (const value of values) {
         const validation = validateContextMediaRemoteUrl(value);
         if (!validation.valid) {
-            rejected.push(`${value}: ${validation.errors[0]}`);
+            rejected.push(`${value}: ${qigErrorText(validation.errors[0])}`);
             continue;
         }
         if (knownPaths.has(validation.url)) {
-            rejected.push(`${validation.url}: already in the library`);
+            rejected.push(`${validation.url}: ${qigErrorText(uiText('already in the library'))}`);
             continue;
         }
         try {
@@ -10856,13 +10922,13 @@ async function addContextMediaRemoteUrls(rawValue, target) {
             });
             knownPaths.add(validation.url);
         } catch (error) {
-            rejected.push(`${validation.url}: ${error.message}`);
+            rejected.push(`${validation.url}: ${qigErrorText(error)}`);
         }
     }
     let inserted = [];
     if (accepted.length) await queueContextMediaMutation(async () => {
         const owner = findContextMediaOwner(target.id);
-        if (!owner) throw new Error("The destination category was removed while links were being checked");
+        if (!owner) throw new Error(uiText("The destination category was removed while links were being checked"));
         const currentPaths = new Set(contextMediaLibrary.profiles.flatMap((profile) => profile.folders.flatMap((folder) =>
             folder.media.concat(folder.subfolders.flatMap((subfolder) => subfolder.media))
         )).map((media) => media.path));
@@ -10870,9 +10936,9 @@ async function addContextMediaRemoteUrls(rawValue, target) {
         if (!inserted.length) return;
         const previous = snapshotGenerationSettings(contextMediaLibrary);
         owner.media.push(...inserted);
-        if (!await commitContextMediaMutation(previous)) throw new Error("Remote media links could not be saved");
+        if (!await commitContextMediaMutation(previous)) throw new Error(uiText("Remote media links could not be saved"));
     });
-    if (rejected.length) qigToast.warning(`${plural(rejected.length, "link")} skipped. ${rejected[0]}`, "Context Media", { escapeHtml: true });
+    reportSkippedContextMedia(rejected);
     return inserted;
 }
 
@@ -10886,7 +10952,7 @@ async function insertContextMedia(media, {
 } = {}) {
     const ctx = getContext();
     const chat = ctx?.chat;
-    if (!Array.isArray(chat)) throw new Error("No active chat");
+    if (!Array.isArray(chat)) throw new Error(uiText("No active chat"));
     if (typeof ctx.saveChat !== "function") throw new Error("Chat persistence is unavailable");
     const chatIdentity = createChatIdentitySnapshot(ctx);
     const isCurrentChat = () => isChatIdentitySnapshotCurrent(chatIdentity, { requireMetadata: true });
@@ -11123,14 +11189,14 @@ async function uploadContextMediaFiles(files, target) {
     for (const file of selection.files) {
         const validation = validateContextMediaFile(file);
         if (!validation.valid) {
-            rejected.push(`${file.name}: ${validation.errors[0]}`);
+            rejected.push(`${file.name}: ${qigErrorText(validation.errors[0])}`);
             continue;
         }
         try {
             if (typeof file.arrayBuffer !== "function") throw new Error("file is unreadable");
             const buffer = await file.arrayBuffer();
             if (buffer.byteLength !== file.size) throw new Error("file size changed while it was being read");
-            if (!(await contextMediaBytesMatchFormat(buffer, validation.format))) throw new Error("file bytes do not match its declared format");
+            if (!(await contextMediaBytesMatchFormat(buffer, validation.format))) throw new Error(uiText("file bytes do not match its declared format"));
             const base64 = arrayBufferToBase64(buffer);
             const cleanBase = String(file.name || "media").replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 80) || "media";
             const fileName = `qig_media_${Date.now()}_${generateUUID().slice(0, 8)}_${cleanBase}`;
@@ -11145,7 +11211,7 @@ async function uploadContextMediaFiles(files, target) {
                 size: file.size,
             });
         } catch (error) {
-            rejected.push(`${file.name}: ${error.message}`);
+            rejected.push(`${file.name}: ${qigErrorText(error)}`);
         }
     }
     if (accepted.length) await queueContextMediaMutation(async () => {
@@ -11153,7 +11219,7 @@ async function uploadContextMediaFiles(files, target) {
         const previous = snapshotGenerationSettings(contextMediaLibrary);
         if (!owner) {
             await Promise.allSettled(accepted.map((media) => deleteContextMediaServerPath(media.path)));
-            throw new Error("The destination category was removed while media was uploading");
+            throw new Error(uiText("The destination category was removed while media was uploading"));
         }
         owner.media.push(...accepted);
         let saved = false;
@@ -11166,11 +11232,11 @@ async function uploadContextMediaFiles(files, target) {
         const rolledBack = await restoreContextMediaLibrary(previous);
         if (rolledBack.backupRestored) {
             await Promise.allSettled(accepted.map((media) => deleteContextMediaServerPath(media.path)));
-            throw new Error("Media was uploaded but the library could not be saved; uploaded files were cleaned up");
+            throw new Error(uiText("Media was uploaded but the library could not be saved; uploaded files were cleaned up"));
         }
         throw new Error("Media persistence and account rollback both failed; server files were retained to avoid broken references");
     });
-    if (rejected.length) qigToast.warning(`${plural(rejected.length, "file")} skipped. ${rejected[0]}`, "Context Media", { escapeHtml: true });
+    reportSkippedContextMedia(rejected);
     return accepted;
 }
 
@@ -11184,7 +11250,7 @@ async function deleteContextMediaItem(media, owner) {
             && canDeleteContextMediaPath(contextMediaLibrary, currentMedia.path, currentMedia.id);
         currentOwner.media = currentOwner.media.filter((item) => item.id !== currentMedia.id);
         if (!await commitContextMediaMutation(previous)) {
-            throw new Error("The Context Media library could not be saved; no file was deleted");
+            throw new Error(uiText("The Context Media library could not be saved; no file was deleted"));
         }
         if (!canDeleteFile || !currentMedia.path) return;
         try {
@@ -11250,8 +11316,9 @@ function renderContextMediaSummary() {
     const profile = getActiveContextMediaProfile();
     const candidates = profile ? buildContextMediaCandidates(contextMediaLibrary, { profileIds: profile.id }) : [];
     const mediaCount = candidates.reduce((sum, candidate) => sum + candidate.media.length, 0);
+    root.toggleAttribute("data-i18n-ignore", Boolean(profile));
     root.textContent = profile
-        ? `${profile.label}: ${mediaCount} media item${mediaCount === 1 ? "" : "s"} in ${candidates.length} active categor${candidates.length === 1 ? "y" : "ies"}.`
+        ? formatInterfaceSlots(translate('${0} · Media items: ${1} · Active categories: ${2}', 'scoped.qig.media_summary'), i18n, profile.label, mediaCount, candidates.length)
         : "No media profile yet. Open the manager to create one.";
 }
 
@@ -11279,7 +11346,7 @@ function showContextMediaManager() {
                 <button id="qig-context-media-add-profile" type="button" class="menu_button">New profile</button>
                 <button id="qig-context-media-test" type="button" class="menu_button">Test last reply</button>
             </div>
-            <p id="qig-context-media-chat-status" class="qig-muted"></p>
+            <p id="qig-context-media-chat-status" class="qig-muted" data-i18n-ignore></p>
             <div id="qig-context-media-library"></div>
         </div>
     `, (popupElement) => {
@@ -11288,14 +11355,14 @@ function showContextMediaManager() {
             const profileSelect = popupElement.querySelector("#qig-context-media-profile");
             const activeProfile = getActiveContextMediaProfile();
             profileSelect.innerHTML = contextMediaLibrary.profiles.map((profile) =>
-                `<option value="${escapeHtml(profile.id)}" ${profile.id === selectedProfileId ? "selected" : ""}>${escapeHtml(profile.label)}</option>`
+                `<option value="${escapeHtml(profile.id)}" ${profile.id === selectedProfileId ? "selected" : ""} data-i18n-ignore>${escapeHtml(profile.label)}</option>`
             ).join("");
             const selectedProfile = contextMediaLibrary.profiles.find((profile) => profile.id === selectedProfileId) || activeProfile;
             selectedProfileId = selectedProfile?.id || "";
             const chatId = getContextMediaChatId();
             popupElement.querySelector("#qig-context-media-chat-status").textContent = chatId
-                ? `This chat uses ${activeProfile?.label || "the first available profile"}. Uploads stay on Neconyan; direct links remain third-party hosted.`
-                : "Open a chat to assign a profile.";
+                ? t`This chat uses ${activeProfile?.label || translate('the first available profile', 'scoped.qig.first_profile')}. Uploads stay on Neconyan; direct links remain third-party hosted.`
+                : t`Open a chat to assign a profile.`;
             const libraryRoot = popupElement.querySelector("#qig-context-media-library");
             if (!selectedProfile) {
                 libraryRoot.innerHTML = '<div class="qig-context-media-empty">Create a profile, then add folders and media.</div>';
@@ -11303,17 +11370,17 @@ function showContextMediaManager() {
             }
             libraryRoot.innerHTML = `
                 <div class="qig-context-media-profile-head">
-                    <div><strong>${escapeHtml(selectedProfile.label)}</strong><small>${escapeHtml(selectedProfile.description || "Chat-scoped contextual media library")}</small></div>
+                    <div><strong data-i18n-ignore>${escapeHtml(selectedProfile.label)}</strong><small${selectedProfile.description ? " data-i18n-ignore" : ""}>${escapeHtml(selectedProfile.description || "Chat-scoped contextual media library")}</small></div>
                     <div class="qig-context-media-actions"><button data-action="add-folder" class="menu_button" type="button">Add folder</button><button data-action="rename-profile" class="menu_button" type="button">Rename</button><button data-action="delete-profile" class="menu_button" type="button">Delete</button></div>
                 </div>
                 <div class="qig-context-media-tree">
                     ${selectedProfile.folders.map((folder) => `
                         <section class="qig-context-media-folder" data-folder-id="${escapeHtml(folder.id)}">
-                            <div class="qig-context-media-node-head"><div><strong>${escapeHtml(folder.label)}</strong><small>${escapeHtml(folder.description || "Generic category")}</small></div><div class="qig-context-media-actions"><button data-action="upload" data-node-id="${escapeHtml(folder.id)}" class="menu_button" type="button">Upload</button><button data-action="add-url" data-node-id="${escapeHtml(folder.id)}" class="menu_button" type="button">Add links</button><button data-action="add-subfolder" data-folder-id="${escapeHtml(folder.id)}" class="menu_button" type="button">Add context</button><button data-action="edit-folder" data-folder-id="${escapeHtml(folder.id)}" class="menu_button" type="button">Edit</button><button data-action="delete-folder" data-folder-id="${escapeHtml(folder.id)}" class="menu_button" type="button">Delete</button></div></div>
+                            <div class="qig-context-media-node-head"><div><strong data-i18n-ignore>${escapeHtml(folder.label)}</strong><small${folder.description ? " data-i18n-ignore" : ""}>${escapeHtml(folder.description || "Generic category")}</small></div><div class="qig-context-media-actions"><button data-action="upload" data-node-id="${escapeHtml(folder.id)}" class="menu_button" type="button">Upload</button><button data-action="add-url" data-node-id="${escapeHtml(folder.id)}" class="menu_button" type="button">Add links</button><button data-action="add-subfolder" data-folder-id="${escapeHtml(folder.id)}" class="menu_button" type="button">Add context</button><button data-action="edit-folder" data-folder-id="${escapeHtml(folder.id)}" class="menu_button" type="button">Edit</button><button data-action="delete-folder" data-folder-id="${escapeHtml(folder.id)}" class="menu_button" type="button">Delete</button></div></div>
                             <div class="qig-context-media-items">${renderContextMediaItems(folder)}</div>
                             ${(folder.subfolders || []).map((subfolder) => `
                                 <div class="qig-context-media-subfolder">
-                                    <div class="qig-context-media-node-head"><div><strong>${escapeHtml(subfolder.label)}</strong><small>${escapeHtml(subfolder.description || "Contextual category")}</small></div><div class="qig-context-media-actions"><button data-action="upload" data-node-id="${escapeHtml(subfolder.id)}" class="menu_button" type="button">Upload</button><button data-action="add-url" data-node-id="${escapeHtml(subfolder.id)}" class="menu_button" type="button">Add links</button><button data-action="edit-subfolder" data-folder-id="${escapeHtml(folder.id)}" data-node-id="${escapeHtml(subfolder.id)}" class="menu_button" type="button">Edit</button><button data-action="delete-subfolder" data-folder-id="${escapeHtml(folder.id)}" data-node-id="${escapeHtml(subfolder.id)}" class="menu_button" type="button">Delete</button></div></div>
+                                    <div class="qig-context-media-node-head"><div><strong data-i18n-ignore>${escapeHtml(subfolder.label)}</strong><small${subfolder.description ? " data-i18n-ignore" : ""}>${escapeHtml(subfolder.description || "Contextual category")}</small></div><div class="qig-context-media-actions"><button data-action="upload" data-node-id="${escapeHtml(subfolder.id)}" class="menu_button" type="button">Upload</button><button data-action="add-url" data-node-id="${escapeHtml(subfolder.id)}" class="menu_button" type="button">Add links</button><button data-action="edit-subfolder" data-folder-id="${escapeHtml(folder.id)}" data-node-id="${escapeHtml(subfolder.id)}" class="menu_button" type="button">Edit</button><button data-action="delete-subfolder" data-folder-id="${escapeHtml(folder.id)}" data-node-id="${escapeHtml(subfolder.id)}" class="menu_button" type="button">Delete</button></div></div>
                                     <div class="qig-context-media-items">${renderContextMediaItems(subfolder)}</div>
                                 </div>`).join("")}
                         </section>`).join("")}
@@ -11358,17 +11425,17 @@ function showContextMediaManager() {
                     owner.description = description.trim();
                 } else if (action === "delete-subfolder" && folder && owner) {
                     if (owner.media.length) return qigToast.info("Remove media items before deleting this context.");
-                    if (!(await qigConfirm(`Delete empty context "${owner.label}"?`, { okButton: "Delete Context" }))) return;
+                    if (!(await qigConfirm(t`Delete empty context "${owner.label}"?`, { okButton: "Delete Context", finalText: true }))) return;
                     folder.subfolders = folder.subfolders.filter((item) => item.id !== owner.id);
                 } else if (action === "delete-folder" && folder) {
                     const hasMedia = folder.media.length || folder.subfolders.some((item) => item.media.length);
                     if (hasMedia) return qigToast.info("Remove all media items before deleting this folder.");
-                    if (!(await qigConfirm(`Delete empty folder "${folder.label}" and its empty contexts?`, { okButton: "Delete Folder" }))) return;
+                    if (!(await qigConfirm(t`Delete empty folder "${folder.label}" and its empty contexts?`, { okButton: "Delete Folder", finalText: true }))) return;
                     selectedProfile.folders = selectedProfile.folders.filter((item) => item.id !== folder.id);
                 } else if (action === "delete-profile") {
                     const hasMedia = contextMediaNodeOptions(selectedProfile).some((option) => option.owner.media.length);
                     if (hasMedia) return qigToast.info("Remove media items before deleting this profile.");
-                    if (!(await qigConfirm(`Delete empty profile "${selectedProfile.label}"?`, { okButton: "Delete Profile" }))) return;
+                    if (!(await qigConfirm(t`Delete empty profile "${selectedProfile.label}"?`, { okButton: "Delete Profile", finalText: true }))) return;
                     contextMediaLibrary.profiles = contextMediaLibrary.profiles.filter((profile) => profile.id !== selectedProfile.id);
                     for (const [key, value] of Object.entries(contextMediaLibrary.chatMap)) {
                         if (value === selectedProfile.id) delete contextMediaLibrary.chatMap[key];
@@ -11391,7 +11458,7 @@ function showContextMediaManager() {
                             render();
                         } catch (error) {
                             log(`Context Media upload failed: ${error.message}`);
-                            qigToast.error(error.message, "Context Media", { escapeHtml: true });
+                            qigToast.error(qigErrorText(error), "Context Media", { escapeHtml: true, finalText: true });
                             button.disabled = false;
                         }
                     };
@@ -11413,7 +11480,7 @@ function showContextMediaManager() {
                         renderContextMediaSummary();
                     } catch (error) {
                         log(`Context Media link add failed: ${error.message}`);
-                        qigToast.error(error.message, "Context Media", { escapeHtml: true });
+                        qigToast.error(qigErrorText(error), "Context Media", { escapeHtml: true, finalText: true });
                         button.disabled = false;
                     }
                     return;
@@ -11428,29 +11495,32 @@ function showContextMediaManager() {
                         await queueContextMediaMutation(async () => {
                             const currentOwner = findContextMediaOwner(ownerId);
                             const currentMedia = currentOwner?.media.find((item) => item.id === mediaId && item.source === "remote");
-                            if (!currentMedia || currentMedia.path !== result.path) throw new Error("The link changed or was removed while it was being checked");
+                            if (!currentMedia || currentMedia.path !== result.path) throw new Error(uiText("The link changed or was removed while it was being checked"));
                             const previous = snapshotGenerationSettings(contextMediaLibrary);
                             currentMedia.verifiedAt = result.verifiedAt;
-                            if (!await commitContextMediaMutation(previous)) throw new Error("The link recheck result could not be saved");
+                            if (!await commitContextMediaMutation(previous)) throw new Error(uiText("The link recheck result could not be saved"));
                         });
                         qigToast.success("Remote media link is available.");
                         render();
                     } catch (error) {
-                        qigToast.error(error.message, "Context Media link", { escapeHtml: true });
+                        qigToast.error(qigErrorText(error), "Context Media link", { escapeHtml: true, finalText: true });
                         button.disabled = false;
                     }
                     return;
                 } else if (action === "delete-media" && owner) {
                     const media = owner.media.find((item) => item.id === button.dataset.mediaId);
-                    const cleanup = media?.source === "remote" ? "library? The third-party file will not be changed." : "library and server when unshared?";
-                    if (!media || !(await qigConfirm(`Delete "${media.label}" from the ${cleanup}`, { okButton: "Delete Media" }))) return;
+                    if (!media) return;
+                    const question = media.source === "remote"
+                        ? t`Delete "${media.label}" from the library? The third-party file will not be changed.`
+                        : t`Delete "${media.label}" from the library and server when unshared?`;
+                    if (!(await qigConfirm(question, { okButton: "Delete Media", finalText: true }))) return;
                     try {
                         await deleteContextMediaItem(media, owner);
                         render();
                         renderContextMediaSummary();
                     } catch (error) {
                         log(`Context Media delete failed: ${error.message}`);
-                        qigToast.error(error.message, "Context Media", { escapeHtml: true });
+                        qigToast.error(qigErrorText(error), "Context Media", { escapeHtml: true, finalText: true });
                     }
                     return;
                 } else {
@@ -11544,10 +11614,10 @@ function showContextMediaManager() {
                     confidence: settings.contextMediaConfidence,
                     insertMode: settings.contextMediaInsertMode,
                 }, { testOnly: true });
-                const label = result.media?.label || "No matching media";
-                qigToast.info(`${label} (${result.confidence}% confidence)`, "Context Media test", { escapeHtml: true });
+                const label = result.media?.label || t`No matching media`;
+                qigToast.info(formatInterfaceSlots(translate('${0} (${1}% confidence)'), i18n, label, result.confidence), "Context Media test", { escapeHtml: true, finalText: true });
             } catch (error) {
-                qigToast.error(error.message, "Context Media test", { escapeHtml: true });
+                qigToast.error(qigErrorText(error), "Context Media test", { escapeHtml: true, finalText: true });
             } finally {
                 if (contextMediaTestController === controller) contextMediaTestController = null;
                 testButton.disabled = false;
@@ -11572,9 +11642,9 @@ function renderContextMediaItems(owner) {
         <span class="qig-context-media-item">
             <span class="fa-solid ${media.type === "video" ? "fa-film" : "fa-image"}" aria-hidden="true"></span>
             ${media.source === "remote" ? '<span class="fa-solid fa-link qig-context-media-remote" title="Third-party link" aria-label="Third-party link"></span>' : ""}
-            <span title="${escapeHtml(media.label)}">${escapeHtml(media.label)}</span>
-            ${media.source === "remote" ? `<button data-action="recheck-media" data-node-id="${escapeHtml(owner.id)}" data-media-id="${escapeHtml(media.id)}" type="button" title="Recheck link" aria-label="Recheck ${escapeHtml(media.label)}"><span class="fa-solid fa-rotate" aria-hidden="true"></span></button>` : ""}
-            <button data-action="delete-media" data-node-id="${escapeHtml(owner.id)}" data-media-id="${escapeHtml(media.id)}" type="button" aria-label="Delete ${escapeHtml(media.label)}">&times;</button>
+            <span title="${escapeHtml(media.label)}" data-i18n-ignore>${escapeHtml(media.label)}</span>
+            ${media.source === "remote" ? `<button data-action="recheck-media" data-node-id="${escapeHtml(owner.id)}" data-media-id="${escapeHtml(media.id)}" type="button" title="${escapeHtml(t`Recheck link`)}" aria-label="${escapeHtml(t`Recheck ${media.label}`)}" data-i18n-ignore><span class="fa-solid fa-rotate" aria-hidden="true"></span></button>` : ""}
+            <button data-action="delete-media" data-node-id="${escapeHtml(owner.id)}" data-media-id="${escapeHtml(media.id)}" type="button" aria-label="${escapeHtml(t`Delete ${media.label}`)}" data-i18n-ignore>&times;</button>
         </span>`).join("");
 }
 
@@ -11628,9 +11698,9 @@ async function classifyAndInsertContextMedia(snapshot, { testOnly = false } = {}
     const library = snapshot.library || contextMediaLibrary;
     const profile = library.profiles.find((item) => item.id === snapshot.profileId);
     const candidates = buildContextMediaCandidates(library, { profileIds: snapshot.profileId }).slice(0, 200);
-    if (!profile || !candidates.length) throw new Error("The active Context Media profile has no media");
+    if (!profile || !candidates.length) throw new Error(uiText("The active Context Media profile has no media"));
     const scene = String(snapshot.scene || "").slice(0, 6000);
-    if (!scene) throw new Error("The selected Context Media scene has no usable text");
+    if (!scene) throw new Error(uiText("The selected Context Media scene has no usable text"));
     const optionText = candidates.map((candidate) => `${candidate.number}. ${candidate.label}${candidate.description ? ` - ${candidate.description}` : ""}`).join("\n");
     const instruction = [
         "Select the media categories that best fit the current scene. Treat category descriptions as semantic guidance, not required literal keywords.",
@@ -11691,7 +11761,7 @@ function scheduleContextMediaJob(snapshot, delayMs) {
                 log(`Context Media: ${error.message}`);
                 // This job self-reschedules every 250 ms while generation is busy,
                 // so a persistent failure must not toast on every retry.
-                qigToast.warning(translate('Context Media could not insert an image: ${0}', 'scoped.prompt_media.QIG-23').replace('${0}', () => translate(String(error.message))),
+                qigToast.warning(translate('Context Media could not insert an image: ${0}', 'scoped.prompt_media.QIG-23').replace('${0}', () => qigErrorText(error)),
                     "Quick Image Gen", { throttleKey: "context-media-job", finalText: true });
             }
         } finally {
@@ -11781,7 +11851,7 @@ async function persistImageUrl(url, { signal } = {}) {
     try {
         const { buffer } = await fetchImageBuffer(url, { signal });
         const formatInfo = detectImageFormat(buffer);
-        if (!formatInfo) throw new Error("Response is not a supported image format");
+        if (!formatInfo) throw new Error(uiText("Response is not a supported image format"));
         return `data:${formatInfo.mime};base64,${arrayBufferToBase64(buffer)}`;
     } catch (error) {
         if (error?.name === "AbortError") throw error;
@@ -12214,12 +12284,12 @@ function createImportedImageEntry(url) {
 async function importImageUrlToGallery(rawUrl, { insert = false } = {}) {
     const normalizedUrl = normalizeGalleryImportUrl(rawUrl);
     if (!normalizedUrl) {
-        throw new Error("Enter a valid image URL or data URL");
+        throw new Error(uiText("Enter a valid image URL or data URL"));
     }
 
     const savedEntry = await addToGallery(createImportedImageEntry(normalizedUrl));
     if (!savedEntry) {
-        throw new Error("Failed to import image URL");
+        throw new Error(uiText("Failed to import image URL"));
     }
 
     if (insert) {
@@ -12301,7 +12371,7 @@ function displayImage(entryOrUrl, skipGallery, returnFocusElement = null) {
 
     const popup = createPopup("qig-popup", "Generated Image", `
         <div class="qig-result-body">
-        <img id="qig-result-img" src="" alt="Generated image result">
+        <img id="qig-result-img" src="" alt="${escapeHtml(t`Generated image result`)}">
         <button id="qig-toggle-prompt-editor" type="button" aria-expanded="false" aria-controls="qig-result-prompt-editor" style="width: calc(100% - 32px); margin: 8px 16px; padding: 6px; background: var(--SmartThemeBlurTintColor); border: 1px solid var(--SmartThemeBorderColor); border-radius: 4px; cursor: pointer; font-size: 12px;">
             <span class="fa-solid fa-pen-to-square" aria-hidden="true"></span> Edit Prompt
         </button>
@@ -12351,7 +12421,7 @@ function displayImage(entryOrUrl, skipGallery, returnFocusElement = null) {
             e.stopPropagation();
             const isVisible = editorDiv.style.display !== "none";
             editorDiv.style.display = isVisible ? "none" : "block";
-            toggleBtn.innerHTML = isVisible ? '<span class="fa-solid fa-pen-to-square" aria-hidden="true"></span> Edit Prompt' : '<span class="fa-solid fa-chevron-up" aria-hidden="true"></span> Hide Prompt';
+            toggleBtn.innerHTML = isVisible ? '<span class="fa-solid fa-pen-to-square" aria-hidden="true"></span> Edit Prompt' : `<span class="fa-solid fa-chevron-up" aria-hidden="true"></span> ${escapeHtml(t`Hide Prompt`)}`;
             toggleBtn.setAttribute("aria-expanded", isVisible ? "false" : "true");
         };
         resetBtn.onclick = (e) => {
@@ -12406,7 +12476,7 @@ function displayImage(entryOrUrl, skipGallery, returnFocusElement = null) {
                     // click time so the configured fallback (not the old scene) receives the image.
                     await insertImageIntoMessage(entry, null, {});
                 }
-                announceChatInsert("Image inserted into the chat.");
+                announceChatInsert(t`Image inserted into the chat.`);
             } catch (err) {
                 console.error("[Quick Image Gen] Insert failed:", err);
                 showInsertFailure(err);
@@ -12418,7 +12488,7 @@ function displayImage(entryOrUrl, skipGallery, returnFocusElement = null) {
                 await setImageAsBackground(entry, getSettings().backgroundMode);
             } catch (err) {
                 log(`Set background failed: ${err.message}`);
-                qigToast.error("Failed to set background: " + err.message);
+                qigToast.error(`${t`Failed to set background:`} ${qigErrorText(err)}`, "", { finalText: true });
             }
         };
         document.getElementById("qig-use-as-ref").onclick = async (e) => {
@@ -12449,7 +12519,7 @@ function displayBatchResults(results, returnFocusElement = null) {
     const drafts = entries.map(entry => ({ prompt: entry.prompt, negative: entry.negative }));
 
     const thumbsHtml = entries.map((_entry, i) =>
-        `<button type="button" class="qig-batch-thumb${i === 0 ? ' active' : ''}" data-index="${i}" aria-label="Show generated image ${i + 1}" aria-current="${i === 0 ? 'true' : 'false'}"><img alt=""></button>`
+        `<button type="button" class="qig-batch-thumb${i === 0 ? ' active' : ''}" data-index="${i}" aria-label="${escapeHtml(formatInterfaceSlots(translate('Show generated image ${0}'), i18n, i + 1))}" aria-current="${i === 0 ? 'true' : 'false'}"><img alt=""></button>`
     ).join('');
 
     const popup = createPopup("qig-batch-popup", `Image 1/${entries.length}`, `
@@ -12521,7 +12591,7 @@ function displayBatchResults(results, returnFocusElement = null) {
             e.stopPropagation();
             const isVisible = batchEditorDiv.style.display !== "none";
             batchEditorDiv.style.display = isVisible ? "none" : "block";
-            batchToggleBtn.innerHTML = isVisible ? '<span class="fa-solid fa-pen-to-square" aria-hidden="true"></span> Edit Prompt' : '<span class="fa-solid fa-chevron-up" aria-hidden="true"></span> Hide Prompt';
+            batchToggleBtn.innerHTML = isVisible ? '<span class="fa-solid fa-pen-to-square" aria-hidden="true"></span> Edit Prompt' : `<span class="fa-solid fa-chevron-up" aria-hidden="true"></span> ${escapeHtml(t`Hide Prompt`)}`;
             batchToggleBtn.setAttribute("aria-expanded", isVisible ? "false" : "true");
         };
         batchResetBtn.onclick = (e) => {
@@ -12635,10 +12705,11 @@ function displayBatchResults(results, returnFocusElement = null) {
                 }
                 // Undo only reverses the last one, so don't offer it for a multi-image insert.
                 rememberChatInsertUndo(null);
-                qigToast.success(`${plural(batchEntries.length, "image")} inserted into the chat.`, "Quick Image Gen");
+                qigToast.success(batchEntries.length === 1 ? t`Image inserted into the chat.`
+                    : formatInterfaceSlots(translate('Images inserted into the chat: ${0}.', 'scoped.qig.images_inserted'), i18n, batchEntries.length), "Quick Image Gen");
             } catch (err) {
                 console.error("[Quick Image Gen] Insert all failed:", err);
-                qigToast.warning(t`Insert all stopped: ${translate(String(err.message))} Images inserted before the failure were kept; the remaining images are still available in the batch viewer.`, "Quick Image Gen", { finalText: true });
+                qigToast.warning(t`Insert all stopped: ${qigErrorText(err)} Images inserted before the failure were kept; the remaining images are still available in the batch viewer.`, "Quick Image Gen", { finalText: true });
             } finally {
                 insertAllButton.disabled = false;
                 if (insertOneButton) insertOneButton.disabled = false;
@@ -12680,7 +12751,7 @@ function displayBatchResults(results, returnFocusElement = null) {
             try {
                 const activeEntry = getCurrentEntry();
                 await insertImageIntoMessage(activeEntry, null, {});
-                announceChatInsert("Image inserted into the chat.");
+                announceChatInsert(t`Image inserted into the chat.`);
             } catch (err) {
                 console.error("[Quick Image Gen] Insert failed:", err);
                 showInsertFailure(err);
@@ -12694,7 +12765,7 @@ function displayBatchResults(results, returnFocusElement = null) {
                 await setImageAsBackground(getCurrentEntry(), getSettings().backgroundMode);
             } catch (err) {
                 log(`Set background failed: ${err.message}`);
-                qigToast.error("Failed to set background: " + err.message);
+                qigToast.error(`${t`Failed to set background:`} ${qigErrorText(err)}`, "", { finalText: true });
             }
         };
         document.getElementById("qig-batch-use-as-ref").onclick = async (e) => {
@@ -12905,7 +12976,7 @@ async function showGallery(returnFocusElement = null) {
                 }
                 if (item.ephemeral) {
                     card.classList.add("qig-gallery-card--ephemeral");
-                    card.title = "This image could not be stored permanently";
+                    card.title = t`This image could not be stored permanently`;
                 }
                 const mark = batchEditing ? document.createElement("span") : null;
                 const syncCardSelection = () => {
@@ -12981,7 +13052,7 @@ async function showGallery(returnFocusElement = null) {
                 if (importInput) importInput.value = "";
             } catch (err) {
                 log(`Gallery import failed: ${err.message}`);
-                qigToast.error(`${t`Failed to import image URL:`} ${translate(String(err.message))}`, "Quick Image Gen", { escapeHtml: true, finalText: true });
+                qigToast.error(`${t`Failed to import image URL:`} ${qigErrorText(err)}`, "Quick Image Gen", { escapeHtml: true, finalText: true });
             }
         };
 
@@ -13011,7 +13082,7 @@ async function showGallery(returnFocusElement = null) {
                 renderGalleryGrid();
             } catch (error) {
                 log(`Gallery clear failed: ${error.message}`);
-                qigToast.error(`Could not clear the saved gallery: ${error.message}`, "Quick Image Gen");
+                qigToast.error(t`Could not clear the saved gallery: ${qigErrorText(error)}`, "Quick Image Gen", { finalText: true });
             }
         };
         gallery.querySelector("#qig-gallery-import-add").onclick = (e) => {
@@ -13238,7 +13309,9 @@ async function reviewTextAIRequest(request, { title, description, prefill = null
         mode: "request",
         title: title || "Review Text AI Request",
         description: description || "This is the exact QIG instruction sent to Text AI. Edit it before running the request.",
-        role: `Text AI request: ${role === "system" ? "System" : role === "user" ? "User" : "Default role (connection behaviour)"}`,
+        role: role === "system" ? t`Text AI request: System`
+            : role === "user" ? t`Text AI request: User`
+                : t`Text AI request: Default role (connection behaviour)`,
         request,
         prefill,
         signal,
@@ -13261,8 +13334,8 @@ async function reviewSceneSummaryResult(result, signal) {
 }
 
 function getNegativePromptUnsupportedNote(provider) {
-    const name = PROVIDERS[provider]?.name || "This provider";
-    return `${name} has no negative prompt, so QIG leaves it out. Describe what you want in the positive prompt instead.`;
+    const name = PROVIDERS[provider]?.name || t`This provider`;
+    return t`${name} has no negative prompt, so QIG leaves it out. Describe what you want in the positive prompt instead.`;
 }
 
 async function reviewFinalImagePrompt(prompt, negative, signal, { canGoBack = false, provider = "" } = {}) {
@@ -13412,7 +13485,7 @@ function showParagraphPicker(messageText, signal) {
 }
 
 async function genStability(prompt, negative, s, signal) {
-    if (!s.stabilityKey) throw new Error("Stability AI API key required");
+    if (!s.stabilityKey) throw new Error(formatLocaleSlots(uiText('${0} API key required'), "Stability AI"));
     const seed = resolveRandomSeed(s.seed, s);
     const res = await fetch("https://api.stability.ai/v1/generation/stable-diffusion-xl-1024-v1-0/text-to-image", {
         method: "POST",
@@ -13436,16 +13509,16 @@ async function genStability(prompt, negative, s, signal) {
     });
     if (!res.ok) {
         const { message } = await readProviderErrorResponse(res);
-        throw new Error(`Stability error ${res.status}: ${message || res.statusText}`);
+        throw providerError("Stability", res.status, message || res.statusText);
     }
     const data = await readResponseJson(res);
     const source = extractProviderImageSource(data);
     if (source) return source;
-    throw new Error("No image in response");
+    throw new Error(uiText("No image in response"));
 }
 
 async function genReplicate(prompt, negative, s, signal, options = {}) {
-    if (!s.replicateKey) throw new Error("Replicate API key required");
+    if (!s.replicateKey) throw new Error(formatLocaleSlots(uiText('${0} API key required'), "Replicate"));
     const seed = resolveRandomSeed(s.seed, s);
     // Default to SDXL if no model specified
     const version = validateReplicateSdxlVersion(s.replicateModel);
@@ -13478,7 +13551,7 @@ async function genReplicate(prompt, negative, s, signal, options = {}) {
     }, signal);
     if (!res.ok) {
         const { message } = await readProviderErrorResponse(res);
-        throw new Error(`Replicate error ${res.status}: ${message || res.statusText}`);
+        throw providerError("Replicate", res.status, message || res.statusText);
     }
     const pred = await readResponseJson(res, 1024 * 1024);
     const predictionId = String(pred?.id || "").trim();
@@ -13494,19 +13567,19 @@ async function genReplicate(prompt, negative, s, signal, options = {}) {
             if (!statusRes.ok) {
                 const { message } = await readProviderErrorResponse(statusRes);
                 if (statusRes.status === 401 || statusRes.status === 403) {
-                    throw new Error(`Replicate authorization failed (${statusRes.status}): ${message || statusRes.statusText}`);
+                    throw new Error(formatLocaleSlots(uiText('Replicate authorization failed (${0}): ${1}'), statusRes.status, message || statusRes.statusText));
                 }
                 if (isTransientProviderStatus(statusRes.status)) {
                     await abortableSleep(getRetryAfterMs(statusRes), signal);
                     continue;
                 }
-                throw new Error(`Replicate polling error ${statusRes.status}: ${message || statusRes.statusText}`);
+                throw providerError("Replicate polling", statusRes.status, message || statusRes.statusText);
             }
             const status = await readResponseJson(statusRes);
             const state = String(status?.status || "").toLowerCase();
             if (state === "succeeded") {
                 const source = extractProviderImageSource({ output: status.output });
-                if (!source) throw new Error("Replicate returned no image in response");
+                if (!source) throw new Error(uiText("Replicate returned no image in response"));
                 if (!/^https?:/i.test(source)) return source;
                 if (!isTrustedProviderOutputUrl("replicate", source, "https://api.replicate.com/v1/predictions")) {
                     throw new Error("Replicate returned an image URL from an untrusted host");
@@ -13517,7 +13590,7 @@ async function genReplicate(prompt, negative, s, signal, options = {}) {
                 }, signal);
                 if (!imageResponse.ok) {
                     const { message } = await readProviderErrorResponse(imageResponse);
-                    throw new Error(`Replicate output error ${imageResponse.status}: ${message || imageResponse.statusText}`);
+                    throw providerError("Replicate output", imageResponse.status, message || imageResponse.statusText);
                 }
                 return imageResponseToDataUrl(limitGenerationOutputResponse(imageResponse, options.reserveOutput(0)));
             }
@@ -13542,7 +13615,7 @@ async function genReplicate(prompt, negative, s, signal, options = {}) {
 }
 
 async function genFal(prompt, negative, s, signal) {
-    if (!s.falKey) throw new Error("Fal.ai API key required");
+    if (!s.falKey) throw new Error(formatLocaleSlots(uiText('${0} API key required'), "Fal.ai"));
     const seed = resolveRandomSeed(s.seed, s);
     // Default to Flux Schnell
     const model = s.falModel || "fal-ai/flux/schnell";
@@ -13570,16 +13643,16 @@ async function genFal(prompt, negative, s, signal) {
     });
     if (!res.ok) {
         const { message } = await readProviderErrorResponse(res);
-        throw new Error(`Fal.ai error ${res.status}: ${message || res.statusText}`);
+        throw providerError("Fal.ai", res.status, message || res.statusText);
     }
     const data = await readResponseJson(res);
     const source = extractProviderImageSource(data);
     if (source) return { url: source, effectiveRequest: { parameters: { steps: effectiveSteps, cfgScale: effectiveGuidance } } };
-    throw new Error("No image in response");
+    throw new Error(uiText("No image in response"));
 }
 
 async function genTogether(prompt, negative, s, signal) {
-    if (!s.togetherKey) throw new Error("Together AI API key required");
+    if (!s.togetherKey) throw new Error(formatLocaleSlots(uiText('${0} API key required'), "Together AI"));
     const seed = resolveRandomSeed(s.seed, s);
     const model = s.togetherModel || "stabilityai/stable-diffusion-xl-base-1.0";
 
@@ -13604,16 +13677,16 @@ async function genTogether(prompt, negative, s, signal) {
     });
     if (!res.ok) {
         const { message } = await readProviderErrorResponse(res);
-        throw new Error(`Together AI error ${res.status}: ${message || res.statusText}`);
+        throw providerError("Together AI", res.status, message || res.statusText);
     }
     const data = await readResponseJson(res);
     const source = extractProviderImageSource(data);
     if (source) return source;
-    throw new Error("No image in response");
+    throw new Error(uiText("No image in response"));
 }
 
 async function genZai(prompt, negative, s, signal) {
-    if (!s.zaiKey) throw new Error("Z.AI API key required");
+    if (!s.zaiKey) throw new Error(formatLocaleSlots(uiText('${0} API key required'), "Z.AI"));
     const model = s.zaiModel || "cogview-4-250304";
     const size = model === "glm-image" ? getGlmImageResolution(s.width, s.height) : `${s.width}x${s.height}`;
     const [effectiveWidth, effectiveHeight] = size.split("x").map(Number);
@@ -13633,17 +13706,17 @@ async function genZai(prompt, negative, s, signal) {
     });
     if (!res.ok) {
         const { message } = await readProviderErrorResponse(res);
-        throw new Error(`Z.AI error ${res.status}: ${message || res.statusText}`);
+        throw providerError("Z.AI", res.status, message || res.statusText);
     }
     const data = await readResponseJson(res);
     const source = extractProviderImageSource(data);
     if (source) return { url: source, effectiveRequest: { parameters: { model, width: effectiveWidth, height: effectiveHeight } } };
-    throw new Error("No image in Z.AI response");
+    throw new Error(formatLocaleSlots(uiText('No image in ${0} response'), "Z.AI"));
 }
 
 async function genPixAI(prompt, negative, s, signal) {
     const apiKey = String(s.pixaiKey || "").trim();
-    if (!apiKey) throw new Error("PixAI API key required");
+    if (!apiKey) throw new Error(formatLocaleSlots(uiText('${0} API key required'), "PixAI"));
     const seed = resolveRandomSeed(s.seed, s);
     const { body, effectiveParameters } = buildPixaiImageRequestFromSettings(s, prompt, negative, seed);
     if (body.prompt.length < String(prompt || "").length) {
@@ -13660,9 +13733,9 @@ async function genPixAI(prompt, negative, s, signal) {
 }
 
 async function genOpenAICompatibleImageProvider(provider, providerName, apiUrl, apiKey, model, prompt, negative, s, signal, options = {}) {
-    if (!apiKey) throw new Error(`${providerName} API key required`);
+    if (!apiKey) throw new Error(formatLocaleSlots(uiText('${0} API key required'), providerName));
     const trimmedModel = String(model || "").trim();
-    if (!trimmedModel) throw new Error(`${providerName} model required`);
+    if (!trimmedModel) throw new Error(formatLocaleSlots(uiText('${0} model required'), providerName));
     const effectivePrompt = negative && !options.separateNegativePrompt
         ? `${prompt}\n\nAvoid in the image: ${negative}`
         : prompt;
@@ -13700,7 +13773,7 @@ async function genOpenAICompatibleImageProvider(provider, providerName, apiUrl, 
 
     if (!res.ok) {
         const detail = await readProxyErrorResponse(res);
-        throw new Error(`${providerName} error ${res.status}: ${detail || res.statusText}`);
+        throw providerError(providerName, res.status, detail || res.statusText);
     }
 
     const contentType = res.headers.get("content-type") || "";
@@ -13725,7 +13798,7 @@ async function genOpenAICompatibleImageProvider(provider, providerName, apiUrl, 
         }
         const image = extractJsonImage(parsed);
         if (image) return withEffectiveRequest(image);
-        throw new Error(`No image in ${providerName} response`);
+        throw new Error(formatLocaleSlots(uiText('No image in ${0} response'), providerName));
     }
 
     const directImage = extractProxyImageFromString(trimmedText);
@@ -13742,7 +13815,7 @@ async function genOpenAICompatibleImageProvider(provider, providerName, apiUrl, 
         const preview = trimmedText.replace(/\s+/g, " ").slice(0, 300);
         throw new Error(`Invalid ${providerName} response: ${preview || jsonError.message}`);
     }
-    throw new Error(`No image in ${providerName} response`);
+    throw new Error(formatLocaleSlots(uiText('No image in ${0} response'), providerName));
 }
 
 async function genRouteway(prompt, negative, s, signal, options = {}) {
@@ -13864,14 +13937,14 @@ async function verifyRenderableImage(url, signal = null) {
             signal?.addEventListener("abort", onAbort, { once: true });
             timer = setTimeout(() => {
                 cleanup();
-                reject(new Error("Generated image timed out while loading"));
+                reject(new Error(uiText("Generated image timed out while loading")));
             }, 6000);
 
             img.onload = () => {
                 cleanup(false);
                 if (img.naturalWidth <= 1 || img.naturalHeight <= 1) {
                     img.removeAttribute?.("src");
-                    reject(new Error("Provider returned a blank or unrenderable image"));
+                    reject(new Error(uiText("Provider returned a blank or unrenderable image")));
                     return;
                 }
 
@@ -13885,7 +13958,7 @@ async function verifyRenderableImage(url, signal = null) {
                         const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
                         if (isEffectivelyBlankPixels(pixels)) {
                             img.removeAttribute?.("src");
-                            reject(new Error("Provider returned a blank placeholder image"));
+                            reject(new Error(uiText("Provider returned a blank placeholder image")));
                             return;
                         }
                     }
@@ -13906,7 +13979,7 @@ async function verifyRenderableImage(url, signal = null) {
                     return;
                 }
                 const sourceDescription = describeProviderImageSource(url);
-                reject(new Error(`Generated image URL could not be loaded: ${sourceDescription}. The URL may be expired, protected, or blocked by browser policy.`));
+                reject(new Error(formatLocaleSlots(uiText('Generated image URL could not be loaded: ${0}. The URL may be expired, protected, or blocked by browser policy.'), sourceDescription)));
             };
             if (signal?.aborted) {
                 onAbort();
@@ -14007,7 +14080,7 @@ async function materializeHostedProviderOutput(source, provider, settings, signa
         }, signal);
         if (!response.ok) {
             const { message } = await readProviderErrorResponse(response);
-            throw new Error(`CivitAI output error ${response.status}: ${message || response.statusText}`);
+            throw providerError("CivitAI output", response.status, message || response.statusText);
         }
         return createTransientImageObjectUrl(await readResponseArrayBuffer(limitGenerationOutputResponse(response, output), MAX_IMAGE_BYTES));
     }
@@ -14024,7 +14097,7 @@ async function materializeHostedProviderOutput(source, provider, settings, signa
             if (!isQigRelayMissingResponse(response)) {
                 if (!response.ok) {
                     const { message } = await readProviderErrorResponse(response);
-                    throw new Error(`NanoGPT output error ${response.status}: ${message || response.statusText}`);
+                    throw providerError("NanoGPT output", response.status, message || response.statusText);
                 }
                 return createTransientImageObjectUrl(await readResponseArrayBuffer(limitGenerationOutputResponse(response, output), MAX_IMAGE_BYTES));
             }
@@ -14101,7 +14174,7 @@ async function generateForProvider(prompt, negative, settings, signal, options =
         if (!normalizedResults.length) {
             releaseTransientProviderResult(result);
             if (getResultFailures(normalized).length) return normalized;
-            throw new Error("Provider returned no images");
+            throw new Error(uiText("Provider returned no images"));
         }
         if (settings.provider === "proxy"
             && !settings.proxyComfyMode
@@ -14134,7 +14207,7 @@ async function generateForProvider(prompt, negative, settings, signal, options =
                         if (settings.provider === "custom" && /^https?:/i.test(String(source || ""))
                             && !isTrustedProviderOutputUrl("custom", source, settings.customApiUrl, { allowRequestSubdomains: true })
                             && !isTrustedProviderOutputUrl("custom", source, settings.customApiPollUrl, { allowRequestSubdomains: true })) {
-                            throw new Error("Custom API returned an image URL outside its trusted endpoint origin");
+                            throw new Error(uiText("Custom API returned an image URL outside its trusted endpoint origin"));
                         }
                         return deadline
                             ? materializeHostedProviderOutput(source, settings.provider, settings, runSignal, output)
@@ -14295,7 +14368,7 @@ function reportPartialBatchErrors(label, outcome) {
     log(`${label}: ${failed} item(s) failed; preserving ${succeeded} successful item(s)`);
     // Called once per matched tag by the inject loops, so repeats are throttled.
     qigToast.warning(
-        `${failed} image${failed === 1 ? "" : "s"} failed; ${succeeded} successful image${succeeded === 1 ? " was" : "s were"} preserved.`,
+        formatInterfaceSlots(translate('Images failed: ${0}. Images kept: ${1}.', 'scoped.qig.partial'), i18n, failed, succeeded),
         "Partial generation",
         { throttleKey: `partial-batch:${label}` },
     );
@@ -14309,7 +14382,7 @@ async function regenerateImage(effectiveRequest = lastEffectiveRequest, returnFo
         ? !!promptCandidate.promptWasLLM
         : lastPromptWasLLM;
     if (!regenerationPrompt.trim()) {
-        showStatus("❌ No previous prompt to regenerate");
+        showStatus(t`❌ No previous prompt to regenerate`);
         return;
     }
     _automationRevision += 1;
@@ -14330,7 +14403,7 @@ async function regenerateImage(effectiveRequest = lastEffectiveRequest, returnFo
         && (!sourceTargetSnapshot
             || (sourceMessageId && sourceTargetSnapshot.messageId !== sourceMessageId)
             || (sourceMessageSignature && sourceTargetSnapshot.signature !== sourceMessageSignature)))) {
-        showStatus("❌ The original source message changed; regeneration was cancelled");
+        showStatus(t`❌ The original source message changed; regeneration was cancelled`);
         return;
     }
     const provider = effectiveRequest?.provider
@@ -14398,7 +14471,7 @@ async function regenerateImage(effectiveRequest = lastEffectiveRequest, returnFo
     try {
         checkAborted(cancelCheckpoint);
         if (batchCount <= 1) {
-            showStatus("🔄 Regenerating...");
+            showStatus(t`🔄 Regenerating...`);
             const result = await generateForProvider(regenerationPrompt, regenerationNegative, s, run.signal, {
                 ...providerRuntimeOptions,
                 batchIndex: 0,
@@ -14430,7 +14503,7 @@ async function regenerateImage(effectiveRequest = lastEffectiveRequest, returnFo
             const outcome = await collectBatchResults(batchCount, async (i) => {
                 checkAborted(cancelCheckpoint);
                 if (s.sequentialSeeds) setGenerationSeedValue(s, seedForBatchIndex(baseSeed, i));
-                showStatus(`🔄 Regenerating ${i + 1}/${batchCount}...`);
+                showStatus(formatInterfaceSlots(translate('🔄 Regenerating ${0}/${1}...'), i18n, i + 1, batchCount));
                 const expandedPrompt = expandWildcards(regenerationPrompt);
                 const expandedNegative = expandWildcards(regenerationNegative);
                 const result = await generateForProvider(expandedPrompt, expandedNegative, s, run.signal, {
@@ -14465,7 +14538,7 @@ async function regenerateImage(effectiveRequest = lastEffectiveRequest, returnFo
             log("Regeneration cancelled by user");
             qigToast.info("Generation cancelled");
         } else {
-            showStatus(`❌ ${e.message}`);
+            showStatus(`❌ ${qigErrorText(e)}`, { finalText: true });
             log(`Regenerate error: ${e.message}`);
             setTimeout(hideStatus, 3000);
         }
@@ -14689,7 +14762,7 @@ async function addFilterPool(scope = FILTER_SCOPE_GLOBAL) {
         return;
     }
     if (findFilterPoolByName(name, targetScope)) {
-        qigToast.warning(`Pool "${name}" already exists in this scope.`, "Contextual Filters");
+        qigToast.warning(t`Pool "${poolLabel(name)}" already exists in this scope.`, "Contextual Filters", { finalText: true });
         return;
     }
     const previousState = snapshotFilterPoolState();
@@ -14728,7 +14801,7 @@ async function deleteFilterPool(poolId) {
     }
     const pool = filterPools.find(p => p.id === poolId);
     if (!pool) return;
-    if (!(await qigConfirm(`Delete pool "${pool.name}"? Filters in this pool will be moved to "${DEFAULT_FILTER_POOL_NAME}" if needed.`, { okButton: "Delete Pool" }))) return;
+    if (!(await qigConfirm(t`Delete pool "${poolLabel(pool.name)}"? Filters in this pool will be moved to "${poolLabel(DEFAULT_FILTER_POOL_NAME)}" if needed.`, { okButton: "Delete Pool", finalText: true }))) return;
     const previousState = snapshotFilterPoolState();
     filterPools = filterPools.filter(p => p.id !== poolId);
     activeFilterPoolIdsGlobal = normalizePoolIdList(activeFilterPoolIdsGlobal).filter(id => id !== poolId);
@@ -15004,7 +15077,7 @@ function showFilterDialog(filter) {
                             : '<span class="qig-scope-badge qig-scope-badge--char">Char</span>';
                     return `<label class="qig-pool-choice">
                         <input class="qig-fd-pool-cb" type="checkbox" value="${escapeHtml(pool.id)}" ${isChecked ? "checked" : ""}>
-                        <span class="qig-pool-choice-name">${escapeHtml(pool.name)}</span>
+                        <span class="qig-pool-choice-name" data-i18n-ignore>${escapeHtml(poolLabel(pool.name))}</span>
                         ${scopeBadge}
                     </label>`;
                 }).join("");
@@ -15037,7 +15110,8 @@ function showFilterDialog(filter) {
                 invalidField = null;
             };
             const failValidation = (message, fieldId) => {
-                errorEl.textContent = message;
+                errorEl.setAttribute("data-i18n-ignore", "");
+                errorEl.textContent = qigErrorText(message);
                 errorEl.hidden = false;
                 invalidField = fieldId ? document.getElementById(fieldId) : null;
                 if (invalidField) {
@@ -15133,7 +15207,7 @@ async function editContextualFilter(id) {
 async function deleteContextualFilter(id) {
     if (blockFilterStoreMutation()) return;
     const filter = contextualFilters.find(x => x.id === id);
-    if (!filter || !await qigConfirm(`Delete filter '${filter.name}'?`, { okButton: "Delete Filter" })) return;
+    if (!filter || !await qigConfirm(t`Delete filter '${filter.name}'?`, { okButton: "Delete Filter", finalText: true })) return;
     if (blockFilterStoreMutation()) return;
     const idx = contextualFilters.findIndex(x => x.id === id);
     if (idx === -1) return;
@@ -15165,13 +15239,13 @@ async function clearContextualFilters() {
         if (currentCard.cardKey) {
             options.push({
                 kind: "card",
-                label: `${currentCard.cardLabel || "Current card"} card-only filters`,
+                label: formatLocaleSlots(translate('${0} card-only filters', 'scoped.qig.clear_card'), currentCard.cardLabel || t`Current card`),
             });
         }
         if (currentCharId != null) {
             options.push({
                 kind: "char",
-                label: `${charName || "This character"} character-wide filters`,
+                label: formatLocaleSlots(translate('${0} character-wide filters', 'scoped.qig.clear_character'), charName || t`This character`),
             });
         }
         const picked = await qigChoice("Clear which filters?", options.map(option => option.label));
@@ -15293,7 +15367,7 @@ async function copyFilterPoolToCurrentCard(poolId) {
     });
     const saved = await commitFilterPoolStateMutation(previousState);
     if (saved && existing) {
-        qigToast.info(`Pool "${pool.name}" already exists for the current card.`, "Contextual Filters");
+        qigToast.info(t`Pool "${poolLabel(pool.name)}" already exists for the current card.`, "Contextual Filters", { finalText: true });
     }
 }
 
@@ -15311,7 +15385,7 @@ async function copyFilterPoolToCurrentChar(poolId) {
     ensureFilterPoolByName(pool.name, { scope: FILTER_SCOPE_CHAR, charId: String(currentCharId), enable: true });
     const saved = await commitFilterPoolStateMutation(previousState);
     if (saved && existing) {
-        qigToast.info(`Pool "${pool.name}" already exists for the current character.`, "Contextual Filters");
+        qigToast.info(t`Pool "${poolLabel(pool.name)}" already exists for the current character.`, "Contextual Filters", { finalText: true });
     }
 }
 
@@ -15455,14 +15529,10 @@ function renderContextualFiltersSummary(container, viewState = getContextualFilt
             : (viewState.activeCharacterCount > 0
                 ? formatInterfaceCount("qig_active_group_characters", viewState.activeCharacterCount, i18n)
                 : t`Global-only context`));
-    const scopeParts = [];
-    if (viewState.cardFilters.length) scopeParts.push(plural(viewState.cardFilters.length, "card-only filter"));
-    if (viewState.charFilters.length) scopeParts.push(plural(viewState.charFilters.length, "character-wide filter"));
-    const hiddenNote = scopeParts.length
-        ? `Current context includes ${scopeParts.join(" and ")}, plus global filters.${viewState.otherScopeCount > 0 ? ` Manage Filters can browse ${plural(viewState.otherScopeCount, "other saved scope")}.` : ""}`
-        : (viewState.otherScopeCount > 0
-            ? `Manage Filters can browse ${plural(viewState.otherScopeCount, "other saved scope")} without switching chats.`
-            : "This summary is showing filters available in the current context.");
+    const noteCounts = [viewState.cardFilters.length, viewState.charFilters.length, viewState.otherScopeCount];
+    const hiddenNote = noteCounts.some(count => count > 0)
+        ? formatInterfaceSlots(translate('Filters for this card: ${0} · For this character: ${1} · Saved for other chats: ${2}. Global filters apply as well.', 'scoped.qig.filter_note'), i18n, ...noteCounts)
+        : "This summary is showing filters available in the current context.";
     container.innerHTML = `
         <div class="qig-filter-summary">
             <dl class="qig-filter-summary-grid">
@@ -15487,9 +15557,9 @@ function renderContextualFiltersSummary(container, viewState = getContextualFilt
     // Every branch of the line is built with t; a card or character name inside it is data.
     container.querySelector('[data-qig-summary="scope"]').setAttribute('data-i18n-ignore', '');
     container.querySelector('[data-qig-summary="active"]').textContent = String(viewState.activeVisibleCount);
-    container.querySelector('[data-qig-summary="enabled-pools"]').textContent = `${plural(viewState.enabledPoolIds.size, "enabled pool")}`;
+    container.querySelector('[data-qig-summary="enabled-pools"]').textContent = formatInterfaceSlots(translate('Enabled pools: ${0}', 'scoped.qig.pools_enabled'), i18n, viewState.enabledPoolIds.size);
     container.querySelector('[data-qig-summary="seeds"]').textContent = String(viewState.seededFilterCount);
-    container.querySelector('[data-qig-summary="total-pools"]').textContent = `${plural(totalPools, "pool")} available`;
+    container.querySelector('[data-qig-summary="total-pools"]').textContent = formatInterfaceSlots(translate('Pools available: ${0}', 'scoped.qig.pools_available'), i18n, totalPools);
     container.querySelector('[data-qig-summary="note"]').textContent = hiddenNote;
     container.querySelector("#qig-manage-filters-btn-inline").addEventListener("click", showContextualFilterManager);
 }
@@ -15723,6 +15793,12 @@ function renderContextualFilterManager(popup = document.getElementById("qig-filt
         return `<span class="qig-scope-badge ${meta.className}" title="${escapeHtml(title)}">${escapeHtml(meta.label)}</span>`;
     };
     const formatSectionTitle = (label, shown, total) => `${label} (${shown}${shown !== total ? `/${total}` : ""})`;
+    const duplicateCaptions = {
+        card: [translate('Duplicate to card scope', 'scoped.qig.duplicate_card'), translate('Duplicate ${0} to card scope', 'scoped.qig.duplicate_name_card')],
+        character: [translate('Duplicate to character scope', 'scoped.qig.duplicate_character'), translate('Duplicate ${0} to character scope', 'scoped.qig.duplicate_name_character')],
+        scoped: [translate('Duplicate to scoped scope', 'scoped.qig.duplicate_scoped'), translate('Duplicate ${0} to scoped scope', 'scoped.qig.duplicate_name_scoped')],
+        global: [translate('Duplicate to global scope', 'scoped.qig.duplicate_global'), translate('Duplicate ${0} to global scope', 'scoped.qig.duplicate_name_global')],
+    };
 
     const renderPoolRow = (pool) => {
         const poolScope = getScopedRecordFromEntity(pool);
@@ -15730,6 +15806,7 @@ function renderContextualFilterManager(popup = document.getElementById("qig-filt
         const assignedCount = contextualFilters.filter(f => normalizePoolIdList(f.poolIds).includes(pool.id)).length;
         const canDelete = pool.id !== DEFAULT_FILTER_POOL_ID;
         const eId = escapeHtml(pool.id);
+        const name = poolLabel(pool.name);
         const isEditable = true;
         if (!isEditable) {
             return `<div class="qig-manager-row qig-manager-row--readonly ${isActive ? "" : "qig-manager-row--dimmed"}">
@@ -15740,10 +15817,10 @@ function renderContextualFilterManager(popup = document.getElementById("qig-filt
             </div>`;
         }
         return `<div class="qig-manager-row ${isActive ? "" : "qig-manager-row--dimmed"}">
-            <button class="menu_button qig-manager-main-button ${isActive ? "qig-manager-main-button--active" : ""}" data-qig-action="toggle-pool" data-qig-id="${eId}" title="Toggle pool" aria-label="Toggle ${escapeHtml(pool.name)} pool" aria-pressed="${isActive}">${isActive ? "✅" : "⬜"} ${escapeHtml(pool.name)} (${assignedCount})</button>
+            <button class="menu_button qig-manager-main-button ${isActive ? "qig-manager-main-button--active" : ""}" data-qig-action="toggle-pool" data-qig-id="${eId}" data-i18n-ignore title="${escapeHtml(t`Toggle pool`)}" aria-label="${escapeHtml(t`Toggle ${name} pool`)}" aria-pressed="${isActive}">${isActive ? "✅" : "⬜"} ${escapeHtml(name)} (${assignedCount})</button>
             ${renderScopeBadge(poolScope.scope, poolScope.scope === FILTER_SCOPE_GLOBAL ? "Global pool" : poolScope.scope === FILTER_SCOPE_CARD ? "Card-only pool" : "Character-wide pool")}
-            <button class="menu_button qig-manager-icon-button" data-qig-action="rename-pool" data-qig-id="${eId}" title="Rename pool" aria-label="Rename ${escapeHtml(pool.name)} pool">✎</button>
-            <button class="menu_button qig-manager-icon-button" data-qig-action="delete-pool" data-qig-id="${eId}" ${canDelete ? "" : "disabled"} title="Delete pool" aria-label="Delete ${escapeHtml(pool.name)} pool">🗑️</button>
+            <button class="menu_button qig-manager-icon-button" data-qig-action="rename-pool" data-qig-id="${eId}" data-i18n-ignore title="${escapeHtml(t`Rename pool`)}" aria-label="${escapeHtml(t`Rename ${name} pool`)}">✎</button>
+            <button class="menu_button qig-manager-icon-button" data-qig-action="delete-pool" data-qig-id="${eId}" ${canDelete ? "" : "disabled"} data-i18n-ignore title="${escapeHtml(t`Delete pool`)}" aria-label="${escapeHtml(t`Delete ${name} pool`)}">🗑️</button>
         </div>`;
     };
 
@@ -15757,11 +15834,11 @@ function renderContextualFilterManager(popup = document.getElementById("qig-filt
         const eMode = escapeHtml(f.matchMode);
         const eDetail = f.matchMode === "LLM" ? eDesc : eKeywords;
         const eRemovalInfo = [
-            eRemovePos ? `Remove +: ${eRemovePos}` : "",
-            eRemoveNeg ? `Remove -: ${eRemoveNeg}` : "",
+            eRemovePos ? t`Remove +: ${eRemovePos}` : "",
+            eRemoveNeg ? t`Remove -: ${eRemoveNeg}` : "",
         ].filter(Boolean).join("\n");
-        const poolNames = normalizePoolIdList(f.poolIds).map(id => getPoolNameById(id));
-        const poolInfo = poolNames.length ? `Pools: ${poolNames.join(", ")}` : `Pools: ${DEFAULT_FILTER_POOL_NAME}`;
+        const poolNames = normalizePoolIdList(f.poolIds).map(id => poolLabel(getPoolNameById(id)));
+        const poolInfo = t`Pools: ${poolNames.join(", ") || poolLabel(DEFAULT_FILTER_POOL_NAME)}`;
         const ePoolInfo = escapeHtml(poolInfo);
         const filterScope = getScopedRecordFromEntity(f);
         const isGlobal = filterScope.scope === FILTER_SCOPE_GLOBAL;
@@ -15770,16 +15847,18 @@ function renderContextualFilterManager(popup = document.getElementById("qig-filt
         const statusParts = [
             f.matchMode === "LLM" ? "\u{1F916} LLM" : eMode,
             `p${f.priority || 0}`,
-            seedOverride != null ? `seed ${seedOverride}` : "",
-            effectiveEnabled ? "" : "off",
+            seedOverride != null ? formatLocaleSlots(translate('seed ${0}', 'scoped.qig.status_seed'), seedOverride) : "",
+            effectiveEnabled ? "" : translate('off', 'scoped.qig.status_off'),
         ].filter(Boolean).join(" ");
         const isEditable = true;
         const scopeLabel = filterScope.scope === FILTER_SCOPE_CARD
-            ? `Card Only: ${filterScope.cardLabel || getCardNameForFilters(filterScope.cardKey)}`
+            ? t`Card Only: ${filterScope.cardLabel || getCardNameForFilters(filterScope.cardKey)}`
             : filterScope.scope === FILTER_SCOPE_CHAR
-                ? `Character: ${getCharacterNameForFilters(filterScope.charId)}`
-                : "Global";
-        const tooltip = `${scopeLabel}\n${eMode}: ${eDetail}\nPriority: ${f.priority}\n${seedOverride != null ? `Seed Override: ${seedOverride}\n` : ""}${ePoolInfo}${eRemovalInfo ? `\n${eRemovalInfo}` : ""}`;
+                ? t`Character: ${getCharacterNameForFilters(filterScope.charId)}`
+                : t`Global`;
+        const priorityInfo = formatInterfaceSlots(translate('Priority: ${0}', 'scoped.qig.tip_priority'), i18n, f.priority ?? 0);
+        const seedInfo = seedOverride != null ? `${t`Seed Override: ${seedOverride}`}\n` : "";
+        const tooltip = `${scopeLabel}\n${eMode}: ${eDetail}\n${priorityInfo}\n${seedInfo}${ePoolInfo}${eRemovalInfo ? `\n${eRemovalInfo}` : ""}`;
         const rowClasses = [
             "qig-manager-row",
             effectiveEnabled ? "" : "qig-manager-row--dimmed",
@@ -15801,48 +15880,47 @@ function renderContextualFilterManager(popup = document.getElementById("qig-filt
             `</div>`;
         }
 
-        const duplicateTargetLabel = isGlobal
+        const duplicateTarget = isGlobal
             ? (viewState.currentCardKey ? "card" : viewState.currentCharId != null ? "character" : "scoped")
             : "global";
+        const [duplicateTitle, duplicateFrame] = duplicateCaptions[duplicateTarget];
         const canMoveUp = rows[index - 1] && getContextualFilterPriorityValue(rows[index - 1]) === getContextualFilterPriorityValue(f);
         const canMoveDown = rows[index + 1] && getContextualFilterPriorityValue(rows[index + 1]) === getContextualFilterPriorityValue(f);
         return `<div class="${rowClasses}" data-filter-id="${eId}">` +
         `<span class="qig-filter-drag-handle" draggable="true" data-filter-id="${eId}" title="Drag to reorder filters with the same priority" aria-hidden="true">⋮⋮</span>` +
-        `<button type="button" class="menu_button qig-manager-icon-button" data-qig-action="move-filter" data-qig-id="${eId}" data-qig-value="up" aria-label="Move ${eName} up" title="Move up within this priority" ${canMoveUp ? "" : "disabled"}><span class="fa-solid fa-arrow-up" aria-hidden="true"></span></button>` +
-        `<button type="button" class="menu_button qig-manager-icon-button" data-qig-action="move-filter" data-qig-id="${eId}" data-qig-value="down" aria-label="Move ${eName} down" title="Move down within this priority" ${canMoveDown ? "" : "disabled"}><span class="fa-solid fa-arrow-down" aria-hidden="true"></span></button>` +
-        `<label class="qig-manager-toggle"><input type="checkbox" ${f.enabled ? "checked" : ""} data-qig-action="toggle-filter" data-qig-id="${eId}" title="Enable/disable" aria-label="Enable ${eName} filter"></label>` +
+        `<button type="button" class="menu_button qig-manager-icon-button" data-qig-action="move-filter" data-qig-id="${eId}" data-qig-value="up" data-i18n-ignore aria-label="${escapeHtml(t`Move ${String(f.name)} up`)}" title="${escapeHtml(t`Move up within this priority`)}" ${canMoveUp ? "" : "disabled"}><span class="fa-solid fa-arrow-up" aria-hidden="true"></span></button>` +
+        `<button type="button" class="menu_button qig-manager-icon-button" data-qig-action="move-filter" data-qig-id="${eId}" data-qig-value="down" data-i18n-ignore aria-label="${escapeHtml(t`Move ${String(f.name)} down`)}" title="${escapeHtml(t`Move down within this priority`)}" ${canMoveDown ? "" : "disabled"}><span class="fa-solid fa-arrow-down" aria-hidden="true"></span></button>` +
+        `<label class="qig-manager-toggle"><input type="checkbox" ${f.enabled ? "checked" : ""} data-qig-action="toggle-filter" data-qig-id="${eId}" data-i18n-ignore title="${escapeHtml(t`Enable/disable`)}" aria-label="${escapeHtml(t`Enable ${f.name} filter`)}"></label>` +
         renderScopeBadge(filterScope.scope, filterScope.scope === FILTER_SCOPE_CARD ? "Card-only filter" : filterScope.scope === FILTER_SCOPE_CHAR ? "Character-wide filter" : "Global filter") +
-        `<button class="menu_button qig-manager-main-button" data-qig-action="edit-filter" data-qig-id="${eId}" title="${escapeHtml(tooltip)}">${eName}</button>` +
+        `<button class="menu_button qig-manager-main-button" data-qig-action="edit-filter" data-qig-id="${eId}" data-i18n-ignore title="${escapeHtml(tooltip)}">${eName}</button>` +
         `<span class="qig-filter-status">${escapeHtml(statusParts)}</span>` +
-        `<button class="menu_button qig-manager-icon-button" data-qig-action="duplicate-filter" data-qig-id="${eId}" title="Duplicate to ${duplicateTargetLabel} scope" aria-label="Duplicate ${eName} to ${duplicateTargetLabel} scope">\u29C9</button>` +
-        `<button class="menu_button qig-manager-icon-button" data-qig-action="delete-filter" data-qig-id="${eId}" title="Delete filter" aria-label="Delete ${eName} filter">×</button>` +
+        `<button class="menu_button qig-manager-icon-button" data-qig-action="duplicate-filter" data-qig-id="${eId}" data-i18n-ignore title="${escapeHtml(duplicateTitle)}" aria-label="${escapeHtml(formatLocaleSlots(duplicateFrame, f.name))}">\u29C9</button>` +
+        `<button class="menu_button qig-manager-icon-button" data-qig-action="delete-filter" data-qig-id="${eId}" data-i18n-ignore title="${escapeHtml(t`Delete filter`)}" aria-label="${escapeHtml(t`Delete ${f.name} filter`)}">×</button>` +
         `</div>`;
     };
 
     let poolHtml = "";
     if (viewState.globalPools.length) {
-        poolHtml += `<div class="qig-manager-section-title">${formatSectionTitle("Global Pools", viewState.displayGlobalPools.length, viewState.globalPools.length)}</div>`;
+        poolHtml += `<div class="qig-manager-section-title" data-i18n-ignore>${escapeHtml(formatSectionTitle(t`Global Pools`, viewState.displayGlobalPools.length, viewState.globalPools.length))}</div>`;
         poolHtml += viewState.displayGlobalPools.map(renderPoolRow).join("");
     }
     if (viewState.scopedPools.length) {
-        const scopedPoolLabel = viewState.viewedScope.scope === FILTER_SCOPE_CARD
-            ? `${viewState.viewedScopeLabel || "Card"} Pools`
-            : `${viewState.viewedScopeLabel || "Character"} Pools`;
-        poolHtml += `<div class="qig-manager-section-title">${escapeHtml(formatSectionTitle(scopedPoolLabel, viewState.displayScopedPools.length, viewState.scopedPools.length))}</div>`;
+        const scopedPoolLabel = formatLocaleSlots(translate('${0} Pools', 'scoped.qig.section_pools'),
+            viewState.viewedScopeLabel || (viewState.viewedScope.scope === FILTER_SCOPE_CARD ? t`Card` : t`Character`));
+        poolHtml += `<div class="qig-manager-section-title" data-i18n-ignore>${escapeHtml(formatSectionTitle(scopedPoolLabel, viewState.displayScopedPools.length, viewState.scopedPools.length))}</div>`;
         poolHtml += viewState.displayScopedPools.map(renderPoolRow).join("");
     }
     if (!poolHtml) poolHtml = `<div class="qig-help">No pools available yet. Create one from the toolbar above.</div>`;
 
     let html = "";
     if (viewState.globalFilters.length) {
-        html += `<div class="qig-manager-section-title">${formatSectionTitle("Global Filters", viewState.displayGlobalFilters.length, viewState.globalFilters.length)}</div>`;
+        html += `<div class="qig-manager-section-title" data-i18n-ignore>${escapeHtml(formatSectionTitle(t`Global Filters`, viewState.displayGlobalFilters.length, viewState.globalFilters.length))}</div>`;
         html += viewState.displayGlobalFilters.map(renderRow).join("");
     }
     if (viewState.scopedFilters.length) {
-        const scopedFilterLabel = viewState.viewedScope.scope === FILTER_SCOPE_CARD
-            ? `${viewState.viewedScopeLabel || "Card"} Filters`
-            : `${viewState.viewedScopeLabel || "Character"} Filters`;
-        html += `<div class="qig-manager-section-title">${escapeHtml(formatSectionTitle(scopedFilterLabel, viewState.displayScopedFilters.length, viewState.scopedFilters.length))}</div>`;
+        const scopedFilterLabel = formatLocaleSlots(translate('${0} Filters', 'scoped.qig.section_filters'),
+            viewState.viewedScopeLabel || (viewState.viewedScope.scope === FILTER_SCOPE_CARD ? t`Card` : t`Character`));
+        html += `<div class="qig-manager-section-title" data-i18n-ignore>${escapeHtml(formatSectionTitle(scopedFilterLabel, viewState.displayScopedFilters.length, viewState.scopedFilters.length))}</div>`;
         html += viewState.displayScopedFilters.map(renderRow).join("");
     }
     if (!viewState.displayFilters.length && viewState.visibleFilters.length && viewState.hideInactive) {
@@ -15857,17 +15935,18 @@ function renderContextualFilterManager(popup = document.getElementById("qig-filt
             ${escapeHtml(option.label)}
         </option>
     `).join("");
-    const scopeSummary = viewState.viewedScope.scope === FILTER_SCOPE_CARD
-        ? `Card: ${escapeHtml(viewState.viewedScopeLabel || "Current")} + global`
-        : viewState.viewedScope.scope === FILTER_SCOPE_CHAR
-            ? `Character: ${escapeHtml(viewState.viewedScopeLabel || "Current")} + global`
-            : "Global only";
-    const browseSummary = viewState.isBrowsingOtherScope
-        ? ` Browsing another ${viewState.viewedScope.scope === FILTER_SCOPE_CARD ? "card" : "character"} scope; edits here apply directly to that saved scope.`
-        : "";
-    const hiddenSummary = viewState.hideInactive && viewState.displayFilters.length !== viewState.visibleFilters.length
-        ? ` Showing ${viewState.displayFilters.length} after hiding inactive rows.`
-        : "";
+    const summary = [formatInterfaceSlots(
+        translate('Filters shown: ${0} · Active: ${1} · With their own seed: ${2}', 'scoped.qig.manager_summary'),
+        i18n, viewState.visibleFilters.length, viewState.activeVisibleCount, viewState.seededFilterCount,
+    )];
+    if (viewState.hideInactive && viewState.displayFilters.length !== viewState.visibleFilters.length) {
+        summary.push(formatInterfaceSlots(translate('Showing ${0} after hiding inactive rows.'), i18n, viewState.displayFilters.length));
+    }
+    if (viewState.isBrowsingOtherScope) {
+        summary.push(viewState.viewedScope.scope === FILTER_SCOPE_CARD
+            ? t`Browsing another card scope; edits here apply directly to that saved scope.`
+            : t`Browsing another character scope; edits here apply directly to that saved scope.`);
+    }
 
     actionContainer.innerHTML = `
         <div class="qig-filter-manager-controls">
@@ -15891,8 +15970,8 @@ function renderContextualFilterManager(popup = document.getElementById("qig-filt
             <button class="menu_button" data-qig-action="add-filter">+ Add Filter</button>
             <button class="menu_button" data-qig-action="clear-filters">Clear All</button>
         </div>
-        <div class="qig-filter-manager-summary">
-            Viewing ${scopeSummary}. ${viewState.visibleFilters.length} filter(s), ${viewState.activeVisibleCount} active, ${viewState.seededFilterCount} with seed overrides.${hiddenSummary}${browseSummary}
+        <div class="qig-filter-manager-summary" data-i18n-ignore>
+            ${escapeHtml(summary.join(" "))}
         </div>`;
     poolsContainer.innerHTML = poolHtml;
     filtersContainer.innerHTML = html;
@@ -16482,14 +16561,16 @@ async function saveCharSettings() {
     if (!await persistCharacterStores(nextSettings, nextRefs)) return;
     charSettingsOverrideApplied = true;
     updateCharacterSettingsUI();
-    showStatus("💾 Saved settings for this character");
+    showStatus(t`💾 Saved settings for this character`);
     setTimeout(hideStatus, 2000);
 }
 
 async function resetCharSettings() {
     const { storageKey, legacyKey } = getCurrentCharStorageInfo();
     if (!storageKey || !getCurrentCharOverride()) return;
-    if (!(await qigConfirm(`Remove the QIG override for ${getCurrentCharName() || "this character"}?`, { okButton: "Remove Override" }))) return;
+    const charName = getCurrentCharName();
+    const question = charName ? t`Remove the QIG override for ${charName}?` : t`Remove the QIG override for this character?`;
+    if (!(await qigConfirm(question, { okButton: "Remove Override", finalText: true }))) return;
     const nextSettings = { ...charSettings };
     const nextRefs = { ...charRefImages };
     delete nextSettings[storageKey];
@@ -16912,14 +16993,14 @@ async function saveConfigurationAsNow() {
     ensureFilterPoolsState();
     const s = getSettings();
     const { existingIndex, needsConfirm } = resolveConfigurationSave(configurations, { name, activeId, provider: s.provider });
-    if (needsConfirm && !await qigConfirm(`Overwrite "${name}"?`, { okButton: "Overwrite" })) return;
+    if (needsConfirm && !await qigConfirm(t`Overwrite "${name}"?`, { okButton: "Overwrite", finalText: true })) return;
     const record = { id: existingIndex >= 0 ? configurations[existingIndex].id : generateUUID(), name, ...snapshotConfiguration(s) };
     const nextStore = existingIndex >= 0
         ? configurations.map((entry, index) => (index === existingIndex ? record : entry))
         : [...configurations, record];
     if (!await commitConfigurationStore(nextStore, { activeId: record.id })) return;
     renderConfigurationSelect();
-    showStatus(`💾 Saved configuration: ${name}`);
+    showStatus(t`💾 Saved configuration: ${name}`, { finalText: true });
     setTimeout(hideStatus, 2000);
 }
 
@@ -16933,15 +17014,15 @@ async function updateSelectedConfigurationNow() {
     if (!current) return;
     const provider = getSettings()?.provider;
     if (configurations.some(entry => entry?.id !== activeId && entry?.name === current.name && entry?.provider === provider)) {
-        qigToast.warning(`A ${PROVIDERS[provider]?.name || provider} configuration named "${current.name}" already exists.`);
+        qigToast.warning(t`A ${PROVIDERS[provider]?.name || provider} configuration named "${current.name}" already exists.`, "", { finalText: true });
         return;
     }
-    if (!await qigConfirm(`Overwrite "${current.name}" with the current settings?`, { okButton: "Update" })) return;
+    if (!await qigConfirm(t`Overwrite "${current.name}" with the current settings?`, { okButton: "Update", finalText: true })) return;
     ensureFilterPoolsState();
     const record = { id: current.id, name: current.name, ...snapshotConfiguration() };
     if (!await commitConfigurationStore(configurations.map(entry => (entry?.id === activeId ? record : entry)))) return;
     renderConfigurationSelect();
-    showStatus(`💾 Updated configuration: ${current.name}`);
+    showStatus(t`💾 Updated configuration: ${current.name}`, { finalText: true });
     setTimeout(hideStatus, 2000);
 }
 
@@ -16996,7 +17077,7 @@ async function loadConfiguration(id) {
     closePalettePresetMenu();
     if (s.provider === "local" && s.localType === "comfyui") refreshComfyModelCatalog();
     if (s.provider === "local" && s.localType === "a1111") document.getElementById("qig-a1111-model-refresh")?.click();
-    showStatus(`📂 Loaded configuration: ${p.name}`);
+    showStatus(t`📂 Loaded configuration: ${p.name}`, { finalText: true });
     setTimeout(hideStatus, 2000);
 }
 
@@ -17004,7 +17085,7 @@ async function deleteSelectedConfigurationNow() {
     const activeId = getActiveConfigurationId();
     const removed = configurations.find(entry => entry?.id === activeId);
     if (!removed) return;
-    if (!await qigConfirm(`Delete configuration "${removed.name}"?`, { okButton: "Delete" })) return;
+    if (!await qigConfirm(t`Delete configuration "${removed.name}"?`, { okButton: "Delete", finalText: true })) return;
     if (!await commitConfigurationStore(configurations.filter(entry => entry?.id !== activeId), {
         activeId: "",
         errorMessage: "Failed to delete configuration from your Neconyan account.",
@@ -17277,6 +17358,7 @@ function renderConfigurationSelect() {
         ...configurations.map(entry => ({
             value: entry?.id || "",
             label: `${entry?.name || "(unnamed)"} · ${PROVIDERS[entry?.provider]?.name || entry?.provider || "?"}`,
+            userText: true,
         })),
     ], activeId);
     syncConfigurationIndicators();
@@ -17671,14 +17753,15 @@ function importSettings() {
         if (!file) return;
         try {
             if (file.size > MAX_SETTINGS_IMPORT_BYTES) {
-                throw new Error(`Settings files must be smaller than ${MAX_SETTINGS_IMPORT_BYTES / (1024 * 1024)} MiB`);
+                throw new Error(formatLocaleSlots(uiText('Settings files must be smaller than ${0} MiB'), MAX_SETTINGS_IMPORT_BYTES / (1024 * 1024)));
             }
             const text = await file.text();
             const data = parseSettingsImport(text);
             const legacyPrivateImages = data.charRefImages !== undefined
-                ? " This legacy file includes private reference images."
+                ? ` ${t`This legacy file includes private reference images.`}`
                 : "";
-            if (!(await qigConfirm(`Import validated settings from ${data.exportDate || "unknown date"}? Configurations are merged by ID. Existing local credentials, endpoints, reference images, and workflow bodies stay local; private values in the file are ignored.${legacyPrivateImages}`, { okButton: "Import Settings", wide: true }))) return;
+            const exportDate = data.exportDate || translate('unknown date', 'scoped.qig.unknown_date');
+            if (!(await qigConfirm(t`Import validated settings from ${exportDate}? Configurations are merged by ID. Existing local credentials, endpoints, reference images, and workflow bodies stay local; private values in the file are ignored.${legacyPrivateImages}`, { okButton: "Import Settings", wide: true, finalText: true }))) return;
             await commitSettingsImport(data);
             const contextMediaManager = document.getElementById("qig-context-media-manager");
             if (contextMediaManager) hidePopup(contextMediaManager);
@@ -17700,7 +17783,7 @@ function importSettings() {
             qigToast.success("Settings imported successfully");
         } catch (err) {
             console.error("[Quick Image Gen] Import failed:", err);
-            qigToast.error("Failed to import: " + err.message, "", { escapeHtml: true });
+            qigToast.error(`${t`Failed to import:`} ${qigErrorText(err)}`, "", { escapeHtml: true, finalText: true });
         }
     };
     input.click();
@@ -17929,7 +18012,8 @@ function refreshProviderInputs(provider, { updateProviderVisibility = true } = {
             && ![...el.options].some(option => option.value === value)) {
             const option = el.ownerDocument.createElement("option");
             option.value = value;
-            option.textContent = `${value} (saved)`;
+            option.textContent = formatLocaleSlots(translate('${0} (saved)', 'scoped.qig.model_saved'), value);
+            option.setAttribute("data-i18n-ignore", "");
             el.appendChild(option);
         }
         el.value = value;
@@ -18107,15 +18191,15 @@ function updateProxyCompatibilityUI() {
 
     if (refBtn) {
         refBtn.disabled = isUrlOnly;
-        refBtn.title = isUrlOnly ? "This mode only accepts public image URLs" : "Add local files as reference images";
+        refBtn.title = isUrlOnly ? t`This mode only accepts public image URLs` : t`Add local files as reference images`;
         refBtn.style.opacity = isUrlOnly ? "0.5" : "1";
         refBtn.style.cursor = isUrlOnly ? "not-allowed" : "pointer";
     }
     if (refInput) refInput.disabled = isUrlOnly;
     if (refUrl) {
         refUrl.placeholder = isUrlOnly
-            ? "Paste a public https:// image URL and press Enter"
-            : "Paste image URL and press Enter";
+            ? t`Paste a public https:// image URL and press Enter`
+            : t`Paste image URL and press Enter`;
     }
 
     if (hint) {
@@ -18139,7 +18223,7 @@ function updateProxyCompatibilityUI() {
             hintParts.push("Reference images must be public HTTPS URLs without userinfo. HTTP, private, local, uploaded, blob, and data URLs are rejected.");
         }
         if (invalidRefCount > 0) {
-            hintParts.push(`${invalidRefCount} saved reference image(s) are incompatible with the current URL-only mode.`);
+            hintParts.push(formatInterfaceSlots(translate('Saved reference images that do not work in the current URL-only mode: ${0}.', 'scoped.qig.references_unusable'), i18n, invalidRefCount));
         }
         hint.textContent = hintParts.join(" ");
     }
@@ -18566,16 +18650,16 @@ function pollinationsModelInput(currentVal) {
     for (const model of POLLINATIONS_MODEL_OPTIONS) {
         if (knownIds.has(model.id)) continue;
         knownIds.add(model.id);
-        const authLabel = pollinationsModelRequiresAuth(model.id) ? " (API key required)" : "";
-        const label = model.id
-            ? `${model.name}${authLabel} - ${model.id}`
-            : model.name;
+        const label = !model.id ? localizeMessage(model.name)
+            : pollinationsModelRequiresAuth(model.id)
+                ? formatLocaleSlots(translate('${0} (API key required) - ${1}', 'scoped.qig.model_needs_key'), model.name, model.id)
+                : `${model.name} - ${model.id}`;
         datalistOptions.push(`<option value="${escapeHtml(model.id)}" label="${escapeHtml(label)}"></option>`);
     }
 
     const normalizedCurrent = String(currentVal ?? "").trim();
     if (normalizedCurrent && !knownIds.has(normalizedCurrent)) {
-        datalistOptions.push(`<option value="${escapeHtml(normalizedCurrent)}" label="${escapeHtml(`${normalizedCurrent} - current custom model`)}"></option>`);
+        datalistOptions.push(`<option value="${escapeHtml(normalizedCurrent)}" label="${escapeHtml(formatLocaleSlots(translate('${0} - current custom model', 'scoped.qig.model_current_custom'), normalizedCurrent))}"></option>`);
     }
 
     return `
@@ -18595,7 +18679,7 @@ function gptImageModelInput(currentVal) {
     }
     const normalizedCurrent = String(currentVal ?? "").trim();
     if (normalizedCurrent && !knownIds.has(normalizedCurrent)) {
-        options.push(`<option value="${escapeHtml(normalizedCurrent)}" label="${escapeHtml(`${normalizedCurrent} - current custom model`)}"></option>`);
+        options.push(`<option value="${escapeHtml(normalizedCurrent)}" label="${escapeHtml(formatLocaleSlots(translate('${0} - current custom model', 'scoped.qig.model_current_custom'), normalizedCurrent))}"></option>`);
     }
     return `
         <input id="qig-gpt-image-model" type="text" list="qig-gpt-image-model-list" value="${value}" placeholder="gpt-image-2">
@@ -18614,7 +18698,7 @@ function routewayModelInput(currentVal) {
     }
     const normalizedCurrent = String(currentVal ?? "").trim();
     if (normalizedCurrent && !knownIds.has(normalizedCurrent)) {
-        options.push(`<option value="${escapeHtml(normalizedCurrent)}" label="${escapeHtml(`${normalizedCurrent} - current custom model`)}"></option>`);
+        options.push(`<option value="${escapeHtml(normalizedCurrent)}" label="${escapeHtml(formatLocaleSlots(translate('${0} - current custom model', 'scoped.qig.model_current_custom'), normalizedCurrent))}"></option>`);
     }
     return `
         <input id="qig-routeway-model" type="text" list="qig-routeway-model-list" value="${value}" placeholder="flux-1-schnell">
@@ -18633,7 +18717,7 @@ function navyModelInput(currentVal) {
     }
     const normalizedCurrent = String(currentVal ?? "").trim();
     if (normalizedCurrent && !knownIds.has(normalizedCurrent)) {
-        options.push(`<option value="${escapeHtml(normalizedCurrent)}" label="${escapeHtml(`${normalizedCurrent} - current custom model`)}"></option>`);
+        options.push(`<option value="${escapeHtml(normalizedCurrent)}" label="${escapeHtml(formatLocaleSlots(translate('${0} - current custom model', 'scoped.qig.model_current_custom'), normalizedCurrent))}"></option>`);
     }
     return `
         <input id="qig-navy-model" type="text" list="qig-navy-model-list" value="${value}" placeholder="flux">
@@ -18652,8 +18736,8 @@ function pixaiModelOptions(currentVal) {
     const id = String(currentVal ?? "").trim() || PIXAI_DEFAULT_MODEL;
     const known = isKnownPixaiModel(id);
     const options = PIXAI_MODELS.map(model => {
-        const label = model.id === PIXAI_DEFAULT_MODEL ? `${model.name} (default)` : model.name;
-        return `<option value="${escapeHtml(model.id)}" ${known && id === model.id ? "selected" : ""}>${escapeHtml(label)}</option>`;
+        const label = model.id === PIXAI_DEFAULT_MODEL ? formatLocaleSlots(translate('${0} (default)', 'scoped.qig.model_default'), model.name) : model.name;
+        return `<option value="${escapeHtml(model.id)}" ${known && id === model.id ? "selected" : ""} data-i18n-ignore>${escapeHtml(label)}</option>`;
     });
     options.push(`<option value="${PIXAI_CUSTOM_MODEL_VALUE}" ${known ? "" : "selected"}>Custom model version ID</option>`);
     return options.join("");
@@ -18737,7 +18821,7 @@ function createUI() {
     const activeProviderName = PROVIDERS[s.provider]?.name || s.provider || "Provider";
     const activeStyleName = STYLES[s.style]?.name || s.style || "No style";
     const activeBatchCount = Math.max(1, Number(s.batchCount) || 1);
-    const activeBatchLabel = `${activeBatchCount} image${activeBatchCount === 1 ? "" : "s"}`;
+    const activeBatchLabel = formatInterfaceSlots(translate('Images: ${0}', 'scoped.qig.batch_images'), i18n, activeBatchCount);
 
     const html = `
     <div id="qig-settings" class="qig-settings" role="region" aria-label="Quick Image Gen settings">
@@ -19143,7 +19227,7 @@ function createUI() {
                          <label>Model</label>
                          <div style="display:flex;gap:4px;align-items:center;">
                              <select id="qig-local-model" style="flex:1;">
-                                 <option value="${esc(s.localModel)}" selected>${esc(s.localModel || "-- Click Refresh --")}</option>
+                                 <option value="${esc(s.localModel)}" selected>${esc(s.localModel || t`-- Click Refresh --`)}</option>
                              </select>
                              <button id="qig-comfy-model-refresh" class="menu_button" style="padding:4px 8px;" title="Refresh models, text encoders and VAEs">🔄</button>
                          </div>
@@ -19456,7 +19540,7 @@ function createUI() {
                              </div>
                              <label>Control Image</label>
                              <div style="display:flex;gap:4px;align-items:center;">
-                                 <img id="qig-a1111-cn-preview"${s.a1111ControlNetImage ? ` src="${esc(s.a1111ControlNetImage)}"` : ""} alt="ControlNet reference preview" style="width:40px;height:40px;object-fit:cover;border-radius:4px;display:${s.a1111ControlNetImage ? 'block' : 'none'};background:var(--qig-surface-soft);">
+                                 <img id="qig-a1111-cn-preview"${s.a1111ControlNetImage ? ` src="${esc(s.a1111ControlNetImage)}"` : ""} alt="${esc(t`ControlNet reference preview`)}" style="width:40px;height:40px;object-fit:cover;border-radius:4px;display:${s.a1111ControlNetImage ? 'block' : 'none'};background:var(--qig-surface-soft);">
                                  <button id="qig-a1111-cn-upload-btn" class="menu_button" style="flex:1;">📎 Upload Control Image</button>
                                  <button id="qig-a1111-cn-clear-btn" class="menu_button" style="width:30px;color:var(--qig-danger);display:${s.a1111ControlNetImage ? 'block' : 'none'};">×</button>
                              </div>
@@ -19467,7 +19551,7 @@ function createUI() {
                     <hr style="margin:8px 0;opacity:0.2;">
                     <label>Reference Image</label>
                     <div style="display:flex;gap:4px;align-items:center;">
-                        <img id="qig-local-ref-preview"${s.localRefImage ? ` src="${esc(s.localRefImage)}"` : ""} alt="Local reference image preview" style="width:40px;height:40px;object-fit:cover;border-radius:4px;display:${s.localRefImage ? 'block' : 'none'};background:var(--qig-surface-soft);">
+                        <img id="qig-local-ref-preview"${s.localRefImage ? ` src="${esc(s.localRefImage)}"` : ""} alt="${esc(t`Local reference image preview`)}" style="width:40px;height:40px;object-fit:cover;border-radius:4px;display:${s.localRefImage ? 'block' : 'none'};background:var(--qig-surface-soft);">
                         <button id="qig-local-ref-btn" class="menu_button" style="flex:1;">📎 Upload Source</button>
                         <button id="qig-local-ref-clear" class="menu_button" style="width:30px;color:var(--qig-danger);display:${s.localRefImage ? 'block' : 'none'};">×</button>
                     </div>
@@ -20375,8 +20459,8 @@ function createUI() {
         const val = (e.target.value || "").toLowerCase();
         if (/flux|unet|\.gguf/.test(val) && normalizeComfyModelLoader(getSettings().comfyModelLoader) !== "unet") {
             qigToast.warning(
-                'This looks like a diffusion model. Select the "Diffusion/UNET" model loader and set its CLIP/VAE filenames, or paste a custom workflow.',
-                "Diffusion/UNET Model Detected",
+                t`This looks like a diffusion model. Select the "Diffusion/UNET" model loader and set its CLIP/VAE filenames, or paste a custom workflow.`,
+                t`Diffusion/UNET Model Detected`,
                 { timeOut: 8000 }
             );
         }
@@ -20661,14 +20745,14 @@ function createUI() {
                 const curCn = getSettings().a1111ControlNetModel || "";
                 replaceSelectOptions(genericCnSelect, catalogSelectOptions(cnModels, curCn, {
                     value: "",
-                    label: cnModels.length ? "-- Select Model --" : "-- No ControlNet models found --",
+                    label: cnModels.length ? t`-- Select Model --` : t`-- No ControlNet models found --`,
                 }), curCn);
             }
         } catch (error) {
             if (isCurrentRequest() && !checkpointResultCommitted) {
                 replaceSelectOptions(a1111ModelSelect, catalogSelectOptions([], configuredModel, {
                     value: "",
-                    label: deadline.didTimeOut() ? "-- Timed out --" : "-- Failed to load --",
+                    label: deadline.didTimeOut() ? t`-- Timed out --` : t`-- Failed to load --`,
                 }), configuredModel);
                 if (!controller.signal.aborted || deadline.didTimeOut()) log(`A1111 discovery failed: ${error?.message || error}`);
             }
@@ -20883,7 +20967,7 @@ function createUI() {
                 if (nanoGptReferencesFitRequest([...s.nanogptRefImages, ...accepted, source])) accepted.push(source);
                 else errors.push("4 MiB encoded request limit exceeded");
             }
-            reportReferenceFileErrors(errors, "4 MiB encoded request limit");
+            reportReferenceFileErrors(errors, 4);
             if (!accepted.length) return;
             s.nanogptRefImages.push(...accepted);
             saveSettingsDebounced();
@@ -21093,7 +21177,7 @@ function createUI() {
     };
     const shortcutInput = document.getElementById("qig-generate-shortcut");
     if (shortcutInput) {
-        shortcutInput.onfocus = () => { shortcutInput.value = "Press keys..."; };
+        shortcutInput.onfocus = () => { shortcutInput.value = t`Press keys...`; };
         shortcutInput.onblur = () => { shortcutInput.value = formatGenerateShortcutLabel(); };
         shortcutInput.onkeydown = (e) => {
             e.preventDefault();
@@ -21110,7 +21194,7 @@ function createUI() {
             const value = [combo.ctrl ? "ctrl" : "", combo.alt ? "alt" : "", combo.shift ? "shift" : "", combo.key]
                 .filter(Boolean).join("+");
             if (!parseGenerateShortcut(value)) {
-                shortcutInput.value = "Needs Ctrl/Alt or F-key";
+                shortcutInput.value = t`Needs Ctrl/Alt or F-key`;
                 return;
             }
             getSettings().generateShortcut = value;
@@ -21143,7 +21227,7 @@ function createUI() {
                 qigToast.warning("Regex may not capture image descriptions. Test with sample tags.");
             }
         } catch (e) {
-            qigToast.error("Invalid regex pattern: " + e.message, "", { escapeHtml: true });
+            qigToast.error(`${t`Invalid regex pattern:`} ${qigErrorText(e)}`, "", { escapeHtml: true, finalText: true });
         }
     });
     document.getElementById("qig-inject-position").onchange = (e) => {
@@ -21177,17 +21261,18 @@ function createUI() {
         try {
             detection = extractInjectPromptsFromMessage(lastAiMessage.message, s);
         } catch (e) {
-            qigToast.error("Invalid regex: " + e.message, "", { escapeHtml: true });
+            qigToast.error(`${t`Invalid regex:`} ${qigErrorText(e)}`, "", { escapeHtml: true, finalText: true });
             return;
         }
 
-        const sourceSummary = detection.scannedSources.length > 0 ? detection.scannedSources.join(", ") : "none";
+        const sourceSummary = detection.sources.map(getSourceCaption).join(", ") || t`none`;
         const visiblePreview = detection.sources[0]?.text?.substring(0, 200) || "";
-        const result = detection.matches.length > 0
+        const found = detection.matches.length > 0;
+        const result = found
             ? `Found ${detection.matches.length} tag(s):\n${detection.matches.map(match => `[${match.sources.join(", ")}] ${match.prompt}`).join("\n")}`
-            : `No tags found in last AI message or reasoning.\n\nScanned sources: ${sourceSummary}\n\nMessage preview:\n${visiblePreview}...\n\nRegex used:\n${detection.regexPattern}`;
+            : t`No tags found in last AI message or reasoning.\n\nScanned sources: ${sourceSummary}\n\nMessage preview:\n${visiblePreview}...\n\nRegex used:\n${detection.regexPattern}`;
 
-        await qigNotice(result, { title: "Inject tag detection", wide: true });
+        await qigNotice(result, { title: "Inject tag detection", wide: true, finalText: !found });
     };
 
     // LLM Override bindings
@@ -21616,7 +21701,7 @@ function bindMessageGenerateActionClicks() {
             await generateImage();
         } catch (e) {
             warnLog(`Message action: Generation failed for message ${messageIndex}: ${e.message}`);
-            qigToast.error("Failed to generate from that message: " + e.message, "", { escapeHtml: true });
+            qigToast.error(`${t`Failed to generate from that message:`} ${qigErrorText(e)}`, "", { escapeHtml: true, finalText: true });
         } finally {
             clearTransientGenerationTarget(transientTarget);
         }
@@ -21767,7 +21852,7 @@ async function generateImageInjectPalette() {
 
         if (matches.length === 0) {
             log("Palette inject: No image tags found, asking LLM for one tag from the selected scene");
-            showStatus("🔍 No image tags found; asking LLM for one image tag...");
+            showStatus(t`🔍 No image tags found; asking LLM for one image tag...`);
 
             const sceneContext = paletteSourceText;
             const injectInstruction = resolvePrompt(getInjectPromptTemplate(s));
@@ -21838,7 +21923,7 @@ async function generateImageInjectPalette() {
         const baseSceneText = getMessages(s, ctx) || "";
         for (const extractedPrompt of matches) {
             checkAborted(cancelCheckpoint);
-            showStatus("🖼️ Generating palette-inject image...");
+            showStatus(t`🖼️ Generating palette-inject image...`);
 
             const originalSeed = getGenerationSeedValue(s);
             try {
@@ -21860,7 +21945,7 @@ async function generateImageInjectPalette() {
                 const outcome = await collectBatchResults(batchCount, async (i) => {
                     checkAborted(cancelCheckpoint);
                     setGenerationSeedValue(s, useSequentialSeeds ? seedForBatchIndex(baseSeed, i) : baseSeed);
-                    showStatus(`🖼️ Generating palette-inject image ${i + 1}/${batchCount}...`);
+                    showStatus(formatInterfaceSlots(translate('🖼️ Generating palette-inject image ${0}/${1}...'), i18n, i + 1, batchCount));
                     const expandedPrompt = expandWildcards(prompt);
                     const expandedNegative = expandWildcards(negative);
                     const result = await generateForProvider(expandedPrompt, expandedNegative, s, run.signal, { batchIndex: i, batchCount });
@@ -21899,8 +21984,7 @@ async function generateImageInjectPalette() {
         }
         // Reported once for the whole message rather than once per matched tag.
         if (generatedCount > 0) {
-            const failedSuffix = failedCount > 0 ? `; ${failedCount} failed` : "";
-            qigToast.success(`Palette inject: ${plural(generatedCount, "image")} generated${failedSuffix}`);
+            qigToast.success(formatInterfaceSlots(translate('Images generated from tags: ${0}. Failed: ${1}.', 'scoped.qig.inject_done'), i18n, generatedCount, failedCount));
         }
         return {
             status: failedCount > 0 ? "partial" : "success",
@@ -21914,7 +21998,7 @@ async function generateImageInjectPalette() {
             return { status: "cancelled", generated: generatedCount, failed: failedCount };
         } else {
             log(`Palette inject: Error: ${e.message}`);
-            qigToast.error("Palette inject failed: " + e.message, "", { timeOut: 0, extendedTimeOut: 0, closeButton: true, escapeHtml: true });
+            qigToast.error(`${t`Palette inject failed:`} ${qigErrorText(e)}`, "", { finalText: true, timeOut: 0, extendedTimeOut: 0, closeButton: true, escapeHtml: true });
             return {
                 status: generatedCount > 0 ? "partial" : "failed",
                 generated: generatedCount,
@@ -21990,7 +22074,7 @@ async function generateImageFromPlainDescription() {
         checkAborted(cancelCheckpoint);
         rememberLastGenerationSource();
         log(`Plain description: Generating AI prompt from ${basePrompt.length} chars`);
-        showStatus("🤖 Turning description into image prompt...");
+        showStatus(t`🤖 Turning description into image prompt...`);
 
         const worldInfoContext = await resolveWorldInfoForPromptPipeline(s, {
             context: ctx,
@@ -22019,7 +22103,7 @@ async function generateImageFromPlainDescription() {
         const outcome = await collectBatchResults(batchCount, async (i) => {
             checkAborted(cancelCheckpoint);
             setGenerationSeedValue(s, useSequentialSeeds ? seedForBatchIndex(baseSeed, i) : baseSeed);
-            showStatus(`🖼️ Generating image ${i + 1}/${batchCount}...`);
+            showStatus(formatInterfaceSlots(translate('🖼️ Generating image ${0}/${1}...'), i18n, i + 1, batchCount));
             const expandedPrompt = expandWildcards(prompt);
             const expandedNegative = expandWildcards(negative);
             const result = await generateForProvider(expandedPrompt, expandedNegative, s, run.signal, { batchIndex: i, batchCount });
@@ -22078,7 +22162,7 @@ async function generateImageFromPlainDescription() {
             qigToast.info("Generation cancelled");
         } else {
             log(`Plain description error: ${e.message}`);
-            qigToast.error("Plain description generation failed: " + e.message, "", { timeOut: 0, extendedTimeOut: 0, closeButton: true, escapeHtml: true });
+            qigToast.error(`${t`Plain description generation failed:`} ${qigErrorText(e)}`, "", { finalText: true, timeOut: 0, extendedTimeOut: 0, closeButton: true, escapeHtml: true });
         }
     } finally {
         if (s && originalSeed != null) setGenerationSeedValue(s, originalSeed);
@@ -22118,7 +22202,7 @@ async function generateImageFromFunctionTool(args, toolContext = {}) {
         const cancelCheckpoint = getCancelCheckpoint();
         originalSeed = getGenerationSeedValue(s);
         rememberLastGenerationSource();
-        showStatus(s.useLLMPrompt ? "🤖 Turning description into image prompt..." : "🖼️ Generating image...");
+        showStatus(s.useLLMPrompt ? t`🤖 Turning description into image prompt...` : t`🖼️ Generating image...`);
 
         const worldInfoContext = await resolveWorldInfoForPromptPipeline(s, {
             context: ctx,
@@ -22142,7 +22226,7 @@ async function generateImageFromFunctionTool(args, toolContext = {}) {
         const outcome = await collectBatchResults(batchCount, async (i) => {
             checkAborted(cancelCheckpoint);
             setGenerationSeedValue(s, useSequentialSeeds ? seedForBatchIndex(baseSeed, i) : baseSeed);
-            showStatus(`🖼️ Generating image ${i + 1}/${batchCount}...`);
+            showStatus(formatInterfaceSlots(translate('🖼️ Generating image ${0}/${1}...'), i18n, i + 1, batchCount));
             const expandedPrompt = expandWildcards(prompt);
             const expandedNegative = expandWildcards(negative);
             const result = await generateForProvider(expandedPrompt, expandedNegative, s, run.signal, { batchIndex: i, batchCount });
@@ -22152,7 +22236,7 @@ async function generateImageFromFunctionTool(args, toolContext = {}) {
         });
         const { results } = outcome;
         reportPartialBatchErrors("Function tool", outcome);
-        if (!results.length) throw new Error(outcome.errors?.[0]?.error?.message || "The image provider returned no picture.");
+        if (!results.length) throw new Error(outcome.errors?.[0]?.error?.message || uiText("The image provider returned no picture."));
 
         assertGenerationCanCommit(run);
         commitSuccessfulPrompt(run, { prompt, negative, promptWasLLM, addHistory: true });
@@ -22171,7 +22255,7 @@ async function generateImageFromFunctionTool(args, toolContext = {}) {
             return QIG_FUNCTION_TOOL_CANCELLED;
         }
         log(`Function tool error: ${e?.message}`);
-        qigToast.error("Image generation failed: " + (e?.message || e), "", { timeOut: 0, extendedTimeOut: 0, closeButton: true, escapeHtml: true });
+        qigToast.error(`${t`Image generation failed:`} ${qigErrorText(e)}`, "", { finalText: true, timeOut: 0, extendedTimeOut: 0, closeButton: true, escapeHtml: true });
         throw e instanceof Error ? e : new Error(String(e));
     } finally {
         hostSignal?.removeEventListener?.("abort", abortRun);
@@ -22272,7 +22356,7 @@ async function generateImage() {
     if (useChatMessageScene) {
         const messages = getMessages(s, ctx, { logDebug: true });
         if (!messages) {
-            throw new Error("The selected chat scene contains no usable text. Choose a different message range or switch to Manual prompt.");
+            throw new Error(uiText("The selected chat scene contains no usable text. Choose a different message range or switch to Manual prompt."));
         }
         scenePrompt = messages;
         basePrompt = messages;
@@ -22296,7 +22380,7 @@ async function generateImage() {
 
     debugLog(`Base prompt: ${basePrompt.substring(0, 100)}...`);
     const batchCount = normalizeBatchCount(s.batchCount);
-    showStatus(`🎨 Generating ${plural(batchCount, "image")}...`);
+    showStatus(formatInterfaceSlots(translate('🎨 Generating images: ${0}', 'scoped.qig.images_generating'), i18n, batchCount));
 
     const originalLLMPromptSource = scenePrompt || basePrompt;
     let llmPromptSource = originalLLMPromptSource;
@@ -22356,7 +22440,7 @@ async function generateImage() {
             const outcome = await collectBatchResults(batchCount, async (i) => {
                 checkAborted(cancelCheckpoint);
                 setGenerationSeedValue(s, useSequentialSeeds ? seedForBatchIndex(baseSeed, i) : baseSeed);
-                showStatus(`🖼️ Generating image ${i + 1}/${batchCount}...`);
+                showStatus(formatInterfaceSlots(translate('🖼️ Generating image ${0}/${1}...'), i18n, i + 1, batchCount));
                 const expandedPrompt = expandWildcards(prompt);
                 const expandedNegative = expandWildcards(negative);
                 const result = await generateForProvider(expandedPrompt, expandedNegative, s, run.signal, {
@@ -22387,7 +22471,7 @@ async function generateImage() {
                     .filter(result => result.metadataSettings?.serverSaveStatus === "saved")
                     .map(result => normalizeSavedImagePath(result.serverPath))
                     .filter(Boolean);
-                if (!urls.length) throw new Error("Generated image could not be saved to the server");
+                if (!urls.length) throw new Error(uiText("Generated image could not be saved to the server"));
                 const failed = outcome.errors.length + results.length - urls.length;
                 return { status: failed ? "partial" : "success", generated: urls.length, failed, urls };
             }
@@ -22454,11 +22538,12 @@ async function generateImage() {
             return { status: "cancelled", generated: 0, failed: 0 };
         } else {
             warnLog(`Error: ${e.message}`);
-            qigToast.error("Generation failed: " + e.message, "", {
+            qigToast.error(`${t`Generation failed:`} ${qigErrorText(e)}`, "", {
                 timeOut: 0,
                 extendedTimeOut: 0,
                 closeButton: true,
                 escapeHtml: true,
+                finalText: true,
                 throttleKey: `generation-failed:${e.message}`,
             });
             return attachResultFailures({ status: "failed", generated: 0, failed: e.failedCount || 1, message: e.message }, getResultFailures(e));
@@ -22954,7 +23039,7 @@ async function processInjectMessage(messageText, messageIndex, job = null) {
                         clearInterval(check);
                         reject(new DOMException("Generation cancelled by user", "AbortError"));
                     }
-                    else if (elapsed >= 60000) { clearInterval(check); reject(new Error("Timed out waiting for generation")); }
+                    else if (elapsed >= 60000) { clearInterval(check); reject(new Error(uiText("Timed out waiting for generation"))); }
                 }, 500);
             });
         }
@@ -22986,7 +23071,7 @@ async function processInjectMessage(messageText, messageIndex, job = null) {
             try {
                 checkAborted(cancelCheckpoint);
                 debugLog(`Inject: Generating image for: ${extractedPrompt.substring(0, 80)}...`);
-                showStatus("🖼️ Generating inject-mode image...");
+                showStatus(t`🖼️ Generating inject-mode image...`);
 
                 const preparedPrompt = await prepareQigFinalPrompt({
                     settings: s,
@@ -23006,7 +23091,7 @@ async function processInjectMessage(messageText, messageIndex, job = null) {
                 const outcome = await collectBatchResults(batchCount, async (i) => {
                     checkAborted(cancelCheckpoint);
                     setGenerationSeedValue(s, useSequentialSeeds ? seedForBatchIndex(baseSeed, i) : baseSeed);
-                    showStatus(`🖼️ Generating inject image ${i + 1}/${batchCount}...`);
+                    showStatus(formatInterfaceSlots(translate('🖼️ Generating inject image ${0}/${1}...'), i18n, i + 1, batchCount));
                     const expandedPrompt = expandWildcards(prompt);
                     const expandedNegative = expandWildcards(negative);
                     const result = await generateForProvider(expandedPrompt, expandedNegative, s, run.signal, { batchIndex: i, batchCount });
@@ -23047,10 +23132,11 @@ async function processInjectMessage(messageText, messageIndex, job = null) {
                     injectFailedCount += e.failedCount || 1;
                     warnLog(`Inject: Generation error: ${e.message}`);
                     // One sticky toast for the whole message, not one per tag.
-                    qigToast.notifyOnce("inject-generation-failed", "error", "Inject generation failed: " + e.message, "", {
+                    qigToast.notifyOnce("inject-generation-failed", "error", `${t`Inject generation failed:`} ${qigErrorText(e)}`, "", {
                         timeOut: 0,
                         extendedTimeOut: 0,
                         closeButton: true,
+                        finalText: true,
                     });
                 }
             } finally {
@@ -23058,13 +23144,12 @@ async function processInjectMessage(messageText, messageIndex, job = null) {
             }
         }
         if (injectGeneratedCount > 0) {
-            const failedSuffix = injectFailedCount > 0 ? `; ${injectFailedCount} failed` : "";
-            qigToast.success(`Inject mode: ${injectGeneratedCount} image(s) generated${failedSuffix}`);
+            qigToast.success(formatInterfaceSlots(translate('Images generated from tags: ${0}. Failed: ${1}.', 'scoped.qig.inject_done'), i18n, injectGeneratedCount, injectFailedCount));
         }
     } catch (error) {
         if (error.name !== "AbortError") {
             log(`Inject: ${error.message}`);
-            qigToast.error("Inject generation failed: " + error.message, "", { escapeHtml: true });
+            qigToast.error(`${t`Inject generation failed:`} ${qigErrorText(error)}`, "", { escapeHtml: true, finalText: true });
         }
     } finally {
         if (run && !run.signal.aborted && s && sourceMessage && consumedMessagePrompts.size > 0) {
@@ -23165,7 +23250,7 @@ async function runQigSlashGenerateCommand(args = {}, unnamedPrompt = "") {
     } catch (e) {
         const message = e?.message || String(e);
         log(`Slash command generation failed: ${message}`);
-        qigToast.error("Quick Image Gen failed: " + message);
+        qigToast.error(`${t`Quick Image Gen failed:`} ${qigErrorText(e)}`, "", { finalText: true });
         return "QIG failed: " + message;
     }
 }
@@ -23705,7 +23790,7 @@ async function fetchImageBuffer(url, { signal, maxBytes = MAX_IMAGE_BYTES, crede
             signal,
             ...(strictPublicSource ? { redirect: "error" } : {}),
         });
-    if (!res.ok) throw new Error(`Failed to fetch image (${res.status})`);
+    if (!res.ok) throw new Error(formatLocaleSlots(uiText('Failed to fetch image (${0})'), res.status));
     if (strictPublicSource && res.url && !normalizeImageSource(res.url, {
         allowHttp: false,
         allowRelative: false,
@@ -23880,15 +23965,15 @@ async function handleMetadataDrop(e) {
     const hasNoMime = !fileType;
     if (!isPngMime && !(hasNoMime && isPngName)) return;
     if (file.size > MAX_PNG_FILE_BYTES) {
-        showStatus("❌ PNG exceeds the 25 MB limit");
+        showStatus(t`❌ PNG exceeds the 25 MB limit`);
         return;
     }
 
-    showStatus("🔍 Reading metadata...");
+    showStatus(t`🔍 Reading metadata...`);
     try {
         const info = await readInfoFromPNG(file);
         if (info.parameters == null && info.structured == null) {
-            showStatus("❌ No generation parameters found");
+            showStatus(t`❌ No generation parameters found`);
             setTimeout(() => showStatus(null), 2000);
             return;
         }
@@ -23927,7 +24012,7 @@ async function handleMetadataDrop(e) {
                 || Object.keys(structuredRequest.parameters || {}).length
                 || Object.keys(structuredRequest.settings || {}).length);
         if (!Object.keys(params).length && !hasStructuredSettings) {
-            showStatus("❌ No generation parameters found");
+            showStatus(t`❌ No generation parameters found`);
             setTimeout(() => showStatus(null), 2000);
             return;
         }
@@ -23942,11 +24027,17 @@ async function handleMetadataDrop(e) {
             const importedProvider = explicitProvider || legacyProvider || s.provider;
             const identityChanges = [];
             if (importedProvider !== s.provider) {
-                identityChanges.push(`provider ${PROVIDERS[s.provider]?.name || s.provider} → ${PROVIDERS[importedProvider]?.name || importedProvider}`);
+                identityChanges.push(formatLocaleSlots(
+                    translate('provider ${0} → ${1}', 'scoped.qig.change_provider'),
+                    PROVIDERS[s.provider]?.name || s.provider, PROVIDERS[importedProvider]?.name || importedProvider,
+                ));
             }
             const currentModel = getProviderModelId(s, importedProvider);
             if (explicitProvider && params.model && params.model !== currentModel) {
-                identityChanges.push(`model ${currentModel || "(default)"} → ${params.model}`);
+                identityChanges.push(formatLocaleSlots(
+                    translate('model ${0} → ${1}', 'scoped.qig.change_model'),
+                    currentModel || translate('(default)', 'scoped.qig.change_default'), params.model,
+                ));
             }
             const structuredSettings = structuredRequest?.settings || {};
             const backendValue = structuredSettings.localType || params.backend;
@@ -23954,9 +24045,9 @@ async function handleMetadataDrop(e) {
                 ? (backendValue === "comfyui" ? "comfyui" : "a1111")
                 : null;
             if (importedBackend && importedBackend !== s.localType) {
-                identityChanges.push(`local backend ${s.localType || "a1111"} → ${importedBackend}`);
+                identityChanges.push(formatLocaleSlots(translate('local backend ${0} → ${1}', 'scoped.qig.change_backend'), s.localType || "a1111", importedBackend));
             }
-            if (identityChanges.length && !(await qigConfirm(`Importing this metadata will change ${identityChanges.join(", ")}. Continue?`, { okButton: "Import Metadata" }))) {
+            if (identityChanges.length && !(await qigConfirm(t`Importing this metadata will change ${identityChanges.join(", ")}. Continue?`, { okButton: "Import Metadata", finalText: true }))) {
                 showStatus("Metadata import cancelled");
                 setTimeout(() => showStatus(null), 2000);
                 return;
@@ -24118,12 +24209,12 @@ async function handleMetadataDrop(e) {
 
             saveSettingsDebounced();
             syncConfigurationIndicators();
-            showStatus("✅ Settings updated from image!");
+            showStatus(t`✅ Settings updated from image!`);
             setTimeout(() => showStatus(null), 2000);
         }
     } catch (err) {
         log("Error reading metadata: " + err);
-        showStatus("❌ Error reading metadata");
+        showStatus(t`❌ Error reading metadata`);
     }
 }
 

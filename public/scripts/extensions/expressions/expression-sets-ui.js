@@ -76,7 +76,7 @@ export function renderExpressionSets(character, folder) {
     const member = sets.members.find(item => item.folder === folder);
     const select = $('#expression_member').empty();
     select.append(new Option(t`Whole card`, ''));
-    for (const item of sets.members) select.append(new Option(item.name, item.id));
+    for (const item of sets.members) select.append($(new Option(item.name, item.id)).attr('data-i18n-ignore', ''));
     select.val(member?.id || '');
     $('#expression_member_auto').prop('checked', sets.auto);
     $('#expression_member_description').val(member?.description || '');

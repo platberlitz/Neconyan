@@ -1,3 +1,5 @@
+import { formatLocaleSlots } from "../../../localization-format.js";
+import { uiText } from "../../../ui-text.js";
 import { isCredentialFieldName, redactUrlCredentials, sanitizeReproducibleModel } from "./security.js";
 import { normalizeInjectInsertMode } from "./generation-semantics.js";
 
@@ -446,19 +448,19 @@ export function createSettingsExport(source, options = {}) {
 
 export function parseSettingsImport(text, options = {}) {
     if (typeof text !== "string" || byteLength(text) > MAX_SETTINGS_IMPORT_BYTES) {
-        throw new Error(`Settings files must be smaller than ${MAX_SETTINGS_IMPORT_BYTES / (1024 * 1024)} MiB`);
+        throw new Error(formatLocaleSlots(uiText("Settings files must be smaller than ${0} MiB"), MAX_SETTINGS_IMPORT_BYTES / (1024 * 1024)));
     }
 
     let parsed;
     try {
         parsed = JSON.parse(text);
     } catch {
-        throw new Error("Settings file is not valid JSON");
+        throw new Error(uiText("Settings file is not valid JSON"));
     }
     if (!isPlainObject(parsed)) throw new Error("Settings file must contain an object");
     const version = Number(parsed.version);
     if (!Number.isInteger(version) || version < 5 || version > SETTINGS_TRANSFER_VERSION) {
-        throw new Error(`Unsupported settings version: ${parsed.version ?? "missing"}`);
+        throw new Error(formatLocaleSlots(uiText("Unsupported settings version: ${0}"), parsed.version ?? "missing"));
     }
 
     const result = {
@@ -644,7 +646,7 @@ export function stageStorageTransaction(storage, updates) {
         } catch (rollbackError) {
             throw new AggregateError([error, rollbackError], "Settings storage failed and could not be fully rolled back");
         }
-        throw new Error("Could not save imported settings. Browser storage may be full.", { cause: error });
+        throw new Error(uiText("Could not save imported settings. Browser storage may be full."), { cause: error });
     }
 
     return {

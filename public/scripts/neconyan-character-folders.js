@@ -543,16 +543,22 @@ function checkbox(text, checked, onChange) {
     return { label, input };
 }
 
+function optionNode({ label, value, userText = false }) {
+    const node = new Option(label, value);
+    if (userText) node.setAttribute('data-i18n-ignore', '');
+    return node;
+}
+
 function select(options, value, onChange) {
     const node = el('select', 'text_pole');
     for (const option of options) {
         if (option.group) {
             const group = el('optgroup');
             group.label = option.group;
-            for (const child of option.options) group.append(new Option(child.label, child.value));
+            for (const child of option.options) group.append(optionNode(child));
             node.append(group);
         } else {
-            node.append(new Option(option.label, option.value));
+            node.append(optionNode(option));
         }
     }
     node.value = value;
@@ -663,7 +669,7 @@ function renderAutoSortSection(container) {
         saveSettings();
     })));
 
-    const folderOptions = getFolderTags().map(tag => ({ value: tag.id, label: tag.name }));
+    const folderOptions = getFolderTags().map(tag => ({ value: tag.id, label: tag.name, userText: true }));
     const sites = el('div', 'neconyan-folder-organiser-sites');
     for (const source of IMPORT_SOURCES) {
         const options = [{ value: '', label: t`Folder named ${source.label}` }, ...folderOptions];
@@ -696,7 +702,7 @@ function renderAiSection(container, run) {
         { group: t`Ready-made`, options: AI_SORT_PRESETS.map(preset => ({ value: preset.id, label: preset.id === 'setting' ? translate('Setting', 'scoped.character_folders.story_setting') : translate(preset.label) })) },
     ];
     if (settings.ai.customPrompts.length) {
-        promptOptions.push({ group: t`My prompts`, options: settings.ai.customPrompts.map(item => ({ value: item.id, label: item.name })) });
+        promptOptions.push({ group: t`My prompts`, options: settings.ai.customPrompts.map(item => ({ value: item.id, label: item.name, userText: true })) });
     }
     const promptSelect = select(promptOptions, chosen.id, (value) => {
         getSettings().ai.promptId = value;
@@ -767,7 +773,7 @@ function renderAiSection(container, run) {
             nameInput.focus();
         }));
         promptActions.append(button(t`Delete`, 'fa-trash-can', async () => {
-            const confirmed = await Popup.show.confirm(t`Delete this prompt?`, escapeHtml(chosen.name));
+            const confirmed = await Popup.show.confirm(t`Delete this prompt?`, `<span data-i18n-ignore>${escapeHtml(chosen.name)}</span>`);
             if (confirmed !== POPUP_RESULT.AFFIRMATIVE) return;
             const current = getSettings();
             current.ai.customPrompts = current.ai.customPrompts.filter(entry => entry.id !== chosen.id);
@@ -1090,13 +1096,15 @@ function renderSuggestions(container, suggestions, status, refreshPlan) {
         });
         toggle.setAttribute('aria-expanded', String(!list.hidden));
         toggle.setAttribute('aria-controls', list.id);
+        toggle.lastElementChild.setAttribute('data-i18n-ignore', '');
         const caption = el('span', 'neconyan-folder-suggestion-caption');
         caption.append(...toggle.childNodes, el('span', 'neconyan-folder-suggestion-count', String(items.length)));
-        if (items.some(item => item.isNew)) caption.append(el('span', 'neconyan-folder-suggestion-new', t`new folder`));
+        if (items.some(item => item.isNew)) caption.append(el('span', 'neconyan-folder-suggestion-new', translate('new folder', 'scoped.character_folders.new_folder_badge', { fallbackKey: 'new folder' })));
         toggle.append(caption, icon('fa-chevron-down'));
         header.append(check.label, toggle);
         for (const item of items) {
             const row = checkbox(item.name, true, updateSelection);
+            row.label.lastElementChild.setAttribute('data-i18n-ignore', '');
             const entry = { input: row.input, item };
             checks.push(entry);
             rows.push(entry);

@@ -2,9 +2,10 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { parse } from 'acorn';
 import { describe, expect, test } from '@jest/globals';
+import { formatLocaleSlots } from '../public/scripts/localization-format.js';
 
 // Quick Image Gen is too large to load, so the empty-warning helpers are cut out of its
-// source as they stand and run against no stand-ins: these five functions are self-contained.
+// source as they stand. They need only the function that fills the holes of a caption.
 const source = fs.readFileSync(new URL('../public/scripts/extensions/quick-image-gen/index.js', import.meta.url), 'utf8');
 const syntax = parse(source, { ecmaVersion: 'latest', sourceType: 'module' });
 const cutFunction = name => {
@@ -20,9 +21,20 @@ const { extractLLMResponseDetails, buildLLMEmptyPromptWarning } = vm.runInNewCon
     ${cutFunction('getLLMHelperRouteDescription')}
     ${cutFunction('buildLLMEmptyPromptWarning')}
     ({ extractLLMResponseDetails, buildLLMEmptyPromptWarning });
-`, {});
+`, { formatLocaleSlots });
 
 describe('Quick Image Gen empty LLM reply warnings', () => {
+    test('the notice gets a translating function, the log does not', () => {
+        const meta = { route: 'override_failed_main_chat', finishReason: 'length' };
+        const german = {
+            'scoped.qig.route_failed': 'Ersatz im Haupt-Chat',
+            '${0}\'s reply was cut off before it finished, so the raw prompt was used. Raise Max Tokens in the LLM rewrite options to give it more room.': 'Abgebrochen: ${0}.',
+        };
+        expect(buildLLMEmptyPromptWarning(meta, '', '', (text, key) => german[key ?? text])).toBe('Abgebrochen: Ersatz im Haupt-Chat.');
+        expect(buildLLMEmptyPromptWarning(meta, '', ''))
+            .toBe('main chat AI fallback (override failed)\'s reply was cut off before it finished, so the raw prompt was used. Raise Max Tokens in the LLM rewrite options to give it more room.');
+    });
+
     test('an empty content string with a refusal finish reason names the refusal', () => {
         const meta = extractLLMResponseDetails({
             choices: [{ message: { role: 'assistant', content: '' }, finish_reason: 'prohibited_content' }],

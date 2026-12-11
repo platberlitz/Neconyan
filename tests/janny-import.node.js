@@ -103,6 +103,7 @@ test('client guidance names the real failure instead of always blaming Cloudflar
     assert.equal(jannyBridgeGuidance('janny_private_capture_failed').title, 'JannyAI hidden card not captured');
     assert.equal(jannyBridgeGuidance('source_down').title, 'JannyAI is not responding');
     assert.equal(jannyBridgeGuidance('bad_import_url').title, 'JannyAI link not recognised');
+    assert.equal(jannyBridgeGuidance('bad_import_url').message, 'Use a character link like https://jannyai.com/characters/<id> or https://janitorai.com/characters/<id>, without anything after a ? or #.');
     assert.equal(jannyBridgeGuidance('janny_bridge_unreachable').title, 'JannyAI import could not reach the server');
 
     const limited = jannyBridgeGuidance('rate_limited', 42);
@@ -117,6 +118,35 @@ test('client guidance names the real failure instead of always blaming Cloudflar
     assert.match(unknown.message, /Extensions > BotSearcher/);
     for (const code of ['janny_browser_request_failed', 'rate_limited', 'source_busy', 'http_500']) {
         assert.notEqual(jannyBridgeGuidance(code).title, 'JannyAI import needs a Cloudflare check', code);
+    }
+});
+
+test('client guidance is whole in the language of the page', () => {
+    // Every caption is wrapped, so a sentence that skipped the translation would show without brackets.
+    const i18n = {
+        getCurrentLocale: () => 'de-de',
+        translate: (text, key) => ({
+            'scoped.janny.retry_moment': 'gleich',
+            'scoped.count.janny_retry_one': 'in ${0} Sekunde',
+            'scoped.count.janny_retry_other': 'in ${0} Sekunden',
+        })[key] ?? (text ? `[${text}]` : ''),
+    };
+    assert.equal(jannyBridgeGuidance('rate_limited', 1, i18n).message, '[Too many JannyAI imports in a short time. Try again in 1 Sekunde.]');
+    assert.equal(jannyBridgeGuidance('rate_limited', 4.2, i18n).message, '[Too many JannyAI imports in a short time. Try again in 5 Sekunden.]');
+    assert.equal(jannyBridgeGuidance('source_busy', undefined, i18n).message, '[The JannyAI browser is still working on another request. Try again gleich.]');
+    const login = jannyBridgeGuidance('janny_login_required', undefined, i18n);
+    assert.equal(login.title, '[JannyAI login needed on the server]');
+    assert.match(login.message, /^\[The Neconyan server's JannyAI browser is logged out .*\. \[Logging in .* server\.\] \[JannyAI sits behind .* import the file\.\]\]$/);
+    assert.match(jannyBridgeGuidance('', undefined, i18n).message, /failed \(\[unknown error\]\)\. \[Open BotSearcher /);
+    assert.match(jannyBridgeGuidance('http_500', undefined, i18n).message, /failed \(http_500\)\. /);
+    // The addresses stay as they are, and a translation may put them in another order.
+    assert.equal(jannyBridgeGuidance('bad_import_url', undefined, { translate: text => text.startsWith('Use a character link') ? '${1} / ${0}' : text }).message,
+        'https://janitorai.com/characters/<id> / https://jannyai.com/characters/<id>');
+    for (const code of ['janny_browser_request_failed', 'janny_private_card_unsupported', 'janny_private_capture_failed', 'janny_proxy_disabled',
+        'source_down', 'bad_import_url', 'janny_bridge_unreachable', 'janny_admin_required', 'janny_browser_unavailable', 'janny_restore_failed', 'janny_card_unavailable']) {
+        const { title, message } = jannyBridgeGuidance(code, undefined, i18n);
+        assert.match(title, /^\[.+\]$/, code);
+        assert.match(message, /^\[.+\]$/, code);
     }
 });
 

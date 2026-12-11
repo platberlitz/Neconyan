@@ -1,3 +1,6 @@
+import { formatLocaleSlots } from "../../../localization-format.js";
+import { uiText } from "../../../ui-text.js";
+
 export const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 export const MAX_INLINE_IMAGE_BYTES = 25 * 1024 * 1024;
 export const MAX_PROVIDER_RESPONSE_BYTES = Math.ceil(MAX_IMAGE_BYTES * 4 / 3) + 1024 * 1024;
@@ -210,7 +213,7 @@ export async function readResponseArrayBuffer(response, maxBytes = MAX_IMAGE_BYT
     if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
         // Cancelling a cloned response can wait for its unread sibling; never await disposal.
         void response.body?.cancel?.("Response exceeds the configured size limit").catch(() => {});
-        throw new Error(`Image exceeds the ${Math.floor(maxBytes / 1024 / 1024)} MB limit`);
+        throw new Error(formatLocaleSlots(uiText("Image exceeds the ${0} MB limit"), Math.floor(maxBytes / 1024 / 1024)));
     }
 
     if (!response.body?.getReader) throw new Error("Response body streaming is unavailable; size limit cannot be enforced");
@@ -225,7 +228,7 @@ export async function readResponseArrayBuffer(response, maxBytes = MAX_IMAGE_BYT
             total += value.byteLength;
             if (total > maxBytes) {
                 void reader.cancel("Image response is too large").catch(() => {});
-                throw new Error("Image response is too large");
+                throw new Error(uiText("Image response is too large"));
             }
             chunks.push(value);
         }
@@ -258,6 +261,8 @@ export function replaceSelectOptions(select, options, selectedValue = "") {
         option.value = String(optionData.value ?? "");
         option.textContent = String(optionData.label ?? optionData.value ?? "");
         option.disabled = !!optionData.disabled;
+        // The label holds a name someone typed or a file name, so the page localiser leaves it alone.
+        if (optionData.userText) option.setAttribute("data-i18n-ignore", "");
         option.selected = String(optionData.value ?? "") === String(selectedValue ?? "");
         select.appendChild(option);
     }

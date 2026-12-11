@@ -90,7 +90,7 @@ describe('frontend XSS hardening: popups and macro autocomplete', () => {
 
         const folders = readSource('scripts/neconyan-character-folders.js');
         expect(importsEscapeHtmlFromUtils(folders)).toBe(true);
-        expect(folders).toContain('Popup.show.confirm(t`Delete this prompt?`, escapeHtml(chosen.name))');
+        expect(folders).toContain('Popup.show.confirm(t`Delete this prompt?`, `<span data-i18n-ignore>${escapeHtml(chosen.name)}</span>`)');
 
         const speakerMenu = readSource('scripts/group-chat-speaker-menu.js');
         expect(importsEscapeHtmlFromUtils(speakerMenu)).toBe(true);
@@ -99,7 +99,7 @@ describe('frontend XSS hardening: popups and macro autocomplete', () => {
 
     test('lorebook popups escape names and lorebook options are built as text', () => {
         const source = readSource('scripts/world-info.js');
-        expect(source).toContain('Popup.show.confirm(`Delete the World/Lorebook: "${escapeHtml(name)}"?`');
+        expect(source).toContain('Popup.show.confirm(`<span data-i18n-ignore>${escapeHtml(t`Delete the World/Lorebook: "${name}"?`)}</span>`');
         expect(source).toContain('t`Are you sure you want to import \'${escapeHtml(persistedBookName)}\'?`');
         expect(source).toContain('$(\'#world_info\').append(new Option(item, String(i), isSelected, isSelected));');
         expect(source).toContain('$(\'#world_editor_select\').append(new Option(item, String(i)));');

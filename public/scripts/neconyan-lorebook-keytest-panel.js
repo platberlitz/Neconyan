@@ -1,18 +1,16 @@
+import * as i18n from './i18n.js';
+import { formatInterfaceSlots, formatLocaleSlots } from './localization-format.js';
 import { debounce } from './utils.js';
 import {
     KEY_TEST_HIGHLIGHT_LIMIT, KEY_TEST_SAMPLE_LIMIT, canTestEntryKeys, classifyKey, keyTestVerdictText, testEntryKeys,
 } from './neconyan-lorebook-keytest.js';
 
-const INVALID_REGEX_HINT = 'looks like a regex but is not valid, so SillyTavern matches it as plain text';
+const { t, translate } = i18n;
 
 function invalidRegexKeys(entry) {
     return [...(entry?.key ?? []), ...(entry?.keysecondary ?? [])]
         .filter(key => typeof key === 'string' && classifyKey(key) === 'invalid-regex');
 }
-
-const HINT = 'Matches against the text you type here, not the assembled chat history (message names, scan depth, recursion). '
-    + 'Options left unset use the global World Info settings. Probability rolls, sticky and cooldown timers, inclusion groups, '
-    + 'recursion and Vector Storage can still change the live outcome.';
 
 function node(tag, text = '', className = '') {
     const element = document.createElement(tag);
@@ -22,9 +20,11 @@ function node(tag, text = '', className = '') {
 }
 
 function stateText(row) {
-    const state = row.matched ? 'Matches' : 'No match';
-    const suffix = row.blocks ? ' (blocks activation)' : '';
-    return row.kind === 'invalid-regex' ? `${state} - invalid regex, treated as plain text${suffix}` : `${state}${suffix}`;
+    const matched = row.matched ? t`Matches` : t`No match`;
+    const state = row.kind === 'invalid-regex'
+        ? formatLocaleSlots(translate('${0} - invalid regex, treated as plain text', 'scoped.lorebook_keytest.invalid_regex'), matched)
+        : matched;
+    return row.blocks ? `${state} ${translate('(blocks activation)', 'scoped.lorebook_keytest.blocks')}` : state;
 }
 
 /**
@@ -58,7 +58,7 @@ export function createKeyTestSection(getEntry, getDefaults) {
     preview.setAttribute('aria-label', 'Highlighted matches');
     const clamped = node('p', `Showing the first ${KEY_TEST_HIGHLIGHT_LIMIT} matches.`, 'neco-lore-hint');
     clamped.hidden = true;
-    body.append(label, node('p', HINT, 'neco-lore-hint'), verdict, rows, preview, clamped);
+    body.append(label, node('p', t`Matches against the text you type here, not the assembled chat history (message names, scan depth, recursion). Options left unset use the global World Info settings. Probability rolls, sticky and cooldown timers, inclusion groups, recursion and Vector Storage can still change the live outcome.`, 'neco-lore-hint'), verdict, rows, preview, clamped);
     section.append(summary, body);
 
     function render() {
@@ -66,8 +66,8 @@ export function createKeyTestSection(getEntry, getDefaults) {
         section.hidden = !canTestEntryKeys(entry);
         const broken = invalidRegexKeys(entry);
         warning.hidden = !broken.length;
-        warning.textContent = broken.length === 1 ? '1 broken regex key' : `${broken.length} broken regex keys`;
-        warning.title = broken.map(key => `${key} ${INVALID_REGEX_HINT}.`).join('\n');
+        warning.textContent = formatInterfaceSlots(translate('Broken regex keys: ${0}', 'scoped.lorebook_keytest.broken_keys'), i18n, broken.length);
+        warning.title = broken.map(key => t`${key} looks like a regex but is not valid, so SillyTavern matches it as plain text.`).join('\n');
         if (section.hidden || !section.open) return;
         rows.replaceChildren();
         preview.replaceChildren();
@@ -79,13 +79,15 @@ export function createKeyTestSection(getEntry, getDefaults) {
             return;
         }
         const result = testEntryKeys(entry, sample.value, getDefaults());
-        verdict.textContent = keyTestVerdictText(result);
+        verdict.textContent = keyTestVerdictText(result, translate);
         verdict.dataset.outlook = result.verdict.outlook;
         for (const row of [...result.primary, ...result.secondary]) {
             const item = node('li', '', `neco-lore-keytest-row${row.matched ? ' is-match' : ''}${row.kind === 'invalid-regex' ? ' is-invalid' : ''}`);
             const head = node('div', '', 'neco-lore-keytest-row-head');
+            const state = node('span', stateText(row), 'neco-lore-keytest-state');
+            state.setAttribute('data-i18n-ignore', '');
             head.append(
-                node('span', stateText(row), 'neco-lore-keytest-state'),
+                state,
                 node('code', row.key),
                 node('span', row.group === 'primary' ? 'Primary' : `Secondary · ${result.logicLabel}`, 'neco-lore-chip'),
             );

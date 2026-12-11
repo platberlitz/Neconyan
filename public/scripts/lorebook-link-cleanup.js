@@ -206,7 +206,7 @@ async function rewriteConversation(from, to) {
 }
 
 function reportFailures(from, to, failed) {
-    const list = failed.map(item => `<li data-i18n-ignore>${escapeHtml(item.label)}: ${escapeHtml(item.reason)}</li>`).join('');
+    const list = failed.map(item => `<li data-i18n-ignore>${escapeHtml(item.label)}: ${escapeHtml(i18n.localizeMessage(item.reason))}</li>`).join('');
     const intro = to === null
         ? t`'${from}' was deleted, but these links to it could not be removed. Everything else was updated.`
         : t`'${from}' was renamed to '${to}', but these links could not be moved. Everything else was updated.`;

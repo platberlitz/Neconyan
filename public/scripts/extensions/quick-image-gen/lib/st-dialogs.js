@@ -4,8 +4,9 @@ function identityEscape(value) {
     return value == null ? "" : String(value);
 }
 
-function buildDialogContent(message, title, escapeHtml) {
-    const body = `<div class="qig-dialog-text">${escapeHtml(message == null ? "" : String(message))}</div>`;
+// finalText: the message was already translated whole, so the page localiser leaves it alone.
+function buildDialogContent(message, title, escapeHtml, finalText = false) {
+    const body = `<div class="qig-dialog-text"${finalText ? " data-i18n-ignore" : ""}>${escapeHtml(message == null ? "" : String(message))}</div>`;
     if (!title) return body;
     return `<h3 class="qig-dialog-title">${escapeHtml(String(title))}</h3>${body}`;
 }
@@ -72,11 +73,11 @@ export function createDialogHost({
      * Asks a yes/no question. Resolves true only on explicit confirmation, so an
      * Escape, a backdrop dismiss, or a popup failure all leave the action undone.
      */
-    async function confirmDialog(message, { title = "", okButton = "OK", cancelButton = "Cancel", wide = false } = {}) {
+    async function confirmDialog(message, { title = "", okButton = "OK", cancelButton = "Cancel", wide = false, finalText = false } = {}) {
         if (!supportsPopup()) return fallbackConfirm(message);
         try {
             const result = await callGenericPopup(
-                buildDialogContent(message, title, escape),
+                buildDialogContent(message, title, escape, finalText),
                 popupType.CONFIRM,
                 "",
                 { okButton, cancelButton, wide },
@@ -89,14 +90,14 @@ export function createDialogHost({
     }
 
     /** Shows a notice or a multi-line report and resolves once it is dismissed. */
-    async function messageDialog(message, { title = "", okButton = "OK", wide = false, large = false } = {}) {
+    async function messageDialog(message, { title = "", okButton = "OK", wide = false, large = false, finalText = false } = {}) {
         if (!supportsPopup()) {
             fallbackAlert(message);
             return;
         }
         try {
             await callGenericPopup(
-                buildDialogContent(message, title, escape),
+                buildDialogContent(message, title, escape, finalText),
                 popupType.TEXT,
                 "",
                 { okButton, cancelButton: false, wide, large },

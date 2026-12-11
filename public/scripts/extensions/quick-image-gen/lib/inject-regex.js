@@ -1,7 +1,12 @@
+import { formatLocaleSlots } from '../../../localization-format.js';
+import { uiText } from '../../../ui-text.js';
+
 export const MAX_INJECT_REGEX_LENGTH = 1000;
 export const MAX_INJECT_SOURCE_LENGTH = 100 * 1024;
 export const MAX_INJECT_MATCHES = 10;
 export const MAX_AUTOMATIC_INJECT_MATCHES = 1;
+
+const unsafeGroupsMessage = uiText('Inject regex contains unsafe repeated groups');
 
 function assertSafeRepetition(pattern, flags) {
     const unicodeEscapes = typeof flags === 'string' && (flags.includes('u') || flags.includes('v'));
@@ -52,7 +57,7 @@ function assertSafeRepetition(pattern, flags) {
         const escaped = pattern[index + 1];
         if (escaped === undefined) return index + 1;
         if (/[1-9]/.test(escaped) || (escaped === 'k' && pattern[index + 2] === '<')) {
-            throw new Error('Inject regex backreferences are not supported');
+            throw new Error(uiText('Inject regex backreferences are not supported'));
         }
 
         if (escaped === 'x' && /^[\da-f]{2}$/i.test(pattern.slice(index + 2, index + 4))) return index + 4;
@@ -163,11 +168,10 @@ function assertSafeRepetition(pattern, flags) {
             const quantifier = readQuantifier(index);
             if (quantifier) {
                 if (quantifier.max > 1 && atom.hasQuantifier) {
-                    const message = atom.hasDirectQuantifier ? 'nested repetition' : 'unsafe repeated groups';
-                    throw new Error(`Inject regex contains ${message}`);
+                    throw new Error(atom.hasDirectQuantifier ? uiText('Inject regex contains nested repetition') : unsafeGroupsMessage);
                 }
                 if (quantifier.max > 1 && (atom.hasAlternation || atom.nullable)) {
-                    throw new Error('Inject regex contains unsafe repeated groups');
+                    throw new Error(unsafeGroupsMessage);
                 }
                 if (atom.wildcard && quantifier.min === 0 && quantifier.max === Infinity) atom.maxWildcards = 1;
                 atom.nullable = quantifier.min === 0 || atom.nullable;
@@ -178,7 +182,7 @@ function assertSafeRepetition(pattern, flags) {
 
             branchNullable &&= atom.nullable;
             branchWildcards += atom.maxWildcards;
-            if (branchWildcards > 1) throw new Error('Inject regex contains repeated wildcards');
+            if (branchWildcards > 1) throw new Error(uiText('Inject regex contains repeated wildcards'));
             hasAlternation ||= atom.hasAlternation;
             hasQuantifier ||= atom.hasQuantifier;
         }
@@ -198,8 +202,8 @@ function assertSafeRepetition(pattern, flags) {
 }
 
 export function compileInjectRegex(pattern, flags = 'gi') {
-    if (typeof pattern !== 'string' || !pattern.trim()) throw new Error('Inject regex is empty');
-    if (pattern.length > MAX_INJECT_REGEX_LENGTH) throw new Error(`Inject regex exceeds ${MAX_INJECT_REGEX_LENGTH} characters`);
+    if (typeof pattern !== 'string' || !pattern.trim()) throw new Error(uiText('Inject regex is empty'));
+    if (pattern.length > MAX_INJECT_REGEX_LENGTH) throw new Error(formatLocaleSlots(uiText('Inject regex exceeds ${0} characters'), MAX_INJECT_REGEX_LENGTH));
     assertSafeRepetition(pattern, flags);
     return new RegExp(pattern, flags);
 }
