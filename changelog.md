@@ -76,6 +76,7 @@
 - In translated **Catelier**, characters, lorebooks and other names now stay exactly as you typed them. In every language, the cursor stays in **Revision notes** while the next step arrives, and **Writing partner** and **Guided facts** use the same names as the rest of Catelier.
 - Conversation replies now send each line of a character's reply as its own message in **Conversation**, in direct messages and group messages, **Regenerate message** and **Rewrite reply with AI** included, while a code block stays in one message and a line break you type with Shift+Enter stays inside your own message.
 - **Catelier** is now translated in all 17 languages, including its descriptions, error messages and the **Cast** editor. A dozen English texts are clearer too: Catelier no longer says "publish" when it means saving a character to your own library.
+- Neconyan starts lighter because **Story Mode** now loads its writing tools the first time you open it or its settings page instead of on every start, and loads them at start again on a device that has used it; the first **Story Mode** chat you open on a new device shows the plain chat for a moment before the manuscript appears, and its settings show up in the settings search once they have loaded. Dragging a Companion to a new place in the **Companions** panel no longer lets go of the grip when the panel refreshes mid-drag.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -161,6 +162,7 @@
 - PR #1197 (2026-12-10) `fix(agents): make the Library tab scroll and look like My agents`
 - PR #1198 (2026-12-10) `test(markdown): time hostile inputs by processor use`
 - PR #1199 (2026-12-10) `fix(roleplay): stream server replies that offer tools`
+- PR #1200 (2026-12-11) `fix(nightly): clear the remaining browser check failures`
 - PR #1201 (2026-12-10) `fix(catelier): keep names as typed in translated interfaces`
 - PR #1202 (2026-12-10) `feat(conversation): send reply line breaks as separate messages`
 - PR #1203 (2026-12-11) `fix(catelier): translate Catelier in 17 languages`
