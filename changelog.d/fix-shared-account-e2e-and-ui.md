@@ -1,0 +1,1 @@
+In **Story Mode** on phones, the **+ Beat** button now stays clear of the swipe arrows under the **Messenger** and **Tide** chat styles, and switching from **Full home** to **Recent chats only** on **Home** now starts at the top so the layout bar and **Recent chats** heading stay in view.
