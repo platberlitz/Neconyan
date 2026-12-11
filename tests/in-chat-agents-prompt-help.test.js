@@ -237,4 +237,21 @@ describe('prompt help markup', () => {
             expect(body.lastIndexOf('closePromptHelp();')).toBeGreaterThan(focus);
         }
     });
+
+    test('What the chat model sees stacks full-width prompt lines, trims mobile paper radius, and clears disabled brightness filter', () => {
+        const css = fs.readFileSync(new URL('../public/scripts/extensions/in-chat-agents/style.css', import.meta.url), 'utf8');
+        const neconyanCss = fs.readFileSync(new URL('../public/css/neconyan.css', import.meta.url), 'utf8');
+        const mobileShellCss = fs.readFileSync(new URL('../public/css/neconyan-mobile-shell.css', import.meta.url), 'utf8');
+        const declarations = selector => css.slice(css.indexOf(selector)).match(/\{([^}]*)\}/)[1];
+
+        expect(declarations('.ica--companion-prompt-settings.ica--advanced-options > summary {')).toContain('list-style: none');
+        expect(declarations('.ica--companion-prompt-settings.ica--advanced-options > summary {')).toContain('user-select: none');
+        expect(declarations('.ica--companion-prompt-settings.ica--advanced-options > summary::-webkit-details-marker {')).toContain('display: none');
+        expect(declarations('.ica--companion-quick-history > .ica--prompt-line {')).toContain('width: 100%');
+        expect(declarations('.ica--companion-quick-depth input.text_pole {')).toContain('--neconyan-control-radius: 7px');
+        expect(declarations('.ica--companion-quick-depth input.text_pole {')).toContain('text-align: center');
+        expect(declarations('.ica--companion-quick-history--group[data-prompt-disabled=\'true\'] input:disabled {')).toContain('filter: none');
+        expect(neconyanCss).not.toContain('.ica--companion-quick-history');
+        expect(mobileShellCss).not.toContain('.ica--companion-quick-history');
+    });
 });
