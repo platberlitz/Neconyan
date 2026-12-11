@@ -214,9 +214,11 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
                 h('strong', { text: slotMeta?.label || selectedSlot }),
                 h('span', { class: 'bk-badge', text: info.activeSource }),
             ]),
-            canMutate() && info.hasOverride ? h('div', { class: 'bk-as-meta-actions' }, [
+        );
+        if (canMutate() && info.hasOverride) {
+            previewMeta.append(h('div', { class: 'bk-as-meta-actions' }, [
                 button('Save framing', {
-                    iconName: 'fa-crop-simple',
+                    iconName: 'fa-check',
                     className: 'bk-as-save-focal',
                     disabled: busy,
                     onclick: () => void handleAssignSlot(info.assigned.assetId),
@@ -227,8 +229,8 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
                     disabled: busy,
                     onclick: () => void handleAssignSlot(null),
                 }),
-            ]) : null,
-        );
+            ]));
+        }
     }
 
     function buildPreviewFrames() {
@@ -262,7 +264,7 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
             max: '100',
             step: '1',
             value: String(focalX),
-            class: 'bk-as-range',
+            class: 'bk-as-range bk-as-focal-x',
             disabled: !canMutate() || busy,
             'aria-label': 'Horizontal framing percentage',
             oninput: event => {
@@ -277,7 +279,7 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
             max: '100',
             step: '1',
             value: String(focalY),
-            class: 'bk-as-range',
+            class: 'bk-as-range bk-as-focal-y',
             disabled: !canMutate() || busy,
             'aria-label': 'Vertical framing percentage',
             oninput: event => {
@@ -347,13 +349,17 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
             const payload = {
                 kind: category,
                 slot: selectedSlot,
-                details: qigDetails.trim(),
-                autoCutout: category === 'sprite' ? qigCutout : false,
-                keyColour: qigKeyColour,
                 focal: { x: focalX, y: focalY },
-                mode: useEdit ? 'edit' : 'generate',
             };
-            if (useEdit && assigned?.assetId) payload.referenceAssetId = assigned.assetId;
+            const subject = qigDetails.trim();
+            if (subject) payload.subject = subject;
+            if (category === 'sprite') {
+                payload.chromaKey = qigKeyColour;
+                if (useEdit && assigned?.assetId) {
+                    payload.useReference = true;
+                    payload.referenceAssetId = assigned.assetId;
+                }
+            }
             await api.generateCampaignAsset(campaignId, payload);
             await refreshAssets();
             status.textContent = category === 'background'
@@ -370,10 +376,10 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
         }
         await runAction('Uploading and preparing picture...', async () => {
             await api.uploadCampaignAsset(campaignId, {
-                dataUrl: pendingDataUrl,
+                data: pendingDataUrl,
                 kind: category,
                 slot: selectedSlot,
-                autoCutout: category === 'sprite' ? uploadCutout : false,
+                cutout: category === 'sprite' ? uploadCutout : false,
                 focal: { x: focalX, y: focalY },
                 label: pendingFileName || (category === 'background' ? 'Custom background' : 'Custom sprite'),
             });
@@ -503,8 +509,9 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
         const assigned = data.slots?.[selectedSlot] || null;
         const canEditRef = Boolean(ready && qig.supportsEdit && assigned?.assetId);
 
+        const target = [qig.provider || 'configured provider', qig.model ? `(${qig.model})` : ''].filter(Boolean).join(' ');
         const summary = ready
-            ? `Ready with ${qig.provider || 'configured provider'}${qig.model ? ` (${qig.model})` : ''}.`
+            ? `Ready with ${target}.`
             : (qig.reason || 'Quick Image Gen is not configured yet. Configure an image provider in Extensions -> Quick Image Gen to generate artwork here.');
 
         const capabilityHint = !browserQig.available && !ready
@@ -515,7 +522,6 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
             class: 'bk-as-textarea',
             rows: '2',
             maxlength: '400',
-            value: qigDetails,
             placeholder: category === 'background'
                 ? 'Optional scene cues, such as rain-slick cobblestones, lantern light or mist...'
                 : 'Optional appearance or mood cues, such as weathered cloak, warm smile or brass goggles...',
@@ -524,6 +530,7 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
                 qigDetails = event.target.value;
             },
         });
+        detailsInput.value = qigDetails;
 
         const spriteOptions = category === 'sprite' ? h('div', { class: 'bk-as-checks' }, [
             h('label', { class: 'bk-as-check' }, [
@@ -575,9 +582,9 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
             focalControls(),
             h('div', { class: 'bk-as-actions' }, [
                 button(category === 'background' ? 'Generate scene background' : (qigUseEdit && canEditRef ? 'Refine sprite with Quick Image Gen' : 'Generate sprite'), {
-                    variant: 'primary',
+                    variant: 'menu',
                     iconName: 'fa-wand-magic-sparkles',
-                    className: 'bk-as-qig-generate',
+                    className: 'bk-as-primary bk-as-qig-generate',
                     disabled: !canMutate() || !ready || busy,
                     onclick: () => void handleGenerateQig(),
                 }),
@@ -642,9 +649,9 @@ export function renderAssetStudio({ campaignId = '', initial = null, qigStatus =
             focalControls(),
             h('div', { class: 'bk-as-actions' }, [
                 button('Upload and assign', {
-                    variant: 'primary',
+                    variant: 'menu',
                     iconName: 'fa-upload',
-                    className: 'bk-as-upload-submit',
+                    className: 'bk-as-primary bk-as-upload-submit',
                     disabled: !canMutate() || !pendingDataUrl || busy,
                     onclick: () => void handleUploadFile(),
                 }),

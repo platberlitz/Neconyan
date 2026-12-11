@@ -816,7 +816,7 @@ router.get('/campaigns/:id/assets/:assetId', route(QUERIES.portrait, async (requ
 router.post('/campaigns/:id/assets/generate', route(QUERIES.none, async (request, response) => {
     const body = SCHEMAS.artGenerate(request.body);
     const controller = new AbortController();
-    request.on('close', () => {
+    response.on('close', () => {
         if (!response.writableEnded) controller.abort();
     });
     const result = await bk.generateCampaignArtAsset(accountRoot(request), request.params.id, body, {

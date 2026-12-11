@@ -175,16 +175,17 @@ function publicNpcs(state, world) {
         const member = cast.get(id) ?? {};
         const npc = state.npcs?.[id] ?? {};
         const override = assigned[`cast:${id}`];
-        return {
+        const entry = {
             id,
             name: text(member.name, id),
             role: text(member.role),
             sprite: (override?.url && SPRITE_PATH.test(override.url) ? override.url : null) ?? member.sprite ?? null,
-            focal: override?.focal ?? null,
             expression: state.scene?.npcExpressions?.[id] ?? null,
             disposition: dispositionWord(npc.disposition ?? 0),
             alive: npc.alive !== false,
         };
+        if (override?.focal) entry.focal = clone(override.focal);
+        return entry;
     });
 }
 
@@ -201,16 +202,19 @@ function publicCast(state, world) {
         const member = cast.get(id);
         const npc = state.npcs?.[id] ?? {};
         const override = assigned[`cast:${id}`];
-        return {
+        const entry = {
             id,
             name: text(member.name, id),
             role: text(member.role),
-            sprite: (override?.url && SPRITE_PATH.test(override.url) ? override.url : null) ?? member.sprite ?? null,
-            focal: override?.focal ?? null,
             alive: npc.alive !== false,
             present: present.has(id),
             disposition: dispositionWord(npc.disposition ?? 0),
         };
+        if (override?.url && SPRITE_PATH.test(override.url)) {
+            entry.sprite = override.url;
+            if (override.focal) entry.focal = clone(override.focal);
+        }
+        return entry;
     });
 }
 

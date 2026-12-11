@@ -1,5 +1,6 @@
 import '../../fetch-patch.js';
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -22,12 +23,14 @@ const QIG_EXTENSION_ID = 'quick-image-gen';
 let cachedQigModules = null;
 async function loadQigModules() {
     if (cachedQigModules) return cachedQigModules;
-    const [qig, edit, job] = await Promise.all([
+    const [qig, edit, job, jobStore, roleplayStore] = await Promise.all([
         import('../../generation/quick-image-gen.js'),
         import('../../generation/quick-image-gen-edit.js'),
         import('../../generation/quick-image-gen-job.js'),
+        import('../../jobs/store.js'),
+        import('../../roleplay-store.js'),
     ]);
-    cachedQigModules = { qig, edit, job };
+    cachedQigModules = { qig, edit, job, jobStore, roleplayStore };
     return cachedQigModules;
 }
 
@@ -57,38 +60,58 @@ function supportsEditingFallback(settings) {
     return false;
 }
 
+const SERVER_QIG_PROVIDERS = new Set([
+    'gptimage', 'routeway', 'navy', 'together', 'zai', 'fal', 'arliai',
+    'stability', 'chutes', 'nanogpt', 'nanobanana', 'novelai',
+    'local', 'custom', 'proxy', 'replicate', 'civitai', 'pixai',
+]);
+
 function checkConfiguredFallback(settings) {
     const provider = String(settings?.provider || '').trim().toLowerCase();
     if (!provider) {
         throw new StoreError(400, 'qig_not_configured', DEFAULT_QIG_GUIDANCE);
     }
-    const keyMap = {
-        nanobanana: 'nanobananaApiKey',
-        gptimage: 'gptImageApiKey',
-        openai: 'openaiApiKey',
-        nanogpt: 'nanogptApiKey',
-        together: 'togetherApiKey',
-        fal: 'falApiKey',
-        stability: 'stabilityApiKey',
-        novelai: 'naiApiKey',
-        chutes: 'chutesApiKey',
-        routeway: 'routewayApiKey',
-        navy: 'navyApiKey',
-        zai: 'zaiApiKey',
-        arliai: 'arliApiKey',
-        replicate: 'replicateApiKey',
-        civitai: 'civitaiApiKey',
-        pixai: 'pixaiApiKey',
+    if (!SERVER_QIG_PROVIDERS.has(provider)) {
+        throw new StoreError(
+            409,
+            'qig_provider_unsupported',
+            `Quick Image Gen provider '${provider}' is not configured for server-side generation yet. Choose a supported provider in Extensions -> Quick Image Gen, or use Pack Art or Custom Upload.`,
+        );
+    }
+    const keyFields = {
+        nanobanana: ['nanobananaProxyKey', 'nanobananaKey', 'nanobananaApiKey'],
+        gptimage: ['gptImageProxyKey', 'gptImageKey', 'gptImageApiKey'],
+        nanogpt: ['nanogptKey', 'nanogptApiKey'],
+        together: ['togetherKey', 'togetherApiKey'],
+        fal: ['falKey', 'falApiKey'],
+        stability: ['stabilityKey', 'stabilityApiKey'],
+        novelai: ['naiProxyKey', 'naiKey', 'naiApiKey'],
+        chutes: ['chutesKey', 'chutesApiKey'],
+        routeway: ['routewayKey', 'routewayApiKey'],
+        navy: ['navyKey', 'navyApiKey'],
+        zai: ['zaiKey', 'zaiApiKey'],
+        arliai: ['arliKey', 'arliApiKey'],
+        replicate: ['replicateKey', 'replicateApiKey'],
+        civitai: ['civitaiKey', 'civitaiApiKey'],
+        pixai: ['pixaiKey', 'pixaiApiKey'],
     };
-    const keyField = keyMap[provider];
-    if (keyField && !String(settings[keyField] || '').trim()) {
+    const fields = keyFields[provider];
+    if (fields && !fields.some(name => String(settings[name] || '').trim())) {
         throw new StoreError(400, 'qig_missing_key', `Quick Image Gen provider '${provider}' needs an API key before generating artwork.`);
     }
     if (provider === 'proxy' && !String(settings.proxyUrl || '').trim()) {
         throw new StoreError(400, 'qig_missing_url', 'Quick Image Gen proxy provider needs a URL before generating artwork.');
     }
-    if (provider === 'custom' && !String(settings.customUrl || '').trim()) {
+    if (provider === 'custom' && !String(settings.customApiUrl || settings.customUrl || '').trim()) {
         throw new StoreError(400, 'qig_missing_url', 'Quick Image Gen custom provider needs a URL before generating artwork.');
+    }
+    if (provider === 'local') {
+        const localUrl = settings.localType === 'comfyui'
+            ? (settings.comfyUrl || settings.localUrl)
+            : (settings.a1111Url || settings.sdUrl || settings.localUrl);
+        if (!String(localUrl || '').trim()) {
+            throw new StoreError(400, 'qig_missing_url', 'Quick Image Gen local provider needs a server URL before generating artwork.');
+        }
     }
     return provider;
 }
@@ -325,17 +348,65 @@ function applyAspectSettings(settings, kind) {
     return next;
 }
 
-async function defaultQigRunner({ directories, settings, prompt, negative, editReference, signal, jobContext }) {
-    const { qig, edit, job } = await loadQigModules();
+async function defaultQigRunner({ directories, settings, prompt, negative, editReference, campaignId = '', slot = '', signal, jobContext }) {
+    const { qig, edit, job, jobStore, roleplayStore } = await loadQigModules();
+    const effectiveSignal = signal || new AbortController().signal;
+    const editDataUrl = editReference?.base64
+        ? `data:${editReference.mimeType || 'image/webp'};base64,${editReference.base64}`
+        : undefined;
+
     if (jobContext) {
-        return job.generateQuickImageGenJobImage(jobContext, {
-            effectId: `bk-qig-${Date.now()}`,
-            prompt,
-            negative,
-            editReference,
-            signal,
-        });
+        return job.generateQuickImageGenJobImage(
+            { ...jobContext, signal: jobContext.signal || effectiveSignal },
+            {
+                effectId: `bk-qig-${Date.now()}`,
+                prompt,
+                negative,
+                ...(editDataUrl ? { editReference: editDataUrl } : {}),
+            },
+        );
     }
+
+    if (directories?.root) {
+        let base = roleplayStore.roleplayAccountBase(directories);
+        const fallbackOwner = base?.owner || path.basename(directories.root) || 'default-user';
+        if (!base) {
+            try {
+                roleplayStore.initialiseRoleplayAccount({ owner: fallbackOwner, directories });
+                base = roleplayStore.roleplayAccountBase(directories);
+            } catch { /* best-effort bootstrap for fresh accounts */ }
+        }
+        const owner = base?.owner || fallbackOwner;
+        const submissionKey = `bk-art-${campaignId || 'x'}-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
+        const accepted = jobStore.acceptJob(directories, {
+            owner,
+            type: 'bk-art-qig',
+            submissionKey,
+            intent: { campaignId: String(campaignId || ''), slot: String(slot || '') },
+            label: 'Boxes & Kitties artwork',
+            automatic: true,
+            mutating: false,
+        });
+        const ephemContext = { directories, owner, job: accepted.job, signal: effectiveSignal };
+        let ok = false;
+        try {
+            jobStore.setJobState(directories, accepted.job.id, 'running');
+            const out = await job.generateQuickImageGenJobImage(ephemContext, {
+                effectId: `bk-qig-${accepted.job.id}`,
+                prompt,
+                negative,
+                ...(editDataUrl ? { editReference: editDataUrl } : {}),
+            });
+            ok = true;
+            return out;
+        } finally {
+            try {
+                jobStore.setJobState(directories, accepted.job.id, ok ? 'completed' : 'failed');
+                jobStore.dismissJob(directories, accepted.job.id);
+            } catch { /* best-effort cleanup */ }
+        }
+    }
+
     const effectiveSettings = editReference ? edit.withQuickImageEdit(settings, editReference) : settings;
     const result = await qig.generateQuickImageGenImage({
         directories,
@@ -454,17 +525,27 @@ export async function generateCampaignQigAsset({
         });
 
     const runner = typeof qigRunner === 'function' ? qigRunner : defaultQigRunner;
-    const rawResult = await runner({
-        directories,
-        settings,
-        prompt: promptSpec.prompt,
-        negative: promptSpec.negative,
-        editReference,
-        kind: cleanKind,
-        slot: targetSlot,
-        signal,
-        jobContext,
-    });
+    let rawResult;
+    try {
+        rawResult = await runner({
+            directories,
+            settings,
+            prompt: promptSpec.prompt,
+            negative: promptSpec.negative,
+            editReference,
+            campaignId,
+            kind: cleanKind,
+            slot: targetSlot,
+            signal,
+            jobContext,
+        });
+    } catch (error) {
+        if (error instanceof StoreError) throw error;
+        const statusCode = Number(error?.status);
+        const httpStatus = statusCode >= 400 && statusCode < 600 ? statusCode : 502;
+        const code = typeof error?.code === 'string' && error.code ? error.code.toLowerCase() : 'qig_provider_error';
+        throw new StoreError(httpStatus, code, error?.message || 'Quick Image Gen could not create that picture.');
+    }
 
     const rawBytes = decodeRunnerOutput(rawResult);
     const encoded = cleanKind === 'sprite'

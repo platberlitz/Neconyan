@@ -26,7 +26,7 @@ const ENDING_FACES = Object.freeze({
     forfeit: 'grim',
 });
 
-const SPRITE_PATH = /^(?:img\/boxes-and-kitties\/[\w./-]{1,160}\.webp|api\/boxes-and-kitties\/gms\/[\w-]{1,64}\/[\w.-]{1,80}|api\/boxes-and-kitties\/art\/asset\/[a-z0-9-]{1,64})$/;
+const SPRITE_PATH = /^(?:img\/boxes-and-kitties\/[\w./-]{1,160}\.webp|api\/boxes-and-kitties\/gms\/[\w-]{1,64}\/[\w.-]{1,80}|api\/boxes-and-kitties\/art\/asset\/[a-z0-9-]{1,64}|\/?api\/boxes-and-kitties\/campaigns\/[a-z2-7]{20}\/assets\/[a-z0-9-]{1,40})$/;
 
 function newestTurn(turns) {
     if (!Array.isArray(turns)) return null;
@@ -49,7 +49,8 @@ export function gmName(gm) {
 }
 
 export function spriteUrl(path) {
-    return typeof path === 'string' && SPRITE_PATH.test(path) ? `/${path}` : '';
+    if (typeof path !== 'string' || !SPRITE_PATH.test(path)) return '';
+    return path.startsWith('/') ? path : `/${path}`;
 }
 
 /**
