@@ -199,7 +199,10 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, per
                 h('h1', { id: 'bk-studio-title', class: 'bk-heading', text: 'Table Studio' }),
                 lookName,
             ]),
-            actions.artPacks ? button('Art Packs', { iconName: 'fa-images', className: 'bk-art-open', onclick: () => actions.artPacks() }) : null,
+            h('div', { class: 'bk-studio-top-actions' }, [
+                actions.assetStudio ? button('Sprite & Background Studio', { iconName: 'fa-wand-magic-sparkles', className: 'bk-asset-studio-open', onclick: () => actions.assetStudio() }) : null,
+                actions.artPacks ? button('Art Packs', { iconName: 'fa-images', className: 'bk-art-open', onclick: () => actions.artPacks() }) : null,
+            ]),
         ]),
         h('div', { class: 'bk-studio-body' }, [
             h('div', { class: 'bk-studio-preview-holder' }, [previewBox]),

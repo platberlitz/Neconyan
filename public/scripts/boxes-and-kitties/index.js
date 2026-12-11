@@ -360,6 +360,7 @@ function showSetup(state, overview) {
             actions: {
                 back: () => void showHall(state),
                 artPacks: chapter => void showArtPacks(state, { setup: true, highlightChapter: chapter || '' }),
+                assetStudio: () => void showAssetStudio(state, { setup: true }),
                 begin: async body => {
                     setBusy(state, true);
                     try {
@@ -443,6 +444,7 @@ async function showTable(state, view) {
             confirm: confirmDialog,
             studio: focus => void showStudio(state, { campaignId: view.id, focus: typeof focus === 'string' ? focus : '' }),
             artPacks: chapter => void showArtPacks(state, { campaignId: view.id, highlightChapter: chapter || '' }),
+            assetStudio: () => void showAssetStudio(state, { campaignId: view.id }),
         },
     });
     show(state, 'table', table.element, { campaignId: view.id });
@@ -520,6 +522,7 @@ function showStudio(state, from) {
             actions: {
                 back: () => void (from.campaignId ? openCampaign(state, from.campaignId) : showHall(state)),
                 artPacks: () => void showArtPacks(state, { studio: true, campaignId: from.campaignId || '' }),
+                assetStudio: () => void showAssetStudio(state, { studio: true, campaignId: from.campaignId || '' }),
                 confirm: confirmDialog,
             },
         });
@@ -541,6 +544,7 @@ function showArtPacks(state, from = {}) {
             highlightChapter: from.highlightChapter || '',
             actions: {
                 back: () => {
+                    if (from.assetStudio) return void showAssetStudio(state, { campaignId: from.campaignId || '', studio: from.studio, setup: from.setup });
                     if (from.studio) return void showStudio(state, { campaignId: from.campaignId || '' });
                     if (from.setup) return void state.api.overview().then(overview => showSetup(state, overview));
                     if (from.campaignId) return void openCampaign(state, from.campaignId);
@@ -548,6 +552,38 @@ function showArtPacks(state, from = {}) {
                 },
             },
         }));
+    });
+}
+
+function showAssetStudio(state, from = {}) {
+    return load(state, async isCurrent => {
+        const [{ renderAssetStudio }, initial, qigStatus] = await Promise.all([
+            import('./views/asset-studio.js'),
+            from.campaignId ? state.api.campaignAssets(from.campaignId) : Promise.resolve(null),
+            from.campaignId ? Promise.resolve(null) : state.api.qigStatus().catch(() => null),
+        ]);
+        if (!isCurrent()) return;
+        show(state, 'asset-studio', renderAssetStudio({
+            campaignId: from.campaignId || '',
+            initial,
+            qigStatus,
+            api: state.api,
+            actions: {
+                back: () => {
+                    if (from.studio) return void showStudio(state, { campaignId: from.campaignId || '' });
+                    if (from.setup) return void state.api.overview().then(overview => showSetup(state, overview));
+                    if (from.campaignId) return void openCampaign(state, from.campaignId);
+                    return void showHall(state);
+                },
+                artPacks: chapter => void showArtPacks(state, {
+                    assetStudio: true,
+                    campaignId: from.campaignId || '',
+                    studio: Boolean(from.studio),
+                    setup: Boolean(from.setup),
+                    highlightChapter: chapter || '',
+                }),
+            },
+        }), { campaignId: from.campaignId || '' });
     });
 }
 

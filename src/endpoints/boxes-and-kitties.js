@@ -332,6 +332,35 @@ export const SCHEMAS = Object.freeze({
             code: 'bad_focal',
         },
     }),
+    artUpload: closed({
+        kind: { check: value => value === 'background' || value === 'sprite', code: 'bad_asset_kind' },
+        slot: { check: value => value === null || (typeof value === 'string' && value.length <= 64), code: 'bad_slot' },
+        data: { required: true, check: value => typeof value === 'string' && value.length > 0, code: 'missing_image' },
+        mime: { check: value => value === null || (typeof value === 'string' && value.length <= 64), code: 'bad_image_type' },
+        label: { check: value => typeof value === 'string' && value.length <= 120, code: 'bad_label' },
+        cutout: { check: value => typeof value === 'boolean', code: 'bad_cutout' },
+        focal: {
+            check: value => value === null || (isPlainObject(value)
+                && (value.x === undefined || (typeof value.x === 'number' && Number.isFinite(value.x)))
+                && (value.y === undefined || (typeof value.y === 'number' && Number.isFinite(value.y)))),
+            code: 'bad_focal',
+        },
+        focalX: { check: value => typeof value === 'number' && Number.isFinite(value), code: 'bad_focal' },
+        focalY: { check: value => typeof value === 'number' && Number.isFinite(value), code: 'bad_focal' },
+    }),
+    artAssign: closed({
+        slot: { required: true, check: value => typeof value === 'string' && value.length > 0 && value.length <= 64, code: 'bad_slot' },
+        assetId: { check: value => value === null || (typeof value === 'string' && value.length <= 64), code: 'bad_asset_id' },
+        focal: {
+            check: value => value === null || (isPlainObject(value)
+                && (value.x === undefined || (typeof value.x === 'number' && Number.isFinite(value.x)))
+                && (value.y === undefined || (typeof value.y === 'number' && Number.isFinite(value.y)))),
+            code: 'bad_focal',
+        },
+        focalX: { check: value => typeof value === 'number' && Number.isFinite(value), code: 'bad_focal' },
+        focalY: { check: value => typeof value === 'number' && Number.isFinite(value), code: 'bad_focal' },
+    }),
+    empty: closed({}),
 });
 
 const GM_ID = /^[a-z][a-z0-9-]{0,63}$/;
@@ -778,7 +807,10 @@ router.get('/campaigns/:id/assets', route(QUERIES.none, async (request, response
 router.get('/campaigns/:id/assets/:assetId', route(QUERIES.portrait, async (request, response) => {
     const picture = await bk.readCampaignArtAsset(accountRoot(request), request.params.id, request.params.assetId);
     if (!picture) throw new RequestError(404, 'not_found', 'No such campaign artwork.');
-    sendPicture(response, picture);
+    response.setHeader('Content-Type', picture.mime);
+    response.setHeader('Cache-Control', 'private, no-cache');
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.status(200).send(picture.bytes);
 }));
 
 router.post('/campaigns/:id/assets/generate', route(QUERIES.none, async (request, response) => {
@@ -791,6 +823,29 @@ router.post('/campaigns/:id/assets/generate', route(QUERIES.none, async (request
         signal: controller.signal,
     });
     response.status(201).json(result);
+}));
+
+router.post('/campaigns/:id/assets/upload', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.artUpload(request.body);
+    const result = await bk.uploadCampaignArtAsset(accountRoot(request), request.params.id, body);
+    response.status(201).json(result);
+}));
+
+router.post('/campaigns/:id/assets/:assetId/cutout', route(QUERIES.none, async (request, response) => {
+    SCHEMAS.empty(request.body ?? {});
+    const result = await bk.cutoutCampaignArtAsset(accountRoot(request), request.params.id, request.params.assetId);
+    response.json(result);
+}));
+
+router.patch('/campaigns/:id/assets/assign', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.artAssign(request.body);
+    const result = await bk.assignCampaignArtSlot(accountRoot(request), request.params.id, body);
+    response.json(result);
+}));
+
+router.delete('/campaigns/:id/assets/:assetId', route(QUERIES.none, async (request, response) => {
+    const result = await bk.deleteCampaignArtAsset(accountRoot(request), request.params.id, request.params.assetId);
+    response.json(result);
 }));
 
 router.get('/archive', route(QUERIES.archive, async (request, response) => {
@@ -887,6 +942,10 @@ export const ROUTE_TABLE = Object.freeze([
     'GET /campaigns/:id/assets',
     'GET /campaigns/:id/assets/:assetId',
     'POST /campaigns/:id/assets/generate',
+    'POST /campaigns/:id/assets/upload',
+    'POST /campaigns/:id/assets/:assetId/cutout',
+    'PATCH /campaigns/:id/assets/assign',
+    'DELETE /campaigns/:id/assets/:assetId',
     'GET /archive',
     'GET /archive/:id',
     'GET /archive/:id/export',

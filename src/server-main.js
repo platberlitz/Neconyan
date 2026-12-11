@@ -550,7 +550,9 @@ app.use('/api/roleplay', express.json({ limit: '256kb' }), express.urlencoded({ 
 app.use('/api/notebooks', express.json({ limit: '8mb' }), express.urlencoded({ extended: false, limit: '256kb' }));
 app.use('/api/scratchpad', express.json({ limit: '4mb' }), express.urlencoded({ extended: false, limit: '256kb' }));
 app.use('/api/story-studio', express.json({ limit: '4mb' }));
-// Scenario files may be up to 512 KiB; this parser runs first, so the shared one skips them.
+// Scenario files may be up to 512 KiB; custom campaign art uploads up to 10 MiB base64 JSON.
+// These route-specific parsers run first, so the shared 256 KiB parser skips them.
+app.use('/api/boxes-and-kitties/campaigns/:id/assets/upload', express.json({ limit: '10mb', inflate: false }));
 app.use('/api/boxes-and-kitties/scenarios/import', express.json({ limit: '512kb' }));
 app.use('/api/boxes-and-kitties', express.json({ limit: '256kb' }));
 app.use('/api/creator', express.json({ limit: '24mb' }));

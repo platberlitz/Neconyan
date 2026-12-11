@@ -284,6 +284,7 @@ export async function encodeBackgroundWebp(inputBuffer, {
  */
 export async function cleanAndEncodeSpriteWebp(inputBuffer, {
     removeBackground = true,
+    forceCutout = false,
     maxWidth = DEFAULT_SPRITE_MAX_DIM,
     maxHeight = DEFAULT_SPRITE_MAX_DIM,
     quality = 90,
@@ -295,12 +296,20 @@ export async function cleanAndEncodeSpriteWebp(inputBuffer, {
 
     let cutoutApplied = false;
     let interiorPocketsCleaned = false;
-    if (removeBackground && !hasMeaningfulAlpha(image.bitmap)) {
-        const keyKind = detectBorderChromaKey(image.bitmap);
-        cleanSpriteBitmap(image.bitmap, { removeBackground: true });
+    if (removeBackground && (forceCutout || !hasMeaningfulAlpha(image.bitmap))) {
+        // Jimp stores pixels in a Node Buffer whose .slice() aliases memory;
+        // sprite-pixels.js expects a browser-style Uint8ClampedArray whose .slice() copies.
+        const rgba = new Uint8ClampedArray(
+            image.bitmap.data.buffer,
+            image.bitmap.data.byteOffset,
+            image.bitmap.data.byteLength,
+        );
+        const spriteBitmap = { data: rgba, width: image.bitmap.width, height: image.bitmap.height };
+        const keyKind = detectBorderChromaKey(spriteBitmap);
+        cleanSpriteBitmap(spriteBitmap, { removeBackground: true });
         cutoutApplied = true;
         if (keyKind) {
-            interiorPocketsCleaned = stripInteriorChromaPockets(image.bitmap, keyKind);
+            interiorPocketsCleaned = stripInteriorChromaPockets(spriteBitmap, keyKind);
         }
     }
 

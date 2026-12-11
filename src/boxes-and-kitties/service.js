@@ -34,6 +34,12 @@ import {
     getQigStatus,
 } from './art/qig.js';
 import {
+    assignCampaignSlot,
+    cutoutCampaignAsset,
+    removeCampaignAsset,
+    uploadCampaignAsset,
+} from './art/uploads.js';
+import {
     MAX_ATTACHED_BOOKS,
     hasPathfinderSupport,
     listAvailableLorebooks,
@@ -2778,21 +2784,111 @@ export async function listCampaignArtAssets(accountRoot, id) {
     const { archived } = resolveCampaignOrArchiveDir(root, id);
     const listed = listCampaignAssets(root, id);
     let slots = {};
+    let packDefaults = { sceneBg: null, gmSprites: {} };
     if (archived) {
         const { chronicle } = openArchive(root, id);
-        slots = clone(chronicle?.assets?.slots ?? {});
+        slots = clone(chronicle?.assets ?? {});
     } else {
         const loaded = loadCampaign(root, id);
         slots = clone(loaded.state?.assets ?? {});
+        const dataRoot = resolveArtDataRoot(root);
+        const baseArt = campaignArt(loaded.campaign, loaded.state, { dataRoot });
+        const gm = loaded.campaign?.frozen?.gm;
+        const baseGmSprites = gm?.kind === 'house'
+            ? { ...(gm.sprites ?? {}), ...houseGmArtSprites(gm.id, { dataRoot }) }
+            : { ...(gm?.sprites ?? {}) };
+        packDefaults = {
+            sceneBg: baseArt?.sceneBg ?? null,
+            sceneBgChapter: baseArt?.sceneBgChapter ?? null,
+            sceneBgInstalled: Boolean(baseArt?.sceneBgInstalled),
+            gmSprites: baseGmSprites,
+        };
     }
     const qig = await getQigArtStatus(accountRoot);
     return {
         campaignId: id,
+        archived,
         readOnly: archived,
         assets: listed.assets,
         slots,
+        availableSlots: listed.availableSlots,
+        packDefaults,
         qig,
     };
+}
+
+export async function uploadCampaignArtAsset(accountRoot, id, body) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    return withLock(campaignLockKey(root, id), async () => {
+        const result = await uploadCampaignAsset(root, id, body);
+        const fresh = loadCampaign(root, id);
+        const world = readWorld(fresh.dir);
+        const view = viewOf(root, id, fresh, world);
+        publish(root, id, { type: 'state', view });
+        return {
+            asset: result.asset,
+            assigned: result.assigned,
+            cutout: result.cutout,
+            slots: clone(fresh.state?.assets ?? {}),
+            campaign: view,
+        };
+    });
+}
+
+export async function cutoutCampaignArtAsset(accountRoot, id, assetId) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    return withLock(campaignLockKey(root, id), async () => {
+        const result = await cutoutCampaignAsset(root, id, assetId);
+        const fresh = loadCampaign(root, id);
+        const world = readWorld(fresh.dir);
+        const view = viewOf(root, id, fresh, world);
+        publish(root, id, { type: 'state', view });
+        return {
+            asset: result.asset,
+            refreshedSlots: result.refreshedSlots,
+            cutout: result.cutout,
+            slots: clone(fresh.state?.assets ?? {}),
+            campaign: view,
+        };
+    });
+}
+
+export async function assignCampaignArtSlot(accountRoot, id, body) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    return withLock(campaignLockKey(root, id), async () => {
+        const result = assignCampaignSlot(root, id, body);
+        const fresh = loadCampaign(root, id);
+        const world = readWorld(fresh.dir);
+        const view = viewOf(root, id, fresh, world);
+        publish(root, id, { type: 'state', view });
+        return {
+            slot: result.slot,
+            asset: result.asset,
+            slots: result.slots,
+            campaign: view,
+        };
+    });
+}
+
+export async function deleteCampaignArtAsset(accountRoot, id, assetId) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    return withLock(campaignLockKey(root, id), async () => {
+        const result = removeCampaignAsset(root, id, assetId);
+        const fresh = loadCampaign(root, id);
+        const world = readWorld(fresh.dir);
+        const view = viewOf(root, id, fresh, world);
+        publish(root, id, { type: 'state', view });
+        return {
+            deleted: result.deleted,
+            clearedSlots: result.clearedSlots,
+            slots: result.slots,
+            campaign: view,
+        };
+    });
 }
 
 export async function readCampaignArtAsset(accountRoot, id, assetId) {

@@ -80,6 +80,7 @@ test('the router exposes exactly the reviewed route table', () => {
     assert.deepEqual(routeTableFromRouter(), expected);
     assert.deepEqual(expected, [
         'DELETE /art/packs/:chapter',
+        'DELETE /campaigns/:id/assets/:assetId',
         'DELETE /drafts/:id',
         'DELETE /notes/:id',
         'DELETE /scenarios/:id',
@@ -119,11 +120,14 @@ test('the router exposes exactly the reviewed route table', () => {
         'GET /ui-profiles',
         'GET /ui-profiles/:id/export',
         'GET /web-search',
+        'PATCH /campaigns/:id/assets/assign',
         'POST /archive/:id/remove',
         'POST /art/packs/:chapter/download',
         'POST /begin',
         'POST /campaigns/:id/advance',
+        'POST /campaigns/:id/assets/:assetId/cutout',
         'POST /campaigns/:id/assets/generate',
+        'POST /campaigns/:id/assets/upload',
         'POST /campaigns/:id/choose',
         'POST /campaigns/:id/forfeit',
         'POST /campaigns/:id/party',
@@ -158,7 +162,7 @@ test('the router exposes exactly the reviewed route table', () => {
     const mutatingCampaignRoutes = routeTableFromRouter()
         .filter(route => /^(POST|PUT|PATCH|DELETE) \/campaigns\/:id/.test(route))
         .map(route => route.split('/').pop());
-    assert.deepEqual(mutatingCampaignRoutes.sort(), ['advance', 'choose', 'forfeit', 'generate', 'party', 'reroll', 'resume', 'say-check', 'table']);
+    assert.deepEqual(mutatingCampaignRoutes.sort(), [':assetId', 'advance', 'assign', 'choose', 'cutout', 'forfeit', 'generate', 'party', 'reroll', 'resume', 'say-check', 'table', 'upload']);
 });
 
 test('play schemas are closed and carry no free-text or rewrite fields', () => {

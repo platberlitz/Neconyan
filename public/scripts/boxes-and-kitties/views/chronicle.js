@@ -1,3 +1,4 @@
+import { setImageSource } from '../../loaded-images.js';
 import { button, h, heading, icon, sectionTitle } from '../ui.js';
 import { tray } from '../components/tray.js';
 import { paragraphs } from '../shared/narration-format.js';
@@ -136,6 +137,29 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, si
 
     const character = chronicle.character || {};
     const byline = [character.name, tierLabel(chronicle.difficulty, { kittyless })].filter(Boolean).join(' · ');
+    const frozenAssets = chronicle.assets && typeof chronicle.assets === 'object' ? chronicle.assets : {};
+    const frozenScene = frozenAssets.scene?.url ? frozenAssets.scene : null;
+    const frozenSceneImg = frozenScene
+        ? h('img', { class: 'bk-chronicle-art-bg', alt: frozenScene.label || 'Frozen campaign scene', decoding: 'async', draggable: 'false' })
+        : null;
+    if (frozenSceneImg && frozenScene?.url) {
+        setImageSource(frozenSceneImg, frozenScene.url);
+        if (frozenScene.focal) {
+            frozenSceneImg.style.objectPosition = `${Math.round(Number(frozenScene.focal.x) || 50)}% ${Math.round(Number(frozenScene.focal.y) || 50)}%`;
+        }
+    }
+    const frozenGalleryEntries = Object.entries(frozenAssets)
+        .filter(([slot, item]) => slot !== 'scene' && item?.url);
+    const frozenGallery = frozenGalleryEntries.length ? page('Campaign artwork', 'bk-chronicle-artwork', [
+        h('div', { class: 'bk-chronicle-art-grid' }, frozenGalleryEntries.map(([slot, item]) => {
+            const img = h('img', { class: 'bk-chronicle-art-thumb', alt: item.label || slot, decoding: 'async', draggable: 'false' });
+            setImageSource(img, item.url);
+            return h('figure', { class: 'bk-chronicle-art-card', dataset: { bkSlot: slot } }, [
+                img,
+                h('figcaption', { class: 'bk-quiet', text: item.label || slot }),
+            ]);
+        })),
+    ]) : null;
 
     return h('section', { class: 'bk-chronicle', 'aria-label': 'Chronicle' }, [
         h('header', { class: 'bk-page-head' }, [
@@ -144,6 +168,7 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, si
         ]),
         h('div', { class: 'bk-folio bk-chronicle-folio' }, [
             h('div', { class: 'bk-title-page' }, [
+                frozenSceneImg ? h('div', { class: 'bk-chronicle-banner' }, [frozenSceneImg]) : null,
                 h('span', { class: 'bk-section-title', text: 'Chronicle' }),
                 heading(chronicle.title || chronicle.world?.title || 'Untitled', 1, 'bk-heading bk-chronicle-title'),
                 chronicle.world?.pitch ? h('p', { class: 'bk-quiet', text: chronicle.world.pitch }) : null,
@@ -160,6 +185,7 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, si
                     epitaph ? h('p', { class: 'bk-epitaph', text: epitaph }) : null,
                 ]),
                 ...battlePages(chronicle),
+                frozenGallery,
             ]),
             sectionTitle('Colophon'),
             colophon(result, { kittyless }),

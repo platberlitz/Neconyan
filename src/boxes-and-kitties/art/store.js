@@ -125,6 +125,7 @@ export function publicAssetRecord(campaignId, item) {
         width: Number(item.width) || 0,
         height: Number(item.height) || 0,
         bytes: Number(item.bytes) || 0,
+        mime: 'image/webp',
         sha256: String(item.sha256 || ''),
         createdAt: item.createdAt || null,
         provenance: {

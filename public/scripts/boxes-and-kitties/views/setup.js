@@ -465,6 +465,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         h('header', { class: 'bk-page-head' }, [
             button('Back', { iconName: 'fa-arrow-left', className: 'bk-back', onclick: () => actions.back() }),
             heading('New game', 2, 'bk-heading bk-page-title'),
+            actions.assetStudio ? button('Sprite & Background Studio', { iconName: 'fa-wand-magic-sparkles', className: 'bk-asset-studio-open', onclick: () => actions.assetStudio() }) : null,
         ]),
         setupBody,
         editorHost,

@@ -155,6 +155,15 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
                 actions.studio();
             },
         }) : null,
+        actions.assetStudio ? button('Sprite & Background Studio', {
+            iconName: 'fa-wand-magic-sparkles',
+            className: 'bk-menu-item bk-asset-studio-open',
+            role: 'menuitem',
+            onclick: () => {
+                toggleMenu(false);
+                actions.assetStudio();
+            },
+        }) : null,
         actions.artPacks ? button('Art Packs', {
             iconName: 'fa-images',
             className: 'bk-menu-item bk-art-open',
@@ -425,6 +434,7 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
         stageLocation.textContent = location === stageTitle.textContent ? '' : location;
         stageLocation.hidden = !stageLocation.textContent;
         const nextBg = view.art?.sceneBg || '';
+        const bgFocal = view.art?.sceneBgFocal;
         if (nextBg !== shownStageBg) {
             shownStageBg = nextBg;
             if (nextBg) {
@@ -436,6 +446,9 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
                 delete stagePlate.dataset.bkHasArt;
             }
         }
+        stageBg.style.objectPosition = bgFocal && Number.isFinite(Number(bgFocal.x)) && Number.isFinite(Number(bgFocal.y))
+            ? `${Math.round(Number(bgFocal.x))}% ${Math.round(Number(bgFocal.y))}%`
+            : '';
     }
 
     function rerollControl() {
@@ -697,8 +710,17 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
     }
 
     function renderGm() {
+        const activeSprites = view.frozen?.gm?.sprites || gm.sprites;
         const expression = expressionFor(view);
-        const shown = spriteFor(gm.sprites, expression);
+        const shown = spriteFor(activeSprites, expression);
+        if (shown && !faces.has(shown)) {
+            if (faces.size === 0) clear(crestDisc);
+            const image = h('img', { class: 'bk-gm-face', alt: '', decoding: 'async', draggable: 'false', hidden: true });
+            setImageSource(image, shown);
+            faces.set(shown, image);
+            crestDisc.append(image);
+            crestDisc.dataset.bkPortrait = 'true';
+        }
         for (const [url, image] of faces) image.hidden = url !== shown;
         stage.dataset.bkExpression = expression;
     }

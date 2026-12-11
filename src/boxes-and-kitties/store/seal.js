@@ -72,6 +72,29 @@ function chronicleParty(party) {
     };
 }
 
+function freezeChronicleAssets(assets) {
+    if (!assets || typeof assets !== 'object') return {};
+    const out = {};
+    for (const slot of Object.keys(assets).sort()) {
+        const entry = assets[slot];
+        if (!entry || typeof entry !== 'object' || !entry.assetId) continue;
+        out[slot] = {
+            assetId: String(entry.assetId),
+            url: String(entry.url ?? ''),
+            kind: entry.kind === 'sprite' ? 'sprite' : 'background',
+            source: entry.source === 'qig' ? 'qig' : 'upload',
+            focalX: Number.isFinite(Number(entry.focalX)) ? Number(entry.focalX) : 50,
+            focalY: Number.isFinite(Number(entry.focalY)) ? Number(entry.focalY) : 50,
+            cutout: Boolean(entry.cutout),
+            label: String(entry.label ?? ''),
+            model: entry.model ? String(entry.model) : null,
+            sha256: String(entry.sha256 ?? ''),
+            createdAt: entry.createdAt ?? null,
+        };
+    }
+    return out;
+}
+
 /**
  * Replays the whole log to recover every turn (state keeps only the last 30)
  * and builds the chronicle from what the log says, nothing else.
@@ -120,6 +143,7 @@ export function buildChronicle({ campaign, world, records, seedReveal }) {
         powers: (state.powers?.cards ?? []).map(card => ({ id: card.id, name: card.name, kind: card.kind, band: card.band, source: card.source })),
         battles: (state.battles ?? []).map(battle => ({ ...battle })),
         party: chronicleParty(state.party),
+        assets: freezeChronicleAssets(state.assets),
         epilogue: state.epilogue ? { text: state.epilogue.text, source: state.epilogue.source } : null,
         epitaph: state.epilogue?.epitaph ?? '',
         seal: {
