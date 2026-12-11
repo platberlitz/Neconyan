@@ -127,6 +127,62 @@ export function storytellerField({ api, read, adopt, say = () => {}, id = 'bk-st
     return { element, draw, focus: () => select.focus({ preventScroll: false }) };
 }
 
+function concurrencyValue(value) {
+    return value === 'single-slot' ? 'single-slot' : 'parallel';
+}
+
+function concurrencyHint(value) {
+    if (value === 'single-slot') {
+        return 'Sends one model request at a time so single-slot local servers never drop a step.';
+    }
+    return 'Runs independent turn and setup steps side by side when the model allows it.';
+}
+
+// Parallel vs single-slot concurrency profile for multi-step turns and world setup.
+export function concurrencyField({ api, read, adopt, say = () => {}, id = 'bk-concurrency' }) {
+    const select = h('select', { id, class: 'text_pole bk-input bk-concurrency-select', dataset: { bkConcurrency: 'select' } });
+    const hint = h('p', { class: 'bk-quiet bk-storyteller-hint' });
+    const element = h('div', { class: 'bk-field bk-concurrency', dataset: { bkField: 'concurrency' } }, [
+        h('label', { class: 'bk-field-label', for: id, text: 'Parallel steps' }),
+        select,
+        hint,
+    ]);
+
+    function draw() {
+        const settings = read() || {};
+        const current = concurrencyValue(settings.values?.concurrency);
+        select.replaceChildren(
+            h('option', { value: 'parallel', text: 'Parallel (cloud APIs)', selected: current === 'parallel' }),
+            h('option', { value: 'single-slot', text: 'One step at a time (local)', selected: current === 'single-slot' }),
+        );
+        hint.textContent = concurrencyHint(current);
+    }
+
+    select.addEventListener('change', async () => {
+        const concurrency = concurrencyValue(select.value);
+        select.disabled = true;
+        try {
+            const saved = await api.putSettings(read()?.revision ?? 0, { concurrency });
+            adopt(saved);
+            say('Step concurrency saved.');
+        } catch (error) {
+            if (error?.name === 'AbortError') return;
+            if (error?.code === 'settings_conflict' && error.data?.settings) {
+                adopt(error.data.settings);
+                say('Your settings changed on another device. Showing the latest.');
+            } else {
+                say(error?.message || 'That setting could not be saved.');
+            }
+        } finally {
+            select.disabled = false;
+            draw();
+        }
+    });
+
+    draw();
+    return { element, draw, focus: () => select.focus({ preventScroll: false }) };
+}
+
 // A calm, non-blocking note under the story. `notice` is { step, reason } or null.
 export function storytellerNotice(notice, { onSettings, label = '', text: wording = '' } = {}) {
     if (!notice?.reason) return null;

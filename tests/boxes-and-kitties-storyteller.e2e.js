@@ -122,6 +122,13 @@ for (const device of ['phone', 'desktop']) {
         await expect(studioPicker).toBeVisible();
         await expect(studioPicker).toHaveValue('active');
 
+        // Step concurrency defaults to parallel and persists single-slot when toggled.
+        const concurrencyPicker = page.locator('#bk-studio-concurrency');
+        await expect(concurrencyPicker).toBeVisible();
+        await expect(concurrencyPicker).toHaveValue('parallel');
+        await concurrencyPicker.selectOption('single-slot');
+        await expect.poll(async () => (await savedSettings(page))?.values?.concurrency).toBe('single-slot');
+
         // Switching to Offline preview saves { kind: 'none' } and updates the notice on the next turn.
         await studioPicker.selectOption('none');
         await expect.poll(async () => (await savedSettings(page))?.values?.narrator?.kind).toBe('none');

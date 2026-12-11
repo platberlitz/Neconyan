@@ -109,6 +109,12 @@ import {
     writeRecentPersona,
 } from './store/note-presets.js';
 import { publicDraftView } from './draft-view.js';
+import {
+    CONCURRENCY_PROFILES,
+    DEFAULT_CONCURRENCY_PROFILE,
+    normaliseConcurrency,
+    runParallelSteps,
+} from './concurrency.js';
 import { createStepContext, fallbackReason, runBkModelStep } from './run-step.js';
 import {
     DECISION_DEFAULTS,
@@ -293,7 +299,11 @@ export function narratorChoice(value) {
 
 function narratorSetting(root) {
     const values = readSettings(root).values ?? {};
-    return { ...narratorChoice(values.narrator), orchestration: values.orchestration ?? 'auto' };
+    return {
+        ...narratorChoice(values.narrator),
+        orchestration: values.orchestration ?? 'auto',
+        concurrency: normaliseConcurrency(values.concurrency),
+    };
 }
 
 // Loaded only when a connection is configured: the generation layer pulls in
@@ -367,8 +377,13 @@ function captureNarrator(modules, directories, choice, settings) {
  * @returns {Promise<{narrator: object|null, reason: 'offline_mode'|'no_connection'|null}>}
  */
 async function resolveNarrator(root) {
-    if (narratorOverride) return { narrator: narratorOverride, reason: null };
     const setting = narratorSetting(root);
+    if (narratorOverride) {
+        return {
+            narrator: { ...narratorOverride, concurrency: normaliseConcurrency(narratorOverride.concurrency ?? setting.concurrency) },
+            reason: null,
+        };
+    }
     if (setting.kind === 'none') return { narrator: null, reason: 'offline_mode' };
     const directories = accountDirectories.get(root);
     if (!directories) return { narrator: null, reason: 'no_connection' };
@@ -379,7 +394,14 @@ async function resolveNarrator(root) {
         const binding = captureNarrator(modules, directories, setting, settings);
         const limits = connectionLimits(modules.profiles, directories, binding);
         return {
-            narrator: { binding, generate: modules.service.runChatProfile, directories, orchestration: setting.orchestration, limits },
+            narrator: {
+                binding,
+                generate: modules.service.runChatProfile,
+                directories,
+                orchestration: setting.orchestration,
+                concurrency: setting.concurrency,
+                limits,
+            },
             reason: null,
         };
     } catch {
@@ -441,6 +463,7 @@ async function stepContext(root, narrator) {
         directories: narrator?.directories ?? null,
         decision: await decisionFor(root),
         limits: narrator?.limits ?? null,
+        concurrency: normaliseConcurrency(narrator?.concurrency ?? readSettings(root).values?.concurrency),
     });
 }
 
@@ -556,18 +579,31 @@ async function executeOpening(job) {
     if (!prepared) return;
     const { loaded, world, game } = prepared;
     const jobContext = await stepContext(root, narrator);
-    await refinePlayerCard(job, narrator, jobContext);
-    const narrated = await narrateJobEvents({
-        loaded: narrationInput(root, loaded, world),
-        events: prepared.events,
-        gm: gmVoiceFor(loaded.campaign),
-        binding: narrator.binding,
-        generate: narrator.generate,
-        orchestration: narrator.orchestration,
-        jobContext,
-        at: game.at,
-        game,
-    });
+    const openingBatch = await runParallelSteps(jobContext, [
+        {
+            key: 'pc-card',
+            stepNamespace: `bk-pc-card:${id}`,
+            run: stepCtx => refinePlayerCard(job, narrator, stepCtx),
+        },
+        {
+            key: 'opening',
+            stepNamespace: `bk:${loaded.campaign.id}:opening`,
+            run: stepCtx => narrateJobEvents({
+                loaded: narrationInput(root, loaded, world),
+                events: prepared.events,
+                gm: gmVoiceFor(loaded.campaign),
+                binding: narrator.binding,
+                generate: narrator.generate,
+                orchestration: narrator.orchestration,
+                jobContext: stepCtx,
+                at: game.at,
+                game,
+            }),
+        },
+    ], { scope: 'turn' });
+    const narrated = openingBatch.byKey.opening?.ok
+        ? openingBatch.byKey.opening.value
+        : { events: prepared.events, usage: jobContext.usage };
     const notice = templateNotice(narrated.events);
     noteStoryteller(root, id, notice);
     if (notice) {
@@ -1027,10 +1063,18 @@ export async function choose(accountRoot, id, body) {
         const spoken = guardedLine(body.say);
         const context = spoken ? speechContext(root, id, body.choiceId) : null;
         speechVoice = context ? gmVoiceFor(context.campaign).voiceSheet : null;
-        [speechVerdict, tactics] = await Promise.all([
-            context ? guardSpeech(decision, { spoken, choiceText: context.choiceText, sceneTitle: context.sceneTitle, limit: 'choose' }) : null,
-            waitForTactics(root, id),
-        ]);
+        const concurrency = normaliseConcurrency(readSettings(root).values?.concurrency);
+        if (concurrency === 'single-slot') {
+            speechVerdict = context
+                ? await guardSpeech(decision, { spoken, choiceText: context.choiceText, sceneTitle: context.sceneTitle, limit: 'choose' })
+                : null;
+            tactics = await waitForTactics(root, id);
+        } else {
+            [speechVerdict, tactics] = await Promise.all([
+                context ? guardSpeech(decision, { spoken, choiceText: context.choiceText, sceneTitle: context.sceneTitle, limit: 'choose' }) : null,
+                waitForTactics(root, id),
+            ]);
+        }
     }
     const command = (state, game, input) => tm.choose(state, { ...game, speechVerdict, tactics }, input);
     const { result, view, jobId } = await play(accountRoot, id, command, body);
@@ -2134,6 +2178,7 @@ export function rules() {
         bands: RULES_TABLES.BANDS,
         statuses: RULES_TABLES.STATUSES,
         jobAttempts: JOB_ATTEMPTS,
+        concurrencyProfiles: [...CONCURRENCY_PROFILES],
         decision: { sources: [...DECISION_SOURCES], presets: decisionPresetOptions() },
     };
 }
@@ -2146,10 +2191,11 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     // player picks a saved profile or offline preview.
     narrator: Object.freeze({ kind: 'active' }),
     orchestration: 'auto',
+    concurrency: DEFAULT_CONCURRENCY_PROFILE,
     spokenLinesWakeLore: true,
     decision: DECISION_DEFAULTS,
 });
-export { ORCHESTRATION_MODES };
+export { CONCURRENCY_PROFILES, ORCHESTRATION_MODES };
 
 function readSettings(root) {
     const saved = readJson(settingsPath(root), SETTINGS_SCHEMA, { optional: true });
@@ -2160,7 +2206,12 @@ function settingsView(settings) {
     const values = { ...SETTINGS_DEFAULTS, ...settings.values };
     return {
         revision: settings.revision,
-        values: { ...values, narrator: narratorChoice(values.narrator), decision: normaliseDecisionSetting(values.decision) },
+        values: {
+            ...values,
+            narrator: narratorChoice(values.narrator),
+            concurrency: normaliseConcurrency(values.concurrency),
+            decision: normaliseDecisionSetting(values.decision),
+        },
         ui: safeUi(settings.ui),
     };
 }
@@ -2231,6 +2282,12 @@ export async function putSettings(accountRoot, body) {
         patch.decision = normaliseDecisionSetting(patch.decision);
     }
     if (patch.narrator !== undefined) patch.narrator = narratorChoice(patch.narrator);
+    if (patch.concurrency !== undefined) {
+        if (!CONCURRENCY_PROFILES.includes(patch.concurrency)) {
+            throw new StoreError(400, 'bad_concurrency', 'That concurrency setting is not valid.');
+        }
+        patch.concurrency = normaliseConcurrency(patch.concurrency);
+    }
     return writeSettings(accountRoot, body.revision, settings => ({
         ...settings,
         values: { ...SETTINGS_DEFAULTS, ...settings.values, ...patch },

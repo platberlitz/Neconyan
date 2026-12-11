@@ -9,6 +9,7 @@ import { clone } from './rules/canonical.js';
 import { applyPreview, event } from './rules/preview.js';
 import { battleSummaryLine } from './rules/battle-flow.js';
 import { choiceCtx, turnRuling } from './rules/turn-machine.js';
+import { resolveConcurrency, runParallelSteps } from './concurrency.js';
 import battleNarrationModule from './modules/battle-narration.js';
 import choicesModule, { composeSet } from './modules/choices.js';
 import epilogueModule from './modules/epilogue.js';
@@ -146,34 +147,210 @@ async function reviewedChoices(jobContext, options, ctx, namespace, artifact) {
     return save(choicesModule.toDiff({ choices, source: 'model', modelCount: set.modelCount }, ctx));
 }
 
+function throwIfAborted(signal) {
+    if (!signal?.aborted) return;
+    const error = new Error('aborted');
+    error.name = 'AbortError';
+    throw error;
+}
+
+function findPendingOffer(events, turnIndex) {
+    const turnData = events[turnIndex]?.data;
+    if (turnData?.nextPhase && turnData.nextPhase !== 'awaiting-choice') return null;
+    let hasCodeSceneUpdate = false;
+    for (let i = turnIndex + 1; i < events.length; i += 1) {
+        const entry = events[i];
+        if (entry.type === 'turn.narrated' || entry.type === 'battle.narrated') break;
+        if (entry.type === 'scene.updated') hasCodeSceneUpdate = true;
+        if (entry.type === 'choices.offered' && modelOffer(entry.data)) {
+            return { offerIndex: i, offerEvent: entry, hasCodeSceneUpdate };
+        }
+    }
+    return null;
+}
+
+function previewOfferState({ state, events, turnIndex, offerIndex, narratedEvent, soft, world, at }) {
+    let preview = applyPreview(state, [narratedEvent], at);
+    let pendingSoft = soft && Object.keys(soft).length > 1 ? soft : null;
+    for (let i = turnIndex + 1; i < offerIndex; i += 1) {
+        let entry = events[i];
+        if (entry.type === 'scene.updated' && pendingSoft) {
+            entry = { ...entry, data: { ...entry.data, scene: mergeSoftIntoScene(entry.data.scene ?? {}, pendingSoft, preview) } };
+            pendingSoft = null;
+        }
+        preview = applyPreview(preview, [entry], at);
+    }
+    if (pendingSoft) {
+        const patch = softScenePatch(pendingSoft, preview, world);
+        if (patch) {
+            const scene = event('scene.updated', events[offerIndex].turn, { scene: patch, source: 'model' });
+            preview = applyPreview(preview, [scene], at);
+        }
+    }
+    return preview;
+}
+
 /**
  * Narrates one resolved turn. With `offers`, the turn also yields a soft
  * scene diff: from the plan on Careful, from a scene report on Swift.
- * @returns {Promise<{data: object, soft: object|null}>}
+ * When concurrency > 1 and dependencies are already satisfied, independent
+ * post-plan / post-draft steps run in parallel via runParallelSteps.
+ * @returns {Promise<{data: object, soft: object|null, prefetchedOffer?: object|null}>}
  */
-async function narrateTurn(jobContext, options, state, data, { offers = false } = {}) {
-    const { loaded, gm, binding, generate, profile } = options;
+async function narrateTurn(jobContext, options, state, data, { offers = false, upcomingOffer = null, events = null, turnIndex = -1, at = null } = {}) {
+    const { loaded, gm, binding, generate, profile, game, decision } = options;
     const ruling = turnRuling(state);
     const ctx = turnContext({ ...loaded, state, gm }, ruling, { text: data.narration });
     const namespace = `bk:${loaded.campaign.id}:turn-${data.turn}`;
     const bounds = { state, world: loaded.world };
+    const concurrency = resolveConcurrency(jobContext.concurrency, { scope: 'turn' });
     let soft = null;
+    let artifact = null;
+    let prefetchedOffer = null;
+
     if (profile.plan) {
         const plan = await runBkModelStep(jobContext, { module: scenePlanModule, ctx: offers ? { ...ctx, bounds } : ctx, binding, namespace, generate });
         ctx.plan = plan.value;
         if (offers) soft = scenePlanModule.toDiff(plan.value).soft;
+
+        const canParallelOffer = Boolean(
+            concurrency.parallel
+            && offers
+            && upcomingOffer
+            && game
+            && events
+            && turnIndex >= 0,
+        );
+        if (canParallelOffer) {
+            const previewJournal = soft?.journal ? [...(data.journal ?? []), soft.journal] : data.journal;
+            const previewNarrated = {
+                ...events[turnIndex],
+                data: { ...data, journal: previewJournal },
+            };
+            const offerPreviewState = previewOfferState({
+                state,
+                events,
+                turnIndex,
+                offerIndex: upcomingOffer.offerIndex,
+                narratedEvent: previewNarrated,
+                soft,
+                world: loaded.world,
+                at,
+            });
+            const offerData = clone(upcomingOffer.offerEvent.data);
+            const offerNamespace = `bk:${loaded.campaign.id}:offer-${offerData.turn}-${offerData.set}:choices`;
+            const batch = await runParallelSteps(jobContext, [
+                {
+                    key: 'narration',
+                    stepNamespace: `${namespace}:narration`,
+                    run: async stepCtx => {
+                        const drafted = await runBkModelStep(stepCtx, { module: narrationModule, ctx, binding, namespace, generate });
+                        return checkedNarration(stepCtx, options, ctx, namespace, drafted);
+                    },
+                },
+                {
+                    key: 'choices',
+                    stepNamespace: offerNamespace,
+                    run: stepCtx => offerChoices(stepCtx, options, offerPreviewState, offerData),
+                },
+            ], { scope: 'turn' });
+            throwIfAborted(jobContext.signal);
+            artifact = batch.byKey.narration?.ok
+                ? batch.byKey.narration.value
+                : templateArtifact(jobContext, narrationModule, ctx, ['step-error']);
+            if (batch.byKey.choices?.ok) {
+                prefetchedOffer = batch.byKey.choices.value;
+            }
+        } else {
+            const drafted = await runBkModelStep(jobContext, { module: narrationModule, ctx, binding, namespace, generate });
+            artifact = await checkedNarration(jobContext, options, ctx, namespace, drafted);
+        }
+    } else {
+        const drafted = await runBkModelStep(jobContext, { module: narrationModule, ctx, binding, namespace, generate });
+        const draftedDiff = narrationModule.toDiff(drafted.value, ctx);
+        const canParallelCodeOffer = Boolean(
+            concurrency.parallel
+            && offers
+            && upcomingOffer?.hasCodeSceneUpdate
+            && game
+            && events
+            && turnIndex >= 0,
+        );
+        const canParallelJ3 = Boolean(
+            concurrency.parallel
+            && offers
+            && decision
+            && drafted.source !== 'fallback',
+        );
+
+        if (offers && (canParallelJ3 || canParallelCodeOffer)) {
+            const tasks = [];
+            if (decision && drafted.source !== 'fallback') {
+                tasks.push({
+                    key: 'j3',
+                    stepNamespace: `${namespace}:narration:j3`,
+                    run: stepCtx => checkedNarration(stepCtx, options, ctx, namespace, drafted),
+                });
+            }
+            const extractCtx = { ...ctx, narration: draftedDiff.narration, bounds };
+            tasks.push({
+                key: 'extract',
+                stepNamespace: `${namespace}:scene-extract`,
+                run: stepCtx => runBkModelStep(stepCtx, { module: sceneExtractModule, ctx: extractCtx, binding, namespace, generate }),
+            });
+            if (canParallelCodeOffer) {
+                const previewNarrated = {
+                    ...events[turnIndex],
+                    data: { ...data, narration: draftedDiff.narration, lines: draftedDiff.lines, source: SOURCE_NAMES[drafted.source] },
+                };
+                const offerPreviewState = previewOfferState({
+                    state,
+                    events,
+                    turnIndex,
+                    offerIndex: upcomingOffer.offerIndex,
+                    narratedEvent: previewNarrated,
+                    soft: null,
+                    world: loaded.world,
+                    at,
+                });
+                const offerData = clone(upcomingOffer.offerEvent.data);
+                tasks.push({
+                    key: 'choices',
+                    stepNamespace: `bk:${loaded.campaign.id}:offer-${offerData.turn}-${offerData.set}:choices`,
+                    run: stepCtx => offerChoices(stepCtx, options, offerPreviewState, offerData),
+                });
+            }
+            const batch = await runParallelSteps(jobContext, tasks, { scope: 'turn' });
+            throwIfAborted(jobContext.signal);
+            artifact = tasks.some(t => t.key === 'j3')
+                ? (batch.byKey.j3?.ok ? batch.byKey.j3.value : drafted)
+                : drafted;
+            const finalDiff = narrationModule.toDiff(artifact.value, ctx);
+            if (finalDiff.narration !== draftedDiff.narration) {
+                const retryExtractCtx = { ...ctx, narration: finalDiff.narration, bounds };
+                const extract = await runBkModelStep(jobContext, { module: sceneExtractModule, ctx: retryExtractCtx, binding, namespace: `${namespace}:final`, generate });
+                soft = sceneExtractModule.toDiff(extract.value, retryExtractCtx).soft;
+            } else if (batch.byKey.extract?.ok) {
+                soft = sceneExtractModule.toDiff(batch.byKey.extract.value.value, extractCtx).soft;
+            }
+            if (batch.byKey.choices?.ok) {
+                prefetchedOffer = batch.byKey.choices.value;
+            }
+        } else {
+            artifact = await checkedNarration(jobContext, options, ctx, namespace, drafted);
+            const diff = narrationModule.toDiff(artifact.value, ctx);
+            if (offers) {
+                const extractCtx = { ...ctx, narration: diff.narration, bounds };
+                const extract = await runBkModelStep(jobContext, { module: sceneExtractModule, ctx: extractCtx, binding, namespace, generate });
+                soft = sceneExtractModule.toDiff(extract.value, extractCtx).soft;
+            }
+        }
     }
-    const drafted = await runBkModelStep(jobContext, { module: narrationModule, ctx, binding, namespace, generate });
-    const artifact = await checkedNarration(jobContext, options, ctx, namespace, drafted);
+
     const diff = narrationModule.toDiff(artifact.value, ctx);
-    if (offers && !profile.plan) {
-        const extractCtx = { ...ctx, narration: diff.narration, bounds };
-        const extract = await runBkModelStep(jobContext, { module: sceneExtractModule, ctx: extractCtx, binding, namespace, generate });
-        soft = sceneExtractModule.toDiff(extract.value, extractCtx).soft;
-    }
     const journal = soft?.journal ? [...(data.journal ?? []), soft.journal] : data.journal;
     const told = { ...data, narration: diff.narration, lines: diff.lines, source: SOURCE_NAMES[artifact.source], verify: report(artifact), journal };
-    return { data: told, soft: soft && Object.keys(soft).length > 1 ? soft : null };
+    return { data: told, soft: soft && Object.keys(soft).length > 1 ? soft : null, prefetchedOffer };
 }
 
 /** The model writes the cards of an ordinary set; the code-made set stays when it cannot. */
@@ -274,7 +451,7 @@ async function narrateOpening(jobContext, options, state, data) {
  */
 export async function narrateJobEvents(options) {
     const { loaded, events, at = null } = options;
-    const jobContext = options.jobContext ?? createStepContext();
+    const jobContext = options.jobContext ?? createStepContext({ concurrency: options.concurrency });
     const settings = {
         loaded,
         gm: options.gm ?? gmVoiceFor(loaded.campaign),
@@ -293,9 +470,16 @@ export async function narrateJobEvents(options) {
         let next = item;
         if (item.type === 'turn.narrated' && narratable(state, item.data)) {
             const offers = offersFollow(events, index);
-            const told = await narrateTurn(jobContext, settings, state, clone(item.data), { offers });
+            const upcomingOffer = offers ? findPendingOffer(events, index) : null;
+            const told = await narrateTurn(jobContext, settings, state, clone(item.data), {
+                offers,
+                upcomingOffer,
+                events,
+                turnIndex: index,
+                at,
+            });
             next = { ...item, data: told.data };
-            pending = offers ? { soft: told.soft } : null;
+            pending = offers ? { soft: told.soft, prefetchedOffer: told.prefetchedOffer ?? null } : null;
         } else if (item.type === 'scene.updated' && pending?.soft) {
             // A code-made move decides place, title and cast; the report adds mood, time and faces.
             next = { ...item, data: { ...item.data, scene: mergeSoftIntoScene(item.data.scene ?? {}, pending.soft, state) } };
@@ -308,7 +492,10 @@ export async function narrateJobEvents(options) {
                 state = applyPreview(state, [scene], at);
             }
             if (settings.game && modelOffer(item.data)) {
-                next = { ...item, data: await offerChoices(jobContext, settings, state, clone(item.data)) };
+                next = {
+                    ...item,
+                    data: pending.prefetchedOffer ?? await offerChoices(jobContext, settings, state, clone(item.data)),
+                };
             }
             pending = null;
         } else if (item.type === 'turn.narrated' && state.current?.battleClose && state.current.turn === item.data.turn) {

@@ -4,7 +4,7 @@ import { plaque } from '../components/plaque.js';
 import { tray } from '../components/tray.js';
 import { secondWinds } from '../components/sheet.js';
 import { speechPill } from '../components/speech.js';
-import { storytellerField } from '../components/storyteller.js';
+import { concurrencyField, storytellerField } from '../components/storyteller.js';
 import {
     PRESET_LABELS,
     UI_FIELDS,
@@ -164,6 +164,13 @@ export async function renderTableStudio({ api, look, perf = 'full', kittyless = 
         say: text => say(text),
         id: 'bk-studio-storyteller',
     });
+    const concurrency = concurrencyField({
+        api,
+        read: () => ({ revision: look.get().revision, values: look.get().values }),
+        adopt: saved => look.adopt(saved),
+        say: text => say(text),
+        id: 'bk-studio-concurrency',
+    });
     const lookName = h('strong', { class: 'bk-studio-look-name' });
     const presets = h('div', { class: 'bk-studio-presets', role: 'group', 'aria-label': 'Layout' });
     const groups = h('div', { class: 'bk-studio-groups' });
@@ -200,6 +207,7 @@ export async function renderTableStudio({ api, look, perf = 'full', kittyless = 
                 h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'storyteller' } }, [
                     h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Storyteller')]),
                     narrator.element,
+                    concurrency.element,
                 ]),
                 h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'layout' } }, [
                     h('div', { class: 'bk-studio-group-head' }, [
@@ -662,6 +670,7 @@ export async function renderTableStudio({ api, look, perf = 'full', kittyless = 
     ]);
     render();
     narrator.draw();
+    concurrency.draw();
     if (focus === 'storyteller') {
         requestAnimationFrame(() => {
             narrator.element.scrollIntoView({ block: 'center' });

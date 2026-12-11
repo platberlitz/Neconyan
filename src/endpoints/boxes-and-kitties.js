@@ -75,6 +75,7 @@ const settingsPatch = closed({
     showOdds: { check: value => typeof value === 'boolean' },
     narrator: { check: value => value === null || narratorShape(value), code: 'bad_narrator' },
     orchestration: { check: value => bk.ORCHESTRATION_MODES.includes(value), code: 'bad_orchestration' },
+    concurrency: { check: value => bk.CONCURRENCY_PROFILES.includes(value), code: 'bad_concurrency' },
     spokenLinesWakeLore: { check: value => typeof value === 'boolean' },
     // The Decision role: { source, presetId, endpoint, model, threshold, profileId }, closed.
     decision: { check: value => decisionSettingProblem(value) === null, code: 'bad_decision' },

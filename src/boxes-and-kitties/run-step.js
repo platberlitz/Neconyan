@@ -4,6 +4,12 @@
 // reply; only an aborted job stops it.
 
 import { createMacroEnvironment } from '../macros/index.js';
+import {
+    DEFAULT_CONCURRENCY_PROFILE,
+    createSlotLimiter,
+    normaliseConcurrency,
+    withProviderScope,
+} from './concurrency.js';
 
 const REFUSAL = /^\s*(?:I'm sorry|I am sorry|I can(?:not|'t) (?:help|continue|write|do that)|As an AI\b)/i;
 const THINK_BLOCK = /<(think|thinking|reasoning)>[\s\S]*?<\/\1>/gi;
@@ -17,7 +23,20 @@ const CLOSE_THINK = /^[\s\S]*?<\/(?:think|thinking|reasoning)>/i;
  */
 export const BK_OUTPUT_FLOOR = 16384;
 
-export function createStepContext({ directories = null, signal = null, artifacts = new Map(), usage = null, decision = null, limits = null } = {}) {
+export function createStepContext({
+    directories = null,
+    signal = null,
+    artifacts = new Map(),
+    usage = null,
+    decision = null,
+    limits = null,
+    concurrency = DEFAULT_CONCURRENCY_PROFILE,
+    durableJob = null,
+    providerScope = null,
+    limiter = null,
+} = {}) {
+    const profile = normaliseConcurrency(concurrency);
+    const effectiveLimiter = limiter ?? (profile === 'single-slot' ? createSlotLimiter(1) : null);
     return {
         directories,
         signal,
@@ -25,6 +44,12 @@ export function createStepContext({ directories = null, signal = null, artifacts
         decision,
         // The connection's own output and context limits: { configured, context }.
         limits,
+        // Concurrency profile ('parallel' or 'single-slot') for turn and setup fan-out.
+        concurrency: profile,
+        // Optional durable job handle ({ directories, job, signal }) for providerScope reuse.
+        durableJob,
+        providerScope,
+        limiter: effectiveLimiter,
         artifacts,
         usage: usage ?? { requests: 0, repairs: 0, fallbacks: 0, tokensIn: 0, tokensOut: 0 },
     };
@@ -98,9 +123,17 @@ async function callModel(jobContext, { generate, binding, messages, maxTokens, s
     usage.requests += 1;
     usage.tokensIn += messageTokens(messages);
     const activeChat = binding?.kind === 'active' && (!binding?.backend || binding.backend === 'chat');
-    // No durable jobContext here: B&K steps keep their own artifacts, and the
-    // generation layer's job artifacts need a durable job id these steps lack.
-    const result = await generate({
+    const scoped = (jobContext.durableJob || jobContext.job?.id) ? withProviderScope(jobContext) : jobContext;
+    const durablePayload = scoped?.durableJob && scoped?.providerScope
+        ? {
+            jobContext: {
+                ...scoped.durableJob,
+                signal: jobContext.signal ?? scoped.durableJob.signal,
+                providerScope: scoped.providerScope,
+            },
+        }
+        : {};
+    const request = {
         context: { directories: jobContext.directories },
         binding,
         messages,
@@ -110,8 +143,13 @@ async function callModel(jobContext, { generate, binding, messages, maxTokens, s
         stepNamespace,
         generationType: 'quiet',
         ...(activeChat ? { preparedMessages: true } : {}),
+        ...durablePayload,
         ...reasoningOptions(binding),
-    });
+    };
+    const invoke = () => generate(request);
+    const result = jobContext.limiter
+        ? await jobContext.limiter.run(invoke, { signal: jobContext.signal })
+        : await invoke();
     if (jobContext.signal?.aborted) {
         const error = new Error('aborted');
         error.name = 'AbortError';

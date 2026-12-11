@@ -5,6 +5,7 @@
 // the stock world, so a run always ends with a playable world.
 
 import { canonicalJson, deepFreeze, sha256Hex } from '../rules/canonical.js';
+import { runParallelSteps } from '../concurrency.js';
 import { runBkModelStep } from '../run-step.js';
 import {
     FAN_OUT_MODULES,
@@ -189,20 +190,56 @@ const RERUN_PARTS = Object.freeze(['places', 'endings']);
  * about: the other parts were written from the cast, so it is never re-run.
  */
 async function decidedParts(jobContext, { skeleton, values, binding, generate, namespace, evidence, budget, sources }) {
-    const { decision, signal } = jobContext;
-    values.bestiary = await groundBestiary(decision, skeleton, values, signal);
+    const { decision } = jobContext;
     const premise = [skeleton.genreLabel, skeleton.public?.pitch, skeleton.public?.setting, skeleton.public?.objective, skeleton.ctx?.premise?.threat]
         .filter(Boolean).join(' ');
     const current = applyParts(skeleton, values);
-    const verdict = await checkWorldFit(decision, { premise, locations: current.locations, endings: current.endings, signal });
-    if (!verdict.ok) return current;
-    for (const part of RERUN_PARTS) {
-        if (!verdict.failed.has(part)) continue;
-        const module = FAN_OUT_MODULES.find(entry => entry.part === part);
-        const again = await runBkModelStep(jobContext, { module, ctx: { skeleton, evidence, budget }, binding, generate, namespace: `${namespace}:j7` });
-        if (!isStockValue(again.value) && again.source !== 'fallback') {
-            values[part] = again.value;
-            sources[part] = again.source;
+
+    const checks = await runParallelSteps(jobContext, [
+        {
+            key: 'bestiary',
+            stepNamespace: `${namespace}:j16`,
+            run: stepCtx => groundBestiary(decision, skeleton, values, stepCtx.signal),
+        },
+        {
+            key: 'fit',
+            stepNamespace: `${namespace}:j7:check`,
+            run: stepCtx => checkWorldFit(decision, { premise, locations: current.locations, endings: current.endings, signal: stepCtx.signal }),
+        },
+    ], { scope: 'worldgen' });
+    if (jobContext.signal?.aborted) {
+        const err = new Error('aborted');
+        err.name = 'AbortError';
+        throw err;
+    }
+    if (checks.byKey.bestiary?.ok) values.bestiary = checks.byKey.bestiary.value;
+    const verdict = checks.byKey.fit?.ok ? checks.byKey.fit.value : { ok: false };
+    if (!verdict.ok) return applyParts(skeleton, values);
+
+    const rerunTasks = RERUN_PARTS
+        .filter(part => verdict.failed.has(part))
+        .map(part => {
+            const module = FAN_OUT_MODULES.find(entry => entry.part === part);
+            return {
+                key: part,
+                stepNamespace: `${namespace}:j7:${module.id}`,
+                run: stepCtx => runBkModelStep(stepCtx, { module, ctx: { skeleton, evidence, budget }, binding, generate, namespace: `${namespace}:j7` }),
+            };
+        });
+    if (rerunTasks.length > 0) {
+        const reruns = await runParallelSteps(jobContext, rerunTasks, { scope: 'worldgen' });
+        if (jobContext.signal?.aborted) {
+            const err = new Error('aborted');
+            err.name = 'AbortError';
+            throw err;
+        }
+        for (const item of reruns.results) {
+            if (!item.ok) continue;
+            const again = item.value;
+            if (!isStockValue(again.value) && again.source !== 'fallback') {
+                values[item.key] = again.value;
+                sources[item.key] = again.source;
+            }
         }
     }
     return applyParts(skeleton, values);
@@ -224,8 +261,8 @@ export async function runWorldgen(jobContext, { input, binding = null, generate 
     let completed = 0;
     const sources = {};
     const report = stage => progress?.({ stage, completed, total: WORLDGEN_TOTAL });
-    const step = async (module, skeleton) => {
-        const result = await runBkModelStep(jobContext, {
+    const step = async (module, skeleton, activeContext = jobContext) => {
+        const result = await runBkModelStep(activeContext, {
             module,
             ctx: { skeleton, evidence, budget },
             binding,
@@ -248,8 +285,32 @@ export async function runWorldgen(jobContext, { input, binding = null, generate 
     const skeleton = skeletonOf(ctx, cast);
     skeleton.acts = applyCore(skeleton.acts, core);
     skeleton.digest = core?.digest ?? '';
-    const fanned = await Promise.all(FAN_OUT_MODULES.map(module => step(module, skeleton).then(value => [module.part, value])));
-    const values = Object.fromEntries(fanned);
+    const fannedBatch = await runParallelSteps(
+        jobContext,
+        FAN_OUT_MODULES.map(module => ({
+            key: module.part,
+            stepNamespace: `${namespace}:${module.id}`,
+            run: stepCtx => step(module, skeleton, stepCtx),
+        })),
+        { scope: 'worldgen' },
+    );
+    if (jobContext.signal?.aborted) {
+        const err = new Error('aborted');
+        err.name = 'AbortError';
+        throw err;
+    }
+    const values = {};
+    for (const item of fannedBatch.results) {
+        if (item.ok) {
+            values[item.key] = item.value;
+        } else {
+            values[item.key] = null;
+            if (!sources[item.key]) {
+                sources[item.key] = 'stock';
+                completed += 1;
+            }
+        }
+    }
     let parts = applyParts(skeleton, values);
     if (jobContext.decision) {
         parts = await decidedParts(jobContext, { skeleton, values, binding, generate, namespace, evidence, budget, sources });
