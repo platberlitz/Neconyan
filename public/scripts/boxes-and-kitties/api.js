@@ -139,6 +139,7 @@ export function createApi({ signal } = {}) {
         powers: id => request('GET', draftPath(id, '/powers')),
         putPowers: (id, body) => request('PUT', draftPath(id, '/powers'), body),
         campaign: id => request('GET', campaignPath(id)),
+        putTable: (id, body) => request('PUT', campaignPath(id, '/table'), body),
         turns: (id, limit = 20) => request('GET', campaignPath(id, `/turns?limit=${Number(limit) || 20}`)),
         choose: (id, body) => request('POST', campaignPath(id, '/choose'), body),
         sayCheck: (id, body) => request('POST', campaignPath(id, '/say-check'), body),

@@ -6,6 +6,7 @@ import { createPowersPanel } from './powers-panel.js';
 import { createScenarioGallery } from './scenario-gallery.js';
 import { storytellerField } from '../components/storyteller.js';
 import { createPerfControl } from '../components/perf-control.js';
+import { createPromptPanel } from '../components/prompt-panel.js';
 
 const TIER_ORDER = ['housecat', 'alley-cat', 'feral', 'ironcat'];
 const LENGTH_ORDER = ['short', 'standard', 'long', 'epic'];
@@ -97,6 +98,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         loreBooks: [],
         lorePathfinder: true,
         webSearch: savedWebMode,
+        customPrompt: String(settings?.customPrompt || '').slice(0, Number(rules?.customPromptMaxChars) || 1200),
         views: Object.fromEntries(TRACKER_VIEWS.map(view => [view.id, true])),
     };
     let card = null;
@@ -377,6 +379,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             ...(powersPanel.draftId() ? { powersDraftId: powersPanel.draftId() } : {}),
             ...(draft.loreBooks.length ? { lore: { books: [...draft.loreBooks], pathfinder: draft.lorePathfinder } } : {}),
             webSearch: draft.webSearch,
+            customPrompt: draft.customPrompt,
             views: { ...draft.views },
         };
         try {
@@ -401,6 +404,23 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         }
     });
 
+    const promptPanel = createPromptPanel({
+        hardRules: rules?.hardRules,
+        initialValue: draft.customPrompt,
+        maxChars: rules?.customPromptMaxChars,
+        inputId: 'bk-setup-custom-prompt',
+        label: 'Custom narrator notes (optional)',
+        description: 'Optional tone, wording and pacing notes for this campaign. Frozen hard rules always take priority.',
+        onChange: value => {
+            draft.customPrompt = value;
+            refreshTerms();
+        },
+    });
+    const promptField = h('div', { class: 'bk-field bk-setup-prompt' }, [
+        sectionTitle('Rules & narrator notes'),
+        promptPanel.element,
+    ]);
+
     const perfField = h('div', { class: 'bk-field bk-setup-perf' }, [
         sectionTitle('Performance'),
         createPerfControl({ signal }).element,
@@ -422,6 +442,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         loreField,
         webSearchField,
         viewsField,
+        promptField,
         perfField,
         sectionTitle('The terms'),
         terms,

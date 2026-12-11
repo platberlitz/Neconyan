@@ -86,8 +86,7 @@ function reducedMotion() {
     return document.body.classList.contains('reduced-motion') || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-// Draw order (section 8.16.9): hard locks have no key, then reduced motion and
-// device performance caps, then the player's look, then the preset.
+// Draw order: hard locks, then reduced motion and perf caps, then look, then preset.
 function drawLook(state) {
     const schema = state.look.schema;
     if (!schema) return;
@@ -204,11 +203,9 @@ function quickPerf() {
     try { stored = localStorage.getItem(PERF_STORAGE_KEY) || ''; } catch { stored = ''; }
     const manual = normalisePerf(stored);
     if (manual) return { choice: manual, resolved: manual };
-    const lowMemory = document.body.classList.contains('low-memory-mode') || document.documentElement.dataset.sbLowMemory === 'true';
-    const reducedMotion = document.body.classList.contains('reduced-motion') || Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
     const resolved = autoPerf({
-        lowMemory,
-        reducedMotion,
+        lowMemory: document.body.classList.contains('low-memory-mode') || document.documentElement.dataset.sbLowMemory === 'true',
+        reducedMotion: reducedMotion(),
         touch: Boolean(window.matchMedia?.('(pointer: coarse)')?.matches),
         narrow: Boolean(window.matchMedia?.(PHONE_QUERY)?.matches),
         deviceMemory: Number(navigator.deviceMemory) || 0,
@@ -550,6 +547,7 @@ function showStudio(state, from) {
             api: state.api,
             look: lookControls(state),
             webSearchStatus,
+            campaignId: from.campaignId || '',
             perf: state.root.dataset.bkPerf,
             kittyless: isKittyless(),
             signal: state.signal,

@@ -54,3 +54,35 @@ export const JOB_ATTEMPTS = 3;
 
 // The tracker views a player may keep or drop at setup (plan 5.8). They change what is drawn, never the rules.
 export const TRACKER_VIEWS = Object.freeze(['map', 'cast', 'clues', 'journal', 'clock']);
+
+// Custom narrator notes cap: tone and pacing guidance only, always lower priority than hard rules.
+export const CUSTOM_PROMPT_MAX_CHARS = 1200;
+
+// Read-only summary of immutable hard rules enforced by the server.
+export const HARD_RULES_SUMMARY = Object.freeze([
+    Object.freeze({
+        id: 'no-free-actions',
+        title: 'No free actions',
+        detail: 'Every turn resolves one offered action from the choice set. Custom notes or chat text cannot invent extra actions.',
+    }),
+    Object.freeze({
+        id: 'reroll-cap',
+        title: 'Tier-scaled reroll cap',
+        detail: 'Each turn allows at most one reroll, within the campaign pool set by the chosen difficulty tier. No prompt can grant extra rerolls.',
+    }),
+    Object.freeze({
+        id: 'permanent-fumbles',
+        title: 'Permanent critical failures',
+        detail: 'Critical failures and their scars are recorded on the server and cannot be undone, erased or rerolled.',
+    }),
+    Object.freeze({
+        id: 'permadeath-and-archive',
+        title: 'Permadeath and broken archive lock',
+        detail: 'When a character falls (or fails a Cosy Mystery), the campaign seals permanently into the chronicle archive with no revival.',
+    }),
+    Object.freeze({
+        id: 'dialogue-speech-only',
+        title: 'Spoken dialogue never changes dice or effects',
+        detail: 'Player dialogue is speech only; it never alters dice odds, roll outcomes, damage, inventory or world state.',
+    }),
+]);

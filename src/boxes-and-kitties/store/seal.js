@@ -146,6 +146,15 @@ export function buildChronicle({ campaign, world, records, seedReveal }) {
         assets: freezeChronicleAssets(state.assets),
         epilogue: state.epilogue ? { text: state.epilogue.text, source: state.epilogue.source } : null,
         epitaph: state.epilogue?.epitaph ?? '',
+        customPrompt: typeof state.table?.customPrompt === 'string' ? state.table.customPrompt : '',
+        rulesMeta: {
+            rulesVersion: frozen.rulesVersion ?? RULES_VERSION,
+            rulesHash: frozen.rulesHash ?? RULES_HASH,
+            rulesPromptVersion: frozen.rulesPromptVersion ?? null,
+            rulesPromptHash: frozen.rulesPromptHash ?? null,
+            hardRulesLocked: true,
+            limits: frozen.limits ? clone(frozen.limits) : null,
+        },
         seal: {
             headHash: state.headHash,
             seedCommit: frozen.seedCommit ?? null,

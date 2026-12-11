@@ -11,7 +11,8 @@ import {
 
 const PRESETS = ['storybook-folio', 'visual-novel', 'full-bleed', 'chronicle-book', 'tactical-minimal'];
 const TEXT_FIELD_PARTS = ['input:not([type=range]):not([type=file]):not(#bk-say-input)', 'textarea', '[contenteditable]:not([contenteditable=false])'];
-const textFields = scope => TEXT_FIELD_PARTS.map(part => `${scope} ${part}`).join(', ');
+const STUDIO_TEXT_FIELD_PARTS = ['input:not([type=range]):not([type=file]):not(#bk-say-input)', 'textarea:not(#bk-custom-prompt-input)', '[contenteditable]:not([contenteditable=false])'];
+const textFields = (scope, parts = TEXT_FIELD_PARTS) => parts.map(part => `${scope} ${part}`).join(', ');
 
 async function openStudioFromTable(page, phone) {
     await press(page, page.locator(`${ROOT} .bk-menu-button`), phone);
@@ -95,7 +96,7 @@ for (const device of ['phone', 'desktop']) {
 
         await press(page, page.locator(`${ROOT} .bk-hall .bk-studio-open`), phone);
         await expect(page.locator(`${ROOT} .bk-studio`)).toBeVisible({ timeout: 30000 });
-        await expect(page.locator(textFields(`${ROOT} .bk-studio`))).toHaveCount(0);
+        await expect(page.locator(textFields(`${ROOT} .bk-studio`, STUDIO_TEXT_FIELD_PARTS))).toHaveCount(0);
         await expect(page.locator(`${ROOT} .bk-studio-preset`)).toHaveCount(PRESETS.length);
 
         // The reroll counter offers no Hidden choice, and the server refuses one.

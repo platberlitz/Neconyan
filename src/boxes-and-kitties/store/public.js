@@ -285,6 +285,7 @@ function publicGm(gm) {
 function publicFrozen(frozen = {}) {
     return {
         rulesVersion: frozen.rulesVersion ?? null,
+        rulesPromptVersion: frozen.rulesPromptVersion ?? null,
         tier: frozen.tier ?? null,
         tierLabel: TIERS[frozen.tier]?.label ?? null,
         length: frozen.length ?? null,
@@ -417,7 +418,11 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
             } : null,
             epilogue: state.epilogue ? { text: text(state.epilogue.text), source: state.epilogue.source ?? null, epitaph: text(state.epilogue.epitaph), lines: publicLines(state.epilogue.lines) } : null,
             counters: { ...(state.counters ?? {}) },
-            table: { voice: state.table?.voice ?? null, art: state.table?.art ?? null },
+            table: {
+                voice: state.table?.voice ?? null,
+                art: state.table?.art ?? null,
+                customPrompt: typeof state.table?.customPrompt === 'string' ? state.table.customPrompt : '',
+            },
             mode: state.mode ?? 'exploration',
             battle: state.mode === 'battle' && state.battle ? {
                 ...publicBattle(state.battle),

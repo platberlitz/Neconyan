@@ -6,6 +6,7 @@ import { secondWinds } from '../components/sheet.js';
 import { speechPill } from '../components/speech.js';
 import { concurrencyField, storytellerField } from '../components/storyteller.js';
 import { createPerfControl } from '../components/perf-control.js';
+import { createPromptPanel } from '../components/prompt-panel.js';
 import {
     PRESET_LABELS,
     UI_FIELDS,
@@ -144,7 +145,7 @@ function numberText(rule, value) {
     return Number.isInteger(rule.step) ? String(value) : Number(value).toFixed(2);
 }
 
-export async function renderTableStudio({ api, look, webSearchStatus = null, perf = 'rich', kittyless = false, signal, focus = '', actions }) {
+export async function renderTableStudio({ api, look, webSearchStatus = null, campaignId = '', perf = 'rich', kittyless = false, signal, focus = '', actions }) {
     let current = look.get();
     let ui = safeUi(current.device ?? current.ui);
     let deviceOwn = Boolean(current.device);
@@ -152,7 +153,10 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, per
     let saveTimer = 0;
     let saving = Promise.resolve();
     let decisionRules = null;
+    let rulesMeta = null;
     let storyteller = null;
+    let activeCampaign = null;
+    let activeSeq = 0;
 
     const status = h('p', { class: 'bk-quiet bk-studio-status', role: 'status', 'aria-live': 'polite' });
     const narrator = storytellerField({
@@ -200,6 +204,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, per
             render();
         },
     });
+    const promptHost = h('div', { class: 'bk-studio-prompt-host' });
 
     const element = h('section', { class: 'bk-studio', 'aria-labelledby': 'bk-studio-title' }, [
         h('header', { class: 'bk-studio-top' }, [
@@ -225,6 +230,10 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, per
                 h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'performance' } }, [
                     h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Performance')]),
                     perfControl.element,
+                ]),
+                h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'prompt' } }, [
+                    h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Rules & narrator notes')]),
+                    promptHost,
                 ]),
                 h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'layout' } }, [
                     h('div', { class: 'bk-studio-group-head' }, [
@@ -725,12 +734,92 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, per
         renderLooks();
     }
 
+    async function saveDefaultCustomPrompt(next) {
+        await flush();
+        try {
+            const saved = await api.putSettings(look.get().revision, { customPrompt: String(next ?? '') });
+            look.adopt(saved);
+            say('Default narrator notes saved.');
+            return 'Default narrator notes saved.';
+        } catch (error) {
+            if (error?.code === 'settings_conflict' && error.data?.settings) {
+                look.adopt(error.data.settings);
+                const retry = await api.putSettings(look.get().revision, { customPrompt: String(next ?? '') });
+                look.adopt(retry);
+                say('Default narrator notes saved.');
+                return 'Default narrator notes saved.';
+            }
+            throw error;
+        }
+    }
+
+    async function saveCampaignCustomPrompt(next) {
+        if (!campaignId || !api.putTable) return saveDefaultCustomPrompt(next);
+        const adoptCampaign = payload => {
+            if (payload?.campaign) {
+                activeCampaign = payload.campaign;
+            } else if (payload?.state) {
+                activeCampaign = { ...(activeCampaign || {}), state: payload.state };
+            }
+            const nextSeq = Number(payload?.seq ?? payload?.state?.seq ?? payload?.campaign?.state?.seq);
+            if (Number.isFinite(nextSeq) && nextSeq > 0) activeSeq = nextSeq;
+        };
+        try {
+            adoptCampaign(await api.putTable(campaignId, { seq: activeSeq, customPrompt: String(next ?? '') }));
+            say('Campaign narrator notes saved.');
+            return 'Campaign narrator notes saved.';
+        } catch (error) {
+            if (error?.code === 'stale_seq') {
+                adoptCampaign(await api.campaign(campaignId));
+                adoptCampaign(await api.putTable(campaignId, { seq: activeSeq, customPrompt: String(next ?? '') }));
+                say('Campaign narrator notes saved.');
+                return 'Campaign narrator notes saved.';
+            }
+            throw error;
+        }
+    }
+
+    function mountPromptPanel(savedSettings) {
+        const isCampaign = Boolean(activeCampaign && campaignId);
+        const isSealed = isCampaign && activeCampaign.state?.status !== 'active';
+        const initialValue = isCampaign
+            ? String(activeCampaign.state?.table?.customPrompt ?? '')
+            : String(savedSettings?.values?.customPrompt ?? look.get().values?.customPrompt ?? '');
+        const panel = createPromptPanel({
+            hardRules: rulesMeta?.hardRules,
+            initialValue,
+            maxChars: rulesMeta?.customPromptMaxChars,
+            inputId: 'bk-custom-prompt-input',
+            label: isCampaign ? 'Campaign narrator notes (optional)' : 'Default narrator notes (optional)',
+            description: isCampaign
+                ? 'Adjust tone, wording and pacing for this campaign. Frozen hard rules stay locked and cannot be changed.'
+                : 'Default tone, wording and pacing notes for new campaigns. Frozen hard rules always take priority.',
+            readOnly: isSealed,
+            readOnlyReason: isSealed ? 'This campaign is sealed in the archive. Narrator notes can no longer be changed.' : '',
+            saveLabel: isCampaign ? 'Save campaign notes' : 'Save default notes',
+            onSave: isCampaign ? saveCampaignCustomPrompt : saveDefaultCustomPrompt,
+            secondaryAction: isCampaign && !isSealed ? {
+                label: 'Save as default',
+                iconName: 'fa-bookmark',
+                onClick: saveDefaultCustomPrompt,
+            } : null,
+        });
+        promptHost.replaceChildren(panel.element);
+    }
+
     signal?.addEventListener('abort', () => window.clearTimeout(saveTimer), { once: true });
-    [decisionRules, storyteller] = await Promise.all([
-        Promise.resolve(api.rules?.()).then(rules => rules?.decision ?? null).catch(() => null),
-        Promise.resolve(api.settings?.()).then(settings => settings?.storyteller ?? null).catch(() => null),
+    const [loadedRules, loadedSettings, loadedCampaign] = await Promise.all([
+        Promise.resolve(api.rules?.()).catch(() => null),
+        Promise.resolve(api.settings?.()).catch(() => null),
+        campaignId ? Promise.resolve(api.campaign?.(campaignId)).catch(() => null) : Promise.resolve(null),
         loadProfiles(),
     ]);
+    rulesMeta = loadedRules;
+    decisionRules = loadedRules?.decision ?? null;
+    storyteller = loadedSettings?.storyteller ?? null;
+    activeCampaign = loadedCampaign?.campaign || loadedCampaign || null;
+    activeSeq = Number(activeCampaign?.state?.seq) || 0;
+    mountPromptPanel(loadedSettings);
     render();
     narrator.draw();
     concurrency.draw();

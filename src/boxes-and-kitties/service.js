@@ -55,13 +55,13 @@ import {
 } from './web-search.js';
 import { createJobRunner } from './jobs.js';
 import { rulesPromptTerms } from './prompts/rules-core.js';
-import { sanitiseText } from './prompts/sanitise.js';
+import { normaliseCustomPrompt, sanitiseText } from './prompts/sanitise.js';
 import { beginEvents, battleSummaryLine } from './rules/battle-flow.js';
 import { createAvatar } from './rules/gm-avatar.js';
 import { canonicalJson, clone, sha256Hex } from './rules/canonical.js';
 import { newSeedHex } from './rules/dice.js';
 import { buildCharacter, CharacterError } from './rules/character.js';
-import { JOB_ATTEMPTS, MAX_ACTIVE_CAMPAIGNS, SPEECH_MAX_CHARS, TRACKER_VIEWS } from './rules/constants.js';
+import { CUSTOM_PROMPT_MAX_CHARS, HARD_RULES_SUMMARY, JOB_ATTEMPTS, MAX_ACTIVE_CAMPAIGNS, SPEECH_MAX_CHARS, TRACKER_VIEWS } from './rules/constants.js';
 import { GM_MEMBER_IDS, partyChangeError } from './rules/party.js';
 import { PlayError } from './rules/play-error.js';
 import { budgetFor, clampPowerSheet, freezePowers, powersHash, sheetFits, sheetPoints, stockOptions, swapPower } from './rules/powers.js';
@@ -1288,6 +1288,9 @@ function tableCommand(state, game, body) {
     for (const field of ['voice', 'art']) {
         if (body[field] !== undefined) table[field] = body[field];
     }
+    if (body.customPrompt !== undefined) {
+        table.customPrompt = body.customPrompt === null ? '' : normaliseCustomPrompt(body.customPrompt, CUSTOM_PROMPT_MAX_CHARS);
+    }
     const changed = canonicalJson(table) !== canonicalJson(state.table ?? {});
     return { events: changed ? [{ type: 'table.changed', turn: state.turn, data: { table } }] : [] };
 }
@@ -1632,6 +1635,11 @@ async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
             throw new StoreError(409, 'too_many_active', `Finish or forfeit a campaign first: ${MAX_ACTIVE_CAMPAIGNS} can be open at once.`);
         }
         const world = fitIntensity(clone(entry.world), entry.scenario, intensity);
+        const accountCustomPrompt = readSettings(root).values?.customPrompt ?? '';
+        const customPrompt = normaliseCustomPrompt(
+            body.customPrompt !== undefined ? body.customPrompt : accountCustomPrompt,
+            CUSTOM_PROMPT_MAX_CHARS,
+        );
         const frozen = {
             ...rulesTerms(),
             ...rulesPromptTerms(),
@@ -1655,9 +1663,11 @@ async function beginWith(root, body, entry, { powersDraftId = null } = {}) {
                 secondWinds: tier.secondWinds,
                 turnCap: length.turnCap,
                 speech: { maxChars: SPEECH_MAX_CHARS },
+                customPromptMaxChars: CUSTOM_PROMPT_MAX_CHARS,
+                hardRulesLocked: true,
             },
         };
-        const initialState = createInitialState({ sheet, world, tierId, lengthId });
+        const initialState = createInitialState({ sheet, world, tierId, lengthId, customPrompt });
         const created = createCampaign(root, {
             title, frozen, world, initialState, at,
             persona: snapshot?.persona ?? null,
@@ -2394,6 +2404,7 @@ export async function getWebSearch(accountRoot) {
 export function rules() {
     return {
         ...rulesTerms(),
+        ...rulesPromptTerms(),
         tiers: RULES_TABLES.TIERS,
         lengths: RULES_TABLES.LENGTHS,
         skills: RULES_TABLES.SKILLS,
@@ -2403,6 +2414,8 @@ export function rules() {
         jobAttempts: JOB_ATTEMPTS,
         concurrencyProfiles: [...CONCURRENCY_PROFILES],
         decision: { sources: [...DECISION_SOURCES], presets: decisionPresetOptions() },
+        customPromptMaxChars: CUSTOM_PROMPT_MAX_CHARS,
+        hardRules: HARD_RULES_SUMMARY,
     };
 }
 
@@ -2418,6 +2431,7 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     spokenLinesWakeLore: true,
     webSearch: 'off',
     decision: DECISION_DEFAULTS,
+    customPrompt: '',
 });
 export { CONCURRENCY_PROFILES, ORCHESTRATION_MODES, WEB_SEARCH_MODES };
 
@@ -2436,6 +2450,7 @@ function settingsView(settings) {
             concurrency: normaliseConcurrency(values.concurrency),
             webSearch: normalizeWebSearchMode(values.webSearch),
             decision: normaliseDecisionSetting(values.decision),
+            customPrompt: normaliseCustomPrompt(values.customPrompt, CUSTOM_PROMPT_MAX_CHARS),
         },
         ui: safeUi(settings.ui),
     };
@@ -2518,6 +2533,9 @@ export async function putSettings(accountRoot, body) {
             throw new StoreError(400, 'bad_web_search', 'That web search setting is not valid.');
         }
         patch.webSearch = normalizeWebSearchMode(patch.webSearch);
+    }
+    if (patch.customPrompt !== undefined) {
+        patch.customPrompt = normaliseCustomPrompt(patch.customPrompt, CUSTOM_PROMPT_MAX_CHARS);
     }
     return writeSettings(accountRoot, body.revision, settings => ({
         ...settings,

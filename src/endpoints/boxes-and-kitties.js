@@ -6,7 +6,7 @@ import express from 'express';
 
 import * as bk from '../boxes-and-kitties/service.js';
 import { ARCHETYPES, LENGTHS, TIERS } from '../boxes-and-kitties/rules/tables/v1.js';
-import { TRACKER_VIEWS } from '../boxes-and-kitties/rules/constants.js';
+import { CUSTOM_PROMPT_MAX_CHARS, TRACKER_VIEWS } from '../boxes-and-kitties/rules/constants.js';
 import { decisionSettingProblem } from '../boxes-and-kitties/decision.js';
 
 export const router = express.Router();
@@ -80,6 +80,7 @@ const settingsPatch = closed({
     webSearch: { check: value => bk.WEB_SEARCH_MODES.includes(value), code: 'bad_web_search' },
     // The Decision role: { source, presetId, endpoint, model, threshold, profileId }, closed.
     decision: { check: value => decisionSettingProblem(value) === null, code: 'bad_decision' },
+    customPrompt: { check: isString(CUSTOM_PROMPT_MAX_CHARS), code: 'bad_custom_prompt' },
 });
 
 function nested(validator) {
@@ -179,6 +180,7 @@ const BEGIN_FIELDS = {
     lore: { check: value => value === null || nested(loreShape)(value), code: 'bad_lore' },
     webSearch: { check: value => bk.WEB_SEARCH_MODES.includes(value), code: 'bad_web_search' },
     views: { check: value => nested(viewsShape)(value), code: 'bad_views' },
+    customPrompt: { check: isString(CUSTOM_PROMPT_MAX_CHARS), code: 'bad_custom_prompt' },
 };
 
 const POWERS_TIER = { check: value => typeof value === 'string' && Object.hasOwn(TIERS, value), code: 'bad_tier' };
@@ -273,6 +275,7 @@ export const SCHEMAS = Object.freeze({
         seq: SEQ,
         voice: { check: isAssetChoice },
         art: { check: isAssetChoice },
+        customPrompt: { check: value => value === null || isString(CUSTOM_PROMPT_MAX_CHARS)(value), code: 'bad_custom_prompt' },
     }),
     settings: closed({
         revision: SETTINGS_REVISION,

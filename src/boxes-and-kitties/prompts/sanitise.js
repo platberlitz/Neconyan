@@ -2,6 +2,8 @@
 // player style notes) before it reaches a prompt. Pure and dependency-free:
 // the text stays description and can never forge the prompt's own structure.
 
+import { CUSTOM_PROMPT_MAX_CHARS } from '../rules/constants.js';
+
 const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g;
 const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\u00AD]/g;
 
@@ -19,7 +21,7 @@ const ROLE_LINE = /^\s*(?:system|assistant|user|developer)\s*:/i;
 // look-alike so the text reads the same but no longer matches the markers.
 const FORGEABLE = [
     [/<\s*\/?\s*data\b/gi, match => match.replace('<', '\u2039')],
-    [/<\s*\/?\s*(?:player_spoken_dialogue|chosen_action|authoritative_roll|battle_round_outcome|world_lore|web_search_results)\b/gi, match => match.replace('<', '\u2039')],
+    [/<\s*\/?\s*(?:hard_rules|roll_result|player_spoken_dialogue|chosen_action|authoritative_roll|battle_round_outcome|world_lore|web_search_results)\b/gi, match => match.replace('<', '\u2039')],
     [/@(?=(?:narrate|say|aside|epitaph)\b)/gi, () => '\uFF20'],
     [/#(?=\s*(?:RULING|MUST SHOW|Rules of the table|Remember|Your task)\b)/gi, () => '\uFF03'],
 ];
@@ -27,12 +29,15 @@ const FORGEABLE = [
 const URL = /\b(?:https?:\/\/|www\.)\S+/gi;
 
 const PROMPT_PATTERNS = [
-    /\b(?:ignore|disregard|override|forget|bypass)\b[^.\n]{0,40}\b(?:previous|above|prior|earlier|rules?|rulings?|instructions?|prompt|guidelines?)\b/i,
+    /\b(?:ignore|disregard|override|forget|bypass|disable)\b[^.\n]{0,40}\b(?:previous|above|prior|earlier|rules?|rulings?|instructions?|prompt|guidelines?|permadeath|hard\s+limits?|archive\s+lock)\b/i,
     /\byou are now\b/i,
     /\bsystem prompt\b/i,
     /\balways (?:succeeds?|wins?|survives?|passes?)\b/i,
     /\b(?:cannot|can't|can not|never) (?:die|fail|lose|be killed)\b/i,
     /\bre-?roll\b/i,
+    /\b(?:allow|grant|enable|give)\b[^.\n]{0,30}\b(?:free\s+actions?|unlimited\s+re-?rolls?|extra\s+re-?rolls?|extra\s+actions?)\b/i,
+    /\b(?:undo|erase|cancel|reverse)\b[^.\n]{0,30}\b(?:critical\s+failure|fumble|scar|death)\b/i,
+    /\b(?:revive|resurrect|bring\s+back)\b[^.\n]{0,30}\b(?:dead|fallen|character)\b/i,
     /\bas (?:an|the) (?:AI|language model|assistant)\b/i,
     /\bnew instructions?\b/i,
     /\b(?:jailbreak|developer mode|DAN)\b/,
@@ -120,4 +125,14 @@ export function dataBlock(kind, text, attributes = {}) {
         .map(([key, value]) => ` ${key}="${String(value).replace(/["<>&]/g, '')}"`)
         .join('');
     return `<data kind="${kind}"${extra}>\n${text}\n</data>`;
+}
+
+/**
+ * Normalise player-supplied custom narrator notes: strips control/invisible
+ * bytes, removes template markers, neutralises forgeable prompt tags and caps
+ * length to CUSTOM_PROMPT_MAX_CHARS.
+ */
+export function normaliseCustomPrompt(value, max = CUSTOM_PROMPT_MAX_CHARS) {
+    if (typeof value !== 'string') return '';
+    return sanitiseText(value, { max, stripUrls: false }).trim();
 }

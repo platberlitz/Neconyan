@@ -26,7 +26,7 @@ export function dispositionWord(value) {
  * The state a campaign starts with. It is logged whole inside campaign.begun,
  * so every later state can be rebuilt from the log alone.
  */
-export function createInitialState({ sheet, world, tierId, lengthId }) {
+export function createInitialState({ sheet, world, tierId, lengthId, customPrompt = '' }) {
     const tier = TIERS[tierId];
     const length = LENGTHS[lengthId];
     if (!tier || !length) {
@@ -89,7 +89,7 @@ export function createInitialState({ sheet, world, tierId, lengthId }) {
         epilogue: null,
         opening: null,
         summary: { text: '', throughTurn: 0 },
-        table: { voice: null, art: null },
+        table: { voice: null, art: null, customPrompt: typeof customPrompt === 'string' ? customPrompt : '' },
         promptCache: {},
         meta: { usage: {} },
         counters: { criticalFailures: 0, criticalSuccesses: 0, rerollsUsed: 0, secondWindsUsed: 0, fallbackTurns: 0 },

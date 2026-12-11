@@ -257,6 +257,12 @@ function worldDigest(world) {
     return { public: world?.public ?? {} };
 }
 
+export function customPromptFor(campaign, state) {
+    if (typeof state?.table?.customPrompt === 'string') return state.table.customPrompt;
+    if (typeof campaign?.frozen?.initialCustomPrompt === 'string') return campaign.frozen.initialCustomPrompt;
+    return '';
+}
+
 /**
  * Shared compiler input for a campaign moment.
  * @param {{campaign: object, world: object, state: object, persona?: object, gm?: object}} loaded
@@ -268,6 +274,7 @@ export function baseContext({ campaign, world, state, persona = null, gm = null 
         world: worldDigest(world),
         persona: personaFor(state, world, persona),
         gm,
+        style: customPromptFor(campaign, state),
         speakers,
         names,
         deadNames: deadNamesFor(state, world),
