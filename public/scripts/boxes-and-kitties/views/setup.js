@@ -5,6 +5,7 @@ import { createPersonaPicker } from './persona-picker.js';
 import { createPowersPanel } from './powers-panel.js';
 import { createScenarioGallery } from './scenario-gallery.js';
 import { storytellerField } from '../components/storyteller.js';
+import { createPerfControl } from '../components/perf-control.js';
 
 const TIER_ORDER = ['housecat', 'alley-cat', 'feral', 'ironcat'];
 const LENGTH_ORDER = ['short', 'standard', 'long', 'epic'];
@@ -77,7 +78,7 @@ const WEB_SEARCH_MODES = Object.freeze([
 
 const WEB_SEARCH_LABELS = Object.freeze({ off: 'Off', auto: 'Auto', always: 'Always' });
 
-export function renderSetup({ overview, rules, scenarios = null, genres = [], personas = null, notes = null, lorebooks = null, settings, storyteller = null, kittyless = false, api = null, actions }) {
+export function renderSetup({ overview, rules, scenarios = null, genres = [], personas = null, notes = null, lorebooks = null, settings, storyteller = null, kittyless = false, api = null, signal = null, actions }) {
     const listed = scenarios || { bundled: Array.isArray(overview?.scenarios) ? overview.scenarios : [], mine: [] };
     const genreById = new Map(genres.map(genre => [genre.id, genre]));
     const availableBooks = Array.isArray(lorebooks?.books) ? lorebooks.books : [];
@@ -400,6 +401,11 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         }
     });
 
+    const perfField = h('div', { class: 'bk-field bk-setup-perf' }, [
+        sectionTitle('Performance'),
+        createPerfControl({ signal }).element,
+    ]);
+
     const setupBody = h('div', { class: 'bk-setup-body' }, [
         sectionTitle('Scenario'),
         gallery.element,
@@ -416,6 +422,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         loreField,
         webSearchField,
         viewsField,
+        perfField,
         sectionTitle('The terms'),
         terms,
         h('label', { class: 'bk-accept', for: 'bk-setup-accept' }, [

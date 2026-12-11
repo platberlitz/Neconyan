@@ -9,6 +9,7 @@ import { createSpeech, spokenLine } from '../components/speech.js';
 import { storytellerNotice } from '../components/storyteller.js';
 import { paragraphs } from '../shared/narration-format.js';
 import { distinctSprites, expressionFor, gmName, spriteFor } from '../shared/gm-face.js';
+import { imagePreloadStrategy } from '../shared/craft.js';
 import { setImageSource } from '../../loaded-images.js';
 import {
     choiceCountLabel,
@@ -110,8 +111,9 @@ function clockUrgent(clock) {
     return max > 0 && (Number(clock?.now) || 0) >= max * 0.75;
 }
 
-export function createTable({ api, view: firstView, kittyless = false, setBusy, actions }) {
+export function createTable({ api, view: firstView, kittyless = false, perf = 'balanced', setBusy, actions }) {
     let view = firstView;
+    let currentPerf = perf || 'balanced';
     let pendingRuling = null;
     let rolledShown = null;
     let lastSetKey = '';
@@ -202,16 +204,36 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
     const stageTitle = h('h2', { class: 'bk-scene-title bk-heading' });
     const stageLocation = h('span', { class: 'bk-scene-location' });
     const gm = firstView.frozen?.gm || {};
-    // One image per drawing, all loaded up front: switching faces only toggles
-    // which one shows, so the portrait never blanks between expressions.
-    const faces = new Map(distinctSprites(gm.sprites).map((url) => {
+    const faces = new Map();
+    const fallbackCrestIcon = () => icon(kittyless ? 'fa-shield-halved' : 'fa-shield-cat');
+    function makeFaceImage(url) {
         const image = h('img', { class: 'bk-gm-face', alt: '', decoding: 'async', draggable: 'false', hidden: true });
+        if (currentPerf === 'lite') {
+            image.loading = 'lazy';
+            image.fetchPriority = 'low';
+        }
         setImageSource(image, url);
-        return [url, image];
-    }));
-    const crestDisc = h('span', { class: 'bk-crest-disc', dataset: { bkPortrait: String(faces.size > 0), bkFrame: gm.frame === 'portrait' ? 'portrait' : 'sprite' } },
-        faces.size ? [...faces.values()] : [icon(kittyless ? 'fa-shield-halved' : 'fa-shield-cat')]);
+        return image;
+    }
+    const crestDisc = h('span', { class: 'bk-crest-disc', dataset: { bkPortrait: 'false', bkFrame: gm.frame === 'portrait' ? 'portrait' : 'sprite' } }, [fallbackCrestIcon()]);
+    function preloadAllSprites() {
+        if (imagePreloadStrategy(currentPerf) !== 'eager') return;
+        const activeSprites = view.frozen?.gm?.sprites || gm.sprites;
+        for (const url of distinctSprites(activeSprites)) {
+            if (faces.has(url)) continue;
+            if (faces.size === 0) clear(crestDisc);
+            const image = makeFaceImage(url);
+            faces.set(url, image);
+            crestDisc.append(image);
+            crestDisc.dataset.bkPortrait = 'true';
+        }
+    }
+    preloadAllSprites();
     const stageBg = h('img', { class: 'bk-stage-bg', alt: '', decoding: 'async', draggable: 'false', hidden: true });
+    if (currentPerf === 'lite') {
+        stageBg.loading = 'lazy';
+        stageBg.fetchPriority = 'low';
+    }
     let shownStageBg = '';
     const stagePlate = h('div', { class: 'bk-plate' }, [
         stageBg,
@@ -713,16 +735,69 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
         const activeSprites = view.frozen?.gm?.sprites || gm.sprites;
         const expression = expressionFor(view);
         const shown = spriteFor(activeSprites, expression);
+        const strategy = imagePreloadStrategy(currentPerf);
         if (shown && !faces.has(shown)) {
             if (faces.size === 0) clear(crestDisc);
-            const image = h('img', { class: 'bk-gm-face', alt: '', decoding: 'async', draggable: 'false', hidden: true });
-            setImageSource(image, shown);
+            const image = makeFaceImage(shown);
             faces.set(shown, image);
             crestDisc.append(image);
             crestDisc.dataset.bkPortrait = 'true';
         }
-        for (const [url, image] of faces) image.hidden = url !== shown;
+        for (const [url, image] of [...faces.entries()]) {
+            const active = url === shown;
+            image.hidden = !active;
+            if (!active && strategy === 'active-only') {
+                image.removeAttribute('src');
+                image.remove();
+                faces.delete(url);
+            }
+        }
+        if (faces.size === 0) {
+            clear(crestDisc);
+            crestDisc.append(fallbackCrestIcon());
+            crestDisc.dataset.bkPortrait = 'false';
+        }
         stage.dataset.bkExpression = expression;
+    }
+
+    function releaseCache({ aggressive = false } = {}) {
+        let releasedFaces = 0;
+        for (const [url, image] of [...faces.entries()]) {
+            if (!aggressive && !image.hidden) continue;
+            image.removeAttribute('src');
+            image.remove();
+            faces.delete(url);
+            releasedFaces += 1;
+        }
+        if (faces.size === 0) {
+            clear(crestDisc);
+            crestDisc.append(fallbackCrestIcon());
+            crestDisc.dataset.bkPortrait = 'false';
+        }
+        let releasedStage = false;
+        if (aggressive && shownStageBg) {
+            stageBg.removeAttribute('src');
+            stageBg.hidden = true;
+            delete stagePlate.dataset.bkHasArt;
+            shownStageBg = '';
+            releasedStage = true;
+        }
+        return { releasedFaces, releasedStage };
+    }
+
+    function setPerf(nextPerf) {
+        const next = nextPerf || 'balanced';
+        if (next === currentPerf) return;
+        currentPerf = next;
+        const lite = currentPerf === 'lite';
+        stageBg.loading = lite ? 'lazy' : 'eager';
+        stageBg.fetchPriority = lite ? 'low' : 'auto';
+        if (lite) {
+            releaseCache({ aggressive: false });
+        } else if (imagePreloadStrategy(currentPerf) === 'eager') {
+            preloadAllSprites();
+        }
+        renderGm();
     }
 
     let noticeKey = '';
@@ -787,6 +862,17 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
         }
     }
 
+    function onVisibilityChange() {
+        if (destroyed) return;
+        if (document.hidden) {
+            if (currentPerf === 'lite') releaseCache({ aggressive: true });
+            return;
+        }
+        renderTop();
+        renderGm();
+    }
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
     element.addEventListener('keydown', onKey);
     element.addEventListener('click', event => {
         if (!menu.hidden && !(event.target instanceof Node && menu.parentElement.contains(event.target))) toggleMenu(false);
@@ -802,8 +888,11 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
     return Object.freeze({
         element,
         update,
+        setPerf,
+        releaseCache,
         destroy() {
             destroyed = true;
+            document.removeEventListener('visibilitychange', onVisibilityChange);
             const root = document.getElementById('bk-root');
             if (root) delete root.dataset.bkMode;
             choicesWatch?.disconnect();

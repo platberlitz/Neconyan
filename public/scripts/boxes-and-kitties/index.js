@@ -2,11 +2,10 @@ import { loadStylesheetAsync } from '../dynamic-styles.js';
 import { registerBackgroundMemoryHandler } from '../background-memory-saver.js';
 import { POPUP_RESULT, POPUP_TYPE, callGenericPopup } from '../popup.js';
 import { createApi } from './api.js';
-import { resolvePerf } from './perf.js';
 import { applyLook, button, clear, h, heading, icon, lookCss } from './ui.js';
 import { renderHall } from './views/hall.js';
 import { cleanRoute, isCampaignId } from './shared/ids.js';
-import { UI_DEVICE_STORAGE_KEY, craftFor } from './shared/craft.js';
+import { PERF_STORAGE_KEY, UI_DEVICE_STORAGE_KEY, autoPerf, craftFor, normalisePerf } from './shared/craft.js';
 
 const STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties.css?v=20261211-bk-phase4b';
 const PHONE_QUERY = '(max-width: 768px)';
@@ -200,17 +199,36 @@ function syncRootState(root) {
     root.dataset.bkMotif = isKittyless() ? 'diamond' : 'paw';
 }
 
+function quickPerf() {
+    let stored = '';
+    try { stored = localStorage.getItem(PERF_STORAGE_KEY) || ''; } catch { stored = ''; }
+    const manual = normalisePerf(stored);
+    if (manual) return { choice: manual, resolved: manual };
+    const lowMemory = document.body.classList.contains('low-memory-mode') || document.documentElement.dataset.sbLowMemory === 'true';
+    const reducedMotion = document.body.classList.contains('reduced-motion') || Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+    const resolved = autoPerf({
+        lowMemory,
+        reducedMotion,
+        touch: Boolean(window.matchMedia?.('(pointer: coarse)')?.matches),
+        narrow: Boolean(window.matchMedia?.(PHONE_QUERY)?.matches),
+        deviceMemory: Number(navigator.deviceMemory) || 0,
+        cores: Number(navigator.hardwareConcurrency) || 0,
+    });
+    return { choice: 'auto', resolved };
+}
+
 function createSession() {
     const controller = new AbortController();
     const { signal } = controller;
     const api = createApi({ signal });
     const sheld = document.getElementById('sheld');
+    const initialPerf = quickPerf();
     const root = h('div', {
         id: 'bk-root',
         class: 'bk-root',
         role: 'application',
         'aria-label': 'Boxes & Kitties',
-        dataset: { bkView: 'hall', bkPerf: resolvePerf(), bkLayout: 'storybook-folio' },
+        dataset: { bkView: 'hall', bkPerf: initialPerf.resolved, bkPerfChoice: initialPerf.choice, bkLayout: 'storybook-folio' },
     });
     const state = {
         controller,
@@ -251,6 +269,19 @@ function createSession() {
     observer.observe(document.body, { attributes: true, attributeFilter: ['class'] });
     state.cleanup.push(() => observer.disconnect());
 
+    const applyPerfState = perfState => {
+        if (session !== state || signal.aborted) return;
+        root.dataset.bkPerf = perfState.resolved;
+        root.dataset.bkPerfChoice = perfState.choice;
+        state.table?.setPerf?.(perfState.resolved);
+        drawLook(state);
+    };
+    void import('./perf.js').then(mod => {
+        if (session !== state || signal.aborted) return;
+        applyPerfState(mod.describePerf());
+        state.cleanup.push(mod.subscribePerfChanges(applyPerfState, { signal }));
+    }).catch(() => {});
+
     state.cleanup.push(registerBackgroundMemoryHandler({
         release() {
             if (state.busy || state.current?.view !== 'table') return undefined;
@@ -265,7 +296,9 @@ function createSession() {
                 return true;
             };
         },
-        releaseCache() {},
+        releaseCache() {
+            state.table?.releaseCache?.({ aggressive: true });
+        },
     }));
 
     syncRootState(root);
@@ -357,6 +390,7 @@ function showSetup(state, overview) {
             storyteller: settings,
             kittyless: isKittyless(),
             api: state.api,
+            signal: state.signal,
             actions: {
                 back: () => void showHall(state),
                 artPacks: chapter => void showArtPacks(state, { setup: true, highlightChapter: chapter || '' }),
@@ -437,6 +471,7 @@ async function showTable(state, view) {
         api: state.api,
         view,
         kittyless: isKittyless(),
+        perf: state.root.dataset.bkPerf,
         setBusy: value => setBusy(state, value),
         actions: {
             back: () => void showHall(state),

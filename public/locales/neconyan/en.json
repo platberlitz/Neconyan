@@ -28231,5 +28231,17 @@
   "Use a PNG, JPEG or WebP picture.": "Use a PNG, JPEG or WebP picture.",
   "Use pack default": "Use pack default",
   "Vertical framing": "Vertical framing",
-  "Vertical framing percentage": "Vertical framing percentage"
+  "Vertical framing percentage": "Vertical framing percentage",
+  "Performance": "Performance",
+  "Device performance": "Device performance",
+  "Lite": "Lite",
+  "Rich": "Rich",
+  "Auto: following low-memory mode (Lite).": "Auto: following low-memory mode (Lite).",
+  "Auto: following reduced motion (Lite).": "Auto: following reduced motion (Lite).",
+  "Auto: Lite on this device.": "Auto: Lite on this device.",
+  "Auto: Balanced on this device.": "Auto: Balanced on this device.",
+  "Auto: Rich on this device.": "Auto: Rich on this device.",
+  "Lite: lighter motion and portrait memory.": "Lite: lighter motion and portrait memory.",
+  "Balanced: steady pacing and cached portraits.": "Balanced: steady pacing and cached portraits.",
+  "Rich: full motion and eager portrait preloading.": "Rich: full motion and eager portrait preloading."
 }

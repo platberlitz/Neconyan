@@ -1,5 +1,7 @@
 export const VIEWS = Object.freeze(['hall', 'setup', 'table', 'ending', 'chronicle', 'studio']);
-export const PERF_LEVELS = Object.freeze(['lite', 'balanced', 'full']);
+export const PERF_LEVELS = Object.freeze(['lite', 'balanced', 'rich']);
+export const PERF_MODES = Object.freeze(['auto', 'lite', 'balanced', 'rich']);
+export const PERF_LABELS = Object.freeze({ auto: 'Auto', lite: 'Lite', balanced: 'Balanced', rich: 'Rich' });
 export const PERF_STORAGE_KEY = 'neconyan:boxes-and-kitties:perf:v1';
 export const UI_DEVICE_STORAGE_KEY = 'neconyan:boxes-and-kitties:ui-device:v1';
 
@@ -19,20 +21,45 @@ export function craftFor({ shellStyle = '', kittyless = false } = {}) {
 }
 
 export function normalisePerf(value) {
-    return PERF_LEVELS.includes(value) ? value : null;
+    const raw = String(value || '').trim().toLowerCase();
+    if (raw === 'full') return 'rich';
+    return PERF_LEVELS.includes(raw) ? raw : null;
 }
 
-export function autoPerf({ lowMemory = false, touch = false, narrow = false, deviceMemory = 0, cores = 0 } = {}) {
-    if (lowMemory) {
+export function normalisePerfChoice(value) {
+    const raw = String(value || '').trim().toLowerCase();
+    if (!raw || raw === 'auto') return 'auto';
+    return normalisePerf(raw) || 'auto';
+}
+
+export function autoPerf({
+    lowMemory = false,
+    reducedMotion = false,
+    touch = false,
+    narrow = false,
+    deviceMemory = 0,
+    cores = 0,
+} = {}) {
+    if (lowMemory || reducedMotion) {
+        return 'lite';
+    }
+    if (deviceMemory > 0 && deviceMemory <= 4) {
         return 'lite';
     }
     if (touch && narrow) {
         return 'balanced';
     }
     if (deviceMemory >= 8 && cores >= 8) {
-        return 'full';
+        return 'rich';
     }
     return 'balanced';
+}
+
+export function imagePreloadStrategy(perf) {
+    const level = normalisePerf(perf) || 'balanced';
+    if (level === 'lite') return 'active-only';
+    if (level === 'rich') return 'eager';
+    return 'on-demand';
 }
 
 export function isView(value) {

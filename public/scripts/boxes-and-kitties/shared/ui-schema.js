@@ -1,4 +1,17 @@
-export { PERF_LEVELS, PERF_STORAGE_KEY, UI_DEVICE_STORAGE_KEY, VIEWS, autoPerf, craftFor, isView, normalisePerf } from './craft.js';
+export {
+    PERF_LABELS,
+    PERF_LEVELS,
+    PERF_MODES,
+    PERF_STORAGE_KEY,
+    UI_DEVICE_STORAGE_KEY,
+    VIEWS,
+    autoPerf,
+    craftFor,
+    imagePreloadStrategy,
+    isView,
+    normalisePerf,
+    normalisePerfChoice,
+} from './craft.js';
 export { oddsBandLabel as oddsBand } from './labels.js';
 
 // The Table Studio look (section 8.16). A closed list of fixed words, clamped

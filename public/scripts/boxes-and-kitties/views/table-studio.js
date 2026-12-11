@@ -5,6 +5,7 @@ import { tray } from '../components/tray.js';
 import { secondWinds } from '../components/sheet.js';
 import { speechPill } from '../components/speech.js';
 import { concurrencyField, storytellerField } from '../components/storyteller.js';
+import { createPerfControl } from '../components/perf-control.js';
 import {
     PRESET_LABELS,
     UI_FIELDS,
@@ -143,7 +144,7 @@ function numberText(rule, value) {
     return Number.isInteger(rule.step) ? String(value) : Number(value).toFixed(2);
 }
 
-export async function renderTableStudio({ api, look, webSearchStatus = null, perf = 'full', kittyless = false, signal, focus = '', actions }) {
+export async function renderTableStudio({ api, look, webSearchStatus = null, perf = 'rich', kittyless = false, signal, focus = '', actions }) {
     let current = look.get();
     let ui = safeUi(current.device ?? current.ui);
     let deviceOwn = Boolean(current.device);
@@ -192,6 +193,14 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, per
         onchange: event => void importFile(event.target.files?.[0]),
     });
 
+    const perfControl = createPerfControl({
+        signal,
+        onChange: () => {
+            look.draw({});
+            render();
+        },
+    });
+
     const element = h('section', { class: 'bk-studio', 'aria-labelledby': 'bk-studio-title' }, [
         h('header', { class: 'bk-studio-top' }, [
             button('Back', { iconName: 'fa-arrow-left', className: 'bk-studio-back', onclick: () => leave() }),
@@ -212,6 +221,10 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, per
                     h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Storyteller')]),
                     narrator.element,
                     concurrency.element,
+                ]),
+                h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'performance' } }, [
+                    h('div', { class: 'bk-studio-group-head' }, [sectionTitle('Performance')]),
+                    perfControl.element,
                 ]),
                 h('section', { class: 'bk-studio-group', dataset: { bkGroup: 'layout' } }, [
                     h('div', { class: 'bk-studio-group-head' }, [
