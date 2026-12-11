@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
+import { isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 
 test.use({ serviceWorkers: 'block', contextOptions: { reducedMotion: 'reduce' } });
 test.setTimeout(120000);
@@ -24,6 +25,7 @@ test.afterEach(() => {
 async function mockSettings(page, tone) {
     let envelopePromise, settings;
     await page.route('**/api/settings/get', async route => {
+        if (isScopedSettingsRead(route.request())) return route.continue();
         const envelope = await (envelopePromise ??= route.fetch().then(response => response.json()));
         if (!settings) {
             settings = JSON.parse(envelope.settings);

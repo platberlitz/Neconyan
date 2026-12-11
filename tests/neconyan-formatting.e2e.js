@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { expect as baseExpect, test } from '@playwright/test';
+import { isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 
 const expect = baseExpect.configure({ timeout: 20000 });
 
@@ -40,6 +41,7 @@ for (const phone of [true, false]) {
                 const page = await context.newPage();
                 let savedSettings;
                 await page.route('**/api/settings/get', async route => {
+                    if (isScopedSettingsRead(route.request())) return route.continue();
                     const response = await route.fetch();
                     const envelope = await response.json();
                     if (typeof envelope.settings !== 'string') return route.fulfill({ json: envelope });

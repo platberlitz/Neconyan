@@ -1,5 +1,5 @@
 /* global window, document, getComputedStyle */
-import { acknowledgeSettingsSave } from './chat-scroll-regression-helpers.js';
+import { acknowledgeSettingsSave, isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 import { createMockRoleplayStore } from './roleplay-browser-fixture.js';
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
@@ -21,6 +21,7 @@ async function fixture(page, chatStyle = 6, { waifuMode = false } = {}) {
         mes_example: '', shallow: false, tags: [], data: { name: 'Expression Cat', first_mes: 'Legacy greeting', description: '', extensions: {} } };
     page.on('pageerror', error => state.errors.push(error.message));
     await page.route('**/api/settings/get', async route => {
+        if (isScopedSettingsRead(route.request())) return route.continue();
         envelope ??= await (await route.fetch()).json();
         settings ??= JSON.parse(envelope.settings);
         settings.firstRun = false;

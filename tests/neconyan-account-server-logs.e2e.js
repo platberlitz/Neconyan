@@ -1,6 +1,7 @@
 /* global document, window, getComputedStyle */
 import { mkdirSync, readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
+import { isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { applyIOSOnlyCss, installIPhoneSafari, IPHONE_SAFARI_CONTEXT } from './ios-safari-emulation.js';
@@ -63,6 +64,7 @@ async function installFailClosedRoutes(page, { light = false, delayLogs = false,
     let envelopePromise;
     let storedSettings;
     await page.route('**/api/settings/get', async route => {
+        if (isScopedSettingsRead(route.request())) return route.continue();
         const envelope = await (envelopePromise ??= route.fetch().then(response => response.json()));
         if (!storedSettings) {
             storedSettings = JSON.parse(envelope.settings);

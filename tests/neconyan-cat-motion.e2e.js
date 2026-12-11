@@ -1,5 +1,5 @@
 /* global document, window, MouseEvent */
-import { acknowledgeSettingsSave, isolateSettingsSaves } from './chat-scroll-regression-helpers.js';
+import { acknowledgeSettingsSave, isolateSettingsSaves, isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 import { gunzipSync } from 'node:zlib';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
@@ -55,6 +55,7 @@ test('Home paints the backflip and keeps OS and app motion preferences separate'
     let settings;
     const savedSettings = [];
     await page.route('**/api/settings/get', async route => {
+        if (isScopedSettingsRead(route.request())) return route.continue();
         const response = await route.fetch({ maxRetries: 2 });
         const envelope = await response.json();
         if (!settings) {
@@ -225,6 +226,7 @@ for (const tone of ['Dark', 'Light']) {
         const { name, ...theme } = JSON.parse(readFileSync(new URL(`../default/content/themes/${filename}`, import.meta.url), 'utf8'));
         await page.route('**/api/settings/save', route => acknowledgeSettingsSave(route));
         await page.route('**/api/settings/get', async route => {
+            if (isScopedSettingsRead(route.request())) return route.continue();
             const response = await route.fetch({ maxRetries: 2 });
             const data = await response.json();
             if (typeof data.settings !== 'string') return route.fulfill({ response });
@@ -359,6 +361,7 @@ for (const width of [320, 390]) {
                 const { name, ...theme } = JSON.parse(readFileSync(new URL(`../default/content/themes/${filename}`, import.meta.url), 'utf8'));
                 await page.route('**/api/settings/save', route => acknowledgeSettingsSave(route));
                 await page.route('**/api/settings/get', async route => {
+                    if (isScopedSettingsRead(route.request())) return route.continue();
                     const response = await route.fetch({ maxRetries: 2 });
                     const data = await response.json();
                     if (typeof data.settings !== 'string') return route.fulfill({ response });
@@ -465,6 +468,7 @@ test('Starlight Conservatory animates fireflies, lantern sheen and cat glow and 
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.route('**/api/settings/save', route => acknowledgeSettingsSave(route));
     await page.route('**/api/settings/get', async route => {
+        if (isScopedSettingsRead(route.request())) return route.continue();
         const response = await route.fetch({ maxRetries: 2 });
         const data = await response.json();
         if (typeof data.settings !== 'string') return route.fulfill({ response });
@@ -537,6 +541,7 @@ test('Starlight Conservatory paints constellations, sparkles and a pointer trail
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.route('**/api/settings/save', route => acknowledgeSettingsSave(route));
     await page.route('**/api/settings/get', async route => {
+        if (isScopedSettingsRead(route.request())) return route.continue();
         const response = await route.fetch({ maxRetries: 2 });
         const data = await response.json();
         if (typeof data.settings !== 'string') return route.fulfill({ response });
@@ -638,6 +643,7 @@ test('Sunken Reef animates caustic sunbeams, tide sheen and cat buoyancy and pau
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.route('**/api/settings/save', route => acknowledgeSettingsSave(route));
     await page.route('**/api/settings/get', async route => {
+        if (isScopedSettingsRead(route.request())) return route.continue();
         const response = await route.fetch({ maxRetries: 2 });
         const data = await response.json();
         if (typeof data.settings !== 'string') return route.fulfill({ response });
@@ -709,6 +715,7 @@ test('Sunken Reef paints manta ray, swordfish, axolotl, rising bubbles and a poi
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.route('**/api/settings/save', route => acknowledgeSettingsSave(route));
     await page.route('**/api/settings/get', async route => {
+        if (isScopedSettingsRead(route.request())) return route.continue();
         const response = await route.fetch({ maxRetries: 2 });
         const data = await response.json();
         if (typeof data.settings !== 'string') return route.fulfill({ response });

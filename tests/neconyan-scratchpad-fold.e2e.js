@@ -1,6 +1,7 @@
 /* global document, window */
 import { gunzipSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
+import { isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 
 const key = 'neconyanScratchpad';
 
@@ -24,6 +25,7 @@ for (const phone of [false, true]) {
             let stored = JSON.stringify({ layout: 'beside', collapsed: false });
             // Use the real account save/load flow without changing the preview account.
             await page.route('**/api/settings/get', async route => {
+                if (isScopedSettingsRead(route.request())) return route.continue();
                 const response = await route.fetch();
                 const body = await response.json();
                 if (typeof body.settings !== 'string') return route.fulfill({ response, json: body });

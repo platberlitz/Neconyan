@@ -2,6 +2,7 @@
 import { gunzipSync } from 'node:zlib';
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
+import { isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 import { IPHONE_SAFARI_CONTEXT, installIPhoneSafari, applyIOSOnlyCss } from './ios-safari-emulation.js';
 
 test.use({ serviceWorkers: 'block' });
@@ -23,6 +24,7 @@ for (const phone of [false, true]) {
             page.on('pageerror', error => errors.push(error.message));
             let savedSettings;
             await page.route('**/api/settings/get', async route => {
+                if (isScopedSettingsRead(route.request())) return route.continue();
                 const response = await route.fetch();
                 const envelope = await response.json();
                 if (typeof envelope.settings !== 'string') return route.fulfill({ json: envelope });

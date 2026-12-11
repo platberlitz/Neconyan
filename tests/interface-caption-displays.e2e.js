@@ -1,7 +1,7 @@
 /* global document, localStorage, sessionStorage, window, Storage */
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { acknowledgeSettingsSave } from './chat-scroll-regression-helpers.js';
+import { acknowledgeSettingsSave, isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 
 test.use({ serviceWorkers: 'block' });
 test.setTimeout(120000);
@@ -140,6 +140,7 @@ test('Sage keeps its raw theme key through stock export, explicit import, update
     });
     await page.route('**/api/settings/save', route => acknowledgeSettingsSave(route));
     await page.route('**/api/settings/get', async route => {
+        if (isScopedSettingsRead(route.request())) return route.continue();
         const response = await route.fetch();
         const data = await response.json();
         if (!Array.isArray(data.themes)) return route.fulfill({ response });
