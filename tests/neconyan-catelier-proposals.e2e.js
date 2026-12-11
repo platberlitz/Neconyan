@@ -60,6 +60,7 @@ for (const phone of [false, true]) {
         await expect(review.getByLabel('Proposed text', { exact: true })).toHaveValue('At the docks.');
         await review.getByRole('button', { name: 'Accept all fields', exact: true }).click();
         await creator.getByRole('button', { name: 'Drafts', exact: true }).click();
+        await expect(creator.locator('.creator-hub')).toBeVisible();
         const saved = (await account.post('/api/creator/get', { id: draft.id })).draft;
         expect(saved.card.data.name).toBe('Mira');
         expect(saved.card.data.description).toBe('A stern shipwright.');
@@ -104,6 +105,7 @@ for (const phone of [false, true]) {
         await creator.getByRole('button', { name: 'Cancel active request', exact: true }).click();
         await expect(review.getByRole('button', { name: 'Continue writing', exact: true })).toBeVisible();
         await creator.getByRole('button', { name: 'Drafts', exact: true }).click();
+        await expect(creator.locator('.creator-hub')).toBeVisible();
         const saved = (await account.post('/api/creator/get', { id: draft.id })).draft;
         expect(saved.card.data.description).toBe('A stern shipwright.');
         expect(saved.proposals[0].changes).toEqual([]);
@@ -134,6 +136,7 @@ for (const phone of [false, true]) {
         await review.getByRole('button', { name: 'Accept greeting 2', exact: true }).click();
         await expect(review.getByLabel('Proposed alternate greeting 2', { exact: true })).toHaveCount(0);
         await creator.getByRole('button', { name: 'Drafts', exact: true }).click();
+        await expect(creator.locator('.creator-hub')).toBeVisible();
         let saved = (await account.post('/api/creator/get', { id: draft.id })).draft;
         expect(saved.card.data.alternate_greetings).toEqual(['At sea.']);
         await page.evaluate(id => globalThis.NeconyanShell.openCreator({ draftId: id }), draft.id);
@@ -142,6 +145,7 @@ for (const phone of [false, true]) {
         await review.getByRole('button', { name: 'Accept greeting 1', exact: true }).click();
         await expect(review).toHaveCount(0);
         await creator.getByRole('button', { name: 'Drafts', exact: true }).click();
+        await expect(creator.locator('.creator-hub')).toBeVisible();
         saved = (await account.post('/api/creator/get', { id: draft.id })).draft;
         expect(saved.card.data.alternate_greetings).toEqual(['At home.', 'At sea.']);
     });
@@ -172,6 +176,7 @@ for (const phone of [false, true]) {
         await creator.getByRole('radio', { name: 'Keep library', exact: true }).nth(1).check();
         await creator.getByRole('button', { name: 'Apply comparison to draft', exact: true }).click();
         await creator.getByRole('button', { name: 'Drafts', exact: true }).click();
+        await expect(creator.locator('.creator-hub')).toBeVisible();
         const saved = (await account.post('/api/creator/get', { id: draft.id })).draft;
         expect(saved.card.data.description).toBe('Draft description');
         expect(saved.card.data.personality).toBe('Library personality');

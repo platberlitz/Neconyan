@@ -1,4 +1,4 @@
-/* global window, document, getComputedStyle, requestAnimationFrame */
+/* global window, document, getComputedStyle, requestAnimationFrame, localStorage */
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { isolateSettingsSaves, trackNavigationErrors } from './chat-scroll-regression-helpers.js';
@@ -8,9 +8,10 @@ import { composeCatalogueRevision } from '../public/scripts/extensions/in-chat-a
 test.use({ serviceWorkers: 'block' });
 test.setTimeout(180000);
 
-// Earlier tests can leave the account on another Agents section, so every test opens on Manage agents.
+// Earlier tests can leave the account on another Agents section or list tab, so every test opens on Manage agents.
 const openOnManage = settings => {
     delete settings.accountStorage?.['ica--workspace-view'];
+    delete settings.accountStorage?.['ica--agent-list-tab'];
 };
 
 test.beforeEach(async ({ page }) => {
@@ -1191,7 +1192,10 @@ const PARITY_STYLE = ['color', 'backgroundColor', 'borderTopColor', 'borderRight
 const measureRow = (page, selector, focused) => page.locator(selector).first().evaluate((element, [names, withOutline]) => {
     const style = getComputedStyle(element);
     const box = element.getBoundingClientRect();
-    const row = element.parentElement.getBoundingClientRect();
+    // A category tab sits in a `display: contents` group with no box of its own, so the visible row is the nearest boxed ancestor.
+    let container = element.parentElement;
+    while (container && container !== document.body && container.getBoundingClientRect().width === 0) container = container.parentElement;
+    const row = container.getBoundingClientRect();
     const label = element.querySelector('i + span, span');
     const result = Object.fromEntries(names.map(name => [name, style[name]]));
     result.height = Math.round(box.height * 10) / 10;
@@ -1227,6 +1231,14 @@ for (const width of [1280, 393]) {
             await page.locator('#ica--workspaceNav .ica--workspace-tab[data-workspace-view="manage"]').click();
             await sample('tab', '#ica--agentTabs .ica--agent-tab[aria-selected="false"]');
             await sample('tabSelected', '#ica--agentTabs .ica--agent-tab[aria-selected="true"]');
+            // A category tab sits in a `display: contents` group, which has no box: its row must still measure like the others.
+            const kinds = page.locator('#ica--agentTabs .ica--agent-tab-kinds .ica--agent-tab');
+            if (await kinds.count()) {
+                await kinds.first().click();
+                await expect(kinds.first()).toHaveAttribute('aria-selected', 'true');
+                await sample('tabKindSelected', '#ica--agentTabs .ica--agent-tab[aria-selected="true"]');
+                expect(states.tabKindSelected).toEqual(states.tabSelected);
+            }
             await openLibraryTab(page);
             await sample('pill', '.ica--template-pill[aria-pressed="false"]');
             await sample('pillSelected', '.ica--template-pill[aria-pressed="true"]');
@@ -1273,6 +1285,47 @@ for (const width of [1280, 393]) {
             } finally {
                 await page.request.post('/api/in-chat-agents/delete', { headers: requestHeaders, data: { id: response.request().postDataJSON().id } });
             }
+        });
+    });
+}
+
+for (const width of [1280, 393]) {
+    test.describe(`Agents list tab at ${width}px`, () => {
+        test.use({ viewport: { width, height: width === 393 ? 852 : 900 }, isMobile: width === 393, hasTouch: width === 393 });
+
+        test('a category tab saved by the account is selected again', async ({ page }) => {
+            // Control for the test below: without the reset the saved tab comes back, inside a group that has no box.
+            await isolateSettingsSaves(page, settings => {
+                (settings.accountStorage ??= {})['ica--agent-list-tab'] = 'companion';
+            });
+            await openAgents(page);
+            const selected = page.locator('#ica--agentTabs .ica--agent-tab-kinds .ica--agent-tab[aria-selected="true"]');
+            await expect(selected).toHaveAttribute('data-tab', 'companion');
+            expect(await selected.evaluate(element => element.parentElement.getBoundingClientRect().width)).toBe(0);
+        });
+
+        test('a category tab saved by an earlier visit does not become the starting tab', async ({ page }) => {
+            const saves = [];
+            await page.route('**/api/settings/save', route => {
+                saves.push(route.request().postDataJSON());
+                return route.fallback();
+            });
+            await openAgents(page);
+            const kindTab = page.locator('#ica--agentTabs .ica--agent-tab-kinds .ica--agent-tab').first();
+            await kindTab.click();
+            const savedTab = await kindTab.getAttribute('data-tab');
+            await expect(kindTab).toHaveAttribute('aria-selected', 'true');
+            await expect.poll(() => saves.some(settings => settings.accountStorage?.['ica--agent-list-tab'] === savedTab)).toBe(true);
+            // The extension also keeps this tab in the browser's own storage, which outranks the account. A new test starts
+            // with none of that, so drop it here and let the account copy alone decide where the list opens.
+            await page.evaluate(() => {
+                for (const key of Object.keys(localStorage)) {
+                    if (key.startsWith('ica--ui:')) localStorage.removeItem(key);
+                }
+            });
+            await openAgents(page);
+            await expect(page.locator('#ica--agentTabs .ica--agent-tab[aria-selected="true"]')).toHaveAttribute('data-tab', /^(all|on|quick)$/);
+            await expect(page.locator('#ica--agentTabs .ica--agent-tab-kinds .ica--agent-tab[aria-selected="true"]')).toHaveCount(0);
         });
     });
 }

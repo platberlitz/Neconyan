@@ -301,15 +301,28 @@ test('a delayed Codex read cannot replace new or empty lore after navigation wit
     let release, held;
     const pending = new Promise(resolve => { release = resolve; });
     const started = new Promise(resolve => { held = resolve; });
+    // The host reads the chat's lorebook as well: world-info.js caches it when a chat loads, MacroEnhanced warms its
+    // cache, and lorebook-link-notice.js checks the file 400 ms after the chat changes. Only Codex reads are counted
+    // and held; every other reader gets the same entries without touching the counts.
+    await page.evaluate(() => {
+        const originalFetch = window.fetch;
+        window.fetch = (input, init) => {
+            const fromCodex = String(input).includes('/api/worldinfo/get') && new Error().stack?.includes('/Neconyan-Story-Mode/src/codex.js');
+            const marked = fromCodex ? { ...init, headers: { ...init?.headers, 'X-Test-Codex-Read': '1' } } : init;
+            return originalFetch(input, marked);
+        };
+    });
     await page.route('**/api/worldinfo/get', async route => {
         const { name } = route.request().postDataJSON();
         if (!books.includes(name)) return route.continue();
-        requests.set(name, (requests.get(name) ?? 0) + 1);
+        const fromCodex = route.request().headers()['x-test-codex-read'] === '1';
+        if (fromCodex) requests.set(name, (requests.get(name) ?? 0) + 1);
+        const entries = name === books[2] ? {} : { 0: { uid: 0, comment: name, key: [name], content: name, order: 1 } };
+        if (!fromCodex) return route.fulfill({ status: 200, json: { entries } });
         if (name === books[0]) {
             held();
             await pending;
         }
-        const entries = name === books[2] ? {} : { 0: { uid: 0, comment: name, key: [name], content: name, order: 1 } };
         return route.fulfill({ status: 200, json: { entries } });
     });
     const original = await page.evaluate(async book => {
