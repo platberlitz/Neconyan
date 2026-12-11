@@ -16,7 +16,8 @@ if (!['base', 'candidate'].includes(ROLE)) throw new Error('NECONYAN_SIZE_ROLE m
 const EVIDENCE = process.env.NECONYAN_SIZE_EVIDENCE || '';
 const SCREENSHOTS = process.env.NECONYAN_SCREENSHOT_DIRECTORY || '';
 const CONNECTION = 'google/gemini-4-neon';
-const SENTENCE = 'Ilsa gave Perrin the lantern key.';
+// The player's own state, worded so the chat row below is a passage about the player and no one else: an uncited or third-person claim is queued for review, not saved.
+const SENTENCE = 'Robin kept the lantern key in the harbour ledger.';
 const REPLY = 'The lantern key rests safely with Perrin.';
 const QUESTION = 'Where is the lantern key now?';
 const HISTORY_REFUSAL = 'Mewmory\'s required text is too long for one reply. Increase the context size (how much text the model can read at once), reduce saved memories, or finish filling in memories for older messages.';
@@ -181,7 +182,8 @@ async function seedChat(account, name, rows) {
     const vacant = await account.context.request.post('/api/chats/get', { headers: account.headers, data: { ...fields, allow_create: true } });
     expect(vacant.ok()).toBe(true);
     const vacancy = JSON.parse(vacant.headers()['x-neconyan-roleplay']);
-    await account.post('/api/chats/save', { ...fields, chat: [{ chat_metadata: {} }, ...rows.map(saved)],
+    // The last row is the player saying the seeded memory, so the extractor's claim cites a passage that grounds it.
+    await account.post('/api/chats/save', { ...fields, chat: [{ chat_metadata: {} }, ...rows.map(saved), saved({ is_user: true, mes: SENTENCE }, rows.length)],
         roleplay: { account: vacancy.account, vacancy: vacancy.vacancy, operationKey: randomUUID() } });
     return { avatar: account.avatar, chat: name, group: false };
 }
@@ -223,6 +225,7 @@ async function addMemory(app, account, locator) {
     await account.post('/api/mewmory/enabled', { locator, revision: initial.revision, enabled: true });
     const processed = await account.post('/api/mewmory/process', { locator, all: true });
     expect(processed.playerReferences.records.length).toBeGreaterThan(0);
+    expect(processed.playerReferences.records.some(record => record.kind === 'state' && record.text === SENTENCE)).toBe(true);
     expect(app.provider.calls.filter(call => call.model === 'extractor').length).toBeGreaterThan(0);
 }
 
