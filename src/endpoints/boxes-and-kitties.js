@@ -311,6 +311,27 @@ export const SCHEMAS = Object.freeze({
         scenarioId: { check: value => value === null || (typeof value === 'string' && value.length <= 48), code: 'bad_note' },
     }),
     artDownload: closed({}),
+    artGenerate: closed({
+        kind: { check: value => value === 'background' || value === 'sprite', code: 'bad_asset_kind' },
+        slot: { check: isString(64), code: 'bad_asset_slot' },
+        label: { check: isString(80), code: 'bad_asset_label' },
+        subject: { check: isString(400), code: 'bad_asset_subject' },
+        styleNote: { check: isString(240), code: 'bad_asset_style' },
+        locationName: { check: isString(120), code: 'bad_asset_label' },
+        sceneSummary: { check: isString(600), code: 'bad_asset_subject' },
+        actorName: { check: isString(120), code: 'bad_asset_label' },
+        actorRole: { check: isString(160), code: 'bad_asset_label' },
+        expression: { check: value => typeof value === 'string' && /^[a-z]{1,24}$/.test(value), code: 'bad_asset_expression' },
+        chromaKey: { check: value => value === 'magenta' || value === 'green', code: 'bad_chroma_key' },
+        useReference: { check: isBoolean, code: 'bad_request' },
+        referenceAssetId: { check: value => value === null || (typeof value === 'string' && /^[a-z0-9-]{1,40}$/.test(value)), code: 'bad_asset_id' },
+        focal: {
+            check: value => isPlainObject(value)
+                && (value.x === undefined || (typeof value.x === 'number' && Number.isFinite(value.x)))
+                && (value.y === undefined || (typeof value.y === 'number' && Number.isFinite(value.y))),
+            code: 'bad_focal',
+        },
+    }),
 });
 
 const GM_ID = /^[a-z][a-z0-9-]{0,63}$/;
@@ -453,6 +474,10 @@ router.get('/art/asset/:id', route(QUERIES.artAsset, async (request, response) =
     response.set('X-Content-Type-Options', 'nosniff');
     response.set('X-BK-Art-Source', found.source);
     response.sendFile(found.filePath);
+}));
+
+router.get('/art/qig/status', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.getQigArtStatus(accountRoot(request)));
 }));
 
 // Table Studio: the look lives in the feature's own settings file, never in
@@ -746,6 +771,28 @@ router.post('/campaigns/:id/forfeit', playRoute(SCHEMAS.forfeit, bk.forfeit));
 router.post('/campaigns/:id/resume', playRoute(SCHEMAS.resume, bk.resume));
 router.put('/campaigns/:id/table', playRoute(SCHEMAS.table, bk.setTable));
 
+router.get('/campaigns/:id/assets', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.listCampaignArtAssets(accountRoot(request), request.params.id));
+}));
+
+router.get('/campaigns/:id/assets/:assetId', route(QUERIES.portrait, async (request, response) => {
+    const picture = await bk.readCampaignArtAsset(accountRoot(request), request.params.id, request.params.assetId);
+    if (!picture) throw new RequestError(404, 'not_found', 'No such campaign artwork.');
+    sendPicture(response, picture);
+}));
+
+router.post('/campaigns/:id/assets/generate', route(QUERIES.none, async (request, response) => {
+    const body = SCHEMAS.artGenerate(request.body);
+    const controller = new AbortController();
+    request.on('close', () => {
+        if (!response.writableEnded) controller.abort();
+    });
+    const result = await bk.generateCampaignArtAsset(accountRoot(request), request.params.id, body, {
+        signal: controller.signal,
+    });
+    response.status(201).json(result);
+}));
+
 router.get('/archive', route(QUERIES.archive, async (request, response) => {
     const cursor = intQuery(request.query.cursor, { min: 0, max: 999_999, fallback: 0, code: 'bad_cursor' });
     const limit = intQuery(request.query.limit, { min: 1, max: 100, fallback: 20, code: 'bad_limit' });
@@ -780,6 +827,7 @@ export const ROUTE_TABLE = Object.freeze([
     'POST /art/packs/:chapter/download',
     'DELETE /art/packs/:chapter',
     'GET /art/asset/:id',
+    'GET /art/qig/status',
     'GET /lorebooks',
     'GET /web-search',
     'PUT /ui',
@@ -836,6 +884,9 @@ export const ROUTE_TABLE = Object.freeze([
     'POST /campaigns/:id/forfeit',
     'POST /campaigns/:id/resume',
     'PUT /campaigns/:id/table',
+    'GET /campaigns/:id/assets',
+    'GET /campaigns/:id/assets/:assetId',
+    'POST /campaigns/:id/assets/generate',
     'GET /archive',
     'GET /archive/:id',
     'GET /archive/:id/export',

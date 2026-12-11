@@ -22,6 +22,18 @@ import {
     scenarioArt,
 } from './art/packs.js';
 import {
+    applyCampaignAssetOverrides,
+    assertWritableCampaign,
+    listCampaignAssets,
+    readCampaignAssetById,
+    resolveCampaignOrArchiveDir,
+    validateSlot,
+} from './art/store.js';
+import {
+    generateCampaignQigAsset,
+    getQigStatus,
+} from './art/qig.js';
+import {
     MAX_ATTACHED_BOOKS,
     hasPathfinderSupport,
     listAvailableLorebooks,
@@ -150,7 +162,7 @@ import {
     normaliseDecisionSetting,
     resolveDecision,
 } from './decision.js';
-import { askTactics, checkVoiceSheet, guardSpeech, speechNudge } from './decision-sites.js';
+import { askTactics, checkVoiceSheet, guardSpeech, selectSceneBackground, selectSpriteVisual, speechNudge } from './decision-sites.js';
 import {
     IMPORT_MAX_BYTES,
     MAX_USER_SCENARIOS,
@@ -246,7 +258,25 @@ function viewOf(root, id, loaded, world = readWorld(loaded.dir)) {
             campaignForView.frozen = { ...loaded.campaign.frozen, gm: { ...gm, sprites: upgraded } };
         }
     }
-    const view = publicCampaign(campaignForView, world, loaded.state, readPersona(loaded.dir));
+    const overridden = applyCampaignAssetOverrides({
+        state: loaded.state,
+        art,
+        gmSprites: campaignForView.frozen?.gm?.sprites ?? {},
+    });
+    campaignForView.art = overridden.art;
+    if (campaignForView.frozen?.gm) {
+        campaignForView.frozen = {
+            ...campaignForView.frozen,
+            gm: { ...campaignForView.frozen.gm, sprites: overridden.gmSprites },
+        };
+    }
+    const view = publicCampaign(
+        campaignForView,
+        world,
+        loaded.state,
+        readPersona(loaded.dir),
+        { public: { slots: loaded.state?.assets ?? {}, sprites: overridden.gmSprites } },
+    );
     const job = runner.liveFor(streamKey(root, id));
     if (job) view.state.pending = { jobId: job.id, kind: job.kind };
     view.storyteller = { notice: storytellerNotice(root, id) };
@@ -2729,6 +2759,205 @@ export async function removeArchive(accountRoot, id, body) {
     }));
 }
 
+let qigOverride = null;
+
+function directoriesFor(root, accountRoot) {
+    return accountDirectories.get(root) ?? (accountRoot ? { root: accountRoot } : null);
+}
+
+export async function getQigArtStatus(accountRoot, options = {}) {
+    const root = await ready(accountRoot);
+    const directories = options.directories ?? directoriesFor(root, accountRoot);
+    const settingsOverride = options.settingsOverride ?? qigOverride?.settings ?? null;
+    return getQigStatus({ directories, settingsOverride });
+}
+
+export async function listCampaignArtAssets(accountRoot, id) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    const { archived } = resolveCampaignOrArchiveDir(root, id);
+    const listed = listCampaignAssets(root, id);
+    let slots = {};
+    if (archived) {
+        const { chronicle } = openArchive(root, id);
+        slots = clone(chronicle?.assets?.slots ?? {});
+    } else {
+        const loaded = loadCampaign(root, id);
+        slots = clone(loaded.state?.assets ?? {});
+    }
+    const qig = await getQigArtStatus(accountRoot);
+    return {
+        campaignId: id,
+        readOnly: archived,
+        assets: listed.assets,
+        slots,
+        qig,
+    };
+}
+
+export async function readCampaignArtAsset(accountRoot, id, assetId) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    return readCampaignAssetById(root, id, assetId);
+}
+
+export async function generateCampaignArtAsset(accountRoot, id, body, options = {}) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    return withLock(campaignLockKey(root, id), async () => {
+        assertWritableCampaign(root, id);
+        const loaded = loadCampaign(root, id);
+        const world = readWorld(loaded.dir);
+        const slotInfo = body?.slot ? validateSlot(body.slot) : null;
+        const kind = body?.kind === 'sprite' || slotInfo?.kind === 'sprite' ? 'sprite' : 'background';
+        const slot = slotInfo ? slotInfo.slot : (kind === 'background' ? 'scene' : 'gm:neutral');
+        const directories = options.directories ?? directoriesFor(root, accountRoot);
+        const locationId = loaded.state?.scene?.location;
+        const locationObj = (world?.sealed?.locations ?? []).find(entry => entry.id === locationId);
+        const gmName = loaded.campaign?.frozen?.gm?.displayName || 'Narrator';
+        const actorName = body?.actorName || (slot.startsWith('gm:') ? gmName : (body?.label || 'Companion'));
+        const expression = body?.expression || (slot.startsWith('gm:') ? slot.slice(3) : 'neutral');
+
+        const generated = await generateCampaignQigAsset({
+            root,
+            campaignId: id,
+            directories,
+            kind,
+            slot,
+            label: body?.label ?? '',
+            subject: body?.subject ?? '',
+            styleNote: body?.styleNote ?? '',
+            genre: loaded.campaign?.frozen?.genre ?? '',
+            locationName: body?.locationName || locationObj?.name || '',
+            sceneTitle: loaded.state?.scene?.title || '',
+            sceneSummary: body?.sceneSummary || loaded.state?.opening?.text || '',
+            actorName,
+            actorRole: body?.actorRole || '',
+            expression,
+            chromaKey: body?.chromaKey === 'green' ? 'green' : 'magenta',
+            useReference: Boolean(body?.useReference || body?.referenceAssetId),
+            referenceAssetId: body?.referenceAssetId ?? null,
+            focal: body?.focal,
+            signal: options.signal ?? null,
+            qigRunner: options.qigRunner ?? qigOverride?.runner ?? null,
+            settingsOverride: options.settingsOverride ?? qigOverride?.settings ?? null,
+        });
+
+        const fresh = loadCampaign(root, id);
+        const view = viewOf(root, id, fresh, world);
+        publish(root, id, { type: 'state', view });
+        return {
+            asset: generated.asset,
+            slot: generated.slot,
+            usedEditMode: generated.usedEditMode,
+            cutoutApplied: generated.cutoutApplied,
+            view,
+        };
+    });
+}
+
+/**
+ * Runs J10 (sprite expression/actor shortlist) and J11 (scene background shortlist)
+ * for the live campaign, falling back cleanly when Jev is off or slow.
+ */
+export async function selectCampaignVisuals(accountRoot, id, {
+    sceneText = '',
+    tone = '',
+    inBattle = false,
+    signal = null,
+    timeoutMs,
+} = {}) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    const loaded = openLive(root, id);
+    const world = readWorld(loaded.dir);
+    const view = viewOf(root, id, loaded, world);
+    const decision = await decisionFor(root);
+
+    const gm = view.frozen?.gm;
+    const gmName = gm?.displayName || 'Narrator';
+    const spriteCandidates = [];
+    for (const expr of ['neutral', 'pleased', 'dramatic', 'worried', 'mischievous', 'battle']) {
+        if (gm?.sprites?.[expr]) {
+            spriteCandidates.push({
+                id: `gm:${expr}`,
+                actorId: 'gm',
+                slot: `gm:${expr}`,
+                label: `${gmName} (${expr})`,
+                expression: expr,
+                summary: `${gmName} showing a ${expr} expression`,
+            });
+        }
+    }
+    for (const npc of view.state?.npcs ?? []) {
+        if (npc.sprite) {
+            spriteCandidates.push({
+                id: `cast:${npc.id}`,
+                actorId: npc.id,
+                slot: `cast:${npc.id}`,
+                label: npc.name,
+                expression: npc.expression || 'neutral',
+                summary: npc.role || npc.name,
+            });
+        }
+    }
+
+    const bgCandidates = [];
+    const locId = view.state?.scene?.location;
+    const locName = view.state?.scene?.locationName || '';
+    const assignedSlots = loaded.state?.assets ?? {};
+    if (locId && assignedSlots[`location:${locId}`]?.url) {
+        bgCandidates.push({
+            id: assignedSlots[`location:${locId}`].assetId || `location:${locId}`,
+            slot: `location:${locId}`,
+            label: assignedSlots[`location:${locId}`].label || locName || 'Location backdrop',
+            url: assignedSlots[`location:${locId}`].url,
+            source: assignedSlots[`location:${locId}`].source || 'custom',
+            priority: 30,
+        });
+    }
+    if (assignedSlots.scene?.url) {
+        bgCandidates.push({
+            id: assignedSlots.scene.assetId || 'scene',
+            slot: 'scene',
+            label: assignedSlots.scene.label || 'Scene backdrop',
+            url: assignedSlots.scene.url,
+            source: assignedSlots.scene.source || 'custom',
+            priority: 20,
+        });
+    }
+    if (view.art?.sceneBg) {
+        bgCandidates.push({
+            id: 'pack-scene',
+            slot: 'pack',
+            label: locName || view.state?.scene?.title || 'Pack backdrop',
+            url: view.art.sceneBg,
+            source: 'pack',
+            priority: 10,
+        });
+    }
+
+    const text = sceneText || loaded.state?.turns?.at(-1)?.narration || loaded.state?.opening?.text || '';
+    const [sprite, background] = await Promise.all([
+        selectSpriteVisual(decision, {
+            sceneText: text,
+            candidates: spriteCandidates,
+            inBattle: inBattle || loaded.state?.mode === 'battle',
+            tone,
+            signal,
+            timeoutMs,
+        }),
+        selectSceneBackground(decision, {
+            sceneText: text,
+            locationName: locName,
+            candidates: bgCandidates,
+            signal,
+            timeoutMs,
+        }),
+    ]);
+    return { sprite, background };
+}
+
 // Test hooks: these never run in normal play.
 export const testing = Object.freeze({
     runner,
@@ -2737,6 +2966,9 @@ export const testing = Object.freeze({
     },
     clearFaults() {
         jobFaults.clear();
+    },
+    setQig(override) {
+        qigOverride = override ?? null;
     },
     // Narrates with a scripted provider: { binding, generate, orchestration }; null restores settings.
     setNarrator(narrator) {

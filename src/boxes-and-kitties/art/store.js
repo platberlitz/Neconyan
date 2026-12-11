@@ -1,0 +1,421 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { clone } from '../rules/canonical.js';
+import { commitEvents, loadCampaign, readWorld } from '../store/campaign-store.js';
+import { exists, readJson, writeFileAtomic, writeJsonAtomic } from '../store/files.js';
+import {
+    StoreError,
+    archiveDir,
+    assertCampaignId,
+    assertInside,
+    campaignAsset,
+    campaignDir,
+    newId,
+} from '../store/paths.js';
+import { readArchive } from '../store/seal.js';
+
+export const ASSETS_MANIFEST_SCHEMA = 'bk-assets/1';
+export const ASSET_ID_PATTERN = /^[a-z0-9-]{4,36}$/;
+export const GM_EXPRESSIONS = Object.freeze(['default', 'neutral', 'pleased', 'dramatic', 'worried', 'mischievous', 'battle']);
+const GM_EXPRESSION_SET = new Set(GM_EXPRESSIONS);
+const SLOT_KEY_PATTERN = /^[a-z0-9_-]{1,48}$/;
+
+export function assertAssetId(assetId) {
+    if (typeof assetId !== 'string' || !ASSET_ID_PATTERN.test(assetId)) {
+        throw new StoreError(400, 'bad_id', 'That asset id is not valid.');
+    }
+    return assetId;
+}
+
+export function clampFocal(value, fallback = 50) {
+    if (value === undefined || value === null || value === '') return fallback;
+    const num = Number(value);
+    if (!Number.isFinite(num)) return fallback;
+    return Math.max(0, Math.min(100, Math.round(num)));
+}
+
+export function validateSlot(slot) {
+    if (typeof slot !== 'string' || !slot) {
+        throw new StoreError(400, 'bad_slot', 'Choose a background or sprite slot.');
+    }
+    if (slot === 'scene') return { slot, group: 'scene', key: 'scene', kind: 'background' };
+    const idx = slot.indexOf(':');
+    if (idx <= 0) {
+        throw new StoreError(400, 'bad_slot', 'That artwork slot is not valid.');
+    }
+    const group = slot.slice(0, idx);
+    const key = slot.slice(idx + 1);
+    if (group === 'location') {
+        if (!SLOT_KEY_PATTERN.test(key)) throw new StoreError(400, 'bad_slot', 'That location slot is not valid.');
+        return { slot, group, key, kind: 'background' };
+    }
+    if (group === 'gm') {
+        if (!GM_EXPRESSION_SET.has(key)) throw new StoreError(400, 'bad_slot', 'That narrator expression slot is not valid.');
+        return { slot, group, key, kind: 'sprite' };
+    }
+    if (group === 'party' || group === 'cast' || group === 'enemy') {
+        if (!SLOT_KEY_PATTERN.test(key)) throw new StoreError(400, 'bad_slot', 'That character slot is not valid.');
+        return { slot, group, key, kind: 'sprite' };
+    }
+    throw new StoreError(400, 'bad_slot', 'That artwork slot is not valid.');
+}
+
+export function campaignAssetUrl(campaignId, assetId) {
+    return `api/boxes-and-kitties/campaigns/${assertCampaignId(campaignId)}/assets/${assertAssetId(assetId)}`;
+}
+
+export function resolveCampaignOrArchiveDir(root, id) {
+    assertCampaignId(id);
+    const live = campaignDir(root, id);
+    if (exists(live)) return { dir: live, archived: false };
+    const sealed = archiveDir(root, id);
+    if (exists(sealed)) return { dir: sealed, archived: true };
+    throw new StoreError(404, 'not_found', 'That campaign does not exist.');
+}
+
+export function assertWritableCampaign(root, id) {
+    assertCampaignId(id);
+    const sealed = archiveDir(root, id);
+    if (exists(sealed)) {
+        throw new StoreError(409, 'campaign_archived', 'Archived campaigns are read-only and cannot change artwork.');
+    }
+    const live = campaignDir(root, id);
+    if (!exists(live)) {
+        throw new StoreError(404, 'not_found', 'That campaign does not exist.');
+    }
+    return live;
+}
+
+function manifestPath(dir) {
+    return assertInside(dir, path.join(dir, 'assets', 'manifest.json'));
+}
+
+export function readAssetManifest(dir) {
+    const data = readJson(manifestPath(dir), ASSETS_MANIFEST_SCHEMA, { optional: true });
+    if (!data || typeof data.items !== 'object' || !data.items) {
+        return { schema: ASSETS_MANIFEST_SCHEMA, items: {} };
+    }
+    return { schema: ASSETS_MANIFEST_SCHEMA, items: clone(data.items) };
+}
+
+export function writeAssetManifest(dir, manifest) {
+    writeJsonAtomic(manifestPath(dir), {
+        schema: ASSETS_MANIFEST_SCHEMA,
+        items: manifest.items ?? {},
+    });
+}
+
+export function publicAssetRecord(campaignId, item) {
+    if (!item || typeof item !== 'object') return null;
+    return {
+        id: item.id,
+        url: campaignAssetUrl(campaignId, item.id),
+        kind: item.kind === 'sprite' ? 'sprite' : 'background',
+        source: item.source === 'qig' ? 'qig' : 'upload',
+        label: String(item.label || '').slice(0, 120),
+        prompt: item.prompt ? String(item.prompt).slice(0, 600) : null,
+        model: item.model ? String(item.model).slice(0, 120) : null,
+        provider: item.provider ? String(item.provider).slice(0, 64) : null,
+        editReferenceId: item.editReferenceId ?? null,
+        cutout: Boolean(item.cutout),
+        focalX: clampFocal(item.focalX, 50),
+        focalY: clampFocal(item.focalY, 50),
+        focal: { x: clampFocal(item.focalX, 50), y: clampFocal(item.focalY, 50) },
+        width: Number(item.width) || 0,
+        height: Number(item.height) || 0,
+        bytes: Number(item.bytes) || 0,
+        sha256: String(item.sha256 || ''),
+        createdAt: item.createdAt || null,
+        provenance: {
+            source: item.source === 'qig' ? 'qig' : 'upload',
+            kind: item.kind === 'sprite' ? 'sprite' : 'background',
+            prompt: item.prompt ? String(item.prompt).slice(0, 600) : null,
+            provider: item.provider ? String(item.provider).slice(0, 64) : null,
+            model: item.model ? String(item.model).slice(0, 120) : null,
+            editReferenceId: item.editReferenceId ?? null,
+            referenceAssetId: item.editReferenceId ?? null,
+            sha256: String(item.sha256 || ''),
+            createdAt: item.createdAt || null,
+        },
+    };
+}
+
+export function createAssetId(prefix = 'upl') {
+    const clean = prefix === 'qig' ? 'qig' : 'upl';
+    return `${clean}-${newId().slice(0, 12)}`;
+}
+
+export function saveCampaignAsset(root, id, {
+    prefix = 'upl',
+    kind = 'background',
+    source = 'upload',
+    bytes,
+    width = 0,
+    height = 0,
+    sha256 = '',
+    label = '',
+    prompt = null,
+    model = null,
+    provider = null,
+    editReferenceId = null,
+    cutout = false,
+    focalX = 50,
+    focalY = 50,
+} = {}) {
+    const dir = assertWritableCampaign(root, id);
+    const assetId = createAssetId(prefix);
+    const fileName = `${assetId}.webp`;
+    const filePath = campaignAsset(dir, fileName);
+    writeFileAtomic(filePath, bytes);
+
+    const manifest = readAssetManifest(dir);
+    const entry = {
+        id: assetId,
+        file: fileName,
+        kind: kind === 'sprite' ? 'sprite' : 'background',
+        source: source === 'qig' ? 'qig' : 'upload',
+        label: String(label || (kind === 'sprite' ? 'Custom sprite' : 'Custom background')).trim().slice(0, 120),
+        prompt: prompt ? String(prompt).slice(0, 600) : null,
+        model: model ? String(model).slice(0, 120) : null,
+        provider: provider ? String(provider).slice(0, 64) : null,
+        editReferenceId: editReferenceId ? assertAssetId(editReferenceId) : null,
+        cutout: Boolean(cutout),
+        focalX: clampFocal(focalX, 50),
+        focalY: clampFocal(focalY, 50),
+        width: Number(width) || 0,
+        height: Number(height) || 0,
+        bytes: Buffer.isBuffer(bytes) ? bytes.length : Number(bytes?.length) || 0,
+        sha256: String(sha256 || ''),
+        createdAt: new Date().toISOString(),
+    };
+    manifest.items[assetId] = entry;
+    writeAssetManifest(dir, manifest);
+    return publicAssetRecord(id, entry);
+}
+
+export function updateCampaignAssetBytes(root, id, assetId, { bytes, width, height, sha256, cutout }) {
+    const dir = assertWritableCampaign(root, id);
+    assertAssetId(assetId);
+    const manifest = readAssetManifest(dir);
+    const existing = manifest.items[assetId];
+    if (!existing) {
+        throw new StoreError(404, 'asset_not_found', 'That artwork asset does not exist.');
+    }
+    const filePath = campaignAsset(dir, existing.file || `${assetId}.webp`);
+    writeFileAtomic(filePath, bytes);
+    const updated = {
+        ...existing,
+        width: Number(width) || existing.width,
+        height: Number(height) || existing.height,
+        bytes: bytes.length,
+        sha256: String(sha256 || existing.sha256),
+        cutout: cutout === undefined ? existing.cutout : Boolean(cutout),
+        updatedAt: new Date().toISOString(),
+    };
+    manifest.items[assetId] = updated;
+    writeAssetManifest(dir, manifest);
+    return publicAssetRecord(id, updated);
+}
+
+export function readCampaignAssetById(root, id, assetId) {
+    assertAssetId(assetId);
+    const { dir, archived } = resolveCampaignOrArchiveDir(root, id);
+    const filePath = campaignAsset(dir, `${assetId}.webp`);
+    try {
+        const bytes = fs.readFileSync(filePath);
+        return { mime: 'image/webp', bytes, archived };
+    } catch (error) {
+        if (error?.code === 'ENOENT') return null;
+        throw error;
+    }
+}
+
+export function describeAvailableSlots(campaign, world, state) {
+    const backgrounds = [
+        { slot: 'scene', label: 'Current scene', kind: 'background' },
+    ];
+    const places = new Map((world?.sealed?.locations ?? []).map(entry => [entry.id, entry]));
+    const visited = [...new Set([state?.scene?.location, ...(state?.visited ?? [])].filter(Boolean))];
+    for (const locId of visited) {
+        if (!SLOT_KEY_PATTERN.test(locId)) continue;
+        const name = places.get(locId)?.name || locId;
+        backgrounds.push({ slot: `location:${locId}`, label: `Place: ${name}`, kind: 'background' });
+    }
+
+    const gmName = campaign?.frozen?.gm?.displayName || 'Narrator';
+    const sprites = [
+        { slot: 'gm:neutral', label: `${gmName} (neutral)`, kind: 'sprite' },
+        { slot: 'gm:pleased', label: `${gmName} (pleased)`, kind: 'sprite' },
+        { slot: 'gm:dramatic', label: `${gmName} (dramatic)`, kind: 'sprite' },
+        { slot: 'gm:worried', label: `${gmName} (worried)`, kind: 'sprite' },
+        { slot: 'gm:mischievous', label: `${gmName} (mischievous)`, kind: 'sprite' },
+        { slot: 'gm:battle', label: `${gmName} (battle)`, kind: 'sprite' },
+    ];
+
+    const partyMembers = state?.party?.members ?? {};
+    for (const memberId of [...(state?.party?.active ?? []), ...(state?.party?.reserve ?? [])]) {
+        const member = partyMembers[memberId];
+        if (!member || !SLOT_KEY_PATTERN.test(memberId)) continue;
+        sprites.push({ slot: `party:${memberId}`, label: `Party: ${member.name || memberId}`, kind: 'sprite' });
+    }
+
+    const castMap = new Map((world?.sealed?.cast ?? []).map(entry => [entry.id, entry]));
+    for (const npcId of (state?.met ?? [])) {
+        if (!SLOT_KEY_PATTERN.test(npcId) || !castMap.has(npcId)) continue;
+        const npc = castMap.get(npcId);
+        sprites.push({ slot: `cast:${npcId}`, label: `Cast: ${npc.name || npcId}`, kind: 'sprite' });
+    }
+
+    return { backgrounds, sprites };
+}
+
+export function listCampaignAssets(root, id) {
+    const { dir, archived } = resolveCampaignOrArchiveDir(root, id);
+    const manifest = readAssetManifest(dir);
+    const items = Object.values(manifest.items)
+        .map(item => publicAssetRecord(id, item))
+        .filter(Boolean)
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+
+    if (archived) {
+        const archive = readArchive(root, id);
+        return {
+            campaignId: id,
+            archived: true,
+            assets: items,
+            slots: clone(archive.chronicle?.assets ?? {}),
+            availableSlots: { backgrounds: [], sprites: [] },
+        };
+    }
+
+    const loaded = loadCampaign(root, id);
+    const world = readWorld(loaded.dir);
+    return {
+        campaignId: id,
+        archived: false,
+        assets: items,
+        slots: clone(loaded.state?.assets ?? {}),
+        availableSlots: describeAvailableSlots(loaded.campaign, world, loaded.state),
+    };
+}
+
+export function assignCampaignAssetSlot(root, id, { slot, assetId = null, focalX, focalY } = {}) {
+    const dir = assertWritableCampaign(root, id);
+    const parsed = validateSlot(slot);
+    const loaded = loadCampaign(root, id);
+
+    let assigned = null;
+    if (assetId !== null && assetId !== '') {
+        assertAssetId(assetId);
+        const manifest = readAssetManifest(dir);
+        const entry = manifest.items[assetId];
+        if (!entry) {
+            throw new StoreError(404, 'asset_not_found', 'That artwork asset does not exist.');
+        }
+        const filePath = campaignAsset(dir, entry.file || `${assetId}.webp`);
+        if (!exists(filePath)) {
+            throw new StoreError(404, 'asset_not_found', 'That artwork file is missing.');
+        }
+        const fx = clampFocal(focalX, entry.focalX ?? 50);
+        const fy = clampFocal(focalY, entry.focalY ?? 50);
+        if (fx !== entry.focalX || fy !== entry.focalY) {
+            manifest.items[assetId] = { ...entry, focalX: fx, focalY: fy };
+            writeAssetManifest(dir, manifest);
+        }
+        assigned = {
+            assetId,
+            url: campaignAssetUrl(id, assetId),
+            kind: parsed.kind,
+            source: entry.source === 'qig' ? 'qig' : 'upload',
+            focalX: fx,
+            focalY: fy,
+            cutout: Boolean(entry.cutout),
+            label: entry.label || '',
+            model: entry.model || null,
+            sha256: entry.sha256 || '',
+            createdAt: entry.createdAt || null,
+        };
+    }
+
+    const state = commitEvents(root, id, loaded.state, [{
+        type: 'asset.assigned',
+        data: { slot: parsed.slot, asset: assigned },
+    }], { campaign: loaded.campaign });
+
+    return {
+        slot: parsed.slot,
+        asset: assigned,
+        slots: clone(state.assets ?? {}),
+    };
+}
+
+export function deleteCampaignAsset(root, id, assetId) {
+    const dir = assertWritableCampaign(root, id);
+    assertAssetId(assetId);
+    const manifest = readAssetManifest(dir);
+    const entry = manifest.items[assetId];
+    if (!entry) {
+        throw new StoreError(404, 'asset_not_found', 'That artwork asset does not exist.');
+    }
+    const filePath = campaignAsset(dir, entry.file || `${assetId}.webp`);
+    fs.rmSync(filePath, { force: true });
+    delete manifest.items[assetId];
+    writeAssetManifest(dir, manifest);
+
+    const loaded = loadCampaign(root, id);
+    const assignedSlots = loaded.state?.assets ?? {};
+    const clears = Object.entries(assignedSlots)
+        .filter(([, ref]) => ref && ref.assetId === assetId)
+        .map(([slot]) => ({ type: 'asset.assigned', data: { slot, asset: null } }));
+    let state = loaded.state;
+    if (clears.length) {
+        state = commitEvents(root, id, loaded.state, clears, { campaign: loaded.campaign });
+    }
+    return {
+        deleted: assetId,
+        clearedSlots: clears.map(item => item.data.slot),
+        slots: clone(state.assets ?? {}),
+    };
+}
+
+/**
+ * Overlays campaign-assigned custom or QIG artwork onto the resolved art pack
+ * view and GM expression map without mutating sealed campaign terms.
+ */
+export function applyCampaignAssetOverrides({ state, art, gmSprites }) {
+    const slots = state?.assets ?? {};
+    const location = state?.scene?.location;
+    const locSlot = location ? slots[`location:${location}`] : null;
+    const bgSlot = locSlot || slots.scene || null;
+    const nextArt = {
+        ...(art ?? {}),
+        sceneBgSource: bgSlot ? bgSlot.source : 'pack',
+        sceneBgAssetId: bgSlot ? bgSlot.assetId : null,
+        sceneBgFocal: bgSlot
+            ? { x: clampFocal(bgSlot.focalX, 50), y: clampFocal(bgSlot.focalY, 50) }
+            : { x: 50, y: 50 },
+        assignedSlots: clone(slots),
+    };
+    if (bgSlot?.url) {
+        nextArt.sceneBg = bgSlot.url;
+        nextArt.sceneBgInstalled = true;
+    }
+
+    const nextSprites = { ...(gmSprites ?? {}) };
+    const defaultGm = slots['gm:default'];
+    for (const expr of GM_EXPRESSIONS) {
+        if (expr === 'default') continue;
+        const specific = slots[`gm:${expr}`];
+        if (specific?.url) {
+            nextSprites[expr] = specific.url;
+        } else if (defaultGm?.url && !nextSprites[expr]) {
+            nextSprites[expr] = defaultGm.url;
+        }
+    }
+    if (defaultGm?.url) {
+        nextSprites.neutral = slots['gm:neutral']?.url || defaultGm.url;
+    }
+
+    return { art: nextArt, gmSprites: nextSprites };
+}

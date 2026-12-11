@@ -170,14 +170,17 @@ function locationName(world, id) {
 
 function publicNpcs(state, world) {
     const cast = castById(world);
+    const assigned = state.assets && typeof state.assets === 'object' ? state.assets : {};
     return (state.scene?.npcsPresent ?? []).map(id => {
         const member = cast.get(id) ?? {};
         const npc = state.npcs?.[id] ?? {};
+        const override = assigned[`cast:${id}`];
         return {
             id,
             name: text(member.name, id),
             role: text(member.role),
-            sprite: member.sprite ?? null,
+            sprite: (override?.url && SPRITE_PATH.test(override.url) ? override.url : null) ?? member.sprite ?? null,
+            focal: override?.focal ?? null,
             expression: state.scene?.npcExpressions?.[id] ?? null,
             disposition: dispositionWord(npc.disposition ?? 0),
             alive: npc.alive !== false,
@@ -192,14 +195,18 @@ function publicNpcs(state, world) {
  */
 function publicCast(state, world) {
     const cast = castById(world);
+    const assigned = state.assets && typeof state.assets === 'object' ? state.assets : {};
     const present = new Set(state.scene?.npcsPresent ?? []);
     return (state.met ?? []).filter(id => cast.has(id)).map(id => {
         const member = cast.get(id);
         const npc = state.npcs?.[id] ?? {};
+        const override = assigned[`cast:${id}`];
         return {
             id,
             name: text(member.name, id),
             role: text(member.role),
+            sprite: (override?.url && SPRITE_PATH.test(override.url) ? override.url : null) ?? member.sprite ?? null,
+            focal: override?.focal ?? null,
             alive: npc.alive !== false,
             present: present.has(id),
             disposition: dispositionWord(npc.disposition ?? 0),
@@ -248,7 +255,7 @@ function publicFacts(state, world) {
     return (state.revealedFacts ?? []).map(id => ({ id, text: text(facts.get(id)?.text) }));
 }
 
-const SPRITE_PATH = /^img\/boxes-and-kitties\/[\w./-]{1,160}\.webp$|^api\/boxes-and-kitties\/gms\/[\w-]{1,64}\/[\w.-]{1,80}$|^api\/boxes-and-kitties\/art\/asset\/[a-z0-9-]{1,64}$/;
+const SPRITE_PATH = /^img\/boxes-and-kitties\/[\w./-]{1,160}\.webp$|^api\/boxes-and-kitties\/gms\/[\w-]{1,64}\/[\w.-]{1,80}$|^api\/boxes-and-kitties\/art\/asset\/[a-z0-9-]{1,64}$|^\/?api\/boxes-and-kitties\/campaigns\/[a-z2-7]{20}\/assets\/[a-z0-9-]{1,40}$/;
 
 function publicSprites(sprites) {
     if (!sprites || typeof sprites !== 'object') return {};
