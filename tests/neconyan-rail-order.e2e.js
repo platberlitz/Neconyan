@@ -1,6 +1,7 @@
 /* global document, window, getComputedStyle, PointerEvent, MouseEvent */
 import { gunzipSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
+import { isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 import { applyIOSOnlyCss, installIPhoneSafari } from './ios-safari-emulation.js';
 
 const key = 'NeconyanWorkspaceRailOrder.v1';
@@ -103,6 +104,7 @@ async function storeOrder(page, initial, collapsed = false) {
     // primarySaves counts the saves that changed the Workspace order.
     const state = { stored: JSON.stringify(initial), primarySaves: 0 };
     await page.route('**/api/settings/get', async route => {
+        if (isScopedSettingsRead(route.request())) return route.continue();
         const response = await route.fetch();
         const body = await response.json();
         if (typeof body.settings !== 'string') return route.fulfill({ response, json: body });

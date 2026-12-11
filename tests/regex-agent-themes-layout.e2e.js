@@ -1,7 +1,7 @@
 /* global document, window, getComputedStyle */
 import { test, expect } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
-import { acknowledgeSettingsSave } from './chat-scroll-regression-helpers.js';
+import { acknowledgeSettingsSave, isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 import { applyIOSOnlyCss, installIPhoneSafari, IPHONE_SAFARI_CONTEXT } from './ios-safari-emulation.js';
 import { contrastRatio } from '../public/scripts/theme-contrast.js';
 import { buildAgentScripts } from '../public/scripts/extensions/third-party/Neconyan-Regex-Agent-Themes/src/build.js';
@@ -10,6 +10,7 @@ import { THEMES } from '../public/scripts/extensions/third-party/Neconyan-Regex-
 async function configureThemePage(page, { disabled = false, ledger } = {}) {
     await page.route('**/api/characters/all', route => route.fulfill({ json: [] }));
     await page.route('**/api/settings/get', async route => {
+        if (isScopedSettingsRead(route.request())) return route.continue();
         const response = await route.fetch();
         const data = await response.json();
         const settings = JSON.parse(data.settings || await readFile(new URL('../default/content/settings.json', import.meta.url), 'utf8'));

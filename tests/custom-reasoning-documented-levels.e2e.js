@@ -3,7 +3,7 @@ import { expect } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { acknowledgeActiveSettings, test as disposableTest } from './neconyan-conversation-durable-fixture.js';
-import { dismissOnboardingIfPresent, dismissOpenDialogIfPresent } from './chat-scroll-regression-helpers.js';
+import { dismissOnboardingIfPresent, dismissOpenDialogIfPresent, isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 
 const test = disposableTest.extend({
     baseURL: async ({ app }, use) => use(app.url),
@@ -56,6 +56,7 @@ async function prepare(page, baseURL, { model = 'smol-kimi/kimi-k3', effort = 'a
         if (url.origin !== origin) return route.abort();
         if (live) return route.continue();
         if (seedProfile && url.pathname === '/api/settings/get') {
+            if (isScopedSettingsRead(route.request())) return route.continue();
             const response = await route.fetch();
             const envelope = await response.json();
             if (typeof envelope.settings !== 'string') return route.fulfill({ response, json: envelope });

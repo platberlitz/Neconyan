@@ -1,5 +1,6 @@
 /* global window, document, getComputedStyle */
 import { expect, test } from '@playwright/test';
+import { isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 import { readFileSync } from 'node:fs';
 
 const templates = JSON.parse(readFileSync(new URL('../public/scripts/extensions/in-chat-agents/templates/index.json', import.meta.url), 'utf8'));
@@ -108,6 +109,7 @@ async function exerciseEditor({ browser, baseURL }, info, size, viewport) {
     try {
         await page.route('**/api/settings/save', route => route.fulfill({ json: { result: 'ok', version: Date.now(), settingsRevision: Date.now() } }));
         await page.route('**/api/settings/get', async route => {
+            if (isScopedSettingsRead(route.request())) return route.continue();
             const response = await route.fetch();
             const envelope = await response.json();
             if (typeof envelope.settings !== 'string') return route.fulfill({ response, json: envelope });

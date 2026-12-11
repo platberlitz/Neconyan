@@ -1,6 +1,7 @@
 /* global document, window, localStorage, getComputedStyle */
 import { gunzipSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
+import { isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 
 const sectionsKey = 'NeconyanWorkspaceRailSections.v1';
 const list = '[data-neconyan-quick-actions]';
@@ -40,6 +41,7 @@ for (const phone of [false, true]) {
             let stored = '{}';
             let savedSettings;
             await page.route('**/api/settings/get', async route => {
+                if (isScopedSettingsRead(route.request())) return route.continue();
                 const response = await route.fetch();
                 const body = await response.json();
                 if (typeof body.settings !== 'string') return route.fulfill({ response, json: body });

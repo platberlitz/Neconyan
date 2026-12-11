@@ -1,5 +1,6 @@
 /* global document, window, getComputedStyle, IDBObjectStore, innerWidth */
 import { expect, test } from '@playwright/test';
+import { isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
@@ -43,6 +44,7 @@ async function openUndoFixture(page, { light = false, group = false } = {}) {
     let envelopePromise, settings;
     const storage = createMockRoleplayStore(async () => (await envelopePromise).roleplayAccount);
     await page.route('**/api/settings/get', async route => {
+        if (isScopedSettingsRead(route.request())) return route.continue();
         const envelope = await (envelopePromise ??= route.fetch().then(r => r.json()));
         if (!settings) {
             settings = JSON.parse(envelope.settings);

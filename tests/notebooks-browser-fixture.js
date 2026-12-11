@@ -1,4 +1,5 @@
 import { expect } from '@playwright/test';
+import { isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 
 const CLOSED_TARGET = /Target page, context or browser has been closed/;
 
@@ -18,6 +19,7 @@ export async function openWorkspace(page, { preserveNotesPrefs = false } = {}) {
 }
 
 async function fulfillSettings(route, preserveNotesPrefs) {
+    if (isScopedSettingsRead(route.request())) return route.continue();
     const response = await route.fetch();
     const envelope = await response.json();
     if (typeof envelope.settings !== 'string') return route.fulfill({ json: envelope });

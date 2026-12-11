@@ -1,5 +1,6 @@
 /* global document, window, localStorage, getComputedStyle */
 import { expect, test } from '@playwright/test';
+import { isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
@@ -30,6 +31,7 @@ test('collapsed rail centres every icon inside reachable square buttons', async 
     test.setTimeout(240000);
     requireDisposableReleaseFixture();
     await page.route('**/api/settings/get', async route => {
+        if (isScopedSettingsRead(route.request())) return route.continue();
         const response = await route.fetch();
         const body = await response.json();
         if (typeof body.settings !== 'string') return route.fulfill({ response, json: body });
@@ -112,6 +114,7 @@ test('empty shortcuts and saved-hidden sections leave no collapsed gap', async (
     requireDisposableReleaseFixture();
     await page.addInitScript(() => localStorage.setItem('sb-desktop-quick-actions-v2', '[]'));
     await page.route('**/api/settings/get', async route => {
+        if (isScopedSettingsRead(route.request())) return route.continue();
         const response = await route.fetch();
         const body = await response.json();
         if (typeof body.settings !== 'string') return route.fulfill({ response, json: body });
@@ -149,6 +152,7 @@ test('populated recent chats keep collapsed geometry and keyboard reachability',
     await page.route('**/api/chats/recent', route => route.fulfill({ json: recents }));
     await page.route(/\/thumbnail\?.*m14-geometry-fixture/, route => route.fulfill({ contentType: 'image/png', body: readFileSync(new URL('../public/img/neconyan-character.png', import.meta.url)) }));
     await page.route('**/api/settings/get', async route => {
+        if (isScopedSettingsRead(route.request())) return route.continue();
         const response = await route.fetch();
         const body = await response.json();
         if (typeof body.settings !== 'string') return route.fulfill({ response, json: body });
@@ -217,6 +221,7 @@ for (const phone of [false, true]) {
             requireDisposableReleaseFixture();
             let sections = '{}';
             await page.route('**/api/settings/get', async route => {
+                if (isScopedSettingsRead(route.request())) return route.continue();
                 const response = await route.fetch();
                 const body = await response.json();
                 if (typeof body.settings !== 'string') return route.fulfill({ response, json: body });

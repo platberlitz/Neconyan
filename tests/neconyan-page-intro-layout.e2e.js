@@ -1,6 +1,6 @@
 /* global document, window */
 import { expect, test } from '@playwright/test';
-import { acknowledgeSettingsSave } from './chat-scroll-regression-helpers.js';
+import { acknowledgeSettingsSave, isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 import { applyIOSOnlyCss, installIPhoneSafari, IPHONE_SAFARI_CONTEXT } from './ios-safari-emulation.js';
 
 const views = [
@@ -48,6 +48,7 @@ for (const view of views) {
                     const page = await context.newPage();
                     await page.route('**/api/settings/save', route => acknowledgeSettingsSave(route));
                     await page.route('**/api/settings/get', async route => {
+                        if (isScopedSettingsRead(route.request())) return route.continue();
                         const response = await route.fetch();
                         const data = await response.json();
                         const settings = JSON.parse(data.settings || '{}');

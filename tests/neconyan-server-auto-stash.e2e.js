@@ -1,5 +1,6 @@
 /* global window */
 import { expect, test } from '@playwright/test';
+import { isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 import { gunzipSync } from 'node:zlib';
 
 const files = ['package.json', 'package-lock.json', ...Array.from({ length: 11 }, (_, i) => `public/local-${i}.txt`),
@@ -25,6 +26,7 @@ for (const phone of [false, true]) {
             await page.emulateMedia({ reducedMotion: 'reduce' });
             let savedSettings;
             await page.route('**/api/settings/get', async route => {
+                if (isScopedSettingsRead(route.request())) return route.continue();
                 const envelope = await (await route.fetch()).json();
                 if (typeof envelope.settings !== 'string') return route.fulfill({ json: envelope });
                 const settings = savedSettings ?? JSON.parse(envelope.settings);

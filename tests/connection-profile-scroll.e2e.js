@@ -1,6 +1,6 @@
 /* global document, window, getComputedStyle */
 import { expect, test } from '@playwright/test';
-import { acknowledgeSettingsSave } from './chat-scroll-regression-helpers.js';
+import { acknowledgeSettingsSave, isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 
 test.use({ serviceWorkers: 'block', contextOptions: { reducedMotion: 'reduce' } });
 test.describe.configure({ mode: 'serial' });
@@ -11,6 +11,7 @@ const ccProfile = (id, name) => ({ id, name, mode: 'cc', api: 'openai', model: '
 
 async function seedConnections(page, profiles, selectedProfile) {
     await page.route('**/api/settings/get', async route => {
+        if (isScopedSettingsRead(route.request())) return route.continue();
         const response = await route.fetch();
         const envelope = await response.json();
         if (typeof envelope.settings !== 'string') return route.fulfill({ json: envelope });
@@ -32,6 +33,7 @@ for (const { size, viewport, hasTouch } of [
         const page = await context.newPage();
         try {
             await page.route('**/api/settings/get', async route => {
+                if (isScopedSettingsRead(route.request())) return route.continue();
                 const response = await route.fetch();
                 const envelope = await response.json();
                 if (typeof envelope.settings !== 'string') return route.fulfill({ json: envelope });
