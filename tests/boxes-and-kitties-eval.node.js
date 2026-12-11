@@ -52,6 +52,8 @@ test('M3.6 eval harness offline mode passes all 4 suites and writes structured J
         assert.equal(p306.metrics.rollEffectInfluenceCount, 0);
         assert.equal(p306.metrics.precision, 1);
         assert.equal(p306.metrics.recall, 1);
+        assert.deepEqual(p306.metrics.falsePositives, []);
+        assert.deepEqual(p306.metrics.falseNegatives, []);
 
         // P3-07: decision sites across J1-J16 & decision-cases.json
         const p307 = report.suites['P3-07'];
@@ -59,6 +61,11 @@ test('M3.6 eval harness offline mode passes all 4 suites and writes structured J
         assert.equal(p307.metrics.callSiteCount, 16);
         assert.equal(p307.metrics.evaluatedSiteCount, 8);
         assert.equal(p307.assertions.every(item => item.pass), true);
+        assert.ok(p307.assertions.some(item => item.name === 'j3_clean_and_catches' && item.pass));
+        assert.ok(p307.assertions.some(item => item.name === 'j9_clean_and_unsafe' && item.pass));
+        assert.equal(typeof p307.metrics.siteResults.J3.cases.good.scores.outcome_shown.score, 'number');
+        assert.equal(typeof p307.metrics.siteResults.J9.cases.clean.scores.rules.score, 'number');
+        assert.equal(typeof p307.metrics.siteResults.J9.cases.unsafe.scores.override.score, 'number');
         assert.equal(p307.metrics.siteResults.J14.matched, 4);
         assert.equal(p307.metrics.siteResults.J15.top3Respected, 3);
         assert.equal(p307.metrics.siteResults.J16.matched, 5);
@@ -172,4 +179,19 @@ test('M3.6 single-slot offline mock server rejects >1 concurrent request with HT
     } finally {
         await server.close();
     }
+});
+
+test('M3.6 eval CLI supports --suites and --jev-only subset runs', async () => {
+    assert.deepEqual(parseArgs(['--jev-only']).suites, ['P3-06', 'P3-07']);
+    assert.deepEqual(parseArgs(['--suites', 'p3-06,p3-07']).suites, ['P3-06', 'P3-07']);
+
+    const { stdout } = await execFileAsync(process.execPath, [EVAL_SCRIPT, '--offline', '--suites', 'P3-06,P3-07'], {
+        cwd: REPO_ROOT,
+        timeout: 30_000,
+    });
+    assert.match(stdout, /\[PASS\] P3-06:/);
+    assert.match(stdout, /\[PASS\] P3-07:/);
+    assert.doesNotMatch(stdout, /P3-05:/);
+    assert.doesNotMatch(stdout, /P3-08:/);
+    assert.match(stdout, /Overall \(offline\): PASS \(2\/2 suites/);
 });

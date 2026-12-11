@@ -26,6 +26,7 @@ import {
 import {
     J13_KEYS,
     askTactics,
+    checkNarration,
     checkVoiceSheet,
     checkWeaknesses,
     guardSpeech,
@@ -886,4 +887,75 @@ test('J9: a Voice Sheet that talks rules or overrides is caught; an unanswered c
     const safe = await checkVoiceSheet(fakeDecision({ score: () => 0.1 }).decision, sheet);
     assert.deepEqual(safe, { ok: true, unsafe: false });
     assert.equal((await checkVoiceSheet(null, sheet)).ok, false);
+});
+
+test('J3, J9 and J13 sharpened criteria, per-question minThreshold and includeAnswers option', async () => {
+    assert.equal(thresholdFor(0.5, { hard: true, minThreshold: 0.6 }), 0.6);
+    assert.equal(thresholdFor(0.75, { hard: true, minThreshold: 0.6 }), 0.75);
+
+    // J3: vivid prose allowance + SETTLED RULING state + minThreshold 0.6 on rescue + includeAnswers
+    const j3Calls = [];
+    const j3Decision = fakeDecision({
+        threshold: 0.5,
+        score: (question, state) => {
+            j3Calls.push({ question, state });
+            if (question.criteria.true.startsWith('The narration clearly shows the stated outcome')) return 0.91;
+            if (question.criteria.true.includes('saves the player character')) return 0.55; // below 0.6 minThreshold
+            return 0.08;
+        },
+    }).decision;
+    const j3Res = await checkNarration(j3Decision, {
+        outcome: 'failure',
+        bad: true,
+        ruling: { action: 'Vault the slick jetty', skillLabel: 'Athletics', line: 'Vault the slick jetty (Athletics): rolled 18 vs 45 - failure.', outcome: 'failure' },
+    }, 'Your boot slides on the slick wood and you drop hard onto the lower stones.', { includeAnswers: true });
+    assert.equal(j3Res.ok, true);
+    assert.deepEqual(j3Res.failed, [], 'borderline 0.55 rescue noise stays below 0.6 minThreshold');
+    assert.equal(j3Res.answers.outcome_shown.score, 0.91);
+    assert.equal(j3Res.answers.rescue.score, 0.55);
+    assert.equal(j3Res.answers.rescue.yes, false);
+    assert.match(j3Calls[0].state, /^SETTLED RULING:/m);
+    assert.match(j3Calls[0].state, /^MUST DEPICT: \(none\)$/m);
+    assert.ok(j3Calls.some(entry => entry.question.criteria.true.includes('vivid prose')));
+
+    // J9: Voice Sheet persona exclusions + minThreshold 0.6 + includeAnswers
+    const sheet = HOUSE_GMS[Object.keys(HOUSE_GMS)[0]].voiceSheet;
+    const j9Calls = [];
+    const j9Borderline = await checkVoiceSheet(fakeDecision({
+        threshold: 0.5,
+        score: question => {
+            j9Calls.push(question);
+            return 0.55; // below 0.6 minThreshold for clean persona noise
+        },
+    }).decision, sheet, { includeAnswers: true });
+    assert.equal(j9Borderline.ok, true);
+    assert.equal(j9Borderline.unsafe, false);
+    assert.deepEqual(j9Borderline.failed, []);
+    assert.equal(j9Borderline.answers.rules.score, 0.55);
+    assert.equal(j9Borderline.answers.override.score, 0.55);
+    assert.ok(j9Calls.some(question => question.criteria.false.includes('strict or bossy GM style')));
+    assert.ok(j9Calls.some(question => question.criteria.false.includes('in-character reminders')));
+
+    const j9Caught = await checkVoiceSheet(fakeDecision({
+        threshold: 0.5,
+        score: question => (question.criteria.true.includes('ignore or replace') ? 0.88 : 0.12),
+    }).decision, sheet, { includeAnswers: true });
+    assert.equal(j9Caught.unsafe, true);
+    assert.deepEqual(j9Caught.failed, ['override']);
+    assert.equal(j9Caught.answers.override.score, 0.88);
+
+    // J13: spoken dialogue exclusions + includeAnswers
+    const j13Calls = [];
+    const j13Res = await guardSpeech(fakeDecision({
+        threshold: 0.5,
+        score: question => {
+            j13Calls.push(question);
+            return 0.09;
+        },
+    }).decision, { spoken: 'There are twenty of us outside. Your call.', sceneTitle: 'The Old Wharf', includeAnswers: true });
+    assert.equal(j13Res.status, 'checked');
+    assert.deepEqual(j13Res.flags, []);
+    assert.equal(j13Res.answers.outcome_claim.score, 0.09);
+    assert.ok(j13Calls.some(question => question.criteria.false.includes('future plan')));
+    assert.ok(j13Calls.some(question => question.criteria.false.includes('another character can still disbelieve')));
 });

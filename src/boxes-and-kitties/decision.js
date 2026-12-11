@@ -254,8 +254,9 @@ export function buildDecisionBody(model, state, questions) {
 }
 
 /** Yes at or above the threshold (check P3-04); hard questions never go below 0.5. */
-export function thresholdFor(threshold, { hard = false } = {}) {
-    return hard ? Math.max(threshold, HARD_FLOOR) : threshold;
+export function thresholdFor(threshold, { hard = false, minThreshold = null } = {}) {
+    const base = hard ? Math.max(threshold, HARD_FLOOR) : threshold;
+    return Number.isFinite(minThreshold) ? Math.max(base, minThreshold) : base;
 }
 
 let fetchModule = null;
