@@ -1,4 +1,4 @@
-/* global document, getComputedStyle, window */
+/* global ClipboardEvent, DataTransfer, document, getComputedStyle, window */
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { expect } from '@playwright/test';
@@ -29,6 +29,14 @@ async function shot(page, name) {
     return path;
 }
 
+async function pasteInto(locator, text) {
+    await locator.evaluate((element, value) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData('text/plain', value);
+        element.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+    }, text);
+}
+
 async function measureComposer(composer) {
     return composer.evaluate(root => {
         const rect = element => element.getBoundingClientRect();
@@ -41,6 +49,7 @@ async function measureComposer(composer) {
             viewport: window.innerWidth,
             document: document.documentElement.scrollWidth,
             composerRight: rect(root).right,
+            composerHeight: rect(root).height,
             composerScroll: root.scrollWidth,
             composerClient: root.clientWidth,
             scrollerScroll: scroller.scrollWidth,
@@ -50,7 +59,9 @@ async function measureComposer(composer) {
             removes: heights('.ica--trope-chip-remove'),
             auto: heights('.ica--trope-auto'),
             labels: heights('.ica--trope-layer > label'),
-            fields: heights('[data-role="trope-guard-tropes"]'),
+            addInputs: heights('.ica--trope-add-input'),
+            addButtons: heights('.ica--trope-add'),
+            toggles: heights('.ica--trope-quick-toggle'),
             save: heights('.ica--plot-objective-save'),
             clippedPresets: [...root.querySelectorAll('.ica--trope-preset')]
                 .filter(element => element.scrollWidth > element.clientWidth + 1 || rect(element).right > rect(root).right + 1)
@@ -59,18 +70,29 @@ async function measureComposer(composer) {
     });
 }
 
-function expectComposerFits(layout, phone) {
+function expectComposerFits(layout, phone, { expanded = true } = {}) {
     expect(layout.document).toBeLessThanOrEqual(layout.viewport + 1);
     expect(layout.composerScroll).toBeLessThanOrEqual(layout.composerClient + 1);
     expect(layout.scrollerScroll).toBeLessThanOrEqual(layout.scrollerClient + 1);
     expect(layout.composerRight).toBeLessThanOrEqual(layout.viewport + 1);
-    expect(layout.presets.length).toBeGreaterThanOrEqual(10);
-    expect(layout.clippedPresets, 'presets wrap inside the composer').toEqual([]);
+    expect(layout.addInputs, 'one add field per list').toHaveLength(3);
+    expect(layout.addButtons, 'one Add button per list').toHaveLength(3);
+    expect(layout.toggles, 'one Quick add disclosure').toHaveLength(1);
+    if (expanded) {
+        expect(layout.presets.length).toBeGreaterThanOrEqual(10);
+        expect(layout.clippedPresets, 'presets wrap inside the composer').toEqual([]);
+    }
     if (!phone) return;
-    for (const group of ['presets', 'targets', 'removes', 'auto', 'labels', 'fields', 'save']) {
+    for (const group of ['presets', 'targets', 'removes', 'auto', 'labels', 'addInputs', 'addButtons', 'toggles', 'save']) {
         for (const box of layout[group]) expect(box.height, `${group} touch height`).toBeGreaterThanOrEqual(44);
     }
     for (const box of layout.removes) expect(box.width, 'remove touch width').toBeGreaterThanOrEqual(44);
+    for (const box of layout.addButtons) expect(box.width, 'Add touch width').toBeGreaterThanOrEqual(44);
+}
+
+// The open common tropes add hundreds of pixels; the collapsed box stays well under that.
+function panelOpenHeight(phone) {
+    return phone ? 1100 : 700;
 }
 
 async function contrastOf(locator) {
@@ -170,7 +192,11 @@ for (const { phone, viewport } of [{ phone: true, viewport: 'phone' }, { phone: 
         const preset = tag => section.locator('.ica--trope-preset').filter({ hasText: tag });
         const target = scope => section.locator(`.ica--trope-target[data-trope-scope="${scope}"]`);
         const save = section.locator('[data-action="panel-trope-guard-save"]');
-        await expect(field('global')).toBeVisible();
+        const addInput = scope => section.locator(`[data-role="trope-guard-add"][data-plot-scope="${scope}"]`);
+        const addButton = scope => section.locator(`.ica--trope-add[data-trope-scope="${scope}"]`);
+        const quick = composer.locator('.ica--trope-quick');
+        const toggle = composer.locator('.ica--trope-quick-toggle');
+        await expect(addInput('global')).toBeVisible();
         await page.evaluate(() => window.toastr?.remove());
         await page.locator('[data-crash-action="dismiss"]').evaluateAll(buttons => buttons.forEach(button => button.click()));
         await panel.evaluate(root => Promise.all(root.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => undefined))));
@@ -179,6 +205,47 @@ for (const { phone, viewport } of [{ phone: true, viewport: 'phone' }, { phone: 
         await expect(chips('global')).toHaveCount(1);
         await expect(chips('global').first()).toContainText('Speaking or acting for {{user}}');
         await expect(target('global')).toHaveAttribute('aria-pressed', 'true');
+
+        // Quick add starts collapsed, fits without it, and opens from the keyboard.
+        await expect(quick).toHaveJSProperty('open', false);
+        await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        await expect(preset('Sudden convenient amnesia')).toBeHidden();
+        const collapsedLayout = await measureComposer(composer);
+        expectComposerFits(collapsedLayout, phone, { expanded: false });
+        expect(collapsedLayout.composerHeight).toBeLessThan(panelOpenHeight(phone));
+        await toggle.scrollIntoViewIfNeeded();
+        const collapsedShot = await shot(page, `trope-guard-panel-${viewport}-collapsed`);
+        await toggle.focus();
+        await page.keyboard.press('Enter');
+        await expect(quick).toHaveJSProperty('open', true);
+        await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+        await expect(preset('Sudden convenient amnesia')).toBeVisible();
+        await page.keyboard.press('Space');
+        await expect(quick).toHaveJSProperty('open', false);
+        await toggle.click();
+        await expect(quick).toHaveJSProperty('open', true);
+        const expandedPanelInitial = await measureComposer(composer);
+        expect(collapsedLayout.composerHeight).toBeLessThan(expandedPanelInitial.composerHeight);
+
+        // The moving controls animate only while motion is allowed, by the system setting or the app's own.
+        const moving = ['.ica--trope-quick-chevron', '.ica--trope-quick-toggle', '.ica--trope-add'];
+        const motion = () => composer.evaluate((root, selectors) => selectors.map(selector => getComputedStyle(root.querySelector(selector)).transitionDuration), moving);
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
+        await expect(page.locator('body')).not.toHaveClass(/reduced-motion/);
+        const motionOn = await motion();
+        expect(motionOn, 'controls animate with motion on').toHaveLength(moving.length);
+        for (const duration of motionOn) {
+            expect(duration).not.toBe('0s');
+        }
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await page.evaluate(() => document.body.classList.remove('reduced-motion'));
+        expect(await motion(), 'system reduced motion').toEqual(moving.map(() => '0s'));
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
+        await page.evaluate(() => document.body.classList.add('reduced-motion'));
+        expect(await motion(), 'app reduced motion setting').toEqual(moving.map(() => '0s'));
+        await page.evaluate(() => document.body.classList.remove('reduced-motion'));
+        expect(await motion(), 'controls animate again').toEqual(motionOn);
+        await page.emulateMedia({ reducedMotion: 'reduce' });
 
         // Quick add goes to the chosen layer and a second tap takes it out again.
         await preset('Possessive smirking or growling').click();
@@ -191,8 +258,28 @@ for (const { phone, viewport } of [{ phone: true, viewport: 'phone' }, { phone: 
         await expect(target('chat')).toHaveAttribute('aria-pressed', 'true');
         await preset('Pinning someone against a wall').click();
         await expect(field('chat')).toHaveValue('Pinning someone against a wall');
-        await field('character').fill('Mira calling {{user}} little one');
+        // A typed trope joins its list from Enter or Add, duplicates and pasted lines behave, and
+        // the field is left empty. Enter in the field does not save or run anything.
+        await addInput('character').fill('Mira calling {{user}} little one');
+        await addInput('character').press('Enter');
+        await expect(field('character')).toHaveValue('Mira calling {{user}} little one');
+        await expect(addInput('character')).toHaveValue('');
         await expect(chips('character')).toHaveCount(1);
+        await expect(save).toBeEnabled();
+        await expect(section).not.toContainText('Before the conversation');
+        await addInput('character').fill('Pinning someone against a wall; Mira whispering a threat; Pinning someone against a wall');
+        await addButton('character').click();
+        await expect(field('character')).toHaveValue('Mira calling {{user}} little one\nPinning someone against a wall\nMira whispering a threat');
+        await expect(addInput('character')).toHaveValue('');
+        await expect(chips('character')).toHaveCount(3);
+        await pasteInto(addInput('character'), 'A long brooding silence\r\nLost your temper\r\nLost your temper');
+        await expect(field('character')).toHaveValue('Mira calling {{user}} little one\nPinning someone against a wall\nMira whispering a threat\nA long brooding silence\nLost your temper');
+        await expect(addInput('character')).toHaveValue('');
+        await expect(chips('character')).toHaveCount(5);
+        await addInput('global').fill('Possessive smirking or growling');
+        await addInput('global').press('Enter');
+        await expect(chips('global')).toHaveCount(2);
+        await expect(addInput('global')).toHaveValue('');
         await chips('global').first().locator('.ica--trope-chip-remove').click();
         await expect(field('global')).toHaveValue('Possessive smirking or growling');
         await expect(section.locator('[data-role="trope-guard-auto-rewrite"]')).toBeChecked();
@@ -242,6 +329,8 @@ for (const { phone, viewport } of [{ phone: true, viewport: 'phone' }, { phone: 
         const defaultAccent = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--SmartThemeQuoteColor').trim());
         for (const accent of ACCENTS) {
             await applyAccent(page, accent);
+            // The pointer stays where the last press left it, so park it before reading resting states.
+            await page.mouse.move(1, 1);
             await composer.evaluate(root => Promise.all(root.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => undefined))));
             const row = {
                 save: await contrastOf(save),
@@ -250,15 +339,23 @@ for (const { phone, viewport } of [{ phone: true, viewport: 'phone' }, { phone: 
                 idlePreset: await contrastOf(preset('Sudden convenient amnesia')),
                 chip: await contrastOf(chips('global').first()),
                 notice: await contrastOf(notice),
+                addButton: await contrastOf(addButton('character')),
+                toggle: await contrastOf(toggle),
             };
+            // A hovered solid accent button keeps its fill, so its label reads as well as at rest.
+            await addButton('character').hover();
+            row.addHover = await contrastOf(addButton('character'));
+            await page.mouse.move(1, 1);
             contrast.push({ accent: accent.name, ...row });
             expectReadable(accent, row);
+            await composer.scrollIntoViewIfNeeded();
+            await composer.evaluate(root => Promise.all(root.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => undefined))));
             await accentShot(page, accent, viewport);
         }
         // Later screenshots use the default Calico accent.
         await applyAccent(page, { name: 'default', rgba: defaultAccent });
 
-        // Agent editor shares the same controls.
+        // Agent editor shares the same controls and Quick add is still open from the panel.
         await section.locator('[data-action="panel-edit"]').click();
         const editor = page.locator('#ica--editor');
         await expect(editor).toBeVisible();
@@ -266,10 +363,18 @@ for (const { phone, viewport } of [{ phone: true, viewport: 'phone' }, { phone: 
         const editorComposer = editor.locator('#ica--trope-guard-row .ica--trope-guard-composer');
         await expect(editorComposer).toBeVisible();
         await expect(editor.locator('[data-role="trope-guard-tropes"][data-plot-scope="chat"]')).toHaveValue('Pinning someone against a wall');
+        await expect(editorComposer.locator('.ica--trope-quick')).toHaveJSProperty('open', true);
         await editor.locator('#ica--trope-guard-row').scrollIntoViewIfNeeded();
         const editorLayout = await measureComposer(editorComposer);
         expectComposerFits(editorLayout, phone);
         const editorShot = await shot(page, `trope-guard-editor-${viewport}-after`);
+        // Closing it here is remembered by the note card later.
+        await editorComposer.locator('.ica--trope-quick-toggle').click();
+        await expect(editorComposer.locator('.ica--trope-quick')).toHaveJSProperty('open', false);
+        const editorLayoutCollapsed = await measureComposer(editorComposer);
+        expectComposerFits(editorLayoutCollapsed, phone, { expanded: false });
+        expect(editorLayoutCollapsed.composerHeight).toBeLessThan(editorLayout.composerHeight);
+        const editorCollapsedShot = await shot(page, `trope-guard-editor-${viewport}-collapsed`);
         await page.locator('dialog.popup:visible .popup-button-cancel, dialog.popup:visible .popup-button-ok').first().click();
         await expect(editor).toBeHidden();
 
@@ -290,12 +395,22 @@ for (const { phone, viewport } of [{ phone: true, viewport: 'phone' }, { phone: 
         await expect(cardComposer).toBeVisible();
         await card.scrollIntoViewIfNeeded();
         const cardLayout = await measureComposer(cardComposer);
-        expectComposerFits(cardLayout, phone);
+        expectComposerFits(cardLayout, phone, { expanded: false });
+        await expect(cardComposer.locator('.ica--trope-quick')).toHaveJSProperty('open', false);
         const cardShot = await shot(page, `trope-guard-card-${viewport}-after`);
+        await cardComposer.locator('.ica--trope-quick-toggle').click();
+        await expect(cardComposer.locator('.ica--trope-quick')).toHaveJSProperty('open', true);
+        const cardExpandedLayout = await measureComposer(cardComposer);
+        expectComposerFits(cardExpandedLayout, phone);
+        expect(cardLayout.composerHeight).toBeLessThan(cardExpandedLayout.composerHeight);
+        await cardComposer.locator('[data-role="trope-guard-add"][data-plot-scope="chat"]').fill('A long brooding silence');
+        await cardComposer.locator('[data-role="trope-guard-add"][data-plot-scope="chat"]').press('Enter');
+        await expect(card.locator('[data-trope-chips="chat"] .ica--trope-chip')).toHaveCount(2);
+        await expect(page.locator('#ica--editor')).toBeHidden();
         await cardComposer.locator('.ica--trope-presets').scrollIntoViewIfNeeded();
         const cardControlsShot = await shot(page, `trope-guard-card-controls-${viewport}-after`);
 
-        console.log(JSON.stringify({ viewport, panelLayout, editorLayout, cardLayout, contrast,
-            screenshots: [panelShot, noticeShot, editorShot, cardShot, cardControlsShot] }));
+        console.log(JSON.stringify({ viewport, collapsedLayout, panelLayout, editorLayout, editorLayoutCollapsed, cardLayout, cardExpandedLayout, contrast,
+            screenshots: [collapsedShot, panelShot, noticeShot, editorShot, editorCollapsedShot, cardShot, cardControlsShot] }));
     });
 }

@@ -76,4 +76,11 @@ describe('Plot Compass controls', () => {
         expect(afterSave(false)).toEqual({ checked: true, value: 'An unsaved shared idea', baselines: ['true', ''] });
         expect(() => markPlotCompassControlsSaved(undefined)).not.toThrow();
     });
+
+    test('the objective field keeps its stylesheet rules for the layer class it shares with Trope Guard', () => {
+        const styleCss = readFileSync(new URL('../public/scripts/extensions/in-chat-agents/style.css', import.meta.url), 'utf8');
+        expect(styleCss).toMatch(/body\.neconyan \.ica--plot-objective-layer textarea \{[^}]*min-height: 44px;[^}]*resize: vertical;/);
+        expect(styleCss).toContain('body.neconyan .ica--plot-objective-layer .ica--textarea-fullscreen-wrapper textarea {');
+        expect(styleCss).toContain('body.neconyan .ica--plot-objective-layer .ica--textarea-fullscreen-toggle {');
+    });
 });
