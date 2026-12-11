@@ -1,3 +1,4 @@
+import { setImageSource } from '../../loaded-images.js';
 import { h, icon } from '../ui.js';
 import { actorIcon, actorStateOf, actorStateWord, stanceLetter } from '../shared/battle-labels.js';
 import { roleLabel, stanceLabel } from '../shared/labels.js';
@@ -51,12 +52,20 @@ function tokenLabel(actor, { guardLabel, intent }) {
 }
 
 // Section 8.20.1: one person or foe on the plate or the party strip. Each carries a word for its state.
-export function actorToken(actor, { battle, intent = null, names = {}, kittyless = false, onInspect = null, chip = false } = {}) {
+export function actorToken(actor, { battle, intent = null, names = {}, kittyless = false, onInspect = null, chip = false, spriteUrl = null } = {}) {
     const state = actorStateOf(actor);
     const word = actorStateWord(actor);
     const statuses = actor.statuses?.length || 0;
+    let medallionContent;
+    if (spriteUrl) {
+        const img = h('img', { class: 'bk-actor-sprite', alt: '', decoding: 'async', draggable: 'false' });
+        setImageSource(img, spriteUrl);
+        medallionContent = [img];
+    } else {
+        medallionContent = [icon(actorIcon(actor, { kittyless }))];
+    }
     const children = [
-        h('span', { class: 'bk-medallion', style: `--bk-fill: ${share(actor.hp, actor.hpMax)}%` }, [icon(actorIcon(actor, { kittyless }))]),
+        h('span', { class: 'bk-medallion', dataset: { bkHasSprite: spriteUrl ? 'true' : 'false' }, style: `--bk-fill: ${share(actor.hp, actor.hpMax)}%` }, medallionContent),
         h('span', { class: 'bk-actor-text' }, [
             h('span', { class: 'bk-actor-name', 'data-i18n-ignore': 'true', text: actor.name }),
             healthMeter(actor),

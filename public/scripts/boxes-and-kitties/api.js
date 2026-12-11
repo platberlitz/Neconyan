@@ -168,6 +168,9 @@ export function createApi({ signal } = {}) {
         },
         archive: () => request('GET', '/archive?limit=50'),
         chronicle: id => request('GET', archivePath(id)),
+        artPacks: () => request('GET', '/art/packs'),
+        downloadArtPack: chapter => request('POST', `/art/packs/${encodeURIComponent(String(chapter))}/download`, {}),
+        deleteArtPack: chapter => request('DELETE', `/art/packs/${encodeURIComponent(String(chapter))}`),
         exportUrl: (id, format) => `${BASE}${archivePath(id, `/export?format=${format === 'text' ? 'text' : 'json'}`)}`,
         streamUrl: id => `${BASE}${campaignPath(id, '/stream')}`,
     });

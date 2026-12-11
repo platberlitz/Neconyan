@@ -199,6 +199,7 @@ export async function renderTableStudio({ api, look, perf = 'full', kittyless = 
                 h('h1', { id: 'bk-studio-title', class: 'bk-heading', text: 'Table Studio' }),
                 lookName,
             ]),
+            actions.artPacks ? button('Art Packs', { iconName: 'fa-images', className: 'bk-art-open', onclick: () => actions.artPacks() }) : null,
         ]),
         h('div', { class: 'bk-studio-body' }, [
             h('div', { class: 'bk-studio-preview-holder' }, [previewBox]),

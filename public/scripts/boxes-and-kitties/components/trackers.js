@@ -1,5 +1,15 @@
 import { h, icon, sectionTitle } from '../ui.js';
 
+let liveTranslate = null;
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    import('../../i18n.js').then((mod) => {
+        if (typeof mod?.translate === 'function') liveTranslate = mod.translate;
+    }).catch(() => {});
+}
+function translate(text, key) {
+    return liveTranslate ? liveTranslate(text, key) : text;
+}
+
 // Tracker views (plan 5.2 and 8.2): the Cast with its relationships, the Map,
 // the Journal and the in-world clock. Each is drawn from the public campaign
 // view alone, so nothing here can show what the server keeps sealed.
@@ -25,7 +35,7 @@ export function logPages(view) {
     const views = trackerViews(view);
     return [
         views.journal || views.clues ? { id: 'notes', label: views.journal ? 'Journal' : 'Clues', icon: 'fa-feather' } : null,
-        views.cast ? { id: 'cast', label: 'Cast', icon: 'fa-users' } : null,
+        views.cast ? { id: 'cast', label: translate('Cast', 'scoped.cast.title'), icon: 'fa-users' } : null,
         views.map ? { id: 'map', label: 'Map', icon: 'fa-map' } : null,
     ].filter(Boolean);
 }
@@ -81,7 +91,7 @@ export function castPanel(view) {
     return h('div', { class: 'bk-log-page bk-cast', dataset: { bkLogPage: 'cast' } }, [
         sectionTitle('People you have met'),
         people.length
-            ? h('ul', { class: 'bk-people', 'aria-label': 'Cast' }, castOrder(people).map(personRow))
+            ? h('ul', { class: 'bk-people', 'aria-label': translate('Cast', 'scoped.cast.title') }, castOrder(people).map(personRow))
             : h('p', { class: 'bk-quiet', text: 'No one met yet. People you meet join this list with how they feel about you.' }),
     ]);
 }

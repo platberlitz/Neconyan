@@ -1,3 +1,4 @@
+import { setImageSource } from '../../loaded-images.js';
 import { button, h, heading, icon, sectionTitle } from '../ui.js';
 import { endingClassLabel, formatDate, lengthLabel, tierLabel } from '../shared/labels.js';
 
@@ -49,8 +50,18 @@ export function renderHall({ overview, archive, kittyless = false, actions }) {
         onclick: () => actions.newGame(),
     });
 
+    const heroUrl = (typeof window !== 'undefined' && window.innerWidth <= 768 && overview?.art?.heroPhoneUrl)
+        ? overview.art.heroPhoneUrl
+        : (overview?.art?.heroUrl || null);
+    let heroImg = null;
+    if (heroUrl) {
+        heroImg = h('img', { class: 'bk-hall-art', alt: '', decoding: 'async', draggable: 'false' });
+        setImageSource(heroImg, heroUrl);
+    }
+
     return h('section', { class: 'bk-hall', 'aria-label': 'Hall' }, [
-        h('header', { class: 'bk-hall-head' }, [
+        h('header', { class: 'bk-hall-head', dataset: { bkHasArt: heroImg ? 'true' : 'false' } }, [
+            heroImg,
             h('span', { class: 'bk-hall-mark' }, [icon('fa-dice-d20')]),
             h('div', { class: 'bk-hall-titles' }, [
                 heading('Boxes & Kitties', 1, 'bk-heading bk-hall-title'),
@@ -58,6 +69,7 @@ export function renderHall({ overview, archive, kittyless = false, actions }) {
             ]),
             h('div', { class: 'bk-hall-actions' }, [
                 newGame,
+                actions.artPacks ? button('Art Packs', { iconName: 'fa-images', className: 'bk-art-open', onclick: () => actions.artPacks() }) : null,
                 actions.studio ? button('Table Studio', { iconName: 'fa-palette', className: 'bk-studio-open', onclick: () => actions.studio() }) : null,
                 button('Close', { iconName: 'fa-xmark', className: 'bk-close', onclick: () => actions.close() }),
             ]),

@@ -1,3 +1,4 @@
+import { keepLoadedImages, setImageSource } from '../../loaded-images.js';
 import { button, h, icon } from '../ui.js';
 import { lengthLabel } from '../shared/labels.js';
 import { createSurprisePanel } from './surprise-panel.js';
@@ -93,9 +94,16 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         return Number.isFinite(hue) ? `--bk-scn-hue: ${hue}` : null;
     }
 
-    function artImage(genreId) {
-        const art = artFor(genreId);
-        return art ? h('img', { class: 'bk-scn-art-img', src: art, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' }) : null;
+    function artImage(genreId, entry = null) {
+        const isPhone = typeof window !== 'undefined' && window.innerWidth <= 768;
+        const art = (isPhone && entry?.art?.coverPhoneUrl)
+            || entry?.art?.coverUrl
+            || entry?.art?.bgUrl
+            || artFor(genreId);
+        if (!art) return null;
+        const image = h('img', { class: 'bk-scn-art-img', alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' });
+        setImageSource(image, art);
+        return image;
     }
 
     const surprise = api ? createSurprisePanel({
@@ -252,7 +260,7 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
                 style: hueStyle(entry.genre),
                 onclick: () => pick(entry.id),
             }, [
-                h('span', { class: 'bk-scn-art', 'aria-hidden': 'true' }, [artImage(entry.genre)]),
+                h('span', { class: 'bk-scn-art', 'aria-hidden': 'true' }, [artImage(entry.genre, entry)]),
                 h('span', { class: 'bk-scn-body' }, [
                     h('strong', { class: 'bk-scn-title', 'data-i18n-ignore': mineCard ? 'true' : null, text: entry.title }),
                     h('span', { class: 'bk-scn-meta', text: genreText(entry) }),
@@ -272,9 +280,12 @@ export function createScenarioGallery({ scenarios, genres = [], api = null, onPi
         if (surprising) return;
         const items = tab === 'mine' ? mine : bundled;
         tabLabels[1].textContent = mine.length ? `Mine (${mine.length})` : 'Mine';
-        list.replaceChildren(...(items.length
+        const previous = [...list.childNodes];
+        const nextNodes = items.length
             ? items.map(card)
-            : [h('p', { class: 'bk-quiet bk-scn-empty', text: 'Nothing here yet. Customise a bundled scenario, make your own or import a file.' })]));
+            : [h('p', { class: 'bk-quiet bk-scn-empty', text: 'Nothing here yet. Customise a bundled scenario, make your own or import a file.' })];
+        keepLoadedImages(previous, nextNodes);
+        list.replaceChildren(...nextNodes);
     }
 
     const element = h('div', { class: 'bk-scn-gallery' }, [

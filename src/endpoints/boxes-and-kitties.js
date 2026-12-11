@@ -297,11 +297,14 @@ export const SCHEMAS = Object.freeze({
         personaId: { check: value => value === null || PERSONA_ID(value), code: 'bad_note' },
         scenarioId: { check: value => value === null || (typeof value === 'string' && value.length <= 48), code: 'bad_note' },
     }),
+    artDownload: closed({}),
 });
 
 const GM_ID = /^[a-z][a-z0-9-]{0,63}$/;
 const GM_FILE = /^[a-z][a-z0-9-]{0,40}\.(png|webp|jpe?g|gif)$/;
 const AVATAR_FILE = /^[^/\\]{1,200}\.png$/i;
+const ART_CHAPTER = /^[a-z][a-z0-9-]{0,63}$/;
+const ART_ASSET_ID = /^[a-z0-9][a-z0-9-]{0,80}$/;
 
 const QUERIES = Object.freeze({
     none: [],
@@ -310,6 +313,7 @@ const QUERIES = Object.freeze({
     export: ['format'],
     thumbnail: ['preset'],
     portrait: ['v'],
+    artAsset: ['variant', 'v'],
 });
 
 function checkQuery(request, allowed) {
@@ -387,6 +391,47 @@ router.get('/settings', route(QUERIES.none, async (request, response) => {
 router.put('/settings', route(QUERIES.none, async (request, response) => {
     const body = SCHEMAS.settings(request.body);
     response.json(await bk.putSettings(accountRoot(request), body));
+}));
+
+// Downloadable art packs stored in shared DATA_ROOT/_cache/boxes-and-kitties/art-packs/.
+router.get('/art/packs', route(QUERIES.none, async (request, response) => {
+    response.json(await bk.listArtPacks(accountRoot(request)));
+}));
+
+router.post('/art/packs/:chapter/download', route(QUERIES.none, async (request, response) => {
+    SCHEMAS.artDownload(request.body ?? {});
+    const { chapter } = request.params;
+    if (!ART_CHAPTER.test(chapter)) throw new RequestError(404, 'art_pack_not_found', 'That art pack does not exist.');
+    response.json(await bk.downloadArtPack(accountRoot(request), chapter));
+}));
+
+router.delete('/art/packs/:chapter', route(QUERIES.none, async (request, response) => {
+    const { chapter } = request.params;
+    if (!ART_CHAPTER.test(chapter)) throw new RequestError(404, 'art_pack_not_found', 'That art pack does not exist.');
+    response.json(await bk.deleteArtPack(accountRoot(request), chapter));
+}));
+
+router.get('/art/asset/:id', route(QUERIES.artAsset, async (request, response) => {
+    const { id } = request.params;
+    if (!ART_ASSET_ID.test(id)) throw new RequestError(404, 'unknown_asset', 'No such artwork.');
+    const variant = request.query.variant ?? 'full';
+    if (variant !== 'full' && variant !== 'phone' && variant !== 'phone-portrait') {
+        throw new RequestError(400, 'bad_variant', 'That artwork size is not available.');
+    }
+    const found = await bk.getArtAsset(accountRoot(request), id, { variant });
+    if (found?.error) {
+        response.status(404).json({
+            error: found.error,
+            message: found.error === 'art_not_installed' ? 'Install the matching art pack to view this artwork.' : 'No such artwork.',
+            chapter: found.chapter ?? null,
+        });
+        return;
+    }
+    response.set('Content-Type', found.contentType);
+    response.set('Cache-Control', 'private, no-cache');
+    response.set('X-Content-Type-Options', 'nosniff');
+    response.set('X-BK-Art-Source', found.source);
+    response.sendFile(found.filePath);
 }));
 
 // Table Studio: the look lives in the feature's own settings file, never in
@@ -710,6 +755,10 @@ export const ROUTE_TABLE = Object.freeze([
     'GET /rules',
     'GET /settings',
     'PUT /settings',
+    'GET /art/packs',
+    'POST /art/packs/:chapter/download',
+    'DELETE /art/packs/:chapter',
+    'GET /art/asset/:id',
     'PUT /ui',
     'POST /ui/reset',
     'GET /ui-profiles',

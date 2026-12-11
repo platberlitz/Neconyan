@@ -126,6 +126,15 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
                 actions.studio();
             },
         }) : null,
+        actions.artPacks ? button('Art Packs', {
+            iconName: 'fa-images',
+            className: 'bk-menu-item bk-art-open',
+            role: 'menuitem',
+            onclick: () => {
+                toggleMenu(false);
+                actions.artPacks(view.art?.sceneBgChapter || '');
+            },
+        }) : null,
         button('Forfeit this campaign', {
             iconName: 'fa-flag',
             className: 'bk-menu-item bk-forfeit',
@@ -164,11 +173,15 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
     }));
     const crestDisc = h('span', { class: 'bk-crest-disc', dataset: { bkPortrait: String(faces.size > 0), bkFrame: gm.frame === 'portrait' ? 'portrait' : 'sprite' } },
         faces.size ? [...faces.values()] : [icon(kittyless ? 'fa-shield-halved' : 'fa-shield-cat')]);
+    const stageBg = h('img', { class: 'bk-stage-bg', alt: '', decoding: 'async', draggable: 'false', hidden: true });
+    let shownStageBg = '';
+    const stagePlate = h('div', { class: 'bk-plate' }, [
+        stageBg,
+        h('div', { class: 'bk-stage-tint', 'aria-hidden': 'true' }),
+        h('div', { class: 'bk-stage-plate' }, [stageTitle, stageLocation]),
+    ]);
     const stage = h('section', { class: 'bk-stage', 'aria-label': 'Scene' }, [
-        h('div', { class: 'bk-plate' }, [
-            h('div', { class: 'bk-stage-tint', 'aria-hidden': 'true' }),
-            h('div', { class: 'bk-stage-plate' }, [stageTitle, stageLocation]),
-        ]),
+        stagePlate,
         h('div', { class: 'bk-crest', 'aria-hidden': 'true' }, [crestDisc]),
         h('div', { class: 'bk-caption bk-gm-chip' }, [
             h('strong', { class: 'bk-gm-name', text: gmName(gm) }),
@@ -382,6 +395,18 @@ export function createTable({ api, view: firstView, kittyless = false, setBusy, 
         const location = state.scene?.locationName || view.world?.setting || '';
         stageLocation.textContent = location === stageTitle.textContent ? '' : location;
         stageLocation.hidden = !stageLocation.textContent;
+        const nextBg = view.art?.sceneBg || '';
+        if (nextBg !== shownStageBg) {
+            shownStageBg = nextBg;
+            if (nextBg) {
+                setImageSource(stageBg, nextBg);
+                stageBg.hidden = false;
+                stagePlate.dataset.bkHasArt = 'true';
+            } else {
+                stageBg.hidden = true;
+                delete stagePlate.dataset.bkHasArt;
+            }
+        }
     }
 
     function rerollControl() {

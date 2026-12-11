@@ -9,6 +9,18 @@ import path from 'node:path';
 import { GENRES, genreFor } from './content/genres.js';
 import { genreSummaries, hasGenre } from './genres.js';
 import { DEFAULT_GM_ID, HOUSE_GMS, housePackFor, packHash, publicPack } from './content/gm-packs.js';
+import {
+    campaignArt,
+    downloadChapter as downloadArtChapter,
+    endingPlateArt,
+    hallArt,
+    houseGmArtSprites,
+    listArtPacks as listArtPackCatalogue,
+    removeChapter as removeArtChapter,
+    resolveArtAsset,
+    resolveArtDataRoot,
+    scenarioArt,
+} from './art/packs.js';
 import { createJobRunner } from './jobs.js';
 import { rulesPromptTerms } from './prompts/rules-core.js';
 import { sanitiseText } from './prompts/sanitise.js';
@@ -200,8 +212,27 @@ function gameFor(loaded, world, at = now()) {
     };
 }
 
+function housePackView(pack, dataRoot) {
+    const view = publicPack(pack);
+    const upgraded = houseGmArtSprites(pack.id, { dataRoot });
+    if (upgraded) {
+        return { ...view, sprites: upgraded };
+    }
+    return view;
+}
+
 function viewOf(root, id, loaded, world = readWorld(loaded.dir)) {
-    const view = publicCampaign(loaded.campaign, world, loaded.state, readPersona(loaded.dir));
+    const dataRoot = resolveArtDataRoot(root);
+    const art = campaignArt(loaded.campaign, loaded.state, { dataRoot });
+    const campaignForView = { ...loaded.campaign, art };
+    const gm = loaded.campaign?.frozen?.gm;
+    if (gm?.kind === 'house') {
+        const upgraded = houseGmArtSprites(gm.id, { dataRoot });
+        if (upgraded) {
+            campaignForView.frozen = { ...loaded.campaign.frozen, gm: { ...gm, sprites: upgraded } };
+        }
+    }
+    const view = publicCampaign(campaignForView, world, loaded.state, readPersona(loaded.dir));
     const job = runner.liveFor(streamKey(root, id));
     if (job) view.state.pending = { jobId: job.id, kind: job.kind };
     view.storyteller = { notice: storytellerNotice(root, id) };
@@ -1251,8 +1282,9 @@ export async function adaptGm(accountRoot, body, directories) {
 
 export async function listGms(accountRoot) {
     const root = await ready(accountRoot);
+    const dataRoot = resolveArtDataRoot(root);
     return {
-        house: Object.values(HOUSE_GMS).map(publicPack),
+        house: Object.values(HOUSE_GMS).map(pack => housePackView(pack, dataRoot)),
         custom: listCustomGms(root).map(pack => gmView(root, pack)),
         defaultId: DEFAULT_GM_ID,
         copy: CUSTOM_GM_COPY,
@@ -1261,8 +1293,9 @@ export async function listGms(accountRoot) {
 
 export async function getGm(accountRoot, gmId) {
     const root = await ready(accountRoot);
+    const dataRoot = resolveArtDataRoot(root);
     const pack = await gmPackFor(root, gmId);
-    return { gm: pack.kind === 'custom' ? gmView(root, pack) : publicPack(pack) };
+    return { gm: pack.kind === 'custom' ? gmView(root, pack) : housePackView(pack, dataRoot) };
 }
 
 // Absolute path of a copied portrait or sprite, or null.
@@ -2036,9 +2069,11 @@ function byNewest(a, b) {
 
 export async function listScenarios(accountRoot) {
     const root = await ready(accountRoot);
+    const dataRoot = resolveArtDataRoot(root);
+    const attachArt = scenario => ({ ...scenarioCard(scenario), art: scenarioArt(scenario, { dataRoot }) });
     return {
-        bundled: Object.values(bundledScenarios().entries).map(({ scenario }) => scenarioCard(scenario)),
-        mine: listUserScenarios(root).sort(byNewest).map(scenarioCard),
+        bundled: Object.values(bundledScenarios().entries).map(({ scenario }) => attachArt(scenario)),
+        mine: listUserScenarios(root).sort(byNewest).map(attachArt),
         limits: { maxScenarios: MAX_USER_SCENARIOS, importBytes: IMPORT_MAX_BYTES },
     };
 }
@@ -2151,21 +2186,70 @@ export function listGenres() {
 
 export async function overview(accountRoot) {
     const root = await ready(accountRoot);
+    const dataRoot = resolveArtDataRoot(root);
     const register = readRegister(root) ?? emptyRegister();
     const rows = Object.entries(register.campaigns).map(([id, row]) => ({ id, ...row }));
     const visible = rows.filter(row => !row.removedFromDevice);
+    const packs = dataRoot ? listArtPackCatalogue({ dataRoot }) : null;
     return {
         active: visible.filter(row => row.status === 'active' || row.status === 'ending'),
         archivedCount: visible.filter(row => row.status === 'archived').length,
         limits: { maxActiveCampaigns: MAX_ACTIVE_CAMPAIGNS },
-        scenarios: Object.values(bundledScenarios().entries).map(({ scenario }) => scenarioCard(scenario)),
+        scenarios: Object.values(bundledScenarios().entries).map(({ scenario }) => ({
+            ...scenarioCard(scenario),
+            art: scenarioArt(scenario, { dataRoot }),
+        })),
+        art: hallArt({ dataRoot }),
+        artPacks: packs
+            ? {
+                artVersion: packs.artVersion,
+                installedCount: packs.installedCount,
+                totalChapters: packs.totalChapters,
+                installedBytes: packs.installedBytes,
+            }
+            : null,
         gms: {
-            house: Object.values(HOUSE_GMS).map(publicPack),
+            house: Object.values(HOUSE_GMS).map(pack => housePackView(pack, dataRoot)),
             custom: listCustomGms(root).map(pack => gmView(root, pack)),
             defaultId: DEFAULT_GM_ID,
             copy: CUSTOM_GM_COPY,
         },
     };
+}
+
+export async function listArtPacks(accountRoot) {
+    const root = await ready(accountRoot);
+    const dataRoot = resolveArtDataRoot(root);
+    if (!dataRoot) throw new StoreError(500, 'no_data_root', 'The data folder is not set.');
+    return listArtPackCatalogue({ dataRoot });
+}
+
+export async function downloadArtPack(accountRoot, chapter) {
+    const root = await ready(accountRoot);
+    const dataRoot = resolveArtDataRoot(root);
+    if (!dataRoot) throw new StoreError(500, 'no_data_root', 'The data folder is not set.');
+    const result = await downloadArtChapter(chapter, { dataRoot });
+    return {
+        ...result,
+        catalogue: listArtPackCatalogue({ dataRoot }),
+    };
+}
+
+export async function deleteArtPack(accountRoot, chapter) {
+    const root = await ready(accountRoot);
+    const dataRoot = resolveArtDataRoot(root);
+    if (!dataRoot) throw new StoreError(500, 'no_data_root', 'The data folder is not set.');
+    const result = await removeArtChapter(chapter, { dataRoot });
+    return {
+        ...result,
+        catalogue: listArtPackCatalogue({ dataRoot }),
+    };
+}
+
+export async function getArtAsset(accountRoot, assetId, { variant = 'full' } = {}) {
+    const root = await ready(accountRoot);
+    const dataRoot = resolveArtDataRoot(root);
+    return resolveArtAsset(assetId, { variant, dataRoot });
 }
 
 export function rules() {
@@ -2469,7 +2553,8 @@ export async function getArchive(accountRoot, id) {
     return withLock(campaignLockKey(root, id), () => {
         const { chronicle } = openArchive(root, id);
         const verification = verifyArchive(root, id);
-        return { chronicle, verified: verification.verified, verification: verification.status, problems: verification.problems };
+        const art = endingPlateArt(chronicle?.ending?.class, { dataRoot: resolveArtDataRoot(accountRoot) });
+        return { chronicle, art, verified: verification.verified, verification: verification.status, problems: verification.problems };
     });
 }
 

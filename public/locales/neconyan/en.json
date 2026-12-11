@@ -28102,5 +28102,21 @@
   "scoped.tags.prune_confirm": "Prune unused items? Tags: ${0} · References: ${1} · Notes: ${2}",
   "scoped.tags.pruned_items": "Pruned items · Tags: ${0} · References: ${1} · Notes: ${2}",
   "scoped.tags.restored_items": "Restored · Tags: ${0} · Assignments: ${1}",
-  "scoped.world_info.budget_reached": "Lorebook size limit reached. Entries included so far: ${0}."
+  "scoped.world_info.budget_reached": "Lorebook size limit reached. Entries included so far: ${0}.",
+  "Art Packs": "Art Packs",
+  "Back to Table Studio": "Back to Table Studio",
+  "Back to setup": "Back to setup",
+  "Back to the table": "Back to the table",
+  "Core art bundled": "Core art bundled",
+  "Download art packs for full scene backgrounds, character sprites, covers, and Game Master expressions. Packs are shared across accounts on this server and stay untouched when you reset or back up an account.": "Download art packs for full scene backgrounds, character sprites, covers, and Game Master expressions. Packs are shared across accounts on this server and stay untouched when you reset or back up an account.",
+  "Download now": "Download now",
+  "Downloading...": "Downloading...",
+  "Genre chapters": "Genre chapters",
+  "Get the ${0} art pack": "Get the ${0} art pack",
+  "Matching genre pack": "Matching genre pack",
+  "Not installed": "Not installed",
+  "Pack set v${0}": "Pack set v${0}",
+  "Recommended for your table: ${0}": "Recommended for your table: ${0}",
+  "Remove pack?": "Remove pack?",
+  "Table and Game Masters": "Table and Game Masters"
 }

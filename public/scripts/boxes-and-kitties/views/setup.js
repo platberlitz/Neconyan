@@ -88,6 +88,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
 
     const error = h('p', { class: 'bk-error', role: 'alert', hidden: true });
     const progress = h('p', { class: 'bk-quiet bk-world-progress', role: 'status', 'aria-live': 'polite', hidden: true });
+    const artPrompt = h('div', { class: 'bk-art-hint', hidden: true });
     const terms = h('ul', { class: 'bk-terms' });
     const rulesHost = h('div', { class: 'bk-setup-rules' });
     let savedSettings = storyteller;
@@ -127,9 +128,26 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         const preferred = card?.content?.intensity || genreById.get(card?.genre)?.content?.defaultIntensity;
         draft.intensity = allowed.includes(preferred) ? preferred : allowed[0];
         powersPanel.reset();
+        renderArtPrompt();
         renderRules();
         refreshTerms();
         refreshBegin();
+    }
+
+    function renderArtPrompt() {
+        const chapter = card?.art?.chapter || '';
+        const installed = Boolean(card?.art?.chapterInstalled);
+        if (!actions.artPacks || !chapter || installed) {
+            artPrompt.hidden = true;
+            artPrompt.replaceChildren();
+            return;
+        }
+        const genreLabel = genreById.get(card?.genre)?.label || card?.genre || 'this genre';
+        artPrompt.hidden = false;
+        artPrompt.replaceChildren(
+            h('span', { class: 'bk-quiet', text: `Extra scenes and portraits are available for ${genreLabel}.` }),
+            button('Art Packs', { iconName: 'fa-images', className: 'bk-art-open', onclick: () => actions.artPacks(chapter) }),
+        );
     }
 
     function renderRules() {
@@ -293,6 +311,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     const setupBody = h('div', { class: 'bk-setup-body' }, [
         sectionTitle('Scenario'),
         gallery.element,
+        artPrompt,
         picker.element,
         inStoryField,
         narratorField ? h('div', { class: 'bk-setup-storyteller' }, [narratorField.element, storytellerStatus]) : null,

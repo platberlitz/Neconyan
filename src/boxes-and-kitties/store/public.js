@@ -222,7 +222,7 @@ function publicFacts(state, world) {
     return (state.revealedFacts ?? []).map(id => ({ id, text: text(facts.get(id)?.text) }));
 }
 
-const SPRITE_PATH = /^img\/boxes-and-kitties\/[\w./-]{1,160}\.webp$|^api\/boxes-and-kitties\/gms\/[\w-]{1,64}\/[\w.-]{1,80}$/;
+const SPRITE_PATH = /^img\/boxes-and-kitties\/[\w./-]{1,160}\.webp$|^api\/boxes-and-kitties\/gms\/[\w-]{1,64}\/[\w.-]{1,80}$|^api\/boxes-and-kitties\/art\/asset\/[a-z0-9-]{1,64}$/;
 
 function publicSprites(sprites) {
     if (!sprites || typeof sprites !== 'object') return {};

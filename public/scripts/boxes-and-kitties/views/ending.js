@@ -1,3 +1,4 @@
+import { setImageSource } from '../../loaded-images.js';
 import { button, h, heading, icon, sectionTitle } from '../ui.js';
 import { tray } from '../components/tray.js';
 import { paragraphs } from '../shared/narration-format.js';
@@ -75,7 +76,13 @@ export function renderEnding({ result, kittyless = false, actions }) {
         ]),
         h('div', { class: 'bk-folio bk-ending-folio' }, [
             lastTray ? h('div', { class: 'bk-ending-ruling' }, [lastTray]) : null,
-            h('div', { class: 'bk-ending-plate' }, [
+            h('div', { class: 'bk-ending-plate', dataset: { bkHasArt: result?.art?.plateUrl ? 'true' : 'false' } }, [
+                (() => {
+                    if (!result?.art?.plateUrl) return null;
+                    const img = h('img', { class: 'bk-ending-art', alt: '', decoding: 'async', draggable: 'false' });
+                    setImageSource(img, result.art.plateUrl);
+                    return img;
+                })(),
                 h('span', { class: 'bk-ending-mark' }, [icon(ENDING_ICONS[cls] || 'fa-book')]),
                 h('span', { class: 'bk-ending-class', text: endingClassLabel(cls) }),
                 heading(ending.title || chronicle.title || 'The end', 2, 'bk-heading bk-ending-title'),

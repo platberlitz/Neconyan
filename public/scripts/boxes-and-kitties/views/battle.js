@@ -1,3 +1,4 @@
+import { keepLoadedImages, setImageSource } from '../../loaded-images.js';
 import { button, h, icon, sectionTitle } from '../ui.js';
 import { actorToken } from '../components/actor.js';
 import { stancePicker, vitalBar } from '../components/battle.js';
@@ -125,10 +126,34 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
         ]);
     }
 
+    function spriteForActor(actor, index) {
+        const sprites = view?.art?.battleSprites;
+        if (!sprites) return null;
+        if (actor.side === 'party') {
+            if (actor.kind === 'gm' && sprites.gmCombat) {
+                return Number(actor.hp) < Number(actor.hpMax) ? sprites.gmCombat.struck : sprites.gmCombat.ready;
+            }
+            if (actor.kind === 'member' && sprites.allies?.length) {
+                return sprites.allies[index % sprites.allies.length];
+            }
+            return null;
+        }
+        if ((actor.boss || actor.tier === 'boss') && sprites.boss) return sprites.boss;
+        if (sprites.foes?.length) return sprites.foes[index % sprites.foes.length];
+        return null;
+    }
+
     function foeRow(battle, names, intents) {
         const foes = (battle.actors || []).filter(actor => actor.side !== 'party');
         const tokens = foes.map((actor, index) => {
-            const token = actorToken(actor, { battle, intent: intents[actor.id] ?? null, names, kittyless, onInspect: inspect });
+            const token = actorToken(actor, {
+                battle,
+                intent: intents[actor.id] ?? null,
+                names,
+                kittyless,
+                onInspect: inspect,
+                spriteUrl: spriteForActor(actor, index),
+            });
             if (index >= PHONE_FOES && foes.length > PHONE_FOES) token.dataset.bkFold = 'true';
             return token;
         });
@@ -158,25 +183,36 @@ export function createBattleView({ kittyless = false, onStance = null, onSheet =
         stage.dataset.bkFrame = battle.frame || 'fight';
         stage.dataset.bkRound = String(battle.round ?? '');
         stage.dataset.bkInspecting = inspectId ? 'true' : 'false';
-        stage.replaceChildren(...[
-            h('div', { class: 'bk-battle-plate' }, [
-                h('div', { class: 'bk-stage-tint', 'aria-hidden': 'true' }),
-                h('div', { class: 'bk-battle-head' }, [
-                    h('h2', { class: 'bk-battle-title bk-heading', 'data-i18n-ignore': 'true', text: `${frameLabel(battle.frame)}: ${battle.name}` }),
-                    roundDial(battle),
-                ]),
-                foeRow(battle, names, intents),
-                h('div', { class: 'bk-ground', 'aria-hidden': 'true' }),
-                partyStrip(battle, { names, kittyless, onInspect: inspect }),
-                inspectSheet(battle),
+        const previous = [...stage.childNodes];
+        const bgUrl = view?.art?.sceneBg || '';
+        let bgImg = null;
+        if (bgUrl) {
+            bgImg = h('img', { class: 'bk-stage-bg', alt: '', decoding: 'async', draggable: 'false' });
+            setImageSource(bgImg, bgUrl);
+        }
+        const plate = h('div', { class: 'bk-battle-plate', dataset: { bkHasArt: bgImg ? 'true' : 'false' } }, [
+            bgImg,
+            h('div', { class: 'bk-stage-tint', 'aria-hidden': 'true' }),
+            h('div', { class: 'bk-battle-head' }, [
+                h('h2', { class: 'bk-battle-title bk-heading', 'data-i18n-ignore': 'true', text: `${frameLabel(battle.frame)}: ${battle.name}` }),
+                roundDial(battle),
             ]),
+            foeRow(battle, names, intents),
+            h('div', { class: 'bk-ground', 'aria-hidden': 'true' }),
+            partyStrip(battle, { names, kittyless, onInspect: inspect, spriteForActor }),
+            inspectSheet(battle),
+        ]);
+        const nextNodes = [
+            plate,
             warning || objective
                 ? h('div', { class: 'bk-battle-notes' }, [
                     warning ? h('p', { class: 'bk-battle-warning', role: 'note', text: warning }) : null,
                     objective ? h('p', { class: 'bk-quiet', text: objective }) : null,
                 ])
                 : null,
-        ].filter(Boolean));
+        ].filter(Boolean);
+        keepLoadedImages(previous, nextNodes);
+        stage.replaceChildren(...nextNodes);
     }
 
     function partyList(battle) {

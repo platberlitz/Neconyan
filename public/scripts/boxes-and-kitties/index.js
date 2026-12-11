@@ -8,7 +8,7 @@ import { renderHall } from './views/hall.js';
 import { cleanRoute, isCampaignId } from './shared/ids.js';
 import { UI_DEVICE_STORAGE_KEY, craftFor } from './shared/craft.js';
 
-const STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties.css?v=20261211-bk-phase3';
+const STYLESHEET_HREF = 'css/neconyan-boxes-and-kitties.css?v=20261211-bk-phase4a';
 const PHONE_QUERY = '(max-width: 768px)';
 const GENRE_HUES = Object.freeze({
     'cosmic-horror': 262,
@@ -326,6 +326,7 @@ function showHall(state) {
                 openCampaign: id => void openCampaign(state, id),
                 openChronicle: id => void openChronicle(state, id),
                 studio: () => void showStudio(state, {}),
+                artPacks: () => void showArtPacks(state, {}),
             },
         }));
     });
@@ -356,6 +357,7 @@ function showSetup(state, overview) {
             api: state.api,
             actions: {
                 back: () => void showHall(state),
+                artPacks: chapter => void showArtPacks(state, { setup: true, highlightChapter: chapter || '' }),
                 begin: async body => {
                     setBusy(state, true);
                     try {
@@ -438,6 +440,7 @@ async function showTable(state, view) {
             sealed: id => void showEnding(state, id),
             confirm: confirmDialog,
             studio: focus => void showStudio(state, { campaignId: view.id, focus: typeof focus === 'string' ? focus : '' }),
+            artPacks: chapter => void showArtPacks(state, { campaignId: view.id, highlightChapter: chapter || '' }),
         },
     });
     show(state, 'table', table.element, { campaignId: view.id });
@@ -510,11 +513,35 @@ function showStudio(state, from) {
             focus: from.focus || '',
             actions: {
                 back: () => void (from.campaignId ? openCampaign(state, from.campaignId) : showHall(state)),
+                artPacks: () => void showArtPacks(state, { studio: true, campaignId: from.campaignId || '' }),
                 confirm: confirmDialog,
             },
         });
         if (!isCurrent()) return;
         show(state, 'studio', studio);
+    });
+}
+
+function showArtPacks(state, from = {}) {
+    return load(state, async isCurrent => {
+        const [{ renderArtPacks }, initial] = await Promise.all([
+            import('./views/art-packs.js'),
+            state.api.artPacks(),
+        ]);
+        if (!isCurrent()) return;
+        show(state, 'art-packs', renderArtPacks({
+            initial,
+            api: state.api,
+            highlightChapter: from.highlightChapter || '',
+            actions: {
+                back: () => {
+                    if (from.studio) return void showStudio(state, { campaignId: from.campaignId || '' });
+                    if (from.setup) return void state.api.overview().then(overview => showSetup(state, overview));
+                    if (from.campaignId) return void openCampaign(state, from.campaignId);
+                    return void showHall(state);
+                },
+            },
+        }));
     });
 }
 
