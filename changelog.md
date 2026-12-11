@@ -77,6 +77,7 @@
 - Conversation replies now send each line of a character's reply as its own message in **Conversation**, in direct messages and group messages, **Regenerate message** and **Rewrite reply with AI** included, while a code block stays in one message and a line break you type with Shift+Enter stays inside your own message.
 - **Catelier** is now translated in all 17 languages, including its descriptions, error messages and the **Cast** editor. A dozen English texts are clearer too: Catelier no longer says "publish" when it means saving a character to your own library.
 - Neconyan starts lighter because **Story Mode** now loads its writing tools the first time you open it or its settings page instead of on every start, and loads them at start again on a device that has used it; the first **Story Mode** chat you open on a new device shows the plain chat for a moment before the manuscript appears, and its settings show up in the settings search once they have loaded. Dragging a Companion to a new place in the **Companions** panel no longer lets go of the grip when the panel refreshes mid-drag.
+- **Catelier** now has a translated name in all 17 languages, like Mewmory and Purrks. Look for **Miautelier** in German, **Gataller** in Spanish and **ニャトリエ** in Japanese.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -166,6 +167,7 @@
 - PR #1201 (2026-12-10) `fix(catelier): keep names as typed in translated interfaces`
 - PR #1202 (2026-12-10) `feat(conversation): send reply line breaks as separate messages`
 - PR #1203 (2026-12-11) `fix(catelier): translate Catelier in 17 languages`
+- PR #1204 (2026-12-11) `fix(catelier): give Catelier a translated name in 17 languages`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
