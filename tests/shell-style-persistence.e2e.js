@@ -1,5 +1,6 @@
 /* global document, localStorage, window */
 import { expect, test } from '@playwright/test';
+import { isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 
 const styles = ['calico', 'kittyless', 'windows-aero', 'windows-xp', 'windows-98', 'clean-minimal', 'macos-minimal', 'cozy-warm', 'hypr-glow', 'slate-flat', 'starlight-conservatory', 'sunken-reef'];
 test.describe.configure({ mode: 'serial' });
@@ -8,6 +9,7 @@ test.setTimeout(480000);
 async function prepare(page) {
     // Keep onboarding out of the way while retaining the server's actual settings.
     await page.route('**/api/settings/get', async route => {
+        if (isScopedSettingsRead(route.request())) return route.continue();
         const response = await route.fetch();
         const data = await response.json();
         if (typeof data.settings !== 'string') return route.fulfill({ response, json: data });
@@ -95,6 +97,7 @@ test('a selection made while account settings are loading wins and is saved', as
     const gate = new Promise(resolve => { releaseSettings = resolve; });
     const arrived = new Promise(resolve => { settingsArrived = resolve; });
     await page.route('**/api/settings/get', async route => {
+        if (isScopedSettingsRead(route.request())) return route.continue();
         const response = await route.fetch();
         const data = await response.json();
         if (typeof data.settings !== 'string') return route.fulfill({ response, json: data });

@@ -1,6 +1,6 @@
 /* global document, window, getComputedStyle, NeconyanShell */
 import { expect, test } from '@playwright/test';
-import { acknowledgeSettingsSave } from './chat-scroll-regression-helpers.js';
+import { acknowledgeSettingsSave, isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 import { createMockRoleplayStore } from './roleplay-browser-fixture.js';
 import { IPHONE_SAFARI_CONTEXT, installIPhoneSafari, applyIOSOnlyCss } from './ios-safari-emulation.js';
 
@@ -32,6 +32,7 @@ async function prepare(browser, phone) {
     await page.route('**/api/extensions/discover', route => route.fulfill({ json: [] }));
     await page.route('**/thumbnail?*', route => route.fulfill({ path: '../public/img/neconyan-icon-192.png', contentType: 'image/png' }));
     await page.route('**/api/settings/get', async route => {
+        if (isScopedSettingsRead(route.request())) return route.continue();
         const response = await route.fetch();
         const data = await response.json();
         if (typeof data.settings !== 'string') return route.fulfill({ response });

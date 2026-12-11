@@ -1,7 +1,7 @@
 /* global document, window, innerWidth, getComputedStyle */
 // Layout rules for the Story Studio header, side panes and passage tools on phones and desktops.
 import { expect, test } from '@playwright/test';
-import { acknowledgeSettingsSave, openQuietChatForSmoke, waitForAnimationFrames } from './chat-scroll-regression-helpers.js';
+import { acknowledgeSettingsSave, isScopedSettingsRead, openQuietChatForSmoke, waitForAnimationFrames } from './chat-scroll-regression-helpers.js';
 
 test.use({ serviceWorkers: 'block' });
 test.setTimeout(120000);
@@ -416,6 +416,7 @@ for (const width of [393, 1280]) {
 
         test('keeps Home full width over Story Mode', async ({ page }) => {
             await page.route('**/api/settings/get', async route => {
+                if (isScopedSettingsRead(route.request())) return route.continue();
                 const response = await route.fetch();
                 const envelope = await response.json();
                 if (typeof envelope.settings !== 'string') return route.fulfill({ response });

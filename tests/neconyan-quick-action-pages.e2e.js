@@ -2,6 +2,7 @@
 import { readFileSync, mkdirSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
+import { isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 
 const defaultSettings = JSON.parse(readFileSync(new URL('../default/content/settings.json', import.meta.url), 'utf8'));
 
@@ -60,6 +61,7 @@ for (const phone of [false, true]) {
                 'NeconyanWorkspaceRailSections.v1': '{}',
             };
             await page.route('**/api/settings/get', async route => {
+                if (isScopedSettingsRead(route.request())) return route.continue();
                 const response = await route.fetch();
                 const body = await response.json();
                 const settings = savedSettings ? structuredClone(savedSettings)

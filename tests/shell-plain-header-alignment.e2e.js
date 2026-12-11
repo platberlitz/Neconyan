@@ -1,6 +1,7 @@
 /* global document, getComputedStyle, window */
 /* eslint-disable playwright/no-standalone-expect -- Assertions in helpers. */
 import { expect } from '@playwright/test';
+import { isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { IPHONE_SAFARI_CONTEXT, installIPhoneSafari, applyIOSOnlyCss } from './ios-safari-emulation.js';
 
@@ -21,6 +22,7 @@ for (const [runner, engine, widths] of [[test, 'chromium', [393, 900, 1280]], [w
                 saved.accountStorage = { ...saved.accountStorage, 'NeconyanTutorialStatus.v1': 'skipped' };
             } });
             await account.context.route('**/api/settings/get', async route => {
+                if (isScopedSettingsRead(route.request())) return route.continue();
                 // Retry a reset pooled socket; the app never sees this runner-side request.
                 const response = await route.fetch({ maxRetries: 2 }), data = await response.json();
                 if (typeof data.settings !== 'string') return route.fulfill({ response });

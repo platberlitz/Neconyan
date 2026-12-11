@@ -1,5 +1,6 @@
 /* global document, window */
 import { expect, test } from '@playwright/test';
+import { isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 import { fileURLToPath } from 'node:url';
 import { createMockRoleplayStore, requestJson } from './roleplay-browser-fixture.js';
 
@@ -51,6 +52,7 @@ async function openRaceFixture(page) {
     let envelopePromise, settings;
     const storage = createMockRoleplayStore(async () => (await envelopePromise).roleplayAccount);
     await page.route('**/api/settings/get', async route => {
+        if (isScopedSettingsRead(route.request())) return route.continue();
         const envelope = await (envelopePromise ??= route.fetch().then(r => r.json()));
         if (!settings) {
             settings = JSON.parse(envelope.settings);

@@ -1,5 +1,6 @@
 /* global window, document, matchMedia, MutationObserver */
 import { chromium, expect, test } from '@playwright/test';
+import { isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 
 const base = process.env.NECONYAN_TEST_BASE_URL;
 test.skip(!base, 'Requires this worktree\'s disposable preview.');
@@ -46,6 +47,7 @@ for (const phone of [false, true]) {
         });
         // A new device: the account picked Windows 98, but this browser has no saved copy of that choice.
         await context.route('**/api/settings/get', async route => {
+            if (isScopedSettingsRead(route.request())) return route.continue();
             const response = await route.fetch();
             const body = await response.json().catch(() => null);
             if (!body?.settings) return route.fulfill({ response });

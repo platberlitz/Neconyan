@@ -1,5 +1,6 @@
 /* global document, window, PointerEvent */
 import { test, expect } from '@playwright/test';
+import { isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 import { readFileSync } from 'node:fs';
 
 test.use({ viewport: { width: 393, height: 852 }, hasTouch: true });
@@ -7,6 +8,7 @@ test.use({ viewport: { width: 393, height: 852 }, hasTouch: true });
 test('Starlight taps create the desktop burst without blocking controls or leaving a hover trail', async ({ page }) => {
     test.setTimeout(180000);
     await page.route('**/api/settings/get', async route => {
+        if (isScopedSettingsRead(route.request())) return route.continue();
         const response = await route.fetch();
         const data = await response.json();
         const settings = JSON.parse(data.settings || readFileSync(new URL('../default/content/settings.json', import.meta.url), 'utf8'));

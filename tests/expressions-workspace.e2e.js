@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import { acknowledgeSettingsSave } from './chat-scroll-regression-helpers.js';
+import { acknowledgeSettingsSave, isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 import { createMockRoleplayStore } from './roleplay-browser-fixture.js';
 import { waitForAgentsFirstStart } from './neconyan-conversation-durable-fixture.js';
 
@@ -26,8 +26,7 @@ async function fixture(page, palette = theme) {
     const state = { character, errors: [], folders: [], failSave: false, spriteNames: ['joy.png', 'neutral.png'], uploads: [], uploadFolders: [], uploadSizes: [], exports: [], savedSettings: null };
     page.on('pageerror', error => state.errors.push(error.message));
     await page.route('**/api/settings/get', async route => {
-        // The Agents library and other named sections have their own response shape.
-        if (route.request().postDataBuffer()?.length && requestJson(route.request()).sections) return route.continue();
+        if (isScopedSettingsRead(route.request())) return route.continue();
         const data = await (await route.fetch()).json();
         envelope.resolve(data);
         settings ??= JSON.parse(data.settings);

@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { acknowledgeSettingsSave } from './chat-scroll-regression-helpers.js';
+import { acknowledgeSettingsSave, isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const screenshots = path.join(repoRoot, 'screenshots', 'connection-profile-details');
@@ -31,6 +31,7 @@ for (const { size, viewport, hasTouch, widths } of [
         const page = await context.newPage();
         try {
             await page.route('**/api/settings/get', async route => {
+                if (isScopedSettingsRead(route.request())) return route.continue();
                 const response = await route.fetch();
                 const envelope = await response.json();
                 if (typeof envelope.settings !== 'string') return route.fulfill({ json: envelope });

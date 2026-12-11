@@ -1,5 +1,6 @@
 /* global window, getComputedStyle */
 import { expect, test } from '@playwright/test';
+import { isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 import { applyIOSOnlyCss, installIPhoneSafari, IPHONE_SAFARI_CONTEXT } from './ios-safari-emulation.js';
 
 test.describe.configure({ mode: 'serial' });
@@ -63,6 +64,7 @@ for (const phone of [false, true]) {
             if (phone) await installIPhoneSafari(context, { standalone: true });
             const page = await context.newPage();
             await page.route('**/api/settings/get', async route => {
+                if (isScopedSettingsRead(route.request())) return route.continue();
                 const response = await route.fetch();
                 const data = await response.json();
                 if (typeof data.settings === 'string') {

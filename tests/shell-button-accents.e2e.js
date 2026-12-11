@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { PNG } from 'pngjs';
 import { contrastRatio } from '../public/scripts/theme-contrast.js';
-import { acknowledgeSettingsSave } from './chat-scroll-regression-helpers.js';
+import { acknowledgeSettingsSave, isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 
 const shellSource = await readFile(new URL('../public/scripts/neconyan-tabs.js', import.meta.url), 'utf8');
 const shells = [...shellSource.match(/const NN_THEMES = Object\.freeze\(\[([\s\S]*?)\]\);/)[1].matchAll(/id:\s*'([^']+)'/g)].map(match => match[1]);
@@ -95,6 +95,7 @@ for (const phone of [false, true]) {
             await page.route('**/api/characters/all', route => route.fulfill({ json: [] }));
             await page.route('**/api/server-admin/crash-reports/status', route => route.fulfill({ json: { runId: 'slate-flat-test', latest: null } }));
             await page.route('**/api/settings/get', async route => {
+                if (isScopedSettingsRead(route.request())) return route.continue();
                 const response = await route.fetch();
                 const data = await response.json();
                 const settings = JSON.parse(data.settings || await readFile(new URL('../default/content/settings.json', import.meta.url), 'utf8'));
@@ -191,6 +192,7 @@ for (const phone of [false, true]) {
             const page = await context.newPage();
             await page.route('**/api/characters/all', route => route.fulfill({ json: [] }));
             await page.route('**/api/settings/get', async route => {
+                if (isScopedSettingsRead(route.request())) return route.continue();
                 const response = await route.fetch();
                 const data = await response.json();
                 const settings = JSON.parse(data.settings || await readFile(new URL('../default/content/settings.json', import.meta.url), 'utf8'));
@@ -278,6 +280,7 @@ for (const phone of [false, true]) {
             const page = await context.newPage();
             await page.route('**/api/characters/all', route => route.fulfill({ json: [] }));
             await page.route('**/api/settings/get', async route => {
+                if (isScopedSettingsRead(route.request())) return route.continue();
                 const response = await route.fetch();
                 const data = await response.json();
                 const settings = JSON.parse(data.settings || await readFile(new URL('../default/content/settings.json', import.meta.url), 'utf8'));

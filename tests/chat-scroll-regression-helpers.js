@@ -15,13 +15,38 @@ export function acknowledgeSettingsSave(route, version = Date.now()) {
 }
 
 /**
+ * Whether a `POST /api/settings/get` asks for part of the settings only: the
+ * saved blocks of named extensions, or named sections that leave out the
+ * settings document. The server answers such a read without `settings`, so a
+ * route mock that edits the settings document has nothing to change on it and
+ * sends it on without `route.fetch()`. A mock that fetches every read can be
+ * still waiting on one when the test ends, and the handler then fails during
+ * teardown with "Response has been disposed" after every assertion passed.
+ */
+export function isScopedSettingsRead(request) {
+    let body;
+    try {
+        body = request.postDataJSON();
+    } catch {
+        // A body that is not JSON names no section, so the server sends the full document.
+        return false;
+    }
+    if (!body || typeof body !== 'object') return false;
+    if (Array.isArray(body.extensionSettings)) return true;
+    if (body.settingsOnly === true) return false;
+    return Array.isArray(body.sections) && !body.sections.includes('settings');
+}
+
+const noEnvelopeEdits = () => {};
+
+/**
  * Keep this page's settings writes in memory. Parallel tests share the preview
  * account, so real saves from two pages trip the "Settings changed on another
  * device" prompt and block clicks. Reloads in the same page read back what the
  * page saved. `prepare` edits the settings of every full settings load and
  * `prepareEnvelope` edits every settings/get response body.
  */
-export async function isolateSettingsSaves(page, prepare = () => {}, prepareEnvelope = () => {}) {
+export async function isolateSettingsSaves(page, prepare = () => {}, prepareEnvelope = noEnvelopeEdits) {
     let saved = null;
     await page.route('**/api/settings/save', route => {
         const settings = route.request().postDataJSON();
@@ -36,6 +61,10 @@ export async function isolateSettingsSaves(page, prepare = () => {}, prepareEnve
             const source = saved.extension_settings || {};
             return route.fulfill({ json: { extension_settings: Object.fromEntries(names.filter(name => Object.hasOwn(source, name)).map(name => [name, source[name]])) } });
         }
+        // Before the first save the server still holds what the page loaded, and a
+        // section or extension read carries no settings document to isolate. A
+        // caller that edits response bodies still sees every read it used to.
+        if (prepareEnvelope === noEnvelopeEdits && isScopedSettingsRead(route.request())) return route.continue();
         const response = await route.fetch({ maxRetries: 2 });
         const data = await response.json();
         await prepareEnvelope(data);

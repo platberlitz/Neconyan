@@ -1,6 +1,6 @@
 /* global window, getComputedStyle */
 import { expect, test } from '@playwright/test';
-import { acknowledgeSettingsSave } from './chat-scroll-regression-helpers.js';
+import { acknowledgeSettingsSave, isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 
 test.use({ serviceWorkers: 'block', contextOptions: { reducedMotion: 'reduce' } });
 test.setTimeout(180000);
@@ -20,6 +20,7 @@ for (const viewport of [{ width: 393, height: 852 }, { width: 1280, height: 900 
             page.on('pageerror', error => errors.push(error.message));
             await page.route('**/api/characters/all', route => route.fulfill({ json: [] }));
             await page.route('**/api/settings/get', async route => {
+                if (isScopedSettingsRead(route.request())) return route.continue();
                 const response = await route.fetch({ maxRetries: 2 });
                 const data = await response.json();
                 if (typeof data.settings !== 'string') return route.fulfill({ response });

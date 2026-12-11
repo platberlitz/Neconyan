@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
-import { trackNavigationErrors } from './chat-scroll-regression-helpers.js';
+import { isScopedSettingsRead, trackNavigationErrors } from './chat-scroll-regression-helpers.js';
 import { createMockRoleplayStore } from './roleplay-browser-fixture.js';
 
 test.use({ serviceWorkers: 'block' });
@@ -42,9 +42,8 @@ async function mockNativeSettings(page, { tone = 'dark', resetTerminal = false, 
     let envelopePromise, settings;
     const state = { saves: 0, reads: 0, lastSaved: null, failSaves: false };
     await page.route('**/api/settings/get', async route => {
-        const request = route.request().postDataJSON();
-        // The Agent library is separate from the bootstrap settings mocked here.
-        if (request?.sections?.includes('agents')) return route.fallback();
+        // Section and extension reads have no settings document to adjust.
+        if (isScopedSettingsRead(route.request())) return route.fallback();
         state.reads++;
         const envelope = await (envelopePromise ??= route.fetch().then(response => response.json()));
         if (!settings) {

@@ -1,5 +1,5 @@
 /* global window */
-import { acknowledgeSettingsSave, isolateSettingsSaves } from './chat-scroll-regression-helpers.js';
+import { acknowledgeSettingsSave, isolateSettingsSaves, isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 
@@ -125,6 +125,7 @@ for (const width of [320, 390, 1280]) {
                 const { name, ...theme } = JSON.parse(readFileSync(new URL(`../default/content/themes/${filename}`, import.meta.url), 'utf8'));
                 await page.route('**/api/settings/save', route => acknowledgeSettingsSave(route));
                 await page.route('**/api/settings/get', async route => {
+                    if (isScopedSettingsRead(route.request())) return route.continue();
                     const response = await route.fetch({ maxRetries: 2 });
                     const data = await response.json();
                     if (typeof data.settings !== 'string') return route.fulfill({ response });
